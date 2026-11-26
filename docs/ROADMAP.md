@@ -1,0 +1,69 @@
+# Roadmap
+
+The order the commander approved (D-4), in phases. A phase lands when its claims were read on real machines
+(GitHub's throwaway Windows, Linux and macOS runners, as Raqib's rig does), not when its code is written. No
+dates: each task is small, built, reviewed by a fresh reader, measured, and merged with a number.
+
+## Phase 0 - foundation (this commit)
+
+The decisions, the architecture, the rules of a session. Next in this phase:
+
+- The threat model (docs/THREAT_MODEL.md).
+- The gate (`tools/gate.sh`) and CI on the three systems.
+- The engine pinned: Raqib at a named version, consumed as a dependency.
+- Three measurements the design rests on, each before its task is written:
+  1. The packed agent's cost on Windows and on Linux: size on disk, memory at rest, time to start.
+  2. A service on Windows that runs the host watch with the system's rights (Raqib's own service is Linux's
+     today).
+  3. What a macOS runner gives a plain service: processes, their parents and their connections.
+
+## Phase 1 - the first fleet
+
+What exists at its end: an administrator installs the server with one command, makes an enrolment token,
+installs the agent on a Windows machine and a Linux machine, and sees both in the console with what each found
+and what each could not see.
+
+- Server: first-run setup, local accounts with a second factor, tenants (D-2), enrolment and the agents'
+  certificates, ingest with the contract's and the chain's check, the fleet's page, the findings' page, the
+  silent-endpoint alert.
+- Agent: the service on Windows and Linux around the engine's host watch; enrolment; sending from a cursor
+  with a bounded queue; the heartbeat.
+- Status app: the icon, the state, the notice on a finding (D-6) with the policy's three settings.
+- Packages: MSI, deb, rpm; install and remove in one command.
+- Output: Splunk's HTTP event collector from the server.
+
+Claims to read on the rig: two agents enrol and their events arrive whole (every run's chain); an agent
+stopped is an alert within two of its heartbeats, by the server's clock; with the server away for ten minutes
+nothing is lost and nothing is judged late; a second tenant sees nothing of the first; a notice appears in the
+user's session for a finding and not where the policy says none; the events reach a collector in the shape
+Splunk takes.
+
+## Phase 2 - policy, protected paths, updates
+
+- Groups and policies; rules with versions, a dry run, a rollout in stages.
+- Protected paths (D-5), layers "asked" and "watched" (docs/specs/PROTECTED-PATHS.md), after its three
+  measurements. The administrator's switch per group. The finding `PROTECTED-PATH`.
+- The agent's update from the server: signed packages, rings, a way back.
+- A first macOS agent (sampling), its package and its status app.
+
+## Phase 3 - investigation
+
+- The timeline; the search across the fleet; the collection on request; the case and its export with a
+  manifest of hashes; ATT&CK on findings; retention.
+- A model's summary of a case, marked as a model's (rule 3).
+
+## Phase 4 - an organisation's needs
+
+- Single sign-on (OIDC, SAML); the roles in full; the administrators' record; API tokens.
+- The REST API in full, webhooks, OCSF, CEF over syslog; the Splunk app; Sentinel; Elasticsearch and
+  OpenSearch content from Raqib.
+- The provider's operator above tenants.
+- Reports for those who do not open a console.
+
+## Waiting for a ruling or for something of the commander's
+
+- Blocking a protected path by the operating system (O-1): Linux and macOS from a service; Windows by a
+  driver.
+- Any response action (D-1).
+- Signed Windows packages and notarised macOS packages; macOS's deep events (O-2).
+- Splunk run on the rig (O-4).
