@@ -32,12 +32,23 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   at the machine is the first who can say "that was not me". An administrator's policy says which findings
   are shown (see ARCHITECTURE, "What the user sees").
 
+## 2026-11-26 - how far protected paths go (the commander: "I agree with your proposal")
+
+- **D-7 Protected paths: asked and watched everywhere; blocked on Linux and macOS after it is measured;
+  Windows apart.** The layers "asked" and "watched" (docs/specs/PROTECTED-PATHS.md) are built on the three
+  systems. The layer "blocked" - the operating system refusing an AI agent's open of a protected path - is
+  approved for Linux and for macOS, each after its mechanism is measured on a real machine and found to
+  refuse the agent's process and nothing else. FOR: where a service can keep an agent out of a person's
+  folder without a kernel driver, it does. MUST NOT TOUCH: D-1 for everything else - this is the one
+  mechanism ruled, it refuses an open of a path a person or an administrator protected, and it stops, kills
+  and isolates nothing; a path whose blocking could not be set is said as watched only, never as blocked.
+  Blocking on Windows needs a signed driver in the kernel: a decision of its own, not made (O-1).
+
 ## Open, for the commander
 
-- **O-1 How far D-5 goes.** Telling that an agent touched a protected path is observing (D-1 holds). Keeping
-  the agent from touching it is blocking, which D-1 excludes until ruled. The design builds the first and the
-  agent's own settings (an agent that honours a deny list is asked through it), and leaves blocking by the
-  operating system for a ruling: Linux and macOS can do it from a service; Windows needs a kernel driver.
+- **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
+  through Microsoft: a product of another kind. Until ruled, a protected path on Windows is asked and
+  watched, and says so.
 - **O-2 Signing.** A Windows installer without a warning needs a code-signing certificate; a macOS package
   needs an Apple Developer account, notarisation, and for deep monitoring an entitlement Apple grants.
   These are the commander's to obtain. Until then the builds are unsigned and say so.

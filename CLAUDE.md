@@ -17,7 +17,8 @@ version. This repository is private.
 5. The agent works offline. No judgement on an endpoint waits for the server. The capture path makes no network
    call.
 6. Observe, do not act (decision D-1). No code here stops, kills, isolates or blocks anything until the
-   commander rules otherwise, in writing, for a named mechanism.
+   commander rules otherwise, in writing, for a named mechanism. One is ruled: refusing an AI agent's open of
+   a protected path, on Linux and macOS, after it is measured (decision D-7). Nothing else.
 7. Measure before ruling. A claim about what an operating system gives is measured on a real machine of that
    system before a design rests on it; what was not measured is said as not measured.
 8. Design questions are returned in `docs/review/<date>-<task>-questions.md`, never answered locally.

@@ -27,8 +27,10 @@ Three layers. Each is said in the product by its own name, because they promise 
    engine tells an agent: by what it does, not by its name - it is a finding, `PROTECTED-PATH`, and a notice to
    the user (D-6). This is observing: decision D-1 holds. It is the layer the product promises everywhere it
    can be built.
-3. **Blocked.** The operating system refuses the open. This is not observing. It is not built until the
-   commander rules it (open question O-1), system by system.
+3. **Blocked.** The operating system refuses the open. This is not observing. The commander ruled it
+   (decision D-7) for Linux and for macOS, each after its mechanism is measured to refuse the agent's process
+   and nothing else; on Windows it is not ruled (O-1), and a protected path there says "watched", not
+   "blocked".
 
 ## What each system gives (to be measured)
 
@@ -40,6 +42,11 @@ Three layers. Each is said in the product by its own name, because they promise 
 
 So: "watched" is reachable on all three, with rights the service has (on macOS only after O-2). "Blocked" is
 reachable on Linux and macOS from a service, and on Windows only with a driver.
+
+What blocking must show before it lands (D-7): the agent's open is refused and the same user's own programs
+open the same file; the refusal is an event with the process, like any reach; a service that stops, hangs or
+is slow never leaves a person locked out of their own folder (an open the service cannot answer in time is
+allowed, and said); and what a refused agent does next is recorded.
 
 ## What it cannot promise, said in the product
 

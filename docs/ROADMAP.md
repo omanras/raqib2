@@ -60,10 +60,14 @@ Splunk takes.
 - The provider's operator above tenants.
 - Reports for those who do not open a console.
 
+## Phase 5 - blocking a protected path (D-7)
+
+- Linux, then macOS (after O-2): the layer "blocked", each after its measurement, with the four things
+  docs/specs/PROTECTED-PATHS.md says it must show.
+
 ## Waiting for a ruling or for something of the commander's
 
-- Blocking a protected path by the operating system (O-1): Linux and macOS from a service; Windows by a
-  driver.
+- Blocking a protected path on Windows (O-1): a driver in the kernel.
 - Any response action (D-1).
 - Signed Windows packages and notarised macOS packages; macOS's deep events (O-2).
 - Splunk run on the rig (O-4).
