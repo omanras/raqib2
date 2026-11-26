@@ -11,11 +11,12 @@ The decisions, the architecture, the rules of a session. Next in this phase:
 - The threat model (docs/THREAT_MODEL.md).
 - The gate (`tools/gate.sh`) and CI on the three systems.
 - The engine pinned: Raqib at a named version, consumed as a dependency.
-- Three measurements the design rests on, each before its task is written:
-  1. The packed agent's cost on Windows and on Linux: size on disk, memory at rest, time to start.
-  2. A service on Windows that runs the host watch with the system's rights (Raqib's own service is Linux's
-     today).
-  3. What a macOS runner gives a plain service: processes, their parents and their connections.
+- Three measurements the design rests on - done 2026-11-26, docs/measurements/2026-11-26-phase0.md: the
+  engine packed costs 25 to 59 MiB on disk and about 35 to 40 MiB of memory in a watch; it runs with the
+  system's rights on Windows as it is; macOS gives a system's daemon every process and its sockets with no
+  entitlement. Found on the way, each an engine task before Phase 1: packed, the Linux watch loses its
+  process events (said by the watch itself); a notice from the system's own session reaches nobody; the
+  engine has no reader for macOS.
 
 ## Phase 1 - the first fleet
 
