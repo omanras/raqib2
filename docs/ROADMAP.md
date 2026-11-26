@@ -17,6 +17,9 @@ The decisions, the architecture, the rules of a session. Next in this phase:
   entitlement. Found on the way, each an engine task before Phase 1: packed, the Linux watch loses its
   process events (said by the watch itself); a notice from the system's own session reaches nobody; the
   engine has no reader for macOS.
+- The engine's tasks that followed (docs/measurements/2026-11-27-engine.md): the packed engine keeps its
+  process events (Raqib 0.8.1, landed); a packed engine hands nothing of its packer to what it starts (0.8.2,
+  landed); the watch as a real service of Windows (measured on x64 and ARM64, in building).
 
 ## Phase 1 - the first fleet
 
