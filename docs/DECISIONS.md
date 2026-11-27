@@ -56,3 +56,11 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
 - **O-4 Splunk on the rig.** Running Splunk's trial container in CI means accepting its licence terms under
   the commander's account (asked 2026-11-20 for Raqib, still open). Until yes, Splunk content is written from
   documentation and said as not run.
+- **O-5 The package key.** The endpoint's service will take code from a server only when it is signed by a key
+  of the product's own, apart from O-2 (docs/THREAT_MODEL.md, T-8). Who holds that key, on what, and who may
+  sign with it. Until it exists no update travels from a server; an organisation updates as it installed.
+- **O-6 Told or not.** Whether a person may be watched without being told at all: a policy may silence notices
+  (ARCHITECTURE); whether the status app still shows that the service runs, and whether an administrator may
+  hide it, is not ruled (docs/THREAT_MODEL.md, T-16). The Table recommends: it always shows; no hidden mode.
+- **O-7 Secrets in command lines.** Whether a tenant's policy may mask part of a command before it leaves the
+  endpoint, and its costs to the chain's check, to collections and to exports (docs/THREAT_MODEL.md, T-11).
