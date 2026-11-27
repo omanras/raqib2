@@ -395,19 +395,24 @@ AI agents read, in the user's own space.
 An organisation uses a watcher of AI agents as a watcher of its employees.
 
 - **By design.** It judges the trees of AI agents. To tell which trees those are it samples every process on the
-  machine. What of that sample the pinned engine writes to the endpoint's record, and so sends, for a tree that
-  was no AI agent's, is not yet read (below) and is not claimed here; whatever it is, the product says it to the
-  user and the administrator in plain words. A collection on request does take every process and its
-  connections, and is recorded (T-7). The strict mode of a protected path keeps a reach by any process, and is
-  chosen per path. What a user is shown of the findings on their machine is the policy's choice (D-6); the
-  default the Table builds is all of them, and a policy that shows none is recorded with who chose it. Retention
-  is set, and said on every export.
+  machine. What leaves the endpoint as events names those trees alone; what it sampled of everything else stays
+  on the machine as one file, the latest inventory, holding for each process its program's name, its process id
+  and when it started, and nothing more. The product says both in plain words to the user and to the
+  administrator. A collection on request does take every process and its connections, and is recorded (T-7); the
+  inventory is part of a collection only as that. The strict mode of a protected path keeps a reach by any
+  process, and is chosen per path. What a user is shown of the findings on their machine is the policy's choice
+  (D-6); the default the Table builds is all of them, and a policy that shows none is recorded with who chose
+  it. Retention is set, and said on every export.
 - **Left.** An AI agent's tree shows what a person asked the agent to do. That is what the product is for, and
   it is also knowledge about that person; the roles and the administrators' record are what stands between the
   two. Whether a person may be watched without being told at all is the commander's (O-6).
-- **Measured.** Nothing: not built.
-- **Not measured.** All of it; and first, before the server's ingest is designed: what the record of Raqib
-  0.17.0 holds of processes that are in no AI agent's tree.
+- **Measured.** On Linux x64, Windows x64 and Windows ARM64, Raqib 0.17.0, three rounds with no AI agent run
+  (the trees were the machine's own programs told as candidates): the events named 3 processes of 61 to 67
+  records a round on Linux and 5 of 220 to 237 on Windows - the trees and nothing else, a process's only text in
+  them its program's name; the latest inventory listed 41 and 147 to 148 processes, each by program's name,
+  process id and start, 34 and 133 to 134 of them in no tree.
+- **Not measured.** With an AI agent at work: what its tree's events and its own file name of its children and
+  their commands. A machine with a person at it. macOS. Everything of the server's side.
 
 ### T-17 The first meeting, and a certificate's life
 
@@ -553,7 +558,8 @@ what a system gives. The list names the larger ones; the entries are the text.
 - T-12: no model until a tenant chooses one; a model has no tool and no credential.
 - T-13: limits per endpoint, per tenant and per source, and a told wait.
 - T-15: the layer "asked" writes with the user's rights, from the status app; the record carries a path's label.
-- T-16: what is kept of processes that are no AI agent's is read of the engine and said in the product.
+- T-16: the events name AI agents' trees alone; the inventory stays on the machine and enters a collection only
+  as a collection of processes.
 - T-17: the authority's fingerprint travels with the package and the package key's public half inside it; no
   token is kept for a way back.
 - T-18: event text shown as text everywhere; bounded sessions; what an API token may and may not do.
