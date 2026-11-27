@@ -9,17 +9,20 @@ dates: each task is small, built, reviewed by a fresh reader, measured, and merg
 The decisions, the architecture, the rules of a session. Next in this phase:
 
 - The threat model (docs/THREAT_MODEL.md).
-- The gate (`tools/gate.sh`) and CI on the three systems.
-- The engine pinned: Raqib at a named version, consumed as a dependency.
+- The gate (`tools/gate.sh`) and CI on the three systems, and the engine pinned: Raqib at a named commit,
+  consumed as a dependency (docs/specs/ADR-0001-the-gate-and-the-engine-pinned.md; the task P0.1, in building).
 - Three measurements the design rests on - done 2026-11-26, docs/measurements/2026-11-26-phase0.md: the
   engine packed costs 25 to 59 MiB on disk and about 35 to 40 MiB of memory in a watch; it runs with the
   system's rights on Windows as it is; macOS gives a system's daemon every process and its sockets with no
   entitlement. Found on the way, each an engine task before Phase 1: packed, the Linux watch loses its
   process events (said by the watch itself); a notice from the system's own session reaches nobody; the
   engine has no reader for macOS.
-- The engine's tasks that followed (docs/measurements/2026-11-27-engine.md): the packed engine keeps its
-  process events (Raqib 0.8.1, landed); a packed engine hands nothing of its packer to what it starts (0.8.2,
-  landed); the watch as a real service of Windows - its runner landed (0.9.0), the rest in building.
+- The engine's tasks that followed (docs/measurements/2026-11-27-engine.md), all landed: the packed engine keeps
+  its process events (Raqib 0.8.1); a packed engine hands nothing of its packer to what it starts (0.8.2); the
+  watch as a real service of Windows - its runner (0.9.0), a killed service started again with the gap said
+  (0.10.0), the check of whose the code is (0.11.0 to 0.14.0), and status, install and remove by the engine's
+  own commands, with no rights needed to ask (0.15.0 to 0.17.0). Still to come in the engine, before Phase 2: a
+  live reader for macOS.
 
 ## Phase 1 - the first fleet
 
