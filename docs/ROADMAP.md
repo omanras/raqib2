@@ -19,7 +19,7 @@ The decisions, the architecture, the rules of a session. Next in this phase:
   engine has no reader for macOS.
 - The engine's tasks that followed (docs/measurements/2026-11-27-engine.md): the packed engine keeps its
   process events (Raqib 0.8.1, landed); a packed engine hands nothing of its packer to what it starts (0.8.2,
-  landed); the watch as a real service of Windows (measured on x64 and ARM64, in building).
+  landed); the watch as a real service of Windows - its runner landed (0.9.0), the rest in building.
 
 ## Phase 1 - the first fleet
 
