@@ -50,7 +50,8 @@ Splunk takes.
 - Groups and policies; rules with versions, a dry run, a rollout in stages.
 - Protected paths (D-5), layers "asked" and "watched" (docs/specs/PROTECTED-PATHS.md), after its three
   measurements. The administrator's switch per group. The finding `PROTECTED-PATH`.
-- The agent's update from the server: signed packages, rings, a way back.
+- The agent's update from the server: signed packages, rings, a way back. It waits for the package key (O-5);
+  until then an organisation updates as it installed.
 - A first macOS agent (sampling), its package and its status app.
 
 ## Phase 3 - investigation
@@ -77,4 +78,5 @@ Splunk takes.
 - Blocking a protected path on Windows (O-1): a driver in the kernel.
 - Any response action (D-1).
 - Signed Windows packages and notarised macOS packages; macOS's deep events (O-2).
+- The package key (O-5); whether a person is always told (O-6); secrets in command lines (O-7).
 - Splunk run on the rig (O-4).

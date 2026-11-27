@@ -59,6 +59,9 @@ allowed, and said); and what a refused agent does next is recorded.
 - **Time.** Between the open and the notice there is an interval; "watched" tells, it does not prevent.
 - **The same user.** An agent runs as the person who started it. File permissions cannot tell the two apart;
   that is why this needs the operating system's own events and not an access list.
+- **A protection lifted by an agent.** The status app runs as the person, and so does an AI agent. An agent can
+  take a protection away through the person's own app, and from then on a reach of that path is no finding. What
+  is held is that the lifting is always told to the person and seen by the console (docs/THREAT_MODEL.md, T-10).
 - **What could not be watched.** A path on a share, a file system that gives no events, a mark that could not
   be set, a queue that overflowed: each is said for that path, to the user and to the console, as a path that
   is NOT protected now (CLAUDE.md rule 4).

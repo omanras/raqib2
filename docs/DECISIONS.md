@@ -56,11 +56,30 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
 - **O-4 Splunk on the rig.** Running Splunk's trial container in CI means accepting its licence terms under
   the commander's account (asked 2026-11-20 for Raqib, still open). Until yes, Splunk content is written from
   documentation and said as not run.
-- **O-5 The package key.** The endpoint's service will take code from a server only when it is signed by a key
-  of the product's own, apart from O-2 (docs/THREAT_MODEL.md, T-8). Who holds that key, on what, and who may
-  sign with it. Until it exists no update travels from a server; an organisation updates as it installed.
-- **O-6 Told or not.** Whether a person may be watched without being told at all: a policy may silence notices
-  (ARCHITECTURE); whether the status app still shows that the service runs, and whether an administrator may
-  hide it, is not ruled (docs/THREAT_MODEL.md, T-16). The Table recommends: it always shows; no hidden mode.
-- **O-7 Secrets in command lines.** Whether a tenant's policy may mask part of a command before it leaves the
-  endpoint, and its costs to the chain's check, to collections and to exports (docs/THREAT_MODEL.md, T-11).
+- **O-5 The package key.** The service will take code only when it is signed by a key of the product's own
+  (docs/THREAT_MODEL.md, T-8). Who holds that key, on what, and who may sign with it, is the commander's. Its
+  costs: the public half is fixed inside each installed package, so a key that is lost ends the update road for
+  every service installed with it, and a key that is taken means installing again everywhere; one key reaches
+  every organisation that runs the product; and until it exists a fix reaches machines only as fast as each
+  organisation installs again. The Table's recommendation: a key made and kept off every networked machine, used
+  by hand for each release, with a second key's public half built in beside it from the first day so that losing
+  one is not the end of the road.
+- **O-6 May a person be watched without being told at all?** The founding order asks for "a status the end user
+  can see"; ARCHITECTURE lets a policy show a user no notices, so that an investigation of a person can run. Not
+  ruled: whether the status app still shows that the service runs; whether it shows that a policy changed;
+  whether an administrator may hide it altogether; and whether, under such a policy, a reach of the person's own
+  protected path is still told to them. The Table's recommendation: notices of findings may be silenced by a
+  recorded policy; the status app always shows that the service runs and since when; under such a policy it
+  shows nothing of findings or of the policy, and its list of protected paths says in plain words that reaches
+  are not shown on this machine; a protection lifted is always told (docs/THREAT_MODEL.md, T-10); there is no
+  hidden mode. A product that can hide itself is a different product, and would change the founding order
+  (docs/THREAT_MODEL.md, T-16).
+- **O-7 Secrets in command lines.** A command line sometimes holds a password, and events leave for a third
+  party's SIEM. Masking on the endpoint has costs: a masked line no longer matches its run's chain; a hash of
+  the whole line sent beside it would let a short secret be guessed and confirmed; it changes the event contract
+  and the engine's chain, which is the engine's to change first (rule 9); named patterns miss what they do not
+  name; and the whole line still leaves in a collection or an export unless those are masked too. The Table's
+  recommendation: do not mask on the endpoint. The organisation's own server holds the line whole, as its
+  endpoints do; a tenant's policy masks, by named patterns, what leaves that server for a third party - an
+  output, a webhook, a model, an export - with every masking counted and said. Masking on the endpoint stays
+  possible later, as an engine task of its own (docs/THREAT_MODEL.md, T-11).
