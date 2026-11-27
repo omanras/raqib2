@@ -1,20 +1,23 @@
-# The gate of Raqib 2 on the three systems (ADR-0001, decision 6).
-# Linux and Windows at every push; macOS at pushes to main and when asked by hand (workflow_dispatch), because
-# a macOS minute of this private repository is counted as ten. A job's colour is not its claims: the Windows and
-# macOS logs are read, not assumed. The engine's pin is read from pyproject.toml and is not written here.
+# The gate of Raqib 2 on the three systems (ADR-0001, decision 6, and Amendment A, A-11).
+# Linux and Windows at every push to a branch (not to a tag); macOS at pushes to main; all three when asked by hand
+# (workflow_dispatch), which is how a branch is read before its merge. A macOS minute of this private repository is
+# counted as ten. A job's colour is not its claims: the Windows and macOS logs are read, not assumed. The engine's
+# pin and pytest's version are read from pyproject.toml and are not written here.
 name: gate
 
 on:
   push:
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same branch ends the run before it: its minutes are the commander's.
+# A run is one of a group named by its event and its ref. Only a push to a branch that is not main ends the run
+# before it; a run asked by hand, and a run on main, are never ended by another.
 concurrency:
-  group: gate-${{ github.ref }}
-  cancel-in-progress: true
+  group: gate-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
@@ -35,9 +38,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest and the engine at the pin (the dependency line read from pyproject.toml)
+      - name: Install the engine at the pin and pytest at its version (both read from pyproject.toml)
         run: |
-          python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pytest', *deps])"
+          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['dependencies'], *project['optional-dependencies']['test']])"
       - name: The gate
         run: python tools/gate.py
 
@@ -55,9 +58,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest and the engine at the pin (the dependency line read from pyproject.toml)
+      - name: Install the engine at the pin and pytest at its version (both read from pyproject.toml)
         run: |
-          python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pytest', *deps])"
+          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['dependencies'], *project['optional-dependencies']['test']])"
       - name: The gate
         run: python tools/gate.py
 
@@ -76,8 +79,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest and the engine at the pin (the dependency line read from pyproject.toml)
+      - name: Install the engine at the pin and pytest at its version (both read from pyproject.toml)
         run: |
-          python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pytest', *deps])"
+          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['dependencies'], *project['optional-dependencies']['test']])"
       - name: The gate
         run: python tools/gate.py

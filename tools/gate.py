@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The gate of Raqib 2 (ADR-0001): it says whether a commit may land.
+"""The gate of Raqib 2 (ADR-0001 and its Amendment A): it says whether a commit may land.
 
-One Python program, standard library only, the same lines of code on Linux, Windows and macOS. It reads: it
-installs nothing, calls no network, and changes nothing it reads. It prints one line per check, `ok` or `FAIL`,
-with the file and line of each offence under a FAIL; then the lines of what it cannot see; then `GATE: GREEN`
-(exit 0) or `GATE: RED` (exit 1). A check that cannot run where it is says so as a failure, never as a pass.
+One Python program, standard library only, the same lines of code on Linux, Windows and macOS. It reads what git
+tracks; it installs nothing and calls no network, and the tests it starts write no bytecode. It prints one line
+per check, `ok` or `FAIL`, with the file and line of each offence under a FAIL; then the lines of what it does
+not see; then `GATE: GREEN` (exit 0) or `GATE: RED` (exit 1). A check that cannot run, or that raises, is that
+check failed and never a pass; the other checks still run.
 
 Usage: python tools/gate.py [ROOT]      (ROOT is the tree this file is in, unless another is given)
 """
@@ -26,28 +27,47 @@ from collections import namedtuple
 HANDOFF = "HANDOFF.md"
 HANDOFF_MAX_LINES = 30
 ASCII_FREE = "docs/"
+LINK_MODE = "120000"
 
-# The gate's own lists for check (c). An exception is never a comment beside the offending line: it is a change
-# of these lists, in a commit the Table reviews (ADR-0001, decision 4).
+# The gate's own lists. An exception is never a comment beside the offending line: it is a change of these lists,
+# in a commit the Table reviews (ADR-0001, decision 4).
 PUBLIC_HOSTS = ("github.com",)
 EXAMPLE_DOMAINS = ("example.com", "example.net", "example.org")
 RESERVED_SUFFIXES = (".example", ".invalid", ".test", ".localhost")
-PLACEHOLDER_USERS = ("user", "alice", "bob")
+# The name after a user's folder: decision 4's three, and folders every such system has, no person's (A-9).
+# Compared exactly after /home/ and /Users/; without regard to case after the Windows users folder.
+PLACEHOLDER_USERS = ("user", "alice", "bob", "Public", "Default", "Shared", "linuxbrew")
 MADE_UP_SID = "S-1-5-21-1000000001-1000000002-1000000003-1001"
 DOCUMENTATION_NETWORKS = tuple(
     ipaddress.ip_network(net) for net in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
 )
+# Addresses allowed beside decision 4's (A-7), each with why. Any other is a change of this list.
+WELL_KNOWN_ADDRESSES = {
+    "255.255.255.255": "the limited broadcast address",
+    "255.0.0.0": "a whole-byte mask",
+    "255.255.0.0": "a whole-byte mask",
+    "255.255.255.0": "a whole-byte mask",
+    "169.254.169.254": "the link-local address cloud machines ask their own settings of (THREAT_MODEL, T-11)",
+}
+# Tracked files that must not be text (an image), by exact path, each with why (A-3). The list starts empty.
+NOT_TEXT_FILES = {}
+# A tracked file named as a key store is refused by its name (A-8).
+KEY_STORE_SUFFIXES = (".key", ".p12", ".pfx", ".ppk", ".jks", ".keystore")
 
-# What the gate cannot see, said before the verdict on every run (decisions 2 and 5).
-NOT_SEEN_BY_C = (
-    "not seen by check (c): a host name or a person's name written in plain prose, with no URL, path or mail "
-    "address around it"
+# What the gate does not see, said before the verdict on every run, one line each (A-10; decision 2).
+NOT_SEEN = (
+    "a name in plain prose",
+    "a name built from parts when a program runs",
+    "a user and a host written with no dot, a share's path, an account's name inside a public site's URL",
+    "an IPv4 address not written as four numbers, and an IPv6 address of short groups around one double colon",
+    "a file not yet added (the gate reads what git tracks: it is run after `git add`)",
+    "the engine's files against its commit",
 )
 ENGINE_NOT_CHECKED = (
-    "not checked by check (e): that the files installed are the files of that commit - the installed engine's "
-    "files are not compared with its commit; the record is pip's word, written at install, and a later hand in "
-    "the folder is not seen by it"
+    "not seen: " + NOT_SEEN[-1] + " - that the files installed are the files of that commit is not checked; the "
+    "record is pip's word, written at install, and a later hand in the folder is not seen by it"
 )
+UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
 
 # The three answers of check (e), word for word (decision 2).
 THE_PINNED = "THE PINNED ENGINE"
@@ -62,16 +82,27 @@ TITLE_E = "(e) the engine"
 TITLE_F = "(f) the tests pass (python -m pytest)"
 TITLE_G = "(g) the tree read is the tracked tree (git ls-files)"
 
-URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*)://([^\s/?#\"'`<>()\[\]{}\\|^]*)")
+# A URL: its scheme; its authority, read up to the first slash, white space or quote, braces and angle brackets
+# included (A-2); and the rest of it, which the folder rule does not read (A-9).
+URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*)://([^\s/?#\"'`\\()\[\]|^,;]*)([^\s\"'`<>()]*)")
+VARIABLE_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[^%\s]+%|\{[^}]*\}|<[^>]*>|\*")
+MADE_UP_LABEL = "variable"
 MAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9-])"
 )
 IPV4_RE = re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9]|\.[0-9])")
-IPV6_RE = re.compile(r"(?<![0-9A-Za-z_.:])(?>[0-9A-Fa-f.:]{2,})(?![0-9A-Za-z_])")
+HEX_RUN_RE = re.compile(r"[0-9A-Fa-f:.]+")
+HEX_GROUP_RE = re.compile(r"[0-9A-Fa-f]{3,}")
 FOLDER_RE = re.compile(r"/home/|/Users/|(?i:(?<![A-Za-z])[A-Za-z]:(?:\\+|/)users(?:\\+|/))")
 FOLDER_NAME_RE = re.compile(r"[^\s/\\\"'`<>(){}\[\],;:|*$%]*")
-SID_RE = re.compile(r"(?<![A-Za-z0-9-])[Ss]-1-5-21(?:-[0-9]+)+")
-KEY_RE = re.compile("-" * 5 + r"BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY" + "-" * 5)
+SID_RE = re.compile(r"(?<![A-Za-z0-9-])[Ss]-1-(?:5-21|12-1)(?:-[0-9]+)+")
+KEY_LINE_RES = (
+    re.compile("-" * 5 + r"BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*" + "-" * 5),  # PEM, a PGP block's included
+    re.compile("-" * 4 + r" BEGIN [A-Z0-9 ]*PRIVATE KEY " + "-" * 4),  # the SSH2 form
+    re.compile(r"PuTTY-User-Key-File-[0-9]+:"),  # a PuTTY key file's first line
+)
+OUTCOME_RE = re.compile(r"([0-9]+) ([a-z]+)")
+NOT_OUTCOMES = ("passed", "warning", "warnings")
 
 Result = namedtuple("Result", "ok title detail offences unseen", defaults=((), None))
 Pin = namedtuple("Pin", "repository commit version")
@@ -93,8 +124,16 @@ def _read(root, path):
         return None
 
 
+def _lines(data):
+    """The one way lines are counted and numbered: split at each newline; a last newline ends the last line."""
+    lines = data.split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    return lines
+
+
 def _numbered(data):
-    return enumerate(data.split(b"\n"), 1)
+    return enumerate(_lines(data), 1)
 
 
 def _result(title, offences, read, unseen=None):
@@ -105,13 +144,15 @@ def _result(title, offences, read, unseen=None):
 
 
 # --- (a) ---------------------------------------------------------------------------------------------------------
-def check_handoff(root, files):
+def check_handoff(root, files, links=()):
     if HANDOFF not in files:
         return Result(False, TITLE_A, "HANDOFF.md is not in the tracked tree")
+    if HANDOFF in links:
+        return Result(False, TITLE_A, "HANDOFF.md is a symbolic link (see (g))")
     data = _read(root, HANDOFF)
     if data is None:
         return Result(False, TITLE_A, "HANDOFF.md is tracked but cannot be read")
-    count = len(data.splitlines())
+    count = len(_lines(data))
     if count > HANDOFF_MAX_LINES:
         offence = "HANDOFF.md:%d: line %d of %d; at most %d" % (
             HANDOFF_MAX_LINES + 1, HANDOFF_MAX_LINES + 1, count, HANDOFF_MAX_LINES)
@@ -120,10 +161,14 @@ def check_handoff(root, files):
 
 
 # --- (b) ---------------------------------------------------------------------------------------------------------
-def check_ascii(root, files):
+def check_ascii(root, files, links=()):
     offences, read = [], 0
     for path in files:
         if path.startswith(ASCII_FREE):
+            continue
+        if not path.isascii():
+            offences.append("%s: its path is not ASCII" % path)
+        if path in links:
             continue
         data = _read(root, path)
         if data is None:
@@ -149,10 +194,10 @@ def host_allowed(host):
 
 
 def address_allowed(address):
-    """An address of the documentation ranges, loopback, or the unspecified address."""
+    """Decision 4's addresses (the documentation ranges, loopback, unspecified), and A-7's list."""
     if address.version == 6 and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
-    if address.is_loopback or address.is_unspecified:
+    if address.is_loopback or address.is_unspecified or str(address) in WELL_KNOWN_ADDRESSES:
         return True
     return any(address in net for net in DOCUMENTATION_NETWORKS if net.version == address.version)
 
@@ -167,31 +212,49 @@ def _is_address(text):
     return True
 
 
-def _url_offences(authority, after):
+def _url_offences(authority, before):
+    """A-2: an at-sign is refused whatever stands before it; an authority wholly one variable form names nothing;
+    in any other, each variable form is read as one made-up label and what results is held to the host rule."""
     found = []
-    authority = authority.rstrip(".,;:!")
+    if before == "<" and authority.endswith(">") and authority.count(">") > authority.count("<"):
+        authority = authority[:-1]
+    authority = authority.rstrip(".:!")
     if "@" in authority:
         found.append("a URL carries a user before its host")
         authority = authority.rpartition("@")[2]
-    if not authority or after in ("{", "<") or any(sign in authority for sign in "$%*"):
+    if not authority or VARIABLE_RE.fullmatch(authority):
         return found
-    host = authority.partition(":")[0].rstrip(".")
+    host = VARIABLE_RE.sub(MADE_UP_LABEL, authority).partition(":")[0].rstrip(".")
     if host and not _is_address(host) and not host_allowed(host):
         found.append("the host of a URL is not a name the gate allows: %s" % _show(host))
     return found
 
 
-def _ipv6(text):
-    for candidate in (text, text.rstrip(".")):
+def ipv6_in(run):
+    """A-7: the IPv6 address in one longest run of hex digits, colons and dots, tried as it stands and with one
+    colon or dot taken from either end; an address where it parses and holds a group of three or more hex digits
+    or three or more colons. Returns (address, text) or None."""
+    candidates = [run]
+    if run[:1] in (":", "."):
+        candidates.append(run[1:])
+    if run[-1:] in (":", "."):
+        candidates.append(run[:-1])
+    if len(run) > 2 and run[:1] in (":", ".") and run[-1:] in (":", "."):
+        candidates.append(run[1:-1])
+    for text in candidates:
+        if text.count(":") < 2:
+            continue
         try:
-            return ipaddress.IPv6Address(candidate)
+            address = ipaddress.IPv6Address(text)
         except ValueError:
-            pass
+            continue
+        if text.count(":") >= 3 or any(HEX_GROUP_RE.fullmatch(group) for group in text.split(":")):
+            return address, text
     return None
 
 
-def _folder_name(rest):
-    """The user's name after /home/, /Users/ or <drive>:\\Users\\, or None when it is a placeholder or absent."""
+def _folder_name(rest, windows):
+    """The user's name after /home/, /Users/ or the Windows users folder, or None where it is a placeholder."""
     if not rest or rest[0] in "$*":
         return None
     for opening, closing in (("<", ">"), ("{", "}"), ("%", "%")):
@@ -201,17 +264,24 @@ def _folder_name(rest):
             rest = rest[1:]
             break
     name = FOLDER_NAME_RE.match(rest).group().rstrip(".")
-    if not name or name in PLACEHOLDER_USERS:
+    if not name:
+        return None
+    if windows:
+        if name.lower() in [placeholder.lower() for placeholder in PLACEHOLDER_USERS]:
+            return None
+    elif name in PLACEHOLDER_USERS:
         return None
     return name
 
 
 def name_offences(line):
-    """Every real-looking address, host or user's name on one line of text (decision 4 (c))."""
-    found, authorities = [], []
+    """Every real-looking address, host or user's name on one line of text (decision 4 (c), A-2, A-7, A-9)."""
+    found, authorities, urls = [], [], []
     for match in URL_RE.finditer(line):
         authorities.append(match.span(2))
-        found.extend(_url_offences(match.group(2), line[match.end():match.end() + 1]))
+        urls.append(match.span())
+        before = line[match.start() - 1] if match.start() else ""
+        found.extend(_url_offences(match.group(2), before))
     for match in MAIL_RE.finditer(line):
         if any(start <= match.start() < end for start, end in authorities):
             continue
@@ -223,15 +293,15 @@ def name_offences(line):
             continue
         if not address_allowed(ipaddress.IPv4Address(".".join(str(part) for part in parts))):
             found.append("an IPv4 address outside the documentation ranges: %s" % _show(match.group()))
-    for match in IPV6_RE.finditer(line):
-        text = match.group()
-        if text.count(":") < 2:
-            continue
-        address = _ipv6(text)
-        if address is not None and not address_allowed(address):
-            found.append("an IPv6 address outside the documentation range: %s" % _show(text.rstrip(".")))
+    for match in HEX_RUN_RE.finditer(line):
+        seen = ipv6_in(match.group())
+        if seen is not None and not address_allowed(seen[0]):
+            found.append("an IPv6 address outside the documentation range: %s" % _show(seen[1]))
     for match in FOLDER_RE.finditer(line):
-        name = _folder_name(line[match.end():])
+        if any(start <= match.start() < end for start, end in urls):
+            continue
+        windows = match.group() not in ("/home/", "/Users/")
+        name = _folder_name(line[match.end():], windows)
         if name is not None:
             found.append("the name after %s is not a placeholder: %s" % (match.group(), _show(name)))
     for match in SID_RE.finditer(line):
@@ -240,31 +310,59 @@ def name_offences(line):
     return found
 
 
-def check_names(root, files):
+def _not_text(data):
+    if b"\x00" in data:
+        return "it holds a zero byte"
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "it is not UTF-8"
+    return None
+
+
+def check_names(root, files, links=()):
     offences, read = [], 0
     for path in files:
+        for reason in name_offences(path):
+            offences.append("%s: in its path: %s" % (path, reason))
+        if path in links:
+            continue
         data = _read(root, path)
         if data is None:
             offences.append("%s: tracked but cannot be read" % path)
             continue
+        if path in NOT_TEXT_FILES:
+            continue
+        why = _not_text(data)
+        if why:
+            offences.append("%s: not read as text (%s): its names were not seen" % (path, why))
+            continue
         read += 1
         for number, raw in _numbered(data):
-            for reason in name_offences(raw.decode("utf-8", "replace")):
+            for reason in name_offences(raw.decode("utf-8")):
                 offences.append("%s:%d: %s" % (path, number, reason))
-    return _result(TITLE_C, offences, read, NOT_SEEN_BY_C)
+    return _result(TITLE_C, offences, read)
 
 
 # --- (d) ---------------------------------------------------------------------------------------------------------
-def check_keys(root, files):
+def check_keys(root, files, links=()):
     offences, read = [], 0
     for path in files:
+        lowered = path.lower()
+        for suffix in KEY_STORE_SUFFIXES:
+            if lowered.endswith(suffix):
+                offences.append("%s: named as a key store (%s)" % (path, suffix))
+                break
+        if path in links:
+            continue
         data = _read(root, path)
         if data is None:
             offences.append("%s: tracked but cannot be read" % path)
             continue
         read += 1
         for number, raw in _numbered(data):
-            if KEY_RE.search(raw.decode("latin-1")):
+            text = raw.decode("latin-1")
+            if any(pattern.search(text) for pattern in KEY_LINE_RES):
                 offences.append("%s:%d: a private key begins here" % (path, number))
     return _result(TITLE_D, offences, read)
 
@@ -283,34 +381,53 @@ def read_pin(root):
 
 
 class InstalledEngine:
-    """The reader of the installed engine: the version it says of itself, and the record pip wrote of its commit."""
+    """The reader of the installed engine: the version it says of itself and where it was imported from, and the
+    record pip wrote of its commit and the files of its distribution."""
 
     def __init__(self, module="raqib", distribution="raqib"):
         self.module = module
         self.distribution = distribution
 
-    def version(self):
+    def _module(self):
         try:
-            engine = importlib.import_module(self.module)
+            return importlib.import_module(self.module)
         except ImportError as exc:
             raise Unknown("no engine is installed (%s cannot be imported: %s)" % (self.module, type(exc).__name__))
         except Exception as exc:
             raise Unknown("the engine fails when it is imported (%s)" % type(exc).__name__)
-        version = getattr(engine, "__version__", None)
+
+    def _distribution(self):
+        try:
+            return importlib.metadata.distribution(self.distribution)
+        except importlib.metadata.PackageNotFoundError:
+            raise Unknown("no installed distribution named %s is found" % self.distribution)
+
+    def version(self):
+        version = getattr(self._module(), "__version__", None)
         if not isinstance(version, str) or not version:
             raise Unknown("the installed engine says no version of itself")
         return version
 
+    def location(self):
+        path = getattr(self._module(), "__file__", None)
+        if not path:
+            raise Unknown("the engine imported has no file")
+        return path
+
     def record(self):
         try:
-            text = importlib.metadata.distribution(self.distribution).read_text("direct_url.json")
-        except importlib.metadata.PackageNotFoundError:
-            raise Unknown("no installed distribution named %s is found" % self.distribution)
-        except OSError as exc:
-            raise Unknown("its direct_url.json cannot be read (%s)" % type(exc).__name__)
+            text = self._distribution().read_text("direct_url.json")
+        except (OSError, ValueError) as exc:
+            raise Unknown("its direct_url.json cannot be read or decoded (%s)" % type(exc).__name__)
         if text is None:
             raise Unknown("its distribution holds no direct_url.json")
         return text
+
+    def files(self):
+        distribution = self._distribution()
+        if distribution.files is None:
+            raise Unknown("its distribution lists no files")
+        return [str(distribution.locate_file(path)) for path in distribution.files]
 
 
 def commit_of(record):
@@ -325,35 +442,59 @@ def commit_of(record):
     return commit
 
 
+def _same_file(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
 def check_engine(reader, pin):
-    """THE PINNED ENGINE, NOT THE PINNED ENGINE or NOT KNOWN, from what `reader` reads (decision 2)."""
+    """THE PINNED ENGINE, NOT THE PINNED ENGINE or NOT KNOWN, from what `reader` reads (decision 2, A-5, A-6)."""
+    def answer(ok, detail):
+        return Result(ok, TITLE_E, detail, (), ENGINE_NOT_CHECKED)
     try:
         version = reader.version()
     except Unknown as exc:
-        return Result(False, TITLE_E, "%s: %s" % (NOT_KNOWN, exc), (), ENGINE_NOT_CHECKED)
+        return answer(False, "%s: %s" % (NOT_KNOWN, exc))
     try:
         commit = commit_of(reader.record())
     except Unknown as exc:
-        detail = "%s: the installed engine (version %s) carries no record of its commit: %s" % (
-            NOT_KNOWN, _show(version), exc)
-        return Result(False, TITLE_E, detail, (), ENGINE_NOT_CHECKED)
+        return answer(False, "%s: the installed engine (version %s) carries no record of its commit: %s"
+                      % (NOT_KNOWN, _show(version), exc))
+    try:
+        location = reader.location()
+        files = set(_same_file(path) for path in reader.files())
+    except Unknown as exc:
+        return answer(False, "%s: the engine imported cannot be matched to the one installed: %s" % (NOT_KNOWN, exc))
+    if _same_file(location) not in files:
+        return answer(False, "%s: the engine imported is not the one installed: it was imported from %s, which is "
+                      "not a file of the distribution whose record was read" % (NOT_KNOWN, location))
     differs = []
     if version != pin.version:
         differs.append("the version differs: installed %s, pinned %s" % (_show(version), _show(pin.version)))
     if commit != pin.commit:
         differs.append("the commit differs: installed %s, pinned %s" % (_show(commit), _show(pin.commit)))
     if differs:
-        return Result(False, TITLE_E, "%s: %s" % (NOT_THE_PINNED, "; ".join(differs)), (), ENGINE_NOT_CHECKED)
-    detail = "%s: version %s, commit %s" % (THE_PINNED, pin.version, pin.commit)
-    return Result(True, TITLE_E, detail, (), ENGINE_NOT_CHECKED)
+        return answer(False, "%s: %s" % (NOT_THE_PINNED, "; ".join(differs)))
+    return answer(True, "%s: version %s, commit %s" % (THE_PINNED, pin.version, pin.commit))
+
+
+def _engine(root, reader, pin):
+    if pin is None:
+        try:
+            pin = read_pin(root)
+        except (OSError, SyntaxError, ValueError, KeyError) as exc:
+            return Result(False, TITLE_E, "the pin cannot be read from raqib2/engine.py (%s)" % type(exc).__name__)
+    return check_engine(reader or InstalledEngine(), pin)
 
 
 # --- (f) ---------------------------------------------------------------------------------------------------------
 def run_pytest(root):
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    """The tests' run (A-4): no PYTEST_ADDOPTS or PYTEST_PLUGINS, no bytecode written; standard output alone."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=root,
                           capture_output=True, env=env)
-    return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
+    return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
 def check_tests(root, runner=None, pytest_found=None):
@@ -363,11 +504,16 @@ def check_tests(root, runner=None, pytest_found=None):
         return Result(False, TITLE_F, "pytest is not installed for this Python: the tests cannot run here")
     code, output = (runner or run_pytest)(root)
     lines = [line.strip() for line in output.splitlines() if line.strip()]
-    summary = lines[-1].strip("= ") if lines else "pytest said nothing"
-    count = re.search(r"([0-9]+) passed", summary)
-    if code == 0 and count and int(count.group(1)) > 0:
-        return Result(True, TITLE_F, summary)
+    summary = lines[-1].strip("= ") if lines else "pytest said nothing on its standard output"
+    counts = OUTCOME_RE.findall(summary.partition(" in ")[0])
+    passed = sum(int(number) for number, word in counts if word == "passed")
+    others = ["%s %s" % (number, word) for number, word in counts if word not in NOT_OUTCOMES]
     offences = tuple(line for line in lines if line.startswith(("FAILED ", "ERROR ")))
+    if code == 0 and passed > 0 and not others:
+        return Result(True, TITLE_F, summary)
+    if others:
+        return Result(False, TITLE_F, "not every test passed - %s; a test that did not run is not a test that "
+                      "passed (pytest exit %d): %s" % (", ".join(others), code, summary), offences)
     if code == 5:
         return Result(False, TITLE_F, "no test ran (%s)" % summary, offences)
     if code == 0:
@@ -383,8 +529,38 @@ def _git_env():
     return env
 
 
+def _first_line(data):
+    text = data.decode("utf-8", "replace").strip()
+    return text.splitlines()[0] if text else "nothing"
+
+
+def parse_ls_files(output):
+    """(mode, path) for each tracked path in the output of `git ls-files -s -z`, each path once."""
+    entries, seen = [], set()
+    for item in output.decode("utf-8", "surrogateescape").split("\0"):
+        meta, _, path = item.partition("\t")
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        entries.append((meta.split(" ")[0], path))
+    return entries
+
+
+def judge_tracked(entries):
+    """The line of check (g) for the tracked paths and their modes: a symbolic link is refused (A-3)."""
+    if not entries:
+        return None, Result(False, TITLE_G, "git ls-files lists no file")
+    links = [path for mode, path in entries if mode == LINK_MODE]
+    detail = "%d files listed by git ls-files" % len(entries)
+    if links:
+        offences = tuple("%s: a symbolic link, refused: the gate does not follow it, and a link is not the same "
+                         "thing on every system" % path for path in links)
+        return entries, Result(False, TITLE_G, "%s, %d of them symbolic links" % (detail, len(links)), offences)
+    return entries, Result(True, TITLE_G, detail)
+
+
 def list_tracked(root, git="git"):
-    """The tracked files under `root` by `git ls-files`, or None, with the line of check (g)."""
+    """The tracked (mode, path) entries under `root` by `git ls-files`, or None, with the line of check (g)."""
     def run(*args):
         return subprocess.run([git, "-C", root] + list(args), capture_output=True, env=_git_env())
     try:
@@ -393,46 +569,50 @@ def list_tracked(root, git="git"):
         return None, Result(False, TITLE_G, "git cannot be run here (%s): the tracked tree cannot be listed"
                             % type(exc).__name__)
     if top.returncode != 0:
-        return None, Result(False, TITLE_G, "the root given is not a git checkout")
+        return None, Result(False, TITLE_G, "the root given is not a git checkout git will read: git says: %s"
+                            % _first_line(top.stderr))
     if top.stdout.strip():
         return None, Result(False, TITLE_G, "the root given is inside a git checkout but is not its top")
-    listed = run("ls-files", "-z")
+    listed = run("ls-files", "-s", "-z")
     if listed.returncode != 0:
-        return None, Result(False, TITLE_G, "git ls-files failed (exit %d)" % listed.returncode)
-    files = [path for path in listed.stdout.decode("utf-8", "surrogateescape").split("\0") if path]
-    if not files:
-        return None, Result(False, TITLE_G, "git ls-files lists no file")
-    return files, Result(True, TITLE_G, "%d files listed by git ls-files" % len(files))
+        return None, Result(False, TITLE_G, "git ls-files failed (exit %d): git says: %s"
+                            % (listed.returncode, _first_line(listed.stderr)))
+    return judge_tracked(parse_ls_files(listed.stdout))
 
 
 # --- the gate ----------------------------------------------------------------------------------------------------
+def _guarded(title, check, *args):
+    """A check that raises is that check failed, with the kind and the words (A-5)."""
+    try:
+        return check(*args)
+    except Exception as exc:
+        return Result(False, title, "the check raised %s: %s" % (type(exc).__name__, exc))
+
+
 def gate(root, reader=None, runner=None, pytest_found=None, pin=None, git="git"):
     """Run every check on the tree at `root`; return the exit code and the lines to print."""
-    files, tracked = list_tracked(root, git)
+    try:
+        entries, tracked = list_tracked(root, git)
+    except Exception as exc:
+        entries, tracked = None, Result(False, TITLE_G, "the check raised %s: %s" % (type(exc).__name__, exc))
     results = []
-    if files is None:
+    if entries is None:
         for title in (TITLE_A, TITLE_B, TITLE_C, TITLE_D):
             results.append(Result(False, title, "cannot run: the tracked tree is not known (see (g))"))
     else:
-        results += [check_handoff(root, files), check_ascii(root, files), check_names(root, files),
-                    check_keys(root, files)]
-    if pin is None:
-        try:
-            pin = read_pin(root)
-        except (OSError, SyntaxError, ValueError, KeyError) as exc:
-            pin = exc
-    if isinstance(pin, Exception):
-        results.append(Result(False, TITLE_E, "the pin cannot be read from raqib2/engine.py (%s)"
-                              % type(pin).__name__))
-    else:
-        results.append(check_engine(reader or InstalledEngine(), pin))
-    results.append(check_tests(root, runner, pytest_found))
+        files = [path for _mode, path in entries]
+        links = frozenset(path for mode, path in entries if mode == LINK_MODE)
+        for title, check in ((TITLE_A, check_handoff), (TITLE_B, check_ascii), (TITLE_C, check_names),
+                             (TITLE_D, check_keys)):
+            results.append(_guarded(title, check, root, files, links))
+    results.append(_guarded(TITLE_E, _engine, root, reader, pin))
+    results.append(_guarded(TITLE_F, check_tests, root, runner, pytest_found))
     results.append(tracked)
     lines = []
     for result in results:
         lines.append("%-4s %s: %s" % ("ok" if result.ok else "FAIL", result.title, result.detail))
         lines.extend("       " + offence for offence in result.offences)
-    lines += [NOT_SEEN_BY_C, ENGINE_NOT_CHECKED]
+    lines += list(UNSEEN_LINES)
     green = all(result.ok for result in results)
     lines.append("GATE: GREEN" if green else "GATE: RED")
     return (0 if green else 1), lines

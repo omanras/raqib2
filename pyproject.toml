@@ -8,6 +8,10 @@ dependencies = [
     "raqib @ git+https://github.com/omanras/raqib@b9b4e8b7ec454c3127799d6abc9a049938947d1b",
 ]
 
+[project.optional-dependencies]
+# pytest at one exact version; the workflow reads it from here as it reads the engine (ADR-0001, A-11).
+test = ["pytest==9.2.0"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "tools"]
