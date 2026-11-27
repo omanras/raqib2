@@ -1,23 +1,26 @@
 # Threat model
 
-Status: design, second writing (2026-11-27), after a fresh reviewer's reading of the first
+Status: design (2026-11-27), written twice and read by two fresh reviewers, the second's verdict NEXT
 (docs/review/2026-11-27-threat-model.md). It follows docs/ARCHITECTURE.md and docs/DECISIONS.md. Nothing of the
 server or of this product's own endpoint code is built: "by design" below is what a task must build and show,
 not what exists.
 
 What is written as measured was read on real machines and is in docs/measurements/ at the strength written here
-- the system, the processor and the engine's version are named where that file names them - or, where an entry
-says so, in an ADR of this tree. What the engine's own tests or its rig hold is said as that, and is not called
-measured here. The engine is pinned at Raqib 0.17.0 (ADR-0001); the readings below are of Raqib 0.8.2 to 0.17.0,
-each named. An entry is rewritten by the Table when the code it speaks of lands, with what the rig then read.
+- the system, the processor and the engine's version are named where that file names them, and where it does
+not, that is said - or, where an entry says so, in an ADR of this tree. What the engine's own tests or its rig
+hold is said as that, and is not called a measurement of ours. The engine is pinned at Raqib 0.17.0 (ADR-0001);
+the readings below are of Raqib 0.8.0 to 0.17.0. An entry is rewritten by the Table when the code it speaks of
+lands, with what the rig then read.
 
 This is a defender's document. It says who might want what from this product, what the design does about it, and
 - with the same weight - what is left. It holds no way of doing any of it.
 
-Three words are used in one sense each. "The service" is this product's own program on an endpoint; "an AI
-agent" is what it watches. "The endpoint's record" is the events the service wrote; "the administrators' record"
-is the list of what administrators did on the console. A folder "of the system's alone" is one only the system
-and the machine's administrators can read or write.
+Words used in one sense each. "The service" is this product's own program on an endpoint; "an AI agent" is what
+it watches. "The endpoint's record" is the events the service wrote. "The administrators' record" is the list of
+what was done on and by the console: administrators' acts, tokens' acts, and the server's own (an enrolment, a
+renewal, a restore). Two kinds of place are kept apart: the service's code, which anybody may read and run and
+only the system may change; and the service's folder, which only the system and the machine's administrators may
+read or write.
 
 ## What is protected
 
@@ -77,13 +80,14 @@ logs and backups (T-21).
 An AI agent, or what steers it, running as the user at the machine, wants the watch ended, the endpoint's record
 changed, or a stretch of time unseen.
 
-- **By design.** The service is the system's; its folder (record, queue, certificate) is made of the system's
-  alone in the call that makes it, and a folder not found so is refused, not repaired. A service ended from
-  outside is started again by the system, and its next watch says the one before ended without its end and from
-  when nothing was watched. Each run's events are chained by hash, so a cut or a changed line is seen by whoever
-  checks it. The server judges an endpoint silent by its own clock after two of the endpoint's heartbeats (rule
-  4). Judging happens on the machine, so cutting the network cuts nothing of what is judged. The fleet's page
-  says, for each endpoint, whether the users signed in to it are administrators of it.
+- **By design.** The service is the system's. Its folder (record, queue, certificate) is made, in the call that
+  makes it, readable and writable by the system and the administrators and by nobody else; a folder not found so
+  is refused, not repaired. A service ended from outside is started again by the system, and its next watch says
+  the one before ended without its end and from when nothing was watched. Each run's events are chained by hash,
+  so a cut or a changed line is seen by whoever checks it. The server judges an endpoint silent by its own clock
+  after two of the endpoint's heartbeats (rule 4). Judging happens on the machine, so cutting the network cuts
+  nothing of what is judged. The fleet's page says, for each endpoint, whether the users signed in to it are
+  administrators of it.
 - **Left.** Where the user is an administrator of the machine - common where developers work - the line between
   the session and the service is only the operating system's own asking before a program takes those rights. A
   program that has them can stop the service, open its folder and write its record; on such a machine the watch
@@ -92,13 +96,14 @@ changed, or a stretch of time unseen.
   holder of the system's rights is not excluded. The host watch samples: what begins and ends between two
   rounds, where the system gives no process events, is not seen, and the engine says which source it had. A
   program that does not yet behave as an AI agent is not told as one.
-- **Measured.** On Windows, x64 and ARM64, as a real service (Raqib 0.9.0): a user outside the administrators'
-  group could not stop the service nor end its process, and was refused its folder once it was the system's
-  alone; a folder such a user made first stayed that user's after it was closed, which is why the runner refuses
-  a folder it did not find made so. Measured for Raqib 0.16.0: a start that failed was asked again by the system
-  5 s, 30 s and then every 300 s later. Read on the engine's own rig at every run, on x64 (its claims X48 and
-  X52 to X54, met at 0.17.0): a service ended from outside runs again and says the gap; a service made from a
-  tree a user may write does not watch.
+- **Measured.** On Windows, x64 and ARM64, as a real service, while the engine's runner was being built (it
+  landed as Raqib 0.9.0): a user outside the administrators' group could not stop the service nor end its
+  process, and was refused its folder once that was closed to all but the system and the administrators; a
+  folder such a user made first stayed that user's after it was closed, which is why the runner refuses a folder
+  it did not find made so. Measured for Raqib 0.16.0 (the file names no processor): a start that failed was
+  asked again by the system 5 s, 30 s and then every 300 s later. Not a measurement of ours but the engine's
+  rig's word, read once, at the merge of 0.17.0, on x64: its claims X48 and X52 to X54 met - a service ended
+  from outside runs again and says the gap; a service made from a tree a user may write does not watch.
 - **Not measured.** Which signed-in users are administrators, as the service can read it; a machine joined to a
   domain; a start at boot; a machine with an endpoint protection product; the Linux unit and the macOS daemon
   (not built); how often a real AI agent's act falls wholly between two samples.
@@ -109,12 +114,13 @@ A program in the user's session wants the system to run its code: by writing int
 loaded from, or by the service being installed from a place a user can write.
 
 - **By design.** The service ships packed, as one folder, built with one named packer on a Python older than
-  3.14, and never runs on a Python found on the endpoint. It is installed under the system's programs folder, on
-  a fixed disk by that disk's own letter. Before the service is made, and again at every start, the engine's
-  check asks whose every folder and file on the code's road is; a tree that is not the system's alone is not
-  installed, and a service made from one does not watch and says why in the system's log and in its own text.
-  Our installer puts the files down and asks the engine's own install; it writes nothing to the service manager
-  itself.
+  3.14, and never runs on a Python found on the endpoint. On Windows it is installed under the system's programs
+  folder, on a fixed disk by that disk's own letter; where it lives on Linux and macOS is ruled after the same
+  question is measured there. Before the service is made, and again at every start, the engine's check asks
+  whose every folder and file on the code's road is: owned by the system, the administrators or the system's
+  installer, and nobody else given more than to read and run it. A tree that fails that is not installed, and a
+  service made from one does not watch and says why in the system's log and in its own text. Our installer puts
+  the files down and asks the engine's own install; it writes nothing to the service manager itself.
 - **Left.** The check at a start is run by the code it judges: it keeps a tree that is not the system's alone
   from being watched and says so; it does not keep such code from having run. The place where that is stopped is
   the installer, before any service exists (T-19). A machine whose programs folder an administrator opened to
@@ -196,10 +202,12 @@ A user of one organisation on a shared server - or a fault of ours - shows one t
   error message or output holds one tenant's data while serving another (rule 11). Identifiers say nothing of
   how many tenants or endpoints there are. Each tenant has its own outputs and its own credentials for them, and
   its own limits on ingest.
-- **Left.** The provider's operator stands above tenants: they enter one only as a named role, and every entry
-  is in that tenant's own administrators' record. Whoever holds the database's own password, or a backup, holds
-  every tenant; that is outside the product and is said in the installation guide. The machine, the database and
-  the door every unenrolled caller knocks on are shared: one tenant's flood can still slow another (T-13).
+- **Left.** The provider runs the server and holds the database: against the provider a tenant has no defence in
+  the product. That the provider's operator enters a tenant only as a named role, with every entry in that
+  tenant's own administrators' record, is a trace among honest parties and not a control. Whoever holds the
+  database's own password, or a backup, holds every tenant; that is said in the installation guide. The machine,
+  the database and the door every unenrolled caller knocks on are shared: one tenant's flood can still slow
+  another (T-13).
 - **Measured.** Nothing: not built. The claim is on the roadmap's Phase 1: a second tenant sees nothing of the
   first.
 - **Not measured.** All of it.
@@ -209,18 +217,21 @@ A user of one organisation on a shared server - or a fault of ours - shows one t
 A person with a real sign-in wants to watch a colleague, hide a finding about themselves, weaken the watch or
 take data out without it being noticed. Or their sign-in was stolen.
 
-- **By design.** Roles, with a second factor. Everything an administrator does is written to the administrators'
-  record, which no administrator can edit: chained as events are, and sent to the tenant's SIEM as it is
-  written. The acts that touch a person, weaken the watch or let data leave are named in it one by one: a policy
-  that shows the user no notice; a rule switched off; a collection asked of a machine; a person's timeline
-  opened; a protected path added or taken away for a group; an endpoint removed or approved; an output added or
-  changed; a case exported; a model switched on; an API token or an enrolment token made; retention lowered; a
-  role given. A change of an output is sent to the old destination before it takes effect.
+- **By design.** Roles, with a second factor at sign-in. Three lists, each written in the code in one place. The
+  acts recorded: everything an administrator or a token does that reads a person's doings, changes anything or
+  lets data leave - a person's timeline opened, a collection asked of a machine, a case exported among them -
+  goes to the administrators' record, which no administrator can edit: chained as events are, and sent to the
+  tenant's SIEM as it is written. The acts that ask the second factor again, because they weaken the watch or
+  change who may do what: a policy that shows the user no notice; a policy that lets the names of protected
+  paths leave the machine; a rule switched off; an endpoint removed, approved or marked to retire; an output
+  added or changed; a model switched on; an API token or an enrolment token made; retention lowered; a role
+  given; a protected path taken away for a group. The acts barred to an API token are that same second list
+  (T-18). A change of an output is sent to the old destination before it takes effect.
 - **Left.** A record tells afterwards; it does not prevent. The copy in the SIEM is outside the console but not
   outside the reach of the administrators who set where it goes; the last line above is what the design does
   about that, and an organisation that wants more gives its SIEM to other hands. Whether the heaviest acts need
   a second administrator is to be ruled with the task that builds them. An auditor reads everything, people's
-  commands included (the second question to the commander, below).
+  commands included (O-7, below).
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 
@@ -242,9 +253,10 @@ machine of an organisation, received by a service with the system's rights.
   change of policy is an event in the endpoint's own record and in the administrators' record.
 - **Left.** The package key, if taken, is everything: that the console cannot be turned into a way to fetch any
   file from any machine holds only while nobody else can sign code for the service. Who holds the key and where
-  is asked of the commander below. The policy key is on the server, so a server that is taken can send a policy
-  that switches rules off. It also rules the outputs, so the change need not reach the SIEM; what it cannot
-  reach is each endpoint's own record of the change, which is read only when somebody looks.
+  is asked of the commander (O-5). The policy key is on the server, so a server that is taken can send a policy
+  that switches rules off, shows a user no notice, or lets the names of protected paths leave the machine. It
+  also rules the outputs, so the change need not reach the SIEM; what it cannot reach is each endpoint's own
+  record of the change, which is read only when somebody looks.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 
@@ -254,13 +266,15 @@ Somebody holds the server's machine or its database.
 
 - **By design.** It installs shut: the database is reachable from the server alone, the console speaks HTTPS
   only, there is no default password. The first-run page makes the first administrator, works once, and asks for
-  a word the installing command printed on the installer's own terminal, so that the first person to find the
-  page is not the first administrator. The authority that signs services' certificates is kept apart from the
-  process that serves the web pages. Findings and the administrators' record leave for the SIEM as they are
-  written, and each endpoint keeps its own record on its own disk for a time, so what a taken server later says
-  can be compared with what had already left it and with what the machines hold.
+  a one-time code the installing command showed on the installer's own terminal, so that the first person to
+  find the page is not the first administrator; an organisation that installs by automation keeps that output as
+  it keeps a password. The authority that signs services' certificates is kept apart from the process that
+  serves the web pages. Findings and the administrators' record leave for the SIEM as they are written, and each
+  endpoint keeps its own record on its own disk for a time, so what a taken server later says can be compared
+  with what had already left it and with what the machines hold.
 - **Left.** Everything the server holds, of every tenant, at that moment; the outputs from then on; and the road
-  of T-8 as far as policies and tasks go.
+  of T-8 as far as policies and tasks go. If the authority's key was taken, a new authority reaches the
+  endpoints only as T-17 says: by installing again, or by a package signed with the package key.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 
@@ -274,19 +288,23 @@ first one's findings.
   believes a word. The service checks who is calling and answers each user with their own session's findings
   only. What comes over the pipe is data of bounded length from a fixed list of requests; nothing received is
   run or used to build a command. One request changes something: the user's own protected paths. The service
-  takes it only from a caller it can tell is the status app, records which process asked, and - as the
-  specification says - a protection taken away is as visible as one added and is an event the console sees. A
-  request from a process in an AI agent's tree is a finding. It is not refused for being an agent's: a refusal
-  decided by the judgement of what is an AI agent would be an act against an agent, and D-1 and rule 6 allow one
-  such act only (D-7).
+  takes it only from a caller it can tell is the status app, and records which process asked. It is taken or
+  refused by who the caller is - never by the judgement that the caller belongs to an AI agent: a refusal
+  decided by that judgement would be an act against an agent, and D-1 and rule 6 allow one such act only (D-7).
+  Where a request does come from a process in an AI agent's tree, that is a finding. A protection of a person's
+  own that is taken away is told to that person by a notice, whatever the policy shows of findings: it is their
+  own setting, and is an event the console sees, as the specification says.
 - **Left.** The status app and an AI agent run as the same user, and what the system lets one program of a user
   do to another, an AI agent may do to the status app; telling "the status app" from "a program of the same user
-  that drives it" is not something the system gives. So a protection can be taken away by an AI agent through
-  the person's own app, or through the screen, and what the design holds is that it is seen: by the person, in
-  the list, and by the console. Any program in a session can show a notice or a window that looks like ours.
-- **Measured.** On Windows, with the watch run as the system through a scheduled task (not a real service), its
-  notice reached nobody; a real service runs in session 0 with no standard streams at all (x64 and ARM64). That
-  is why the app exists.
+  that drives it" is not something the system gives. So an AI agent can lift a person's protection, through the
+  person's own app or through the screen, and from then on a reach of that path is no finding of a protected
+  path. What the design holds is only that the lifting is seen: by the person, in a notice and in the list, and
+  by the console. This is a limit of D-5 itself, and docs/specs/PROTECTED-PATHS.md says it under what it cannot
+  promise. Any program in a session can show a notice or a window that looks like ours.
+- **Measured.** On Windows x64, in one run (Raqib 0.8.0), with the watch run as the system through a scheduled
+  task (not a real service), its notice reached nobody. A real service runs in session 0 with no standard
+  streams at all (x64 and ARM64; read while the runner was being built, the file names no version). That is why
+  the app exists.
 - **Not measured.** The pipe on each system, and what each lets one end know of the other.
 
 ### T-11 What the events hold, and where they go
@@ -296,13 +314,14 @@ SIEM, a webhook, a case's export.
 
 - **By design.** Outputs are per tenant, each with its own credentials, kept encrypted. An output's destination
   is set by an administrator and recorded (T-7). The server sends to it and follows no redirection, and does not
-  connect to addresses of its own machine or of its database's network - checked for the address it actually
-  connects to, each time, for an output, a webhook and a model alike. A case's export carries a manifest of
-  hashes and says what had already aged out. Retention is per tenant. No token, key or credential is written to
-  any log of the server, the service or the installer.
-- **Left.** The engine records what happened, whole; masking is asked of the commander below. A manifest of
-  hashes shows a change only to somebody who received the manifest, or its hash, by another road; the export
-  says so.
+  connect to a list of addresses written in one place: loopback, link-local, the server's and the database's
+  own, and the private ranges unless the installation's own configuration names one - checked for the address it
+  actually connects to, each time, for an output, a webhook and a model alike. A case's export carries a
+  manifest of hashes and says what had already aged out. Retention is per tenant. No token, key or credential is
+  written to any log of the server, the service or the installer.
+- **Left.** The engine records what happened, whole, and the server holds it whole; what of it leaves for a
+  third party is O-7. A manifest of hashes shows a change only to somebody who received the manifest, or its
+  hash, by another road; the export says so.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 
@@ -342,7 +361,8 @@ A dependency, a build tool or the build's own machine is changed, and the change
   standard library alone. The packer is one named version, the one the measurements used. The server's
   dependencies are few, each named exactly with its hash. The gate refuses a private key in the tree, and a real
   address, host or user's name as far as a program can tell - not one written in plain prose (ADR-0001).
-  Packages are built by CI from a commit the release's record names, and signed with the package key (T-8).
+  Packages are built by CI from a commit the release's record names; the holder of the package key signs them,
+  away from CI (T-8).
 - **Left.** The CI provider's machines, the engine's public repository and the packer are trusted for the build.
   The workflow's own actions are named by tag, not by commit (ADR-0001, "Not in this task"). Until O-2 the
   operating systems show our packages as unsigned, and an administrator has a published hash to compare.
@@ -359,12 +379,14 @@ AI agents read, in the user's own space.
 - **By design.** As docs/specs/PROTECTED-PATHS.md rules: names stay on the machine by default - the console sees
   that a protected path was reached, by which AI agent, when, and the path's label, and the path itself only
   where the tenant's policy says so. On the machine the list is kept in the service's folder and shown to its
-  user only. Into an AI agent's settings we write the keep-out entries in the form measured for that agent and
+  user only; the endpoint's record carries the label and not the name, so a collection of that record carries
+  labels. Into an AI agent's settings we write the keep-out entries in the form measured for that agent and
   nothing else, and what we wrote is listed for the user. Those files are the user's, so the write is done with
   the user's rights, by the status app: the system's service never writes into a place a user can write. The
   product says each layer by its own name - asked, watched, blocked - and never the stronger for the weaker.
 - **Left.** An AI agent that ignores what it was asked is held by the layer "watched" alone: told of, not kept
-  out.
+  out. An AI agent can lift a protection (T-10). A policy that lets names leave is an administrator's act,
+  recorded, and one a taken server can make (T-8).
 - **Measured.** Nothing: the specification's own measurements are still to do.
 - **Not measured.** All of it.
 
@@ -372,17 +394,20 @@ AI agents read, in the user's own space.
 
 An organisation uses a watcher of AI agents as a watcher of its employees.
 
-- **By design.** It keeps events of AI agents' trees. To tell which trees those are it samples every process on
-  the machine, and what it sampled of a tree that was no AI agent's is not kept as events; a collection on
-  request does take every process and its connections, and is an act named in the administrators' record (T-7);
-  the strict mode of a protected path tells of any process, and is chosen per path. What a user is shown of the
-  findings on their machine is the policy's choice (D-6); the default the Table builds is all of them, and a
-  policy that shows none is recorded with who chose it. Retention is set, and said on every export.
+- **By design.** It judges the trees of AI agents. To tell which trees those are it samples every process on the
+  machine. What of that sample the pinned engine writes to the endpoint's record, and so sends, for a tree that
+  was no AI agent's, is not yet read (below) and is not claimed here; whatever it is, the product says it to the
+  user and the administrator in plain words. A collection on request does take every process and its
+  connections, and is recorded (T-7). The strict mode of a protected path keeps a reach by any process, and is
+  chosen per path. What a user is shown of the findings on their machine is the policy's choice (D-6); the
+  default the Table builds is all of them, and a policy that shows none is recorded with who chose it. Retention
+  is set, and said on every export.
 - **Left.** An AI agent's tree shows what a person asked the agent to do. That is what the product is for, and
   it is also knowledge about that person; the roles and the administrators' record are what stands between the
-  two. Whether a person may be watched without being told at all is the commander's (first question below).
+  two. Whether a person may be watched without being told at all is the commander's (O-6).
 - **Measured.** Nothing: not built.
-- **Not measured.** All of it.
+- **Not measured.** All of it; and first, before the server's ingest is designed: what the record of Raqib
+  0.17.0 holds of processes that are in no AI agent's tree.
 
 ### T-17 The first meeting, and a certificate's life
 
@@ -391,13 +416,19 @@ or outlived. Somebody wants to be the server at the first meeting, or to keep a 
 
 - **By design.** The package is given, with the server's address and the token, the fingerprint of the server's
   authority; the service refuses any answer that does not chain to it, at the first call as at every later one,
-  so the token is never handed to whoever answers. Renewal is asked with the certificate in hand, before its
-  end, and is in the administrators' record. A withdrawn certificate is refused at its next call and the
-  endpoint is shown as withdrawn, not as silent. An endpoint away for longer than its certificate's life has one
-  way back - enrolling again with a new token - and no token is kept on the machine for that. The certificate's
-  life is judged by the server's clock.
-- **Left.** An installer file that carries a token and the authority's fingerprint is as secret as the token
-  until it is used (T-19). A withdrawn certificate that was copied keeps nothing but its refusal.
+  so the token is never handed to whoever answers. The package key's public half is built into the package and
+  is never taken from a property or a file beside it. A new authority reaches an endpoint only by installing
+  again or by a package signed with the package key - never by a word of the server's. Renewal is asked with the
+  certificate in hand, before its end, and is recorded. A withdrawn certificate is refused at its next call and
+  the endpoint is shown as withdrawn, not as silent. An endpoint away for longer than its certificate's life has
+  one way back - enrolling again with a new token; no token is kept on the machine for that. It is then a new
+  endpoint unless an administrator joins it to the old one on the console; what it recorded while away is sent
+  under the new certificate with its own runs' chains, and is filed as having arrived so. The certificate's life
+  is judged by the server's clock.
+- **Left.** The address and the fingerprint are believed as the installer is: whoever can change what an
+  administrator installs with the system's rights already holds that machine, and can point it at another
+  server. An installer file that carries a token is as secret as the token until it is used (T-19). A withdrawn
+  certificate that was copied keeps nothing but its refusal.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 
@@ -407,16 +438,19 @@ Text an AI agent chose - a command, a file's name, a host - is shown to an admin
 into an export another program opens, and passed to the system's notifier. And a token stands in for an
 administrator.
 
-- **By design.** Every text from an event is shown as text and never as markup, on every page, in the status app
-  and in a notice; in an export a field cannot begin something the opening program would run as a formula. The
-  console's pages load code from the console alone. A session is bounded, begins with the second factor, and
-  asks it again before the acts T-7 names. A request that changes anything is taken only from the console's own
-  pages. An API token belongs to one tenant, carries a role no higher than its maker's, has an end, is shown
-  once, is kept so that a read of the database does not give it, and every use is recorded; a token cannot do
-  the acts that ask the second factor.
+- **By design.** Every text from an event is shown as text and never as markup: on every page, in the status
+  app, in a notice, in the server's logs, and in the searches and dashboards we ship for a SIEM. In an export a
+  field cannot begin something the opening program would run as a formula. The console's pages load code from
+  the console alone. A browser's session is bounded, begins with the second factor, and asks it again before the
+  acts of T-7's second list. A browser's request that changes anything is taken only when it comes from the
+  console's own pages. The API is another door, opened with a token alone. A token belongs to one tenant,
+  carries a role no higher than its maker's, has an end, is shown once, is kept so that a read of the database
+  does not give it, and every use is recorded. Within its role a token reads findings and timelines, asks a
+  collection and exports a case - what an XDR needs for a response - and it cannot do the acts of T-7's second
+  list, which weaken the watch.
 - **Left.** This is the shortest line from an endpoint into an administrator's hands, and through them to T-8; a
-  fault of ours here is a fault at the product's centre. A stolen API token reads what its role reads until it
-  is withdrawn.
+  fault of ours here is a fault at the product's centre. A stolen API token reads what its role reads, and asks
+  what its role may ask, until it is withdrawn.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 
@@ -426,21 +460,31 @@ The moments when files are put down and services are made: somebody wants the to
 file slipped in before the folder is the system's alone, or the watch ended in a way that looks like
 housekeeping.
 
-- **By design.** The installer carries the token as a property or a small file beside it; the token is written
-  to no log, rests only in the service's own folder once that exists, and is destroyed when it has been used.
-  The installer asks the engine's check before any service is made (T-2) and names the owner of everything it
-  makes. A removal the console did not order is a finding with its endpoint shown as removed, not as retired;
-  the uninstaller tells the server before it removes, and where it could not, the silence alert remains. An
-  update is a remove and an install, so it leaves seconds without a watch: the console shows them as a gap with
-  the update's name, and a gap with no update ordered is an alert like any other.
+- **By design.** The installer carries the token as a property or a small file beside it, and writes it to no
+  log. The engine's install makes no folder: the service makes its own at its first start, as the system (Raqib
+  0.16.0; the earlier note that our installer would make it is superseded). So our installer makes one small
+  place of its own for the token, the address and the fingerprint, naming its owner in the call that makes it,
+  readable by the system and the administrators only; the service reads it at its first start and destroys it
+  when the certificate is in hand. The installer asks the engine's check before any service is made (T-2). It
+  then waits for the service's state and for the first enrolment's answer, and ends as failed - where the
+  organisation's own distribution sees it - if either did not come; the console shows for each token how many
+  enrolments it has bought. An update is a remove and an install: the engine's remove leaves the service's
+  folder, with the record, the queue and the certificate, so an updated endpoint is the same endpoint. It leaves
+  seconds without a watch. An administrator marks on the console the version being rolled out; a gap that ends
+  with the endpoint speaking as that version is shown as that update's gap, and any other gap is an alert. A
+  true removal is of an endpoint an administrator marked to retire: our uninstaller then destroys the
+  certificate and tells the server; a removal of an endpoint not so marked is a finding, and where the
+  uninstaller could not tell the server the silence alert remains.
 - **Left.** Between the package arriving on a machine and its install, the token is wherever the organisation's
-  own distribution put it. Whether the uninstaller takes the endpoint's record with it is to be ruled with the
-  task; the engine's own remove leaves it.
+  own distribution put it. A machine where the install failed before enrolment is one the server never knew, and
+  it cannot alert on it: the failed install and the token's count are the only signs. Whether a true removal
+  takes the endpoint's record with it is to be ruled with the task; the engine's own remove leaves it.
 - **Measured.** The engine's install and remove on Windows, x64 and ARM64, by an administrator and by a user
   outside the administrators' group (Raqib 0.16.0): every refusal with nothing made; the remove left nothing but
-  the record. The engine's install makes no folder: the service makes its own at its first start, as the system.
-- **Not measured.** Our own installer and uninstaller (not built); a start at boot; a machine joined to a
-  domain; an endpoint protection product that watches the making of services.
+  the record where it was.
+- **Not measured.** Our own installer and uninstaller (not built); that the certificate is where the remove
+  leaves it; a start at boot; a machine joined to a domain; an endpoint protection product that watches the
+  making of services.
 
 ### T-20 The starter's environment
 
@@ -448,14 +492,18 @@ Whoever starts a program chooses its environment, and an operating system's load
 program's first line runs.
 
 - **By design.** The service is started only by the system's service manager - a Windows service, a systemd
-  unit, a launchd daemon - never from a user's shell, a login script or a scheduled entry a user can edit. What
-  the packed engine hands on to a program it starts is given without the packer's own names.
+  unit, a launchd daemon - never from a user's shell, a login script or a scheduled entry a user can edit. The
+  one program the watch starts with its own environment is given it without the packer's own names. The status
+  app is another case: it is started in the user's session, by the user's environment, and has no such defence
+  (T-10).
 - **Left.** The loader's own variables are read by the system before the first line of the engine: the defence
   is who starts it, and nothing in the engine. An administrator who starts the engine by hand, from their own
   shell, has left this entry's ground.
-- **Measured.** On the three systems, packed with PyInstaller 6.11.1 as one folder (Raqib 0.8.2): a packed start
-  read none of the ten interpreter's variables tried; it adds the packer's own names to its environment, and the
-  one program the watch starts is given its environment without them.
+- **Measured.** On the three systems, packed with PyInstaller 6.11.1 as one folder: a packed start read none of
+  the ten interpreter's variables tried, and it adds the packer's own names to its environment. Landed in Raqib
+  0.8.2 (the file does not say on which systems the change itself was read): the one program the watch starts
+  with its own environment is given it without those names; on Windows the entry puts the library folder back,
+  and says so where it cannot.
 - **Not measured.** The environment a service receives from each system's manager, read on a real machine of
   each.
 
@@ -463,13 +511,15 @@ program's first line runs.
 
 Three plain things that undo careful design when nobody wrote them down.
 
-- **By design.** Clocks: every event carries the endpoint's time and the server's time of receipt; a timeline
-  orders by the endpoint's chain and shows both times; a jump in an endpoint's clock is said as one; silence and
+- **By design.** Clocks: every event carries the endpoint's time; the server keeps its own time of receipt
+  beside the event, never in it. Inside a run the order is the chain's; across runs and endpoints a timeline
+  orders by the server's receipt and shows both times; a jump in an endpoint's clock is said as one; silence and
   a certificate's life are judged by the server's clock. Logs: rule 11, and no secret in any (T-11). Backups: a
   backup holds the authority's key, the outputs' credentials and the administrators' record, and is as secret as
-  the server; a restore is an event in the administrators' record; what was withdrawn before the backup's time
-  and after it stays withdrawn - the list of withdrawals is kept outside the thing restored; after a restore
-  ingest meets chains ahead of what it holds, and files that as the break it is (T-4).
+  the server; a restore is recorded; the list of what was withdrawn is kept apart from the database's backup,
+  only ever added to, so what was withdrawn stays withdrawn; after a restore ingest meets chains ahead of what
+  it holds, and files each as the break it is (T-4), under the restore's own record so that these are not read
+  as tampering.
 - **Left.** A machine's administrator can set its clock, and the chain gives order, not time. Who may reach the
   backups is the organisation's own matter, said in the installation guide.
 - **Measured.** Nothing: not built.
@@ -479,8 +529,7 @@ Three plain things that undo careful design when nobody wrote them down.
 
 These statements came out of the entries above and are not in docs/ARCHITECTURE.md as it stands, or are there in
 fewer words. The Table carries them into it with the task that builds each, measured first where it rests on
-what a system gives. The list is by entry and is meant to be whole; where an entry is not named it added nothing
-new.
+what a system gives. The list names the larger ones; the entries are the text.
 
 - T-1: the fleet's page says which endpoints' users are administrators of them.
 - T-3: a token's time, count and withdrawal; enrolment recorded with its source; a group may ask approval before
@@ -489,43 +538,57 @@ new.
 - T-5, T-17: certificates short-lived, renewed, withdrawn; one certificate in two places is a finding; a key
   store bound to the machine.
 - T-6: the server's database role cannot pass the row rules; work outside a request is bound to a tenant the
-  same way.
-- T-7: the named acts, the second factor before them, and a changed output told to the old destination first.
-- T-8: a package key on no server, apart from O-2, and no update road before it exists; a signed way back;
-  policies and rules never run; a task's list fixed in the service; a collection never takes a path the server
-  names.
-- T-9: the first-run page asks a word from the installer's terminal; the authority apart from the web process.
+  same way; names of evidence files and identifiers that give nothing away.
+- T-7: three lists - what is recorded, what asks the second factor again, what a token may not do; a changed
+  output told to the old destination first.
+- T-8: a package key on no server, apart from O-2, and no update road before it exists; a signed way back; the
+  unpacked tree checked; policies and rules never run; a task's list fixed in the service; a collection never
+  takes a path the server names.
+- T-9: installed shut; the first-run page asks a one-time code from the installer's terminal; the authority
+  apart from the web process.
 - T-10: a fixed list of bounded requests; answers per user; the one changing request taken from the status app
-  alone and recorded.
-- T-11: an output never reaches the server's own addresses and follows no redirection; no secret in a log.
+  alone and recorded; a protection lifted is always told to its person.
+- T-11: outputs' credentials encrypted; a written list of addresses an output never reaches, and no redirection;
+  no secret in a log.
 - T-12: no model until a tenant chooses one; a model has no tool and no credential.
 - T-13: limits per endpoint, per tenant and per source, and a told wait.
-- T-15: the layer "asked" writes with the user's rights, from the status app.
-- T-17: the authority's fingerprint travels with the package; no token is kept for a way back.
-- T-18: event text shown as text everywhere; bounded sessions; API tokens as described.
-- T-19: a removal not ordered is a finding; an update's gap is shown with the update's name.
-- T-21: two times on every event; a restore is an event; withdrawals outlive a restore.
+- T-15: the layer "asked" writes with the user's rights, from the status app; the record carries a path's label.
+- T-16: what is kept of processes that are no AI agent's is read of the engine and said in the product.
+- T-17: the authority's fingerprint travels with the package and the package key's public half inside it; no
+  token is kept for a way back.
+- T-18: event text shown as text everywhere; bounded sessions; what an API token may and may not do.
+- T-19: a place for the token before the first start; an install that waits for enrolment; an update's gap told
+  by the version marked; an endpoint marked to retire.
+- T-21: receipt time beside the event; a restore recorded; withdrawals outlive a restore.
 
 ## Asked of the commander
 
-- **May a person be watched without being told at all?** ARCHITECTURE lets a policy show a user no notices, so
-  that an investigation of a person can run. Three things are not ruled: whether the status app still shows that
-  the service runs; whether it shows that a policy changed; and whether an administrator may hide the icon
-  altogether. The Table's recommendation: notices may be silenced by a recorded policy; the status app always
-  shows that the service runs and since when, and under such a policy shows nothing of findings or of the
-  policy; there is no hidden mode. A product that can hide itself is a different product (T-16).
-- **Secrets in command lines.** May a policy mask part of a command before it leaves the endpoint? It keeps
-  passwords out of the server and of a third party's SIEM, and it keeps evidence from an investigator. Its
-  costs: a masked line no longer matches its run's chain, so the endpoint must send the whole line's hash beside
-  the masked text and the server check the chain over hashes; the whole line still reaches the server when a
-  collection takes the endpoint's own record, or leaves in a case's export, unless those are masked too; and the
-  user's notice is a separate setting. The Table's recommendation: record whole on the endpoint always; let a
-  tenant's policy mask what is sent, by named patterns, in events, collections and exports alike, with every
-  masking counted and said (T-11).
-- **The package key (a new open item, O-5).** The service will take code only when it is signed by a key of the
-  product's own (T-8). Who holds that key, on what, and who may sign with it, is the commander's. Until it
-  exists no update travels from a server, and organisations update as they installed. The Table's
-  recommendation: a key made and kept off every networked machine, used by hand for each release.
+- **O-5 The package key.** The service will take code only when it is signed by a key of the product's own
+  (T-8). Who holds that key, on what, and who may sign with it, is the commander's. Its costs: the public half
+  is fixed inside each installed package, so a key that is lost ends the update road for every service installed
+  with it, and a key that is taken means installing again everywhere; one key reaches every organisation that
+  runs the product; and until it exists a fix reaches machines only as fast as each organisation installs again.
+  The Table's recommendation: a key made and kept off every networked machine, used by hand for each release,
+  with a second key's public half built in beside it from the first day so that losing one is not the end of the
+  road.
+- **O-6 May a person be watched without being told at all?** The founding order asks for "a status the end user
+  can see"; ARCHITECTURE lets a policy show a user no notices, so that an investigation of a person can run. Not
+  ruled: whether the status app still shows that the service runs; whether it shows that a policy changed;
+  whether an administrator may hide it altogether; and whether, under such a policy, a reach of the person's own
+  protected path is still told to them. The Table's recommendation: notices of findings may be silenced by a
+  recorded policy; the status app always shows that the service runs and since when; under such a policy it
+  shows nothing of findings or of the policy, and its list of protected paths says in plain words that reaches
+  are not shown on this machine; a protection lifted is always told (T-10); there is no hidden mode. A product
+  that can hide itself is a different product, and would change the founding order (T-16).
+- **O-7 Secrets in command lines.** A command line sometimes holds a password, and events leave for a third
+  party's SIEM. Masking on the endpoint has costs: a masked line no longer matches its run's chain; a hash of
+  the whole line sent beside it would let a short secret be guessed and confirmed; it changes the event contract
+  and the engine's chain, which is the engine's to change first (rule 9); named patterns miss what they do not
+  name; and the whole line still leaves in a collection or an export unless those are masked too. The Table's
+  recommendation: do not mask on the endpoint. The organisation's own server holds the line whole, as its
+  endpoints do; a tenant's policy masks, by named patterns, what leaves that server for a third party - an
+  output, a webhook, a model, an export - with every masking counted and said. Masking on the endpoint stays
+  possible later, as an engine task of its own (T-11).
 
 ## The Table's to rule, with their tasks
 
