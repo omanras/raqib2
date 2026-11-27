@@ -1,0 +1,69 @@
+# The gate of Raqib 2 on the three systems (ADR-0001, decision 6).
+# Linux and Windows at every push; macOS at pushes to main and when asked by hand (workflow_dispatch), because
+# a macOS minute of this private repository is counted as ten. A job's colour is not its claims: the Windows and
+# macOS logs are read, not assumed. The engine's pin is read from pyproject.toml and is not written here.
+name: gate
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: No line-ending conversion at checkout
+        run: git config --global core.autocrlf false
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest and the engine at the pin (the dependency line read from pyproject.toml)
+        run: |
+          python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pytest', *deps])"
+      - name: The gate
+        run: python tools/gate.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: No line-ending conversion at checkout
+        run: git config --global core.autocrlf false
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest and the engine at the pin (the dependency line read from pyproject.toml)
+        run: |
+          python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pytest', *deps])"
+      - name: The gate
+        run: python tools/gate.py
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: macos-latest
+    steps:
+      - name: No line-ending conversion at checkout
+        run: git config --global core.autocrlf false
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest and the engine at the pin (the dependency line read from pyproject.toml)
+        run: |
+          python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pytest', *deps])"
+      - name: The gate
+        run: python tools/gate.py
