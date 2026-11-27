@@ -1,27 +1,28 @@
-# HANDOFF - P0.1  the gate, CI, and the engine at a named commit  (ADR-0001; 2026-11-27)
+# HANDOFF - P0.1 fixes  (ADR-0001 Amendment A; the review: docs/review/2026-11-27-P0.1.md; 2026-11-27)
 
-Task: build what docs/specs/ADR-0001-the-gate-and-the-engine-pinned.md rules, and nothing else. Read it whole
-first; its six decisions are the task, and its words for the gate's answers are the words to print.
+Task: P0.1 was reviewed NEXT with seventeen findings. Build the rulings of Amendment A at the end of
+docs/specs/ADR-0001-the-gate-and-the-engine-pinned.md, A-2 to A-12, each as its words say, and nothing else.
 
 Scope:
-  pyproject.toml  raqib2/__init__.py  raqib2/engine.py  tools/gate.py  tools/gate.sh
-  .github/workflows/gate.yml  tests/ (new files only)
+  tools/gate.py  .github/workflows/gate.yml  pyproject.toml  tests/
 
 Expect:
-  E1 raqib2/engine.py names REPOSITORY, COMMIT and VERSION (decision 1); pyproject.toml has the one
-     dependency at that commit; a test ties them. raqib2.__version__ is "0.1.0"; requires-python >=3.11.
-  E2 The engine's check (decision 2) is a function of what it is given - a reader of the installed
-     distribution that a test can stand in for - with the three answers word for word, and the line of what
-     it does not check. A test asks the real installed engine too and expects THE PINNED ENGINE.
-  E3 Checks (a) to (g) of decision 4, each a function over a root and its list of files, each with a test
-     green on a made-up tree and a test red for every kind of offence the decision names (and for the
-     near misses: a version of four numbers is refused as an address; `12:34:56` is no address).
-  E4 The gate's output and its exit (decisions 3 and 5), tested by running it on made-up trees.
-  E5 The workflow (decision 6); a test reads it: no commit and no engine URL typed in it, the macOS job's
-     condition, `contents: read`, and that the install line reads pyproject.toml.
-  E6 Standard library only in raqib2/ and tools/. ASCII everywhere you write. No real name of anything.
+  E1 A-2: a URL's host as ruled; red tests for a variable before a real domain, a real domain before a
+     variable port, a host before a brace or an angle bracket, an at-sign behind a variable; green for a
+     host that is wholly one variable, and for a variable under an allowed name.
+  E2 A-3: not-text files, symbolic links and tracked paths, each with its own words and its tests; the list
+     of files that must be binary is there, empty.
+  E3 A-4 and A-5: the tests' run as ruled (each outcome beside passed is red, with a test); a check that
+     raises ends RED with every other check's line printed (a test with a raising reader and runner).
+  E4 A-6: the module imported must be a file of the distribution read; a test with a stand-in for each.
+  E5 A-7, A-8, A-9: the address rule (green tests for the three slice forms, red for an address after a
+     key's colon), the allowed list, the key forms and names, the folder names, S-1-12-1; all tested.
+  E6 A-10: the lines of what is not seen, word for word from A-10, each on a line of its own, tested.
+  E7 A-11: the workflow and pyproject.toml as ruled; tests hold the limit, the group, the kept-no-credential,
+     the branches, and that pytest's version is read from pyproject.toml and typed nowhere in the workflow.
+  E8 A-12: finding 13's three tests; git's own words in (g); one way of counting lines.
 
-Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green ($VENV: the Python the Table names when it starts you,
-with pytest and the engine at the pin; tools/gate.sh runs "${PYTHON:-python3}"). Install nothing; call no network.
-Design questions go to docs/review/2026-11-27-P0.1-questions.md (rule 8), not into the code.
+Build offending samples from parts at run time, as before. ASCII everywhere. No real name of anything.
+Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green ($VENV as the Table names it). Install nothing.
+Design questions go to docs/review/2026-11-27-P0.1-questions.md (append), not into the code.
 End with ONE commit, `landed: P0.1 ...` or `STOP: ...`, on this branch; the tree clean.
