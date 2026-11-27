@@ -21,7 +21,7 @@ Expect:
      condition, `contents: read`, and that the install line reads pyproject.toml.
   E6 Standard library only in raqib2/ and tools/. ASCII everywhere you write. No real name of anything.
 
-Gate: `PYTHON=/home/claude/venv-raqib2/bin/python tools/gate.sh` green (that Python has pytest and the
-engine at the pin; tools/gate.sh runs "${PYTHON:-python3}"). Install nothing; call no network.
+Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green ($VENV: the Python the Table names when it starts you,
+with pytest and the engine at the pin; tools/gate.sh runs "${PYTHON:-python3}"). Install nothing; call no network.
 Design questions go to docs/review/2026-11-27-P0.1-questions.md (rule 8), not into the code.
 End with ONE commit, `landed: P0.1 ...` or `STOP: ...`, on this branch; the tree clean.
