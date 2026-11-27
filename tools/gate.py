@@ -213,8 +213,9 @@ def _is_address(text):
 
 
 def _url_offences(authority, before):
-    """A-2: an at-sign is refused whatever stands before it; an authority wholly one variable form names nothing;
-    in any other, each variable form is read as one made-up label and what results is held to the host rule."""
+    """A-2, B-1: an at-sign is refused whatever stands before it; a host that is wholly one variable form names
+    nothing, whatever port stands after it; in any other, each variable form is read as one made-up label and what
+    results is held to the host rule."""
     found = []
     if before == "<" and authority.endswith(">") and authority.count(">") > authority.count("<"):
         authority = authority[:-1]
@@ -224,7 +225,10 @@ def _url_offences(authority, before):
         authority = authority.rpartition("@")[2]
     if not authority or VARIABLE_RE.fullmatch(authority):
         return found
-    host = VARIABLE_RE.sub(MADE_UP_LABEL, authority).partition(":")[0].rstrip(".")
+    marked = VARIABLE_RE.sub("\0", authority).partition(":")[0].rstrip(".")
+    if marked == "\0":
+        return found                # B-1: the host is wholly one variable, whatever port stands after it
+    host = marked.replace("\0", MADE_UP_LABEL)
     if host and not _is_address(host) and not host_allowed(host):
         found.append("the host of a URL is not a name the gate allows: %s" % _show(host))
     return found

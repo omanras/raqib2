@@ -63,7 +63,8 @@ def test_permissions_are_contents_read_and_no_secret_is_used():
 
 def test_a_run_is_one_of_a_group_named_by_its_event_and_its_ref():
     assert block("concurrency") == [
-        "  group: gate-${{ github.event_name }}-${{ github.ref }}",
+        "  group: gate-${{ github.event_name }}-${{ github.ref }}-${{ (github.event_name == 'push' && github.ref != "
+        "'refs/heads/main') && 'push' || github.run_id }}",
         "  cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}",
     ]
 

@@ -16,7 +16,7 @@ permissions:
 # A run is one of a group named by its event and its ref. Only a push to a branch that is not main ends the run
 # before it; a run asked by hand, and a run on main, are never ended by another.
 concurrency:
-  group: gate-${{ github.event_name }}-${{ github.ref }}
+  group: gate-${{ github.event_name }}-${{ github.ref }}-${{ (github.event_name == 'push' && github.ref != 'refs/heads/main') && 'push' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
 
 defaults:

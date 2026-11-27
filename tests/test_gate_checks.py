@@ -431,3 +431,15 @@ def test_g_the_tracked_tree_is_read_not_the_folder(make_tree):
     assert gate.check_names(root, files_of(root)).ok
     git("-C", root, "add", "untracked.txt")
     assert not gate.check_names(root, files_of(root)).ok
+
+
+def test_b1_a_host_that_is_wholly_one_variable_passes_whatever_port_stands_after_it(tmp_path):
+    """ADR-0001 B-1: a template of ours with a host variable and a port (a variable or written) names nothing; a
+    variable under a real-looking domain is still refused."""
+    scheme = "https" + ":" + "//"
+    green = [scheme + "{host}:{port}/enrol", scheme + "{host}:8443/enrol", scheme + "$HOST:$PORT/x",
+             scheme + "<server>:<port>/x"]
+    for line in green:
+        assert gate.name_offences(line) == [], line
+    bad = scheme + "{tenant}." + ".".join(["intranet", "corp"]) + ":{port}/x"
+    assert any("not a name the gate allows" in said for said in gate.name_offences(bad)), bad

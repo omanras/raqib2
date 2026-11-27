@@ -172,3 +172,20 @@ measured on Python 3.13 only while CI uses 3.12.
   merge is read on main's own run, and main is put back if that is red. Next after it: the first reading the
   threat model asks for (what the pinned engine's record holds of processes in no AI agent's tree), and the
   server's first task.
+
+## Amendment B (the Table, 2026-11-27) - the builder's second questions, after the fixes landed (8492593)
+
+- B-1 (a template with a port; Q2.2). A host that is wholly one variable names nothing whatever port stands
+  after it, a variable or a number; A-2 otherwise as it is. FOR: `{host}:{port}` is how our own code will write
+  an address it was given.
+- B-2 (a run never ended by another; Q2.1). Not measured, and read by the builder in GitHub's documents: a newer
+  run waiting in a group takes the place of one already waiting there, whatever `cancel-in-progress` says. So
+  the group of a run asked by hand, and of a run on main, also names the run's own number: it is alone in its
+  group and nothing can take its place. A push to a branch that is not main keeps the group of A-11.
+- B-3 (readings taken; Q2.3 and the three further). "Whatever stands between" in A-8 is capital letters, digits
+  and spaces, as built. The placeholders are compared exactly after the Linux and macOS home folders and without
+  regard to case after the Windows one. A tracked symbolic link is refused by (g) and its path alone is read by
+  the others. The test that runs tools/gate.sh needs `sh` on the job's path: not measured on Windows, and read
+  at the first run there.
+- B-4 (still waiting). 8492593 is the `landed:` commit rule 2 asks. The gate on Linux: green, 298 tests. GitHub
+  started no job for this branch at any push (the account's billing). The merge waits for decision 6.
