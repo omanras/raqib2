@@ -103,7 +103,13 @@ if [ -z "$purge" ]; then
         say "left: the user raqib2 (--purge removes it, where an install of ours made it)"
     else
         if [ -e "$state" ]; then
-            say "left: the agent's home, $state: its state (state.json), its credential (credential) and the engine's record (engine/.raqib/host); --purge removes them"
+            held=""
+            if [ -e "$state/state.json" ]; then held="$held, its state (state.json)"; fi
+            if [ -e "$state/credential" ]; then held="$held, its credential (credential)"; fi
+            if [ -e "$state/engine" ]; then held="$held, the engine's home and what it wrote there: its record, its event file (engine)"; fi
+            if [ -z "$held" ]; then held=", which holds nothing of the agent's yet"; fi
+            say "left: the agent's home, $state${held}; --purge removes it"
+            if [ ! -e "$state/credential" ]; then say "no credential is left: this endpoint was not enrolled"; fi
         fi
     fi
     exit 0

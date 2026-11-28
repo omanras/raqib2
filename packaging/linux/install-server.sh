@@ -169,7 +169,11 @@ chmod 755 "$etc"
 chmod 640 "$envfile.new"
 if [ -n "$real" ]; then chown root:raqib2 "$envfile.new"; fi
 mv -f "$envfile.new" "$envfile"
-say "the environment file: $envfile (0640, root:raqib2)"
+if [ -n "$real" ]; then
+    say "the environment file: $envfile (0640, root:raqib2)"
+else
+    say "the environment file: $envfile (0640; given to the group raqib2 by an install under / alone)"
+fi
 
 args="--listen $listen"
 if [ -n "$cert" ]; then
@@ -246,7 +250,9 @@ if [ -n "$no_systemd" ]; then
     say "stopped before systemd (--no-systemd): the unit is written; it is not loaded, enabled or started"
 else
     systemctl daemon-reload
-    systemctl enable --now raqib2-server.service
+    systemctl enable raqib2-server.service
+    # restart, not start: an install run again replaces the virtual environment, and what runs must be it.
+    systemctl restart raqib2-server.service
     systemctl is-active --quiet raqib2-server.service \
         || fail "raqib2-server.service is not active: journalctl -u raqib2-server.service says why"
     say "raqib2-server.service is enabled and active"

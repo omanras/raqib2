@@ -10,7 +10,10 @@ version and a machine), install-server.sh, install-agent.sh, uninstall.sh, this 
 reads no network: it takes the wheels in the bundle alone.
 
 Before: copy the whole folder raqib2-<version>-linux/ to the machine, and go into it. The system's own Python,
-3.11 or later, with its venv module (on Debian and Ubuntu, the package python3-venv), and sha256sum.
+3.11 or later, with its venv module (on Debian and Ubuntu, the package python3-venv), and sha256sum. The server's
+wheels are for the one Python TARGET names (some are compiled): the server's install refuses a system whose python3
+is another version, and the bundle for it is made by tools/build.sh with a Python of that version. The agent's
+wheels are pure, and take any Python 3.11 or later.
 
 The two commands
 ----------------
@@ -26,12 +29,16 @@ console's first-run page. Without a certificate the console listens on 127.0.0.1
 organisation's own proxy).
 
 On each endpoint, as root, with the enrolment token an administrator made on the console's Enrolment page put in
-a file (it then stands on no command line):
+a file that root alone reads (it then stands on no command line):
 
     sudo sh install-agent.sh --server https://console.example --token-file token.txt
 
 Also: --ca FILE (the certificates the console's is verified by), --name NAME (the machine's own unless said), and
---later in place of --token-file, which installs the service to wait unenrolled (`raqib2 agent status` says so).
+--later in place of --token-file, which installs the service to wait unenrolled (`raqib2 agent status` says so;
+the install prints the one command that enrols it later).
+
+Run again, an install replaces its virtual environment, keeps the state (and an endpoint's enrolment, with
+--later), and restarts its unit, so that what runs is what it installed.
 
 To remove: sudo sh uninstall.sh server   or   sudo sh uninstall.sh agent   (each names what it leaves: the state,
 the database, the credential); with --purge it removes those too, and says each.
@@ -64,5 +71,10 @@ Each of these is the field's, on a real machine, and is not measured until read 
   letters, digits and :/@._%+=?&~,*- is refused by the install, and must be percent-encoded);
 - that the console binds a port below 1024 by CAP_NET_BIND_SERVICE as the unit gives it;
 - that the engine's watch, run by the service with HOME inside the agent's home, writes its event file where the
-  sender reads it, on a real machine (the tests run the service with a child of their own);
+  sender reads it, under systemd on a real Ubuntu and a real Debian (the tests run the service with a child of
+  their own; it was tried by hand outside systemd alone);
+- whether the engine's reader of the kernel's process events works under the agent unit's kept capabilities
+  (CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH alone, as the engine's own unit keeps them);
+- the enrolment at install against a real console (the tests stand in for it), and the restart of a unit by an
+  install run again;
 - Windows and macOS: nothing here is for them, and nothing of them is measured.

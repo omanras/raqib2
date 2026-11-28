@@ -19,7 +19,8 @@ At its own stop (SIGTERM, SIGINT or SIGHUP) the supervisor stops its child - SIG
 SIGKILL to it after STOP_WAIT seconds where it did not end - and says so: on its output, in its file SERVICE, and
 in its last beat as a gap of the kind "service stopped". It never judges, and stops nothing but its own child
 (D-1). Not enrolled, it runs the engine all the same (the engine's file is the queue) and waits; `raqib2 agent
-status` says so from the file SERVICE. Deaths seen while not enrolled are given to the sender once it is.
+status` says so from the file SERVICE. Deaths seen while not enrolled are given to the sender once it is: at most
+GAPS_MOST of them as gaps, the rest counted as gaps dropped (ADR-0004's own bound).
 
 now() and sleep() are the agent's own and are replaced by a test, with a child of the tests' own.
 """
@@ -83,7 +84,7 @@ class Supervisor:
         self.out = out or sys.stdout
         self.beat, self.policy, self.blind = beat, policy, list(blind)
         self.child, self.started, self.restart_at, self.down_since = None, None, None, None
-        self.deaths, self.wait, self.last_end, self.unsaid = 0, WAIT_FIRST, None, []
+        self.deaths, self.wait, self.last_end, self.unsaid, self.unsaid_dropped = 0, WAIT_FIRST, None, [], 0
         self.stopping, self.send_at, self.failures, self.sender = False, 0, 0, None
         self.blind_said = None
         self.restarts = []         # the waits kept before each start again, in order (said, and read by tests)
@@ -145,7 +146,10 @@ class Supervisor:
         self.last_end = ("the engine's watch %s%s at %s, after %d s; it is started again in %d s (its end %d "
                          "under this service)" % (ended_words(code), " " + more if more else "", agent.written(now),
                                                   lived, wait, self.deaths))
-        self.unsaid.append(self.last_end)
+        if len(self.unsaid) < agent.GAPS_MOST:   # bounded as the agent's own gaps are; past it, counted
+            self.unsaid.append(self.last_end)
+        else:
+            self.unsaid_dropped += 1
         self.say(self.last_end)
         self.keep("not running")
 
@@ -209,7 +213,9 @@ class Supervisor:
         a.state["events"] = engine_events(self.home)
         for detail in self.unsaid:
             a.gap(ENDED, detail)
-        self.unsaid = []
+        if self.unsaid_dropped:   # deaths past the bound, seen while not enrolled: said as dropped gaps
+            a.state["dropped"] = a.state.get("dropped", 0) + self.unsaid_dropped
+        self.unsaid, self.unsaid_dropped = [], 0
         if last is not None:
             a.gap(STOPPED, last)
         blind = self.blind_now()

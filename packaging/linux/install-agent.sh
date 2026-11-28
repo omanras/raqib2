@@ -214,7 +214,9 @@ if [ -n "$no_systemd" ]; then
     say "stopped before systemd (--no-systemd): the unit is written; it is not loaded, enabled or started"
 else
     systemctl daemon-reload
-    systemctl enable --now raqib2-agent.service
+    systemctl enable raqib2-agent.service
+    # restart, not start: an install run again replaces the virtual environment, and what runs must be it.
+    systemctl restart raqib2-agent.service
     systemctl is-active --quiet raqib2-agent.service \
         || fail "raqib2-agent.service is not active: journalctl -u raqib2-agent.service says why"
     say "raqib2-agent.service is enabled and active; /opt/raqib2/agent/bin/python -I -m raqib2.cli agent status --home /var/lib/raqib2-agent says its state"

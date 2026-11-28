@@ -345,3 +345,60 @@ def test_the_readme_is_ascii_and_says_the_two_commands_no_signature_and_what_is_
     assert "sudo sh install-server.sh --organisation" in text
     assert "sudo sh install-agent.sh --server https://console.example --token-file" in text
     assert "NO SIGNATURE" in text and "What is not measured" in text
+
+
+def test_uninstall_agent_of_an_endpoint_never_enrolled_names_no_credential(fx):
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    done = fx.run("uninstall.sh", "agent")
+    assert done.returncode == 0, done.stderr
+    assert "its credential" not in done.stdout and "no credential is left: this endpoint was not enrolled" in done.stdout
+    assert ("left: the agent's home, %s, the engine's home and what it wrote there: its record, its event file "
+            "(engine); --purge removes it" % fx.at("var", "lib", "raqib2-agent")) in done.stdout
+
+
+def test_an_install_on_a_real_systemd_restarts_its_unit_so_that_what_runs_is_what_it_installed():
+    for name in ("install-server.sh", "install-agent.sh"):
+        with open(os.path.join(PACKAGING, name), encoding="ascii") as handle:
+            text = handle.read()
+        role = name[len("install-"):-len(".sh")]
+        assert "systemctl enable raqib2-%s.service\n" % role in text
+        assert "systemctl restart raqib2-%s.service\n" % role in text and "--now" not in text
+
+
+def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_bundle_built_here(tmp_path):
+    """The bundle made by the build from wheels of the tests' own (no network); install-agent.sh run whole on it
+    with this Python as the system's, its venv and its pip (--no-index); then the engine at its pin answers from
+    the venv made, the status says the endpoint waits unenrolled, and uninstall --purge leaves nothing of ours."""
+    from test_bundle import repack
+    from raqib2 import engine
+    given, out, root, bin_ = tmp_path / "wheels", tmp_path / "out", tmp_path / "root", tmp_path / "bin"
+    for folder in (given, out, root, bin_):
+        folder.mkdir()
+    for _name, _version, _role, dist in bundle.needed(ROOT)[0]:
+        repack(dist, str(given))
+    folder = bundle.build(ROOT, str(out), [str(given)], None, say=lambda text: None)
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    for name in NEVER:
+        Fx.write(bin_ / name, CALLED % {"log": log})
+    os.symlink(sys.executable, str(bin_ / "python3"))
+    env = {"PATH": str(bin_) + os.pathsep + SYSTEM_PATH, "LANG": "C", "HOME": str(tmp_path)}
+
+    def run(script, *args):
+        return subprocess.run(["sh", os.path.join(folder, script)] + list(args) + ["--root", str(root),
+                              "--no-systemd"], capture_output=True, text=True, env=env, timeout=300)
+    done = run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    python = str(root / "opt" / "raqib2" / "agent" / "bin" / "python")
+    said = subprocess.run([python, "-I", "-m", "raqib", "--version"], capture_output=True, text=True, timeout=60)
+    assert said.returncode == 0 and engine.VERSION in said.stdout + said.stderr
+    home = str(root / "var" / "lib" / "raqib2-agent")
+    status = subprocess.run([python, "-I", "-m", "raqib2.cli", "agent", "status", "--home", home],
+                            capture_output=True, text=True, timeout=60)
+    assert status.returncode == 2 and "not enrolled" in status.stdout
+    purged = run("uninstall.sh", "agent", "--purge")
+    assert purged.returncode == 0, purged.stderr
+    left = sorted(os.path.relpath(os.path.join(base, n), str(root)) for base, dirs, names in os.walk(str(root))
+                  for n in dirs + names)
+    assert not [path for path in left if "raqib2" in path], left
+    assert not [line for line in log.read_text().splitlines() if line.split(" ")[0] in NEVER]

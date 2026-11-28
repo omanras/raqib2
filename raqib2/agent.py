@@ -614,8 +614,11 @@ class Agent:
     def status(self):
         if self.state is None:
             service = self.service()
+            stopped = any(line.startswith("the service, as it wrote at ") and ": the service stopped at " in line
+                          for line in service)
             return 2, (["raqib2 agent status: not enrolled (no state file in %s)%s" % (
-                self.home, ": the service runs and waits to be enrolled" if service else "")] + service)
+                self.home, "" if not service else ": the service stopped, and waited to be enrolled" if stopped else
+                ": the service runs and waits to be enrolled")] + service)
         lines = []
         if self.state.get("enrolled"):
             lines.append("enrolled to %s as %s" % (self.state.get("server"), self.state.get("name")))

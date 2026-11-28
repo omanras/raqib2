@@ -127,11 +127,28 @@ def test_a_child_that_dies_is_started_again_after_a_wait_that_grows_to_a_minute_
         assert s.child is not None
     assert s.restarts == [1, 2, 4, 8, 16, 32, 60, 60]
     assert until(lambda: len([line for line in lines_of(log) if line.startswith("start ")]) == 9)
-    s.stop()
     code, lines = agent.Agent(s.home).status()
     assert code == 2 and lines[0].endswith(": the service runs and waits to be enrolled")
+    s.stop()
+    code, lines = agent.Agent(s.home).status()
+    assert code == 2 and lines[0].endswith(": the service stopped, and waited to be enrolled")
     assert any("ended 8 time(s) under it" in line for line in lines)
     assert len(s.unsaid) == 8   # kept for the sender until it is enrolled
+
+
+def test_deaths_seen_while_not_enrolled_are_bounded_and_the_rest_said_as_dropped_once_enrolled(tmp_path):
+    wire = Wire()
+    s, clock, out, log = supervisor(tmp_path, "die", transport=wire, home=enrolled_home(tmp_path))
+    s.prepare()
+    for _ in range(agent.GAPS_MOST + 5):   # as where no sender's pass followed: a home not enrolled yet
+        s.died(3, 0)
+    assert len(s.unsaid) == agent.GAPS_MOST and s.unsaid_dropped == 5 and s.deaths == agent.GAPS_MOST + 5
+    s.send(force=True)
+    first = wire.beats()[-1]
+    assert len(first["gaps"]) == agent.GAPS_MOST and {g["kind"] for g in first["gaps"]} == {service.ENDED}
+    assert s.unsaid == [] and s.unsaid_dropped == 0
+    s.send(force=True)   # the agent's own bound: what did not fit one beat is said in the next
+    assert {"kind": "dropped", "detail": "5 gaps more were found and not kept"} in wire.beats()[-1]["gaps"]
 
 
 def test_a_child_that_lived_long_begins_the_wait_again_at_the_first(tmp_path):
