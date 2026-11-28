@@ -91,7 +91,9 @@ HEADERS = (
                                 "frame-ancestors 'none'; base-uri 'none'"),
     ("x-frame-options", "DENY"),
     ("x-content-type-options", "nosniff"),
-    ("referrer-policy", "no-referrer"),
+    # same-origin, not no-referrer: under no-referrer a browser sends "Origin: null" with the console's own
+    # forms, and posted() rightly refuses a null origin - nobody could sign in (measured in a browser).
+    ("referrer-policy", "same-origin"),
     ("cross-origin-opener-policy", "same-origin"),
     ("cross-origin-resource-policy", "same-origin"),
     ("permissions-policy", "camera=(), microphone=(), geolocation=()"),

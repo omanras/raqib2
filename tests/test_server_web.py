@@ -662,3 +662,9 @@ def test_the_seed_fills_a_store_init_made_and_its_pages_show_it(tmp_path, capsys
         fleet = c.get("/fleet").text
         assert words.STATES["silent"] in fleet and fleet.count("<tr") == 4
         assert "an agent wrote under a protected path" in c.get("/findings").text
+
+
+def test_the_referrer_policy_lets_a_browser_say_its_origin_on_the_consoles_own_forms():
+    # Measured in a browser (2026-11-28): under "no-referrer" it sends "Origin: null" with a form of the same
+    # site, the console refuses a null origin, and so nobody could sign in. The policy stays same-origin.
+    assert dict(web.HEADERS)["referrer-policy"] == "same-origin"
