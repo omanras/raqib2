@@ -81,6 +81,17 @@ def linux_alone_line(system=None):
     return ("not seen: the tests that need a POSIX shell and its signals (%s) - collected on Linux alone (ADR-0005 "
             "A-9), not run on %s" % (", ".join(LINUX_ALONE), system))
 
+OPENSSL = "/usr/bin/openssl"   # ADR-0005 C-8: the system's own, which install-server.sh --self-signed takes
+
+
+def openssl_line(path=OPENSSL):
+    """The line of what was not seen where the system has no openssl; None where it has one."""
+    if os.path.isfile(path) and os.access(path, os.X_OK):
+        return None
+    return ("not seen: a certificate made by install-server.sh --self-signed, and the agent's check of it - this "
+            "system has no %s, and those tests read the install's refusal in words alone (ADR-0005 C-8)" % path)
+
+
 # The three answers of check (e), word for word (decision 2).
 THE_PINNED = "THE PINNED ENGINE"
 NOT_THE_PINNED = "NOT THE PINNED ENGINE"
@@ -629,6 +640,8 @@ def gate(root, reader=None, runner=None, pytest_found=None, pin=None, git="git")
         lines.append("%-4s %s: %s" % ("ok" if result.ok else "FAIL", result.title, result.detail))
         lines.extend("       " + offence for offence in result.offences)
     lines += list(UNSEEN_LINES)
+    if openssl_line():
+        lines.append(openssl_line())
     if linux_alone_line() is not None:
         lines.append(linux_alone_line())
     green = all(result.ok for result in results)

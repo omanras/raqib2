@@ -354,6 +354,28 @@ class Agent:
         self.save()
         return name
 
+    # ADR-0005 C-7: an endpoint follows its console to a new address
+
+    def move(self, server, ca=None):
+        """Where an enrolled agent sends, changed: the address judged as at enrolment, --ca as at enrolment (the
+        system's store where it is not given), the credential kept as it is. Returns the (server, ca) it sent to,
+        or None where nothing changed. Said in status."""
+        if self.state is None or not self.state.get("enrolled"):
+            raise Fault("not enrolled: %s holds no enrolment to move (enrol it, with a token)" % self.home)
+        judged(self.home, 0o700)
+        if ca is not None and not os.path.isfile(ca):
+            raise Fault("--ca: no file at %s" % ca)
+        url = server_url(server)
+        self.credential()   # the credential is there and is read: it is kept as it is
+        was = (self.state.get("server"), self.state.get("ca"))
+        if (url, ca) == was:
+            return None
+        self.state["moved"] = {"from": was[0], "at": written(now())}
+        self.state["server"], self.state["ca"], self.state["fault"] = url, ca, None
+        self.transport = None
+        self.save()
+        return was
+
     # decision 6 and A-7: the cursor, over one open file a pass
 
     def gap(self, kind, detail):
@@ -683,7 +705,10 @@ class Agent:
                 "lines"]
         lines = []
         if self.state.get("enrolled"):
-            lines.append("enrolled to %s as %s" % (self.state.get("server"), self.state.get("name")))
+            moved = self.state.get("moved") if isinstance(self.state.get("moved"), dict) else None
+            lines.append("enrolled to %s as %s%s" % (self.state.get("server"), self.state.get("name"), (
+                " (moved from %s at %s, its credential kept)" % (moved.get("from"), moved.get("at")) if moved
+                else "")))
         else:
             lines.append("%s (was enrolled to %s as %s)" % (NOT_ENROLLED, self.state.get("server"),
                                                              self.state.get("name")))
@@ -707,7 +732,7 @@ class Agent:
 
 
 def main(args):
-    """`raqib2 agent enrol|run|status`, from the command's arguments."""
+    """`raqib2 agent enrol|run|status|server`, from the command's arguments."""
     try:
         agent = Agent(args.home)
         if args.agent_command == "enrol":
@@ -717,6 +742,17 @@ def main(args):
                 name, agent.path(CREDENTIAL)))
             if os.name == "nt":
                 print("raqib2 agent enrol: %s" % NOT_MEASURED)
+            return 0
+        if args.agent_command == "server":   # ADR-0005 C-7
+            was = agent.move(args.server, ca=args.ca)
+            if was is None:
+                print("raqib2 agent server: it sends to %s already%s; nothing is changed" % (
+                    agent.state["server"], ", verified by %s" % args.ca if args.ca else ""))
+            else:
+                print("raqib2 agent server: it now sends to %s%s (it sent to %s); its credential is kept, and the "
+                      "service takes the new address at its next pass, with no start again" % (
+                          agent.state["server"], ", verified by %s" % args.ca if args.ca else
+                          " (verified by the system's store)", was[0]))
             return 0
         if args.agent_command == "run":
             if args.events and agent.state is not None:

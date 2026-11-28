@@ -118,6 +118,15 @@ def parser():
                                                    "last sent, the server's last answer, lines waiting, the last "
                                                    "fault.")
     status.add_argument("--home", **home)
+    move = agent_commands.add_parser(
+        "server", help="change where an enrolled agent sends (ADR-0005 C-7), its credential kept",
+        description="Change where an enrolled agent sends: the console's new address, judged as at enrolment, and "
+                    "the certificates it is verified by (the system's store where --ca is not given). The "
+                    "credential is kept; status says the change.")
+    move.add_argument("--server", required=True, metavar="URL",
+                      help="the console's https address (plain http for a loopback address alone)")
+    move.add_argument("--ca", metavar="FILE", help="the certificates the console's is verified by (PEM)")
+    move.add_argument("--home", **home)
     return top
 
 
@@ -310,7 +319,7 @@ def main(argv=None):
         return server_init(args)
     if args.command == "server" and args.server_command == "run":
         return server_run(args)
-    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service"):
+    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server"):
         return agent_main(args)
     parser().print_help(sys.stderr)
     return 2

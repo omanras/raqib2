@@ -43,12 +43,22 @@ the organisation's own authority: --cert FILE --key FILE --listen 0.0.0.0:8443. 
     sudo sh install-server.sh --organisation "Example organisation" --self-signed console.example,192.0.2.10
 
 makes, with the system's own openssl (/usr/bin/openssl; on Debian and Ubuntu, the package openssl), a key and a
-certificate for those names and addresses, for ten years; listens on every address at port 8443 (or the port of
---listen); and prints where the certificate is, /etc/raqib2/server.crt, and its SHA-256 fingerprint. Copy that
+certificate for those names and IPv4 addresses (an IPv6 address is refused), for ten years; listens on every
+IPv4 address at port 8443 (or the port of --listen); and prints where the certificate is, /etc/raqib2/server.crt, and its SHA-256 fingerprint. Copy that
 file to each endpoint, check its fingerprint there (openssl x509 -in FILE -noout -fingerprint -sha256), and give
 it to the endpoint's install by --ca FILE, with --server https://console.example:8443 (a name or an address the
 certificate holds; the agent refuses any other). Run again, it keeps the certificate; it makes it anew only for
-other names, and then every endpoint must be given the new one.
+other names (compared as a set, whatever their order or case), and then every endpoint must be given the new one.
+The console then answers on every IPv4 address of the machine, to whatever can reach it: the names bind only an
+endpoint or a browser that checks them, and a firewall is the organisation's.
+
+An endpoint enrolled to a console that has moved (from 127.0.0.1:8443 to the network, say) follows it with its
+credential kept: run its install again, as root, in raqib2-<version>-linux-agent/,
+
+    sudo sh install-agent.sh --server https://console.example:8443 --ca server.crt --later
+
+or, as root, /opt/raqib2/agent/bin/python -I -m raqib2.cli agent server --home /var/lib/raqib2-agent --server
+https://console.example:8443 --ca FILE. `raqib2 agent status` then says where it sends and where it sent before.
 
 On each endpoint, as root, in raqib2-<version>-linux-agent/, with the enrolment token an administrator made on the
 console's Enrolment page put in a file that root alone reads (it then stands on no command line):
@@ -88,46 +98,55 @@ What was read on a real machine
 -------------------------------
 
 Read on 2026-11-28 on a virtual machine made for it, Ubuntu Server 26.04.1 LTS (kernel 7.0, Python 3.14.4, systemd
-259), with the bundles of 0.3.0 and the fixes of P1.4b; each line names the record it is read in:
+259), with the bundles of 0.3.0 and the fixes of P1.4b; each line says no more than the record it names:
 
-- systemd took both units as written, enabled and active; systemd-analyze security says 2.6 (OK) for the
-  endpoint's service and 3.0 (OK) for the console (docs/measurements/2026-11-28-field-linux.md);
-- the server's hardening lets the console serve: it answered on 127.0.0.1:8443, its one listener (docs/measurements/2026-11-28-field-linux.md);
-- under the agent's unit and its hardening the engine's watch, run by the service with HOME inside the agent's
-  home, ran a round every 10 s, read some 460 records of /proc a round, and wrote its event file, its rounds and
-  its heartbeat where the service reads them (docs/measurements/2026-11-28-field-linux.md);
+- systemd took both units: enabled, active (running); systemd-analyze security says 2.6 (OK) for the endpoint's
+  service and 3.0 (OK) for the console (docs/measurements/2026-11-28-field-linux.md);
+- the console answered on the loopback address alone (303 to its first-run page), its one listener 127.0.0.1:8443
+  (docs/measurements/2026-11-28-field-linux.md);
+- under the agent's unit and its hardening the engine's watch ran: a round every 10 s, some 460 records of /proc
+  read each round, its event file, its rounds and its heartbeat written and growing; `agent status` said the
+  engine's watch running and beating (docs/measurements/2026-11-28-field-linux.md);
 - the reader of the kernel's process events under the agent's unit, which keeps no CAP_NET_ADMIN: the engine's
   own note says that a process that begins and ends between two rounds is heard - the engine's word of itself;
   no short-lived process was shown caught (docs/measurements/2026-11-28-field-linux.md);
-- ownership: the account raqib2 made by useradd, a system account (uid below 1000) with the nologin shell; the
-  state 0700 and the database 0600, raqib2's, the store made by it through runuser; server.env 0600, root's; the
-  agent's home 0700, root's (docs/measurements/2026-11-28-field-linux.md);
-- a server's whole install with the real pip, from a server's bundle for CPython 3.14 built by tools/build.sh
-  --fetch, with no network; python3-venv was not on a fresh Ubuntu Server and was installed before (docs/measurements/2026-11-28-field-linux.md);
-- systemd read the database's URL from server.env as written (the SQLite URL of the default) (docs/measurements/2026-11-28-field-linux.md);
-- a run again after a run that stopped half-way went through, the account and the state kept (docs/measurements/2026-11-28-field-linux.md);
+- ownership, as read: the account raqib2 a system account (uid below 1000) with the nologin shell; the state 0700
+  and the database 0600, the service's; the environment file 0600, root's; the agent's home 0700, root's
+  (docs/measurements/2026-11-28-field-linux.md);
+- a server's whole install from a server's bundle for CPython 3.14 built by tools/build.sh --fetch, the install
+  itself using no network; python3-venv was not on a fresh Ubuntu Server, and was installed with apt first
+  (docs/measurements/2026-11-28-field-linux.md);
+- a run again after a run that stopped half-way went through: the account kept, the state kept, the store made
+  (docs/measurements/2026-11-28-field-linux.md);
 - the enrolment against a real console by `raqib2 agent enrol --token-file`, of a service installed with --later:
   the service took it with no start again, and the Fleet showed the machine ACTIVE, its chain WHOLE (docs/measurements/2026-11-28-field-linux.md).
 
 What is not measured
 --------------------
 
-Each of these is the field's, on a real machine, and is not measured until read there:
+Each of these is the field's, on a real machine, and is not measured until read there - on 26.04.1 too, where
+the record above does not hold it:
 
 - that the engine's reader of the kernel's process events truly catches a short-lived process under the agent's
   unit, which keeps no CAP_NET_ADMIN (CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH alone);
-- a console reached from a second machine: a certificate given by --cert and --key, or made by --self-signed
-  (the tests make one with the real openssl and the agent verifies it, in process; no endpoint on another machine
-  has reached one); --origin behind a proxy; a port below 1024 by CAP_NET_BIND_SERVICE; the ownership of
-  server.key (raqib2's when made, root:raqib2 when given; under a root of a test's own nothing is given to one);
+- whether ReadOnlyPaths=/proc, the system-call filter and the rest of the agent's hardening let the engine read
+  every process's /proc entries, their open files under /home read-only, and its sockets - on 26.04.1 as on any
+  other system;
+- that systemd reads the database's URL from server.env as written (a URL with a character outside letters,
+  digits and :/@._%+=?&~,*- is refused by the install, and must be percent-encoded); a database of another
+  product named by --db-file;
+- a console reached from a second machine: a certificate given by --cert and --key, or made by --self-signed (the
+  tests make one with the real openssl, where the system has it, and the agent verifies it in process); the
+  console's own serving of a made key (`raqib2 server run` under uvicorn) is not exercised by the tests, whose
+  console end is Python's own TLS server; --origin behind a proxy; a port below 1024 by CAP_NET_BIND_SERVICE; the
+  ownership of server.key (raqib2's when made, root:raqib2 when given) and of the store made through runuser;
+- an enrolled endpoint following its console to a new address (`raqib2 agent server`, or install-agent.sh run
+  again with --later and another --server) on a real machine;
 - that the engine's own holes reach the console's Fleet and Endpoint page from a real machine (the tests read
-  them from files the engine's own writer wrote);
-- Debian, and any Ubuntu but 26.04.1: systemd's taking of the units, whether ReadOnlyPaths=/proc, the system-call
-  filter and the rest of the agent's hardening let the engine read what it must there (every process's /proc
-  entries, their open files under /home read-only, its sockets), a server's install with the real pip, and
-  which Python a release has, and so which server's bundle it takes;
-- a database of another product named by --db-file (a URL with a character outside letters, digits and
-  :/@._%+=?&~,*- is refused by the install, and must be percent-encoded);
+  them from files the engine's own writer wrote), and the size of the engine's state over a day, which the
+  service reads every second;
+- Debian, and any Ubuntu but 26.04.1: systemd's taking of the units, a server's install with the real pip there,
+  and which Python a release has, and so which server's bundle it takes;
 - the enrolment at install by --token-file against a real console, the restart of a unit by an install run
   again, the stop of a unit by uninstall.sh, and the uninstall with and without --purge;
 - the engine dying or hanging under systemd, and the service's stop of it;
