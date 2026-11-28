@@ -1,15 +1,32 @@
-"""E6: the standard library only in raqib2/ and tools/; ASCII in every file this task writes; gate.sh is one
-line to gate.py."""
+"""E6: the standard library only in raqib2/ and tools/, but raqib2/server/, which may import the engine and the
+dependencies named in pyproject.toml's `server` extra, each at one exact version (ADR-0002, decision 7); ASCII in
+every file this task writes; gate.sh is one line to gate.py."""
 
 import ast
+import importlib.metadata
 import os
+import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OURS = {"raqib2", "gate"}
+SERVER = os.path.join(ROOT, "raqib2", "server") + os.sep
+ENGINE = "raqib"
+EXACT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9]+\.[0-9]+\.[0-9]+)")
+
+
+def extra(name):
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
+        return tomllib.load(handle)["project"]["optional-dependencies"][name]
+
+
+def server_modules():
+    """The names the server may import beside the standard library, ours and the engine: the `server` extra's."""
+    return {EXACT.fullmatch(line).group(1).lower() for line in extra("server")}
 
 
 def python_files(folder):
@@ -31,12 +48,37 @@ def imported(path):
 
 
 @pytest.mark.parametrize("folder", ["raqib2", "tools"])
-def test_only_the_standard_library_is_imported(folder):
+def test_only_the_standard_library_is_imported_but_by_the_server(folder):
     paths = list(python_files(folder))
     assert paths
     for path in paths:
+        allowed = server_modules() | {ENGINE} if path.startswith(SERVER) else set()
         for name in imported(path):
-            assert name in sys.stdlib_module_names or name in OURS, (path, name)
+            assert name in sys.stdlib_module_names or name in OURS or name in allowed, (path, name)
+
+
+def test_the_server_imports_what_its_extra_names():
+    found = set()
+    for path in python_files(os.path.join("raqib2", "server")):
+        found.update(name for name in imported(path) if name not in sys.stdlib_module_names and name not in OURS)
+    assert found == server_modules() | {ENGINE}
+
+
+@pytest.mark.parametrize("name", ["server", "postgresql"])
+def test_each_server_dependency_is_named_at_one_exact_version_the_one_installed(name):
+    """The `server` extra is installed wherever the tests run (the workflow installs it); a database's driver only
+    where its server is, and where it is installed it is the version named."""
+    lines = extra(name)
+    assert lines
+    for line in lines:
+        match = EXACT.fullmatch(line)
+        assert match, line
+        try:
+            installed = importlib.metadata.version(match.group(1))
+        except importlib.metadata.PackageNotFoundError:
+            assert name != "server", line
+            continue
+        assert installed == match.group(2), line
 
 
 def test_every_file_of_this_task_is_ascii():

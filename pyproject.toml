@@ -11,6 +11,13 @@ dependencies = [
 [project.optional-dependencies]
 # pytest at one exact version; the workflow reads it from here as it reads the engine (ADR-0001, A-11).
 test = ["pytest==9.2.0"]
+# ADR-0002, decision 7: what raqib2/server/ imports beside the engine, each at one exact version; the driver of each
+# database in an extra of its own. The workflow installs `server`; a database's driver is installed where its server is.
+server = ["SQLAlchemy==2.1.9"]
+postgresql = ["psycopg==3.3.9", "psycopg-binary==3.3.9"]
+
+[project.scripts]
+raqib2 = "raqib2.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
