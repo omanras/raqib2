@@ -87,6 +87,23 @@ def test_a_file_never_there_is_said_in_every_beat_and_by_status_and_as_a_gap_onc
     assert len(kinds(s, tenant, store.GAP)) == 1 and agent.Agent(one.home).state["fault"] is None
 
 
+def test_a_file_that_comes_is_said_at_once_not_a_beat_later(alpha, clock):
+    # Seen by hand on a loopback port (2026-11-28): the file came, its lines were sent, and the Endpoint page
+    # went on saying "not there" until the next beat was due.
+    c = alpha["client"]
+    _g, token = make_token(c)
+    one, events = enrolled(alpha["tmp"], alpha["app"], token)
+    assert one.run(once=True) == 0
+    said = "not there: no engine"   # on the page twice: on the endpoint's own card, and in the finding that stays
+    before = c.get("/endpoint?name=" + NAME).text.count(said)
+    assert before >= 2
+    write(events, clock, "alpha-run")
+    clock.t += 1
+    assert one.run(once=True) == 0
+    assert "file" not in [g for p, g, _s, _t in one.transport.said if p == "beat"][-1]
+    assert c.get("/endpoint?name=" + NAME).text.count(said) == before - 1
+
+
 def test_one_open_file_a_pass_and_a_count_beyond_what_was_sent_is_a_gap_and_a_new_run(alpha, clock, monkeypatch):
     s, tenant = alpha["store"], alpha["tenant"]
     _g, token = make_token(alpha["client"])

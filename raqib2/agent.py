@@ -500,6 +500,7 @@ class Agent:
         if sent > kept:
             self.state["dropped"] = 0
         self.state["waiting"], self.state["more"], self.state["beat_at"] = waiting, more, now()
+        self.state["file_said"] = self.state.get("file")
 
     def step(self, beat=BEAT, policy="none", blind=()):
         """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch, a
@@ -514,7 +515,10 @@ class Agent:
                 for _ in range(10000):
                     if not self.send_lines(handle, credential):
                         break
-            if now() >= self.state.get("beat_at", 0) + beat:
+            # A-2: what the agent says of the engine's file is said again when it changes, not a beat later -
+            # else the console shows "not there" for a file that is being read (seen by hand).
+            if (now() >= self.state.get("beat_at", 0) + beat
+                    or self.state.get("file") != self.state.get("file_said")):
                 self.send_beat(handle, credential, beat, policy, blind)
             self.state["fault"] = self.state.get("file")
             return "sent", 0
