@@ -3,6 +3,28 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.4.0 - 2026-11-28
+
+What is new:
+- The endpoint's one service (ADR-0005 with its Amendment A): `raqib2 agent service` runs the engine's own host
+  watch as its child and the sender beside it; an engine that dies, or lives and no longer beats, or is not the
+  pinned version, is said as a gap; capture never waits on the server.
+- Installing on Linux with one command each, from a bundle and with no network: `install-server.sh`, `install-
+  agent.sh`, `uninstall.sh`, with hardened systemd units. `tools/build.sh` makes the endpoint's bundle and a
+  server's bundle for a named CPython (3.12, 3.13 and 3.14 were built), with a lock file of digests.
+- A store's URL is given by `--db-file` or a variable, never on a command line.
+
+Measured, and not:
+- Read on a real machine for the first time (docs/measurements/2026-11-28-field-linux.md): Ubuntu Server
+  26.04.1, Python 3.14, systemd 259 - both units taken and running, the engine watching under the hardening, the
+  console on loopback alone, modes and owners as written. The first run there found a fault no test had shown,
+  fixed before this number.
+- Not read there yet: the reader of process events under the unit; enrolment and a line on the console; a death
+  of the engine under systemd; the uninstall. packaging/linux/README still lists as not measured some things
+  this read measured; it is corrected with the next task.
+- The gate: 516 tests on SQLite, 552 with PostgreSQL 16, on Linux in the Table's own environment. Windows and
+  macOS not read. One review; its fixes not reviewed again.
+
 ## 0.3.0 - 2026-11-28
 
 What is new:

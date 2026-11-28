@@ -28,6 +28,7 @@ give the agent a transport that calls the app in process.
 """
 
 import base64
+import calendar
 import hashlib
 import http.client
 import importlib.metadata
@@ -36,6 +37,7 @@ import json
 import os
 import platform
 import random
+import re
 import secrets
 import ssl
 import stat
@@ -46,7 +48,10 @@ import urllib.parse
 import urllib.request
 
 API = "/api/v1/"
-STATE, CREDENTIAL = "state.json", "credential"
+STATE, CREDENTIAL, SERVICE = "state.json", "credential", "service.json"   # SERVICE: the endpoint's service's
+SERVICE_FRESH = 15   # ADR-0005 A-4: seconds past which the service's word that the engine runs is said as not known
+ENGINE_NOT_KNOWN = 4   # ADR-0005 A-4: what `agent status` ends with, enrolled, where the engine is not known to run
+NO_SERVICE = "no service of this endpoint has written in its home: whether the engine's watch runs is not known"
 HOME = os.path.join(os.path.expanduser("~"), ".raqib2-agent")
 EVENTS = os.path.join(os.path.expanduser("~"), ".raqib", "host", "events.jsonl")   # the engine's own (watch --host)
 TOKEN_VARIABLE = "RAQIB2_TOKEN"   # A-4: the token may come from this variable of the environment
@@ -99,6 +104,23 @@ def sleep(seconds):
 
 def written(t):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%03dZ" % (int(t * 1000) % 1000)
+
+
+def parse_written(text):
+    """A time as written() writes it (and as the engine writes its own heartbeat: ISO 8601 in UTC, a fraction of a
+    second, Z), as seconds of the wall clock; None where it is not one."""
+    found = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)\.(\d{1,6})Z", text) if isinstance(
+        text, str) else None
+    if not found:
+        return None
+    parts = [int(part) for part in found.groups()[:6]]
+    try:
+        whole = calendar.timegm(time.struct_time((parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], 0, 0, 0)))
+    except (ValueError, OverflowError):
+        return None
+    if not (1 <= parts[1] <= 12 and 1 <= parts[2] <= 31 and parts[3] < 24 and parts[4] < 60 and parts[5] < 62):
+        return None
+    return whole + int(found.group(7)) / 10 ** len(found.group(7))
 
 
 def server_url(text):
@@ -229,7 +251,7 @@ class Agent:
         if not os.path.lexists(self.home):
             return None
         judged(self.home, 0o700)
-        for name in (STATE, CREDENTIAL):
+        for name in (STATE, CREDENTIAL, SERVICE):
             if os.path.lexists(self.path(name)):
                 judged(self.path(name), 0o600)
         try:
@@ -502,9 +524,11 @@ class Agent:
         self.state["waiting"], self.state["more"], self.state["beat_at"] = waiting, more, now()
         self.state["file_said"] = self.state.get("file")
 
-    def step(self, beat=BEAT, policy="none", blind=()):
-        """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch, a
-        beat where one is due. Returns ("sent", 0), ("wait", seconds the server asked, or 0) or ("offline", 0)."""
+    def step(self, beat=BEAT, policy="none", blind=(), batches=10000, before=None):
+        """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch (at
+        most batches of them, each after before() where it is given, which ends the pass by False), a beat where one
+        is due. Returns ("sent", 0), ("wait", seconds the server asked, or
+        0) or ("offline", 0)."""
         handle = None
         try:
             credential = self.credential()
@@ -512,7 +536,9 @@ class Agent:
             if self.state.get("gaps") or self.state.get("dropped"):   # A-7: a gap is said before the backlog
                 self.send_beat(handle, credential, beat, policy, blind)
             if handle is not None:
-                for _ in range(10000):
+                for _ in range(batches):
+                    if before is not None and not before():   # ADR-0005 A-3: the service looks at its child first
+                        break
                     if not self.send_lines(handle, credential):
                         break
             # A-2: what the agent says of the engine's file is said again when it changes, not a beat later -
@@ -545,15 +571,7 @@ class Agent:
         failed, or 3 where the credential was withdrawn. What the server bounds is checked first (A-11)."""
         if self.state is None or not self.state.get("enrolled"):
             raise Fault("not enrolled" if self.state is None else NOT_ENROLLED)
-        if isinstance(beat, bool) or not isinstance(beat, int) or not BEAT_LEAST <= beat <= BEAT_MOST:
-            raise Fault("--beat: %d to %d seconds" % (BEAT_LEAST, BEAT_MOST))
-        blind = list(blind)
-        problems = [text_problem(policy, WORD, "--policy")] + [text_problem(b, NAME, "--blind") for b in blind]
-        if len(blind) > LIST_MOST:
-            problems.append("--blind: at most %d" % LIST_MOST)
-        problems = [p for p in problems if p]
-        if problems:
-            raise Fault(problems[0])
+        self.check(beat, policy, blind)
         failures, done = 0, 0
         while True:
             try:
@@ -574,11 +592,83 @@ class Agent:
                 failures += 1
                 sleep(max(asked, wait / 2 + random.uniform(0, wait / 2)))
 
+    @staticmethod
+    def check(beat, policy, blind):
+        """What the server bounds of a beat, checked before anything is sent (A-11)."""
+        if isinstance(beat, bool) or not isinstance(beat, int) or not BEAT_LEAST <= beat <= BEAT_MOST:
+            raise Fault("--beat: %d to %d seconds" % (BEAT_LEAST, BEAT_MOST))
+        blind = list(blind)
+        problems = [text_problem(policy, WORD, "--policy")] + [text_problem(b, NAME, "--blind") for b in blind]
+        if len(blind) > LIST_MOST:
+            problems.append("--blind: at most %d" % LIST_MOST)
+        problems = [p for p in problems if p]
+        if problems:
+            raise Fault(problems[0])
+
     # decision 6: the status, from the state file alone
+
+    def service(self):
+        """ADR-0005 decision 5 and A-4: what the endpoint's service last wrote of the engine's watch, with its age. A
+        dict: known (True only where the service said, SERVICE_FRESH seconds ago at most, that the engine's watch
+        runs and beats), there (its file is there), engine (its word) and lines."""
+        path = self.path(SERVICE)
+        got = {"known": False, "there": os.path.lexists(path), "engine": None, "lines": [NO_SERVICE]}
+        if not got["there"]:
+            return got
+        try:
+            judged(path, 0o600)
+            with open(path, "rb") as handle:
+                kept = json.loads(handle.read(ANSWER_MOST))
+        except (OSError, ValueError, Fault) as exc:
+            got["lines"] = ["the service: its file %s could not be read (%s): whether the engine's watch runs is not "
+                            "known" % (path, exc if isinstance(exc, Fault) else type(exc).__name__)]
+            return got
+        if not isinstance(kept, dict):
+            got["lines"] = ["the service: its file %s holds nothing it wrote: whether the engine's watch runs is not "
+                            "known" % path]
+            return got
+        at = parse_written(kept.get("at"))
+        age = None if at is None else now() - at
+        fresh = age is not None and -SERVICE_FRESH <= age <= SERVICE_FRESH
+        aged = "%s, %s" % (kept.get("at"), "of an age not read" if age is None else "%d s ago" % age)
+        engine = got["engine"] = kept.get("engine")
+        if engine == "running" and not fresh:
+            first = ("it said the engine's watch runs (pid %s); that word is older than %d s, so whether the engine's "
+                     "watch runs is NOT known (a service that ended without its stop writes no more)" % (
+                         kept.get("pid"), SERVICE_FRESH))
+        elif engine == "running" and kept.get("beating") is False:
+            first = "the engine's watch runs (pid %s) and does NOT beat: it watches nothing that is known" % kept.get(
+                "pid")
+        elif engine == "running":
+            got["known"] = kept.get("beating") is True
+            first = "the engine's watch is running (pid %s) since %s, %s" % (
+                kept.get("pid"), kept.get("since"), "and beats" if got["known"] else
+                "its own heartbeat not yet read: whether it watches is not yet known")
+        elif engine == "stopped":
+            first = "the service stopped at %s, and the engine's watch with it" % kept.get("at")
+        else:
+            first = "the engine's watch is NOT running, since %s" % kept.get("since")
+        got["fresh"] = fresh
+        lines = ["the service, as it wrote at %s: %s" % (aged, first),
+                 "the service: the engine's watch ended %s time(s) under it%s" % (
+                     kept.get("deaths", 0), "; the last: %s" % kept["last_end"] if kept.get("last_end") else "")]
+        if kept.get("not_pin"):
+            lines.append("the service: %s" % kept["not_pin"])
+        if kept.get("sender"):
+            lines.append("the service's sender: %s" % kept["sender"])
+        got["lines"] = lines
+        return got
 
     def status(self):
         if self.state is None:
-            return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home]
+            service = self.service()
+            if not service["there"]:
+                return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home]
+            how = (": the service stopped, and waited to be enrolled" if service["engine"] == "stopped" else
+                   ": the service runs and waits to be enrolled" if service.get("fresh") else
+                   ": the service's last word is old, and whether it runs is not known")
+            return 2, ["raqib2 agent status: not enrolled (no state file in %s)%s" % (self.home, how)] + service[
+                "lines"]
         lines = []
         if self.state.get("enrolled"):
             lines.append("enrolled to %s as %s" % (self.state.get("server"), self.state.get("name")))
@@ -595,9 +685,13 @@ class Agent:
         lines.append("the engine's file: %s" % (self.state.get("file") or "read"))
         lines.append("gaps found and not yet said: %d" % len(self.state.get("gaps", [])))
         lines.append("last fault: %s" % (self.state.get("fault") or "none"))
+        service = self.service()
+        lines.extend(service["lines"])
         if os.name == "nt":
             lines.append(NOT_MEASURED)
-        return (0 if self.state.get("enrolled") else 3), lines
+        if not self.state.get("enrolled"):
+            return 3, lines
+        return (0 if service["known"] else ENGINE_NOT_KNOWN), lines   # ADR-0005 A-4: non-zero where not known
 
 
 def main(args):

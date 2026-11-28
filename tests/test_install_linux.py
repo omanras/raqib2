@@ -1,0 +1,567 @@
+"""ADR-0005 decisions 4 to 7 and Amendment A: the install scripts and the uninstall script, run whole against a
+folder of the test's own (--root DIR) with the word that stops them before systemd (--no-systemd), and read for
+what they wrote: the unit files, the modes, the environment file, the marks, the one-time code printed once,
+the refusals, the uninstall's leaving and purging.
+
+The scripts set their own PATH: under a root of a test the system's /usr/bin/python3 and /usr/bin/id are the
+root's own, and here they are stand-ins of the tests' own. The venv's python is a stand-in too: it writes what
+it was asked, and the arguments of its own process and of its parent, as /proc says them; its `raqib2 server
+init` is raqib2's own, run on this tree, so that a SQLite store is truly made in the folder. Every command that
+touches the system (systemctl, useradd, userdel, chown, runuser) is called by the scripts through one function
+that refuses it under a root of a test, and every test reads that it never did. One test runs the endpoint's
+install whole with this Python, its venv and its pip, on a bundle built here with no network."""
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+import pytest
+
+from raqib2 import agent, bundle
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACKAGING = os.path.join(ROOT, "packaging", "linux")
+TOUCHING = ("systemctl", "useradd", "userdel", "chown", "runuser")
+FAULT = "was called under a root of a test's own"
+AGENT_WHEELS = ("raqib2-0.3.0-py3-none-any.whl", "raqib-0.17.0-py3-none-any.whl")
+SERVER_WHEELS = AGENT_WHEELS + ("starlette-1.10.0-py3-none-any.whl",)
+SECRET_URL = "postgresql+psycopg:///raqib2?host=db.example&user=raqib2&password=a-made-up-secret"
+
+PYTHON3 = """#!/bin/sh
+printf 'python3 %%s\\n' "$*" >> '%(log)s'
+if [ "$1" = -I ] && [ "$2" = -c ]; then cat '%(said)s'; exit 0; fi
+if [ "$1" = -I ] && [ "$2" = -m ] && [ "$3" = venv ]; then
+    mkdir -p "$4/bin" && cp '%(venv_python)s' "$4/bin/python" && chmod 755 "$4/bin/python"; exit $?
+fi
+exit 9
+"""
+VENV_PYTHON = """#!/bin/sh
+printf 'venv-python %%s\\n' "$*" >> '%(log)s'
+tr '\\000' ' ' < /proc/$$/cmdline >> '%(cmdlines)s'; echo >> '%(cmdlines)s'
+tr '\\000' ' ' < /proc/$PPID/cmdline >> '%(cmdlines)s'; echo >> '%(cmdlines)s'
+if [ "$3" = pip ]; then [ ! -e '%(pip_fails)s' ] || exit 1; exit 0; fi
+if [ "$3" = raqib2.cli ] && [ "$4" = --version ]; then echo "raqib2 0.3.0"; exit 0; fi
+if [ "$3" = raqib2.cli ] && [ "$4" = server ]; then
+    url=$(cat)
+    printf '%%s\\n' "$url" > '%(given)s'
+    case "$url" in sqlite:*) ;; *) echo "raqib2 server init: made (a stand-in, for a database of its own)"; exit 0 ;; esac
+    shift 3
+    printf '%%s\\n' "$url" | '%(real)s' -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from raqib2.cli import main; sys.exit(main(sys.argv[1:]))' '%(tree)s' "$@"
+    exit $?
+fi
+if [ "$3" = raqib2.cli ] && [ "$4" = agent ] && [ "$5" = enrol ]; then echo "raqib2 agent enrol: enrolled (a stand-in)"; exit 0; fi
+exit 9
+"""
+ID = """#!/bin/sh
+cat '%(uid)s'
+"""
+
+
+class Fx:
+    def __init__(self, tmp_path):
+        self.tmp = tmp_path
+        self.log, self.cmdlines, self.given = tmp_path / "calls.log", tmp_path / "cmdlines", tmp_path / "given"
+        self.pip_fails = tmp_path / "pip-fails"
+        for path in (self.log, self.cmdlines):
+            path.write_text("")
+        self.said = tmp_path / "python-says"
+        self.said.write_text("3 12 x86_64\n")
+        self.uid = tmp_path / "uid"
+        self.uid.write_text("0\n")
+        self.root = tmp_path / "root"
+        (self.root / "usr" / "bin").mkdir(parents=True)
+        words = {"log": self.log, "said": self.said, "uid": self.uid, "venv_python": tmp_path / "venv-python",
+                 "real": sys.executable, "tree": ROOT, "cmdlines": self.cmdlines, "given": self.given,
+                 "pip_fails": self.pip_fails}
+        self.write(tmp_path / "venv-python", VENV_PYTHON % words)
+        self.write(self.root / "usr" / "bin" / "python3", PYTHON3 % words)
+        self.write(self.root / "usr" / "bin" / "id", ID % words)
+        self.bundles = {}
+        for role, wheels, scripts in (("server", SERVER_WHEELS, bundle.SERVER_SCRIPTS),
+                                      ("agent", AGENT_WHEELS, bundle.AGENT_SCRIPTS)):
+            folder = tmp_path / "bundles" / ("raqib2-0.3.0-linux-%s" % role)
+            (folder / "wheels").mkdir(parents=True)
+            for name in wheels:
+                (folder / "wheels" / name).write_bytes(b"a made-up wheel: " + name.encode("ascii"))
+            bundle.fill(ROOT, str(folder), list(wheels), scripts, "%s any" % role)
+            self.bundles[role] = folder
+        self.outputs = []
+
+    @staticmethod
+    def write(path, text):
+        path.write_text(text)
+        os.chmod(str(path), 0o755)
+
+    def sums(self, role):
+        bundle.write_sums(str(self.bundles[role]))
+
+    def run(self, script, *args, root=True, env=None):
+        role = "server" if script == "install-server.sh" else "agent" if script == "install-agent.sh" else (
+            "server")
+        argv = ["sh", str(self.bundles[role] / script)] + list(args)
+        if root:
+            argv += ["--root", str(self.root), "--no-systemd"]
+        given = {"PATH": "/usr/bin:/bin", "LANG": "C", "HOME": str(self.tmp)}
+        given.update(env or {})
+        done = subprocess.run(argv, capture_output=True, text=True, env=given, timeout=300, cwd=str(self.tmp))
+        self.outputs.append(done.stdout + done.stderr)
+        return done
+
+    def calls(self):
+        return self.log.read_text().splitlines()
+
+    def at(self, *parts):
+        return self.root.joinpath(*parts)
+
+    def files(self):
+        return sorted(os.path.relpath(os.path.join(base, n), str(self.root)) for base, _d, names in
+                      os.walk(str(self.root)) for n in names if not os.path.join(base, n).startswith(
+                          str(self.root / "usr")))
+
+
+@pytest.fixture
+def fx(tmp_path):
+    made = Fx(tmp_path)
+    yield made
+    assert not [out for out in made.outputs if FAULT in out], "a command that touches the system was called"
+
+
+def mode(path):
+    return stat.S_IMODE(os.lstat(str(path)).st_mode)
+
+
+def server(fx, *more, env=None):
+    return fx.run("install-server.sh", "--organisation", "Alpha organisation", *more, env=env)
+
+
+def codes(text):
+    return [line for line in text.splitlines() if re.fullmatch(r"[A-Za-z0-9_-]{32}", line)]
+
+
+def secret_file(fx, url=SECRET_URL, name="db.txt", file_mode=0o600):
+    path = fx.tmp / name
+    path.write_text(url + "\n")
+    os.chmod(str(path), file_mode)
+    return path
+
+
+def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its_mark_and_prints_the_code_once(fx):
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
+    lines = unit.read_text().splitlines()
+    assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 server")
+    for line in ("User=raqib2", "Group=raqib2", "EnvironmentFile=/etc/raqib2/server.env",
+                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443",
+                 "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2", "PrivateTmp=yes",
+                 "ProtectHome=yes", "WantedBy=multi-user.target"):
+        assert line in lines, line
+    env = fx.at("etc", "raqib2", "server.env")
+    assert mode(env) == 0o600 and "RAQIB2_DB=sqlite:////var/lib/raqib2/raqib2.db" in env.read_text().splitlines()
+    state = fx.at("var", "lib", "raqib2")
+    assert mode(state) == 0o700 and (state / "raqib2.db").is_file()
+    mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
+    for line in ("wrote /opt/raqib2/server", "wrote /var/lib/raqib2", "wrote /etc/raqib2/server.env",
+                 "wrote /etc/systemd/system/raqib2-server.service", "config listen 127.0.0.1:8443"):
+        assert line in mark, line
+    assert len(codes(done.stdout)) == 1
+    assert "stopped before systemd (--no-systemd)" in done.stdout
+    assert "the console: http://127.0.0.1:8443/ on this machine alone" in done.stdout
+    assert "the user raqib2: not made" in done.stdout
+    pip = [line for line in fx.calls() if line.startswith("venv-python -I -m pip install --no-index --no-deps ")]
+    assert len(pip) == 1 and "--only-binary=:all:" in pip[0] and all(name in pip[0] for name in SERVER_WHEELS)
+    assert str(fx.bundles["server"]) not in pip[0]   # installed from the copy, not from the bundle's own folder
+    assert [line for line in fx.calls() if " -m venv " in line][0].startswith("python3 -I -m venv ")
+    assert not os.listdir(str(fx.at("var", "tmp")))   # the copy is gone
+    again = server(fx)
+    assert again.returncode == 0, again.stderr
+    assert "the store is made already" in again.stdout and not codes(again.stdout)
+    assert "what was configured is kept as it was" in again.stdout
+
+
+def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_change(fx, tmp_path):
+    cert, key = tmp_path / "cert.txt", tmp_path / "secret.txt"
+    cert.write_text("a made-up certificate\n")
+    key.write_text("a made-up private part\n")
+    done = server(fx, "--listen", "192.0.2.10:443", "--cert", str(cert), "--key", str(key))
+    assert done.returncode == 0, done.stderr
+    unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
+    want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 192.0.2.10:443 --cert "
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key")
+    assert want in unit.read_text().splitlines()
+    assert mode(fx.at("etc", "raqib2", "server.key")) == 0o640 and mode(fx.at("etc", "raqib2", "server.crt")) == 0o644
+    assert "the console: https://192.0.2.10:443/" in done.stdout
+    again = server(fx)   # run again with neither: the address and the certificate are kept
+    assert again.returncode == 0, again.stderr
+    assert want in unit.read_text().splitlines() and "kept as they were" in again.stdout
+    moved = server(fx, "--listen", "192.0.2.10:8443")
+    assert moved.returncode == 0, moved.stderr
+    assert "changed: the address: 192.0.2.10:443, now 192.0.2.10:8443" in moved.stdout
+
+
+def test_a_server_behind_the_organisation_s_proxy_says_its_origin_and_refuses_one_with_a_path(fx):
+    done = server(fx, "--origin", "https://console.example")
+    assert done.returncode == 0, done.stderr
+    lines = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text().splitlines()
+    assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --origin "
+            "https://console.example") in lines
+    assert "the console: https://console.example (the organisation's proxy" in done.stdout
+    refused = server(fx, "--origin", "https://console.example/a/path")
+    assert refused.returncode == 2 and "scheme and host alone" in refused.stderr
+    wide = server(fx, "--listen", "192.0.2.10:8443")
+    assert wide.returncode == 2 and "loopback address alone" in wide.stderr
+
+
+def test_the_database_s_url_stands_on_no_command_line_of_the_real_processes(fx):
+    done = server(fx, "--db-file", str(secret_file(fx)))
+    assert done.returncode == 0, done.stderr
+    assert fx.given.read_text().strip() == SECRET_URL   # it reached init by its input alone
+    said = fx.cmdlines.read_text()
+    assert "raqib2.cli server init" in said and "a-made-up-secret" not in said
+    assert "a-made-up-secret" not in done.stdout + done.stderr
+    env = fx.at("etc", "raqib2", "server.env")
+    assert mode(env) == 0o600 and "RAQIB2_DB=%s" % SECRET_URL in env.read_text().splitlines()
+    fx.cmdlines.write_text("")
+    again = server(fx, env={"RAQIB2_DB": SECRET_URL.replace("a-made-up-secret", "another-made-up-one")})
+    assert again.returncode == 0, again.stderr
+    assert "changed: the database: given anew (its URL is not said" in again.stdout
+    assert "another-made-up-one" not in fx.cmdlines.read_text() + again.stdout
+
+
+def test_a_run_again_keeps_the_database_unless_it_is_given_anew(fx):
+    assert server(fx, "--db-file", str(secret_file(fx))).returncode == 0
+    again = server(fx)
+    assert again.returncode == 0, again.stderr
+    assert "RAQIB2_DB=%s" % SECRET_URL in fx.at("etc", "raqib2", "server.env").read_text().splitlines()
+    assert "changed:" not in again.stdout
+
+
+@pytest.mark.parametrize("how,words", [
+    (["--db", SECRET_URL], "--db URL is not taken"),
+    ("open", "can be read by others"),
+    (["--db-file", "!sqlite:////var/tmp/elsewhere.db"], "a SQLite URL outside the state"),
+    (["--db-file", "!sqlite:////var/lib/raqib2/../raqib2.db"], "a SQLite URL outside the state")])
+def test_the_database_is_refused_on_a_command_line_open_to_others_or_sqlite_outside_the_state(fx, how, words):
+    if how == "open":
+        how = ["--db-file", str(secret_file(fx, file_mode=0o644))]
+    elif how[1].startswith("!"):
+        how = ["--db-file", str(secret_file(fx, url=how[1][1:]))]
+    done = server(fx, *how)
+    assert done.returncode == 2 and words in done.stderr, done.stderr
+    assert fx.files() == []
+
+
+def test_an_endpoint_install_enrols_by_its_token_file_and_writes_its_unit_its_home_and_its_mark(fx, tmp_path):
+    token = tmp_path / "token.txt"
+    token.write_text("a-made-up-token\n")
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--token-file", str(token), "--name",
+                  "alpha-laptop.example")
+    assert done.returncode == 0, done.stderr
+    home = fx.at("var", "lib", "raqib2-agent")
+    assert mode(home) == 0o700 and mode(home / "engine") == 0o700
+    enrol = [line for line in fx.calls() if " agent enrol " in line]
+    assert enrol == ["venv-python -I -m raqib2.cli agent enrol --home %s --server https://console.example "
+                     "--token-file %s --events %s --name=alpha-laptop.example" % (
+                         home, token, os.path.join(str(home), "engine", ".raqib", "host", "events.jsonl"))]
+    assert "a-made-up-token" not in fx.log.read_text() + fx.cmdlines.read_text()   # on no command line
+    pip = [line for line in fx.calls() if " pip install " in line]
+    assert len(pip) == 1 and all(name in pip[0] for name in AGENT_WHEELS) and "starlette" not in pip[0]
+    unit = fx.at("etc", "systemd", "system", "raqib2-agent.service")
+    lines = unit.read_text().splitlines()
+    assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 agent")
+    for line in ("ExecStart=/opt/raqib2/agent/bin/python -I -m raqib2.cli agent service --home /var/lib/raqib2-agent",
+                 "KillMode=mixed", "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2-agent",
+                 "ReadOnlyPaths=/proc", "PrivateTmp=yes", "ProtectHome=read-only",
+                 "CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH"):
+        assert line in lines, line
+    text = unit.read_text()
+    assert not [line for line in lines if line.startswith("User=")]   # as root: decision 2
+    assert "read every file" in text and "reach other processes" in text and "CAP_NET_ADMIN" in text   # A-6
+    mark = fx.at("etc", "raqib2", "install-agent").read_text().splitlines()
+    assert "wrote /var/lib/raqib2-agent" in mark and "wrote /opt/raqib2/agent" in mark
+
+
+def test_an_endpoint_installed_to_enrol_later_waits_unenrolled_and_a_run_again_keeps_it(fx):
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    assert not [line for line in fx.calls() if " agent enrol " in line]
+    assert "not enrolled: the service is installed to run the engine's watch and wait" in done.stdout
+    code, lines = agent.Agent(str(fx.at("var", "lib", "raqib2-agent"))).status()
+    assert code == 2 and "not enrolled" in lines[0]
+    neither = fx.run("install-agent.sh", "--server", "https://console.example")
+    assert neither.returncode == 2 and "--later" in neither.stderr
+    agent.write_private(str(fx.at("var", "lib", "raqib2-agent", "state.json")), b"{}")
+    again = fx.run("install-agent.sh", "--later")
+    assert again.returncode == 0, again.stderr
+    assert "the enrolment in %s is kept as it was" % fx.at("var", "lib", "raqib2-agent") in again.stdout
+
+
+def bad_sum(fx, role):
+    with open(str(fx.bundles[role] / "wheels" / AGENT_WHEELS[0]), "ab") as handle:
+        handle.write(b"changed")
+
+
+def unlisted(fx, role):
+    (fx.bundles[role] / "wheels" / "another-1.0-py3-none-any.whl").write_bytes(b"not in the sums")
+
+
+def hidden(fx, role):
+    (fx.bundles[role] / "wheels" / "deeper").mkdir()
+    (fx.bundles[role] / "wheels" / "deeper" / ".hidden").write_bytes(b"not in the sums")
+
+
+def linked(fx, role):
+    os.symlink("/etc/hostname", str(fx.bundles[role] / "wheels" / "a-link"))
+
+
+def old_python(fx, role):
+    fx.said.write_text("3 10 x86_64\n")
+
+
+def not_root(fx, role):
+    fx.uid.write_text("1000\n")
+
+
+def other_python(fx, role):
+    (fx.bundles[role] / "TARGET").write_text("%s 3.99 x86_64\n" % role)
+    fx.sums(role)
+
+
+def open_python(fx, role):
+    os.chmod(str(fx.at("usr", "bin", "python3")), 0o777)
+
+
+def open_folder(fx, role):
+    os.chmod(str(fx.at("usr", "bin")), 0o777)
+
+
+def other_bundle(fx, role):
+    (fx.bundles[role] / "TARGET").write_text("%s any\n" % ("agent" if role == "server" else "server"))
+    fx.sums(role)
+
+
+REFUSALS = [(bad_sum, "does not match its SHA256SUMS"), (unlisted, "is in the bundle and not in its SHA256SUMS"),
+            (hidden, "wheels/deeper/.hidden is in the bundle and not in its SHA256SUMS"),
+            (linked, "neither a file nor a folder"), (old_python, "is 3.10; 3.11 or later is needed"),
+            (not_root, "run it as root"), (other_python, "are for Python 3.99 on x86_64"),
+            (open_python, "can be written by others than root"), (open_folder, "can be written by others than root"),
+            (other_bundle, "is not")]
+
+
+@pytest.mark.parametrize("script", ["install-server.sh", "install-agent.sh"])
+@pytest.mark.parametrize("change,words", REFUSALS, ids=[change.__name__ for change, _ in REFUSALS])
+def test_an_install_refuses_and_writes_nothing(fx, script, change, words):
+    role = "server" if script == "install-server.sh" else "agent"
+    change(fx, role)
+    args = ["--organisation", "Alpha"] if role == "server" else ["--server", "https://console.example", "--later"]
+    done = fx.run(script, *args)
+    assert done.returncode == 2 and words in done.stderr, done.stderr
+    assert fx.files() == []
+    assert not [line for line in fx.calls() if line.startswith("venv-python") or " -m venv " in line]
+
+
+def test_an_install_that_finds_another_python_says_which_server_s_bundle_it_wants(fx):
+    fx.said.write_text("3 14 x86_64\n")
+    (fx.bundles["server"] / "TARGET").write_text("server 3.13 x86_64\n")
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2
+    assert "the bundle for it is raqib2-0.3.0-linux-server-cp314-x86_64 (tools/build.sh --python 3.14)" in done.stderr
+
+
+@pytest.mark.parametrize("script,args", [("install-server.sh", ["--organisation", "Alpha"]),
+                                         ("install-agent.sh", ["--server", "https://console.example", "--later"]),
+                                         ("uninstall.sh", ["agent"])])
+def test_the_word_that_stops_before_systemd_is_needed_under_a_root_and_refused_at_the_real_root(fx, script, args):
+    done = fx.run(script, *args, "--root", str(fx.root), root=False)
+    assert done.returncode == 2 and "give --no-systemd with it" in done.stderr, done.stderr
+    real = fx.run(script, *args, "--no-systemd", root=False)
+    assert real.returncode == 2 and "never the real root" in real.stderr, real.stderr
+
+
+@pytest.mark.parametrize("line,words", [
+    ("raqib2:x:1001:1001:a person:/srv/raqib2:/bin/bash", "is not a system account (uid 1001)"),
+    ("raqib2:x:998:998:a system account:/var/lib/raqib2:/bin/bash", "can log in (its shell is /bin/bash)"),
+    ("raqib2:x:998:998:a system account:/var/lib/raqib2:/usr/sbin/nologin", None)])
+def test_an_account_named_raqib2_that_no_install_of_ours_made_is_judged(fx, line, words):
+    (fx.root / "etc").mkdir()
+    (fx.root / "etc" / "passwd").write_text("root:x:0:0:root:/root:/bin/sh\n" + line + "\n")
+    done = server(fx)
+    if words is None:
+        assert done.returncode == 0, done.stderr
+        assert "a system account that cannot log in: it would be used" in done.stdout
+    else:
+        assert done.returncode == 2 and words in done.stderr, done.stderr
+
+
+def test_an_install_stopped_half_way_leaves_nothing_the_next_run_refuses(fx):
+    fx.pip_fails.write_text("")
+    failed = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert failed.returncode == 1 and "could not be installed" in failed.stderr
+    assert sorted(os.listdir(str(fx.at("opt", "raqib2")))) == []   # made under a new name, removed at the end
+    fx.pip_fails.unlink()
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+
+
+def test_uninstall_server_names_what_it_leaves_and_purge_removes_each_and_says_it(fx):
+    assert server(fx).returncode == 0
+    placed = fx.at("etc", "raqib2", "server.crt")
+    placed.write_text("an administrator's own file, not written by an install of ours\n")
+    done = fx.run("uninstall.sh", "server")
+    assert done.returncode == 0, done.stderr
+    for gone in (("etc", "systemd", "system", "raqib2-server.service"), ("etc", "raqib2", "server.env"),
+                 ("opt", "raqib2", "server")):
+        assert not fx.at(*gone).exists(), gone
+    assert placed.exists()   # not named in the mark: not touched
+    assert fx.at("var", "lib", "raqib2", "raqib2.db").is_file()
+    assert "left: the state, %s, and the database in it" % fx.at("var", "lib", "raqib2") in done.stdout
+    assert "names what is left" in done.stdout
+    purged = fx.run("uninstall.sh", "server", "--purge")
+    assert purged.returncode == 0, purged.stderr
+    assert not fx.at("var", "lib", "raqib2").exists() and not fx.at("etc", "raqib2", "install-server").exists()
+    assert "removed: the state and the database in it" in purged.stdout
+    assert "left: the user raqib2, which no install of ours made here" in purged.stdout
+    assert placed.exists()
+
+
+def test_uninstall_server_says_a_database_of_its_own_server_is_never_removed(fx):
+    assert server(fx, "--db-file", str(secret_file(fx))).returncode == 0
+    done = fx.run("uninstall.sh", "server", "--purge")
+    assert done.returncode == 0, done.stderr
+    assert "not removed: the database the environment file named, on a server of its own" in done.stdout
+    assert "a-made-up-secret" not in done.stdout + done.stderr
+
+
+def test_uninstall_agent_names_the_credential_it_leaves_and_purge_removes_it(fx, tmp_path):
+    token = tmp_path / "token.txt"
+    token.write_text("a-made-up-token\n")
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--token-file", str(token)).returncode == 0
+    home = fx.at("var", "lib", "raqib2-agent")
+    agent.write_private(str(home / "credential"), b"a-credential\n")
+    agent.write_private(str(home / "state.json"), b"{}")
+    done = fx.run("uninstall.sh", "agent")
+    assert done.returncode == 0, done.stderr
+    assert not fx.at("etc", "systemd", "system", "raqib2-agent.service").exists()
+    assert not fx.at("opt", "raqib2").exists()
+    assert (home / "credential").is_file()
+    assert "its credential (credential)" in done.stdout and "left: the agent's home" in done.stdout
+    purged = fx.run("uninstall.sh", "agent", "--purge")
+    assert purged.returncode == 0, purged.stderr
+    assert not home.exists()
+    for words in ("removed: the credential", "removed: the state", "removed: the engine's record"):
+        assert words in purged.stdout, words
+
+
+def test_uninstall_agent_of_an_endpoint_never_enrolled_names_no_credential(fx):
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    done = fx.run("uninstall.sh", "agent")
+    assert done.returncode == 0, done.stderr
+    assert "its credential" not in done.stdout and "no credential is left: this endpoint was not enrolled" in done.stdout
+
+
+def test_uninstall_touches_no_unit_that_is_not_ours(fx):
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    unit = fx.at("etc", "systemd", "system", "raqib2-agent.service")
+    unit.write_text("[Unit]\nDescription=someone else's\n")
+    done = fx.run("uninstall.sh", "agent", "--purge")
+    assert done.returncode == 2 and "is not ours" in done.stderr
+    assert unit.read_text() == "[Unit]\nDescription=someone else's\n"
+
+
+def test_the_systemd_branch_of_an_install_enables_then_restarts_its_unit_as_its_text_says():
+    """A reading of the scripts' text alone: whether systemd does so is the field's (not measured)."""
+    for name in ("install-server.sh", "install-agent.sh"):
+        with open(os.path.join(PACKAGING, name), encoding="ascii") as handle:
+            text = handle.read()
+        role = name[len("install-"):-len(".sh")]
+        assert "system systemctl enable raqib2-%s.service\n" % role in text
+        assert "system systemctl restart raqib2-%s.service\n" % role in text and "--now" not in text
+
+
+@pytest.mark.parametrize("path", [os.path.join(PACKAGING, name) for name in bundle.SCRIPTS] + [
+    os.path.join(ROOT, "tools", "build.sh")])
+def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    assert data.isascii()
+    text = data.decode("ascii")
+    assert text.startswith("#!/bin/sh\n") and "\nset -eu\n" in text
+    for word in ("[[", "function ", "source ", "$'", "<<<", "${!", "pushd", "declare ", "local ", "curl", "wget",
+                 "--index-url", "--extra-index-url", "--find-links"):
+        assert word not in text, word
+    done = subprocess.run(["sh", "-n", path], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    if path.endswith("build.sh"):
+        code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        assert code.count("pip download") == 1 and 'if [ -n "$fetch" ]; then' in code   # --fetch alone
+        return
+    first = text.split("\nset -eu\n", 1)[1].splitlines()
+    assert first[:3] == ["PATH=/usr/sbin:/usr/bin:/sbin:/bin", "export PATH", "umask 022"]   # A-1: its first acts
+    assert first[4] == "cd /" and text.rstrip().endswith('main "$@"; exit "$?"')
+    for line in text.replace("\\\n", " ").splitlines():
+        code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
+        for word in TOUCHING:
+            for found in re.finditer(r"(?<![A-Za-z0-9_-])%s(?![A-Za-z0-9_-])" % word, code):
+                assert code[:found.start()].rstrip().endswith("system"), line   # through system() alone
+        if re.search(r'"\$(py|new/bin/python|venv/bin/python)" -', code):
+            assert "clean " in code or "env -i" in code, line   # every interpreter isolated, its environment clean
+            assert " -I " in code + " ", line
+
+
+def test_the_readme_is_ascii_and_says_the_commands_no_signature_and_what_is_not_measured():
+    with open(os.path.join(PACKAGING, "README"), "rb") as handle:
+        data = handle.read()
+    assert data.isascii()
+    text = data.decode("ascii")
+    assert "sudo sh install-server.sh --organisation" in text and "--db-file FILE" in text
+    assert "sudo sh install-agent.sh --server https://console.example --token-file" in text
+    assert "NO SIGNATURE" in text and "What is not measured" in text
+    for words in ("CAP_NET_ADMIN", "ownership", "the real pip", "read every file", "reach other processes"):
+        assert words in text, words
+
+
+def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_bundle_built_here(tmp_path):
+    """The bundles made by the build from wheels of the tests' own (no network); install-agent.sh run whole on the
+    endpoint's with this Python as the root's /usr/bin/python3, its venv and its pip (--no-index); then the engine
+    at its pin answers from the venv made, the status says the endpoint waits unenrolled, and uninstall --purge
+    leaves nothing of ours."""
+    from test_bundle import repack
+    from raqib2 import engine
+    given, out, root = tmp_path / "wheels", tmp_path / "out", tmp_path / "root"
+    for folder in (given, out, root / "usr" / "bin"):
+        folder.mkdir(parents=True)
+    for _name, _version, _role, dist in bundle.needed(ROOT)[0]:
+        repack(dist, str(given))
+    folder = bundle.build(ROOT, str(out), [str(given)], None, say=lambda text: None,
+                          lock_path=str(tmp_path / "wheels.lock"))[0]
+    os.symlink(sys.executable, str(root / "usr" / "bin" / "python3"))
+    uid = tmp_path / "uid"
+    uid.write_text("0\n")
+    Fx.write(root / "usr" / "bin" / "id", ID % {"uid": uid})
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C", "HOME": str(tmp_path)}
+    outputs = []
+
+    def run(script, *args):
+        done = subprocess.run(["sh", os.path.join(folder, script)] + list(args) + ["--root", str(root),
+                              "--no-systemd"], capture_output=True, text=True, env=env, timeout=300)
+        outputs.append(done.stdout + done.stderr)
+        return done
+    done = run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    python = str(root / "opt" / "raqib2" / "agent" / "bin" / "python")
+    said = subprocess.run([python, "-I", "-m", "raqib", "--version"], capture_output=True, text=True, timeout=60)
+    assert said.returncode == 0 and engine.VERSION in said.stdout + said.stderr
+    home = str(root / "var" / "lib" / "raqib2-agent")
+    status = subprocess.run([python, "-I", "-m", "raqib2.cli", "agent", "status", "--home", home],
+                            capture_output=True, text=True, timeout=60)
+    assert status.returncode == 2 and "not enrolled" in status.stdout
+    purged = run("uninstall.sh", "agent", "--purge")
+    assert purged.returncode == 0, purged.stderr
+    left = sorted(os.path.relpath(os.path.join(base, n), str(root)) for base, dirs, names in os.walk(str(root))
+                  for n in dirs + names)
+    assert not [path for path in left if "raqib2" in path], left
+    assert not [text for text in outputs if FAULT in text]

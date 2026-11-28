@@ -1,0 +1,8 @@
+# The wheels a bundle may take by digest (ADR-0005 A-7), written by tools/build.sh --fetch:
+# name==version, the wheel's tags, its sha256. A wheel that differs from its line is refused.
+markupsafe==3.0.4 cp312-cp312-manylinux2014_x86_64.cp312-cp312-manylinux_2_17_x86_64.cp312-cp312-manylinux_2_28_x86_64 8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581
+markupsafe==3.0.4 cp314-cp314-manylinux2014_x86_64.cp314-cp314-manylinux_2_17_x86_64.cp314-cp314-manylinux_2_28_x86_64 a8e9f292fcda89b324f2f5c91d13f1424a153e40fc2756f38ee23b15835ff300
+psycopg-binary==3.3.9 cp312-cp312-manylinux2014_x86_64.cp312-cp312-manylinux_2_17_x86_64 a99f0b9a19ed7a56bf5d6776456b8f15f5364db8853b0f5d184db394a45c391d
+psycopg-binary==3.3.9 cp314-cp314-manylinux2014_x86_64.cp314-cp314-manylinux_2_17_x86_64 4992acd5a7479013d52615b8c23fdce9bc22f3cacbfb1007fa474e6b5ebe94c7
+sqlalchemy==2.1.9 cp312-cp312-manylinux2014_x86_64.cp312-cp312-manylinux_2_17_x86_64.cp312-cp312-manylinux_2_28_x86_64 fcff5267a11d865efaff9ffc37ba3c8eab775bb4f4880a957c13dd7e63df5469
+sqlalchemy==2.1.9 cp314-cp314-manylinux2014_x86_64.cp314-cp314-manylinux_2_17_x86_64.cp314-cp314-manylinux_2_28_x86_64 0b6a25e87f313154e639632fdee02311c9b855ea957dc1a2c9e91ef1bd9b96cd

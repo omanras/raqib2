@@ -1,0 +1,463 @@
+#!/bin/sh
+# install-server.sh - install Raqib 2's console on Linux by one command, as root (ADR-0005 decision 4, Amendment A).
+#
+#   sudo sh install-server.sh --organisation NAME [--db-file FILE] [--listen ADDRESS:PORT]
+#                             [--cert FILE --key FILE | --origin URL] [--root DIR --no-systemd]
+#
+# Run from the server's bundle, raqib2-<version>-linux-server-cp3XY-<machine>/. Its first acts: a fixed PATH, and
+# / as its place. It copies the bundle into a new folder only root can reach, checks the copy against its
+# SHA256SUMS - every file, in folders and hidden too, and any file not listed is refused - and installs from that
+# copy alone. The Python is the system's own, /usr/bin/python3 (3.11 or later, of the version the bundle names),
+# refused where it or a folder above it is not root's or can be written by others; every call of it is isolated
+# and with a clean environment. It makes the user raqib2 (a system account that cannot log in, which owns
+# nothing but its state), or uses one of that name only where an install of ours made it or it is a system
+# account that cannot log in; a virtual environment /opt/raqib2/server from the bundle's wheels alone (made
+# under a new name, marked, then put in its place); the state /var/lib/raqib2 (0700, raqib2's); the store,
+# made by raqib2 itself by `raqib2 server init`, which prints the console's one-time code once, where the store
+# is not yet made; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
+# raqib2-server.service, hardened; and enables and restarts it, and says the address.
+#
+# The database: SQLite under /var/lib/raqib2 unless --db-file FILE names a file (root's, read by no other) whose
+# first line is the URL, or the variable RAQIB2_DB holds it. The URL stands on no command line. A SQLite URL
+# outside the state is refused.
+#
+# Run again, it keeps what was configured (the database, the address, the certificate, the origin) unless it is
+# given anew, and says each change. What it wrote is named in /etc/raqib2/install-server, where only root writes;
+# uninstall.sh removes that alone.
+#
+# --root DIR writes everything under DIR instead of / (a test), with --no-systemd, the word that stops it before
+# systemd; the word is refused at the real root. Under such a root the system's /usr/bin/python3 and /usr/bin/id
+# are DIR's own, no user is made and nothing is given to one. It stops at its first fault.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+cd /
+db_variable=${RAQIB2_DB-}
+unset RAQIB2_DB
+
+me="raqib2 install-server"
+MARK="# raqib2-install/1"
+SAFE_PATH=/usr/sbin:/usr/bin:/sbin:/bin
+say() { printf '%s: %s\n' "$me" "$*"; }
+refuse() { printf '%s: refused: %s\n' "$me" "$*" >&2; exit 2; }
+fail() { printf '%s: failed: %s\n' "$me" "$*" >&2; exit 1; }
+value() { [ "$#" -ge 2 ] || refuse "$1 needs a value"; }
+# A command that touches the system is called through system, at the real root alone.
+system() { [ -n "$real" ] || fail "$1 was called under a root of a test's own: a fault of this script"; "$@"; }
+# Every interpreter: isolated (-I at each call) and with a clean environment.
+clean() { env -i PATH="$SAFE_PATH" LANG=C.UTF-8 "$@"; }
+# judged FILE: FILE, resolved, and every folder above it are root's (under a root of a test, the runner's) and
+# can be written by no other; the folders above a root of a test are the test's, and are not judged.
+judged() {
+    p=$(readlink -f -- "$1" 2>/dev/null) || { why="$1 is not there"; return 1; }
+    [ -e "$p" ] || { why="$1 is not there"; return 1; }
+    while :; do
+        info=$(stat -L -c '%u %a' -- "$p") || { why="$p cannot be read"; return 1; }
+        owner=${info%% *}
+        mode=${info#* }
+        if [ "$owner" != 0 ] && [ "$owner" != "$runner" ]; then why="$p is not root's"; return 1; fi
+        other=${mode#"${mode%?}"}
+        group=${mode%?}
+        group=${group#"${group%?}"}
+        case "$other$group" in *[2367]*) why="$p can be written by others than root"; return 1 ;; esac
+        if [ "$p" = / ] || [ "$p" = "$r" ]; then return 0; fi
+        p=$(dirname -- "$p")
+    done
+}
+listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> "$markfile"; }
+prev() { if [ -f "$markfile" ]; then sed -n "s/^config $1 //p" "$markfile" | head -n 1; fi; }
+
+main() {
+    organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --organisation) value "$@"; organisation=$2; shift 2 ;;
+            --db-file) value "$@"; db_file=$2; shift 2 ;;
+            --db) refuse "--db URL is not taken: the URL would stand on a command line; give --db-file FILE" ;;
+            --listen) value "$@"; listen=$2; shift 2 ;;
+            --cert) value "$@"; cert=$2; shift 2 ;;
+            --key) value "$@"; key=$2; shift 2 ;;
+            --origin) value "$@"; origin=$2; shift 2 ;;
+            --root) value "$@"; root=$2; shift 2 ;;
+            --no-systemd) no_systemd=1; shift ;;
+            -h|--help) sed -n '2,31p' "$here/install-server.sh"; exit 0 ;;
+            *) refuse "not understood: $1 (--help says the words)" ;;
+        esac
+    done
+
+    # The checks: nothing is written before every one has passed but the copy of the bundle, removed at the end.
+    case "$root" in /*) ;; *) refuse "--root: an absolute folder" ;; esac
+    real="" r=""
+    if [ "$root" = / ]; then
+        real=1
+        [ -z "$no_systemd" ] || refuse "--no-systemd is for a root of a test's own (--root DIR), never the real root"
+    else
+        [ -n "$no_systemd" ] || refuse "--root $root: a root other than / is for a test; give --no-systemd with it"
+        [ -d "$root" ] || refuse "--root: no folder at $root"
+        r=$(cd -- "$root" && pwd -P)
+        [ "$r" != / ] || refuse "--root: give / without --root"
+    fi
+    runner=$(id -u)
+    who=$("$r/usr/bin/id" -u 2>/dev/null) || refuse "$r/usr/bin/id did not say who runs this"
+    [ "$who" = 0 ] || refuse "run it as root (sudo sh install-server.sh ...): it asks for no elevation itself"
+
+    [ -n "$organisation" ] || refuse "--organisation NAME: the organisation's name is needed"
+    if [ -n "$cert" ] || [ -n "$key" ]; then
+        if [ -z "$cert" ] || [ -z "$key" ]; then refuse "a certificate and its key, both or neither"; fi
+        [ -f "$cert" ] || refuse "--cert: no file at $cert"
+        [ -f "$key" ] || refuse "--key: no file at $key"
+    fi
+    if [ -n "$origin" ] && [ -n "$cert" ]; then
+        refuse "--origin is for a proxy that holds the certificate; give one or the other"
+    fi
+    if [ -n "$listen" ]; then
+        case "$listen" in *[!]0-9A-Fa-f.:[]*) refuse "--listen: an address and a port, as 127.0.0.1:8443" ;; esac
+    fi
+    if [ -n "$origin" ]; then
+        case "$origin" in https://?*) ;; *) refuse "--origin: the https address a browser sees, as https://console.example" ;; esac
+        origin_host=${origin#https:}
+        origin_host=${origin_host#//}
+        case "$origin_host" in *[!A-Za-z0-9.:-]*) refuse "--origin: scheme and host alone, as https://console.example" ;; esac
+    fi
+    db=""
+    if [ -n "$db_file" ] && [ -n "$db_variable" ]; then refuse "the database: --db-file or RAQIB2_DB, not both"; fi
+    if [ -n "$db_file" ]; then
+        [ -f "$db_file" ] || refuse "--db-file: no file at $db_file"
+        info=$(stat -c '%u %a' -- "$db_file")
+        mode=${info#* }
+        case "$mode" in *00) ;; *) refuse "--db-file: $db_file can be read by others (mode $mode): 0600, root's" ;; esac
+        if [ "${info%% *}" != 0 ] && [ "${info%% *}" != "$runner" ]; then refuse "--db-file: $db_file is not root's"; fi
+        IFS= read -r db < "$db_file" || [ -n "$db" ] || refuse "--db-file: $db_file holds no URL on its first line"
+    elif [ -n "$db_variable" ]; then
+        db=$db_variable
+    fi
+    if [ -n "$db" ]; then
+        case "$db" in
+            *[!A-Za-z0-9:/@._%+=?\&~,*-]*) refuse "the database's URL: letters, digits and :/@._%+=?&~,*- alone (percent-encode the rest of a password)" ;;
+        esac
+        case "$db" in
+            sqlite*)
+                case "$db" in
+                    *..*|sqlite:////var/lib/raqib2/*/*) refuse "a SQLite URL outside the state /var/lib/raqib2 is refused: the unit lets the console write there alone" ;;
+                    sqlite:////var/lib/raqib2/?*) ;;
+                    *) refuse "a SQLite URL outside the state /var/lib/raqib2 is refused: the unit lets the console write there alone" ;;
+                esac ;;
+        esac
+    fi
+
+    # The bundle, copied where only root reaches, checked there, and used from there alone.
+    mkdir -p "$r/var/tmp"
+    work=$(mktemp -d "$r/var/tmp/raqib2-install.XXXXXX")
+    new=""
+    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi' EXIT
+    trap 'exit 130' INT TERM HUP
+    b="$work/bundle"
+    cp -RP -- "$here/." "$b" || refuse "the bundle could not be copied from $here"
+    odd=$(find "$b" -name '*[!A-Za-z0-9._+-]*' | head -n 1)
+    [ -z "$odd" ] || refuse "the bundle holds a file of a name outside letters, digits and ._+-: ${odd#"$b"/}; nothing was written"
+    odd=$(find "$b" ! -type f ! -type d | head -n 1)
+    [ -z "$odd" ] || refuse "the bundle holds what is neither a file nor a folder: ${odd#"$b"/}; nothing was written"
+    [ -f "$b/SHA256SUMS" ] || refuse "no SHA256SUMS in the bundle: this is not a whole bundle"
+    unlisted=$(find "$b" -type f | while IFS= read -r file; do
+        rel=${file#"$b"/}
+        if [ "$rel" != SHA256SUMS ] && ! awk -v n="$rel" '$2 == n { found = 1 } END { exit found ? 0 : 1 }' "$b/SHA256SUMS"; then
+            printf '%s\n' "$rel"
+            break
+        fi
+    done)
+    [ -z "$unlisted" ] || refuse "$unlisted is in the bundle and not in its SHA256SUMS; nothing was written"
+    if ! (cd "$b" && sha256sum --check --quiet --strict SHA256SUMS >&2); then
+        refuse "the bundle does not match its SHA256SUMS (a file said above was changed or is missing); nothing was written"
+    fi
+    read -r role want_minor want_machine < "$b/TARGET" || true
+    [ "$role" = server ] || refuse "this is not a server's bundle (its TARGET says $role): the endpoint's bundle is installed by install-agent.sh"
+    version=$(sed -n 's/^raqib2-\([0-9][0-9A-Za-z.+]*\)-py3-none-any\.whl$/\1/p' "$b/WHEELS" | head -n 1)
+    [ -n "$version" ] || refuse "the bundle's WHEELS names no wheel of raqib2"
+
+    py="$r/usr/bin/python3"
+    judged "$py" || refuse "the system's Python, $py: $why"
+    info=$(clean "$py" -I -c 'import platform, sys; print("%d %d %s" % (sys.version_info[0], sys.version_info[1], platform.machine()))') || refuse "the system's Python ($py) did not say its version"
+    major=${info%% *}
+    rest=${info#* }
+    minor=${rest%% *}
+    machine=${rest#* }
+    case "$major$minor" in *[!0-9]*|'') refuse "the system's Python ($py) said a version that is not read: $info" ;; esac
+    if [ "$major" -ne 3 ] || [ "$minor" -lt 11 ]; then
+        refuse "the system's Python ($py) is $major.$minor; 3.11 or later is needed"
+    fi
+    if [ "$want_minor" != any ] && [ "$want_minor $want_machine" != "$major.$minor $machine" ]; then
+        refuse "this bundle's wheels are for Python $want_minor on $want_machine; this system's python3 is $major.$minor on $machine: the bundle for it is raqib2-$version-linux-server-cp3$minor-$machine (tools/build.sh --python $major.$minor)"
+    fi
+    set --
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        case "$name" in */*|*[!A-Za-z0-9._+-]*|.*) refuse "the bundle's WHEELS names $name, which is not a plain name of a wheel" ;; esac
+        case "$name" in *.whl) ;; *) refuse "the bundle's WHEELS names $name, which is not a wheel" ;; esac
+        awk -v n="wheels/$name" '$2 == n { found = 1 } END { exit found ? 0 : 1 }' "$b/SHA256SUMS" \
+            || refuse "the bundle's WHEELS names $name, which its SHA256SUMS does not list"
+        set -- "$@" "$b/wheels/$name"
+    done < "$b/WHEELS"
+    [ "$#" -gt 0 ] || refuse "the bundle's WHEELS names no wheel"
+
+    venv="$r/opt/raqib2/server"
+    state="$r/var/lib/raqib2"
+    etc="$r/etc/raqib2"
+    unit="$r/etc/systemd/system/raqib2-server.service"
+    envfile="$etc/server.env"
+    markfile="$etc/install-server"
+    if [ -e "$markfile" ]; then
+        judged "$markfile" || refuse "$markfile, the mark of what an install of ours wrote: $why"
+    fi
+    if [ -e "$venv" ] && ! listed /opt/raqib2/server; then refuse "$venv is there and is not an install of ours: not touched"; fi
+    if [ -e "$state" ] && ! listed /var/lib/raqib2; then refuse "$state is there and was not made by an install of ours: not touched"; fi
+    if [ -e "$envfile" ] && ! listed /etc/raqib2/server.env; then refuse "$envfile is there and is not ours: not touched"; fi
+    if [ -e "$unit" ]; then
+        first=""
+        IFS= read -r first < "$unit" || true
+        case "$first" in "$MARK"*) ;; *) refuse "$unit is there and is not ours (its first line is not our mark): not touched" ;; esac
+        listed /etc/systemd/system/raqib2-server.service || refuse "$unit is not named in $markfile: not touched"
+    fi
+    for file in server.crt server.key; do
+        if [ -n "$cert" ] && [ -e "$etc/$file" ] && ! listed "/etc/raqib2/$file"; then
+            refuse "$etc/$file is there and was not written by an install of ours: not touched"
+        fi
+    done
+
+    # A-5: what was configured is kept unless it is given anew; each change is said.
+    changes=""
+    was_listen=$(prev listen)
+    was_origin=$(prev origin)
+    was_tls=$(prev tls)
+    if [ -z "$listen" ]; then listen=${was_listen:-127.0.0.1:8443}; fi
+    if [ -n "$was_listen" ] && [ "$listen" != "$was_listen" ]; then changes="$changes|the address: $was_listen, now $listen"; fi
+    tls=""
+    if [ -n "$cert" ]; then
+        tls=new
+        if [ -n "$was_tls" ]; then changes="$changes|the certificate and its key: given anew"; fi
+        if [ -n "$was_origin" ]; then changes="$changes|the origin $was_origin: no more (a certificate is given)"; fi
+    elif [ "$was_tls" = yes ] && [ -f "$etc/server.crt" ] && [ -f "$etc/server.key" ]; then
+        tls=kept
+        if [ -n "$origin" ]; then refuse "--origin is for a proxy that holds the certificate; this console holds one (uninstall it, or give --cert and --key anew)"; fi
+    fi
+    if [ -z "$origin" ] && [ -z "$cert" ]; then origin=$was_origin; fi
+    if [ -n "$origin" ] && [ -n "$was_origin" ] && [ "$origin" != "$was_origin" ]; then changes="$changes|the origin: $was_origin, now $origin"; fi
+    if [ -z "$tls" ]; then
+        case "$listen" in
+            127.*|'[::1]':*) ;;
+            *) refuse "without a certificate the console listens on a loopback address alone; $listen is not one" ;;
+        esac
+    fi
+    was_db=""
+    if [ -f "$envfile" ]; then was_db=$(sed -n 's/^RAQIB2_DB=//p' "$envfile" | head -n 1); fi
+    if [ -z "$db" ]; then
+        db=${was_db:-sqlite:////var/lib/raqib2/raqib2.db}
+    elif [ -n "$was_db" ] && [ "$db" != "$was_db" ]; then
+        changes="$changes|the database: given anew (its URL is not said: it can hold a password)"
+    fi
+    case "$db" in
+        sqlite:////var/lib/raqib2/*) db_here="sqlite:///$r${db#sqlite:///}" ;;
+        *) db_here=$db ;;
+    esac
+
+    account=""
+    if [ -n "$real" ]; then
+        account=$(getent passwd raqib2 || true)
+    elif [ -f "$r/etc/passwd" ]; then
+        account=$(awk -F: '$1 == "raqib2"' "$r/etc/passwd")
+    fi
+    made_before=""
+    if [ -f "$markfile" ] && grep -qx 'made-user raqib2' "$markfile"; then made_before=1; fi
+    if [ -n "$account" ] && [ -z "$made_before" ]; then
+        account_uid=$(printf '%s\n' "$account" | awk -F: '{ print $3 }')
+        account_shell=$(printf '%s\n' "$account" | awk -F: '{ print $7 }')
+        case "$account_uid" in ''|*[!0-9]*) refuse "an account named raqib2 is there, and its number is not read: not used" ;; esac
+        if [ "$account_uid" -ge 1000 ]; then
+            refuse "an account named raqib2 is there, made by no install of ours, and is not a system account (uid $account_uid): not used; the install stops"
+        fi
+        case "$account_shell" in
+            /usr/sbin/nologin|/sbin/nologin|/bin/false|/usr/bin/false) ;;
+            *) refuse "an account named raqib2 is there, made by no install of ours, and can log in (its shell is $account_shell): not used; the install stops" ;;
+        esac
+    fi
+
+    # The writing.
+    mkdir -p "$etc"
+    chmod 755 "$etc"
+    if [ ! -f "$markfile" ]; then
+        printf '%s\n' "$MARK server: what install-server.sh wrote, read by uninstall.sh server. Root's alone." > "$markfile"
+        chmod 644 "$markfile"
+    fi
+    if [ -n "$real" ]; then
+        if [ -n "$account" ]; then
+            say "the user raqib2 is there already, a system account that cannot log in: the service runs as it"
+        else
+            system useradd --system --user-group --home-dir /var/lib/raqib2 --no-create-home --shell /usr/sbin/nologin raqib2
+            mark_add "made-user raqib2"
+            say "the user raqib2 is made: a system account that cannot log in, which owns nothing but its state"
+        fi
+    elif [ -n "$account" ]; then
+        say "the user raqib2 is in $r/etc/passwd, a system account that cannot log in: it would be used (nothing is given to it under a root of a test's own)"
+    else
+        say "the user raqib2: not made, and nothing is given to it (the root is $root, not /)"
+    fi
+
+    mkdir -p "$r/opt/raqib2"
+    chmod 755 "$r/opt/raqib2"
+    mark_add "wrote /opt/raqib2/server"
+    new=$(mktemp -d "$r/opt/raqib2/.server.new.XXXXXX")
+    printf '%s\n' "$MARK server: being made by install-server.sh" > "$new/raqib2-install"
+    clean "$py" -I -m venv "$new" || fail "the system's Python could not make a virtual environment (on Debian and Ubuntu that is the package python3-venv)"
+    clean PIP_CONFIG_FILE=/dev/null PIP_NO_INPUT=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+        "$new/bin/python" -I -m pip install --no-index --no-deps --only-binary=:all: --no-cache-dir --quiet "$@" \
+        || fail "the bundle's wheels could not be installed (pip's words are above)"
+    printf '%s\n' "$MARK server: made by install-server.sh, from the bundle's wheels alone" > "$new/raqib2-install"
+    chmod 755 "$new"
+    if [ -e "$venv" ]; then rm -rf -- "$venv"; fi
+    mv -- "$new" "$venv"
+    new=""
+    say "installed from the bundle alone, with no network: $(clean "$venv/bin/python" -I -m raqib2.cli --version) in $venv"
+
+    if [ ! -e "$state" ]; then
+        mark_add "wrote /var/lib/raqib2"
+        mkdir -p "$r/var/lib"
+        mkdir -m 700 -- "$state"
+        if [ -n "$real" ]; then
+            system chown raqib2:raqib2 "$state"
+            say "the state: $state (0700, raqib2's)"
+        else
+            say "the state: $state (0700; given to raqib2 by an install at the real root alone)"
+        fi
+    else
+        say "the state: $state, kept as it is"
+    fi
+
+    mark_add "wrote /etc/raqib2/server.env"
+    (
+        umask 077
+        printf '%s\n' "$MARK server: written by install-server.sh, removed by uninstall.sh server." \
+            "# Read by systemd (as root) for raqib2-server.service. Root's alone (0600): a database URL can hold a" \
+            "# password; the URL stands on no command line." \
+            "RAQIB2_DB=$db" > "$envfile.new"
+    )
+    chmod 600 "$envfile.new"
+    mv -f -- "$envfile.new" "$envfile"
+    say "the environment file: $envfile (0600, root's alone)"
+
+    args="--listen $listen"
+    if [ "$tls" = new ]; then
+        mark_add "wrote /etc/raqib2/server.crt"
+        mark_add "wrote /etc/raqib2/server.key"
+        cp -- "$cert" "$etc/server.crt.new"
+        chmod 644 "$etc/server.crt.new"
+        mv -f -- "$etc/server.crt.new" "$etc/server.crt"
+        (umask 077; cp -- "$key" "$etc/server.key.new")
+        chmod 640 "$etc/server.key.new"
+        if [ -n "$real" ]; then system chown root:raqib2 "$etc/server.key.new"; fi
+        mv -f -- "$etc/server.key.new" "$etc/server.key"
+        say "the certificate and its key: copied to $etc (the key 0640, root:raqib2, the service reads it)"
+    elif [ "$tls" = kept ]; then
+        say "the certificate and its key: kept as they were, in $etc"
+    fi
+    if [ -n "$tls" ]; then args="$args --cert /etc/raqib2/server.crt --key /etc/raqib2/server.key"; fi
+    if [ -n "$origin" ]; then args="$args --origin $origin"; fi
+
+    say "the store: raqib2 server init, by the service's own user, where the store is not yet made"
+    if [ -n "$real" ]; then
+        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation") \
+            || fail "raqib2 server init did not make the store (its words are above); no unit is written"
+    else
+        printf '%s\n' "$db_here" | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
+            --db-file - --organisation="$organisation") \
+            || fail "raqib2 server init did not make the store (its words are above); no unit is written"
+    fi
+
+    mark_add "wrote /etc/systemd/system/raqib2-server.service"
+    mkdir -p "$r/etc/systemd/system"
+    cat > "$unit.new" <<EOF
+$MARK server: written by install-server.sh, removed by uninstall.sh server. A unit of
+# this name whose first line is not this mark is not ours, and no script of ours touches it.
+
+[Unit]
+Description=Raqib 2: the console (raqib2 server run)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=raqib2
+Group=raqib2
+# The database's URL, from a file root's alone that systemd reads; it stands on no command line.
+EnvironmentFile=/etc/raqib2/server.env
+ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run $args
+WorkingDirectory=/var/lib/raqib2
+Restart=on-failure
+RestartSec=5
+UMask=0077
+# Hardened: no new privileges, the system read-only to it but its state, a private temporary folder.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/raqib2
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+# CAP_NET_BIND_SERVICE alone: to listen on a port below 1024 where --listen names one; nothing else.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    chmod 644 "$unit.new"
+    mv -f -- "$unit.new" "$unit"
+    say "the unit: $unit (0644)"
+
+    grep -v '^config ' "$markfile" > "$markfile.new" || true
+    printf '%s\n' "config listen $listen" >> "$markfile.new"
+    if [ -n "$origin" ]; then printf '%s\n' "config origin $origin" >> "$markfile.new"; fi
+    if [ -n "$tls" ]; then printf '%s\n' "config tls yes" >> "$markfile.new"; fi
+    chmod 644 "$markfile.new"
+    mv -f -- "$markfile.new" "$markfile"
+    if [ -n "$changes" ]; then
+        printf '%s\n' "${changes#|}" | tr '|' '\n' | while IFS= read -r change; do say "changed: $change"; done
+    elif [ -n "$was_listen" ]; then
+        say "run again: what was configured is kept as it was (the database, the address, the certificate, the origin)"
+    fi
+
+    if [ -n "$no_systemd" ]; then
+        say "stopped before systemd (--no-systemd): the unit is written; it is not loaded, enabled or started"
+    else
+        system systemctl daemon-reload
+        system systemctl enable raqib2-server.service
+        # restart, not start: a run again replaces the virtual environment, and what runs must be it.
+        system systemctl restart raqib2-server.service
+        system systemctl is-active --quiet raqib2-server.service \
+            || fail "raqib2-server.service is not active: journalctl -u raqib2-server.service says why"
+        say "raqib2-server.service is enabled and active"
+    fi
+    if [ -n "$origin" ]; then
+        say "the console: $origin (the organisation's proxy, in front of http://$listen/ on this machine)"
+    elif [ -n "$tls" ]; then
+        say "the console: https://$listen/ (a browser reaches it by a name its certificate holds)"
+    else
+        say "the console: http://$listen/ on this machine alone (no certificate was given; an ssh tunnel reaches it)"
+    fi
+}
+
+main "$@"; exit "$?"
