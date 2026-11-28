@@ -79,7 +79,10 @@ def beat(seconds):
     return "%d s" % seconds
 
 
-def blind_count(count):
+def blind_count(count, left=0):
+    """ADR-0005 B-1: how many things an endpoint names that it cannot see, and how many of them its beat left out."""
+    if left:
+        return "%d named (%d left out of the beat)" % (count, left)
     return "%d named" % count if count else "nothing named"
 
 

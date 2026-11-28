@@ -37,6 +37,7 @@
 <div class="card">
 <h2>{{ w.CANNOT_SEE }}</h2>
 {% if about.blind %}
+<p>{{ about.blind_count }}</p>
 <ul class="blind">
 {% for b in about.blind %}<li>{{ b }}</li>{% endfor %}
 </ul>

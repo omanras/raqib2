@@ -61,6 +61,8 @@ ENVELOPE = 4096                # what a body holds beside its lines
 LINE_MOST = (BODY_MOST - ENVELOPE) // 4 * 3   # the longest line one request carries, as base64
 BEAT, BEAT_LEAST, BEAT_MOST = 60, 10, 3600   # decision 4: seconds
 WORD, NAME, LIST_MOST = 64, 200, 64          # what the server bounds of a beat (A-11)
+# ADR-0005 B-1: the last line of a list of what the endpoint cannot see that its bound cut; the console reads its count
+LEFT_OUT = "%d more named, left out of the beat by its bound of " + "%d lines" % LIST_MOST
 POLL = 2                       # seconds between two looks at the engine's file, when all went well
 WAIT_FIRST, WAIT_MOST = 5, 300   # decision 6: the wait after a failure grows to five minutes
 HEAD = 4096                    # the first bytes of the file a cursor keeps a digest of
@@ -189,6 +191,16 @@ def transport_for(server, ca=None):
     return send
 
 
+def refused_words(exc):
+    """ADR-0005 B-2: the words of a console's certificate this agent refused (not verified by the system's store or
+    by --ca, or not for the server's name), or None for any other fault of the wire."""
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        said = " ".join(str(reason.verify_message or reason).split())[:NAME]
+        return "the console's certificate is refused by this agent: %s" % said
+    return None
+
+
 def engine_version():
     try:
         return importlib.metadata.version("raqib")[:WORD]
@@ -293,7 +305,7 @@ class Agent:
         try:
             status, data = self.transport("POST", self.state["server"] + API + path, headers, body)
         except (OSError, http.client.HTTPException) as exc:
-            raise Unreachable(type(exc).__name__) from None
+            raise Unreachable(refused_words(exc) or type(exc).__name__) from None
         try:
             got = json.loads(data) if len(data) <= ANSWER_MOST else None
         except ValueError:
