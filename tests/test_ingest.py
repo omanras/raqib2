@@ -104,7 +104,7 @@ def alpha(tmp_path, clock):
 
 def make_token(c, hours="", uses=""):
     got = c.post("/enrolment", data={"form": form_of(c.get("/enrolment")), "act": "make", "hours": hours,
-                                     "uses": uses})
+                                     "uses": uses, "mine": PASSWORD})
     match = TOKEN.search(got.text)
     return got, match.group(1) if match else None
 
@@ -147,6 +147,16 @@ def write(events, clock, run, word="alpha", summary=None, count=1):
         handle.write(b"".join(line + b"\n" for line in lines))
     os.remove(part)
     return lines
+
+
+def ticking(timer, clock, seconds):
+    """The server's timer, a pass every TICK seconds of the replaced clock (A-6); the lines it wrote."""
+    done = 0
+    for _ in range(int(seconds // api.TICK)):
+        clock.t += api.TICK
+        done += timer.tick()
+    clock.t += seconds % api.TICK
+    return done
 
 
 def raw(application, path, given, credential=None, source="192.0.2.10", **kw):
@@ -234,7 +244,8 @@ def test_an_endpoint_that_stops_is_a_silence_finding_once_and_heard_again_after(
     monkeypatch.setattr(store.Store, "provider_tenants", lambda self: pytest.fail("the provider's list"))
     timer = api.Timer(s)
     assert timer.tick() == 0
-    clock.t += 3 * 60 + 1
+    assert ticking(timer, clock, 3 * 60) == 0
+    clock.t += 1
     assert timer.tick() == 1 and timer.tick() == 0   # once for each silence
     found = s.findings(tenant)
     assert [(f["kind"], f["endpoint"], f["heard"], f["beat"]) for f in found] == [
@@ -248,8 +259,8 @@ def test_an_endpoint_that_stops_is_a_silence_finding_once_and_heard_again_after(
     page = c.get("/findings").text.replace("&#39;", "'")
     assert words.finding_kind(store.SILENT) in page and words.finding_kind(store.HEARD_AGAIN) in page
     assert "alpha finding summary 0" in page and words.SERVER_FINDINGS in page and words.ENGINE_FINDINGS in page
-    clock.t += 3 * 60 + 1
-    assert timer.tick() == 1 and [f["kind"] for f in s.findings(tenant)][-1] == store.SILENT
+    assert ticking(timer, clock, 3 * 60 + 1) == 0
+    assert ticking(timer, clock, 30) == 1 and [f["kind"] for f in s.findings(tenant)][-1] == store.SILENT
     assert words.finding_kind(store.SILENT) in c.get("/endpoint?name=alpha-laptop.example").text
 
 
@@ -290,7 +301,7 @@ def test_an_endpoint_of_one_tenant_can_neither_write_to_nor_learn_of_another(url
                                           "engine": "0.17.0"}).json() == {"word": "refused"}
         two, events_b = enrolled(tmp_path, application, token_b, name="beta-laptop.example")
         write(events_b, clock, one.state["cursor"]["run"], word="beta")
-        assert two.look()
+        two.open().close()
         two.state["cursor"]["run"] = one.state["cursor"]["run"]   # the first's run's id, sent by the second
         assert two.run(once=True) == 0
         cred_b = two.credential()
@@ -337,13 +348,13 @@ def test_a_credential_not_known_and_one_not_right_have_one_answer_the_same_calls
     assert raw(application, "beat", {}, "not a credential").json() == {"word": "refused"}
     for i in range(web.FREE_ATTEMPTS - 1):
         assert raw(application, "beat", {}, "x").status_code == 401, i
-    waited = raw(application, "beat", {}, good)
+    raw(application, "beat", {}, "x")
+    waited = raw(application, "beat", {}, "x")
     assert waited.status_code == 429 and waited.json()["word"] == "wait" and waited.json()["seconds"] >= 1
     beat = {"engine": "0.17.0", "policy": "none"}
-    assert raw(application, "beat", beat, good, source="198.51.100.9").status_code == 200
-    clock.t += waited.json()["seconds"]
-    assert raw(application, "beat", beat, good).status_code == 200
+    assert raw(application, "beat", beat, good).status_code == 200   # A-1: a right credential never waits
     assert raw(application, "beat", beat, good, headers={"cookie": "raqib2_session=x"}).status_code == 200
+    clock.t += web.ACCOUNT_WAIT_MOST + 1   # the names given (none here) wait across sources, never past 5 s
     assert raw(application, "beat", beat, None, headers={"cookie": alpha["client"].cookies.get(
         "raqib2_session") and "raqib2_session=" + alpha["client"].cookies.get("raqib2_session")},
         source="203.0.113.5").status_code == 401   # a session's cookie is no credential
@@ -393,7 +404,7 @@ def test_a_name_enrolled_is_refused_until_an_administrator_withdraws_its_credent
     c, s, tenant = alpha["client"], alpha["store"], alpha["tenant"]
     _g, token = make_token(c, uses="3")
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
-    with pytest.raises(agent.Fault, match="name enrolled"):
+    with pytest.raises(agent.Fault, match="enrolled in the organisation already - perhaps by an earlier try"):
         agent.Agent(str(alpha["tmp"] / "other"), transport=wire(alpha["app"])).enrol(
             SERVER, token, name="alpha-laptop.example")
     page = c.get("/endpoint?name=alpha-laptop.example")
@@ -476,11 +487,11 @@ def test_the_agent_s_cursor_follows_the_server_s_count_and_sends_less_when_told(
     take = store.Store.take_run
     busy = [3]
 
-    def once_busy(self, tenant_, endpoint, run, start, line, received, gap=None):
+    def once_busy(self, tenant_, endpoint, run, start, line, received, gap=None, credential=None):
         if start == busy[0]:
             busy[0] = None
             raise store.Conflict("busy (a test)")
-        return take(self, tenant_, endpoint, run, start, line, received, gap=gap)
+        return take(self, tenant_, endpoint, run, start, line, received, gap=gap, credential=credential)
     monkeypatch.setattr(store.Store, "take_run", once_busy)
     assert one.run(once=True) == 0
     answers = [given for path, given, _s, _t in one.transport.said if path == "lines"]
@@ -515,7 +526,7 @@ def test_a_file_cut_short_replaced_or_gone_is_a_gap_said_with_the_beat(alpha, cl
     os.remove(str(events))
     assert one.run(once=True) == 0 and one.run(once=True) == 0
     gaps = [f["detail"] for f in s.findings(tenant) if f["kind"] == store.GAP]
-    assert [g.split(":")[0] for g in gaps] == ["cut short", "replaced", "gone"]
+    assert [g.split(":")[0] for g in gaps] == ["cut short", "replaced", "not there", "gone"]   # A-2
     assert [r["line"] for r in s.events(tenant)][-len(lines):] == lines
     page = c.get("/findings").text
     assert words.finding_kind(store.GAP) in page and "cut short: the engine" in page
@@ -527,6 +538,7 @@ def test_a_line_longer_than_one_request_carries_is_a_gap_of_its_own_and_passed(a
     _g, token = make_token(alpha["client"])
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
     monkeypatch.setattr(agent, "LINE_MOST", 2000)
+    monkeypatch.setattr(api, "LINE_CARRIED", 2000)
     long_line = b'{"made up": "' + b"y" * 5000 + b'"}'
     with open(str(events), "ab") as handle:
         handle.write(long_line + b"\n")
@@ -628,6 +640,10 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
              if isinstance(n, ast.Attribute) and n.attr in ("time", "monotonic", "sleep", "perf_counter")]
     assert reads == [("now", "time"), ("sleep", "sleep")]
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("raqib")]
+    assert not [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+                if a.name.startswith(("raqib", "raqib2"))]   # finding 16: a plain import of either, caught too
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                and n.value.startswith("raqib2.server")]
 
 
 def test_the_script_for_a_look_by_hand_appends_lines_the_agent_sends(alpha, clock):

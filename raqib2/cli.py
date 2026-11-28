@@ -1,7 +1,7 @@
 """The command raqib2: `raqib2 --version`; `raqib2 db copy --from URL --to URL [--untested]` (ADR-0002, decision 4
 and A-4); `raqib2 server init --db URL --organisation NAME` and `raqib2 server run --db URL [--listen ADDRESS:PORT]
 [--cert FILE --key FILE | --origin URL]` (ADR-0003, decisions 2 and 3, A-3, B-3 and B-9); `raqib2 agent enrol
---server URL --token TOKEN [--name NAME] [--ca FILE]`, `raqib2 agent run [--once]` and `raqib2 agent status`
+--server URL (--token TOKEN | --token-file FILE | RAQIB2_TOKEN) [--name NAME] [--ca FILE]`, `raqib2 agent run [--once]` and `raqib2 agent status`
 (ADR-0004, decisions 2 and 6: the endpoint's side, raqib2/agent.py, the standard library alone).
 
 Standard library only when it is imported: the server's modules, and their dependencies, are imported by the
@@ -68,7 +68,10 @@ def parser():
                     "credential the server answers is kept in a file others cannot read (mode 0600).")
     enrol.add_argument("--server", required=True, metavar="URL",
                        help="the console's https address (plain http for a loopback address alone)")
-    enrol.add_argument("--token", required=True, metavar="TOKEN", help="the enrolment token, shown once")
+    enrol.add_argument("--token", metavar="TOKEN",
+                       help="the enrolment token, shown once (a command line others on this machine may read: "
+                            "--token-file or the variable RAQIB2_TOKEN keep it off it)")
+    enrol.add_argument("--token-file", metavar="FILE", help="a file whose first line is the enrolment token")
     enrol.add_argument("--name", metavar="NAME", help="the endpoint's name (the machine's own unless said)")
     enrol.add_argument("--ca", metavar="FILE", help="the certificates the console's is verified by (PEM)")
     enrol.add_argument("--events", metavar="FILE",

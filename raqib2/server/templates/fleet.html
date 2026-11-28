@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block body %}
+{% if timer %}
+<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+{% endif %}
 <p class="aside">{{ w.FLEET_INTRO }}</p>
 {% if not alarms.endpoints %}
 <p class="notice alarm" role="alert"><span class="state state-never">{{ w.STATES.never }}</span> {{ w.FLEET_EMPTY }}</p>

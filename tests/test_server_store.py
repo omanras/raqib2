@@ -218,7 +218,8 @@ def test_an_endpoint_is_held_with_its_versions_what_it_cannot_see_and_when_it_wa
         assert s.endpoint(tenant, "ep.example") == {
             "tenant": tenant, "key": store.name_key("ep.example"), "name": "ep.example", "engine": "0.17.0",
             "policy": "p-2", "heard": fx.at(2), "beat": store.BEAT, "breaks": 0, "blind": [ARABIC],
-            "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000, "silent": 0, "waiting": 0}
+            "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000, "silent": 0, "waiting": 0, "more": 0,
+            "file": None, "unwritten": 0}
         assert [e["name"] for e in s.endpoints(tenant)] == ["another.example", "ep.example"]
         assert s.endpoint(tenant, "none.example") is None
 
@@ -776,6 +777,9 @@ WALK = {
     "credential_withdraw": "the first's endpoint's credential, withdrawn by the second, is unknown",
     "take_run": "the first's endpoint's run, sent by the second, is unknown; then the second's own counted",
     "run_count": "the second's own count",
+    "passed": "the second's own timer's pass",
+    "findings_count": "the second's own counts",
+    "token_good": "the first's token, judged under the second, is not good; then the second's own is",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -920,6 +924,10 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("enrol", lambda: enrol("66" * 32)) == {"endpoint": "beta-endpoint.example",
                                                                          "id": "44" * 16}
         assert walk("credential", lambda: s.credential(b, "44" * 16))["endpoint"] == "beta-endpoint.example"
+        assert walk("token_good", lambda: s.token_good(b, a["token"], at9)) is False
+        assert walk("token_good", lambda: s.token_good(b, "66" * 32, fx.at(0, 50))) is False   # used once: spent
+        assert walk("passed", lambda: s.passed(b)) is None
+        assert walk("findings_count", lambda: s.findings_count(b)) == {"findings": 0, "alarms": 0}
         got = walk("take_run", lambda: s.take_run(b, "beta-endpoint.example", "run-1", 0, beta_line, at9))
         assert got["answer"] == "held" and got["count"] == 1
         assert walk("gap_add", lambda: s.gap_add(b, "beta-endpoint.example", "beta gap", at9)) == 1

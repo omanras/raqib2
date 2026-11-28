@@ -1,25 +1,30 @@
-"""The agent's sending (ADR-0004 decisions 1, 2 and 6): the endpoint's side, the standard library alone. It imports
-nothing of raqib2/server/ and nothing of the engine; it reads the engine's own event file and never writes it.
+"""The agent's sending (ADR-0004 decisions 1, 2 and 6, with Amendment A): the endpoint's side, the standard library
+alone. It imports nothing of raqib2/server/ and nothing of the engine; it reads the engine's own event file and
+never writes it.
 
-Enrolment: `raqib2 agent enrol --server URL --token TOKEN [--name NAME] [--ca FILE]` gives the token, a name (the
-machine's own unless said), the system and the engine's version; the credential the server answers is kept in a
-file of its own, CREDENTIAL, that others cannot read (mode 0600; on Windows its protection is not measured).
+Enrolment: `raqib2 agent enrol --server URL (--token TOKEN | --token-file FILE | RAQIB2_TOKEN) [--name NAME]
+[--ca FILE]` gives the token, a name (the machine's own unless said), the system and the engine's version; the
+credential the server answers is kept in a file of its own, CREDENTIAL. A-4: the agent refuses a home, a credential
+or a state file that is not its user's own, is a link, or is open wider than 0700 and 0600 (measured on Linux; on
+Windows said as not measured); a temporary file is made new and alone; the server's address is judged at every
+load as at enrolment.
 
-The wire: https alone, its certificate verified by the system's own store or by --ca FILE; plain http for a
-loopback address alone. No redirect is followed. A request carries the credential and no cookie.
+The wire: https alone, its certificate and its name verified by the system's own store or by --ca FILE; plain
+http for a loopback address alone. No redirect is followed. A request carries the credential and no cookie.
 
-Sending: `raqib2 agent run [--once]` reads the engine's file from a cursor - the file (its device, its number, a
-digest of its first bytes), the place in it, the count of lines passed and the run (an id the agent makes when it
-begins a file) - kept in the state file, STATE. It sends whole lines in batches (LINES_MOST, BODY_MOST) and beats.
-The cursor follows the server's count, never its own. The engine's file is the queue: offline, the agent holds no
-more than a batch in memory and asks again after a wait that grows to WAIT_MOST, with a random part. A file cut
-short, replaced or gone is a gap, said with the next beat (rule 4); a line longer than one request carries is
-said to the server as a gap of its own, by its size and digest, and passed.
+Sending: `raqib2 agent run [--once]` opens the engine's file once for a pass and reads every batch from that open
+file (A-7); the cursor - the file (its device, its number, a digest of its first bytes), the place in it, the
+count of lines passed and the run (an id the agent makes when it begins a file) - is kept in the state file,
+STATE. The cursor follows the server's count, never its own; a count beyond what this agent sent is a gap, and a
+new run begins. A file cut short, replaced or gone is a gap; a file not there, or not readable, is said in every
+beat and by status for as long as it lasts (A-2); a gap found is said before the backlog is sent. Offline, the
+agent holds no more than a batch in memory and asks again after a wait that grows to WAIT_MOST, with a random
+part; a wait the server asks is kept. What the server bounds is checked before anything is sent (A-11).
 
 `raqib2 agent status` says, from the state file alone: enrolled to which server and as what name, last sent, the
-server's last answer, lines waiting, the last fault. A credential withdrawn is "not enrolled any more". The agent
-does not start the engine. now() is the one function that reads a clock, and sleep() the one that waits: tests
-replace both, and give the agent a transport that calls the app in process.
+server's last answer, lines waiting, the engine's file, the last fault. A credential withdrawn is "not enrolled
+any more". now() is the one function that reads a clock, and sleep() the one that waits: tests replace both, and
+give the agent a transport that calls the app in process.
 """
 
 import base64
@@ -33,6 +38,7 @@ import platform
 import random
 import secrets
 import ssl
+import stat
 import sys
 import time
 import urllib.error
@@ -43,27 +49,42 @@ API = "/api/v1/"
 STATE, CREDENTIAL = "state.json", "credential"
 HOME = os.path.join(os.path.expanduser("~"), ".raqib2-agent")
 EVENTS = os.path.join(os.path.expanduser("~"), ".raqib", "host", "events.jsonl")   # the engine's own (watch --host)
+TOKEN_VARIABLE = "RAQIB2_TOKEN"   # A-4: the token may come from this variable of the environment
 LINES_MOST = 500               # decision 3: the lines of one request
 BODY_MOST = 1024 * 1024        # decision 3: the bytes of one request
 ENVELOPE = 4096                # what a body holds beside its lines
 LINE_MOST = (BODY_MOST - ENVELOPE) // 4 * 3   # the longest line one request carries, as base64
-BEAT = 60                      # decision 4: seconds, unless said
+BEAT, BEAT_LEAST, BEAT_MOST = 60, 10, 3600   # decision 4: seconds
+WORD, NAME, LIST_MOST = 64, 200, 64          # what the server bounds of a beat (A-11)
 POLL = 2                       # seconds between two looks at the engine's file, when all went well
 WAIT_FIRST, WAIT_MOST = 5, 300   # decision 6: the wait after a failure grows to five minutes
 HEAD = 4096                    # the first bytes of the file a cursor keeps a digest of
 GAPS_MOST = 64                 # the gaps kept to be said; past them one more says how many were dropped
+WAITING_BYTES = 64 * 1024 * 1024   # A-7: the backlog read to count the lines waiting; past it, "more than"
 TIMEOUT = 30
 ANSWER_MOST = 1024 * 1024
 NOT_ENROLLED = "not enrolled any more"
-NOT_MEASURED = "on Windows the protection of the credential's file is not measured (ADR-0004 decision 2)"
+NOT_MEASURED = ("on Windows the protection of the agent's folder and files is not measured (ADR-0004 decision 2, "
+                "A-4)")
+NAME_ENROLLED = ("the server refused the enrolment: an endpoint of this name is enrolled in the organisation already "
+                 "- perhaps by an earlier try of this enrolment whose answer was lost. An administrator withdraws "
+                 "that endpoint's credential on its page in the console; then enrol again, with a token")
 
 
 class Fault(Exception):
-    """A refusal of the agent's own, in words."""
+    """A refusal or a fault of the agent's own, in words."""
 
 
 class Withdrawn(Exception):
     """The server said the credential is withdrawn: not enrolled any more."""
+
+
+class Unreachable(Exception):
+    """The server could not be reached."""
+
+
+class Wait(Exception):
+    """The server asked a wait, of these seconds."""
 
 
 def now():
@@ -82,19 +103,42 @@ def written(t):
 
 def server_url(text):
     """Decision 1: an https address, or plain http to a loopback address alone; scheme and host, nothing after."""
-    parts = urllib.parse.urlsplit(text or "")
+    parts = urllib.parse.urlsplit(text if isinstance(text, str) else "")
     if not parts.hostname or "@" in parts.netloc or parts.path not in ("", "/") or parts.query or parts.fragment:
-        raise Fault("--server: the console's address, scheme and host alone, as https://console.example")
+        raise Fault("the server: the console's address, scheme and host alone, as https://console.example")
     if parts.scheme == "http":
         try:
             loopback = ipaddress.ip_address(parts.hostname).is_loopback
         except ValueError:
             loopback = False
         if not loopback:
-            raise Fault("--server: plain http is taken for a loopback address alone; give an https address")
+            raise Fault("the server: plain http is taken for a loopback address alone; give an https address")
     elif parts.scheme != "https":
-        raise Fault("--server: an https address")
+        raise Fault("the server: an https address")
     return parts.scheme + "://" + parts.netloc
+
+
+def text_problem(value, bound, what):
+    """What the server would refuse of a text it bounds (A-11), or None."""
+    if not isinstance(value, str) or not value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return "%s: a text with no control character" % what
+    if len(value.encode("utf-8", "replace")) > bound:
+        return "%s: at most %d bytes" % (what, bound)
+    return None
+
+
+def judged(path, widest):
+    """A-4: a folder or a file of the agent's: its user's own, no link, open no wider than widest. Not measured on
+    Windows, where it is said so and not judged."""
+    if os.name == "nt":
+        return
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        raise Fault("%s is a link: refused" % path)
+    if st.st_uid != os.getuid():
+        raise Fault("%s is not this user's own: refused" % path)
+    if st.st_mode & 0o777 & ~widest:
+        raise Fault("%s is open wider than %o (it is %o): refused" % (path, widest, st.st_mode & 0o777))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -103,8 +147,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def transport_for(server, ca=None):
-    """The wire: a function (method, url, headers, body) -> (status, body). https verifies the certificate by the
-    system's own store, or by the file ca; no proxy is used for a loopback address; no redirect is followed."""
+    """The wire: a function (method, url, headers, body) -> (status, body). https verifies the certificate and the
+    server's name by the system's own store, or by the file ca; no proxy for plain http (a loopback address); no
+    redirect is followed."""
     handlers = [NoRedirect()]
     if server.startswith("https:"):
         handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca)))
@@ -124,19 +169,20 @@ def transport_for(server, ca=None):
 
 def engine_version():
     try:
-        return importlib.metadata.version("raqib")[:64]
+        return importlib.metadata.version("raqib")[:WORD]
     except importlib.metadata.PackageNotFoundError:
         return "not installed"
 
 
 def system():
-    return (platform.system() or "unknown").lower()[:64]
+    return (platform.system() or "unknown").lower()[:WORD]
 
 
 def write_private(path, data):
-    """A file others cannot read (mode 0600 where the system has modes), written whole or not at all."""
-    temp = path + ".new"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    """A file others cannot read (0600 where the system has modes), written whole or not at all, by way of a
+    temporary file made new and alone (A-4)."""
+    temp = "%s.%s.new" % (path, secrets.token_hex(8))
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         os.write(fd, data)
         os.fsync(fd)
@@ -147,9 +193,22 @@ def write_private(path, data):
     os.replace(temp, path)
 
 
-def head_of(path, size):
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read(size)).hexdigest()
+def token_of(token=None, token_file=None, environ=None):
+    """A-4: the token, given on the command line, in a file, or in the variable TOKEN_VARIABLE - one of them."""
+    environ = os.environ if environ is None else environ
+    if token and token_file:
+        raise Fault("the token: give it once, by --token, --token-file or %s" % TOKEN_VARIABLE)
+    if token:
+        return token
+    if token_file:
+        try:
+            with open(token_file, "rb") as handle:
+                return handle.read(400).decode("ascii", "replace").strip()
+        except OSError as exc:
+            raise Fault("--token-file: it could not be read (%s)" % type(exc).__name__) from None
+    if environ.get(TOKEN_VARIABLE, "").strip():
+        return environ[TOKEN_VARIABLE].strip()
+    raise Fault("the token: give it by --token, --token-file or %s" % TOKEN_VARIABLE)
 
 
 class Agent:
@@ -161,26 +220,44 @@ class Agent:
         self.state = self.load()
         self.most_lines, self.most_bytes = LINES_MOST, BODY_MOST
 
-    # the state file
+    # the state file (A-4: judged at every load)
 
     def path(self, name):
         return os.path.join(self.home, name)
 
     def load(self):
+        if not os.path.lexists(self.home):
+            return None
+        judged(self.home, 0o700)
+        for name in (STATE, CREDENTIAL):
+            if os.path.lexists(self.path(name)):
+                judged(self.path(name), 0o600)
         try:
             with open(self.path(STATE), "rb") as handle:
                 state = json.loads(handle.read(ANSWER_MOST))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return None
-        return state if isinstance(state, dict) else None
+        except (OSError, ValueError) as exc:
+            raise Fault("the state file could not be read (%s)" % type(exc).__name__) from None
+        if not isinstance(state, dict):
+            raise Fault("the state file holds no state")
+        state["server"] = server_url(state.get("server"))
+        if state.get("ca") is not None and not os.path.isfile(state["ca"]):
+            raise Fault("the certificates the server is verified by are not at %s" % state["ca"])
+        return state
 
     def save(self):
-        os.makedirs(self.home, mode=0o700, exist_ok=True)
+        if not os.path.lexists(self.home):
+            os.makedirs(self.home, mode=0o700)
+        judged(self.home, 0o700)
         write_private(self.path(STATE), json.dumps(self.state, ensure_ascii=True, sort_keys=True).encode("ascii"))
 
     def credential(self):
-        with open(self.path(CREDENTIAL), "rb") as handle:
-            return handle.read(400).decode("ascii").strip()
+        try:
+            with open(self.path(CREDENTIAL), "rb") as handle:
+                return handle.read(400).decode("ascii").strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise Fault("no credential could be read in %s (%s): enrol first" % (self.home, type(exc).__name__)) from None
 
     # the wire
 
@@ -191,7 +268,10 @@ class Agent:
         headers = {"content-type": "application/json"}
         if credential:
             headers["authorization"] = "Bearer " + credential
-        status, data = self.transport("POST", self.state["server"] + API + path, headers, body)
+        try:
+            status, data = self.transport("POST", self.state["server"] + API + path, headers, body)
+        except (OSError, http.client.HTTPException) as exc:
+            raise Unreachable(type(exc).__name__) from None
         try:
             got = json.loads(data) if len(data) <= ANSWER_MOST else None
         except ValueError:
@@ -201,6 +281,9 @@ class Agent:
         if status == 403 and got.get("word") == "withdrawn":
             self.state["enrolled"], self.state["fault"] = False, NOT_ENROLLED
             raise Withdrawn()
+        if status == 429:
+            seconds = got.get("seconds")
+            raise Wait(seconds if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0 else 1)
         return status, got
 
     # decision 2: enrolment
@@ -211,23 +294,33 @@ class Agent:
                 self.state.get("server"), self.state.get("name")))
         if ca is not None and not os.path.isfile(ca):
             raise Fault("--ca: no file at %s" % ca)
-        self.state = {"server": server_url(server), "name": name or platform.node() or "unnamed", "ca": ca,
-                      "events": events or EVENTS, "enrolled": False, "gaps": [], "cursor": None}
+        name = name or platform.node() or "unnamed"
+        problem = text_problem(name, NAME, "--name")
+        if problem:
+            raise Fault(problem)
+        self.state = {"server": server_url(server), "name": name, "ca": ca, "events": events or EVENTS,
+                      "enrolled": False, "gaps": [], "cursor": None}
         try:
-            status, got = self.send("enrol", {"token": token, "name": self.state["name"], "system": system(),
+            status, got = self.send("enrol", {"token": token, "name": name, "system": system(),
                                               "engine": engine_version()}, None)
-        except (OSError, http.client.HTTPException) as exc:
-            raise Fault("the server could not be reached (%s)" % type(exc).__name__) from None
+        except Unreachable as exc:
+            raise Fault("the server could not be reached (%s)" % exc) from None
+        except Wait as exc:
+            raise Fault("the server asked a wait of %s s before another try" % exc) from None
+        if status == 409:
+            raise Fault(NAME_ENROLLED)
         credential = got.get("credential")
         if status != 200 or got.get("word") != "enrolled" or not isinstance(credential, str):
             raise Fault("the server refused the enrolment: %s (%d)" % (got.get("word", "no answer"), status))
-        os.makedirs(self.home, mode=0o700, exist_ok=True)
+        if not os.path.lexists(self.home):
+            os.makedirs(self.home, mode=0o700)
+        judged(self.home, 0o700)
         write_private(self.path(CREDENTIAL), credential.encode("ascii") + b"\n")
         self.state["enrolled"], self.state["fault"] = True, None
         self.save()
-        return self.state["name"]
+        return name
 
-    # decision 6: the cursor
+    # decision 6 and A-7: the cursor, over one open file a pass
 
     def gap(self, kind, detail):
         gaps = self.state.setdefault("gaps", [])
@@ -236,17 +329,31 @@ class Agent:
         else:
             self.state["dropped"] = self.state.get("dropped", 0) + 1
 
-    def look(self):
-        """The engine's file against the cursor: the same file, not shorter, its first bytes the same - else a gap
-        (cut short, replaced, gone) and a new cursor at its start. False where there is no file to read."""
+    def begin(self, st, path):
+        self.state["cursor"] = {"file": path, "dev": st.st_dev, "ino": st.st_ino, "offset": 0, "count": 0,
+                                "head": hashlib.sha256(b"").hexdigest(), "head_size": 0,
+                                "run": secrets.token_hex(16)}
+        return self.state["cursor"]
+
+    def open(self):
+        """The engine's file opened once for the pass, and judged against the cursor by that open file: the same
+        file, not shorter, its first bytes the same - else a gap and a new cursor at its start. None where there is
+        no file to read, which is said (A-2) in the state's "file" for every beat and for status."""
         path, cursor = self.state["events"], self.state.get("cursor")
         try:
-            st = os.stat(path)
+            handle = open(path, "rb")
         except FileNotFoundError:
+            self.state["file"] = "not there: no engine's file at %s" % path
             if cursor is not None and not cursor.get("gone"):
                 self.gap("gone", "the engine's file is not there; %d lines of it were passed" % cursor["count"])
                 cursor["gone"] = True
-            return False
+            return None
+        except OSError as exc:
+            self.state["file"] = "not readable: the engine's file at %s could not be read (%s)" % (
+                path, type(exc).__name__)
+            return None
+        self.state["file"] = None
+        st = os.fstat(handle.fileno())
         fresh = cursor is None or cursor.get("gone")
         if not fresh and [st.st_dev, st.st_ino] != [cursor["dev"], cursor["ino"]]:
             self.gap("replaced", "the engine's file is another file; what the first held after the line %d and was "
@@ -256,101 +363,114 @@ class Agent:
             self.gap("cut short", "the engine's file holds %d bytes, fewer than the %d passed; what it held after "
                                   "is lost" % (st.st_size, cursor["offset"]))
             fresh = True
-        elif not fresh and head_of(path, cursor["head_size"]) != cursor["head"]:
+        elif not fresh and self.head(handle, cursor["head_size"]) != cursor["head"]:
             self.gap("replaced", "the engine's file was written again from its start; what it held after the line "
                                  "%d and was not sent is lost" % cursor["count"])
             fresh = True
         if fresh:
-            cursor = self.state["cursor"] = {"file": path, "dev": st.st_dev, "ino": st.st_ino, "offset": 0, "count": 0,
-                                             "head": hashlib.sha256(b"").hexdigest(), "head_size": 0,
-                                             "run": secrets.token_hex(16)}
+            cursor = self.begin(st, path)
+        self.mark(handle)
+        return handle
+
+    @staticmethod
+    def head(handle, size):
+        handle.seek(0)
+        return hashlib.sha256(handle.read(size)).hexdigest()
+
+    def mark(self, handle):
+        cursor = self.state["cursor"]
         size = min(HEAD, cursor["offset"])
         if size > cursor["head_size"]:
-            cursor["head"], cursor["head_size"] = head_of(path, size), size
-        return True
+            cursor["head"], cursor["head_size"] = self.head(handle, size), size
 
-    def batch(self):
-        """The next whole lines after the cursor, at most a batch: (entries, the place after each)."""
+    def batch(self, handle):
+        """The next whole lines after the cursor, at most a batch, from the open file: (entries, the place after
+        each)."""
         cursor = self.state["cursor"]
         entries, ends, size = [], [], ENVELOPE
-        with open(cursor["file"], "rb") as handle:
-            handle.seek(cursor["offset"])
-            while len(entries) < self.most_lines:
-                line = handle.readline(LINE_MOST + 1)
-                if not line:
-                    break
-                if line.endswith(b"\n"):
-                    entry = base64.b64encode(line[:-1]).decode("ascii")
-                    cost = len(entry) + 4
-                elif len(line) <= LINE_MOST:
-                    break   # not whole yet: the engine is writing it
-                else:
-                    digest, total = hashlib.sha256(line), len(line)
-                    while True:
-                        part = handle.readline(65536)
-                        if not part:
-                            return entries, ends   # not whole yet
-                        total += len(part)
-                        if part.endswith(b"\n"):
-                            digest.update(part[:-1])
-                            break
-                        digest.update(part)
-                    entry, cost = {"too long": total - 1, "sha256": digest.hexdigest()}, 200
-                if entries and size + cost > self.most_bytes:
-                    break
-                entries.append(entry)
-                ends.append(handle.tell())
-                size += cost
+        handle.seek(cursor["offset"])
+        while len(entries) < self.most_lines:
+            line = handle.readline(LINE_MOST + 1)
+            if not line:
+                break
+            if line.endswith(b"\n"):
+                entry = base64.b64encode(line[:-1]).decode("ascii")
+                cost = len(entry) + 4
+            elif len(line) <= LINE_MOST:
+                break   # not whole yet: the engine is writing it
+            else:
+                digest, total = hashlib.sha256(line), len(line)
+                while True:
+                    part = handle.readline(65536)
+                    if not part:
+                        return entries, ends   # not whole yet
+                    total += len(part)
+                    if part.endswith(b"\n"):
+                        digest.update(part[:-1])
+                        break
+                    digest.update(part)
+                entry, cost = {"too long": total - 1, "sha256": digest.hexdigest()}, 200
+            if entries and size + cost > self.most_bytes:
+                break
+            entries.append(entry)
+            ends.append(handle.tell())
+            size += cost
         return entries, ends
 
-    def place_of(self, count):
-        """The place after the first count lines of the cursor's file (a count the server said)."""
-        cursor = self.state["cursor"]
-        start, seen = (cursor["offset"], cursor["count"]) if count >= cursor["count"] else (0, 0)
-        with open(cursor["file"], "rb") as handle:
-            handle.seek(start)
-            while seen < count:
-                part = handle.readline(65536)
-                if not part:
-                    break
-                start += len(part)
-                if part.endswith(b"\n"):
-                    seen += 1
+    def place_of(self, handle, count):
+        """The place after the first count lines of the open file (a count the server said, at most the agent's)."""
+        handle.seek(0)
+        start, seen = 0, 0
+        while seen < count:
+            part = handle.readline(65536)
+            if not part:
+                break
+            start += len(part)
+            if part.endswith(b"\n"):
+                seen += 1
         return start
 
-    def follow(self, count, start, ends):
-        """Decision 3: the cursor follows the server's count, never the agent's own."""
+    def follow(self, handle, count, start, ends):
+        """Decision 3: the cursor follows the server's count, never the agent's own. A-7: a count beyond what this
+        agent sent is a gap, and a new run begins at the file's start."""
         cursor = self.state["cursor"]
-        if start < count <= start + len(ends):
+        if count > start + len(ends):
+            self.gap("ahead", "the server holds %d lines of this run, more than this agent sent (%d): another sends "
+                              "under this credential, or this agent's state was restored; a new run begins" % (
+                                  count, start + len(ends)))
+            self.begin(os.fstat(handle.fileno()), cursor["file"])
+            return
+        if start < count:
             cursor["offset"] = ends[count - start - 1]
-        elif count != start:
-            cursor["offset"] = self.place_of(count)
+        elif count < start:
+            cursor["offset"] = self.place_of(handle, count)
         cursor["count"] = count
+        self.mark(handle)
 
-    def waiting(self):
-        """The whole lines after the cursor, counted by reading in parts (no more than a part in memory)."""
-        cursor, count = self.state.get("cursor"), 0
-        if cursor is None or cursor.get("gone"):
-            return 0
-        try:
-            with open(cursor["file"], "rb") as handle:
-                handle.seek(cursor["offset"])
-                for part in iter(lambda: handle.read(65536), b""):
-                    count += part.count(b"\n")
-        except OSError:
-            return 0
-        return count
+    def waiting(self, handle):
+        """A-7: the whole lines after the cursor, counted in parts up to WAITING_BYTES; (count, more than it)."""
+        if handle is None:
+            return 0, False
+        handle.seek(self.state["cursor"]["offset"])
+        count, read = 0, 0
+        while read < WAITING_BYTES:
+            part = handle.read(min(65536, WAITING_BYTES - read))
+            if not part:
+                return count, False
+            read += len(part)
+            count += part.count(b"\n")
+        return count, handle.read(1) != b""
 
     # decision 6: a pass
 
-    def send_lines(self, credential):
+    def send_lines(self, handle, credential):
         """One batch: True where the server's count moved the cursor (on, or back to what it holds)."""
-        entries, ends = self.batch()
+        entries, ends = self.batch(handle)
         if not entries:
             return False
         cursor = self.state["cursor"]
-        start = cursor["count"]
-        status, got = self.send("lines", {"run": cursor["run"], "from": start, "lines": entries}, credential)
+        start, run = cursor["count"], cursor["run"]
+        status, got = self.send("lines", {"run": run, "from": start, "lines": entries}, credential)
         if status == 413:
             self.most_lines = max(1, min(int(got.get("most_lines") or LINES_MOST), len(entries) // 2 or 1))
             self.most_bytes = max(ENVELOPE + 1024, min(int(got.get("most_bytes") or BODY_MOST), self.most_bytes))
@@ -359,58 +479,81 @@ class Agent:
         if status != 200 or got.get("word") != "lines" or isinstance(count, bool) or not isinstance(count, int) or (
                 count < 0):
             raise Fault("the server answered the lines %d %s" % (status, got.get("word", "with no word")))
-        self.follow(count, start, ends)
+        self.follow(handle, count, start, ends)
         self.state["sent"] = written(now())
-        return count != start
+        return count != start or self.state["cursor"]["run"] != run
 
-    def send_beat(self, credential, beat, policy, blind):
+    def send_beat(self, handle, credential, beat, policy, blind):
         gaps = list(self.state.get("gaps", []))
         if self.state.get("dropped"):
             gaps.append({"kind": "dropped", "detail": "%d gaps more were found and not kept" % self.state["dropped"]})
-        waiting = self.waiting()
-        status, got = self.send("beat", {"beat": beat, "engine": engine_version(), "policy": policy,
-                                         "blind": list(blind), "waiting": waiting, "gaps": gaps[:GAPS_MOST]},
-                                credential)
+        waiting, more = self.waiting(handle)
+        body = {"beat": beat, "engine": engine_version(), "policy": policy, "blind": list(blind), "waiting": waiting,
+                "more": more, "gaps": gaps[:GAPS_MOST]}
+        if self.state.get("file"):
+            body["file"] = self.state["file"][:900]
+        status, got = self.send("beat", body, credential)
         if status != 200 or got.get("word") != "heard":
             raise Fault("the server answered the beat %d %s" % (status, got.get("word", "with no word")))
         kept, sent = len(self.state.get("gaps", [])), min(len(gaps), GAPS_MOST)
         self.state["gaps"] = self.state.get("gaps", [])[min(kept, sent):]
         if sent > kept:
             self.state["dropped"] = 0
-        self.state["waiting"], self.state["beat_at"] = waiting, now()
+        self.state["waiting"], self.state["more"], self.state["beat_at"] = waiting, more, now()
 
     def step(self, beat=BEAT, policy="none", blind=()):
-        """One pass: the file looked at, its whole lines sent batch by batch, a beat where one is due. Returns
-        "sent", "wait" (the server asked a wait, or a fault) or "offline"."""
-        credential = self.credential()
+        """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch, a
+        beat where one is due. Returns ("sent", 0), ("wait", seconds the server asked, or 0) or ("offline", 0)."""
+        handle = None
         try:
-            if self.look():
+            credential = self.credential()
+            handle = self.open()
+            if self.state.get("gaps") or self.state.get("dropped"):   # A-7: a gap is said before the backlog
+                self.send_beat(handle, credential, beat, policy, blind)
+            if handle is not None:
                 for _ in range(10000):
-                    if not self.send_lines(credential):
+                    if not self.send_lines(handle, credential):
                         break
-            due = now() >= self.state.get("beat_at", 0) + beat
-            if due or self.state.get("gaps") or self.state.get("dropped"):   # a gap is said at once
-                self.send_beat(credential, beat, policy, blind)
-            self.state["fault"] = None
-            return "sent"
-        except (OSError, http.client.HTTPException) as exc:
-            self.state["fault"] = "the server could not be reached (%s) at %s" % (type(exc).__name__, written(now()))
-            return "offline"
+            if now() >= self.state.get("beat_at", 0) + beat:
+                self.send_beat(handle, credential, beat, policy, blind)
+            self.state["fault"] = self.state.get("file")
+            return "sent", 0
+        except Unreachable as exc:
+            self.state["fault"] = "the server could not be reached (%s), at %s" % (exc, written(now()))
+            return "offline", 0
+        except Wait as exc:
+            self.state["fault"] = "the server asked a wait of %s s, at %s" % (exc, written(now()))
+            return "wait", exc.args[0]
+        except OSError as exc:
+            self.state["fault"] = "the engine's file could not be read (%s), at %s" % (type(exc).__name__,
+                                                                                     written(now()))
+            return "wait", 0
         except Fault as exc:
             self.state["fault"] = "%s, at %s" % (exc, written(now()))
-            return "wait"
+            return "wait", 0
         finally:
+            if handle is not None:
+                handle.close()
             self.save()
 
     def run(self, once=False, beat=BEAT, policy="none", blind=(), passes=None):
         """Decision 6: passes until stopped (passes bounds them for a test); 0, or 1 where the pass of --once
-        failed, or 3 where the credential was withdrawn."""
+        failed, or 3 where the credential was withdrawn. What the server bounds is checked first (A-11)."""
         if self.state is None or not self.state.get("enrolled"):
             raise Fault("not enrolled" if self.state is None else NOT_ENROLLED)
+        if isinstance(beat, bool) or not isinstance(beat, int) or not BEAT_LEAST <= beat <= BEAT_MOST:
+            raise Fault("--beat: %d to %d seconds" % (BEAT_LEAST, BEAT_MOST))
+        blind = list(blind)
+        problems = [text_problem(policy, WORD, "--policy")] + [text_problem(b, NAME, "--blind") for b in blind]
+        if len(blind) > LIST_MOST:
+            problems.append("--blind: at most %d" % LIST_MOST)
+        problems = [p for p in problems if p]
+        if problems:
+            raise Fault(problems[0])
         failures, done = 0, 0
         while True:
             try:
-                said = self.step(beat, policy, blind)
+                said, asked = self.step(beat, policy, blind)
             except Withdrawn:
                 self.save()
                 return 3
@@ -425,7 +568,7 @@ class Agent:
             else:
                 wait = min(WAIT_MOST, WAIT_FIRST * 2 ** min(failures, 10))
                 failures += 1
-                sleep(wait / 2 + random.uniform(0, wait / 2))
+                sleep(max(asked, wait / 2 + random.uniform(0, wait / 2)))
 
     # decision 6: the status, from the state file alone
 
@@ -439,10 +582,13 @@ class Agent:
             lines.append("%s (was enrolled to %s as %s)" % (NOT_ENROLLED, self.state.get("server"),
                                                              self.state.get("name")))
         answer = self.state.get("answer") or {}
+        waiting = self.state.get("waiting", "not yet said")
         lines.append("last sent: %s" % (self.state.get("sent") or "never"))
         lines.append("the server's last answer: %s" % ("%s %s at %s" % (answer.get("status"), answer.get("word"),
                                                                           answer.get("at")) if answer else "none"))
-        lines.append("lines waiting, at the last beat: %s" % self.state.get("waiting", "not yet said"))
+        lines.append("lines waiting, at the last beat: %s%s" % ("more than " if self.state.get("more") else "",
+                                                               waiting))
+        lines.append("the engine's file: %s" % (self.state.get("file") or "read"))
         lines.append("gaps found and not yet said: %d" % len(self.state.get("gaps", [])))
         lines.append("last fault: %s" % (self.state.get("fault") or "none"))
         if os.name == "nt":
@@ -452,10 +598,11 @@ class Agent:
 
 def main(args):
     """`raqib2 agent enrol|run|status`, from the command's arguments."""
-    agent = Agent(args.home)
     try:
+        agent = Agent(args.home)
         if args.agent_command == "enrol":
-            name = agent.enrol(args.server, args.token, name=args.name, ca=args.ca, events=args.events)
+            token = token_of(args.token, args.token_file)
+            name = agent.enrol(args.server, token, name=args.name, ca=args.ca, events=args.events)
             print("raqib2 agent enrol: enrolled as %s; the credential is kept in %s (mode 0600)" % (
                 name, agent.path(CREDENTIAL)))
             if os.name == "nt":

@@ -34,7 +34,7 @@
 <tr class="{% if r.state != "active" %}row-alarm{% endif %}">
 <td class="num">{{ r.seq }}</td>
 <td class="time">{{ r.at }}</td>
-{% if with_endpoint %}<td><a href="{{ r.href }}">{{ r.endpoint }}</a></td>{% endif %}
+{% if with_endpoint %}<td>{% if r.href %}<a href="{{ r.href }}">{{ r.endpoint }}</a>{% endif %}</td>{% endif %}
 <td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span> {{ r.kind }}</td>
 <td class="time">{{ r.heard }}</td>
 <td>{{ r.beat }}</td>

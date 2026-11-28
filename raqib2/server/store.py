@@ -36,6 +36,13 @@ each agent's run of sending (take_run, one write with each line); the server's o
 again, a gap the agent said - in a table of their own, chained as the record is, apart from every endpoint's chain.
 timer_tenants is the installation's walk over tenants, for the server's timer alone.
 
+ADR-0004 Amendment A: a credential is a row of its own, by its own id (A-3), so a withdrawn one stays answerable;
+a line is taken only under a credential not withdrawn in the same write. The findings an endpoint causes are
+bounded (FINDINGS_AN_HOUR), and past the bound one line says how many more were not written; its new runs too
+(RUNS_A_DAY) (A-5). Each tenant keeps the time of the timer's last whole pass; a pass that finds silence was not
+judged for longer than two ticks writes the server's own absence and judges no silence for HOLD after (A-6). A run
+under a second endpoint of the tenant is a finding (A-7). The API's attempts are counted apart from sign-in's (A-1).
+
 "Empty" (make, open_empty) is no table in the database's default schema, as the library lists them: tables in
 another schema, views and sequences are not seen. Times are passed in; no method reads a clock. No message of
 this module holds a value of any tenant: a database's own error text (which holds values) is never passed on.
@@ -51,8 +58,8 @@ import re
 import secrets
 
 from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
-                        Unicode, UnicodeText, UniqueConstraint, and_, create_engine, delete, func, insert, inspect,
-                        or_, select, update)
+                        Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, func, insert,
+                        inspect, or_, select, update)
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, OperationalError, SQLAlchemyError
@@ -67,7 +74,7 @@ SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole 
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
 ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", "findings")   # decision 4: a copy's
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq", "accounts": "key",
-        "credentials": "endpoint_key", "findings": "seq"}
+        "credentials": "id", "findings": "seq"}
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings")   # A-4: row by row; events by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code", "enrolment tokens",
               "the counts of the agents' runs")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
@@ -94,7 +101,15 @@ TOKEN_HOURS_MOST = 30 * 24   # ADR-0004 decision 2: a token ends 30 days after i
 TOKEN_USES_MOST = 1000       # ADR-0004 decision 2: and is good for 1000 enrolments at most
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")   # ADR-0004 decision 3: the id of an agent's run of sending
 SILENT, HEARD_AGAIN, GAP = "silent", "heard again", "gap"   # ADR-0004 decisions 4 and 5: the server's findings
-FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP)
+FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED = "file", "absent", "run elsewhere", "not written", "bounded"   # A
+FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED)
+ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED)   # A-5: the findings an endpoint's own sending causes, bounded
+FINDINGS_AN_HOUR = 100   # A-5: of them, one endpoint's in an hour
+RUNS_A_DAY = 1000        # A-5: the new runs of one endpoint in a day
+TICK = 30                # ADR-0004 decision 5: the server's timer, in seconds
+STALE = 2 * TICK         # A-6: a last whole pass older than this is said, and a gap longer than it is an absence
+HOLD = 6 * 60            # A-6: after an absence no silence is judged for this long: past an agent's longest wait
+HOUR, DAY = 3600 * 1000, 24 * 3600 * 1000
 NO_POLICY = "none"    # the policy of an endpoint that never said one
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
@@ -115,6 +130,8 @@ TENANTS = Table(
     Column("key", Unicode(DIGEST), nullable=False),      # name_key(name): one tenant of a name, compared exactly
     Column("name", Unicode(NAME), nullable=False),
     Column("made", Unicode(TIME), nullable=False),
+    Column("passed", Unicode(TIME)),                     # A-6: the server's timer's last whole pass of the tenant
+    Column("hold", BigInteger),                          # A-6: no silence is judged before this millisecond
     PrimaryKeyConstraint("tenant", name="raqib2_tenants_pk"),
     UniqueConstraint("key", name="raqib2_tenants_name"))
 
@@ -132,6 +149,9 @@ ENDPOINTS = Table(
     Column("blind", LONG_TEXT, nullable=False),          # what it cannot see: a JSON list of texts
     Column("silent", Integer, nullable=False, default=0),      # 1: the line of its silence is written (ADR-0004)
     Column("waiting", BigInteger, nullable=False, default=0),  # the lines its agent said wait, at its last beat
+    Column("more", Integer, nullable=False, default=0),        # 1: more than waiting (A-7: the count is bounded)
+    Column("file", Unicode(REASON)),                           # A-2: what its agent says of the engine's file
+    Column("unwritten", BigInteger, nullable=False, default=0),   # A-5: its findings past the bound, not written
     PrimaryKeyConstraint("tenant", "key", name="raqib2_endpoints_pk"))
 
 EVENTS = Table(
@@ -156,7 +176,8 @@ EVENTS = Table(
     PrimaryKeyConstraint("tenant", "seq", name="raqib2_events_pk"),
     UniqueConstraint("tenant", "endpoint_key", "digest", name="raqib2_events_once"),
     Index("raqib2_events_run", "tenant", "endpoint_key", "run_key", "seq"),
-    Index("raqib2_events_alarm", "tenant", "alarm", "seq"))
+    Index("raqib2_events_alarm", "tenant", "alarm", "seq"),
+    Index("raqib2_events_runs", "tenant", "run_key"))
 
 RECORD = Table(
     "raqib2_record", metadata,
@@ -233,8 +254,8 @@ CREDENTIALS = Table(
     Column("made", Unicode(TIME), nullable=False),
     Column("token", Unicode(DIGEST), nullable=False),    # the digest of the token it was enrolled by
     Column("withdrawn", Unicode(TIME)),                  # None while it is good
-    PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_credentials_pk"),
-    UniqueConstraint("tenant", "id", name="raqib2_credentials_id"))
+    PrimaryKeyConstraint("tenant", "id", name="raqib2_credentials_pk"),   # A-3: a row of its own, by its own id
+    Index("raqib2_credentials_endpoint", "tenant", "endpoint_key"))
 
 RUNS = Table(
     "raqib2_runs", metadata,                             # ADR-0004 decision 3: the count held of an agent's run
@@ -242,6 +263,7 @@ RUNS = Table(
     Column("endpoint_key", Unicode(DIGEST), nullable=False),
     Column("run", Unicode(WORD), nullable=False),        # the run's id, as the agent gave it (RUN_ID)
     Column("count", BigInteger, nullable=False),         # the lines of it the server holds, in order from its first
+    Column("made", BigInteger, nullable=False),          # A-5: the millisecond it was begun, by the server's clock
     PrimaryKeyConstraint("tenant", "endpoint_key", "run", name="raqib2_runs_pk"))
 
 FINDINGS = Table(
@@ -250,8 +272,9 @@ FINDINGS = Table(
     Column("seq", BigInteger, nullable=False, autoincrement=False),
     Column("at", Unicode(TIME), nullable=False),         # by the server's clock
     Column("kind", Unicode(WORD), nullable=False),       # one of FINDING_KINDS
-    Column("endpoint_key", Unicode(DIGEST), nullable=False),
-    Column("endpoint", Unicode(NAME), nullable=False),
+    Column("endpoint_key", Unicode(DIGEST)),             # None: a finding of the server's own (an absence)
+    Column("endpoint", Unicode(NAME)),
+    Column("moment", BigInteger, nullable=False),        # millis(at): what the bound of A-5 counts by
     Column("heard", Unicode(TIME)),                      # when it was last heard before (a silence, heard again)
     Column("beat", Integer),                             # its beat then
     Column("detail", Unicode(REASON)),                   # a gap: what the agent said of it
@@ -282,6 +305,10 @@ class Conflict(StoreError):
 
 class Refused(StoreError):
     """An enrolment token not known, not right, ended, withdrawn or used up: one answer, which says not which."""
+
+
+class Withdrawn(StoreError):
+    """The credential a request was bound by is withdrawn now: it takes no line (A-3)."""
 
 
 class Enrolled(StoreError):
@@ -801,23 +828,25 @@ class Store:
         return {"tenant": row.tenant, "name": name}
 
     @staticmethod
-    def _attempt_keys(source, organisation, name):
+    def _attempt_keys(source, organisation, name, api=False):
+        """The keys of an attempt's counts; an API request's apart from a sign-in's (ADR-0004 A-1)."""
         for value, what in ((source, "source"), (organisation, "organisation"), (name, "name")):
             if not isinstance(value, str):
                 raise StoreError("%s: a text" % what)
-        return {"source": digest_of("source\0" + source),
-                "account": digest_of("account\0" + json.dumps([organisation, name], ensure_ascii=True))}
+        side = "api " if api else ""
+        return {"source": digest_of(side + "source\0" + source),
+                "account": digest_of(side + "account\0" + json.dumps([organisation, name], ensure_ascii=True))}
 
     @_written
-    def attempt(self, source, organisation, name, at, since, judge):
+    def attempt(self, source, organisation, name, at, since, judge, api=False):
         """ADR-0003 B-1: one attempt to sign in, counted in the step that reads its wait, before its password is
         looked at; attempts at once are one after another. The counts are the installation's and hold digests
         alone: of the source's address, and of the organisation's and the account's names as typed - known or
         not, the same reads and the same writes. judge(side, failed, last) gives the wait, in seconds, a count
         asks ("source" or "account"); where one asks a wait the attempt is not counted. Otherwise both are counted
         (a count whose last is before since begins again), and every row whose last is before since is swept.
-        Returns {"source": seconds, "account": seconds}."""
-        keys = self._attempt_keys(source, organisation, name)
+        Returns {"source": seconds, "account": seconds}. api: an API request's, counted apart (ADR-0004 A-1)."""
+        keys = self._attempt_keys(source, organisation, name, api)
         _time(at, "at"), _time(since, "since")
         with self._write() as c:
             self._lock_installation(c)
@@ -861,7 +890,8 @@ class Store:
     # endpoints
 
     @_written
-    def endpoint_heard(self, tenant, name, engine, policy, blind, at, beat=None, waiting=None):
+    def endpoint_heard(self, tenant, name, engine, policy, blind, at, beat=None, waiting=None, more=False,
+                       file=None):
         """The tenant's endpoint by the name it gave: its engine's and policy's versions, what it cannot see (a
         list of texts), when the server heard it (at, the server's clock) and the beat it said, in seconds (None:
         it said none now - the beat it said last is kept, BEAT where it never said one); held, or held anew. The
@@ -871,25 +901,35 @@ class Store:
         beat = _beat(beat)
         if not isinstance(blind, (list, tuple)) or not all(isinstance(x, str) and x for x in blind):
             raise StoreError("blind: a list of texts, what the endpoint cannot see")
+        if file is not None:
+            if file:
+                _text(file, REASON, "file")
+            else:
+                file = ""
         if waiting is not None and (isinstance(waiting, bool) or not isinstance(waiting, int) or not 0 <= waiting <= (
                 BIGGEST)):
             raise StoreError("waiting: a number of lines")
         with self._write() as c:
             self._lock(c, tenant)
-            self._hear(c, tenant, name, at, engine=engine, policy=policy, blind=blind, beat=beat, waiting=waiting)
+            self._hear(c, tenant, name, at, engine=engine, policy=policy, blind=blind, beat=beat, waiting=waiting,
+                       more=1 if more else 0, file=file)
 
-    def _hear(self, c, tenant, name, at, engine=None, policy=None, blind=None, beat=None, waiting=None):
+    def _hear(self, c, tenant, name, at, engine=None, policy=None, blind=None, beat=None, waiting=None, more=None,
+              file=None):
         """ADR-0004 decisions 3 and 5, inside a tenant's write: the endpoint heard at at - held anew, or made where
         engine is given - and where the line of its silence was written, the line that it is heard again. Returns
         whether that line was written."""
         key = name_key(name)
         where = and_(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == key)
-        held = c.execute(select(ENDPOINTS.c.beat, ENDPOINTS.c.silent, ENDPOINTS.c.heard).where(where)).first()
+        held = c.execute(select(ENDPOINTS.c.beat, ENDPOINTS.c.silent, ENDPOINTS.c.heard, ENDPOINTS.c.file)
+                         .where(where)).first()
         if held is None and engine is None:
             raise Unknown("no endpoint of that name in this tenant")
         beat = beat if beat is not None else held.beat if held is not None else BEAT
         row = {"heard": at, "beat": beat, "quiet": millis(at) + SILENT_BEATS * beat * 1000, "silent": 0}
-        for column, value in (("engine", engine), ("policy", policy), ("waiting", waiting)):
+        if file is not None:
+            row["file"] = file or None
+        for column, value in (("engine", engine), ("policy", policy), ("waiting", waiting), ("more", more)):
             if value is not None:
                 row[column] = value
         if blind is not None:
@@ -901,27 +941,62 @@ class Store:
             c.execute(insert(ENDPOINTS).values(tenant=tenant, key=key, name=name, breaks=0, **row))
             return False
         c.execute(update(ENDPOINTS).where(where).values(**row))
+        if file is not None and (file or None) != held.file:   # A-2: said once, and again when it changes
+            self._endpoint_finding(c, tenant, GAP if file else FILE, name, at,
+                                   file or "the engine's file is read again", alarm=1 if file else 0)
         if held.silent:
             self._finding(c, tenant, HEARD_AGAIN, name, at, heard=held.heard, beat=held.beat)
             return True
         return False
 
+    def _endpoint_finding(self, c, tenant, kind, name, at, detail, alarm=1):
+        """A-5: a finding one endpoint's sending causes, at most FINDINGS_AN_HOUR of them in an hour; past the bound
+        it is counted, not written, and the next that may be written is first said by one line: how many were not.
+        Returns its number, or None where it was not written."""
+        key = name_key(name)
+        if not self._room(c, tenant, key, at):
+            c.execute(update(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == key)
+                      .values(unwritten=ENDPOINTS.c.unwritten + 1))
+            return None
+        self._unwritten(c, tenant, key, name, at)
+        return self._finding(c, tenant, kind, name, at, detail=detail, alarm=alarm)
+
     @staticmethod
-    def _finding(c, tenant, kind, name, at, heard=None, beat=None, detail=None):
+    def _room(c, tenant, key, at):
+        held = c.execute(select(func.count()).select_from(FINDINGS).where(
+            FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == key, FINDINGS.c.kind.in_(ENDPOINT_CAUSED),
+            FINDINGS.c.moment > millis(at) - HOUR)).scalar_one()
+        return held < FINDINGS_AN_HOUR
+
+    def _unwritten(self, c, tenant, key, name, at):
+        """The line that says how many of an endpoint's findings were not written, where any were (A-5)."""
+        where = and_(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == key)
+        count = c.execute(select(ENDPOINTS.c.unwritten).where(where)).scalar() or 0
+        if count:
+            self._finding(c, tenant, UNWRITTEN, name, at, detail="%d findings of this endpoint were not written: "
+                          "more than %d in an hour" % (count, FINDINGS_AN_HOUR))
+            c.execute(update(ENDPOINTS).where(where).values(unwritten=0))
+
+    @staticmethod
+    def _finding(c, tenant, kind, name, at, heard=None, beat=None, detail=None, alarm=None):
         """One line of the server's own findings, chained as the record is (decision 5: apart from every chain of
         an endpoint's)."""
         last = c.execute(select(FINDINGS.c.seq, FINDINGS.c.digest).where(FINDINGS.c.tenant == tenant)
                          .order_by(FINDINGS.c.seq.desc()).limit(1)).first()
         seq = last.seq + 1 if last is not None else 1
         prev = last.digest if last is not None else event.FIRST
-        said = {"tenant": tenant, "n": seq, "at": at, "kind": kind, "endpoint": name}
+        said = {"tenant": tenant, "n": seq, "at": at, "kind": kind}
+        if name is not None:
+            said["endpoint"] = name
         for word, value in (("heard", heard), ("beat", beat), ("detail", detail)):
             if value is not None:
                 said[word] = value
         line = event.line(event.chained(said, prev))
-        c.execute(insert(FINDINGS).values(tenant=tenant, seq=seq, at=at, kind=kind, endpoint_key=name_key(name),
-                                          endpoint=name, heard=heard, beat=beat, detail=detail,
-                                          alarm=0 if kind == HEARD_AGAIN else 1, prev=prev,
+        if alarm is None:
+            alarm = 0 if kind == HEARD_AGAIN else 1
+        c.execute(insert(FINDINGS).values(tenant=tenant, seq=seq, at=at, kind=kind, moment=millis(at),
+                                          endpoint_key=name_key(name) if name is not None else None,
+                                          endpoint=name, heard=heard, beat=beat, detail=detail, alarm=alarm, prev=prev,
                                           digest=event.digest(line), line=line))
         return seq
 
@@ -940,16 +1015,52 @@ class Store:
         no line yet gets one - which endpoint, last heard, its beat - once for each silence; at most BATCH at a
         call. Returns how many lines were written."""
         _tenant(tenant), _time(at, "at")
+        moment = millis(at)
         with self._write() as c:
             self._lock(c, tenant)
+            me = c.execute(select(TENANTS.c.passed, TENANTS.c.hold).where(TENANTS.c.tenant == tenant)).first()
+            mine = TENANTS.c.tenant == tenant
+            if me.passed is not None and not -TICK * 1000 <= moment - millis(me.passed) <= STALE * 1000:
+                hold = moment + HOLD * 1000
+                self._finding(c, tenant, ABSENT, None, at, heard=me.passed, detail=(
+                    "silence was not judged from %s to %s: the server was down, or its clock jumped; no silence is "
+                    "judged for %d s after" % (me.passed, at, HOLD)))
+                c.execute(update(TENANTS).where(mine).values(passed=at, hold=hold))
+                return 0
+            if me.hold is not None and moment < me.hold:
+                c.execute(update(TENANTS).where(mine).values(passed=at))
+                return 0
             rows = list(c.execute(select(ENDPOINTS.c.key, ENDPOINTS.c.name, ENDPOINTS.c.heard, ENDPOINTS.c.beat)
-                                  .where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.quiet < millis(at),
+                                  .where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.quiet < moment,
                                          ENDPOINTS.c.silent == 0).order_by(ENDPOINTS.c.key).limit(BATCH)))
             for row in rows:
                 self._finding(c, tenant, SILENT, row.name, at, heard=row.heard, beat=row.beat)
                 c.execute(update(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == row.key)
                           .values(silent=1))
+            held = list(c.execute(select(ENDPOINTS.c.key, ENDPOINTS.c.name).where(
+                ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.unwritten > 0).order_by(ENDPOINTS.c.key).limit(BATCH)))
+            for row in held:
+                if self._room(c, tenant, row.key, at):
+                    self._unwritten(c, tenant, row.key, row.name, at)
+            if len(rows) < BATCH:
+                c.execute(update(TENANTS).where(mine).values(passed=at))
         return len(rows)
+
+    @_guarded
+    def passed(self, tenant):
+        """A-6: the time of the server's timer's last whole pass of the tenant, or None: never."""
+        _tenant(tenant)
+        with self._read() as c:
+            return c.execute(select(TENANTS.c.passed).where(TENANTS.c.tenant == tenant)).scalar()
+
+    @_guarded
+    def findings_count(self, tenant):
+        """A-5: the count of the tenant's server's findings, and of those that carry an alarm."""
+        _tenant(tenant)
+        count = select(func.count()).select_from(FINDINGS).where(FINDINGS.c.tenant == tenant)
+        with self._read() as c:
+            return {"findings": c.execute(count).scalar_one(),
+                    "alarms": c.execute(count.where(FINDINGS.c.alarm == 1)).scalar_one()}
 
     @_written
     def gap_add(self, tenant, endpoint, detail, at):
@@ -959,7 +1070,7 @@ class Store:
         with self._write() as c:
             self._lock(c, tenant)
             self._hear(c, tenant, endpoint, at)
-            return self._finding(c, tenant, GAP, endpoint, at, detail=detail)
+            return self._endpoint_finding(c, tenant, GAP, endpoint, at, detail)
 
     @_guarded
     def findings(self, tenant, endpoint=None, after=0, limit=BATCH, newest=False, before=None):
@@ -995,16 +1106,41 @@ class Store:
                                             used=0, withdrawn=None))
             self._record_entry(c, tenant, who, what, at)
 
+    @staticmethod
+    def _good(at):
+        return and_(TOKENS.c.withdrawn.is_(None), TOKENS.c.used < TOKENS.c.uses, TOKENS.c.ends > at)
+
     @_guarded
-    def tokens(self, tenant, limit=BATCH):
-        """The tenant's enrolment tokens, newest first, at most limit: {digest, made, maker, ends, uses, used,
-        withdrawn} - a digest, never a token."""
+    def tokens(self, tenant, at=None, good=None, after=None, limit=BATCH):
+        """The tenant's enrolment tokens, newest first, at most limit, after the token of the digest given: {digest,
+        made, maker, ends, uses, used, withdrawn} - a digest, never a token. good (with at): only those good at at
+        (True), or only those not (False); None: all (A-11: the page lists the good ones first)."""
         _tenant(tenant), _limit(limit)
+        where = [TOKENS.c.tenant == tenant]
+        if good is not None:
+            _time(at, "at")
+            where.append(self._good(at) if good else ~self._good(at))
         with self._read() as c:
+            if after is not None:
+                _hex(after, "after")
+                made = c.execute(select(TOKENS.c.made).where(TOKENS.c.tenant == tenant,
+                                                             TOKENS.c.digest == after)).scalar()
+                if made is None:
+                    return []
+                where.append(or_(TOKENS.c.made < made, and_(TOKENS.c.made == made, TOKENS.c.digest > after)))
             rows = c.execute(select(TOKENS.c.digest, TOKENS.c.made, TOKENS.c.maker, TOKENS.c.ends, TOKENS.c.uses,
-                                    TOKENS.c.used, TOKENS.c.withdrawn).where(TOKENS.c.tenant == tenant)
+                                    TOKENS.c.used, TOKENS.c.withdrawn).where(*where)
                              .order_by(TOKENS.c.made.desc(), TOKENS.c.digest).limit(limit))
             return [dict(row._mapping) for row in rows]
+
+    @_guarded
+    def token_good(self, tenant, digest, at):
+        """A-11: whether the tenant's token of that digest is good at at - by a read before any lock, one read for a
+        tenant known or not. The enrolment's write judges it again."""
+        _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
+        with self._read() as c:
+            return c.execute(select(TOKENS.c.digest).where(TOKENS.c.tenant == tenant, TOKENS.c.digest == digest,
+                                                           self._good(at))).first() is not None
 
     @_written
     def token_withdraw(self, tenant, digest, at, entry):
@@ -1040,19 +1176,17 @@ class Store:
             row = c.execute(select(TOKENS).where(TOKENS.c.tenant == tenant, TOKENS.c.digest == token)).first()
             if row is None or row.withdrawn is not None or millis(row.ends) <= millis(at) or row.used >= row.uses:
                 raise refused
-            mine = and_(CREDENTIALS.c.tenant == tenant, CREDENTIALS.c.endpoint_key == key)
-            held = c.execute(select(CREDENTIALS.c.withdrawn).where(mine)).first()
-            if held is not None and held.withdrawn is None:
+            if c.execute(select(CREDENTIALS.c.id).where(CREDENTIALS.c.tenant == tenant, CREDENTIALS.c.endpoint_key
+                                                        == key, CREDENTIALS.c.withdrawn.is_(None))).first():
                 raise Enrolled("an endpoint of that name is enrolled in this tenant; nothing was changed")
             c.execute(update(TOKENS).where(TOKENS.c.tenant == tenant, TOKENS.c.digest == token)
                       .values(used=TOKENS.c.used + 1))
             self._hear(c, tenant, name, at, engine=engine)
-            values = {"endpoint": name, "id": id, "digest": digest, "system": system, "made": at, "token": token,
-                      "withdrawn": None}
-            if held is None:
-                c.execute(insert(CREDENTIALS).values(tenant=tenant, endpoint_key=key, **values))
-            else:
-                c.execute(update(CREDENTIALS).where(mine).values(**values))
+            if c.execute(select(CREDENTIALS.c.id).where(CREDENTIALS.c.tenant == tenant,
+                                                        CREDENTIALS.c.id == id)).first() is not None:
+                raise Conflict("a credential of that id is held already; ask again with another")
+            c.execute(insert(CREDENTIALS).values(tenant=tenant, endpoint_key=key, endpoint=name, id=id, digest=digest,
+                                                 system=system, made=at, token=token, withdrawn=None))
             self._record_entry(c, tenant, who, what, at)
         return {"endpoint": name, "id": id}
 
@@ -1068,11 +1202,14 @@ class Store:
 
     @_guarded
     def credential_of(self, tenant, endpoint):
-        """The tenant's endpoint's enrolment - {system, made, withdrawn}, no digest - or None: never enrolled."""
+        """The tenant's endpoint's enrolment - {system, made, withdrawn}, no digest: its good credential, else its
+        latest - or None: never enrolled."""
         _tenant(tenant), _text(endpoint, NAME, "endpoint")
         with self._read() as c:
             row = c.execute(select(CREDENTIALS.c.system, CREDENTIALS.c.made, CREDENTIALS.c.withdrawn).where(
-                CREDENTIALS.c.tenant == tenant, CREDENTIALS.c.endpoint_key == name_key(endpoint))).first()
+                CREDENTIALS.c.tenant == tenant, CREDENTIALS.c.endpoint_key == name_key(endpoint)).order_by(
+                case((CREDENTIALS.c.withdrawn.is_(None), 0), else_=1), CREDENTIALS.c.made.desc(),
+                CREDENTIALS.c.id).limit(1)).first()
         return dict(row._mapping) if row is not None else None
 
     @_written
@@ -1143,11 +1280,13 @@ class Store:
             return self._take(c, tenant, endpoint, raw, received)
 
     @_written
-    def take_run(self, tenant, endpoint, run, start, line, received, gap=None):
+    def take_run(self, tenant, endpoint, run, start, line, received, gap=None, credential=None):
         """ADR-0004 decision 3: the line numbered start (from 0) of the agent's run of that id, taken as take()
         takes it - or, where line is None, gap: a line the agent could not carry, said as a finding of its own and
         passed - in one write with the count the server holds of the run. Where start is not that count nothing is
-        taken: {answer: "moved", count}. Else take()'s answer, or {answer: "gap"}, with the count it now holds."""
+        taken: {answer: "moved", count}. Else take()'s answer, or {answer: "gap"}, with the count it now holds.
+        credential: the id the request was bound by; withdrawn now, nothing is taken - Withdrawn (A-3). A new run
+        past RUNS_A_DAY of the endpoint in a day is not begun: {answer: "bounded", count} (A-5)."""
         _tenant(tenant), _text(endpoint, NAME, "endpoint"), _time(received, "received"), _seq(start, "start")
         if not isinstance(run, str) or not RUN_ID.match(run):
             raise StoreError("run: an id of 1 to 64 letters, digits, - and _")
@@ -1159,18 +1298,29 @@ class Store:
         mine = and_(RUNS.c.tenant == tenant, RUNS.c.endpoint_key == name_key(endpoint), RUNS.c.run == run)
         with self._write() as c:
             self._lock(c, tenant)
+            if credential is not None and c.execute(select(CREDENTIALS.c.id).where(
+                    CREDENTIALS.c.tenant == tenant, CREDENTIALS.c.id == credential,
+                    CREDENTIALS.c.withdrawn.is_(None))).first() is None:
+                raise Withdrawn("the credential is withdrawn: nothing was taken")
             held = c.execute(select(RUNS.c.count).where(mine)).scalar()
             count = held or 0
             if start != count:
                 return {"answer": "moved", "count": count}
+            if held is None and c.execute(select(func.count()).select_from(RUNS).where(
+                    RUNS.c.tenant == tenant, RUNS.c.endpoint_key == name_key(endpoint),
+                    RUNS.c.made > millis(received) - DAY)).scalar_one() >= RUNS_A_DAY:
+                self._endpoint_finding(c, tenant, BOUNDED, endpoint, received, "a new run was not begun: the "
+                                       "endpoint began %d in a day" % RUNS_A_DAY)
+                return {"answer": "bounded", "count": count}
             if raw is None:
                 self._hear(c, tenant, endpoint, received)
-                self._finding(c, tenant, GAP, endpoint, received, detail=gap)
+                self._endpoint_finding(c, tenant, GAP, endpoint, received, gap)
                 got = {"answer": "gap"}
             else:
                 got = self._take(c, tenant, endpoint, raw, received)
             if held is None:
-                c.execute(insert(RUNS).values(tenant=tenant, endpoint_key=name_key(endpoint), run=run, count=1))
+                c.execute(insert(RUNS).values(tenant=tenant, endpoint_key=name_key(endpoint), run=run, count=1,
+                                              made=millis(received)))
             else:
                 c.execute(update(RUNS).where(mine).values(count=count + 1))
         got["count"] = count + 1
@@ -1187,8 +1337,7 @@ class Store:
                                                         RUNS.c.endpoint_key == name_key(endpoint),
                                                         RUNS.c.run == run)).scalar() or 0
 
-    @staticmethod
-    def _take(c, tenant, endpoint, raw, received):
+    def _take(self, c, tenant, endpoint, raw, received):
         digest = event.digest(raw)
         host, run, n, prev, obj, why = _read_line(raw)
         kind_ = obj.get("kind") if obj is not None and why is None else None
@@ -1212,6 +1361,12 @@ class Store:
                 .order_by(EVENTS.c.seq.desc()).limit(1)).first()
             after = last.digest if last is not None else None
             broken, reason = _link(bytes(last.line) if last is not None else None, raw, obj)
+            if last is None and c.execute(select(EVENTS.c.seq).where(
+                    EVENTS.c.tenant == tenant, EVENTS.c.run_key == rkey, EVENTS.c.endpoint_key != ekey)
+                    .limit(1)).first() is not None:   # A-7: the sign ADR-0002 A-7 left to the ingest
+                self._endpoint_finding(c, tenant, ELSEWHERE, endpoint, received, _reason(
+                    "the run %s of the host %s arrives under this endpoint, and was held under another of the "
+                    "organisation" % (run, host)))
         seq = (c.execute(select(func.max(EVENTS.c.seq)).where(EVENTS.c.tenant == tenant)).scalar() or 0) + 1
         c.execute(insert(EVENTS).values(tenant=tenant, seq=seq, endpoint_key=ekey, endpoint=endpoint,
                                         run_key=rkey, host=host, run=run, n=n, kind=kind_, alarm=alarm,

@@ -122,7 +122,28 @@ ENGINE_FINDINGS = "The engines' own: findings and holes in capture, from the end
 SERVER_FINDINGS = ("The server's own, kept apart from every endpoint's chain: an endpoint fallen silent, heard "
                    "again, or a gap its agent found in the engine's file")
 SERVER_FINDINGS_NONE = "The server holds no finding of its own here."
-FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap in what it sent"}
+FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap in what it sent",
+                 "file": "the engine's file", "absent": "the server's own absence",
+                 "run elsewhere": "a run under a second endpoint", "not written": "findings not written",
+                 "bounded": "a bound reached"}
+TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
+               "has been judged.")
+FILE = "Its engine's file, as its agent says"
+FILE_READ = "read"
+
+
+def timer_old(passed, ago_):
+    return ("The server's timer last finished a pass of this organisation at %s (%s ago), more than two of its "
+            "ticks: silence is not being judged." % (passed, ago_))
+
+
+def server_findings_count(count, alarms):
+    return "The server holds %d finding%s of its own here, %d of them alarms." % (count, "" if count == 1 else "s",
+                                                                               alarms)
+
+
+def more_than(count):
+    return "more than %d" % count
 LAST_HEARD = "Last heard before (server's clock)"
 DETAIL = "What was said"
 AT_SERVER = "When (server's clock)"

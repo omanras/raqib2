@@ -14,6 +14,7 @@
 {% endfor %}
 </tbody>
 </table>
+{% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
 {% else %}
 <p class="notice calm">{{ w.TOKENS_NONE }}</p>
 {% endif %}
@@ -25,6 +26,7 @@
 <input type="hidden" name="act" value="make">
 <label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
 <label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <button type="submit">{{ w.MAKE }}</button>
 </form>
 </section>

@@ -253,8 +253,13 @@ td .why { color: var(--break); font-size: 0.9em; }
 
 /* cards and facts */
 
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; }
+/* ADR-0004 A-12: a card is never narrower than its values need, nor wider than the page; facts stand in two columns
+   where the card is wide enough and one above the other where it is not; a long value wraps whole, at a space
+   where it has one, and is broken inside a word only where that word is longer than the whole line. */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; }
 .card {
+  min-width: 0;
+  container-type: inline-size;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -262,9 +267,14 @@ td .why { color: var(--break); font-size: 0.9em; }
 }
 .card h2 { margin-top: 0; }
 .card.narrow { max-width: 30rem; margin-top: 1.5rem; }
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0; }
-.facts dt { color: var(--quiet); }
-.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0; }
+.facts dt { color: var(--quiet); overflow-wrap: break-word; }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; word-break: normal; }
+@container (max-width: 30rem) {
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+  .facts dd { margin-bottom: 0.5rem; }
+}
+main table { display: block; max-width: 100%; overflow-x: auto; }
 .blind { margin: 0; padding-left: 1.2rem; }
 
 .pager { margin-top: 0.75rem; display: flex; gap: 1rem; }

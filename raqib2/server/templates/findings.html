@@ -1,8 +1,12 @@
 {% extends "base.html" %}
 {% from "parts.html" import events, server_findings %}
 {% block body %}
+{% if timer %}
+<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+{% endif %}
 <p class="aside">{{ w.findings_intro(kinds) }}</p>
 <h2>{{ w.SERVER_FINDINGS }}</h2>
+<p class="aside">{{ w.server_findings_count(count.findings, count.alarms) }}</p>
 {% if server %}
 {{ server_findings(server, w, True) }}
 {% else %}

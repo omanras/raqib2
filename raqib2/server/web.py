@@ -44,9 +44,15 @@ ADR-0004: the Enrolment page (an administrator makes a token - shown once, kept 
 with what is left of each, and withdraws one; each act in the record); an endpoint's page says its enrolment, and
 an administrator withdraws its credential there (in the record); the Findings page shows the engine's findings
 and the server's own (a silence, heard again, a gap) apart. The endpoints' API is api.py's, put under /api/ by
-app(); serve() runs the server's timer beside the console.
+app(); the app starts the server's timer at its own start.
+
+ADR-0004 Amendment A: Fleet and Findings say when the timer's last whole pass is older than two ticks (A-6);
+Findings says the count of the server's findings (A-5); making a token asks the administrator's own password again
+(A-10); the tokens' list is paged, the good ones first (A-11); an endpoint's page says what its agent says of the
+engine's file (A-2).
 """
 
+import contextlib
 import datetime
 import hashlib
 import hmac
@@ -282,6 +288,7 @@ class Console:
         self.store = s
         self.origin = origin
         self.closed = False
+        self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         with open(STYLESHEET, "rb") as handle:
@@ -517,6 +524,13 @@ class Console:
 
     # the pages of a session: every store call passes seat.tenant
 
+    def timer_said(self, seat, t):
+        """A-6: words where the server's timer's last whole pass of the tenant is older than two ticks, or never."""
+        passed = self.store.passed(seat.tenant)
+        if passed is None:
+            return words.TIMER_NEVER
+        return words.timer_old(passed, words.ago(t - seconds(passed))) if t - seconds(passed) > store.STALE else None
+
     def fleet(self, request, form, seat):
         at = now()
         t = seconds(at)
@@ -532,7 +546,8 @@ class Console:
                          "blind": words.blind_count(len(e["blind"]))})
         rows.sort(key=lambda r: (r["state"] == "active" and not r["breaks"], r["name"]))
         after = "/fleet?" + urllib.parse.urlencode({"after": held[-1]["name"]}) if more else None
-        return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after)
+        return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after,
+                         timer=self.timer_said(seat, t))
 
     def endpoint(self, request, form, seat):
         name = name_param(request, "name")
@@ -564,7 +579,7 @@ class Console:
         about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
                  "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
                  "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
-                 "waiting": held["waiting"]}
+                 "waiting": held["waiting"], "more": held["more"], "file": held["file"]}
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
                          enrolled=enrolled, server=server, may=may, message=message, tone=tone,
@@ -582,7 +597,8 @@ class Console:
                         if server_more else None)
         return self.page("findings.html", seat, "findings", rows=rows, older=older, kinds=ALARM_KINDS,
                          paged=before is not None or server_before is not None, server=server,
-                         server_older=server_older)
+                         server_older=server_older, count=self.store.findings_count(seat.tenant),
+                         timer=self.timer_said(seat, seconds(now())))
 
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
@@ -595,7 +611,11 @@ class Console:
             if not may:
                 raise HTTPException(403)
             act = field(form, "act", store.WORD)
-            if act == "make":
+            me = self.store.account(seat.tenant, seat.account) if act == "make" else None
+            if act == "make" and (me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST],
+                                                                         me["salt"], me["kdf"]), me["digest"])):
+                message, tone, status = words.OWN_PASSWORD_WRONG, "alarm", 403   # A-10, as ADR-0003 B-7
+            elif act == "make":
                 hours = field(form, "hours", 8).strip() or str(TOKEN_HOURS)
                 uses = field(form, "uses", 8).strip() or str(TOKEN_USES)
                 if not (SEQ.match(hours) and SEQ.match(uses) and 1 <= int(hours) <= store.TOKEN_HOURS_MOST
@@ -619,15 +639,30 @@ class Console:
                     message = words.TOKEN_WITHDRAWN
             else:
                 raise HTTPException(400)
+        part, after = request.query_params.get("part"), request.query_params.get("after", "")
+        after = after if store.HEX.match(after) else None
+        if part == "rest":
+            held, link = self.store.tokens(seat.tenant, at, good=False, after=after, limit=PAGE + 1), ("rest", True)
+        else:
+            held, link = self.store.tokens(seat.tenant, at, good=True, after=after, limit=PAGE + 1), ("good", True)
+            if len(held) <= PAGE:   # the good ones all shown: the others after them, from their start
+                link = ("rest", len(held) < PAGE)
+                held = held + self.store.tokens(seat.tenant, at, good=False, limit=PAGE + 1 - len(held))
+        more = None
+        if len(held) > PAGE:
+            query = {"part": link[0]}
+            if link[1]:
+                query["after"] = held[PAGE - 1]["digest"]
+            more = "/enrolment?" + urllib.parse.urlencode(query)
         rows = []
-        for token in self.store.tokens(seat.tenant, limit=PAGE):
+        for token in held[:PAGE]:
             state = ("withdrawn" if token["withdrawn"] else "ended" if seconds(token["ends"]) <= t else
                      "spent" if token["used"] >= token["uses"] else "good")
             rows.append({"mark": token["digest"][:MARK], "digest": token["digest"], "made": token["made"],
                          "maker": token["maker"], "ends": token["ends"], "state": state,
                          "left": words.token_left(token["uses"] - token["used"], token["uses"]),
                          "withdrawn": token["withdrawn"]})
-        return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made,
+        return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST)
 
@@ -679,9 +714,10 @@ class Console:
 
 def finding_shown(row):
     """What a page shows of one of the server's own findings (ADR-0004 decision 5): the page escapes it."""
-    state = {"silent": "silent", "heard again": "active"}.get(row["kind"], "alarm")
+    state = {"silent": "silent", "heard again": "active"}.get(row["kind"], "alarm" if row["alarm"] else "active")
     return {"seq": row["seq"], "at": row["at"], "kind": words.finding_kind(row["kind"]), "state": state,
-            "endpoint": row["endpoint"], "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}),
+            "endpoint": row["endpoint"] or "",
+            "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}) if row["endpoint"] else None,
             "heard": row["heard"] or "", "beat": words.beat(row["beat"]) if row["beat"] else "",
             "detail": row["detail"] or ""}
 
@@ -729,9 +765,20 @@ def app(s, origin=None):
     """The console over the store s, as an ASGI app (the console itself is its .console)."""
     from raqib2.server import api
     console = Console(s, origin)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        """A-6: the server's timer starts with the app - a first pass at once - and stops with it."""
+        console.timer = api.Timer(s)
+        await run_in_threadpool(console.timer.start)
+        try:
+            yield
+        finally:
+            console.timer.stop.set()
+
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
                                                                    Exception: console.fault},
-                      max_body_size=BODY_MOST)
+                      max_body_size=BODY_MOST, lifespan=lifespan)
     return Guard(inner, console, api.app(s, console))
 
 
@@ -756,11 +803,6 @@ def serve(application, host, port, cert=None, key=None, origin=None):
     if (cert is None or origin is not None) and not loopback:
         raise ValueError("the console listens beyond loopback only under a certificate of its own, and behind an "
                          "origin on loopback alone")
-    from raqib2.server import api
     console_log()
-    timer = api.Timer(application.console.store).start()
-    try:
-        uvicorn.run(application, host=host, port=port, ssl_certfile=cert, ssl_keyfile=key, access_log=False,
-                    server_header=False, proxy_headers=False, log_level="info")
-    finally:
-        timer.stop.set()
+    uvicorn.run(application, host=host, port=port, ssl_certfile=cert, ssl_keyfile=key, access_log=False,
+                server_header=False, proxy_headers=False, log_level="info", lifespan="on")

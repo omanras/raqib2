@@ -11,7 +11,8 @@
 <dt>{{ w.BEAT }}</dt><dd>{{ about.beat }}</dd>
 <dt>{{ w.ENGINE }}</dt><dd class="mono">{{ about.engine }}</dd>
 <dt>{{ w.POLICY }}</dt><dd class="mono">{{ about.policy }}</dd>
-<dt>{{ w.WAITING }}</dt><dd>{{ about.waiting }}</dd>
+<dt>{{ w.WAITING }}</dt><dd>{% if about.more %}{{ w.more_than(about.waiting) }}{% else %}{{ about.waiting }}{% endif %}</dd>
+<dt>{{ w.FILE }}</dt><dd>{% if about.file %}<span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ about.file }}{% else %}{{ w.FILE_READ }}{% endif %}</dd>
 </dl>
 </div>
 <div class="card">
