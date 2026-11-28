@@ -1,28 +1,28 @@
-# HANDOFF - P1.3  enrolment, the ingest, silence as a finding, the agent's sending  (ADR-0004; 2026-11-28)
+# HANDOFF - P1.3b  the review of P1.3, fixed  (ADR-0004 Amendment A; 2026-11-28)
 
-Task: build what docs/specs/ADR-0004-enrolment-the-ingest-and-the-agents-sending.md rules - its eight
-decisions, each as its words say - on the store and the console of 0.2.0. Read it whole first, then
-ADR-0002 (decision 3, Amendments A and B), ADR-0003 (decision 6, Amendments A and B), CLAUDE.md rules 4, 5, 11.
+Task: make enrolment, the ingest, the timer and the agent as their review was ruled. Read, whole and first:
+  docs/specs/ADR-0004-enrolment-the-ingest-and-the-agents-sending.md "Amendment A" (A-1 to A-12; A-13 recorded)
+The packet it answers, for the detail of each finding: docs/review/2026-11-28-P1.3.md.
+Nothing of the store is released: schema version 1 still, no step.
 
 Scope:
   raqib2/ (the whole)   tests/ (the whole)   pyproject.toml
 
 Expect:
-  E1 Decision 1: /api/v1/ in the console's app; one function binds an API request to its tenant by the
-     endpoint's credential; one answer, slowed, for a credential not known or not right.
-  E2 Decision 2: the Enrolment page (make, list, withdraw; in the record); `raqib2 agent enrol`; the
-     credential kept as a digest on the server and in a 0600 file on the endpoint; a name enrolled refused.
-  E3 Decisions 3 and 4: lines and the beat, bounded; the answer for each line; the cursor follows the
-     server's count; heard written at every request; a gap said by the agent is a finding.
-  E4 Decision 5: the server's timer and its findings table; one line for a silence, one when heard again;
-     the Findings page shows both kinds; the walk over tenants named in the installation's list.
-  E5 Decision 6: `raqib2 agent run [--once]` and `raqib2 agent status`, standard library alone on the
-     endpoint's side (the agent imports nothing of raqib2/server/); offline it waits and loses nothing.
-  E6 Decision 7's bounds, tested.
-  E7 Decision 8's tests, in process, no real port, no skip; tests/seed_console.py still seeds; a second
-     script or its lines in the hand-back say how to enrol and send by hand on a loopback port.
+  F1 A-1: a right credential never answered by its source's wait; the API's failures counted apart from
+     the sign-in's. Tested with a failing sender and a right one at one address, in two tenants.
+  F2 A-2 and A-7: a file never there said as a gap, in status and in every beat; one open file a pass; a
+     count beyond what was sent is a gap and a new run; a run under a second endpoint is a finding.
+  F3 A-3: a credential a row of its own; withdrawn answered as withdrawn for good, under the rate.
+  F4 A-4: the agent's home and files judged at every load; a temporary file made new; `--token-file`.
+  F5 A-5: requests in the server at once bounded by credential and by tenant; the server's findings and new
+     runs of one endpoint bounded, with the line that says what was not written; the count on Findings.
+  F6 A-6: the timer started by the app; its last whole pass kept and said when old; the server's own
+     absence a finding, and no silence judged for six minutes after. Tested with the replaced clock.
+  F7 A-8 to A-11: as their words say. A-12: no value cut on any page at 1280 wide or at 390 wide.
+  F8 The tests the packet names (finding 16). No skip. The hand-back's commands still work by hand.
 
 Samples that offend are built from parts at run time. ASCII. No real name of anything in any file.
 Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green, with and without RAQIB2_TEST_DATABASES. Install nothing.
-Questions: docs/review/2026-11-28-P1.3-questions.md; one that does not stop the build is written and the
-build goes on. ONE commit at the end: `landed: P1.3 ...` or `STOP: ...`.
+Questions: docs/review/2026-11-28-P1.3b-questions.md; one that does not stop the build is written and the
+build goes on. ONE commit at the end: `landed: P1.3b ...` or `STOP: ...`.
