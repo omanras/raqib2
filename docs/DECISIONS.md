@@ -82,6 +82,30 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   docs/ARCHITECTURE.md enters a customer only as a named role, and each entry is in that customer's own record,
   on that customer's own storage.
 
+## 2026-11-28 - the system he proposes, said before a pause (the commander's word)
+
+- **D-11 Signing in: no choice of customer; a master page for the provider.** The main sign-in page holds no
+  choice of customer: the user's name is known and the person is taken straight to the tenant that is theirs.
+  Apart from it there is a master page for the provider's own user, who sees all the customers at once and can
+  choose any. This replaces the organisation field of ADR-0003 A-3 and its Amendment C-2, and settles O-8: no
+  list on a page anyone can open; the list is the provider's own, after signing in. TO RULE WHEN BUILT: the form
+  of a name that is one in the whole installation; what one answer for every failure means when a name alone
+  tells the tenant; how the provider's user enters a customer (a named role, each entry in that customer's
+  record - ARCHITECTURE) and how the master page reads customers kept on storage of their own (D-10).
+- **D-12 What is stored: alarms, not heartbeats.** A heartbeat need not be stored. What is stored is the events
+  that are not right: nothing is stored but the alarms that come from the endpoint. TO RULE WHEN BUILT: the one
+  time last heard stays (it is what says silence); what becomes of the chain when the server holds only some of
+  an endpoint's lines - how a line dropped or changed on the way is still seen; and how the founding order's
+  help for forensics is kept (the lines not stored stay on the endpoint, to be collected on request).
+- **D-13 Installing from the console.** An automatic installer through the control panel: an administrator
+  installs the agent on machines from the console. TO RULE WHEN BUILT: the means - a command the console makes
+  for each machine with its token inside, or the console reaching machines itself, which needs their credentials
+  kept on the server; the Table's word is the first.
+- **D-14 Reports.** A system of general reports, with statistics.
+
+- **The pause.** "When you finish the task you have, stop the development until I tell you the tokens have
+  returned." Nothing is built after the task in hand until his word.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
@@ -125,4 +149,13 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   chosen on the sign-in page, not typed. Built for one organisation: it is not asked at all (ADR-0003 C-1).
   Where one installation serves several (a provider, D-10), a list on a page anyone can open names every
   customer to every visitor. The Table's word: no list; an address of each organisation's own and the browser's
-  memory instead (C-2). His to rule.
+  memory instead (C-2). His to rule. SETTLED by D-11.
+- **O-9 The engine's own files and the gate.** D-9 brings the engine's code in, whole, at its first change
+  (ADR-0006: its record of rounds grows some 40 MB a day). The builder of P1.6 stopped rightly: the gate's check
+  of names and addresses finds 126 lines in the engine's own files - the addresses of outside services the
+  engine knows (eleven), private and link-local ranges it judges by, and placeholders the gate does not know as
+  such (`field`, `me`, `x`, `host`); the Table read their kinds and found no person's name and no machine of
+  ours. CLAUDE.md rule 10 says no real address is ever written into the tree. His to rule: (1) the engine's base
+  is taken as it is, under an allowance fixed to the base's digests, and the gate still refuses every new such
+  line anywhere - the Table's word; or (2) the engine's data is cleaned as it is brought, and what was measured
+  on it is measured again.
