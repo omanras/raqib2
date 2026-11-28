@@ -131,6 +131,11 @@ Roles, per tenant: administrator (policy, enrolment, accounts), analyst (finding
 (reads everything, changes nothing). Above tenants: a provider's operator, who can enter a tenant only as a
 named role and whose every entry is in that tenant's record.
 
+Where a provider serves customers, a customer's data lies on storage of its own (D-10): a server of its own, or
+a database of its own on a partition of its own on a shared server. Until that is built, tenants of one
+installation share one database, told apart by the store alone - right for one organisation, and not yet what a
+provider should give its customers.
+
 ## Installing
 
 - **The server:** one command on a Linux machine with a container runtime (a compose file: the server and its

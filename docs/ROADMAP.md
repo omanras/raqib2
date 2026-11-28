@@ -65,7 +65,9 @@ Splunk takes.
 - Single sign-on (OIDC, SAML); the roles in full; the administrators' record; API tokens.
 - The REST API in full, webhooks, OCSF, CEF over syslog; the Splunk app; Sentinel; Elasticsearch and
   OpenSearch content from Raqib.
-- The provider's operator above tenants.
+- The provider's operator above tenants, a page to add a customer, and each customer's data on storage of its
+  own (D-10): a server per customer reached from the provider's console, or a shared server with a database and
+  a disk partition per customer; a backup or a forensic image of one customer holds no other's.
 - Reports for those who do not open a console.
 
 ## Phase 5 - blocking a protected path (D-7)
