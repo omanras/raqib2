@@ -207,7 +207,8 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         assert max(sizes) <= api.LINES_MOST and sum(sizes) == len(lines) + len(more)
         assert s.endpoint(tenant, "alpha-laptop.example")["heard"] == clock()   # heard at every request
         code, said = agent.Agent(one.home).status()
-        assert code == 0 and said[0] == "enrolled to %s as alpha-laptop.example" % SERVER
+        assert code == agent.ENGINE_NOT_KNOWN and said[0] == "enrolled to %s as alpha-laptop.example" % SERVER
+        assert agent.NO_SERVICE in said   # ADR-0005 A-4: no service has written here: the engine not known to run
         assert said[1] == "last sent: %s" % agent.written(clock.t) and "lines waiting, at the last beat: 0" in said
         again = agent.Agent(str(tmp_path / "second"), transport=wire(application))
         with pytest.raises(agent.Fault, match="refused the enrolment: refused"):
@@ -603,10 +604,11 @@ def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys):
     with open(str(events), "ab") as handle:
         handle.write(b"a line not yet sent\n")
     capsys.readouterr()
-    assert cli.main(["agent", "status", "--home", one.home]) == 0
+    assert cli.main(["agent", "status", "--home", one.home]) == agent.ENGINE_NOT_KNOWN   # ADR-0005 A-4: no service
     said = capsys.readouterr().out.splitlines()
     assert said[0] == "enrolled to %s as alpha-laptop.example" % SERVER
-    assert said[2] == "the server's last answer: 200 heard at %s" % clock() and said[-1] == "last fault: none"
+    assert said[2] == "the server's last answer: 200 heard at %s" % clock() and "last fault: none" in said
+    assert said[-1] == agent.NO_SERVICE
 
 
 def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither_reads_a_clock():

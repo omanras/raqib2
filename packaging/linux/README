@@ -1,35 +1,44 @@
-Raqib 2 on Linux - the bundle, and installing a server and an endpoint by one command each (ADR-0005)
+Raqib 2 on Linux - the bundles, and installing a server and an endpoint by one command each (ADR-0005)
 
-THIS BUNDLE CARRIES NO SIGNATURE (open decision O-5). Its SHA256SUMS proves only that its files are the ones the
-SHA256SUMS beside them names; it does not prove who made the bundle. Take it from a place you trust, by a way you
-trust, or make it yourself with tools/build.sh.
+THESE BUNDLES CARRY NO SIGNATURE (open decision O-5). A bundle's SHA256SUMS proves only that its files are the ones
+the SHA256SUMS beside them names; it does not prove who made the bundle. Take it from a place you trust, by a way
+you trust, or make it yourself with tools/build.sh; keep it in a folder that only root can write.
 
-What it holds: wheels/ (raqib2; the engine, raqib, at its pin; the console's dependencies at their exact
-versions), WHEELS (which wheels each install takes), TARGET (the Python a role's wheels are for: "any", or a
-version and a machine), install-server.sh, install-agent.sh, uninstall.sh, this README, and SHA256SUMS. An install
-reads no network: it takes the wheels in the bundle alone.
+Two bundles, apart
+------------------
 
-Before: copy the whole folder raqib2-<version>-linux/ to the machine, and go into it. The system's own Python,
-3.11 or later, with its venv module (on Debian and Ubuntu, the package python3-venv), and sha256sum. The server's
-wheels are for the one Python TARGET names (some are compiled): the server's install refuses a system whose python3
-is another version, and the bundle for it is made by tools/build.sh with a Python of that version. The agent's
-wheels are pure, and take any Python 3.11 or later.
+raqib2-<version>-linux-agent/ is the endpoint's: pure wheels (raqib2, and the engine, raqib, at its pin), for any
+Python from 3.11. raqib2-<version>-linux-server-cp3XY-<machine>/ is a server's, for one CPython version and one
+machine, both named in its folder's name: raqib2, the engine, and the console's dependencies at their exact
+versions, some of them compiled for that Python. Each holds wheels/, WHEELS (the wheels its install takes), TARGET
+(the Python its wheels are for), its install script, uninstall.sh, this README, and SHA256SUMS. An install reads
+no network: it takes the wheels in its bundle alone. tools/build.sh makes both; `tools/build.sh --python 3.14
+--fetch` makes a server's bundle for CPython 3.14, taking the pinned wheels from the package index by exact
+version (a build's one network act, never an install's), each held against its line in packaging/linux/wheels.lock.
 
-The two commands
-----------------
+Before: the system's own Python, /usr/bin/python3, 3.11 or later, with its venv module (on Debian and Ubuntu, the
+package python3-venv), and sha256sum. Find its version by `/usr/bin/python3 -V`, and take the server's bundle of
+that version: a server's install that finds another says which bundle it wants. Copy the whole folder to the
+machine, into a folder only root can write, and go into it. Each install copies the bundle into a folder of
+root's own, checks the copy whole, and installs from that copy alone.
 
-On the server, as root:
+The commands a person types
+---------------------------
+
+On the server, as root, in raqib2-<version>-linux-server-cp3XY-x86_64/:
 
     sudo sh install-server.sh --organisation "Example organisation"
 
 It prints the one-time code of the console's first run, once; the first administrator is made with it on the
 console's first-run page. Without a certificate the console listens on 127.0.0.1:8443 alone. Also:
---db URL (a database of its own; SQLite under /var/lib/raqib2 unless said), --listen ADDRESS:PORT,
+--db-file FILE (a file root's alone, 0600, whose first line is the database's URL, as
+postgresql+psycopg:///raqib2?host=db.example&user=raqib2&password=PASSWORD; the URL then stands on no command line; SQLite under
+/var/lib/raqib2 unless it is given, and a SQLite URL outside it is refused), --listen ADDRESS:PORT,
 --cert FILE --key FILE (the console serves https itself), or --origin https://console.example (behind the
-organisation's own proxy).
+organisation's own proxy). Run again, it keeps what was configured unless it is given anew, and says each change.
 
-On each endpoint, as root, with the enrolment token an administrator made on the console's Enrolment page put in
-a file that root alone reads (it then stands on no command line):
+On each endpoint, as root, in raqib2-<version>-linux-agent/, with the enrolment token an administrator made on the
+console's Enrolment page put in a file that root alone reads (it then stands on no command line):
 
     sudo sh install-agent.sh --server https://console.example --token-file token.txt
 
@@ -37,44 +46,49 @@ Also: --ca FILE (the certificates the console's is verified by), --name NAME (th
 --later in place of --token-file, which installs the service to wait unenrolled (`raqib2 agent status` says so;
 the install prints the one command that enrols it later).
 
-Run again, an install replaces its virtual environment, keeps the state (and an endpoint's enrolment, with
---later), and restarts its unit, so that what runs is what it installed.
-
 To remove: sudo sh uninstall.sh server   or   sudo sh uninstall.sh agent   (each names what it leaves: the state,
 the database, the credential); with --purge it removes those too, and says each.
+
+The endpoint's status, as root: /opt/raqib2/agent/bin/python -I -m raqib2.cli agent status --home
+/var/lib/raqib2-agent. It says the age of what it reads, and ends non-zero wherever the engine is not known to run.
 
 What each writes
 ----------------
 
-The server: the user raqib2 (a system user that owns nothing but its state); /opt/raqib2/server (a virtual
-environment); /var/lib/raqib2 (0700, raqib2's: the store); /etc/raqib2/server.env (0640 root:raqib2: the database's
-URL, which can hold a password); /etc/systemd/system/raqib2-server.service.
+The server: the user raqib2 (a system account that cannot log in, which owns nothing but its state; an account of
+that name that an install of ours did not make is used only if it is one such, else the install stops);
+/opt/raqib2/server (a virtual environment); /var/lib/raqib2 (0700, raqib2's: the store, made by raqib2 itself);
+/etc/raqib2/server.env (0600, root's alone: the database's URL, read by systemd); /etc/raqib2/install-server (what
+the install wrote; uninstall.sh removes that alone); /etc/systemd/system/raqib2-server.service.
 
 The endpoint: /opt/raqib2/agent (a virtual environment: raqib2 and the engine); /var/lib/raqib2-agent (0700, root's:
-the agent's state and credential, and the engine's home, engine/); /etc/systemd/system/raqib2-agent.service. The
-endpoint's service runs as root: the engine must see every user's processes. It watches and says; it stops nothing
-but its own child, the engine's watch.
+the agent's state and credential, and the engine's home, engine/); /etc/raqib2/install-agent;
+/etc/systemd/system/raqib2-agent.service. The endpoint's service runs as root: the engine must see every user's
+processes. Root keeps two capabilities in its unit, said for what they truly give: CAP_DAC_READ_SEARCH lets the
+service read every file on the system, whatever its mode; CAP_SYS_PTRACE lets it reach other processes (their
+/proc entries, their memory to read). /proc is read-only to it. It watches and says; it stops nothing but its own
+child, the engine's watch.
 
 What is not measured
 --------------------
 
-Each of these is the field's, on a real machine, and is not measured until read there:
+Each of these is the field's, on a real machine, and is not measured until read there. The first to read:
 
-- whether systemd takes the two units as written, on a real Ubuntu and a real Debian;
-- whether the agent's hardening lets the engine read what it must (every process's /proc entries, their open
-  files under /home read-only, its sockets by ss), and whether the server's hardening lets the console serve;
-- the whole of either install, and of uninstall.sh with and without --purge, on a real Ubuntu and a real Debian
-  (the tests run the scripts whole against a folder, with a stand-in for the system's Python, its venv and pip);
-- that pip installs this bundle's wheels with no network on those systems; that the bundle's TARGET (the Python
-  version its server wheels were built for) matches the Python a given release of those systems has;
-- that systemd reads the database's URL from server.env as written (a URL with a character outside
-  letters, digits and :/@._%+=?&~,*- is refused by the install, and must be percent-encoded);
-- that the console binds a port below 1024 by CAP_NET_BIND_SERVICE as the unit gives it;
-- that the engine's watch, run by the service with HOME inside the agent's home, writes its event file where the
-  sender reads it, under systemd on a real Ubuntu and a real Debian (the tests run the service with a child of
-  their own; it was tried by hand outside systemd alone);
-- whether the engine's reader of the kernel's process events works under the agent unit's kept capabilities
-  (CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH alone, as the engine's own unit keeps them);
-- the enrolment at install against a real console (the tests stand in for it), and the restart of a unit by an
-  install run again;
+- whether the engine's reader of the kernel's process events works under the agent's unit, whose capabilities
+  keep no CAP_NET_ADMIN (CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH alone);
+- whether systemd takes the two units as written, on a real Ubuntu and a real Debian, and whether ReadOnlyPaths=
+  /proc, the system-call filter and the rest of the agent's hardening let the engine read what it must (every
+  process's /proc entries, their open files under /home read-only, its sockets);
+- whether the server's hardening lets the console serve, and bind a port below 1024 by CAP_NET_BIND_SERVICE;
+- ownership: the user raqib2 made by useradd, the state given to it by chown, the store made by it through
+  runuser, server.key's group raqib2 (under a root of a test's own no user is made and nothing is given to one);
+- a server's whole install with the real pip on those systems (the tests run the endpoint's install whole with
+  the real pip, and the server's with a stand-in for the venv's Python); that pip installs the bundles' wheels
+  with no network there; which Python a given release of those systems has, and so which server's bundle it takes;
+- that systemd reads the database's URL from server.env as written (a URL with a character outside letters,
+  digits and :/@._%+=?&~,*- is refused by the install, and must be percent-encoded);
+- the enrolment at install against a real console (the tests stand in for it), the restart of a unit by an
+  install run again, and the stop of a unit by uninstall.sh;
+- that the engine's watch, run by the service with HOME inside the agent's home, writes its event file and its
+  heartbeat where the service reads them, under systemd (the tests run the service with a child of their own);
 - Windows and macOS: nothing here is for them, and nothing of them is measured.

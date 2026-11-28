@@ -17,6 +17,7 @@ import argparse
 import ipaddress
 import os
 import secrets
+import stat
 import sys
 import urllib.parse
 
@@ -50,6 +51,9 @@ def parser():
                     "the one-time code of the console's first run, once; the store keeps only its digest.")
     init.add_argument("--db", metavar="URL", help="the empty database, as sqlite:///raqib2.db (default: the "
                                                   "variable %s)" % DB_VARIABLE)
+    init.add_argument("--db-file", metavar="FILE",
+                      help="a file whose first line is the database's URL, so that the URL stands on no command "
+                           "line (ADR-0005 A-2; a regular file 0600 at most)")
     init.add_argument("--unless-made", action="store_true",
                       help="where the store is made already, say so and end 0, with no code (an install run again)")
     init.add_argument("--organisation", required=True, metavar="NAME", help="the organisation's name")
@@ -60,6 +64,9 @@ def parser():
                     "the https address a browser sees.")
     run.add_argument("--db", metavar="URL", help="the store, made by raqib2 server init (default: the variable "
                                                  "%s)" % DB_VARIABLE)
+    run.add_argument("--db-file", metavar="FILE",
+                      help="a file whose first line is the database's URL, so that the URL stands on no command "
+                           "line (ADR-0005 A-2; a regular file 0600 at most)")
     run.add_argument("--listen", default=LISTEN, metavar="ADDRESS:PORT",
                      help="an address and a port, as %s or [::1]:8443 (default %s)" % (LISTEN, LISTEN))
     run.add_argument("--cert", metavar="FILE", help="the console's certificate (PEM)")
@@ -127,11 +134,35 @@ def agent_main(args):
     return agent.main(args)
 
 
+DB_FILE_MOST = 4096   # ADR-0005 A-2: the bytes of a --db-file read at most
+
+
 def db_of(args, command):
-    """--db, or the variable DB_VARIABLE; None (said) where neither is given."""
-    url = args.db if args.db is not None else os.environ.get(DB_VARIABLE, "").strip() or None
+    """--db, --db-file FILE (the URL on its first line: ADR-0005 A-2, so that it stands on no command line; a
+    regular file is refused where others can read it), or the variable DB_VARIABLE; None (said) where none is."""
+    given = [w for w, v in (("--db", args.db), ("--db-file", getattr(args, "db_file", None))) if v is not None]
+    if len(given) > 1:
+        print("raqib2 %s: refused: the database: --db or --db-file, not both" % command, file=sys.stderr)
+        return None
+    url = args.db
+    if getattr(args, "db_file", None) is not None:
+        try:
+            with open(args.db_file, "rb") as handle:
+                st = os.fstat(handle.fileno())
+                if os.name != "nt" and stat.S_ISREG(st.st_mode) and st.st_mode & 0o077:
+                    raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
+                data = handle.read(DB_FILE_MOST + 1)
+            if len(data) > DB_FILE_MOST:
+                raise ValueError("longer than %d bytes" % DB_FILE_MOST)
+            url = data.decode("utf-8").splitlines()[0].strip() if data.strip() else ""
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            print("raqib2 %s: refused: --db-file: %s" % (command, exc), file=sys.stderr)
+            return None
+        url = url or None
+    elif url is None:
+        url = os.environ.get(DB_VARIABLE, "").strip() or None
     if url is None:
-        print("raqib2 %s: refused: the database: --db URL, or the variable %s" % (command, DB_VARIABLE),
+        print("raqib2 %s: refused: the database: --db URL, --db-file FILE or the variable %s" % (command, DB_VARIABLE),
               file=sys.stderr)
     return url
 

@@ -1,108 +1,138 @@
 #!/bin/sh
-# uninstall.sh - remove what an install of Raqib 2 wrote on Linux, as root (ADR-0005 decision 6).
+# uninstall.sh - remove what an install of Raqib 2 wrote on Linux, as root (ADR-0005 decision 6, Amendment A-5).
 #
 #   sudo sh uninstall.sh (server | agent) [--purge] [--root DIR --no-systemd]
 #
-# It stops and removes the unit, the virtual environment and the configuration, and names what it leaves: the
-# state, the database, the credential. --purge removes those too, and says each. It removes only what an install
-# of ours wrote: a unit or a file whose first line is not our mark, and a folder without our mark file, are not
-# touched. A database on a server of its own (a --db URL) is never removed by this script: it is said.
+# It removes only what an install of ours wrote, as /etc/raqib2/install-server or /etc/raqib2/install-agent names
+# it (a mark kept where only root writes): it stops and removes the unit, the virtual environment and the
+# configuration, and names what it leaves - the state, the database, the credential - unless --purge, which
+# removes those too and says each, and the user raqib2 where an install of ours made it. A database on a server
+# of its own is never removed by this script: it is said.
 #
-# --root DIR works under DIR instead of / (a test), and needs --no-systemd, the word that stops it before
-# systemd. It stops at its first fault.
+# --root DIR works under DIR instead of / (a test), with --no-systemd, the word that stops it before systemd; the
+# word is refused at the real root. It stops at its first fault.
 set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 umask 022
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+cd /
 
 me="raqib2 uninstall"
 MARK="# raqib2-install/1"
 say() { printf '%s: %s\n' "$me" "$*"; }
 refuse() { printf '%s: refused: %s\n' "$me" "$*" >&2; exit 2; }
+fail() { printf '%s: failed: %s\n' "$me" "$*" >&2; exit 1; }
 value() { [ "$#" -ge 2 ] || refuse "$1 needs a value"; }
-ours() { [ ! -e "$1" ] || { IFS= read -r first < "$1" || true; case "$first" in "$MARK"*) ;; *) false ;; esac; }; }
+# A command that touches the system is called through system, at the real root alone.
+system() { [ -n "$real" ] || fail "$1 was called under a root of a test's own: a fault of this script"; "$@"; }
+listed() { grep -qxF -- "wrote $1" "$markfile"; }
+unmark() { grep -vxF -- "$1" "$markfile" > "$markfile.new" || true; chmod 644 "$markfile.new"; mv -f -- "$markfile.new" "$markfile"; }
 
-role="" purge="" root="/" no_systemd=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        server|agent) [ -z "$role" ] || refuse "server or agent, once"; role=$1; shift ;;
-        --purge) purge=1; shift ;;
-        --root) value "$@"; root=$2; shift 2 ;;
-        --no-systemd) no_systemd=1; shift ;;
-        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
-        *) refuse "not understood: $1 (--help says the words)" ;;
-    esac
-done
-[ -n "$role" ] || refuse "say which: uninstall.sh server, or uninstall.sh agent"
-case "$root" in /*) ;; *) refuse "--root: an absolute folder" ;; esac
-if [ "$root" != / ] && [ -z "$no_systemd" ]; then
-    refuse "--root $root: a root other than / is for a test; give --no-systemd with it"
-fi
-[ "$(id -u)" = 0 ] || refuse "run it as root (sudo sh $0 ...): it asks for no elevation itself"
-r=${root%/}
-
-name="raqib2-$role.service"
-unit="$r/etc/systemd/system/$name"
-venv="$r/opt/raqib2/$role"
-etc="$r/etc/raqib2"
-if [ "$role" = server ]; then
-    state="$r/var/lib/raqib2"
-else
-    state="$r/var/lib/raqib2-agent"
-fi
-remove() {
-    if [ -e "$1" ]; then
-        rm -f -- "$1"
-        say "removed: the configuration $1"
-    fi
-}
-ours "$unit" || refuse "$unit is not ours (its first line is not our mark): nothing is touched"
-if [ "$role" = server ]; then ours "$etc/server.env" || refuse "$etc/server.env is not ours: nothing is touched"; fi
-if [ -e "$venv" ] && [ ! -f "$venv/raqib2-install" ]; then refuse "$venv is not an install of ours: nothing is touched"; fi
-if [ -n "$purge" ] && [ -e "$state" ] && [ ! -f "$state/.raqib2-install" ]; then
-    refuse "$state was not made by an install of ours: nothing is touched"
-fi
-
-# What the server's store is in, read before its environment file is removed.
-external=""
-if [ "$role" = server ] && [ -f "$etc/server.env" ]; then
-    url=$(sed -n 's/^RAQIB2_DB=//p' "$etc/server.env")
-    case "$url" in sqlite:////var/lib/raqib2/*|'') ;; *) external=1 ;; esac
-fi
-
-if [ -e "$unit" ]; then
-    if [ -z "$no_systemd" ]; then
-        systemctl disable --now "$name"
+main() {
+    role="" purge="" root="/" no_systemd=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            server|agent) [ -z "$role" ] || refuse "server or agent, once"; role=$1; shift ;;
+            --purge) purge=1; shift ;;
+            --root) value "$@"; root=$2; shift 2 ;;
+            --no-systemd) no_systemd=1; shift ;;
+            -h|--help) sed -n '2,13p' "$here/uninstall.sh"; exit 0 ;;
+            *) refuse "not understood: $1 (--help says the words)" ;;
+        esac
+    done
+    [ -n "$role" ] || refuse "say which: uninstall.sh server, or uninstall.sh agent"
+    case "$root" in /*) ;; *) refuse "--root: an absolute folder" ;; esac
+    real="" r=""
+    if [ "$root" = / ]; then
+        real=1
+        [ -z "$no_systemd" ] || refuse "--no-systemd is for a root of a test's own (--root DIR), never the real root: a live unit is stopped before its files go"
     else
-        say "stopped before systemd (--no-systemd): $name is neither stopped nor disabled by this run"
+        [ -n "$no_systemd" ] || refuse "--root $root: a root other than / is for a test; give --no-systemd with it"
+        [ -d "$root" ] || refuse "--root: no folder at $root"
+        r=$(cd -- "$root" && pwd -P)
+        [ "$r" != / ] || refuse "--root: give / without --root"
     fi
-    rm -f -- "$unit"
-    if [ -z "$no_systemd" ]; then systemctl daemon-reload; fi
-    say "removed: the unit $unit"
-else
-    say "no unit at $unit: nothing to stop"
-fi
-if [ -e "$venv" ]; then
-    rm -rf -- "$venv"
-    say "removed: the virtual environment $venv"
-fi
-if [ "$role" = server ]; then
-    remove "$etc/server.env"
-    remove "$etc/server.crt"
-    remove "$etc/server.key"
-else
-    remove "$etc/agent-ca.pem"
-fi
-rmdir -- "$r/opt/raqib2" 2>/dev/null || true
-rmdir -- "$etc" 2>/dev/null || true
+    runner=$(id -u)
+    who=$("$r/usr/bin/id" -u 2>/dev/null) || refuse "$r/usr/bin/id did not say who runs this"
+    [ "$who" = 0 ] || refuse "run it as root (sudo sh uninstall.sh ...): it asks for no elevation itself"
 
-made_user=""
-if [ -f "$state/.raqib2-install" ] && grep -qx 'made-user raqib2' "$state/.raqib2-install"; then made_user=1; fi
-if [ -z "$purge" ]; then
+    name="raqib2-$role.service"
+    unit="$r/etc/systemd/system/$name"
+    etc="$r/etc/raqib2"
+    markfile="$etc/install-$role"
     if [ "$role" = server ]; then
-        if [ -e "$state" ]; then say "left: the state, $state, and the database in it (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts); --purge removes it"; fi
-        if [ -n "$external" ]; then say "left: the database the environment file named (not under $state): its store is not removed by this script, with --purge or without; drop it on its own server"; fi
-        say "left: the user raqib2 (--purge removes it, where an install of ours made it)"
+        state_path=/var/lib/raqib2
     else
-        if [ -e "$state" ]; then
+        state_path=/var/lib/raqib2-agent
+    fi
+    state="$r$state_path"
+    if [ ! -f "$markfile" ]; then
+        say "no install of ours is named here ($markfile is not there): nothing is touched"
+        exit 0
+    fi
+    info=$(stat -c '%u %a' -- "$markfile")
+    if [ "${info%% *}" != 0 ] && [ "${info%% *}" != "$runner" ]; then refuse "$markfile is not root's: nothing is touched"; fi
+    case "${info#* }" in *[2367]?|*[2367]) refuse "$markfile can be written by others than root: nothing is touched" ;; esac
+    first=""
+    IFS= read -r first < "$markfile" || true
+    case "$first" in "$MARK $role:"*) ;; *) refuse "$markfile is not our mark of an install of the $role: nothing is touched" ;; esac
+    if [ -e "$unit" ] && listed "/etc/systemd/system/$name"; then
+        first=""
+        IFS= read -r first < "$unit" || true
+        case "$first" in "$MARK"*) ;; *) refuse "$unit is not ours (its first line is not our mark): nothing is touched" ;; esac
+    fi
+
+    # What the server's store is in, read before its environment file is removed.
+    external=""
+    if [ "$role" = server ] && [ -f "$etc/server.env" ] && listed /etc/raqib2/server.env; then
+        url=$(sed -n 's/^RAQIB2_DB=//p' "$etc/server.env" | head -n 1)
+        case "$url" in sqlite:////var/lib/raqib2/*|'') ;; *) external=1 ;; esac
+    fi
+
+    if listed "/etc/systemd/system/$name"; then
+        if [ -e "$unit" ]; then
+            if [ -n "$real" ]; then
+                system systemctl disable --now "$name" || say "systemd did not stop or disable $name (its words are above); its file is removed all the same"
+            else
+                say "stopped before systemd (--no-systemd): $name is neither stopped nor disabled by this run"
+            fi
+            rm -f -- "$unit"
+            if [ -n "$real" ]; then system systemctl daemon-reload; fi
+            say "removed: the unit $unit"
+        else
+            say "no unit at $unit: nothing to stop"
+        fi
+        unmark "wrote /etc/systemd/system/$name"
+    fi
+    if listed "/opt/raqib2/$role"; then
+        if [ -e "$r/opt/raqib2/$role" ]; then
+            rm -rf -- "$r/opt/raqib2/$role"
+            say "removed: the virtual environment $r/opt/raqib2/$role"
+        fi
+        unmark "wrote /opt/raqib2/$role"
+    fi
+    for file in server.env server.crt server.key agent-ca.pem; do
+        if listed "/etc/raqib2/$file"; then
+            if [ -e "$etc/$file" ]; then
+                rm -f -- "$etc/$file"
+                say "removed: the configuration $etc/$file"
+            fi
+            unmark "wrote /etc/raqib2/$file"
+        fi
+    done
+    rmdir -- "$r/opt/raqib2" 2>/dev/null || true
+
+    made_user=""
+    if grep -qx 'made-user raqib2' "$markfile"; then made_user=1; fi
+    ours_state=""
+    if listed "$state_path"; then ours_state=1; fi
+    if [ -z "$purge" ]; then
+        if [ "$role" = server ]; then
+            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts); --purge removes it"; fi
+            if [ -n "$external" ]; then say "left: the database the environment file named, on a server of its own: its store is not removed by this script, with --purge or without; drop it there"; fi
+            if [ -n "$made_user" ]; then say "left: the user raqib2 (--purge removes it: an install of ours made it)"; fi
+        elif [ -n "$ours_state" ] && [ -e "$state" ]; then
             held=""
             if [ -e "$state/state.json" ]; then held="$held, its state (state.json)"; fi
             if [ -e "$state/credential" ]; then held="$held, its credential (credential)"; fi
@@ -111,30 +141,38 @@ if [ -z "$purge" ]; then
             say "left: the agent's home, $state${held}; --purge removes it"
             if [ ! -e "$state/credential" ]; then say "no credential is left: this endpoint was not enrolled"; fi
         fi
+        say "the mark $markfile is kept, and names what is left"
+        exit 0
     fi
-    exit 0
-fi
 
-if [ -e "$state" ]; then
+    if [ -n "$ours_state" ] && [ -e "$state" ]; then
+        if [ "$role" = server ]; then
+            rm -rf -- "$state"
+            say "removed: the state and the database in it, $state (raqib2.db: the console's store)"
+        else
+            if [ -e "$state/credential" ]; then say "removed: the credential, $state/credential - it is withdrawn on the console only by an administrator, on the endpoint's page"; fi
+            if [ -e "$state/state.json" ]; then say "removed: the state, $state/state.json"; fi
+            if [ -e "$state/engine" ]; then say "removed: the engine's record and its event file, $state/engine"; fi
+            rm -rf -- "$state"
+            say "removed: the agent's home, $state"
+        fi
+    elif [ -e "$state" ]; then
+        say "left: $state, which no install of ours names as its own"
+    fi
     if [ "$role" = server ]; then
-        rm -rf -- "$state"
-        say "removed: the state and the database in it, $state (raqib2.db: the console's store)"
-    else
-        if [ -e "$state/credential" ]; then say "removed: the credential, $state/credential - it is withdrawn on the console only by an administrator, on the endpoint's page"; fi
-        if [ -e "$state/state.json" ]; then say "removed: the state, $state/state.json"; fi
-        if [ -e "$state/engine" ]; then say "removed: the engine's record and its event file, $state/engine"; fi
-        rm -rf -- "$state"
-        say "removed: the agent's home, $state"
+        if [ -n "$external" ]; then say "not removed: the database the environment file named, on a server of its own: drop it there"; fi
+        if [ -z "$made_user" ]; then
+            say "left: the user raqib2, which no install of ours made here (or it was never made)"
+        elif [ -z "$real" ]; then
+            say "left: the user raqib2: the root is $root, not /"
+        else
+            system userdel raqib2
+            say "removed: the user raqib2"
+        fi
     fi
-fi
-if [ "$role" = server ]; then
-    if [ -n "$external" ]; then say "not removed: the database the environment file named, on a server of its own: drop it there"; fi
-    if [ -z "$made_user" ]; then
-        say "left: the user raqib2, which no install of ours made here (or it was never made)"
-    elif [ -n "$r" ]; then
-        say "left: the user raqib2: the root is $root, not /"
-    else
-        userdel raqib2
-        say "removed: the user raqib2"
-    fi
-fi
+    rm -f -- "$markfile"
+    say "removed: the mark $markfile"
+    rmdir -- "$etc" 2>/dev/null || true
+}
+
+main "$@"; exit "$?"

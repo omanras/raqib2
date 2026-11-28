@@ -68,6 +68,18 @@ ENGINE_NOT_CHECKED = (
     "record is pip's word, written at install, and a later hand in the folder is not seen by it"
 )
 UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
+# ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; elsewhere the gate
+# says so in a line of its own (tests/conftest.py reads LINUX_ALONE).
+LINUX_ALONE = ("tests/test_service.py", "tests/test_install_linux.py", "tests/test_bundle.py")
+
+
+def linux_alone_line(system=None):
+    """The line of what was not seen where the system is not Linux; None on Linux."""
+    system = sys.platform if system is None else system
+    if system.startswith("linux"):
+        return None
+    return ("not seen: the tests that need a POSIX shell and its signals (%s) - collected on Linux alone (ADR-0005 "
+            "A-9), not run on %s" % (", ".join(LINUX_ALONE), system))
 
 # The three answers of check (e), word for word (decision 2).
 THE_PINNED = "THE PINNED ENGINE"
@@ -617,6 +629,8 @@ def gate(root, reader=None, runner=None, pytest_found=None, pin=None, git="git")
         lines.append("%-4s %s: %s" % ("ok" if result.ok else "FAIL", result.title, result.detail))
         lines.extend("       " + offence for offence in result.offences)
     lines += list(UNSEEN_LINES)
+    if linux_alone_line() is not None:
+        lines.append(linux_alone_line())
     green = all(result.ok for result in results)
     lines.append("GATE: GREEN" if green else "GATE: RED")
     return (0 if green else 1), lines

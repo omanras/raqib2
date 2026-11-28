@@ -12,7 +12,10 @@ import time
 
 from raqib import eventlog, host
 
+import pytest
+
 from raqib2 import agent, cli, service
+from raqib2 import engine as pin
 from raqib2.server import api
 
 CHILD = """
@@ -73,6 +76,18 @@ class Wire:
         return [given for path, given in self.sent if path == "beat"]
 
 
+CLOCK = None
+
+
+@pytest.fixture(autouse=True)
+def the_clock(monkeypatch):
+    """One clock for the supervisor (its wall and its forward clock) and the agent's own, replaced together."""
+    global CLOCK
+    CLOCK = Clock()
+    monkeypatch.setattr(agent, "now", CLOCK.now)
+    return CLOCK
+
+
 def until(test):
     """A real child's start or end: looked at for a moment at a time, ten seconds at most."""
     for _ in range(2000):
@@ -94,9 +109,10 @@ def supervisor(tmp_path, mode, transport=None, home=None):
     child = tmp_path / "child.py"
     child.write_text(CHILD)
     log = str(tmp_path / "child.log")
-    clock, out = Clock(), io.StringIO()
+    clock, out = CLOCK, io.StringIO()
     s = service.Supervisor(home or str(tmp_path / "agent"), command=[sys.executable, str(child), mode, log],
-                           now=clock.now, sleep=clock.sleep, out=out, output=subprocess.DEVNULL, transport=transport)
+                           now=clock.now, mono=clock.now, sleep=clock.sleep, out=out, output=subprocess.DEVNULL,
+                           transport=transport)
     return s, clock, out, log
 
 
@@ -202,7 +218,7 @@ def test_at_its_stop_a_child_that_ends_well_is_stopped_and_the_last_beat_says_so
     last = wire.beats()[-1]
     assert last["gaps"][0]["kind"] == service.STOPPED and "ended with code 0" in last["gaps"][0]["detail"]
     code, lines = agent.Agent(s.home).status()
-    assert code == 0 and any("the service stopped at" in line for line in lines)
+    assert code == agent.ENGINE_NOT_KNOWN and any("the service stopped at" in line for line in lines)
 
 
 def test_at_its_stop_a_child_that_hangs_is_killed_after_its_wait_by_the_replaced_clock(tmp_path):
@@ -279,4 +295,130 @@ def test_status_says_the_engine_not_running_from_the_service_s_file(tmp_path):
     code, lines = agent.Agent(s.home).status()
     assert any("the engine's watch is NOT running, since" in line for line in lines)
     assert oct(os.stat(os.path.join(s.home, service.SERVICE)).st_mode & 0o777) == "0o600"
+    s.stop()
+
+
+def engine_beats(s, clock, pid=None, finished=False, stale=30):
+    """The engine's own state, as the engine documents it, with a heartbeat at the clock's time."""
+    path = service.engine_state(s.home)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "pid": s.child.pid if pid is None else pid, "heartbeat": agent.written(clock.t),
+                   "finished": finished, "stale_after_seconds": stale}, handle)
+
+
+def test_a_child_that_lives_and_no_longer_beats_is_a_gap_and_in_what_the_endpoint_cannot_see(tmp_path):
+    wire = Wire()
+    s, clock, out, log = supervisor(tmp_path, "well", transport=wire, home=enrolled_home(tmp_path))
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    assert s.look() is False and s.beating is None   # no heartbeat yet, inside its grace
+    engine_beats(s, clock)
+    assert s.look() is False and s.beating is True
+    clock.t += service.START_GRACE + 31
+    assert s.look() is True and s.beating is False and s.child.poll() is None   # alive, and not well
+    assert [kind for kind, _ in s.unsaid] == [service.SILENT]
+    assert s.look() is False and len(s.unsaid) == 1   # said once
+    s.send(force=True)
+    last = wire.beats()[-1]
+    assert [gap["kind"] for gap in last["gaps"]] == [service.SILENT]
+    assert any(b.startswith(service.NOT_BEATING) for b in last["blind"])
+    engine_beats(s, clock)
+    s.look()
+    assert s.beating is True and "beats again" in out.getvalue()
+    assert not any(b.startswith(service.NOT_BEATING) for b in s.blind_now())
+    assert set(api.GAP_KINDS) >= {service.SILENT, service.VERSION}
+    s.stop()
+
+
+def test_after_a_death_the_start_waits_for_the_engine_s_own_heartbeat_to_go_stale_and_it_is_one_death(tmp_path):
+    s, clock, out, log = supervisor(tmp_path, "die")
+    s.prepare()
+    s.start()
+    engine_beats(s, clock, pid=s.child.pid)   # an unclean end leaves the engine's state unfinished and fresh
+    assert until(lambda: s.child.poll() is not None)
+    assert s.look() is True and s.deaths == 1
+    clock.t = s.restart_at
+    s.look()
+    s.look()
+    assert s.child is None and s.deaths == 1 and out.getvalue().count(": waiting") == 1
+    clock.t += 31
+    s.look()
+    assert s.child is not None and s.deaths == 1 and s.restarts == [1]
+    s.stop()
+
+
+def test_the_waits_are_timed_on_a_clock_that_only_goes_forward(tmp_path):
+    s, clock, out, log = supervisor(tmp_path, "die")
+    wall = [clock.t]
+    s.now = lambda: wall[0]
+    s.prepare()
+    s.start()
+    assert until(lambda: s.child.poll() is not None)
+    s.look()
+    wall[0] -= 3600   # the wall's clock stepped back an hour
+    clock.t = s.restart_at
+    s.look()
+    assert s.child is not None   # started again after its wait, the step of the wall's clock not waited out
+    s.stop()
+
+
+def test_a_pass_looks_at_its_child_before_every_request_and_ends_at_its_own_deadline(tmp_path):
+    class Slow(Wire):
+        def __call__(self, method, url, headers, body):
+            got = Wire.__call__(self, method, url, headers, body)
+            CLOCK.t += service.PASS_MOST / 2   # each request takes half of a pass's whole deadline
+            return got
+    wire = Slow()
+    home = enrolled_home(tmp_path)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=wire, home=home)
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    os.makedirs(os.path.dirname(service.engine_events(home)), exist_ok=True)
+    with open(service.engine_events(home), "w", encoding="ascii") as handle:
+        for n in range(api.LINES_MOST * 6):
+            handle.write('{"n": %d}\n' % n)
+    s.send(force=True)
+    assert len([path for path, _ in wire.sent if path == "lines"]) == 2   # the pass's deadline ended it
+    s.child.terminate()   # the test's own child, ended by the test: a death between two requests
+    assert until(lambda: s.child.poll() is not None)
+    sent = len(wire.sent)
+    s.send(force=True)
+    assert s.cut is True and [path for path, _ in wire.sent[sent:] if path == "lines"] == []
+    assert s.deaths == 1 and [kind for kind, _ in s.unsaid] == [service.ENDED]
+    s.send(force=True)
+    beats = [given for path, given in wire.sent[sent:] if path == "beat"]
+    assert beats and beats[-1]["gaps"][0]["kind"] == service.ENDED   # said first, in the next pass
+    s.stop()
+
+
+def test_an_engine_that_is_not_the_pin_is_a_gap_at_each_start_and_in_every_beat_and_is_never_refused(tmp_path):
+    wire = Wire()
+    s, clock, out, log = supervisor(tmp_path, "well", transport=wire, home=enrolled_home(tmp_path))
+    s.version_of = lambda: "0.16.0"
+    s.prepare()
+    s.start()
+    assert s.child is not None   # started all the same
+    assert [kind for kind, _ in s.unsaid] == [service.VERSION]
+    s.send(force=True)
+    last = wire.beats()[-1]
+    assert last["gaps"][0]["kind"] == service.VERSION and "0.16.0" in last["gaps"][0]["detail"]
+    assert any("not the pin %s" % pin.VERSION in b for b in last["blind"])
+    s.stop()
+
+
+def test_status_says_the_age_of_the_service_s_word_and_an_old_word_of_running_is_not_known(tmp_path):
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    engine_beats(s, clock)
+    s.look()
+    code, lines = agent.Agent(s.home).status()
+    assert code == 0 and any("and beats" in line and ", 0 s ago:" in line for line in lines)
+    clock.t += agent.SERVICE_FRESH + 1   # as after a service that ended without its stop: it writes no more
+    code, lines = agent.Agent(s.home).status()
+    assert code == agent.ENGINE_NOT_KNOWN and any("is NOT known" in line for line in lines)
     s.stop()

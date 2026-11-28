@@ -5,6 +5,7 @@ makes the bundle whole, with SHA256SUMS of all of it. The wheels given are made 
 has installed (its RECORD and its files), as a person's folder of wheels would hold them."""
 
 import ast
+import pytest
 import hashlib
 import importlib.metadata
 import os
@@ -20,6 +21,7 @@ BUILD = os.path.join(ROOT, "tools", "build.sh")
 
 
 def build_sh(tmp_path, *args):
+    args = args + ("--lock", str(tmp_path / "wheels.lock"))
     env = {"PATH": os.environ.get("PATH", ""), "PYTHON": sys.executable, "HOME": str(tmp_path), "LANG": "C"}
     return subprocess.run(["sh", BUILD] + list(args), capture_output=True, text=True, env=env, timeout=600)
 
@@ -37,8 +39,11 @@ def repack(dist, folder):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
         for f in files:
             archive.write(str(dist.locate_file(f)), str(f).replace(os.sep, "/"))
-        archive.writestr(info + "/METADATA", dist.read_text("METADATA"))
-        archive.writestr(info + "/WHEEL", wheel)
+        meta = dist.read_text("METADATA").encode("utf-8")
+        archive.writestr(info + "/METADATA", meta)
+        archive.writestr(info + "/WHEEL", wheel.encode("utf-8"))
+        record += ["%s/METADATA,%s,%d" % (info, bundle.record_hash(meta), len(meta)),
+                   "%s/WHEEL,%s,%d" % (info, bundle.record_hash(wheel.encode("utf-8")), len(wheel.encode("utf-8")))]
         archive.writestr(info + "/RECORD", "\n".join(record + [info + "/RECORD,,"]) + "\n")
     return path
 
@@ -63,7 +68,7 @@ def test_raqib2_s_own_wheel_is_built_from_the_tree_alike_each_time(tmp_path):
         assert 'Requires-Dist: SQLAlchemy==2.1.9; extra == "server"' in meta.splitlines()
         assert archive.read(info + "entry_points.txt") == b"[console_scripts]\nraqib2 = raqib2.cli:main\n"
         facts = bundle.facts_of(first)
-        assert facts[:3] == ("raqib2", bundle.version_of(ROOT), ["py3-none-any"])
+        assert facts[:3] == ("raqib2", bundle.version_of(ROOT), ["py3-none-any"]) and facts[4] is True
         for path, digest in facts[3]:
             assert bundle.record_hash(archive.read(path)) == digest
 
@@ -80,16 +85,60 @@ def test_a_wheel_s_tags_are_taken_for_this_python_alone():
                                                      "cp313-cp313-manylinux2014_x86_64"]) == (
         "SQLAlchemy-2.1.9-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl")
 
+def found_of(*paths, where="the folder given"):
+    return [(path, where, bundle.facts_of(path)) for path in paths]
 
-def test_a_wheel_whose_files_are_not_those_installed_is_not_taken(tmp_path):
+
+TARGET = ((3, sys.version_info[1]), __import__("platform").machine())
+
+
+def test_a_wheel_whose_files_are_not_those_installed_or_whose_bytes_differ_from_its_own_record_is_not_taken(tmp_path):
     dist = importlib.metadata.distribution("raqib")
     good = repack(dist, str(tmp_path))
+    assert bundle.pick("raqib", dist.version, dist, found_of(good), TARGET, {}, {})[0] == good
     facts = bundle.facts_of(good)
-    found = [(good, "the folder given", facts)]
-    assert bundle.pick("raqib", dist.version, dist, found)[1] == good
-    changed = (facts[0], facts[1], facts[2], set(list(facts[3])[1:]))
-    assert bundle.pick("raqib", dist.version, dist, [(good, "the folder given", changed)]) is None
-    assert bundle.pick("raqib", "0.0.1", dist, found) is None
+    changed = (facts[0], facts[1], facts[2], set(list(facts[3])[1:]), facts[4])
+    assert bundle.pick("raqib", dist.version, dist, [(good, "the folder given", changed)], TARGET, {}, {}) is None
+    assert bundle.pick("raqib", "0.0.1", dist, found_of(good), TARGET, {}, {}) is None
+    # A-7: a member whose bytes differ, its RECORD left as it was: not taken
+    other = tmp_path / "other"
+    other.mkdir()
+    bad = os.path.join(str(other), os.path.basename(good))
+    with zipfile.ZipFile(good) as source, zipfile.ZipFile(bad, "w") as target:
+        for member in source.infolist():
+            data = source.read(member.filename)
+            if member.filename == "raqib/__init__.py":
+                data += b"# changed\n"
+            target.writestr(member, data)
+    assert bundle.facts_of(bad)[3] == facts[3] and bundle.facts_of(bad)[4] is False
+    said = []
+    assert bundle.pick("raqib", dist.version, dist, found_of(bad), TARGET, {}, {}, say=said.append) is None
+    assert said and "not those its own RECORD names" in said[0]
+
+
+def test_a_wheel_is_taken_by_its_lock_line_and_one_that_differs_from_its_line_is_refused(tmp_path):
+    dist = importlib.metadata.distribution("starlette")
+    good = repack(dist, str(tmp_path))
+    facts = bundle.facts_of(good)
+    key = (bundle.normal("starlette"), dist.version, bundle.tag_key(facts[2]))
+    elsewhere = (3, 99), "x86_64"   # another Python: pure, so its files are still those installed
+    assert bundle.pick("starlette", dist.version, dist, found_of(good), elsewhere, {}, {})[0] == good
+    with pytest.raises(bundle.Refused, match="differs from its line in the lock file"):
+        bundle.pick("starlette", dist.version, dist, found_of(good), TARGET, {key: "0" * 64}, {})
+    lying = importlib.metadata.distribution("raqib")   # a distribution whose installed files are not the wheel's
+    assert bundle.pick("starlette", dist.version, lying, found_of(good), TARGET, {}, {}) is None
+    digest = bundle.digest_of(good)
+    assert bundle.pick("starlette", dist.version, lying, found_of(good), TARGET, {key: digest}, {})[0] == good
+    added = {}
+    fetched = found_of(good, where="the folder tools/build.sh --fetch filled")
+    assert bundle.pick("starlette", dist.version, lying, fetched, TARGET, {}, added)[0] == good
+    assert added == {key: digest}   # a wheel of the index with no line yet is given one
+    lock = tmp_path / "wheels.lock"
+    bundle.lock_write(str(lock), added)
+    assert bundle.lock_read(str(lock)) == added
+    lock.write_text("not a line of the lock file\n")
+    with pytest.raises(bundle.Refused, match="is not of the form"):
+        bundle.lock_read(str(lock))
 
 
 def test_the_build_stops_and_names_a_wheel_it_cannot_have_with_no_network(tmp_path):
@@ -97,11 +146,11 @@ def test_the_build_stops_and_names_a_wheel_it_cannot_have_with_no_network(tmp_pa
     empty.mkdir()
     done = build_sh(tmp_path, "--out", str(out), "--pip-cache", str(empty), "--wheels", str(empty))
     assert done.returncode == 2, done.stderr
-    assert "no wheel of raqib %s could be had with no network" % engine.VERSION in done.stderr
+    assert "no wheel of raqib %s for CPython 3.%d" % (engine.VERSION, sys.version_info[1]) in done.stderr
     assert os.listdir(str(out)) == []   # no bundle half made
 
 
-def test_the_build_makes_the_bundle_whole_from_wheels_given_with_sums_of_all_of_it(tmp_path):
+def test_the_build_makes_the_two_bundles_whole_from_wheels_given_with_sums_of_all_of_it(tmp_path):
     given, empty, out = tmp_path / "wheels", tmp_path / "cache", tmp_path / "out"
     given.mkdir()
     empty.mkdir()
@@ -110,35 +159,42 @@ def test_the_build_makes_the_bundle_whole_from_wheels_given_with_sums_of_all_of_
         repack(dist, str(given))
     done = build_sh(tmp_path, "--out", str(out), "--pip-cache", str(empty), "--wheels", str(given))
     assert done.returncode == 0, done.stderr
-    folder = out / ("raqib2-%s-linux" % bundle.version_of(ROOT))
-    assert sorted(os.listdir(str(out))) == [folder.name]
-    for name in bundle.SCRIPTS:
-        assert os.stat(str(folder / name)).st_mode & 0o777 == 0o755
-    with open(str(folder / bundle.WHEELS)) as handle:
-        listed = [line.split() for line in handle.read().splitlines()]
-    assert listed[0] == ["agent", "raqib2-%s-py3-none-any.whl" % bundle.version_of(ROOT)]
-    assert ["agent", "raqib-%s-py3-none-any.whl" % engine.VERSION] in listed
-    assert {role for role, _ in listed[2:]} == {"server"} and len(listed) == len(wanted) + 1
-    assert sorted(os.listdir(str(folder / "wheels"))) == sorted(name for _, name in listed)
-    with open(str(folder / bundle.TARGET)) as handle:
-        target = handle.read().splitlines()
-    assert target[0] == "agent any" and target[1].startswith("server ")
-    with open(str(folder / bundle.SUMS)) as handle:
-        sums = [line.split("  ", 1) for line in handle.read().splitlines()]
-    every = sorted(os.path.relpath(os.path.join(base, n), str(folder)).replace(os.sep, "/")
-                   for base, _d, names in os.walk(str(folder)) for n in names)
-    assert sorted(path for _, path in sums) == [p for p in every if p != bundle.SUMS]
-    for digest, path in sums:
-        with open(str(folder / path), "rb") as handle:
-            assert hashlib.sha256(handle.read()).hexdigest() == digest, path
-    if shutil.which("sha256sum"):
+    version = bundle.version_of(ROOT)
+    agent_folder, server_folder = bundle.names_of(ROOT, version, bundle.target_of())
+    assert sorted(os.listdir(str(out))) == sorted([agent_folder, server_folder])
+    assert agent_folder == "raqib2-%s-linux-agent" % version
+    assert server_folder == "raqib2-%s-linux-server-cp3%d-%s" % (version, sys.version_info[1], bundle.target_of()[1])
+    for name, scripts, role in ((agent_folder, bundle.AGENT_SCRIPTS, "agent"),
+                                (server_folder, bundle.SERVER_SCRIPTS, "server")):
+        folder = out / name
+        for script in scripts:
+            assert os.stat(str(folder / script)).st_mode & 0o777 == 0o755
+        assert not (folder / ("install-server.sh" if role == "agent" else "install-agent.sh")).exists()
+        with open(str(folder / bundle.WHEELS)) as handle:
+            listed = handle.read().splitlines()
+        assert listed[0] == "raqib2-%s-py3-none-any.whl" % version
+        assert "raqib-%s-py3-none-any.whl" % engine.VERSION in listed
+        assert sorted(os.listdir(str(folder / "wheels"))) == sorted(listed)
+        with open(str(folder / bundle.TARGET)) as handle:
+            target = handle.read().split()
+        assert target[0] == role and (target[1:] == ["any"] if role == "agent" else True)
+        with open(str(folder / bundle.SUMS)) as handle:
+            sums = [line.split("  ", 1) for line in handle.read().splitlines()]
+        every = sorted(os.path.relpath(os.path.join(base, n), str(folder)).replace(os.sep, "/")
+                       for base, _d, names in os.walk(str(folder)) for n in names)
+        assert sorted(path for _, path in sums) == [p for p in every if p != bundle.SUMS]
+        for digest, path in sums:
+            with open(str(folder / path), "rb") as handle:
+                assert hashlib.sha256(handle.read()).hexdigest() == digest, path
         check = subprocess.run(["sha256sum", "--check", "--quiet", "--strict", bundle.SUMS], cwd=str(folder),
-                               capture_output=True, text=True)
+                               capture_output=True, text=True)   # not conditional (A-10): the installs need it
         assert check.returncode == 0, check.stdout
+    with open(str(out / server_folder / bundle.WHEELS)) as handle:
+        assert len(handle.read().splitlines()) == len(wanted) + 1
     assert "no signature" in done.stdout
 
 
-def test_the_build_reads_no_network():
+def test_the_build_reads_no_network_but_by_fetch():
     for module in (bundle,):
         with open(module.__file__, encoding="ascii") as handle:
             tree = ast.parse(handle.read())
@@ -150,6 +206,17 @@ def test_the_build_reads_no_network():
                 names.add((node.module or "").partition(".")[0])
         assert not names & {"socket", "http", "urllib", "ssl", "ftplib", "smtplib", "subprocess"}, names
     with open(BUILD, encoding="ascii") as handle:
-        text = handle.read()
-    for word in ("curl", "wget", "pip download", "pip install", "--index-url"):
+        code = [line for line in handle.read().splitlines() if not line.lstrip().startswith("#")]
+    text = "\n".join(code)
+    for word in ("curl", "wget", "pip install", "--index-url"):
         assert word not in text
+    fetch = text.index('if [ -n "$fetch" ]; then')
+    assert text.count("pip download") == 1 and fetch < text.index("pip download") < text.index("\nfi\n", fetch)
+    assert "--only-binary=:all:" in text and "--no-deps" in text
+
+
+def test_the_index_is_asked_for_every_wheel_a_server_needs_but_raqib2_s_and_the_engine_s():
+    asked = bundle.needed_from_index(ROOT)
+    assert asked and not [line for line in asked if line.split("==")[0].lower() in ("raqib", "raqib2")]
+    assert all(bundle.EXACT.match(line) for line in asked)
+    assert "SQLAlchemy==2.1.9" in asked
