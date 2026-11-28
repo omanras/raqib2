@@ -1,6 +1,7 @@
 """The workflow of decision 6 and A-11, read by its lines (the standard library has no YAML reader), and
-pyproject.toml's `test` extra."""
+pyproject.toml's `test` extra; the install line reads the `server` extra too (ADR-0002, decision 7)."""
 
+import importlib.metadata
 import os
 import re
 import tomllib
@@ -112,7 +113,8 @@ def test_each_job_checks_out_without_line_ending_conversion_then_installs_then_r
 def test_the_install_line_reads_the_engine_and_pytest_from_pyproject_toml(name):
     (install,) = [line for line in jobs()[name] if "pip" in line and "install" in line]
     assert "project = tomllib.load(open('pyproject.toml', 'rb'))['project']" in install
-    assert "'install', *project['dependencies'], *project['optional-dependencies']['test']" in install
+    assert ("'install', *project['dependencies'], *project['optional-dependencies']['test'], "
+            "*project['optional-dependencies']['server']]" in install)
 
 
 def test_pytest_s_version_is_typed_nowhere_in_the_workflow():
@@ -128,8 +130,10 @@ def test_one_python_for_every_job():
 def test_pyproject_names_pytest_at_one_exact_version_the_one_running():
     with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
         extra = tomllib.load(handle)["project"]["optional-dependencies"]
-    assert list(extra) == ["test"]
-    (line,) = extra["test"]
+    assert list(extra) == ["test", "server", "postgresql"]
+    line, *others = extra["test"]
     match = re.fullmatch(r"pytest==([0-9]+\.[0-9]+\.[0-9]+)", line)
     assert match, line
     assert match.group(1) == pytest.__version__
+    assert others == ["httpx==0.29.0"]   # the test client's own (ADR-0003); the only other line
+    assert importlib.metadata.version("httpx") == "0.29.0"   # the one installed (ADR-0003 B-12)

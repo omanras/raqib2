@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "parts.html" import events %}
+{% block body %}
+<section class="pair">
+<div class="card">
+<h2>{{ w.SAID }}</h2>
+<dl class="facts">
+<dt>{{ w.NAME }}</dt><dd class="mono">{{ about.name }}</dd>
+<dt>{{ w.STATE }}</dt><dd><span class="state state-{{ about.state }}">{{ w.STATES[about.state] }}</span></dd>
+<dt>{{ w.HEARD }}</dt><dd class="time">{% if about.state == "silent" %}{{ w.silent_since(about.heard) }}{% else %}{{ about.heard }}{% endif %} <span class="quiet">({{ about.since }})</span></dd>
+<dt>{{ w.BEAT }}</dt><dd>{{ about.beat }}</dd>
+<dt>{{ w.ENGINE }}</dt><dd class="mono">{{ about.engine }}</dd>
+<dt>{{ w.POLICY }}</dt><dd class="mono">{{ about.policy }}</dd>
+</dl>
+</div>
+<div class="card">
+<h2>{{ w.CANNOT_SEE }}</h2>
+{% if about.blind %}
+<ul class="blind">
+{% for b in about.blind %}<li>{{ b }}</li>{% endfor %}
+</ul>
+{% else %}
+<p class="quiet">{{ w.BLIND_NONE }}</p>
+{% endif %}
+</div>
+</section>
+<h2>{{ w.EVENTS }}</h2>
+{% if about.breaks %}
+<p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.endpoint_breaks(about.breaks) }}</p>
+{% endif %}
+{% if rows %}
+{{ events(rows, w, False) }}
+{% else %}
+<p class="notice calm">{{ w.EVENTS_NONE }}</p>
+{% endif %}
+<p class="pager">{% if paged %}<a href="{{ newest }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+{% endblock %}

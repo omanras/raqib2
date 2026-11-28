@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="aside">{{ w.FLEET_INTRO }}</p>
+{% if not alarms.endpoints %}
+<p class="notice alarm" role="alert"><span class="state state-never">{{ w.STATES.never }}</span> {{ w.FLEET_EMPTY }}</p>
+{% elif alarms.silent %}
+<p class="notice alarm" role="alert"><span class="state state-silent">{{ w.STATES.silent }}</span> {{ w.fleet_silent(alarms.silent, alarms.endpoints) }}</p>
+{% else %}
+<p class="notice calm"><span class="state state-active">{{ w.STATES.active }}</span> {{ w.fleet_heard(alarms.endpoints) }}</p>
+{% endif %}
+{% if alarms.broken %}
+<p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.fleet_broken(alarms.broken, alarms.endpoints) }}</p>
+{% endif %}
+{% if rows %}
+<table class="fleet">
+<thead><tr>
+<th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD }}</th><th scope="col">{{ w.SINCE }}</th>
+<th scope="col">{{ w.BEAT }}</th><th scope="col">{{ w.CHAIN }}</th><th scope="col">{{ w.ENGINE }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col">{{ w.BLIND }}</th>
+</tr></thead>
+<tbody>
+{% for r in rows %}
+<tr class="row-{{ r.state }}">
+<td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span></td>
+<td><a href="{{ r.href }}">{{ r.name }}</a></td>
+<td class="time">{% if r.state == "silent" %}{{ w.silent_since(r.heard) }}{% else %}{{ r.heard }}{% endif %}</td>
+<td class="num">{{ r.since }}</td>
+<td class="num">{{ r.beat }}</td>
+<td>{% if r.breaks %}<span class="state state-break">{{ w.STATES["break"] }}</span> {{ r.breaks }}{% else %}<span class="state state-whole">{{ w.STATES.whole }}</span>{% endif %}</td>
+<td class="mono">{{ r.engine }}</td>
+<td class="mono">{{ r.policy }}</td>
+<td>{{ r.blind }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+{% endblock %}

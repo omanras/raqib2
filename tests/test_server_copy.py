@@ -1,0 +1,279 @@
+"""ADR-0002, decision 4 with Amendment A-4: `raqib2 db copy --from URL --to URL`, every sentence of it: SQLite to
+SQLite always, and SQLite to each database RAQIB2_TEST_DATABASES names and back. None skips."""
+
+import hashlib
+
+import pytest
+
+import server_fixtures as fx
+from raqib2 import __version__, cli
+from raqib2.server import copy, store
+
+
+@pytest.fixture(params=fx.PARAMS, ids=fx.IDS)
+def url(request, tmp_path):
+    yield from fx.database(request.param, tmp_path)
+
+
+def source(tmp_path, name="source.db"):
+    """A SQLite store of two tenants, each with a run holding a break, a line that is no event and a record; the
+    first with an account."""
+    at = fx.sqlite_url(tmp_path, name)
+    with store.open(at) as s:
+        filled = [fx.fill(s, tmp_path, "alpha", 0), fx.fill(s, tmp_path, "beta", 1)]
+        s.account_add(filled[0]["tenant"], filled[0]["who"], "administrator", fx.KDF, fx.SALT, fx.SECRET, fx.at(35),
+                      (filled[0]["who"], "alpha act account"))
+        extra = fx.written_run(tmp_path / "second.jsonl", "alpha-second-run", filled[0]["host"], 4)
+        for i, line in enumerate(extra):
+            s.take(filled[0]["tenant"], filled[0]["endpoint"], line, fx.at(40 + i))
+    return at, filled
+
+
+def held(at, tenants):
+    with store.open_source(at) as s:
+        return {t: fx.everything(s, t) for t in tenants}, s.provider_tenants(), s.version
+
+
+def run(source_url, target_url, **kwargs):
+    lines = []
+    code = copy.copy(source_url, target_url, say=lines.append, **kwargs)
+    return code, lines
+
+
+def digest_of(path):
+    with open(str(path), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+STILL = "copy: the source must be still: nothing may write to it from the copy's start to its end"
+NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code (ADR-0003 A-4): the copy's people "
+              "sign in anew, and no first run is open in it")
+AGREED = [
+    NOT_COPIED,
+    "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
+    "record: 5 rows copied; the source holds 5, the target 5; every row compared whole: the same",
+    "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
+    "the administrators' record: 2 tenants; its own check run on the target finds it whole: 2; not whole: 0",
+    "copy: every row of the small tables, the count of the large one, each run's head and each record's own check "
+    "agree; the target's mark is taken away (exit 0)",
+]
+
+
+# "copies an installation's store into an empty database of any supported kind"
+
+def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
+    at, filled = source(tmp_path)
+    tenants = [f["tenant"] for f in filled]
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.AGREE
+    assert lines[0] == STILL
+    assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
+                        "tenants, endpoints, events, record, accounts; batches of at most %d rows" % store.BATCH)
+    assert lines[2:] == AGREED
+    assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
+
+
+def test_sqlite_to_each_database_given_and_back_holds_the_same_store(url, tmp_path):
+    at, filled = source(tmp_path)
+    tenants = [f["tenant"] for f in filled]
+    want = held(at, tenants)
+    code, lines = run(at, url, batch=3)
+    assert code == copy.AGREE and lines[2:] == AGREED, lines
+    there = held(url, tenants)
+    assert there == want
+    back = fx.sqlite_url(tmp_path, "back.db")
+    code, lines = run(url, back, batch=3)
+    assert code == copy.AGREE and lines[2:] == AGREED, lines
+    assert held(url, tenants) == there   # the source of the way back was not written
+    assert held(back, tenants) == want
+
+
+def test_a_kind_outside_the_tested_list_is_copied_into_only_by_a_word_of_its_own(tmp_path, monkeypatch):
+    at, _filled = source(tmp_path)
+    monkeypatch.setattr(store, "SUPPORTED", ("postgresql",))
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.REFUSED and lines[-1] == (
+        "copy: REFUSED: the target is a database of the kind sqlite, which is written for and NOT tested; it is "
+        "copied into only with --untested")
+    assert not (tmp_path / "target.db").exists()
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"), untested=True)
+    assert code == copy.AGREE and lines[1] == "copy: the target is a database of the kind sqlite: written for and NOT tested"
+    assert cli.main(["db", "copy", "--from", at, "--to", fx.sqlite_url(tmp_path, "other.db"), "--untested"]) == 0
+
+
+# "table by table in a fixed order, in bounded batches"
+
+def test_it_copies_table_by_table_in_the_fixed_order_in_bounded_batches(tmp_path, monkeypatch):
+    at, _filled = source(tmp_path)
+    reads, puts = [], []
+    rows, put = store.Store.copy_rows, store.Store.copy_put
+
+    def counted_rows(self, tenant, table, after=None, limit=store.BATCH):
+        got = rows(self, tenant, table, after=after, limit=limit)
+        reads.append((table, limit, len(got)))
+        return got
+
+    def counted_put(self, tenant, table, given):
+        puts.append(table)
+        return put(self, tenant, table, given)
+
+    monkeypatch.setattr(store.Store, "copy_rows", counted_rows)
+    monkeypatch.setattr(store.Store, "copy_put", counted_put)
+    code, _lines = run(at, fx.sqlite_url(tmp_path, "target.db"), batch=2)
+    assert code == copy.AGREE
+    assert {limit for _t, limit, _n in reads} == {2} and max(n for _t, _l, n in reads) == 2
+    assert [store.ORDER.index(t) for t in puts] == sorted(store.ORDER.index(t) for t in puts)
+    assert puts.count("events") == 5 + 3 and set(puts) == set(store.ORDER)   # 9 and 5 events, two at a time
+    assert run(at, fx.sqlite_url(tmp_path, "other.db"), batch=0)[0] == copy.REFUSED
+
+
+# "it never writes to the source"; "the source must be still"
+
+def test_it_never_writes_to_the_source(tmp_path):
+    at, _filled = source(tmp_path)
+    before = digest_of(tmp_path / "source.db")
+    assert run(at, fx.sqlite_url(tmp_path, "target.db"))[0] == copy.AGREE
+    assert run(at, fx.sqlite_url(tmp_path, "target.db"))[0] == copy.REFUSED
+    assert digest_of(tmp_path / "source.db") == before
+    code, lines = run(fx.sqlite_url(tmp_path, "none.db"), fx.sqlite_url(tmp_path, "third.db"))
+    assert code == copy.REFUSED and lines[-1] == (
+        "copy: REFUSED: the source: no database is at the source (a SQLite file that is not there is not made)")
+    assert not (tmp_path / "none.db").exists() and not (tmp_path / "third.db").exists()
+
+
+def test_a_tenant_made_in_the_source_during_the_copy_is_seen_and_the_copy_does_not_agree(tmp_path, monkeypatch):
+    at, _filled = source(tmp_path)
+    compare = copy._compare
+
+    def written_meanwhile(source_store, target, tenants, copied, say, batch):
+        with store.open(at) as s:
+            s.tenant_add(store.new_tenant_id(), "Late organisation", fx.at(50))
+        return compare(source_store, target, tenants, copied, say, batch)
+
+    monkeypatch.setattr(copy, "_compare", written_meanwhile)
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.DIFFER
+    assert ("tenants: the source held 2 at the start and holds 3 now, the target 2: NOT THE SAME LIST - the source "
+            "was not still") in lines
+    with pytest.raises(store.StoreError, match="marked as being copied"):
+        store.open(fx.sqlite_url(tmp_path, "target.db"))
+
+
+# "and refuses a target that is not empty"; the mark of a copy
+
+def test_it_refuses_a_target_that_is_not_empty_and_changes_nothing_of_it(url, tmp_path):
+    at, _filled = source(tmp_path)
+    store.open(url).close()   # the store's tables, no row: not an empty database
+    code, lines = run(at, url)
+    assert code == copy.REFUSED
+    assert lines[-1] == ("copy: REFUSED: the target: the target is not empty: it holds %d table(s); nothing was "
+                         "written" % len(store.metadata.tables))
+    with store.open(url) as s:
+        mine = fx.fill(s, tmp_path, "gamma")
+        before = fx.everything(s, mine["tenant"])
+    assert run(at, url)[0] == copy.REFUSED
+    with store.open_source(url) as s:
+        assert s.provider_tenants() == [mine["tenant"]] and fx.everything(s, mine["tenant"]) == before
+
+
+# "at the end it reads both and says what it compared" - in counts and words, never a tenant's data (rule 11)
+
+def test_it_says_what_it_compared_and_no_tenant_s_data(tmp_path):
+    at, filled = source(tmp_path)
+    _code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    said = "\n".join(lines)
+    assert lines[2] == NOT_COPIED
+    assert [line.split(":")[0] for line in lines[3:3 + len(store.ORDER)]] == list(store.ORDER)
+    assert [m for f in filled for m in fx.marks(f) if m in said] == []
+    assert "sqlite:" not in said and str(tmp_path) not in said
+
+
+# "It ends 0 only where all agree"; "any failure, wherever it falls, ends 2"
+
+def test_a_row_that_does_not_agree_ends_1_and_the_target_stays_marked(tmp_path, monkeypatch):
+    at, _filled = source(tmp_path)
+    put = store.Store.copy_put
+
+    def changes_one(self, tenant, table, given):
+        if table == "endpoints":
+            given = [dict(row, policy="another-policy") for row in given]
+        return put(self, tenant, table, given)
+
+    monkeypatch.setattr(store.Store, "copy_put", changes_one)
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.DIFFER
+    assert ("endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: NOT THE SAME"
+            in lines)
+    assert lines[-1] == "copy: NOT ALL AGREE; the target stays marked as being copied: no opening takes it (exit 1)"
+
+
+def test_a_head_that_is_not_the_one_the_target_s_bytes_give_ends_1(tmp_path, monkeypatch):
+    at, _filled = source(tmp_path)
+    put = store.Store.copy_put
+
+    def changes_a_byte(self, tenant, table, given):
+        if table == "events":
+            given = [dict(row, line=row["line"].replace(b'"watch"', b'"Watch"')) for row in given]
+        return put(self, tenant, table, given)
+
+    monkeypatch.setattr(store.Store, "copy_put", changes_a_byte)
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.DIFFER
+    assert ("chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 0; "
+            "not: 3") in lines
+
+
+def test_a_record_whose_own_check_fails_on_the_target_ends_1(tmp_path, monkeypatch):
+    at, _filled = source(tmp_path)
+    check = store.Store.record_check
+    monkeypatch.setattr(store.Store, "record_check", lambda self, tenant, after=0, limit=None: (
+        ["entry 1: its line is not its row's"] if self.copying else check(self, tenant, after, limit)))
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.DIFFER
+    assert ("the administrators' record: 2 tenants; its own check run on the target finds it whole: 0; not whole: 2"
+            in lines)
+
+
+@pytest.mark.parametrize("where", ["provider_tenants", "copy_rows", "copy_heads"])
+def test_any_failure_wherever_it_falls_ends_2_with_what_the_target_holds(tmp_path, monkeypatch, where):
+    at, _filled = source(tmp_path)
+
+    def fails(*_args, **_kwargs):
+        raise RuntimeError("a fault with a value in it")
+
+    monkeypatch.setattr(store.Source, where, fails)
+    code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
+    assert code == copy.REFUSED
+    assert lines[-1] == ("copy: FAILED: a fault of the kind RuntimeError; the target holds what was put before it "
+                         "and stays marked as being copied: no opening takes it (exit 2)")
+    assert "value in it" not in "\n".join(lines)
+
+
+# the command
+
+def test_raqib2_version(capsys):
+    with pytest.raises(SystemExit) as done:
+        cli.main(["--version"])
+    assert done.value.code == 0 and capsys.readouterr().out == "raqib2 %s\n" % __version__
+
+
+def test_raqib2_db_copy_from_to(tmp_path, capsys):
+    at, _filled = source(tmp_path)
+    assert cli.main(["db", "copy", "--from", at, "--to", fx.sqlite_url(tmp_path, "target.db")]) == 0
+    assert capsys.readouterr().out.splitlines()[2:] == AGREED
+    assert cli.main(["db", "copy", "--from", at, "--to", fx.sqlite_url(tmp_path, "target.db")]) == 2
+
+
+@pytest.mark.parametrize("argv", [["db", "copy", "--from", "sqlite:///x.db"], ["db", "copy"], ["db", "move"]])
+def test_raqib2_db_copy_wants_both_urls(argv, capsys):
+    with pytest.raises(SystemExit) as done:
+        cli.main(argv)
+    assert done.value.code == 2
+
+
+@pytest.mark.parametrize("argv", [[], ["db"]])
+def test_raqib2_without_a_command_says_its_use_and_ends_2(argv, capsys):
+    assert cli.main(argv) == 2 and "usage: raqib2" in capsys.readouterr().err

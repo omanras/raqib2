@@ -118,3 +118,12 @@ once, and nothing writes at once until then.
   (finding 19) - the commands take a URL from a named variable of the environment as well; what the record's
   check proves and does not (finding 5 of the review's fifth point) said in its own words. T-6 of the threat
   model is rewritten to rest on the store (finding 21).
+
+## Amendment B (the Table, 2026-11-28) - what the fixes' builder could not hold as written, taken
+
+- A-1's lock is a write of the tenant's own row that changes nothing, not a locking read: on SQLite a locking
+  read locks nothing, and one way on every product is better than two.
+- Two tables carry no tenant: the schema's, and the installation's table of sign-in attempts (ADR-0003 B-1),
+  which holds digests alone. The installation's list of methods holds seven, with the two that count an attempt.
+- A-4's mark is taken away only at an end that agrees: a copy that differed or failed leaves its target marked,
+  and every opening refuses it.

@@ -1,0 +1,666 @@
+"""The console, a web system (ADR-0003 with its Amendments A and B).
+
+Decision 1: Starlette for the requests, Jinja2 for the pages with escaping on for every value, uvicorn to serve.
+Pages are made here; none needs a script, none loads anything from another site (T-18, T-14).
+
+Decision 3, A-2, A-3 and B-9: `raqib2 server init` (the command, not this module) makes the store, the first
+tenant of the organisation's name and a one-time code, of which the store keeps only the digest. While the first
+run is open every page leads to the first-run page; it counts the source and checks the code before any digest
+is made (B-8), makes the first administrator once, and then the page is gone and the code void.
+
+Decision 4, A-3, B-1, B-2, B-7, B-8 and B-10: an account of one tenant and one role; its password kept as a
+salted scrypt digest at the ruled parameters (SCRYPT, the one place the tests replace), at most DIGESTS_AT_ONCE
+worked at once. Every attempt to sign in is counted by the store in the step that reads its wait, before its
+password is looked at, by digests of the source and of the names typed - an organisation known or not, the same
+calls (attempt, tenant_named, account) and the same work. The long wait is the source's; the account's never
+passes ACCOUNT_WAIT_MOST. A session is a row of the store, named by a random value in a cookie sent only to this
+site, over this scheme, hidden from scripts; it ends SESSION_IDLE after its last use, SESSION_MOST after it
+began, at sign-out, and at the browser's next sign-in; an account holds at most store.SESSIONS_MOST. Adding an
+account asks the administrator's own password again (B-7). The second factor of T-7 is not built, and the
+sign-in page says so (A-6). A page's words of success follow from the act just done, never from its address.
+
+Decision 5, A-5, B-4 and B-5: the Fleet (whose first lines say, by counts of their own, how many endpoints of the
+organisation are silent and how many hold a break, whatever page is shown), one endpoint, Findings (every event
+that carries an alarm: ALARM_KINDS), the administrators' record (its page checks the entries it shows), and
+Accounts. Every read has a bound and the lists run newest first; every word is of words.py.
+
+Decision 6 and B-9: bind() is the one function that binds a request to its tenant; every store call of a page
+passes seat.tenant. Of the installation's methods the web layer calls only first_run_open, first_run_take,
+tenant_named, attempt and attempt_passed - never the provider's list, the adding of a tenant, nor a method of
+the copy's.
+
+Decision 7, B-3, B-6: Guard, round the whole app: HEADERS on every answer (and the transport header under a
+certificate or an --origin); a fault answered by a page that says its number alone and logged by its kind
+alone; one log line for each request - method, the route's fixed path, status - never a query, a value of any
+tenant or a secret; serve() gives the console's logger its handler. With an --origin the console stands behind
+the organisation's proxy: it listens on loopback alone, compares a post's Origin to that origin, sets its
+cookies as under a certificate, and takes the source from the last entry of X-Forwarded-For; without one it
+reads no forwarded header at all. Not measured behind a real proxy.
+
+B-11: no call of the store runs on the event loop: the loop reads a posted form, and the rest of each request
+runs in the thread pool. Times: now() is the one function that reads a clock; the tests replace it.
+"""
+
+import datetime
+import hashlib
+import hmac
+import ipaddress
+import json
+import logging
+import math
+import os
+import re
+import secrets
+import sys
+import threading
+import urllib.parse
+
+import uvicorn
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from raqib import event
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from raqib2.server import store, words
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATES = os.path.join(HERE, "templates")
+STYLESHEET = os.path.join(HERE, "static", "console.css")
+STYLESHEET_PATH = "/static/console.css"
+LOG = logging.getLogger("raqib2.server.web")
+
+SCRYPT_RULED = (2 ** 17, 8, 1)   # B-8: N, r, p
+SCRYPT = {"n": SCRYPT_RULED[0], "r": SCRYPT_RULED[1], "p": SCRYPT_RULED[2]}   # the one place the tests replace
+SCRYPT_LENGTH = 32
+DIGESTS_AT_ONCE = 2              # B-8: the rest wait their turn
+SALT_BYTES = 16
+DUMMY_SALT = "00" * SALT_BYTES   # a name not known costs what a known account's digest costs
+PASSWORD_LEAST, PASSWORD_MOST = 12, 1024
+SESSION_BYTES, FORM_BYTES = 32, 32
+SESSION_IDLE = 30 * 60           # seconds without use after which a session ends
+SESSION_MOST = 12 * 3600         # seconds after its beginning at which a session ends however used
+FREE_ATTEMPTS = 3                # attempts of one count before it is slowed
+WAIT_FIRST = 2                   # seconds: the first wait, doubled at each attempt after
+SOURCE_WAIT_MOST = 900           # B-2: the source's wait grows to this, the longest; counts older are swept
+ACCOUNT_WAIT_MOST = 5            # B-2: the wait by the names typed, across all sources, never passes this
+PAGE = 200                       # the rows one page shows at most
+BODY_MOST = 64 * 1024
+FIELDS_MOST = 16
+# B-5: the Findings page holds every kind that carries an alarm - the engine's findings and a hole in capture
+# alike (CLAUDE.md rule 4) - and of them each line that says alarm: true.
+ALARM_KINDS = tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, ()))
+SEVERITIES = ("high", "medium", "low", "info", "hole")
+CAN = {"account_add": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+SESSION_COOKIE, FORM_COOKIE = "raqib2_session", "raqib2_form"
+FIRST_RUN_ORGANISATION = ""      # the names a first-run attempt is counted under: no organisation yet
+TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
+SEQ = re.compile(r"[0-9]{1,18}\Z")
+METHODS = ("GET", "HEAD", "POST")
+PATHS = ("/", "/first-run", "/sign-in", "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
+         STYLESHEET_PATH)
+HEADERS = (
+    ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
+                                "frame-ancestors 'none'; base-uri 'none'"),
+    ("x-frame-options", "DENY"),
+    ("x-content-type-options", "nosniff"),
+    # same-origin, not no-referrer: under no-referrer a browser sends "Origin: null" with the console's own
+    # forms, and posted() rightly refuses a null origin - nobody could sign in (measured in a browser).
+    ("referrer-policy", "same-origin"),
+    ("cross-origin-opener-policy", "same-origin"),
+    ("cross-origin-resource-policy", "same-origin"),
+    ("permissions-policy", "camera=(), microphone=(), geolocation=()"),
+    ("cache-control", "no-store"),
+)
+HSTS = ("strict-transport-security", "max-age=31536000")
+_digesting = threading.BoundedSemaphore(DIGESTS_AT_ONCE)
+
+
+# --- the clock, digests ------------------------------------------------------------------------------------------
+
+def now():
+    """The server's clock, in the one written form: the one function of the console that reads a clock."""
+    return written(datetime.datetime.now(datetime.timezone.utc).timestamp())
+
+
+def written(at_seconds):
+    """Seconds since the epoch, in the one written form (2026-11-28T10:00:00.000Z)."""
+    moment = datetime.datetime.fromtimestamp(at_seconds, datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moment.microsecond // 1000)
+
+
+def seconds(at):
+    """A time of the one written form, in seconds since the epoch."""
+    return store.millis(at) / 1000.0
+
+
+def kdf():
+    """The kind of digest an account is made with now: scrypt at SCRYPT's parameters."""
+    return "scrypt:%d:%d:%d:%d" % (SCRYPT["n"], SCRYPT["r"], SCRYPT["p"], SCRYPT_LENGTH)
+
+
+def password_digest(password, salt, kind=None):
+    """A password's salted scrypt digest, by the standard library, with the parameters kind names (kdf() where
+    None); at most DIGESTS_AT_ONCE at once, the rest waiting their turn."""
+    name, n, r, p, length = (kind or kdf()).split(":")
+    if name != "scrypt":
+        raise ValueError("not a digest this console makes")
+    n, r, p = int(n), int(r), int(p)
+    with _digesting:
+        return hashlib.scrypt(password.encode("utf-8", "surrogatepass"), salt=bytes.fromhex(salt), n=n, r=r, p=p,
+                              maxmem=256 * r * n * p + (1 << 20), dklen=int(length)).hex()
+
+
+def same(given, held):
+    return isinstance(given, str) and isinstance(held, str) and bool(held) and hmac.compare_digest(
+        given.encode("utf-8", "surrogatepass"), held.encode("utf-8", "surrogatepass"))
+
+
+def wait_for(failed, last, t, most):
+    """The seconds a count (failed attempts, its last at last) asks to wait at t: none for the first
+    FREE_ATTEMPTS, then WAIT_FIRST doubled at each attempt, at most most."""
+    if failed < FREE_ATTEMPTS:
+        return 0
+    wait = min(WAIT_FIRST * 2 ** min(failed - FREE_ATTEMPTS, 20), most)
+    return max(0, int(math.ceil(seconds(last) + wait - t)))
+
+
+def judge_at(t):
+    """B-2: the waits of an attempt at t, by side: the source's grows to SOURCE_WAIT_MOST, the account's never
+    passes ACCOUNT_WAIT_MOST."""
+    most = {"source": SOURCE_WAIT_MOST, "account": ACCOUNT_WAIT_MOST}
+    return lambda side, failed, last: wait_for(failed, last, t, most[side])
+
+
+def state_of(heard, quiet, t):
+    """A-5 and rule 4: "never" where the console never heard the endpoint; "silent" where its moment of silence
+    (heard and three of its own beats, store.SILENT_BEATS) is past at t; else "active"."""
+    if not heard:
+        return "never"
+    return "silent" if t * 1000 > quiet else "active"
+
+
+# --- what a page shows of an event -------------------------------------------------------------------------------
+
+def _text(value):
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def shown(row):
+    """What a page shows of one event the store holds: fields read from its line, as texts (the page escapes
+    them); the line whole, as text, where it is no JSON object."""
+    text = row["line"].decode("utf-8", "replace")
+    try:
+        obj = json.loads(text)
+    except (ValueError, RecursionError):
+        obj = None
+    line = "" if isinstance(obj, dict) else text
+    obj = obj if isinstance(obj, dict) else {}
+    rule = obj.get("rule") if isinstance(obj.get("rule"), dict) else {}
+    subject = obj.get("subject")
+    if isinstance(subject, dict):
+        subject = " ".join("%s=%s" % (k, _text(subject[k])) for k in sorted(subject))
+    severity = _text(obj.get("severity"))
+    return {"seq": row["seq"], "received": row["received"], "endpoint": row["endpoint"],
+            "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}),
+            "kind": _text(obj.get("kind")), "severity": severity,
+            "tone": severity if severity in SEVERITIES else "other", "time": _text(obj.get("time")),
+            "rule": _text(rule.get("id")), "summary": _text(obj.get("summary")), "subject": _text(subject),
+            "alarm": obj.get("alarm") is True, "broken": row["broken"],
+            "why": words.break_why(row["broken"]) if row["broken"] else "", "line": line}
+
+
+def field(form, name, bound=PASSWORD_MOST):
+    value = form.get(name) if form is not None else None
+    return value[:bound + 1] if isinstance(value, str) else ""
+
+
+def name_problem(name):
+    try:
+        size = len(name.encode("utf-8"))
+    except UnicodeEncodeError:
+        size = 0
+    if not 0 < size <= store.NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        return words.NAME_WRONG
+    return None
+
+
+def password_problem(password, again):
+    if not PASSWORD_LEAST <= len(password) <= PASSWORD_MOST:
+        return words.password_short(PASSWORD_LEAST)
+    if not same(password, again):
+        return words.PASSWORDS_DIFFER
+    return None
+
+
+def redirect(url):
+    return RedirectResponse(url, status_code=303)
+
+
+def seq_param(request, name):
+    value = request.query_params.get(name, "")
+    return int(value) if SEQ.match(value) else None
+
+
+def name_param(request, name):
+    value = request.query_params.get(name, "")
+    return value if name_problem(value) is None else None
+
+
+class Seat:
+    """Who a request is, as bind() found it: the tenant it is bound to, the organisation's name, the account and
+    its role, its session's value against forged posts, and its session's digest."""
+
+    def __init__(self, tenant, organisation, account, role, form, digest):
+        self.tenant, self.organisation, self.account, self.role = tenant, organisation, account, role
+        self.form, self.digest = form, digest
+
+
+# --- the console -------------------------------------------------------------------------------------------------
+
+class Console:
+    """The console's pages over one store; origin: the https address a browser sees in front of the proxy."""
+
+    def __init__(self, s, origin=None):
+        self.store = s
+        self.origin = origin
+        self.closed = False
+        self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
+                                 trim_blocks=True, lstrip_blocks=True)
+        with open(STYLESHEET, "rb") as handle:
+            self.css = handle.read()
+
+    def routes(self):
+        return [Route("/", self.route(self.home), methods=["GET"]),
+                Route("/first-run", self.route(self.first_run_page), methods=["GET", "POST"]),
+                Route("/sign-in", self.route(self.sign_in), methods=["GET", "POST"]),
+                Route("/sign-out", self.route(self.sign_out), methods=["POST"]),
+                Route("/fleet", self.route(self.fleet, seated=True), methods=["GET"]),
+                Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET"]),
+                Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
+                Route("/record", self.route(self.record, seated=True), methods=["GET"]),
+                Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
+                Route(STYLESHEET_PATH, self.stylesheet, methods=["GET"])]
+
+    def route(self, handler, seated=False):
+        """B-11: the loop reads a posted form and nothing else; the request's work runs in the thread pool."""
+        async def endpoint(request):
+            form = None
+            if request.method == "POST":
+                form = await request.form(max_files=0, max_fields=FIELDS_MOST, max_part_size=BODY_MOST)
+            return await run_in_threadpool(self.call, handler, request, form, seated)
+        return endpoint
+
+    def call(self, handler, request, form, seated):
+        if not seated:
+            return handler(request, form)
+        if self.first_run():
+            return redirect("/first-run")
+        seat = self.bind(request)
+        if seat is None:
+            return redirect("/sign-in")
+        return handler(request, form, seat)
+
+    # B-3: under a certificate, or behind the proxy an --origin names
+
+    def secure(self, request):
+        return self.origin is not None or request.url.scheme == "https"
+
+    def cookie_name(self, request, base):
+        return "__Host-" + base if self.secure(request) else base
+
+    def set_cookie(self, request, response, base, value):
+        """A cookie sent only to this site (no Domain, SameSite strict), only over this scheme (Secure under a
+        certificate or an origin), hidden from scripts (HttpOnly)."""
+        response.set_cookie(self.cookie_name(request, base), value, path="/", secure=self.secure(request),
+                            httponly=True, samesite="strict")
+
+    def end_cookie(self, request, response, base):
+        response.delete_cookie(self.cookie_name(request, base), path="/", secure=self.secure(request),
+                               httponly=True, samesite="strict")
+
+    def source(self, request):
+        """The address an attempt comes from: the last entry of X-Forwarded-For behind an --origin, and only then."""
+        if self.origin is not None:
+            last = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+            if last:
+                return last[:store.NAME]
+        return (request.client.host if request.client else "-")[:store.NAME]
+
+    # decision 6: the one function that binds a request to its tenant
+
+    def bind(self, request):
+        """The tenant a request is bound to, and who it is: the session its cookie names (the tenant's id and a
+        random value), held by the store under that tenant, alive by the clock. A Seat, or None: no session."""
+        value = request.cookies.get(self.cookie_name(request, SESSION_COOKIE), "")
+        tenant, dot, secret = value.partition(".")
+        if not dot or not store.TENANT_ID.match(tenant) or not TOKEN.match(secret):
+            return None
+        digest = store.digest_of(secret)
+        row = self.store.session(tenant, digest)
+        if row is None:
+            return None
+        at = now()
+        t = seconds(at)
+        if t - seconds(row["used"]) > SESSION_IDLE or t - seconds(row["made"]) > SESSION_MOST:
+            self.store.session_end(tenant, digest)
+            return None
+        held = self.store.tenant(tenant)
+        if held is None:
+            return None
+        try:
+            self.store.session_used(tenant, digest, at)
+        except store.StoreError:
+            return None
+        return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest)
+
+    def first_run(self):
+        """Whether the installation's first run is still open (A-2); once closed it stays closed here."""
+        if self.closed:
+            return False
+        if self.store.first_run_open():
+            return True
+        self.closed = True
+        return False
+
+    def check_post(self, request, form, value):
+        """A request that changes anything is taken only from the console's own pages: its Origin and its
+        Sec-Fetch-Site, where sent, are this site's (the --origin's, behind a proxy), and its form carries the
+        value given with the page (its session's, or before a session its own cookie's). Else 403."""
+        origin, site = request.headers.get("origin"), request.headers.get("sec-fetch-site")
+        own = self.origin or request.url.scheme + "://" + request.url.netloc
+        if (origin is not None and origin != own) or (site is not None and site != "same-origin") or not same(
+                field(form, "form", 128), value):
+            raise HTTPException(403)
+
+    def counted(self, request, organisation, name):
+        """B-1: an attempt counted by the store before its password is looked at; the wait it asks, in seconds."""
+        at = now()
+        t = seconds(at)
+        try:
+            waits = self.store.attempt(self.source(request), organisation, name, at, written(t - SOURCE_WAIT_MOST),
+                                       judge_at(t))
+        except store.Conflict:
+            return 1
+        return max(waits.values())
+
+    # making pages
+
+    def render(self, name, status=200, **values):
+        page = self.pages.get_template(name).render(w=words, **values)
+        return HTMLResponse(page, status_code=status)
+
+    def page(self, name, seat, place, status=200, **values):
+        values.setdefault("message", None)
+        values.setdefault("tone", "calm")
+        return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
+
+    def door(self, request, name, place, status=200, **values):
+        """A page before a session: it carries a value of its own against forged posts, in its form and in a
+        cookie (A-3)."""
+        value = request.cookies.get(self.cookie_name(request, FORM_COOKIE), "")
+        value = value if TOKEN.match(value) else secrets.token_urlsafe(FORM_BYTES)
+        values.setdefault("message", None)
+        values.setdefault("tone", "calm")
+        values.setdefault("organisation", "")
+        response = self.render(name, status, form=value, title=words.TITLES[place], **values)
+        self.set_cookie(request, response, FORM_COOKIE, value)
+        return response
+
+    async def error(self, request, exc):
+        return self.render("error.html", exc.status_code, code=exc.status_code)
+
+    async def fault(self, request, exc):
+        return self.render("error.html", 500, code=500)
+
+    async def stylesheet(self, request):
+        return Response(self.css, media_type="text/css; charset=utf-8")
+
+    # before a session
+
+    def home(self, request, form):
+        return redirect("/first-run" if self.first_run() else "/fleet")
+
+    def first_run_page(self, request, form):
+        if not self.first_run():
+            raise HTTPException(404)
+        if request.method == "GET":
+            return self.door(request, "first_run.html", "first-run")
+        self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
+        code, admin = field(form, "code").strip(), field(form, "name", store.NAME)
+        password, again = field(form, "password"), field(form, "again")
+        wait = self.counted(request, FIRST_RUN_ORGANISATION, admin)
+        if wait:
+            return self.door(request, "first_run.html", "first-run", 429, message=words.sign_in_wait(wait),
+                             tone="alarm")
+        if not self.store.first_run_open(store.digest_of(code)):
+            return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
+                             tone="alarm")
+        problem = name_problem(admin) or password_problem(password, again)
+        if problem:
+            return self.door(request, "first_run.html", "first-run", 400, message=problem, tone="alarm")
+        salt = secrets.token_hex(SALT_BYTES)
+        digest = password_digest(password, salt)
+        try:
+            made = self.store.first_run_take(store.digest_of(code), admin, kdf(), salt, digest, now(),
+                                             (admin, words.RECORD_FIRST_RUN))
+        except store.StoreError:
+            return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
+                             tone="alarm")
+        self.store.attempt_passed(self.source(request), FIRST_RUN_ORGANISATION, admin)
+        self.closed = True
+        return self.door(request, "sign_in.html", "sign-in", organisation=made["name"],
+                         message=words.FIRST_RUN_DONE)
+
+    def sign_in(self, request, form):
+        if self.first_run():
+            return redirect("/first-run")
+        if request.method == "GET":
+            return self.door(request, "sign_in.html", "sign-in")
+        self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
+        organisation, name = field(form, "organisation", store.NAME), field(form, "name", store.NAME)
+        password = field(form, "password")
+        wait = self.counted(request, organisation, name)
+        if wait:
+            return self.door(request, "sign_in.html", "sign-in", 429, organisation=organisation,
+                             message=words.sign_in_wait(wait), tone="alarm")
+        tenant = self.store.tenant_named(organisation) or store.NO_TENANT
+        account = self.store.account(tenant, name) if name_problem(name) is None else None
+        salt, kind = (account["salt"], account["kdf"]) if account else (DUMMY_SALT, kdf())
+        digest = password_digest(password[:PASSWORD_MOST], salt, kind)
+        if account is None or len(password) > PASSWORD_MOST or not same(digest, account["digest"]):
+            return self.door(request, "sign_in.html", "sign-in", 403, organisation=organisation,
+                             message=words.SIGN_IN_REFUSED, tone="alarm")
+        self.store.attempt_passed(self.source(request), organisation, name)
+        earlier = self.bind(request)
+        if earlier is not None:
+            self.store.session_end(earlier.tenant, earlier.digest)
+        at = now()
+        t = seconds(at)
+        secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
+        self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                               written(t - SESSION_MOST))
+        self.store.record_add(tenant, name, words.RECORD_SIGNED_IN, at)
+        response = redirect("/fleet")
+        self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
+        self.end_cookie(request, response, FORM_COOKIE)
+        return response
+
+    def sign_out(self, request, form):
+        seat = self.bind(request)
+        if seat is None:
+            return redirect("/sign-in")
+        self.check_post(request, form, seat.form)
+        self.store.session_end(seat.tenant, seat.digest)
+        self.store.record_add(seat.tenant, seat.account, words.RECORD_SIGNED_OUT, now())
+        response = redirect("/sign-in")
+        self.end_cookie(request, response, SESSION_COOKIE)
+        return response
+
+    # the pages of a session: every store call passes seat.tenant
+
+    def fleet(self, request, form, seat):
+        at = now()
+        t = seconds(at)
+        alarms = self.store.alarms(seat.tenant, at)
+        held = self.store.endpoints(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1)
+        more, held = len(held) > PAGE, held[:PAGE]
+        rows = []
+        for e in held:
+            rows.append({"name": e["name"], "href": "/endpoint?" + urllib.parse.urlencode({"name": e["name"]}),
+                         "state": state_of(e["heard"], e["quiet"], t), "heard": e["heard"],
+                         "since": words.ago(t - seconds(e["heard"])), "beat": words.beat(e["beat"]),
+                         "breaks": e["breaks"], "engine": e["engine"], "policy": e["policy"],
+                         "blind": words.blind_count(len(e["blind"]))})
+        rows.sort(key=lambda r: (r["state"] == "active" and not r["breaks"], r["name"]))
+        after = "/fleet?" + urllib.parse.urlencode({"after": held[-1]["name"]}) if more else None
+        return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after)
+
+    def endpoint(self, request, form, seat):
+        name = name_param(request, "name")
+        held = self.store.endpoint(seat.tenant, name) if name is not None else None
+        if held is None:
+            raise HTTPException(404)
+        t = seconds(now())
+        before = seq_param(request, "before")
+        rows = self.store.events(seat.tenant, endpoint=name, newest=True, before=before, limit=PAGE + 1)
+        more, rows = len(rows) > PAGE, [shown(r) for r in rows[:PAGE]]
+        base = {"name": name}
+        older = "/endpoint?" + urllib.parse.urlencode(dict(base, before=rows[-1]["seq"])) if more else None
+        about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
+                 "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
+                 "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"]}
+        return self.page("endpoint.html", seat, "endpoint", about=about, rows=rows, older=older,
+                         newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None)
+
+    def findings(self, request, form, seat):
+        before = seq_param(request, "before")
+        rows = self.store.events(seat.tenant, alarmed=True, newest=True, before=before, limit=PAGE + 1)
+        more, rows = len(rows) > PAGE, [shown(r) for r in rows[:PAGE]]
+        older = "/findings?" + urllib.parse.urlencode({"before": rows[-1]["seq"]}) if more else None
+        return self.page("findings.html", seat, "findings", rows=rows, older=older, kinds=ALARM_KINDS,
+                         paged=before is not None)
+
+    def record(self, request, form, seat):
+        before = seq_param(request, "before")
+        rows = self.store.record(seat.tenant, newest=True, before=before, limit=PAGE + 1)
+        more, rows = len(rows) > PAGE, rows[:PAGE]
+        problems, low, high = [], 0, 0
+        if rows:
+            low, high = rows[-1]["seq"], rows[0]["seq"]
+            problems = self.store.record_check(seat.tenant, after=low - 1, limit=len(rows))
+        older = "/record?" + urllib.parse.urlencode({"before": low}) if more else None
+        return self.page("record.html", seat, "record", rows=rows, problems=problems, low=low, high=high,
+                         older=older, paged=before is not None)
+
+    def accounts(self, request, form, seat):
+        may = seat.role in CAN["account_add"]
+        message, tone, status = None, "calm", 200
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if not may:
+                raise HTTPException(403)
+            name, role = field(form, "name", store.NAME), field(form, "role", store.WORD)
+            password, again, mine = field(form, "password"), field(form, "again"), field(form, "mine")
+            me = self.store.account(seat.tenant, seat.account)
+            if me is None or not same(password_digest(mine[:PASSWORD_MOST], me["salt"], me["kdf"]), me["digest"]):
+                message, tone, status = words.OWN_PASSWORD_WRONG, "alarm", 403
+            else:
+                message = name_problem(name) or (None if role in store.ROLES else words.ROLE_WRONG) or (
+                    password_problem(password, again))
+                if message is None:
+                    salt = secrets.token_hex(SALT_BYTES)
+                    digest = password_digest(password, salt)
+                    try:
+                        self.store.account_add(seat.tenant, name, role, kdf(), salt, digest, now(),
+                                               (seat.account, words.record_account_added(name, role)))
+                    except store.StoreError:
+                        message, tone, status = words.ACCOUNT_HELD, "alarm", 400
+                    else:
+                        message = words.ACCOUNT_ADDED
+                else:
+                    tone, status = "alarm", 400
+        rows = self.store.accounts(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1)
+        more, rows = len(rows) > PAGE, rows[:PAGE]
+        after = "/accounts?" + urllib.parse.urlencode({"after": rows[-1]["name"]}) if more else None
+        return self.page("accounts.html", seat, "accounts", status, rows=rows, may=may, roles=store.ROLES,
+                         message=message, tone=tone, more=after)
+
+
+class Guard:
+    """Decision 7, round the whole app: HEADERS on every answer (and HSTS under a certificate or an origin); a
+    fault answered by the error page alone, or by its number where even that failed, and logged by its kind
+    alone; one log line for each request: its method, the route's fixed path (or words for a path no route has)
+    and its status."""
+
+    def __init__(self, inner, console):
+        self.inner = inner
+        self.console = console
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.inner(scope, receive, send)
+            return
+        https = scope.get("scheme") == "https" or self.console.origin is not None
+        said = {}
+
+        async def sending(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in HEADERS + ((HSTS,) if https else ()):
+                    headers[name] = value
+                said["status"] = message["status"]
+            await send(message)
+
+        where = "%s %s" % (scope.get("method") if scope.get("method") in METHODS else "-",
+                           scope.get("path") if scope.get("path") in PATHS else words.OTHER_PATH)
+        try:
+            await self.inner(scope, receive, sending)
+        except Exception as exc:
+            LOG.error(words.LOG_FAULT, where, type(exc).__name__)
+            if "status" not in said:
+                await Response(b"500", status_code=500, media_type="text/plain")(scope, receive, sending)
+            return
+        LOG.info(words.LOG_ANSWER, where, said.get("status", 0))
+
+
+def app(s, origin=None):
+    """The console over the store s, as an ASGI app (the console itself is its .console)."""
+    console = Console(s, origin)
+    inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
+                                                                   Exception: console.fault},
+                      max_body_size=BODY_MOST)
+    return Guard(inner, console)
+
+
+def console_log(stream=None):
+    """B-6: the console's logger given a handler of its own (info and above, to the standard error), once."""
+    for handler in LOG.handlers:
+        if getattr(handler, "raqib2", False):
+            return handler
+    handler = logging.StreamHandler(stream if stream is not None else sys.stderr)
+    handler.raqib2 = True
+    handler.setFormatter(logging.Formatter("%(asctime)s raqib2 %(levelname)s %(message)s"))
+    LOG.addHandler(handler)
+    LOG.setLevel(logging.INFO)
+    return handler
+
+
+def serve(application, host, port, cert=None, key=None, origin=None):
+    """Serve the app with uvicorn; it refuses an address beyond loopback without a certificate, and behind an
+    origin any but loopback (B-3, B-10). The console's logger has its handler; uvicorn's access log and server
+    header are off, and no forwarded header is trusted by uvicorn itself."""
+    loopback = ipaddress.ip_address(host).is_loopback
+    if (cert is None or origin is not None) and not loopback:
+        raise ValueError("the console listens beyond loopback only under a certificate of its own, and behind an "
+                         "origin on loopback alone")
+    console_log()
+    uvicorn.run(application, host=host, port=port, ssl_certfile=cert, ssl_keyfile=key, access_log=False,
+                server_header=False, proxy_headers=False, log_level="info")

@@ -1,0 +1,887 @@
+"""ADR-0002 with its Amendment A, and ADR-0003's store: the server's store, on SQLite and on each database
+RAQIB2_TEST_DATABASES names. None skips."""
+
+import ast
+import inspect
+import os
+import threading
+
+import pytest
+from raqib import event
+
+import server_fixtures as fx
+from raqib2 import cli
+from raqib2.server import store
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STORE_PY = os.path.join(ROOT, "raqib2", "server", "store.py")
+ARABIC = "".join(chr(c) for c in (0x0645, 0x0646, 0x0638, 0x0645, 0x0629))   # a word of five letters, two bytes each
+
+
+@pytest.fixture(params=fx.PARAMS, ids=fx.IDS)
+def url(request, tmp_path):
+    yield from fx.database(request.param, tmp_path)
+
+
+def python_files():
+    for folder in ("raqib2", "tools", "tests"):
+        for base, _dirs, names in os.walk(os.path.join(ROOT, folder)):
+            for name in names:
+                if name.endswith(".py"):
+                    yield os.path.join(base, name)
+
+
+def imports(path):
+    with open(path, "rb") as handle:
+        tree = ast.parse(handle.read())
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.update(alias.name.partition(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            found.add(node.module.partition(".")[0])
+    return found, tree
+
+
+def tenant_of(s, name="Alpha organisation", at=None):
+    tenant = store.new_tenant_id()
+    s.tenant_add(tenant, name, at or fx.at(0))
+    return tenant
+
+
+# --- decision 1: one layer, and no SQL outside it ----------------------------------------------------------------
+
+def test_only_the_store_imports_the_database_library_and_nothing_imports_a_driver():
+    library, drivers = [], []
+    for path in python_files():
+        names, _tree = imports(path)
+        if "sqlalchemy" in names:
+            library.append(os.path.relpath(path, ROOT).replace(os.sep, "/"))
+        if names & {"psycopg", "psycopg2", "sqlite3", "pymysql", "MySQLdb", "pyodbc", "oracledb"}:
+            drivers.append(path)
+    assert library == ["raqib2/server/store.py"]
+    assert drivers == []
+
+
+def test_the_store_writes_no_sql_by_hand_and_reads_no_clock():
+    names, tree = imports(STORE_PY)
+    assert not names & {"time", "datetime", "sqlite3"}
+    by_hand = {"text", "literal_column", "literal", "DDL", "column", "table", "exec_driver_sql", "TextClause"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            assert not {alias.name for alias in node.names} & by_hand
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in by_hand | {"now", "utcnow", "today", "monotonic", "perf_counter"}, node.attr
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "execute":
+            assert not (node.args and isinstance(node.args[0], ast.Constant)), "SQL by hand"
+
+
+def test_millis_is_the_civil_calendar_worked_by_hand():
+    assert store.millis("1970-01-01T00:00:00.000Z") == 0
+    assert store.millis("2026-11-28T10:00:00.250Z") == 1795860000250
+    assert store.millis("2000-03-01T00:00:00.000Z") - store.millis("2000-02-28T00:00:00.000Z") == 2 * 86400000
+
+
+# --- decision 2 and 7: the lists by name; the databases of a run (A-6) -------------------------------------------
+
+def test_supported_and_written_for_are_two_lists_apart_by_name():
+    assert store.SUPPORTED == ("sqlite", "postgresql")
+    assert store.WRITTEN_FOR == ("mysql", "mariadb", "mssql", "oracle")
+    assert not set(store.SUPPORTED) & set(store.WRITTEN_FOR)
+
+
+def test_the_databases_of_a_run_are_sqlite_and_each_one_given():
+    given = os.environ.get("RAQIB2_TEST_DATABASES", "").split()
+    assert fx.IDS[0] == "sqlite" and fx.PARAMS == list(range(1 + len(given)))
+    assert [store.kind(u) for u in given] == [i.split("-", 1)[1] for i in fx.IDS[1:]]
+
+
+def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
+    at = fx.sqlite_url(tmp_path)
+    store.make(at).close()
+    before = fx.held_tables(at)
+    with pytest.raises(fx.GivenNotEmpty, match="holds %d table" % len(before)):
+        fx.refuse_held(at)
+    assert fx.held_tables(at) == before
+    assert not hasattr(store, "drop")   # A-5: drop left the product; the tests keep their own
+
+
+# --- decision 5: the schema has a number, in one row under its key ------------------------------------------------
+
+def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
+    with store.open(url) as s:
+        assert s.version == store.VERSION == 1
+    with store.open(url) as s:
+        assert s.version == store.VERSION
+    assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
+
+
+def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
+    store.open(url).close()
+    monkeypatch.setattr(store, "VERSION", 0)
+    for opening in (store.open, store.open_source):
+        with pytest.raises(store.StoreError, match="newer than this store knows"):
+            opening(url)
+
+
+def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
+    store.open(url).close()
+    steps = []
+    monkeypatch.setattr(store, "VERSION", 3)
+    monkeypatch.setattr(store, "STEPS", {2: lambda c: steps.append(2)})
+    with pytest.raises(store.StoreError, match="no step moves a schema of version 1"):
+        store.open(url)
+    monkeypatch.setattr(store, "STEPS", {1: lambda c: steps.append(1), 2: lambda c: steps.append(2)})
+    with pytest.raises(store.StoreError, match="older than this store's"):
+        store.open_source(url)
+    assert steps == []
+    with store.open(url) as s:
+        assert s.version == 3
+    assert steps == [1, 2]
+    with store.open(url) as s:
+        assert s.version == 3
+    assert steps == [1, 2]
+
+
+# --- A-2: a database the store cannot use ------------------------------------------------------------------------
+
+class Failing:
+    """A stand-in engine whose first connection fails as a driver can, outside the library's own errors."""
+
+    dialect = type("Dialect", (), {"name": "sqlite"})()
+
+    def connect(self):
+        raise TypeError("a driver's own failure, with a value in it")
+
+    def dispose(self):
+        pass
+
+
+def test_a_first_connection_that_fails_is_said_in_the_store_s_words_and_every_command_ends_2(tmp_path, monkeypatch,
+                                                                                            capsys):
+    monkeypatch.setattr(store, "create_engine", lambda *a, **k: Failing())
+    at = fx.sqlite_url(tmp_path)
+    for opening in (store.open, store.open_source, store.open_empty, store.make):
+        with pytest.raises(store.StoreError) as got:
+            opening(at)
+        assert "value in it" not in str(got.value)
+        assert str(got.value) in ("cannot use the database of the kind sqlite: its first connection failed "
+                                  "(TypeError)", "no database is at the source (a SQLite file that is not there is "
+                                                 "not made)")
+    for argv in (["db", "copy", "--from", at, "--to", fx.sqlite_url(tmp_path, "t.db")],
+                 ["server", "init", "--db", at, "--organisation", "Alpha organisation"],
+                 ["server", "run", "--db", at]):
+        assert cli.main(argv) == 2, argv
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_a_database_that_keeps_text_in_another_encoding_is_refused_in_plain_words(tmp_path, monkeypatch):
+    real = store.func.lower
+    monkeypatch.setattr(store, "ENCODING", {"sqlite": ("SQL_ASCII", ("UTF8",))})
+    monkeypatch.setattr(store, "func", type("Func", (), {"current_setting": staticmethod(real),
+                                                         "count": store.func.count, "max": store.func.max})())
+    with pytest.raises(store.StoreError, match="keeps its text in the encoding sql_ascii; the store needs UTF8"):
+        store.open(fx.sqlite_url(tmp_path))
+    assert store.CONNECT["postgresql"] == {"client_encoding": "UTF8"}
+
+
+# --- decision 6 and A-3: tenants, endpoints, names compared exactly, bounds in bytes -----------------------------
+
+def test_a_tenant_is_held_once_under_its_id_and_its_name_once_exactly(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        assert len(tenant) == 32 and tenant != store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        with pytest.raises(store.StoreError, match="id is held already"):
+            s.tenant_add(tenant, "Another name", fx.at(1))
+        with pytest.raises(store.StoreError, match="name is held already"):
+            s.tenant_add(store.new_tenant_id(), "Alpha organisation", fx.at(1))
+        others = ["alpha organisation", "Alpha organisation ", ARABIC + " organisation"]
+        for name in others:
+            s.tenant_add(store.new_tenant_id(), name, fx.at(2))
+        assert len({s.tenant_named(n) for n in ["Alpha organisation"] + others}) == 4
+        assert s.tenant(tenant) == {"tenant": tenant, "name": "Alpha organisation", "made": fx.at(0)}
+        assert s.tenant(s.tenant_named(others[2]))["name"] == others[2]
+        with pytest.raises(store.StoreError, match="32 hexadecimal"):
+            s.tenant("not an id")
+
+
+def test_an_endpoint_is_held_with_its_versions_what_it_cannot_see_and_when_it_was_heard(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        with pytest.raises(store.Unknown):
+            s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(0))
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", ["the Windows record"], fx.at(1))
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-2", [ARABIC], fx.at(2))
+        s.endpoint_heard(tenant, "another.example", "0.16.0", "p-1", ["a", "b"], fx.at(3))
+        assert s.endpoint(tenant, "ep.example") == {
+            "tenant": tenant, "key": store.name_key("ep.example"), "name": "ep.example", "engine": "0.17.0",
+            "policy": "p-2", "heard": fx.at(2), "beat": store.BEAT, "breaks": 0, "blind": [ARABIC],
+            "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000}
+        assert [e["name"] for e in s.endpoints(tenant)] == ["another.example", "ep.example"]
+        assert s.endpoint(tenant, "none.example") is None
+
+
+def test_names_that_differ_only_by_case_or_a_space_at_the_end_are_apart_on_every_product(url):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        names = ["ep.example", "EP.example", "ep.example ", ARABIC + ".example"]
+        for i, name in enumerate(names):
+            s.endpoint_heard(tenant, name, "0.17.0", "p-%d" % i, [], fx.at(i))
+        assert sorted(e["name"] for e in s.endpoints(tenant)) == sorted(names)
+        assert [s.endpoint(tenant, n)["policy"] for n in names] == ["p-0", "p-1", "p-2", "p-3"]
+        seen, after = [], None
+        while True:
+            page = s.endpoints(tenant, after=after, limit=1)
+            if not page:
+                break
+            seen.append(page[0]["name"])
+            after = page[0]["name"]
+        assert sorted(seen) == sorted(names) and len(seen) == 4
+        for name in ("one", "ONE", "one "):
+            s.account_add(tenant, name, "auditor", fx.KDF, fx.SALT, fx.SECRET, fx.at(9), ("maker", "made"))
+        assert sorted(a["name"] for a in s.accounts(tenant)) == sorted(["one", "ONE", "one "])
+
+
+def test_bounds_are_counted_in_bytes_of_utf8(url):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        fits, too_long = ARABIC * 20, ARABIC * 20 + chr(0x0645)   # 200 bytes, and 202
+        s.endpoint_heard(tenant, fits, "0.17.0", "p-1", [], fx.at(1))
+        assert s.endpoint(tenant, fits)["name"] == fits
+        with pytest.raises(store.StoreError, match="1 to 200 bytes of UTF-8"):
+            s.endpoint_heard(tenant, too_long, "0.17.0", "p-1", [], fx.at(1))
+        s.record_add(tenant, ARABIC, ARABIC * 400, fx.at(2))
+        assert s.record(tenant)[0]["what"] == ARABIC * 400 and s.record_check(tenant) == []
+
+
+def test_an_endpoint_keeps_the_beat_it_last_said_and_the_default_where_it_never_said_one(url):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(1))
+        assert s.endpoint(tenant, "ep.example")["beat"] == store.BEAT == 60
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(2), beat=20.0)
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(3))
+        held = s.endpoint(tenant, "ep.example")
+        assert held["beat"] == 20 and held["quiet"] == store.millis(fx.at(3)) + 60000
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(4), beat=0.5)
+        assert s.endpoint(tenant, "ep.example")["beat"] == 1
+        for wrong in (0, -1, True, "60", store.BEAT_MOST + 1):
+            with pytest.raises(store.StoreError, match="beat"):
+                s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(5), beat=wrong)
+
+
+def test_the_alarms_are_counts_of_their_own(url, tmp_path):
+    with store.open(url) as s:
+        a = fx.fill(s, tmp_path)
+        tenant = a["tenant"]
+        s.endpoint_heard(tenant, "quiet.example", "0.17.0", "p-1", [], fx.at(0), beat=10)
+        assert s.alarms(tenant, fx.at(30)) == {"endpoints": 2, "silent": 0, "broken": 1}
+        assert s.alarms(tenant, fx.at(31)) == {"endpoints": 2, "silent": 1, "broken": 1}
+        assert s.alarms(tenant, fx.at(0, 9)) == {"endpoints": 2, "silent": 2, "broken": 1}
+        assert s.endpoint(tenant, a["endpoint"])["breaks"] == 2   # the fourth line, and the line that is no event
+
+
+# --- decision 6 and A-3: events, kept as their bytes, taken once; a break kept with its reason ----------------
+
+def held(url, tmp_path, word="alpha"):
+    s = store.open(url)
+    tenant = tenant_of(s)
+    s.endpoint_heard(tenant, "ep.example", fx.ENGINE_VERSION, "p-1", [], fx.at(0))
+    lines = fx.written_run(tmp_path / ("%s.jsonl" % word), "%s-run" % word, "host.example", 6)
+    return s, tenant, lines
+
+
+def test_a_run_the_engine_wrote_is_taken_whole_line_by_line(url, tmp_path):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        got = [s.take(tenant, "ep.example", line, fx.at(10 + i)) for i, line in enumerate(lines)]
+        assert [g["answer"] for g in got] == ["taken"] * 6 and [g["broken"] for g in got] == [None] * 6
+        assert [g["after"] for g in got] == [None] + [event.digest(x) for x in lines[:-1]]
+        rows = s.events(tenant)
+        assert [r["line"] for r in rows] == lines and all(isinstance(r["line"], bytes) for r in rows)
+        assert [(r["host"], r["run"], r["n"], r["kind"]) for r in rows] == [
+            ("host.example", "alpha-run", n, "watch") for n in range(1, 7)]
+        key = (store.name_key("ep.example"), store.run_key("host.example", "alpha-run"))
+        assert s.copy_heads(tenant) == {key: {"held": event.digest(lines[-1]), "worked": event.digest(lines[-1])}}
+        assert [c["state"] for c in event.chains(lines)] == [event.WHOLE]
+
+
+def test_a_line_held_is_answered_as_held_and_taken_once(url, tmp_path):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        first = s.take(tenant, "ep.example", lines[0], fx.at(10))
+        for again in (lines[0], lines[0] + b"\n", lines[0] + b"\r\n", lines[0].decode("ascii")):
+            assert s.take(tenant, "ep.example", again, fx.at(11)) == dict(first, answer="held")
+        assert s.copy_count(tenant, "events") == 1
+        assert s.events(tenant)[0]["received"] == fx.at(10)
+
+
+def test_the_time_of_receipt_is_beside_the_line_and_never_in_it(url, tmp_path):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        s.take(tenant, "ep.example", lines[0], fx.at(59, 9))
+        (row,) = s.events(tenant)
+        assert row["received"] == fx.at(59, 9) and row["line"] == lines[0]
+        assert fx.at(59, 9).encode("ascii") not in row["line"] and row["digest"] == event.digest(lines[0])
+        for bad in ("2026-11-28 10:00:00", "2026-11-28T10:00:00Z", 1764324000, None):
+            with pytest.raises(store.StoreError, match="one written form"):
+                s.take(tenant, "ep.example", lines[1], bad)
+        assert s.copy_count(tenant, "events") == 1
+
+
+def test_a_line_that_does_not_continue_its_run_is_kept_and_marked_a_break_as_the_engine_finds_it(url, tmp_path):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        sent = [lines[0], lines[1], lines[3], lines[4]]   # the third never arrives (a hole the queue left)
+        got = [s.take(tenant, "ep.example", line, fx.at(10 + i)) for i, line in enumerate(sent)]
+        assert [g["broken"] for g in got] == [None, None, "names", None]
+        assert got[2]["after"] == event.digest(lines[1])
+        (walk,) = event.chains(sent)
+        assert [p["line"] for p in walk["problems"]] == [3] and walk["problems"][0]["why"] == "names"
+        assert [r["reason"] for r in s.events(tenant)] == [None, None, "names", None]
+        late = fx.written_run(tmp_path / "late.jsonl", "late-run", "host.example", 3)[1:]   # begun before
+        assert s.take(tenant, "ep.example", late[0], fx.at(20))["broken"] == "names"
+        assert s.take(tenant, "ep.example", late[1], fx.at(21))["broken"] is None
+        assert s.copy_count(tenant, "events") == 6 and s.endpoint(tenant, "ep.example")["breaks"] == 2
+
+
+def test_a_line_without_prev_or_with_one_not_of_its_shape_or_beginning_again_is_a_break(url, tmp_path):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        s.take(tenant, "ep.example", lines[0], fx.at(10))
+        s.take(tenant, "ep.example", lines[1], fx.at(11))
+        obj = event.chained(event.watch_start({}, event.facts(
+            {"run": "alpha-run", "mode": "host"}, host="host.example", beat=60.0), fx.at(3), 3, rev=3), "x")
+        bad_prev = event.line(obj)
+        no_prev = event.line({k: v for k, v in obj.items() if k != "prev"})
+        again = event.line(dict(obj, prev=event.FIRST))
+        assert s.take(tenant, "ep.example", bad_prev, fx.at(12))["broken"] == "prev"
+        assert s.take(tenant, "ep.example", no_prev, fx.at(13))["broken"] == "none"
+        assert s.take(tenant, "ep.example", again, fx.at(14))["broken"] == "names"
+        assert s.copy_count(tenant, "events") == 5
+        reasons = [r["reason"] for r in s.events(tenant)]
+        assert reasons[2] == "prev" and reasons[3] in (event.UNCHAINED, event.TAKEN, "no prev")
+
+
+def test_the_samples_that_differ_by_product_are_kept_the_same_on_this_one(url, tmp_path):
+    s, tenant, _lines = held(url, tmp_path)
+    with s:
+        long_line = b'{"kind":"note","pad":"' + b"x" * 200000 + b'"}'
+        samples = [(b"not json", "not a JSON object"), (b"[1, 2]", "not a JSON object"),
+                   (b"caf\xc3\xa9", "not ASCII"), (b"{}\n{}", "not one line"), (b"", "empty"),
+                   (b'{"a":1}\x00', "not a JSON object"), (b"\x00", "not a JSON object"),
+                   (long_line, None), (b'{"kind": "watch"}', None)]
+        for raw, reason in samples:
+            got = s.take(tenant, "ep.example", raw, fx.at(10))
+            assert got["answer"] == "taken" and got["broken"] == store.NOT_AN_EVENT, raw[:20]
+            assert s.take(tenant, "ep.example", raw, fx.at(11))["answer"] == "held"
+        rows = s.events(tenant)
+        assert [r["line"] for r in rows] == [raw for raw, _r in samples]
+        assert [r["digest"] for r in rows] == [event.digest(raw) for raw, _r in samples]
+        assert [r["reason"] for r in rows][:7] == [r for _raw, r in samples][:7]
+        assert rows[7]["reason"].startswith("schema: must be raqib-event/1")   # the engine's own words
+        assert rows[8]["reason"].startswith("schema: must be raqib-event/1")
+        assert {r["run"] for r in rows} == {None} and s.copy_heads(tenant) == {}
+
+
+def test_a_line_of_an_endpoint_the_tenant_does_not_hold_is_refused_and_runs_are_each_endpoint_s_own(url, tmp_path):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        with pytest.raises(store.Unknown, match="no endpoint of that name"):
+            s.take(tenant, "other.example", lines[0], fx.at(10))
+        s.endpoint_heard(tenant, "other.example", fx.ENGINE_VERSION, "p-1", [], fx.at(10))
+        for name in ("ep.example", "other.example"):
+            assert s.take(tenant, name, lines[0], fx.at(11)) == {
+                "answer": "taken", "seq": s.copy_count(tenant, "events"), "broken": None, "after": None}
+        assert len(s.copy_heads(tenant)) == 2
+
+
+# --- A-1: one writer of a tenant at a time -----------------------------------------------------------------------
+
+def asking_again(call):
+    while True:
+        try:
+            return call()
+        except store.Conflict:
+            continue
+
+
+def test_writers_at_once_are_one_after_another_and_no_line_is_judged_against_a_stale_head(url, tmp_path):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        runs = {}
+        for i in range(3):
+            name = "ep%d.example" % i
+            s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], fx.at(0))
+            runs[name] = fx.written_run(tmp_path / ("r%d.jsonl" % i), "run-%d" % i, "host%d.example" % i, 8)
+        answers, failures = [], []
+
+        def send(name, lines):
+            try:
+                for line in lines:
+                    answers.append(asking_again(lambda: s.take(tenant, name, line, fx.at(5)))["answer"])
+            except Exception as exc:   # a failure of a thread is the test's failure
+                failures.append(repr(exc))
+
+        def act():
+            try:
+                for i in range(8):
+                    asking_again(lambda: s.record_add(tenant, "admin", "act %d" % i, fx.at(6)))
+                    asking_again(lambda: s.endpoint_heard(tenant, "ep0.example", fx.ENGINE_VERSION, "p-%d" % i, [],
+                                                          fx.at(7)))
+            except Exception as exc:
+                failures.append(repr(exc))
+
+        same = runs["ep1.example"][0]
+        threads = [threading.Thread(target=send, args=item) for item in runs.items()]
+        threads += [threading.Thread(target=act)]
+        threads += [threading.Thread(target=send, args=("ep1.example", [same])) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert failures == []
+        rows = s.events(tenant)
+        assert [r["seq"] for r in rows] == list(range(1, 25))
+        assert answers.count("taken") == 24 and answers.count("held") == 4
+        by_run = {}
+        for r in rows:
+            by_run.setdefault(r["endpoint"], []).append(r)
+        for name, held_rows in by_run.items():
+            sent = [r for r in held_rows]
+            assert [r["line"] for r in sent] == runs[name], name
+        assert [r for r in rows if r["broken"] is not None] == []   # no line judged against a stale head
+        assert s.record_check(tenant) == [] and len(s.record(tenant)) == 8
+        assert s.endpoint(tenant, "ep0.example")["policy"] == "p-7"
+
+
+def test_a_take_ends_taken_held_or_a_conflict_and_twice_is_said_of_a_held_line_alone(url, tmp_path, monkeypatch):
+    s, tenant, lines = held(url, tmp_path)
+    with s:
+        real = store.Store._lock
+
+        def busy(c, t):
+            raise store.OperationalError("statement", {}, Exception("the database is locked"))
+
+        monkeypatch.setattr(store.Store, "_lock", staticmethod(busy))
+        with pytest.raises(store.Conflict, match="ask again") as got:
+            s.take(tenant, "ep.example", lines[0], fx.at(1))
+        assert "twice" not in str(got.value) and "locked" not in str(got.value)
+        monkeypatch.setattr(store.Store, "_lock", staticmethod(real))
+        assert s.take(tenant, "ep.example", lines[0], fx.at(2))["answer"] == "taken"
+        assert s.events(tenant)[0]["received"] == fx.at(2)
+
+
+# --- decision 6: the administrators' record ----------------------------------------------------------------------
+
+def test_the_record_is_chained_as_events_are_and_only_added_to(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        with pytest.raises(store.Unknown):
+            s.record_add(tenant, "admin", "an act", fx.at(0))
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        assert s.record_check(tenant) == []
+        added = [s.record_add(tenant, "admin", "act %d" % i, fx.at(i)) for i in range(1, 4)]
+        assert [a["prev"] for a in added] == [event.FIRST] + [a["digest"] for a in added[:-1]]
+        assert all(a["digest"] == event.digest(a["line"]) for a in added)
+        assert [r["line"] for r in s.record(tenant)] == [a["line"] for a in added]
+        assert s.record_check(tenant) == [] and s.record_check(tenant, after=1, limit=2) == []
+        assert '"tenant":"%s"' % tenant in added[0]["line"]
+        public = sorted(n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v))
+        assert [n for n in public if "record" in n] == ["record", "record_add", "record_check"]
+        with pytest.raises(store.StoreError, match="only into a store opened empty"):
+            s.copy_put(tenant, "record", [])
+
+
+def test_an_entry_changed_in_the_database_or_a_gap_in_its_numbers_is_a_problem_of_the_record(url):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        for i in range(1, 6):
+            s.record_add(tenant, "admin", "act %d" % i, fx.at(i))
+    fx.tamper(url, lambda st: st.update(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 3)
+              .values(what="act changed"))
+    fx.tamper(url, lambda st: st.delete(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 4))
+    with store.open(url) as s:
+        problems = s.record_check(tenant)
+        assert "entry 3: its line is not its row's" in problems and "entry 4: numbered 5" in problems
+        assert s.record_check(tenant, after=4, limit=1) == ["entry 4: not there"]
+        assert s.record_check(tenant, after=1, limit=1) == []
+
+
+# --- decision 4's source: a store opened to be read refuses every writer (A-5) -----------------------------------
+
+def writers(r, tenant, filled, other):
+    """A call of every writing method of the store, and of every module function that writes, on a Source."""
+    judge = lambda side, failed, last: 0
+    return {
+        "tenant_add": lambda: r.tenant_add(other, "Beta organisation", fx.at(0)),
+        "first_run_take": lambda: r.first_run_take(fx.SECRET, "admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(0),
+                                                   ("admin", "an act")),
+        "attempt": lambda: r.attempt("192.0.2.10", "Alpha organisation", "admin", fx.at(0), fx.at(0), judge),
+        "attempt_passed": lambda: r.attempt_passed("192.0.2.10", "Alpha organisation", "admin"),
+        "endpoint_heard": lambda: r.endpoint_heard(tenant, filled["endpoint"], "9.9.9", "p-9", [], fx.at(0)),
+        "take": lambda: r.take(tenant, filled["endpoint"], filled["lines"][2], fx.at(0)),
+        "record_add": lambda: r.record_add(tenant, "admin", "an act", fx.at(0)),
+        "account_add": lambda: r.account_add(tenant, "admin", "auditor", fx.KDF, fx.SALT, fx.SECRET, fx.at(0),
+                                             ("admin", "an act")),
+        "session_add": lambda: r.session_add(tenant, fx.SECRET, "admin", "form", fx.at(0), fx.at(0), fx.at(0)),
+        "session_used": lambda: r.session_used(tenant, fx.SECRET, fx.at(0)),
+        "session_end": lambda: r.session_end(tenant, fx.SECRET),
+        "copy_put": lambda: r.copy_put(tenant, "record", []),
+    }
+
+
+def test_a_store_opened_to_be_read_refuses_every_writer_and_the_module_s_writers_refuse_it(url, tmp_path):
+    with store.open(url) as s:
+        filled = fx.fill(s, tmp_path)
+        before = fx.everything(s, filled["tenant"])
+    tenant, other = filled["tenant"], store.new_tenant_id()
+    with store.open_source(url) as r:
+        assert r.read_only and not r.copying and isinstance(r, store.Source)
+        calls = writers(r, tenant, filled, other)
+        public = {n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v)}
+        assert set(calls) == {n for n in public if getattr(getattr(store.Store, n), "writes", False)}
+        for name, write in calls.items():
+            with pytest.raises(store.StoreError, match="opened to be read|opened empty for a copy"):
+                write()
+        with pytest.raises(store.StoreError, match="only a copy's target"):
+            store.copied(r)
+        for opening in (store.make, store.open_empty):
+            with pytest.raises(store.StoreError, match="not empty"):
+                opening(url)
+        assert fx.everything(r, tenant) == before and r.provider_tenants() == [tenant]
+
+
+def test_a_source_that_is_not_there_is_refused_and_not_made(tmp_path):
+    with pytest.raises(store.StoreError, match="no database is at the source"):
+        store.open_source(fx.sqlite_url(tmp_path, "none.db"))
+    assert not (tmp_path / "none.db").exists()
+
+
+def test_a_copy_s_target_is_refused_by_every_other_opening_until_its_mark_is_taken_away(url):
+    target = store.open_empty(url)
+    try:
+        assert target.copying
+        for opening in (store.open, store.open_source):
+            with pytest.raises(store.StoreError, match="marked as being copied"):
+                opening(url)
+        store.copied(target)
+    finally:
+        target.close()
+    store.open(url).close()
+
+
+# --- ADR-0003: the first run, accounts, sessions, attempts (A-2, A-3, B-1, B-10) ----------------------------------
+
+def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
+    with store.make(url) as s:
+        assert s.first_run_open() is False
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0), code="11" * 32)
+        with pytest.raises(store.StoreError, match="first-run code is kept already"):
+            s.tenant_add(store.new_tenant_id(), "Beta organisation", fx.at(1), code="22" * 32)
+        assert s.tenant_named("Alpha organisation") == tenant and s.tenant_named("Beta organisation") is None
+        assert s.first_run_open() is True and s.first_run_open("11" * 32) is True
+        assert s.first_run_open("22" * 32) is False
+        take = lambda code: s.first_run_take(code, "first-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2),
+                                             ("first-admin", "the first run"))
+        with pytest.raises(store.StoreError, match="no first run is open with that code"):
+            take("22" * 32)
+        assert s.first_run_open() is True and s.accounts(tenant) == []
+        assert take("11" * 32) == {"tenant": tenant, "name": "Alpha organisation"}
+        assert s.first_run_open() is False and s.first_run_open("11" * 32) is False
+        with pytest.raises(store.StoreError, match="no first run is open with that code"):
+            take("11" * 32)
+        assert s.accounts(tenant) == [{"name": "first-admin", "role": "administrator", "made": fx.at(2),
+                                       "maker": "first-admin"}]
+        assert [r["what"] for r in s.record(tenant)] == ["the first run"] and s.record_check(tenant) == []
+    with pytest.raises(store.StoreError, match="not empty"):
+        store.make(url)
+
+
+def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
+    with store.make(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0), code="11" * 32)
+        got = []
+
+        def take(i):
+            try:
+                got.append(s.first_run_take("11" * 32, "admin-%d" % i, fx.KDF, fx.SALT, fx.SECRET, fx.at(1),
+                                            ("admin-%d" % i, "the first run"))["tenant"])
+            except store.StoreError as exc:
+                got.append(type(exc).__name__)
+
+        threads = [threading.Thread(target=take, args=(i,)) for i in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert got.count(tenant) == 1 and len(got) == 6
+        assert len(s.accounts(tenant)) == 1 and len(s.record(tenant)) == 1
+
+
+def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_it(url):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        add = lambda name, role: s.account_add(tenant, name, role, fx.KDF, fx.SALT, fx.SECRET, fx.at(1),
+                                                ("maker", "made %s" % name))
+        add("one", "analyst")
+        with pytest.raises(store.StoreError, match="held in this tenant already"):
+            add("one", "auditor")
+        with pytest.raises(store.StoreError, match="role: one of administrator, analyst, auditor"):
+            add("two", "owner")
+        assert s.account(tenant, "one") == {"tenant": tenant, "name": "one", "role": "analyst", "kdf": fx.KDF,
+                                            "salt": fx.SALT, "digest": fx.SECRET, "made": fx.at(1), "maker": "maker"}
+        assert set(s.accounts(tenant)[0]) == {"name", "role", "made", "maker"}
+        assert [r["what"] for r in s.record(tenant)] == ["made one"]
+        assert store.ROLES == ("administrator", "analyst", "auditor")
+
+
+def test_a_session_is_a_row_named_by_a_digest_swept_and_bounded(url):
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        with pytest.raises(store.Unknown):
+            s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(1), fx.at(0), fx.at(0))
+        s.account_add(tenant, "one", "auditor", fx.KDF, fx.SALT, fx.SECRET, fx.at(1), ("maker", "made one"))
+        s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(2), fx.at(0), fx.at(0))
+        s.session_used(tenant, fx.SECRET, fx.at(3))
+        assert s.session(tenant, fx.SECRET) == {"account": "one", "role": "auditor", "form": "form-value",
+                                                "made": fx.at(2), "used": fx.at(3)}
+        assert s.session_end(tenant, fx.SECRET) == 1 and s.session(tenant, fx.SECRET) is None
+        assert s.session_end(tenant, fx.SECRET) == 0
+        with pytest.raises(store.Unknown):
+            s.session_used(tenant, fx.SECRET, fx.at(4))
+        digests = ["%064x" % i for i in range(1, 14)]
+        for i, digest in enumerate(digests):
+            s.session_add(tenant, digest, "one", "f", fx.at(10 + i), fx.at(0), fx.at(0))
+        alive = [d for d in digests if s.session(tenant, d) is not None]
+        assert alive == digests[-store.SESSIONS_MOST:]
+        s.session_add(tenant, "%064x" % 99, "one", "f", fx.at(50), fx.at(20), fx.at(0))   # used before 20: swept
+        assert [d for d in digests if s.session(tenant, d) is not None] == digests[10:]
+
+
+def attempts(s):
+    with s._engine.connect() as c:
+        return c.execute(store.select(store.ATTEMPTS)).fetchall()
+
+
+def judging(waits):
+    return lambda side, failed, last: waits.get(side, lambda f: 0)(failed)
+
+
+def test_an_attempt_is_counted_in_the_step_that_reads_its_wait_by_digests_alone(url):
+    with store.open(url) as s:
+        slow = judging({"source": lambda f: 9 if f >= 3 else 0})
+        for i in range(3):
+            assert s.attempt("192.0.2.10", "Alpha organisation", "name-%d" % i, fx.at(i), fx.at(0), slow) == {
+                "source": 0, "account": 0}
+        assert s.attempt("192.0.2.10", "Alpha organisation", "name-x", fx.at(5), fx.at(0), slow) == {
+            "source": 9, "account": 0}
+        s.attempt_passed("192.0.2.10", "Alpha organisation", "name-0")
+        assert s.attempt("192.0.2.10", "Alpha organisation", "name-x", fx.at(6), fx.at(0), slow)["source"] == 0
+        rows = attempts(s)
+        assert rows and all(len(row[0]) == 64 for row in rows)
+        assert not [row for row in rows if "192.0.2.10" in repr(row) or "Alpha" in repr(row)]
+        s.attempt("198.51.100.7", "Other", "x", fx.at(0, 30), fx.at(0, 20), slow)   # sweeps all before 10:20
+        assert len(attempts(s)) == 2
+
+
+def test_attempts_at_once_cannot_all_pass(url):
+    with store.open(url) as s:
+        slow = judging({"account": lambda f: 5 if f >= 3 else 0})
+        waits = []
+
+        def attempt():
+            waits.append(asking_again(lambda: s.attempt("192.0.2.10", "Alpha organisation", "admin", fx.at(1),
+                                                        fx.at(0), slow))["account"])
+
+        threads = [threading.Thread(target=attempt) for _ in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert waits.count(0) == 3 and waits.count(5) == 7
+
+
+# --- A-5: every table carries its tenant first in its key; the copy's methods named -------------------------------
+
+def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_tenant_first_in_its_key():
+    for table in store.metadata.sorted_tables:
+        if table.name in store.UNTENANTED:
+            continue
+        assert [c.name for c in table.primary_key.columns][0] == "tenant", table.name
+    assert set(store.UNTENANTED) == {"raqib2_schema", "raqib2_attempts"}
+    assert [c.name for c in store.ATTEMPTS.columns] == ["key", "failed", "last"]   # digests alone
+
+
+def test_the_copy_s_methods_are_named_as_the_copy_s():
+    public = {n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v)}
+    assert {n for n in public if n.startswith("copy_")} == set(store.COPY)
+
+
+# --- decision 3 and ADR-0003 A-2, B-1: tenancy is the store's - the walk of every public method -------------------
+
+WALK = {
+    "provider_tenants": "the installation's (A-2), the provider's own list: the ids and nothing else",
+    "tenant_add": "the installation's: the first's id or name given again is refused; the first is unchanged",
+    "tenant_named": "the installation's: a name finds its own tenant's id, and nothing else of any",
+    "first_run_open": "the installation's: a yes or a no",
+    "first_run_take": "the installation's: a code not the one kept is refused; once taken it is void",
+    "attempt": "the installation's (B-1): waits in seconds, and nothing else",
+    "attempt_passed": "the installation's (B-1): nothing returned",
+    "tenant": "the second's own row only",
+    "endpoint_heard": "the second's endpoint of the first's name is its own; the first's is unchanged",
+    "endpoint": "the first's endpoint, asked by its name, is not found; then the second's own",
+    "endpoints": "none of the first's; then the second's own",
+    "alarms": "the second's own counts",
+    "take": "the first's line, sent by the second, is the second's own and new (never answered as held)",
+    "events": "none of the first's; then the second's own",
+    "record_add": "the second's record begins at first, not after the first's",
+    "record": "none of the first's entries; then the second's own",
+    "record_check": "the second's own record",
+    "account_add": "the second's account of the first's name is its own; the first's is unchanged",
+    "account": "the first's account, asked by its name, is not found; then the second's own",
+    "accounts": "none of the first's; then the second's own",
+    "session_add": "the second's session of the first's digest is its own; the first's is unchanged",
+    "session": "the first's session, asked by its digest, is not found; then the second's own",
+    "session_used": "the first's session, marked by the second, is unknown; the first's is unchanged",
+    "session_end": "the first's session, ended by the second, ends nothing",
+    "copy_count": "the second's own rows",
+    "copy_rows": "none of the first's rows; then the second's own",
+    "copy_heads": "none of the first's runs; then the second's one",
+    "copy_put": "the first's rows put under the second are refused",
+}
+NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
+            "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
+MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
+          "run_key", "millis"}
+
+
+def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
+    assert store.INSTALLATION == ("provider_tenants", "tenant_add", "tenant_named", "first_run_open",
+                                  "first_run_take", "attempt", "attempt_passed")
+    untenanted = {name for name in WALK
+                  if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
+    assert untenanted == set(store.INSTALLATION) - {"tenant_add"}
+
+
+def test_every_public_method_and_function_of_the_store_is_named():
+    public = {n for n in vars(store.Store) if not n.startswith("_")}
+    assert public == set(WALK) | set(NOT_DATA)
+    functions = {n for n, v in vars(store).items() if inspect.isfunction(v) and not n.startswith("_")
+                 and v.__module__ == store.__name__}
+    assert functions == MODULE
+
+
+def test_every_method_but_the_installation_s_takes_the_tenant_first_and_has_no_form_without_it():
+    for name in WALK:
+        params = inspect.signature(getattr(store.Store, name)).parameters
+        if name in store.INSTALLATION:
+            continue
+        assert list(params)[:2] == ["self", "tenant"], name
+        assert params["tenant"].default is inspect.Parameter.empty, name
+
+
+def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(url, tmp_path):
+    with store.open_empty(url) as s:
+        a = fx.fill(s, tmp_path)
+        first, line, who, digest = a["tenant"], a["lines"][0], a["who"], "11" * 32
+        s.account_add(first, who, "administrator", fx.KDF, fx.SALT, fx.SECRET, fx.at(40), (who, "alpha act account"))
+        s.session_add(first, digest, who, "alpha-form-value", fx.at(41), fx.at(0), fx.at(0))
+        gamma, code = store.new_tenant_id(), "22" * 32
+        s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
+        b = store.new_tenant_id()
+        s.tenant_add(b, "Beta organisation", fx.at(0, 5))
+
+        def mine(tenant):
+            return (fx.everything(s, tenant), s.account(tenant, who), s.session(tenant, digest),
+                    s.endpoint(tenant, a["endpoint"]))
+
+        before = mine(first)
+        marks = fx.marks(a) + ["alpha-form-value", digest]
+        walked = set()
+
+        def walk(name, call):
+            walked.add(name)
+            try:
+                got = call()
+            except store.StoreError as exc:
+                got = exc
+            text = repr(got)
+            assert [m for m in marks if m in text] == [], (name, text)
+            return got
+
+        def reads():
+            """Every read of the second, whatever it holds: nothing of the first in any answer."""
+            got = {"tenant": walk("tenant", lambda: s.tenant(b)),
+                   "endpoint": walk("endpoint", lambda: s.endpoint(b, "beta-endpoint.example")),
+                   "endpoints": walk("endpoints", lambda: s.endpoints(b) + s.endpoints(b, after="z")),
+                   "alarms": walk("alarms", lambda: s.alarms(b, fx.at(0, 30))),
+                   "events": walk("events", lambda: s.events(b) + s.events(b, newest=True, alarmed=True)),
+                   "record": walk("record", lambda: s.record(b) + s.record(b, newest=True)),
+                   "record_check": walk("record_check", lambda: s.record_check(b)),
+                   "account": walk("account", lambda: s.account(b, "beta-admin")),
+                   "accounts": walk("accounts", lambda: s.accounts(b)),
+                   "session": walk("session", lambda: s.session(b, "33" * 32)),
+                   "copy_count": walk("copy_count", lambda: [s.copy_count(b, t) for t in store.ORDER]),
+                   "copy_rows": walk("copy_rows", lambda: [s.copy_rows(b, t) for t in store.ORDER]),
+                   "copy_heads": walk("copy_heads", lambda: s.copy_heads(b))}
+            assert walk("endpoint", lambda: s.endpoint(b, a["endpoint"])) is None
+            assert walk("account", lambda: s.account(b, who)) is None
+            assert walk("session", lambda: s.session(b, digest)) is None
+            return got
+
+        assert sorted(s.provider_tenants()) == sorted([first, b, gamma])
+        walked.add("provider_tenants")
+        assert walk("tenant_named", lambda: s.tenant_named("Beta organisation")) == b
+        assert walk("first_run_open", lambda: s.first_run_open()) is True
+        empty = reads()
+        assert empty["tenant"]["name"] == "Beta organisation" and empty["endpoints"] == [] and empty["events"] == []
+        assert empty["copy_count"] == [1] + [0] * (len(store.ORDER) - 1) and empty["copy_heads"] == {}
+        assert isinstance(walk("session_used", lambda: s.session_used(b, digest, fx.at(1, 5))), store.Unknown)
+        assert walk("session_end", lambda: s.session_end(b, digest)) == 0
+
+        assert isinstance(walk("tenant_add", lambda: s.tenant_add(first, "Beta organisation", fx.at(1, 5))),
+                          store.StoreError)
+        assert isinstance(walk("tenant_add", lambda: s.tenant_add(store.new_tenant_id(), a["name"], fx.at(1, 5))),
+                          store.StoreError)
+        take = lambda given: s.first_run_take(given, "gamma-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2, 5),
+                                              ("gamma-admin", "gamma act first run"))
+        assert isinstance(walk("first_run_take", lambda: take(digest)), store.StoreError)
+        assert walk("first_run_take", lambda: take(code)) == {"tenant": gamma, "name": "Gamma organisation"}
+        assert walk("attempt", lambda: s.attempt("192.0.2.10", "Beta organisation", "beta-admin", fx.at(2, 5),
+                                                 fx.at(0, 5), lambda *x: 0)) == {"source": 0, "account": 0}
+        assert walk("attempt_passed", lambda: s.attempt_passed("192.0.2.10", "Beta organisation", "beta-admin")) is None
+        assert isinstance(walk("take", lambda: s.take(b, a["endpoint"], line, fx.at(2, 5))), store.Unknown)
+        s.endpoint_heard(b, "beta-endpoint.example", "9.9.9", "beta-policy", ["beta"], fx.at(3, 5))
+        assert walk("endpoint_heard", lambda: s.endpoint_heard(b, "beta-endpoint.example", "9.9.9", "beta-policy",
+                                                               ["beta"], fx.at(3, 5), beat=5)) is None
+        beta_line = fx.written_run(tmp_path / "beta.jsonl", "beta-run", "beta-host.example", 1)[0]
+        assert walk("take", lambda: s.take(b, "beta-endpoint.example", beta_line, fx.at(4, 5))) == {
+            "answer": "taken", "seq": 1, "broken": None, "after": None}
+        assert walk("record_add", lambda: s.record_add(b, "beta-admin", "beta act", fx.at(5, 5)))["prev"] == (
+            event.FIRST)
+        assert walk("account_add", lambda: s.account_add(b, "beta-admin", "auditor", fx.KDF, fx.SALT, fx.SECRET,
+                                                         fx.at(6, 5), ("beta-admin", "beta act account"))) is None
+        assert walk("session_add", lambda: s.session_add(b, "33" * 32, "beta-admin", "beta-form", fx.at(7, 5),
+                                                         fx.at(0), fx.at(0))) is None
+        for table in store.ORDER:
+            refused = walk("copy_put", lambda: s.copy_put(b, table, s.copy_rows(first, table)))
+            assert isinstance(refused, store.StoreError) and "another tenant" in str(refused)
+
+        full = reads()   # every read again, now the second holds rows of the same shape as the first's
+        assert [e["tenant"] for e in full["endpoints"]] == [b] and full["endpoint"]["policy"] == "beta-policy"
+        assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
+        assert [r["what"] for r in full["record"]][:2] == ["beta act", "beta act account"]
+        assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
+        assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 1,
+                                                                             "broken": 0}
+        assert full["copy_count"] == [1, 1, 1, 2, 1]
+        assert all(r["tenant"] == b for rows in full["copy_rows"] for r in rows)
+        assert list(full["copy_heads"].values()) == [{"held": event.digest(beta_line),
+                                                      "worked": event.digest(beta_line)}]
+        assert walked == set(WALK)
+        assert mine(first) == before

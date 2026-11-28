@@ -1,0 +1,1190 @@
+"""The server's store (ADR-0002 with its Amendment A, and ADR-0003): the only code of Raqib 2 that speaks to a
+database.
+
+Decision 1: SQLAlchemy Core, column types every database has (integers, bounded Unicode text, long Unicode
+text, bytes, a time as text in the engine's one written form, 2026-11-28T10:00:00.000Z), no feature of one
+product and no SQL written by hand. The database is named by one URL.
+
+Decision 3: every table but the schema's and the installation's count of sign-in attempts carries its tenant,
+first in its key; every public method that reads or writes takes the tenant first and has no form without it.
+The exceptions are one named list, INSTALLATION (ADR-0003 A-2 and B-1): the methods that ask of the installation
+and not of a tenant. The methods the copy alone uses are named as the copy's (COPY, A-5).
+
+Decision 5: one table holds the schema's version, in one row under its own key. open() refuses a schema newer
+than VERSION and moves an older one forward step by step (STEPS). Nothing of the store is released: version 1.
+
+A-1 (one writer of a tenant at a time): every write of one tenant is made in one transaction whose first
+statement writes that tenant's own row, changing nothing (_lock): a row lock on every product, and on SQLite
+the write lock itself, which lets one writer in at a time. What a write reads - a line's number, its run's head
+- is read after it, inside the transaction. A write the database did not take now ends as Conflict: nothing was
+written, ask again; the word "twice" is said of a held line alone.
+
+A-2 (a database the store cannot use): whatever fails at the first connection is said in the store's words - the
+kind, and what failed - and the store asks a product that can say its encoding which it is, refusing any but
+UTF-8 (ENCODING); the connection options a product needs for that are CONNECT, by kind.
+
+A-3 (the line kept as its bytes): a line is kept whole in a column of bytes and its digest is of those bytes; a
+line that is no event, or does not continue its run, is kept with its reason beside it, in the engine's own word
+where it has one. A name a person or an endpoint chose is unique on a digest of the name (name_key), never on a
+product's own comparing of text; bounds are counted in bytes of UTF-8.
+
+A-4 (the copy): a database being copied into is marked; every opening but the copy's own refuses it, and only
+copied() takes the mark away.
+
+"Empty" (make, open_empty) is no table in the database's default schema, as the library lists them: tables in
+another schema, views and sequences are not seen. Times are passed in; no method reads a clock. No message of
+this module holds a value of any tenant: a database's own error text (which holds values) is never passed on.
+"""
+
+import functools
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import secrets
+
+from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
+                        Unicode, UnicodeText, UniqueConstraint, and_, create_engine, delete, func, insert, inspect,
+                        or_, select, update)
+from sqlalchemy.dialects import mysql
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, OperationalError, SQLAlchemyError
+
+from raqib import event
+
+VERSION = 1           # decision 5: the schema this store makes and works on
+STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
+BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
+BATCH_MOST = 10000    # the most a read that takes a limit returns at once
+SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
+WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
+ORDER = ("tenants", "endpoints", "events", "record", "accounts")   # decision 4: the fixed order of a copy
+KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq", "accounts": "key"}
+SMALL = ("tenants", "endpoints", "record", "accounts")   # A-4: compared row by row, whole; events by count
+NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code")   # ADR-0003 A-4: what a copy does not carry
+INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
+                "attempt_passed")   # ADR-0003 A-2 and B-1: the methods that take no tenant first
+COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads")   # A-5: the methods the copy alone uses
+CONNECT = {"postgresql": {"client_encoding": "UTF8"}, "mysql": {"charset": "utf8mb4"},
+           "mariadb": {"charset": "utf8mb4"}}   # A-2: what a product needs to give and take Unicode as it is
+ENCODING = {"postgresql": ("server_encoding", ("UTF8",))}   # A-2: the encodings a product may say, by kind
+MARK = "being copied"   # A-4: the mark of a database a copy is writing
+
+TENANT_ID = re.compile(r"[0-9a-f]{32}\Z")   # a tenant's id: random, so it says nothing of how many (T-6)
+NO_TENANT = "0" * 32  # an id no tenant is given: what a sign-in reads under where its organisation is not known
+NAME, WORD, TIME, DIGEST, REASON = 200, 64, 24, 64, 1000   # bounds, in bytes of UTF-8
+BIGGEST = 2 ** 63 - 1
+NOT_AN_EVENT = "not an event"   # a break's word for a line that is no event of a run (kept, T-4)
+ROLES = ("administrator", "analyst", "auditor")   # ADR-0003 decision 4: an account's one role; the one list of them
+BEAT = 60             # ADR-0003 A-5: the beat, in seconds, of an endpoint that never said its own
+BEAT_MOST = 7 * 24 * 3600
+SILENT_BEATS = 3      # ADR-0003 A-5: silent when last heard more than three of its own beats ago
+SESSIONS_MOST = 10    # ADR-0003 B-10: the sessions one account holds; the oldest is ended first
+HEX = re.compile(r"[0-9a-f]{32,64}\Z")   # a salt or a digest, in hexadecimal digits
+
+LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
+LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
+
+metadata = MetaData()
+
+SCHEMA = Table(
+    "raqib2_schema", metadata,
+    Column("one", Integer, nullable=False),              # always 1: the table's key, so it holds one row
+    Column("version", Integer, nullable=False),
+    Column("copying", Unicode(WORD)),                    # None, or MARK while a copy writes this database
+    PrimaryKeyConstraint("one", name="raqib2_schema_pk"))
+
+TENANTS = Table(
+    "raqib2_tenants", metadata,
+    Column("tenant", Unicode(32), nullable=False),
+    Column("key", Unicode(DIGEST), nullable=False),      # name_key(name): one tenant of a name, compared exactly
+    Column("name", Unicode(NAME), nullable=False),
+    Column("made", Unicode(TIME), nullable=False),
+    PrimaryKeyConstraint("tenant", name="raqib2_tenants_pk"),
+    UniqueConstraint("key", name="raqib2_tenants_name"))
+
+ENDPOINTS = Table(
+    "raqib2_endpoints", metadata,
+    Column("tenant", Unicode(32), nullable=False),
+    Column("key", Unicode(DIGEST), nullable=False),      # name_key(name)
+    Column("name", Unicode(NAME), nullable=False),       # the name it gave
+    Column("engine", Unicode(WORD), nullable=False),     # the engine's version
+    Column("policy", Unicode(WORD), nullable=False),     # the policy's version
+    Column("heard", Unicode(TIME), nullable=False),      # when the server last heard it, by the server's clock
+    Column("beat", Integer, nullable=False),             # the beat it last said, in seconds (BEAT: never said)
+    Column("quiet", BigInteger, nullable=False),         # the millisecond after which it is silent (A-5)
+    Column("breaks", Integer, nullable=False),           # the breaks of a chain among its lines held (B-4)
+    Column("blind", LONG_TEXT, nullable=False),          # what it cannot see: a JSON list of texts
+    PrimaryKeyConstraint("tenant", "key", name="raqib2_endpoints_pk"))
+
+EVENTS = Table(
+    "raqib2_events", metadata,
+    Column("tenant", Unicode(32), nullable=False),
+    Column("seq", BigInteger, nullable=False, autoincrement=False),   # the order of receipt, within the tenant
+    Column("endpoint_key", Unicode(DIGEST), nullable=False),   # the endpoint that brought it, never what it says
+    Column("endpoint", Unicode(NAME), nullable=False),
+    Column("run_key", Unicode(DIGEST)),                  # name_key of [watch.host, watch.run] (None: no event)
+    Column("host", Unicode(NAME)),
+    Column("run", Unicode(NAME)),
+    Column("n", BigInteger),                             # its number in the run
+    Column("kind", Unicode(WORD)),                       # the line's kind, where it is an event of a run
+    Column("alarm", Integer),                            # 1 where the line says alarm: true (ADR-0003 B-5)
+    Column("digest", Unicode(DIGEST), nullable=False),   # raqib.event.digest of the line's bytes
+    Column("prev", Unicode(DIGEST)),                     # the line's own prev, where it is a text that fits
+    Column("after", Unicode(DIGEST)),                    # the digest of the run's last line held when it came
+    Column("broken", Unicode(WORD)),                     # None: it continues its run; else the break's word
+    Column("reason", Unicode(REASON)),                   # why, in the engine's own word where it has one
+    Column("line", LONG_BYTES, nullable=False),          # the line whole: its bytes, as the engine wrote them
+    Column("received", Unicode(TIME), nullable=False),   # the server's time of receipt, beside the line
+    PrimaryKeyConstraint("tenant", "seq", name="raqib2_events_pk"),
+    UniqueConstraint("tenant", "endpoint_key", "digest", name="raqib2_events_once"),
+    Index("raqib2_events_run", "tenant", "endpoint_key", "run_key", "seq"),
+    Index("raqib2_events_alarm", "tenant", "alarm", "seq"))
+
+RECORD = Table(
+    "raqib2_record", metadata,
+    Column("tenant", Unicode(32), nullable=False),
+    Column("seq", BigInteger, nullable=False, autoincrement=False),
+    Column("at", Unicode(TIME), nullable=False),
+    Column("who", Unicode(NAME), nullable=False),
+    Column("what", LONG_TEXT, nullable=False),
+    Column("prev", Unicode(DIGEST), nullable=False),
+    Column("digest", Unicode(DIGEST), nullable=False),
+    Column("line", LONG_TEXT, nullable=False),           # the entry's one line (ASCII JSON), chained as events are
+    PrimaryKeyConstraint("tenant", "seq", name="raqib2_record_pk"))
+
+ACCOUNTS = Table(
+    "raqib2_accounts", metadata,
+    Column("tenant", Unicode(32), nullable=False),
+    Column("key", Unicode(DIGEST), nullable=False),      # name_key(name)
+    Column("name", Unicode(NAME), nullable=False),
+    Column("role", Unicode(WORD), nullable=False),       # one of ROLES
+    Column("kdf", Unicode(WORD), nullable=False),        # how the digest was made: scrypt and its parameters
+    Column("salt", Unicode(DIGEST), nullable=False),     # the account's own random salt
+    Column("digest", Unicode(DIGEST), nullable=False),   # the password's salted digest, never the password
+    Column("made", Unicode(TIME), nullable=False),
+    Column("maker", Unicode(NAME), nullable=False),      # who made it
+    PrimaryKeyConstraint("tenant", "key", name="raqib2_accounts_pk"))
+
+SESSIONS = Table(
+    "raqib2_sessions", metadata,
+    Column("tenant", Unicode(32), nullable=False),
+    Column("digest", Unicode(DIGEST), nullable=False),   # the digest of its cookie's random value, never the value
+    Column("account_key", Unicode(DIGEST), nullable=False),
+    Column("account", Unicode(NAME), nullable=False),
+    Column("form", Unicode(WORD), nullable=False),       # the value every request of it that changes anything carries
+    Column("made", Unicode(TIME), nullable=False),
+    Column("used", Unicode(TIME), nullable=False),
+    PrimaryKeyConstraint("tenant", "digest", name="raqib2_sessions_pk"),
+    Index("raqib2_sessions_account", "tenant", "account_key", "made"))
+
+ATTEMPTS = Table(
+    "raqib2_attempts", metadata,                         # ADR-0003 B-1: the installation's, digests alone
+    Column("key", Unicode(DIGEST), nullable=False),      # the digest of a source's address, or of the names typed
+    Column("failed", Integer, nullable=False),           # the attempts counted since its count began
+    Column("last", Unicode(TIME), nullable=False),
+    PrimaryKeyConstraint("key", name="raqib2_attempts_pk"))
+
+FIRST_RUN = Table(
+    "raqib2_first_run", metadata,
+    Column("tenant", Unicode(32), nullable=False),       # the first tenant, named by `raqib2 server init`
+    Column("digest", Unicode(DIGEST), nullable=False),   # the one-time code's digest, never the code
+    Column("made", Unicode(TIME), nullable=False),
+    Column("used", Unicode(TIME)),                       # None while the code is good; once taken it is void
+    PrimaryKeyConstraint("tenant", name="raqib2_first_run_pk"))
+
+TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS}
+UNTENANTED = (SCHEMA.name, ATTEMPTS.name)   # the two tables that carry no tenant, by intent
+
+
+class StoreError(Exception):
+    """A refusal or a failure of the store, in words that hold no value of another tenant."""
+
+
+class Unknown(StoreError):
+    """What was asked for is not the tenant's own (or is not there): the two are one answer."""
+
+
+class Conflict(StoreError):
+    """A write the database did not take now (another wrote at the same moment, or it was busy): nothing of it was
+    written; ask again (A-1)."""
+
+
+def new_tenant_id():
+    """A new tenant's id: 32 random hexadecimal digits, which say nothing of how many tenants there are."""
+    return secrets.token_hex(16)
+
+
+def digest_of(text):
+    """The digest of a text's UTF-8 bytes: what the store keeps of a code or a session's value, and the key a name
+    is unique on (A-3)."""
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def name_key(name):
+    return digest_of(name)
+
+
+def run_key(host, run):
+    return digest_of(json.dumps([host, run], ensure_ascii=True))
+
+
+def kind(url):
+    """The kind of database a URL names (sqlite, postgresql, ...), or StoreError where it names none."""
+    return _url(url).get_backend_name()
+
+
+def millis(at):
+    """A time of the one written form, in milliseconds since 1970 (the civil calendar worked by hand: no clock)."""
+    _time(at, "at")
+    y, mo, d = int(at[0:4]), int(at[5:7]), int(at[8:10])
+    y -= mo <= 2
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * (mo + (-3 if mo > 2 else 9)) + 2) // 5 + d - 1
+    days = era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+    return ((days * 24 + int(at[11:13])) * 60 + int(at[14:16])) * 60000 + int(at[17:19]) * 1000 + int(at[20:23])
+
+
+# --- opening ---------------------------------------------------------------------------------------------------
+
+def open(url):
+    """The store at url: its schema made where the database holds none, moved forward where older (decision 5)."""
+    engine = _engine(url)
+    try:
+        version = _schema(engine, make=True)
+    except BaseException:
+        engine.dispose()
+        raise
+    return Store(engine, version)
+
+
+def open_source(url):
+    """The store at url opened to be read (a copy's source, decision 4): it makes nothing, moves nothing forward,
+    creates no file, and every method that writes refuses before it reaches the database."""
+    parsed = _url(url)
+    if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:") and not (
+            os.path.exists(parsed.database)):
+        raise StoreError("no database is at the source (a SQLite file that is not there is not made)")
+    engine = _engine(url)
+    try:
+        version = _schema(engine, make=False)
+    except BaseException:
+        engine.dispose()
+        raise
+    return Source(engine, version)
+
+
+def open_empty(url):
+    """The store at url, made in a database that holds no table at all (a copy's target, decision 4), marked as
+    being copied into until copied() (A-4); it is the only store that may put rows as they were (copy_put)."""
+    return _made_empty(url, Target)
+
+
+def make(url):
+    """The store made anew in a database that holds no table at all (`raqib2 server init`, ADR-0003 decision 3);
+    a database that holds any table is refused, so that a store is made, and its first-run code kept, once."""
+    return _made_empty(url, Store)
+
+
+def copied(target):
+    """A-4: the copy's end - take the mark of a copy away from the target it wrote, so that it may be opened."""
+    if not isinstance(target, Target):
+        raise StoreError("only a copy's target carries a copy's mark")
+
+    def work():
+        with target._engine.begin() as c:
+            c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(copying=None))
+    _guard(work)
+
+
+def _made_empty(url, cls):
+    engine = _engine(url)
+    try:
+        held = _guard(lambda: inspect(engine).get_table_names())
+        if held:
+            raise StoreError("the target is not empty: it holds %d table(s); nothing was written" % len(held))
+        version = _schema(engine, make=True, mark=cls is Target)
+    except BaseException:
+        engine.dispose()
+        raise
+    return cls(engine, version)
+
+
+def _url(url):
+    if not isinstance(url, str) or not url:
+        raise StoreError("a database is named by one URL")
+    try:
+        return make_url(url)
+    except ArgumentError:
+        raise StoreError("not a database URL") from None
+
+
+def _engine(url):
+    """A-2: the engine of url, its first connection made and its encoding asked; any failure in the store's words."""
+    parsed = _url(url)
+    named = parsed.get_backend_name()
+    try:
+        engine = create_engine(parsed, connect_args=dict(CONNECT.get(named, {})))
+    except (NoSuchModuleError, ImportError) as exc:
+        raise StoreError("no driver for a database of the kind %s here (%s)" % (named, type(exc).__name__)) from None
+    except Exception as exc:
+        raise StoreError("cannot open a database of the kind %s (%s)" % (named, type(exc).__name__)) from None
+    try:
+        with engine.connect() as c:
+            asked = ENCODING.get(engine.dialect.name)
+            if asked is not None:
+                said = c.execute(select(func.current_setting(asked[0]))).scalar()
+                if said not in asked[1]:
+                    raise StoreError("the database of the kind %s keeps its text in the encoding %s; the store needs "
+                                     "%s: refused" % (named, said, " or ".join(asked[1])))
+    except StoreError:
+        engine.dispose()
+        raise
+    except Exception as exc:
+        engine.dispose()
+        raise StoreError("cannot use the database of the kind %s: its first connection failed (%s)" % (
+            named, type(exc).__name__)) from None
+    return engine
+
+
+def _guard(work):
+    try:
+        return work()
+    except StoreError:
+        raise
+    except SQLAlchemyError as exc:
+        raise StoreError("the database failed (%s)" % type(exc).__name__) from None
+
+
+def _schema(engine, make, mark=False):
+    """Decision 5: the schema's version, made (make) where the database holds none of the store's tables; a
+    database marked as being copied into is refused (A-4)."""
+    def work():
+        names = set(inspect(engine).get_table_names())
+        ours = {table.name for table in metadata.sorted_tables}
+        if SCHEMA.name not in names:
+            if names & ours:
+                raise StoreError("the database holds tables of the store but no schema version")
+            if not make:
+                raise StoreError("the database holds no store")
+            with engine.begin() as c:
+                metadata.create_all(c)
+                c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=MARK if mark else None))
+            return VERSION
+        with engine.connect() as c:
+            rows = list(c.execute(select(SCHEMA.c.version, SCHEMA.c.copying)))
+        if len(rows) != 1:
+            raise StoreError("the schema's version table holds %d rows, not one" % len(rows))
+        version, copying = rows[0]
+        if copying is not None:
+            raise StoreError("the database is marked as being copied into, and the copy did not end agreeing: "
+                             "refused (copy again into an empty database)")
+        if version > VERSION:
+            raise StoreError("the schema is version %d, newer than this store knows (%d): refused" % (
+                version, VERSION))
+        if version < VERSION and not make:
+            raise StoreError("the schema is version %d, older than this store's (%d); a source is not moved "
+                             "forward: open it once with the server first" % (version, VERSION))
+        while version < VERSION:
+            step = STEPS.get(version)
+            if step is None:
+                raise StoreError("no step moves a schema of version %d forward" % version)
+            with engine.begin() as c:
+                step(c)
+                c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(version=version + 1))
+            version += 1
+        missing = ours - set(inspect(engine).get_table_names())
+        if missing:
+            raise StoreError("the schema is version %d but %d of the store's tables are not there" % (
+                version, len(missing)))
+        return version
+    return _guard(work)
+
+
+# --- what is given ---------------------------------------------------------------------------------------------
+
+def _text(value, bound, what):
+    try:
+        size = len(value.encode("utf-8")) if isinstance(value, str) else 0
+    except UnicodeEncodeError:
+        size = 0
+    if not 0 < size <= bound:
+        raise StoreError("%s: a text of 1 to %d bytes of UTF-8" % (what, bound))
+    return value
+
+
+def _time(value, what):
+    if not isinstance(value, str) or not event.instant(value):
+        raise StoreError("%s: a time in the one written form, as 2026-11-28T10:00:00.000Z" % what)
+    return value
+
+
+def _tenant(tenant):
+    if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
+        raise StoreError("tenant: an id of 32 hexadecimal digits (new_tenant_id)")
+    return tenant
+
+
+def _hex(value, what):
+    if not isinstance(value, str) or not HEX.match(value):
+        raise StoreError("%s: 32 to 64 hexadecimal digits" % what)
+    return value
+
+
+def _secret(kdf, salt, digest):
+    _text(kdf, WORD, "kdf"), _hex(salt, "salt"), _hex(digest, "digest")
+
+
+def _entry(entry):
+    """The line of the administrators' record given beside an act: (who, what)."""
+    if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+        raise StoreError("entry: (who, what), the act's line of the administrators' record")
+    who, what = entry
+    _text(who, NAME, "who")
+    if not isinstance(what, str) or not what:
+        raise StoreError("what: a text")
+    return who, what
+
+
+def _limit(limit):
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= BATCH_MOST:
+        raise StoreError("limit: a number of rows from 1 to %d" % BATCH_MOST)
+    return limit
+
+
+def _seq(value, what):
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise StoreError("%s: a seq" % what)
+    return value
+
+
+def _beat(beat):
+    if beat is None:
+        return None
+    if isinstance(beat, bool) or not isinstance(beat, (int, float)) or not 0 < beat <= BEAT_MOST:
+        raise StoreError("beat: the endpoint's beat, more than 0 and at most %d seconds" % BEAT_MOST)
+    return max(1, int(math.ceil(beat)))
+
+
+def _raw(line):
+    """The line's bytes without its line end (raqib.event.bare), as the engine's digest reads them."""
+    if isinstance(line, str):
+        try:
+            line = line.encode("utf-8")
+        except UnicodeEncodeError:
+            raise StoreError("line: one line, as text or bytes") from None
+    if not isinstance(line, bytes):
+        raise StoreError("line: one line, as text or bytes")
+    if line.endswith(b"\n"):
+        line = line[:-1]
+    return event.bare(line)
+
+
+def _reason(text):
+    data = text.encode("utf-8", "replace")[:REASON]
+    return data.decode("utf-8", "ignore")
+
+
+def _read_line(raw):
+    """(its host, run, n, prev, a JSON object or None, why it is no event of a run or None) of a line's bytes."""
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None, None, None, None, None, "not ASCII"
+    if not text:
+        return None, None, None, None, None, "empty"
+    if "\n" in text:
+        return None, None, None, None, None, "not one line"
+    try:
+        obj = json.loads(text)
+    except (ValueError, RecursionError):
+        obj = None
+    if not isinstance(obj, dict):
+        return None, None, None, None, None, "not a JSON object"
+    watch = obj.get("watch") if isinstance(obj.get("watch"), dict) else {}
+    host, run = watch.get("host"), watch.get("run")
+    try:
+        sized = isinstance(host, str) and isinstance(run, str) and (
+            0 < len(host.encode("utf-8")) <= NAME and 0 < len(run.encode("utf-8")) <= NAME)
+    except UnicodeEncodeError:
+        sized = False
+    if not sized:
+        problems = event.check(obj)
+        return None, None, None, None, obj, _reason("; ".join(problems) if problems else
+                                                  "no watch.host and watch.run of 1 to %d bytes" % NAME)
+    n = obj.get("n")
+    n = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= BIGGEST else None
+    prev = obj.get(event.PREV)
+    prev = prev if isinstance(prev, str) and 0 < len(prev) <= DIGEST else None
+    return host, run, n, prev, obj, None
+
+
+def _link(head, raw, obj):
+    """(None, None) where the line continues its run as the store holds it (head: the bytes of the run's last line
+    held, or None); else (the break's word, its reason): "none" (no prev: the reason is the engine's word for such
+    a run, not chained or taken out), "prev" (a prev not of its shape), "names" (it names a line that is not the
+    run's last held, or the run's first held line names one before it). The walk is the engine's own,
+    raqib.event.chains(), over the last line held and the line."""
+    rows = ([head] if head is not None else []) + [raw]
+    at = len(rows)
+    got = event.chains(rows)
+    if event.PREV not in obj:
+        state = got[-1]["state"] if got else None
+        return "none", state if state in (event.UNCHAINED, event.TAKEN) else "no prev"
+    for run in got:
+        for problem in run["problems"]:
+            if problem.get("line") == at:
+                return problem["why"], problem["why"]
+            if problem.get("again") == at:
+                return "names", "names a line again"
+        if head is None and run["late"] == at:
+            return "names", "the run's first line held names a line before it"
+    return None, None
+
+
+def _guarded(method):
+    @functools.wraps(method)
+    def guarded(self, *args, **kwargs):
+        return _guard(lambda: method(self, *args, **kwargs))
+    return guarded
+
+
+def _written(method):
+    """A-1: a write - a key or a lock the database refused now is a Conflict (nothing written: ask again)."""
+    @functools.wraps(method)
+    def written(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        except StoreError:
+            raise
+        except (IntegrityError, OperationalError) as exc:
+            raise Conflict("the database did not take the write now (%s): another wrote at the same moment, or it "
+                           "was busy; nothing of it was written - ask again" % type(exc).__name__) from None
+        except SQLAlchemyError as exc:
+            raise StoreError("the database failed (%s)" % type(exc).__name__) from None
+    written.writes = True
+    return written
+
+
+def _paged(table, where, after, before, newest, limit):
+    """A bounded read of a table by seq: after and before bound it, newest runs it from the newest down."""
+    if after:
+        where.append(table.c.seq > after)
+    if before is not None:
+        where.append(table.c.seq < before)
+    order = table.c.seq.desc() if newest else table.c.seq
+    return select(table).where(*where).order_by(order).limit(limit)
+
+
+def _by_name(table, where, after):
+    """After a name, in the order of (name, key): exact on every product, whatever its comparing of text."""
+    if after is not None:
+        _text(after, NAME, "after")
+        where.append(or_(table.c.name > after, and_(table.c.name == after, table.c.key > name_key(after))))
+    return where
+
+
+# --- the store -------------------------------------------------------------------------------------------------
+
+class Store:
+    """The store over one database. Made by open() or make(); Source by open_source(), Target by open_empty().
+    close() when done."""
+
+    def __init__(self, engine, version):
+        self._engine = engine
+        self.version = version
+        self.kind = engine.dialect.name
+
+    @property
+    def read_only(self):
+        return False
+
+    @property
+    def copying(self):
+        return False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def close(self):
+        """Let go of the database's connections; reads and writes nothing."""
+        self._engine.dispose()
+
+    def _write(self):
+        return self._engine.begin()
+
+    def _read(self):
+        return self._engine.connect()
+
+    @staticmethod
+    def _lock(c, tenant):
+        """A-1: the first statement of a tenant's write - its own row written, changing nothing: a row lock on
+        every product, and SQLite's write lock."""
+        done = c.execute(update(TENANTS).where(TENANTS.c.tenant == tenant).values(made=TENANTS.c.made))
+        if done.rowcount != 1:
+            raise Unknown("no such tenant")
+
+    @staticmethod
+    def _lock_installation(c):
+        """The first statement of a write of the installation's own: the schema's one row, unchanged."""
+        c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(version=SCHEMA.c.version))
+
+    @staticmethod
+    def _held_tenant(c, tenant):
+        return c.execute(select(TENANTS.c.tenant).where(TENANTS.c.tenant == tenant)).first() is not None
+
+    # the installation's own questions (INSTALLATION, ADR-0003 A-2 and B-1): the only methods without a tenant
+
+    @_guarded
+    def provider_tenants(self):
+        """The provider's own list of tenants: their ids, in order. The web layer never calls it."""
+        with self._read() as c:
+            return list(c.execute(select(TENANTS.c.tenant).order_by(TENANTS.c.tenant)).scalars())
+
+    @_written
+    def tenant_add(self, tenant, name, at, code=None):
+        """Hold a new tenant under the id given (new_tenant_id()) and a name no other tenant holds, compared
+        exactly (A-3); an id or a name held already is refused, unchanged. code: the digest of the installation's
+        first-run code, kept beside this tenant (`raqib2 server init`); refused where one is kept already."""
+        _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
+        if code is not None:
+            _hex(code, "code")
+        with self._write() as c:
+            self._lock_installation(c)
+            if self._held_tenant(c, tenant):
+                raise StoreError("a tenant of that id is held already; nothing was changed")
+            if c.execute(select(TENANTS.c.tenant).where(TENANTS.c.key == name_key(name))).first() is not None:
+                raise StoreError("a tenant of that name is held already; nothing was changed")
+            if code is not None and c.execute(select(FIRST_RUN.c.tenant).limit(1)).first() is not None:
+                raise StoreError("the installation's first-run code is kept already; nothing was changed")
+            c.execute(insert(TENANTS).values(tenant=tenant, key=name_key(name), name=name, made=at))
+            if code is not None:
+                c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None))
+
+    @_guarded
+    def tenant_named(self, name):
+        """The id of the tenant of exactly that name, or None: how a sign-in finds the organisation it names."""
+        try:
+            _text(name, NAME, "name")
+        except StoreError:
+            return None
+        with self._read() as c:
+            return c.execute(select(TENANTS.c.tenant).where(TENANTS.c.key == name_key(name))).scalar()
+
+    @_guarded
+    def first_run_open(self, code=None):
+        """Whether the installation's first run is still open: a first-run code is kept and was never taken; with
+        code (a digest) given, whether it is that code (ADR-0003 B-8: checked before any password's digest)."""
+        if code is not None:
+            _hex(code, "code")
+        with self._read() as c:
+            row = c.execute(select(FIRST_RUN.c.digest).where(FIRST_RUN.c.used.is_(None)).limit(1)).first()
+        if row is None:
+            return False
+        return code is None or hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii"))
+
+    @_written
+    def first_run_take(self, code, admin, kdf, salt, digest, at, entry):
+        """The first run, once: where the first-run code is not taken and its digest is code, make the first
+        tenant's first administrator (admin: its password's kdf, salt and digest), void the code and add entry
+        (who, what) to that tenant's administrators' record - all of it or nothing. Returns {tenant, name}, the
+        first tenant's; any other case is one refusal, which says nothing of why."""
+        _hex(code, "code"), _text(admin, NAME, "admin"), _secret(kdf, salt, digest), _time(at, "at")
+        who, what = _entry(entry)
+        refused = StoreError("no first run is open with that code; nothing was changed")
+        with self._write() as c:
+            self._lock_installation(c)
+            row = c.execute(select(FIRST_RUN).where(FIRST_RUN.c.used.is_(None)).limit(1)).first()
+            if row is None or not hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii")):
+                raise refused
+            self._lock(c, row.tenant)
+            done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == row.tenant, FIRST_RUN.c.used.is_(None))
+                             .values(used=at))
+            if done.rowcount != 1:
+                raise refused
+            name = c.execute(select(TENANTS.c.name).where(TENANTS.c.tenant == row.tenant)).scalar()
+            c.execute(insert(ACCOUNTS).values(tenant=row.tenant, key=name_key(admin), name=admin, role=ROLES[0],
+                                              kdf=kdf, salt=salt, digest=digest, made=at, maker=who))
+            self._record_entry(c, row.tenant, who, what, at)
+        return {"tenant": row.tenant, "name": name}
+
+    @staticmethod
+    def _attempt_keys(source, organisation, name):
+        for value, what in ((source, "source"), (organisation, "organisation"), (name, "name")):
+            if not isinstance(value, str):
+                raise StoreError("%s: a text" % what)
+        return {"source": digest_of("source\0" + source),
+                "account": digest_of("account\0" + json.dumps([organisation, name], ensure_ascii=True))}
+
+    @_written
+    def attempt(self, source, organisation, name, at, since, judge):
+        """ADR-0003 B-1: one attempt to sign in, counted in the step that reads its wait, before its password is
+        looked at; attempts at once are one after another. The counts are the installation's and hold digests
+        alone: of the source's address, and of the organisation's and the account's names as typed - known or
+        not, the same reads and the same writes. judge(side, failed, last) gives the wait, in seconds, a count
+        asks ("source" or "account"); where one asks a wait the attempt is not counted. Otherwise both are counted
+        (a count whose last is before since begins again), and every row whose last is before since is swept.
+        Returns {"source": seconds, "account": seconds}."""
+        keys = self._attempt_keys(source, organisation, name)
+        _time(at, "at"), _time(since, "since")
+        with self._write() as c:
+            self._lock_installation(c)
+            rows = {side: c.execute(select(ATTEMPTS.c.failed, ATTEMPTS.c.last).where(ATTEMPTS.c.key == key)).first()
+                    for side, key in keys.items()}
+            waits = {side: judge(side, row.failed, row.last) if row is not None and row.last >= since else 0
+                     for side, row in rows.items()}
+            if any(waits.values()):
+                return waits
+            c.execute(delete(ATTEMPTS).where(ATTEMPTS.c.last < since))
+            for side, key in keys.items():
+                row = rows[side]
+                if row is None or row.last < since:
+                    c.execute(insert(ATTEMPTS).values(key=key, failed=1, last=at))
+                else:
+                    c.execute(update(ATTEMPTS).where(ATTEMPTS.c.key == key).values(
+                        failed=min(row.failed + 1, 2 ** 31 - 1), last=at))
+        return waits
+
+    @_written
+    def attempt_passed(self, source, organisation, name):
+        """An attempt that signed in: the count of its names is forgotten, and the source's is one less."""
+        keys = self._attempt_keys(source, organisation, name)
+        with self._write() as c:
+            self._lock_installation(c)
+            c.execute(delete(ATTEMPTS).where(ATTEMPTS.c.key == keys["account"]))
+            c.execute(update(ATTEMPTS).where(ATTEMPTS.c.key == keys["source"], ATTEMPTS.c.failed > 0)
+                      .values(failed=ATTEMPTS.c.failed - 1))
+
+    # tenants
+
+    @_guarded
+    def tenant(self, tenant):
+        """The tenant's own row ({tenant, name, made}), or None."""
+        _tenant(tenant)
+        with self._read() as c:
+            row = c.execute(select(TENANTS.c.tenant, TENANTS.c.name, TENANTS.c.made)
+                            .where(TENANTS.c.tenant == tenant)).first()
+        return dict(row._mapping) if row is not None else None
+
+    # endpoints
+
+    @_written
+    def endpoint_heard(self, tenant, name, engine, policy, blind, at, beat=None):
+        """The tenant's endpoint by the name it gave: its engine's and policy's versions, what it cannot see (a
+        list of texts), when the server heard it (at, the server's clock) and the beat it said, in seconds (None:
+        it said none now - the beat it said last is kept, BEAT where it never said one); held, or held anew. The
+        moment after which it is silent is written with it (A-5)."""
+        _tenant(tenant), _text(name, NAME, "name"), _text(engine, WORD, "engine"), _text(policy, WORD, "policy")
+        _time(at, "at")
+        beat = _beat(beat)
+        if not isinstance(blind, (list, tuple)) or not all(isinstance(x, str) and x for x in blind):
+            raise StoreError("blind: a list of texts, what the endpoint cannot see")
+        key = name_key(name)
+        with self._write() as c:
+            self._lock(c, tenant)
+            where = and_(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == key)
+            held = c.execute(select(ENDPOINTS.c.beat).where(where)).first()
+            beat = beat if beat is not None else held.beat if held is not None else BEAT
+            row = {"engine": engine, "policy": policy, "heard": at, "beat": beat,
+                   "quiet": millis(at) + SILENT_BEATS * beat * 1000,
+                   "blind": json.dumps(list(blind), ensure_ascii=True)}
+            if held is None:
+                c.execute(insert(ENDPOINTS).values(tenant=tenant, key=key, name=name, breaks=0, **row))
+            else:
+                c.execute(update(ENDPOINTS).where(where).values(**row))
+
+    @staticmethod
+    def _endpoint_row(row):
+        out = dict(row._mapping)
+        out["blind"] = json.loads(out["blind"])
+        return out
+
+    @_guarded
+    def endpoint(self, tenant, name):
+        """The tenant's endpoint of exactly that name, or None."""
+        _tenant(tenant), _text(name, NAME, "name")
+        with self._read() as c:
+            row = c.execute(select(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant,
+                                                    ENDPOINTS.c.key == name_key(name))).first()
+        return self._endpoint_row(row) if row is not None else None
+
+    @_guarded
+    def endpoints(self, tenant, after=None, limit=BATCH):
+        """The tenant's endpoints by name, after the name given, at most limit."""
+        _tenant(tenant), _limit(limit)
+        where = _by_name(ENDPOINTS, [ENDPOINTS.c.tenant == tenant], after)
+        with self._read() as c:
+            rows = c.execute(select(ENDPOINTS).where(*where).order_by(ENDPOINTS.c.name, ENDPOINTS.c.key)
+                             .limit(limit))
+            return [self._endpoint_row(row) for row in rows]
+
+    @_guarded
+    def alarms(self, tenant, at):
+        """ADR-0003 B-4, by counts of their own whatever page is shown: the tenant's endpoints, those silent at
+        the time given, and those that hold a break of a chain - {endpoints, silent, broken}."""
+        _tenant(tenant)
+        moment = millis(at)
+        count = select(func.count()).select_from(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant)
+        with self._read() as c:
+            return {"endpoints": c.execute(count).scalar_one(),
+                    "silent": c.execute(count.where(ENDPOINTS.c.quiet < moment)).scalar_one(),
+                    "broken": c.execute(count.where(ENDPOINTS.c.breaks > 0)).scalar_one()}
+
+    # events
+
+    @_written
+    def take(self, tenant, endpoint, line, received):
+        """Take one line the tenant's endpoint sent, received at the server's time given. A line that endpoint
+        sent before, byte for byte, is answered as held and taken once. Any other line is kept whole, as its
+        bytes: where it does not continue its run's chain as the store holds it, it is marked a break (T-4), with
+        its reason and the run's last line held beside it (after), and the endpoint's count of breaks grows.
+        Returns {answer: "taken" or "held", seq, broken, after}; Conflict where the database did not take it now."""
+        _tenant(tenant), _text(endpoint, NAME, "endpoint"), _time(received, "received")
+        raw = _raw(line)
+        digest = event.digest(raw)
+        host, run, n, prev, obj, why = _read_line(raw)
+        kind_ = obj.get("kind") if obj is not None and why is None else None
+        kind_ = kind_ if isinstance(kind_, str) and 0 < len(kind_) <= WORD else None
+        alarm = (1 if obj.get("alarm") is True else 0) if obj is not None and why is None else None
+        ekey = name_key(endpoint)
+        rkey = run_key(host, run) if why is None else None
+        with self._write() as c:
+            self._lock(c, tenant)
+            if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant,
+                                                       ENDPOINTS.c.key == ekey)).first() is None:
+                raise Unknown("no endpoint of that name in this tenant")
+            held = c.execute(select(EVENTS.c.seq, EVENTS.c.broken, EVENTS.c.after).where(
+                EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.digest == digest)).first()
+            if held is not None:
+                return {"answer": "held", "seq": held.seq, "broken": held.broken, "after": held.after}
+            after = None
+            if why is not None:
+                broken, reason = NOT_AN_EVENT, why
+            else:
+                last = c.execute(select(EVENTS.c.line, EVENTS.c.digest).where(
+                    EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.run_key == rkey)
+                    .order_by(EVENTS.c.seq.desc()).limit(1)).first()
+                after = last.digest if last is not None else None
+                broken, reason = _link(bytes(last.line) if last is not None else None, raw, obj)
+            seq = (c.execute(select(func.max(EVENTS.c.seq)).where(EVENTS.c.tenant == tenant)).scalar() or 0) + 1
+            c.execute(insert(EVENTS).values(tenant=tenant, seq=seq, endpoint_key=ekey, endpoint=endpoint,
+                                            run_key=rkey, host=host, run=run, n=n, kind=kind_, alarm=alarm,
+                                            digest=digest, prev=prev, after=after, broken=broken, reason=reason,
+                                            line=raw, received=received))
+            if broken is not None:
+                c.execute(update(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == ekey)
+                          .values(breaks=ENDPOINTS.c.breaks + 1))
+        return {"answer": "taken", "seq": seq, "broken": broken, "after": after}
+
+    @staticmethod
+    def _event_row(row):
+        out = dict(row._mapping)
+        out["line"] = bytes(out["line"])
+        return out
+
+    @_guarded
+    def events(self, tenant, endpoint=None, after=0, limit=BATCH, newest=False, before=None, alarmed=False):
+        """The tenant's events in the order of receipt, at most limit: after the seq given and before the seq
+        given (None: no bound); newest first where newest; of one endpoint where it is named; only those whose
+        line says alarm: true where alarmed (ADR-0003 B-5)."""
+        _tenant(tenant), _limit(limit), _seq(after, "after"), _seq(before, "before")
+        if after is None:
+            raise StoreError("after: a seq")
+        where = [EVENTS.c.tenant == tenant]
+        if endpoint is not None:
+            where.append(EVENTS.c.endpoint_key == name_key(_text(endpoint, NAME, "endpoint")))
+        if alarmed:
+            where.append(EVENTS.c.alarm == 1)
+        with self._read() as c:
+            return [self._event_row(row) for row in c.execute(_paged(EVENTS, where, after, before, newest, limit))]
+
+    # the administrators' record
+
+    @_written
+    def record_add(self, tenant, who, what, at):
+        """Add one entry to the tenant's administrators' record, chained as events are: its line holds prev, the
+        word first on the first entry, else the digest of the entry's line before it. Nothing changes an entry.
+        Returns {seq, prev, digest, line}."""
+        _tenant(tenant), _text(who, NAME, "who"), _time(at, "at")
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        with self._write() as c:
+            self._lock(c, tenant)
+            return self._record_entry(c, tenant, who, what, at)
+
+    @staticmethod
+    def _record_entry(c, tenant, who, what, at):
+        last = c.execute(select(RECORD.c.seq, RECORD.c.digest).where(RECORD.c.tenant == tenant)
+                         .order_by(RECORD.c.seq.desc()).limit(1)).first()
+        seq = last.seq + 1 if last is not None else 1
+        prev = last.digest if last is not None else event.FIRST
+        line = event.line(event.chained({"tenant": tenant, "n": seq, "at": at, "who": who, "what": what}, prev))
+        digest = event.digest(line)
+        c.execute(insert(RECORD).values(tenant=tenant, seq=seq, at=at, who=who, what=what, prev=prev,
+                                        digest=digest, line=line))
+        return {"seq": seq, "prev": prev, "digest": digest, "line": line}
+
+    @_guarded
+    def record(self, tenant, after=0, limit=BATCH, newest=False, before=None):
+        """The tenant's administrators' record, in order, after the seq given and before the seq given (None: no
+        bound), at most limit; newest first where newest."""
+        _tenant(tenant), _limit(limit), _seq(after, "after"), _seq(before, "before")
+        if after is None:
+            raise StoreError("after: a seq")
+        with self._read() as c:
+            rows = c.execute(_paged(RECORD, [RECORD.c.tenant == tenant], after, before, newest, limit))
+            return [dict(row._mapping) for row in rows]
+
+    @_guarded
+    def record_check(self, tenant, after=0, limit=None):
+        """The problems of the tenant's administrators' record, as texts; [] where it is whole: numbered from 1
+        without a gap, each prev the digest of the line before it (first on the first), each digest its line's,
+        each line its row's. after and limit bound it: the entries after the seq given, at most limit (None: to
+        the end), the first of them held to the digest of the entry numbered after. It proves the record agrees
+        with itself; it does not prove that nobody who holds the database wrote it again whole."""
+        _tenant(tenant), _seq(after, "after")
+        if after is None or after < 0:
+            raise StoreError("after: a seq")
+        if limit is not None:
+            _limit(limit)
+        problems, seq, head, left = [], after, event.FIRST, limit
+        if after:
+            with self._read() as c:
+                head = c.execute(select(RECORD.c.digest).where(RECORD.c.tenant == tenant,
+                                                               RECORD.c.seq == after)).scalar()
+            if head is None:
+                problems.append("entry %d: not there" % after)
+        while left is None or left > 0:
+            rows = self.record(tenant, after=seq, limit=BATCH if left is None else min(BATCH, left))
+            for row in rows:
+                seq += 1
+                line = event.line(event.chained({"tenant": tenant, "n": row["seq"], "at": row["at"],
+                                                 "who": row["who"], "what": row["what"]}, row["prev"]))
+                if row["seq"] != seq:
+                    problems.append("entry %d: numbered %d" % (seq, row["seq"]))
+                    seq = row["seq"]
+                if head is not None and row["prev"] != head:
+                    problems.append("entry %d: its prev is not the digest of the entry before it" % seq)
+                if row["line"] != line:
+                    problems.append("entry %d: its line is not its row's" % seq)
+                if row["digest"] != event.digest(row["line"]):
+                    problems.append("entry %d: its digest is not its line's" % seq)
+                head = row["digest"]
+            if left is not None:
+                left -= len(rows)
+            if len(rows) < BATCH:
+                return problems
+        return problems
+
+    # accounts (ADR-0003 decision 4)
+
+    @_written
+    def account_add(self, tenant, name, role, kdf, salt, digest, at, entry):
+        """A new account of the tenant: its name (unique on its digest), its one role (ROLES), its password's kdf,
+        salt and digest (never the password); entry (who, what) is added to the tenant's administrators' record
+        with it, all or nothing. A name the tenant holds already is refused, unchanged."""
+        _tenant(tenant), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
+        if role not in ROLES:
+            raise StoreError("role: one of %s" % ", ".join(ROLES))
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant,
+                                                      ACCOUNTS.c.key == name_key(name))).first() is not None:
+                raise StoreError("an account of that name is held in this tenant already; nothing was changed")
+            c.execute(insert(ACCOUNTS).values(tenant=tenant, key=name_key(name), name=name, role=role, kdf=kdf,
+                                              salt=salt, digest=digest, made=at, maker=who))
+            self._record_entry(c, tenant, who, what, at)
+
+    @_guarded
+    def account(self, tenant, name):
+        """The tenant's account of exactly that name, with its kdf, salt and digest (what a sign-in checks), or
+        None."""
+        _tenant(tenant), _text(name, NAME, "name")
+        with self._read() as c:
+            row = c.execute(select(ACCOUNTS.c.tenant, ACCOUNTS.c.name, ACCOUNTS.c.role, ACCOUNTS.c.kdf,
+                                   ACCOUNTS.c.salt, ACCOUNTS.c.digest, ACCOUNTS.c.made, ACCOUNTS.c.maker)
+                            .where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == name_key(name))).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def accounts(self, tenant, after=None, limit=BATCH):
+        """The tenant's accounts by name, {name, role, made, maker}, after the name given, at most limit: no salt
+        and no digest."""
+        _tenant(tenant), _limit(limit)
+        where = _by_name(ACCOUNTS, [ACCOUNTS.c.tenant == tenant], after)
+        with self._read() as c:
+            rows = c.execute(select(ACCOUNTS.c.name, ACCOUNTS.c.role, ACCOUNTS.c.made, ACCOUNTS.c.maker)
+                             .where(*where).order_by(ACCOUNTS.c.name, ACCOUNTS.c.key).limit(limit))
+            return [dict(row._mapping) for row in rows]
+
+    # sessions (ADR-0003 decision 4 and B-10): rows, named by the digest of a cookie's random value
+
+    @_written
+    def session_add(self, tenant, digest, account, form, at, used_since, made_since):
+        """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
+        the value every request of it that changes anything carries (form); made and used at the time given. In
+        the same step the account's ended sessions - used before used_since or made before made_since - are swept,
+        and of the rest the oldest are ended until it holds SESSIONS_MOST."""
+        _tenant(tenant), _hex(digest, "digest"), _text(account, NAME, "account"), _text(form, WORD, "form")
+        _time(at, "at"), _time(used_since, "used_since"), _time(made_since, "made_since")
+        akey = name_key(account)
+        mine = and_(SESSIONS.c.tenant == tenant, SESSIONS.c.account_key == akey)
+        with self._write() as c:
+            self._lock(c, tenant)
+            if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant,
+                                                      ACCOUNTS.c.key == akey)).first() is None:
+                raise Unknown("no account of that name in this tenant")
+            c.execute(delete(SESSIONS).where(mine, or_(SESSIONS.c.used < used_since, SESSIONS.c.made < made_since)))
+            c.execute(insert(SESSIONS).values(tenant=tenant, digest=digest, account_key=akey, account=account,
+                                              form=form, made=at, used=at))
+            kept = list(c.execute(select(SESSIONS.c.digest).where(mine).order_by(SESSIONS.c.made.desc(),
+                                                                                  SESSIONS.c.digest)).scalars())
+            for old in kept[SESSIONS_MOST:]:
+                c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == old))
+
+    @_guarded
+    def session(self, tenant, digest):
+        """The tenant's session of that digest, {account, role, form, made, used}, with its account's role now;
+        None where there is none, or its account is not there."""
+        _tenant(tenant), _hex(digest, "digest")
+        query = (select(SESSIONS.c.account, ACCOUNTS.c.role, SESSIONS.c.form, SESSIONS.c.made, SESSIONS.c.used)
+                 .select_from(SESSIONS.join(ACCOUNTS, and_(ACCOUNTS.c.tenant == SESSIONS.c.tenant,
+                                                           ACCOUNTS.c.key == SESSIONS.c.account_key)))
+                 .where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest))
+        with self._read() as c:
+            row = c.execute(query).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_written
+    def session_used(self, tenant, digest, at):
+        """Mark the tenant's session of that digest used at the time given; Unknown where there is none."""
+        _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
+        with self._write() as c:
+            self._lock(c, tenant)
+            done = c.execute(update(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest)
+                             .values(used=at))
+            if done.rowcount != 1:
+                raise Unknown("no such session in this tenant")
+
+    @_written
+    def session_end(self, tenant, digest):
+        """End the tenant's session of that digest; returns how many ended (0 or 1)."""
+        _tenant(tenant), _hex(digest, "digest")
+        with self._write() as c:
+            self._lock(c, tenant)
+            return c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant,
+                                                    SESSIONS.c.digest == digest)).rowcount
+
+    # the copy's own (COPY, decision 4 and A-4, A-5)
+
+    @staticmethod
+    def _table(table):
+        if table not in TABLES:
+            raise StoreError("table: one of %s" % ", ".join(ORDER))
+        return TABLES[table]
+
+    @_guarded
+    def copy_count(self, tenant, table):
+        """The copy's: the rows the tenant has in one of the store's tables (ORDER)."""
+        _tenant(tenant)
+        t = self._table(table)
+        with self._read() as c:
+            return c.execute(select(func.count()).select_from(t).where(t.c.tenant == tenant)).scalar_one()
+
+    @_guarded
+    def copy_rows(self, tenant, table, after=None, limit=BATCH):
+        """The copy's: the tenant's rows of one table as they are held, by the table's key (KEYS), after the key
+        given, at most limit."""
+        _tenant(tenant), _limit(limit)
+        t = self._table(table)
+        key = t.c[KEYS[table]]
+        where = [t.c.tenant == tenant] + ([key > after] if after is not None else [])
+        with self._read() as c:
+            rows = [dict(row._mapping) for row in c.execute(select(t).where(*where).order_by(key).limit(limit))]
+        if table == "events":
+            for row in rows:
+                row["line"] = bytes(row["line"])
+        return rows
+
+    @_guarded
+    def copy_heads(self, tenant):
+        """The copy's: each of the tenant's runs, {(endpoint_key, run_key): {"held": the digest stored with its last
+        line, "worked": the digest worked out again from that line's bytes}}."""
+        _tenant(tenant)
+        last = (select(EVENTS.c.endpoint_key, EVENTS.c.run_key, func.max(EVENTS.c.seq).label("seq"))
+                .where(EVENTS.c.tenant == tenant, EVENTS.c.run_key.is_not(None))
+                .group_by(EVENTS.c.endpoint_key, EVENTS.c.run_key).subquery())
+        query = (select(last.c.endpoint_key, last.c.run_key, EVENTS.c.digest, EVENTS.c.line)
+                 .select_from(last.join(EVENTS, and_(EVENTS.c.tenant == tenant, EVENTS.c.seq == last.c.seq))))
+        with self._read() as c:
+            return {(row.endpoint_key, row.run_key): {"held": row.digest, "worked": event.digest(bytes(row.line))}
+                    for row in c.execute(query)}
+
+    @_written
+    def copy_put(self, tenant, table, rows):
+        """The copy's: put the tenant's rows of one table as they were held elsewhere (a copy's target only):
+        each row whole, of this tenant, after what the tenant holds there; the administrators' record only where
+        each entry continues its chain. Any row refused: nothing of the batch is put. Returns the rows put."""
+        _tenant(tenant)
+        t = self._table(table)
+        if not self.copying:
+            raise StoreError("rows are put as they were only into a store opened empty for a copy")
+        columns = set(t.c.keys())
+        rows = list(rows)
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != columns:
+                raise StoreError("a row of %s holds the table's columns and no other; nothing was put" % table)
+            if row["tenant"] != tenant:
+                raise StoreError("a row of another tenant was given; nothing was put")
+        with self._write() as c:
+            if table == "tenants":
+                if len(rows) > 1 or self._held_tenant(c, tenant):
+                    raise StoreError("a tenant is put once; nothing was put")
+            else:
+                self._lock(c, tenant)
+            if table in ("events", "record"):
+                top = c.execute(select(func.max(t.c.seq)).where(t.c.tenant == tenant)).scalar() or 0
+                for row in rows:
+                    if isinstance(row["seq"], bool) or not isinstance(row["seq"], int) or row["seq"] <= top:
+                        raise StoreError("rows of %s are put after what the tenant holds; nothing was put" % table)
+                    top = row["seq"]
+            if table == "record":
+                last = c.execute(select(RECORD.c.seq, RECORD.c.digest).where(RECORD.c.tenant == tenant)
+                                 .order_by(RECORD.c.seq.desc()).limit(1)).first()
+                seq, head = (last.seq, last.digest) if last is not None else (0, event.FIRST)
+                for row in rows:
+                    line = event.line(event.chained({"tenant": tenant, "n": row["seq"], "at": row["at"],
+                                                     "who": row["who"], "what": row["what"]}, row["prev"]))
+                    if (row["seq"] != seq + 1 or row["prev"] != head or row["line"] != line
+                            or row["digest"] != event.digest(line)):
+                        raise StoreError("an entry of the record that does not continue its chain; nothing was put")
+                    seq, head = row["seq"], row["digest"]
+            if rows:
+                c.execute(insert(t), rows)
+        return len(rows)
+
+
+class Source(Store):
+    """A store opened to be read (open_source): every method that writes refuses before it reaches the database."""
+
+    @property
+    def read_only(self):
+        return True
+
+    def _write(self):
+        raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
+
+
+class Target(Store):
+    """A copy's target (open_empty): marked as being copied into until copied(); it alone takes copy_put."""
+
+    @property
+    def copying(self):
+        return True

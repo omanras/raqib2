@@ -1,0 +1,144 @@
+"""raqib2 db copy --from URL --to URL [--untested] (ADR-0002, decision 4, with Amendment A-4).
+
+It copies an installation's store into an empty database: table by table in a fixed order (store.ORDER: accounts
+with their tenant; not sessions, sign-in attempts or a first-run code, and it says so in a line - ADR-0003 A-4),
+in bounded batches. The source must be still, and the copy says so at its start; it never writes to the source
+(store.open_source). The target is marked as being copied into from its making (store.open_empty), so that no
+other opening takes it, and the mark is taken away only at an end that agrees (store.copied).
+
+At its end it reads the source's tenants again and, tenant by tenant, compares every row of the small tables
+(store.SMALL) whole, the count of the large one, each run's head worked out again from the bytes the target
+holds, and the record's own check run on the target; "agree" means those, and is said as those. A target of a
+kind outside store.SUPPORTED is copied into only when asked for by --untested, and is then said as written for
+and NOT tested. It ends 0 where all agree; 1 where one does not; 2 where it was refused or failed, wherever the
+failure fell, with what the target then holds.
+
+It serves the provider, not a tenant: what it says is counts and words, never a tenant's data (rule 11), and
+never a URL (which may hold a password): only the kinds of the two databases.
+"""
+
+from raqib2.server import store
+
+AGREE, DIFFER, REFUSED = 0, 1, 2
+
+
+def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
+    """Copy the store at source_url into the empty database at target_url; returns the exit (AGREE, DIFFER,
+    REFUSED). say: where each line is said. untested: copy into a kind outside store.SUPPORTED."""
+    if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= store.BATCH_MOST:
+        say("copy: REFUSED: a batch is 1 to %d rows" % store.BATCH_MOST)
+        return REFUSED
+    say("copy: the source must be still: nothing may write to it from the copy's start to its end")
+    try:
+        kind = store.kind(target_url)
+    except store.StoreError as exc:
+        say("copy: REFUSED: the target: %s" % exc)
+        return REFUSED
+    if kind not in store.SUPPORTED:
+        if not untested:
+            say("copy: REFUSED: the target is a database of the kind %s, which is written for and NOT tested; it is "
+                "copied into only with --untested" % kind)
+            return REFUSED
+        say("copy: the target is a database of the kind %s: written for and NOT tested" % kind)
+    try:
+        source = store.open_source(source_url)
+    except store.StoreError as exc:
+        say("copy: REFUSED: the source: %s" % exc)
+        return REFUSED
+    try:
+        try:
+            target = store.open_empty(target_url)
+        except store.StoreError as exc:
+            say("copy: REFUSED: the target: %s" % exc)
+            return REFUSED
+        try:
+            return _copy(source, target, say, batch)
+        except Exception as exc:
+            words = str(exc) if isinstance(exc, store.StoreError) else "a fault of the kind %s" % type(exc).__name__
+            say("copy: FAILED: %s; the target holds what was put before it and stays marked as being copied: no "
+                "opening takes it (exit %d)" % (words, REFUSED))
+            return REFUSED
+        finally:
+            target.close()
+    finally:
+        source.close()
+
+
+def _copy(source, target, say, batch):
+    say("copy: from a database of the kind %s to one of the kind %s; tables in this order: %s; batches of at "
+        "most %d rows" % (source.kind, target.kind, ", ".join(store.ORDER), batch))
+    say("copy: not copied: %s (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it"
+        % ", ".join(store.NOT_COPIED))
+    tenants = source.provider_tenants()
+    copied = {}
+    for table in store.ORDER:
+        copied[table] = 0
+        key = store.KEYS[table]
+        for tenant in tenants:
+            after = None
+            while True:
+                rows = source.copy_rows(tenant, table, after=after, limit=batch)
+                if not rows:
+                    break
+                copied[table] += target.copy_put(tenant, table, rows)
+                after = rows[-1][key]
+                if len(rows) < batch:
+                    break
+    return _compare(source, target, tenants, copied, say, batch)
+
+
+def _same_rows(source, target, tenant, table, batch):
+    """Every row of one small table of one tenant, read in batches from both and compared whole."""
+    key, after = store.KEYS[table], None
+    while True:
+        mine = source.copy_rows(tenant, table, after=after, limit=batch)
+        theirs = target.copy_rows(tenant, table, after=after, limit=batch)
+        if mine != theirs:
+            return False
+        if len(mine) < batch:
+            return True
+        after = mine[-1][key]
+
+
+def _compare(source, target, tenants, copied, say, batch):
+    agree = True
+    again = source.provider_tenants()
+    theirs = target.provider_tenants()
+    if again != tenants or theirs != tenants:
+        agree = False
+        say("tenants: the source held %d at the start and holds %d now, the target %d: NOT THE SAME LIST - the source "
+            "was not still" % (len(tenants), len(again), len(theirs)))
+    for table in store.ORDER:
+        held = sum(source.copy_count(tenant, table) for tenant in again)
+        put = sum(target.copy_count(tenant, table) for tenant in theirs)
+        if table in store.SMALL:
+            whole = all(_same_rows(source, target, tenant, table, batch) for tenant in again)
+            same = whole and held == put == copied[table]
+            say("%s: %d rows copied; the source holds %d, the target %d; every row compared whole: %s" % (
+                table, copied[table], held, put, "the same" if same else "NOT THE SAME"))
+        else:
+            same = held == put == copied[table]
+            say("%s: %d rows copied; the source holds %d, the target %d; compared by count: %s" % (
+                table, copied[table], held, put, "the same" if same else "NOT THE SAME"))
+        agree = agree and same
+    runs = alike = 0
+    for tenant in again:
+        mine, other = source.copy_heads(tenant), target.copy_heads(tenant)
+        for run in set(mine) | set(other):
+            runs += 1
+            alike += (run in mine and run in other and mine[run]["held"] == other[run]["worked"]
+                      == other[run]["held"])
+    agree = agree and alike == runs
+    say("chains: %d runs; each run's head worked out again from the bytes the target holds is the source's: %d; "
+        "not: %d" % (runs, alike, runs - alike))
+    whole = sum(target.record_check(tenant) == [] for tenant in again)
+    agree = agree and whole == len(again)
+    say("the administrators' record: %d tenants; its own check run on the target finds it whole: %d; not whole: %d"
+        % (len(again), whole, len(again) - whole))
+    if agree:
+        store.copied(target)
+        say("copy: every row of the small tables, the count of the large one, each run's head and each record's own "
+            "check agree; the target's mark is taken away (exit %d)" % AGREE)
+        return AGREE
+    say("copy: NOT ALL AGREE; the target stays marked as being copied: no opening takes it (exit %d)" % DIFFER)
+    return DIFFER

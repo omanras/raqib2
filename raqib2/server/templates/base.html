@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{ w.LANG }}" dir="{{ w.DIR }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ title }} - {{ w.PRODUCT }}</title>
+<link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+<div class="frame">
+<nav class="side" aria-label="{{ w.PLACES }}">
+<div class="product">{{ w.PRODUCT }}</div>
+<ul class="places">
+{% for key, label in w.NAV %}
+<li><a href="/{{ key }}"{% if key == place %} class="here" aria-current="page"{% endif %}>{{ label }}</a></li>
+{% endfor %}
+</ul>
+<form method="post" action="/sign-out" class="out">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<button type="submit">{{ w.SIGN_OUT }}</button>
+</form>
+</nav>
+<div class="main">
+<header class="top">
+<span class="org"><span class="label">{{ w.ORGANISATION }}</span> <strong>{{ seat.organisation }}</strong></span>
+<span class="who"><span class="label">{{ w.SIGNED_IN_AS }}</span> <strong>{{ seat.account }}</strong> <span class="role">{{ w.ROLES[seat.role] }}</span></span>
+<span class="clock"><span class="label">{{ w.SERVER_TIME }}</span> <time>{{ at }}</time></span>
+</header>
+<main>
+<h1>{{ title }}</h1>
+{% if message %}
+<p class="notice {{ tone }}" role="status">{{ message }}</p>
+{% endif %}
+{% block body %}{% endblock %}
+</main>
+</div>
+</div>
+</body>
+</html>

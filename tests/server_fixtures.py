@@ -1,0 +1,162 @@
+"""Helpers of the store's and the console's tests (ADR-0002, decision 7 and Amendment A-6); not a test module.
+
+The databases of a run: SQLite always, and each URL RAQIB2_TEST_DATABASES names (apart by a space); a database
+not named there is not a test, and none skips (ADR-0001 A-4). A database given must hold no table at all: one
+that holds any is refused in words, and nothing in it is touched. After each test the store's own tables, and
+nothing else, are dropped from it - by the tests' own drop(), which the product does not have (A-5). Events are
+written by the engine's own writer (raqib.eventlog.EventLog), as an endpoint writes them, into a file made at
+run time.
+"""
+
+import os
+
+from raqib import event, eventlog
+
+from raqib2.server import store
+
+GIVEN = os.environ.get("RAQIB2_TEST_DATABASES", "").split()
+PARAMS = list(range(1 + len(GIVEN)))
+IDS = ["sqlite"] + ["given%d-%s" % (i, url.split(":", 1)[0].split("+", 1)[0]) for i, url in enumerate(GIVEN, 1)]
+ENGINE_VERSION = "0.17.0"
+KDF, SALT, SECRET = "scrypt:16:8:1:32", "ab" * 16, "cd" * 32   # an account's made-up digest, for the store's tests
+
+
+class GivenNotEmpty(Exception):
+    """A database given to the tests holds a table: refused, untouched (A-6)."""
+
+
+def at(second=0, minute=0):
+    """A time in the one written form; tests pass times in, the store reads no clock."""
+    return "2026-11-28T10:%02d:%02d.000Z" % (minute, second)
+
+
+def sqlite_url(tmp_path, name="store.db"):
+    return "sqlite:///" + (tmp_path / name).as_posix()
+
+
+def held_tables(url):
+    """The tables the database at url holds (its default schema), read by the store's own means."""
+    engine = store._engine(url)
+    try:
+        return store.inspect(engine).get_table_names()
+    finally:
+        engine.dispose()
+
+
+def drop(url):
+    """The tests' own: drop the store's tables, and nothing else, from the database at url."""
+    engine = store._engine(url)
+    try:
+        store.metadata.drop_all(engine)
+    finally:
+        engine.dispose()
+
+
+def refuse_held(url):
+    held = held_tables(url)
+    if held:
+        raise GivenNotEmpty("the database given to the tests holds %d table(s); the tests take only a database "
+                            "that holds none, and nothing in it was touched" % len(held))
+
+
+def tamper(url, change):
+    """Change a stored row by hand, as one who holds the database could (T-9): change(store) is a statement made
+    of the store's own tables and the library's names the store holds."""
+    engine = store._engine(url)
+    try:
+        with engine.begin() as c:
+            c.execute(change(store))
+    finally:
+        engine.dispose()
+
+
+def database(param, tmp_path):
+    """For a fixture: the URL of the param-th database of the run; a given one refused unless it holds no table,
+    and emptied of the store's tables after."""
+    if param == 0:
+        yield sqlite_url(tmp_path)
+        return
+    url = GIVEN[param - 1]
+    refuse_held(url)
+    try:
+        yield url
+    finally:
+        drop(url)
+
+
+def written_run(path, run, host, count):
+    """count lines of one run, written by the engine's writer to path; each line's bytes, without its newline."""
+    facts = event.facts({"run": run, "mode": "host", "platform": "linux"}, host=host, beat=60.0)
+    log = eventlog.EventLog(str(path), facts, {})
+    for i in range(count):
+        got = log.say("watch", lambda n, rev, i=i: event.watch_start({}, log.facts, at(i), n, rev=rev), force=True)
+        assert got[0] == "written", got
+    with open(str(path), "rb") as handle:
+        return handle.read().splitlines()
+
+
+def fill(s, tmp_path, word="alpha", minute=0):
+    """A tenant of its own words: one endpoint, a run of five lines of which the third never arrives (the fourth is
+    a break), a line that is no event, and two entries of its administrators' record."""
+    tenant = store.new_tenant_id()
+    name = "%s organisation" % word.capitalize()
+    s.tenant_add(tenant, name, at(0, minute))
+    endpoint, host, run = "%s-endpoint.example" % word, "%s-host.example" % word, "%s-run" % word
+    s.endpoint_heard(tenant, endpoint, ENGINE_VERSION, "%s-policy" % word, ["%s blind spot" % word], at(1, minute))
+    lines = written_run(tmp_path / ("%s.jsonl" % word), run, host, 5)
+    for i, line in enumerate(lines):
+        if i != 2:
+            s.take(tenant, endpoint, line, at(10 + i, minute))
+    s.take(tenant, endpoint, ("%s: no event" % word).encode("ascii"), at(20, minute))
+    who = "%s-admin" % word
+    s.record_add(tenant, who, "%s act one" % word, at(30, minute))
+    s.record_add(tenant, who, "%s act two" % word, at(31, minute))
+    return {"tenant": tenant, "name": name, "endpoint": endpoint, "host": host, "run": run, "lines": lines,
+            "who": who, "word": word}
+
+
+def marks(filled):
+    """What of a tenant filled is its own and could be seen elsewhere only by a fault."""
+    return [filled["tenant"], filled["name"], filled["endpoint"], filled["host"], filled["run"], filled["who"],
+            "%s act" % filled["word"], "%s blind spot" % filled["word"], "%s-policy" % filled["word"],
+            store.name_key(filled["endpoint"]), store.run_key(filled["host"], filled["run"])] + [
+        event.digest(line) for line in filled["lines"]]
+
+
+def everything(s, tenant):
+    """All the store holds of one tenant, read by its own methods."""
+    return {"tenant": s.tenant(tenant), "endpoints": s.endpoints(tenant), "events": s.events(tenant),
+            "heads": s.copy_heads(tenant), "record": s.record(tenant), "record_check": s.record_check(tenant),
+            "accounts": s.accounts(tenant), "alarms": s.alarms(tenant, at(0, 30)),
+            "counts": [s.copy_count(tenant, t) for t in store.ORDER],
+            "rows": [s.copy_rows(tenant, t) for t in store.ORDER]}
+
+
+def engine_lines(path, run, host, beat, wanted):
+    """Lines of one run, written by the engine's own writer to path, as an endpoint writes them. wanted: a list of
+    (kind, time, said): "watch" (a start), "finding" (said: {summary, path, and severity or rule where given}),
+    "hole" (said: its detail). Returns each line's bytes, without its newline."""
+    facts = event.facts({"run": run, "mode": "host", "platform": "linux"}, host=host, beat=beat)
+    log = eventlog.EventLog(str(path), facts, {})
+    for i, (kind, time, said) in enumerate(wanted, 1):
+        if kind == "watch":
+            about = "watch"
+
+            def build(n, rev, time=time):
+                return event.watch_start({}, log.facts, time, n, rev=rev)
+        elif kind == "finding":
+            about = "finding:%d" % i
+
+            def build(n, rev, time=time, said=said, about=about, i=i):
+                entry = {"severity": said.get("severity", "high"), "summary": said["summary"],
+                         "rule_id": said.get("rule", "RULE-%d" % i), "path": said["path"], "round": i}
+                return event.finding(entry, log.facts, time, n, about, rev=rev, rule={"attack": ["T1059"]})
+        else:
+            about = "hole:%d" % i
+
+            def build(n, rev, time=time, said=said, about=about):
+                return event.hole({"kind": "capture", "detail": said}, log.facts, time, n, about, rev=rev)
+        got = log.say(about, build, force=True)
+        assert got[0] == "written", got
+    with open(str(path), "rb") as handle:
+        return handle.read().splitlines()
