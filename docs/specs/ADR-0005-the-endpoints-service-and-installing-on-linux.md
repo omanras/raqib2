@@ -103,3 +103,25 @@ says otherwise.
 - A-10 (smaller things; Q6, Q9, finding 20). The server's environment file is root's alone, 0600. The two new
   kinds of gap are ADR-0004's. The README's list of what is not measured gains ownership, a server's whole
   install with the real pip, and the capability question; the check of the sums is not conditional.
+
+## Amendment B (the Table, 2026-11-28) - what the first real machine showed: the rulings
+
+The read is docs/measurements/2026-11-28-field-linux.md. The task after this one is the endpoint on Windows; it
+needs B-2, since an endpoint on a second machine reaches no console that listens on loopback alone.
+
+- B-1 (what the endpoint cannot see is the engine's own word). The service reads the holes the engine itself
+  names - at its start and in its rounds, from the files the engine documents, importing nothing of it - and
+  sends them as what the endpoint cannot see; what a flag of the command names is added to them, never in their
+  place. The list is bounded as the beat bounds it, the count of what was left out said. The Fleet's column says
+  how many are named, the Endpoint's page each one. An engine whose holes cannot be read is itself said as one.
+- B-2 (a console that other machines reach). `install-server.sh --self-signed NAME[,NAME...]` makes, with the
+  system's own openssl, a key and a certificate for the names and addresses given (ten years; the key 0600, the
+  service's), listens on every address at the port given, and says where the certificate is, to be given to each
+  endpoint by `--ca`. It is for an organisation with no certificates of its own, and its words say that a
+  certificate of the organisation's own authority is the better way (`--cert`, `--key`). Without a certificate,
+  or an origin, the console stays on loopback alone, as before. The agent checks the name as it checks any.
+- B-3 (the README). What the field read is moved from its list of what is not measured to a list of what was
+  read and where; nothing is called measured that docs/measurements does not hold.
+- B-4 (recorded, not built here). A host of Kubernetes: its own parts are taken as candidate trees and one held
+  a RHYTHM streak. It is the engine's to learn, in the engine's code once it is brought in (D-9), by a ruling of
+  its own; nothing here hides a tree from the console to make it quiet.

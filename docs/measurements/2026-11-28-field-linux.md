@@ -48,9 +48,11 @@ read by the Table. No name or address of that machine is written here.
 - The engine followed a RHYTHM streak of the machine's calico-node and ended it after ten rounds without a
   cycle: no finding, and one more sign that a host of Kubernetes is noise the engine must learn.
 
+- The service took the enrolment by itself, with no start again: the commander's word, the same hour.
+
 ## Not read
 
-- Whether the service took the enrolment without being started again; the Endpoint page's own lines.
+- The Endpoint page's own lines.
 - The engine dying or hanging under systemd; a stop; the uninstall, with and without --purge.
 - A port below 1024; a certificate; `--origin`; a database of another product.
 - Debian; any other Ubuntu; Windows; macOS.
