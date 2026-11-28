@@ -218,7 +218,7 @@ def test_an_endpoint_is_held_with_its_versions_what_it_cannot_see_and_when_it_wa
         assert s.endpoint(tenant, "ep.example") == {
             "tenant": tenant, "key": store.name_key("ep.example"), "name": "ep.example", "engine": "0.17.0",
             "policy": "p-2", "heard": fx.at(2), "beat": store.BEAT, "breaks": 0, "blind": [ARABIC],
-            "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000}
+            "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000, "silent": 0, "waiting": 0}
         assert [e["name"] for e in s.endpoints(tenant)] == ["another.example", "ep.example"]
         assert s.endpoint(tenant, "none.example") is None
 
@@ -530,6 +530,15 @@ def writers(r, tenant, filled, other):
         "session_used": lambda: r.session_used(tenant, fx.SECRET, fx.at(0)),
         "session_end": lambda: r.session_end(tenant, fx.SECRET),
         "copy_put": lambda: r.copy_put(tenant, "record", []),
+        "heard": lambda: r.heard(tenant, filled["endpoint"], fx.at(0)),
+        "silences": lambda: r.silences(tenant, fx.at(0)),
+        "gap_add": lambda: r.gap_add(tenant, filled["endpoint"], "a gap", fx.at(0)),
+        "token_add": lambda: r.token_add(tenant, fx.SECRET, fx.at(1), 1, fx.at(0), ("admin", "an act")),
+        "token_withdraw": lambda: r.token_withdraw(tenant, filled["token"], fx.at(0), ("admin", "an act")),
+        "enrol": lambda: r.enrol(tenant, filled["token"], "new.example", "linux", "0.17.0", fx.SALT, fx.SECRET,
+                                 fx.at(0), ("enrolment", "an act")),
+        "credential_withdraw": lambda: r.credential_withdraw(tenant, filled["endpoint"], fx.at(0), ("admin", "act")),
+        "take_run": lambda: r.take_run(tenant, filled["endpoint"], "run-1", 0, filled["lines"][2], fx.at(0)),
     }
 
 
@@ -753,6 +762,20 @@ WALK = {
     "copy_rows": "none of the first's rows; then the second's own",
     "copy_heads": "none of the first's runs; then the second's one",
     "copy_put": "the first's rows put under the second are refused",
+    "timer_tenants": "the installation's (ADR-0004 decision 5), the timer's walk: the ids and nothing else",
+    "heard": "the first's endpoint, heard under the second, is unknown; then the second's own, heard again",
+    "silences": "the second's own endpoints alone get a line of silence",
+    "gap_add": "a gap of the first's endpoint said under the second is unknown; then the second's own",
+    "findings": "none of the first's; then the second's own",
+    "token_add": "the second's own token; the first's is unchanged",
+    "tokens": "none of the first's; then the second's own",
+    "token_withdraw": "the first's token, withdrawn by the second, is unknown; the first's is unchanged",
+    "enrol": "the first's token, given under the second, is refused; then the second's own enrols the second's",
+    "credential": "the first's credential, asked by its id, is not found; then the second's own",
+    "credential_of": "the first's endpoint's enrolment is not found; then the second's own",
+    "credential_withdraw": "the first's endpoint's credential, withdrawn by the second, is unknown",
+    "take_run": "the first's endpoint's run, sent by the second, is unknown; then the second's own counted",
+    "run_count": "the second's own count",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -762,7 +785,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
     assert store.INSTALLATION == ("provider_tenants", "tenant_add", "tenant_named", "first_run_open",
-                                  "first_run_take", "attempt", "attempt_passed")
+                                  "first_run_take", "attempt", "attempt_passed", "timer_tenants")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
     assert untenanted == set(store.INSTALLATION) - {"tenant_add"}
@@ -828,7 +851,14 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                    "session": walk("session", lambda: s.session(b, "33" * 32)),
                    "copy_count": walk("copy_count", lambda: [s.copy_count(b, t) for t in store.ORDER]),
                    "copy_rows": walk("copy_rows", lambda: [s.copy_rows(b, t) for t in store.ORDER]),
-                   "copy_heads": walk("copy_heads", lambda: s.copy_heads(b))}
+                   "copy_heads": walk("copy_heads", lambda: s.copy_heads(b)),
+                   "findings": walk("findings", lambda: s.findings(b) + s.findings(b, endpoint=a["endpoint"]) +
+                                    s.findings(b, newest=True)),
+                   "tokens": walk("tokens", lambda: s.tokens(b)),
+                   "credential_of": walk("credential_of", lambda: s.credential_of(b, "beta-endpoint.example")),
+                   "run_count": walk("run_count", lambda: s.run_count(b, "beta-endpoint.example", "run-1"))}
+            assert walk("credential", lambda: s.credential(b, a["id"])) is None
+            assert walk("credential_of", lambda: s.credential_of(b, a["endpoint"])) is None
             assert walk("endpoint", lambda: s.endpoint(b, a["endpoint"])) is None
             assert walk("account", lambda: s.account(b, who)) is None
             assert walk("session", lambda: s.session(b, digest)) is None
@@ -838,6 +868,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         walked.add("provider_tenants")
         assert walk("tenant_named", lambda: s.tenant_named("Beta organisation")) == b
         assert walk("first_run_open", lambda: s.first_run_open()) is True
+        assert sorted(s.timer_tenants()) == sorted([first, b, gamma]) and len(s.timer_tenants(limit=1)) == 1
+        assert s.timer_tenants(after=max([first, b, gamma])) == []
+        walked.add("timer_tenants")
         empty = reads()
         assert empty["tenant"]["name"] == "Beta organisation" and empty["endpoints"] == [] and empty["events"] == []
         assert empty["copy_count"] == [1] + [0] * (len(store.ORDER) - 1) and empty["copy_heads"] == {}
@@ -871,15 +904,42 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         for table in store.ORDER:
             refused = walk("copy_put", lambda: s.copy_put(b, table, s.copy_rows(first, table)))
             assert isinstance(refused, store.StoreError) and "another tenant" in str(refused)
+        at9 = fx.at(9, 5)
+        assert isinstance(walk("heard", lambda: s.heard(b, a["endpoint"], at9)), store.Unknown)
+        assert isinstance(walk("gap_add", lambda: s.gap_add(b, a["endpoint"], "beta gap", at9)), store.Unknown)
+        assert isinstance(walk("take_run", lambda: s.take_run(b, a["endpoint"], "run-1", 0, line, at9)), store.Unknown)
+        assert isinstance(walk("token_withdraw", lambda: s.token_withdraw(b, a["token"], at9, ("beta-admin", "beta act"))),
+                          store.Unknown)
+        enrol = lambda token: s.enrol(b, token, "beta-endpoint.example", "linux", "0.17.0", "44" * 16, "55" * 32,
+                                      at9, ("enrolment", "beta act enrolled"))
+        assert isinstance(walk("enrol", lambda: enrol(a["token"])), store.Refused)
+        assert isinstance(walk("credential_withdraw", lambda: s.credential_withdraw(
+            b, a["endpoint"], at9, ("beta-admin", "beta act withdrawn"))), store.Unknown)
+        assert walk("token_add", lambda: s.token_add(b, "66" * 32, fx.at(0, 59), 1, at9,
+                                                     ("beta-admin", "beta act token"))) is None
+        assert walk("enrol", lambda: enrol("66" * 32)) == {"endpoint": "beta-endpoint.example",
+                                                                         "id": "44" * 16}
+        assert walk("credential", lambda: s.credential(b, "44" * 16))["endpoint"] == "beta-endpoint.example"
+        got = walk("take_run", lambda: s.take_run(b, "beta-endpoint.example", "run-1", 0, beta_line, at9))
+        assert got["answer"] == "held" and got["count"] == 1
+        assert walk("gap_add", lambda: s.gap_add(b, "beta-endpoint.example", "beta gap", at9)) == 1
+        assert walk("silences", lambda: s.silences(b, fx.at(0, 59))) == 1
+        assert walk("silences", lambda: s.silences(b, fx.at(0, 59))) == 0
+        assert walk("heard", lambda: s.heard(b, "beta-endpoint.example", fx.at(1, 59))) is True
+        assert walk("credential_withdraw", lambda: s.credential_withdraw(
+            b, "beta-endpoint.example", fx.at(2, 59), ("beta-admin", "beta act withdrawn"))) is None
 
         full = reads()   # every read again, now the second holds rows of the same shape as the first's
         assert [e["tenant"] for e in full["endpoints"]] == [b] and full["endpoint"]["policy"] == "beta-policy"
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
         assert [r["what"] for r in full["record"]][:2] == ["beta act", "beta act account"]
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
-        assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 1,
+        assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 2, 1]
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3] and full["run_count"] == 1
+        assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
+        assert all(f["tenant"] == b for f in full["findings"]) and len(full["tokens"]) == 1
+        assert full["credential_of"]["withdrawn"] == fx.at(2, 59)
         assert all(r["tenant"] == b for rows in full["copy_rows"] for r in rows)
         assert list(full["copy_heads"].values()) == [{"held": event.digest(beta_line),
                                                       "worked": event.digest(beta_line)}]

@@ -1,7 +1,15 @@
 {% extends "base.html" %}
-{% from "parts.html" import events %}
+{% from "parts.html" import events, server_findings %}
 {% block body %}
 <p class="aside">{{ w.findings_intro(kinds) }}</p>
+<h2>{{ w.SERVER_FINDINGS }}</h2>
+{% if server %}
+{{ server_findings(server, w, True) }}
+{% else %}
+<p class="notice calm">{{ w.SERVER_FINDINGS_NONE }}</p>
+{% endif %}
+{% if server_older %}<p class="pager"><a href="{{ server_older }}">{{ w.OLDER }}</a></p>{% endif %}
+<h2>{{ w.ENGINE_FINDINGS }}</h2>
 {% if rows %}
 {{ events(rows, w, True) }}
 {% else %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import events %}
+{% from "parts.html" import events, server_findings %}
 {% block body %}
 <section class="pair">
 <div class="card">
@@ -11,7 +11,27 @@
 <dt>{{ w.BEAT }}</dt><dd>{{ about.beat }}</dd>
 <dt>{{ w.ENGINE }}</dt><dd class="mono">{{ about.engine }}</dd>
 <dt>{{ w.POLICY }}</dt><dd class="mono">{{ about.policy }}</dd>
+<dt>{{ w.WAITING }}</dt><dd>{{ about.waiting }}</dd>
 </dl>
+</div>
+<div class="card">
+<h2>{{ w.ENROLLED }}</h2>
+{% if enrolled %}
+<dl class="facts">
+<dt>{{ w.SYSTEM }}</dt><dd class="mono">{{ enrolled.system }}</dd>
+<dt>{{ w.ENROLLED_AT }}</dt><dd class="time">{{ enrolled.made }}</dd>
+<dt>{{ w.CREDENTIAL }}</dt><dd>{% if enrolled.withdrawn %}{{ w.credential_withdrawn_at(enrolled.withdrawn) }}{% else %}{{ w.CREDENTIAL_GOOD }}{% endif %}</dd>
+</dl>
+{% if may and not enrolled.withdrawn %}
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<p class="quiet">{{ w.WITHDRAW_SAYS }}</p>
+<button type="submit">{{ w.WITHDRAW_CREDENTIAL }}</button>
+</form>
+{% endif %}
+{% else %}
+<p class="quiet">{{ w.NEVER_ENROLLED }}</p>
+{% endif %}
 </div>
 <div class="card">
 <h2>{{ w.CANNOT_SEE }}</h2>
@@ -24,6 +44,12 @@
 {% endif %}
 </div>
 </section>
+<h2>{{ w.SERVER_FINDINGS }}</h2>
+{% if server %}
+{{ server_findings(server, w, False) }}
+{% else %}
+<p class="notice calm">{{ w.SERVER_FINDINGS_NONE }}</p>
+{% endif %}
 <h2>{{ w.EVENTS }}</h2>
 {% if about.breaks %}
 <p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.endpoint_breaks(about.breaks) }}</p>

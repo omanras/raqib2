@@ -1,6 +1,8 @@
 """The command raqib2: `raqib2 --version`; `raqib2 db copy --from URL --to URL [--untested]` (ADR-0002, decision 4
 and A-4); `raqib2 server init --db URL --organisation NAME` and `raqib2 server run --db URL [--listen ADDRESS:PORT]
-[--cert FILE --key FILE | --origin URL]` (ADR-0003, decisions 2 and 3, A-3, B-3 and B-9).
+[--cert FILE --key FILE | --origin URL]` (ADR-0003, decisions 2 and 3, A-3, B-3 and B-9); `raqib2 agent enrol
+--server URL --token TOKEN [--name NAME] [--ca FILE]`, `raqib2 agent run [--once]` and `raqib2 agent status`
+(ADR-0004, decisions 2 and 6: the endpoint's side, raqib2/agent.py, the standard library alone).
 
 Standard library only when it is imported: the server's modules, and their dependencies, are imported by the
 command that needs them, so that `raqib2 --version` runs where only the standard library is. Every command that
@@ -55,7 +57,50 @@ def parser():
     run.add_argument("--key", metavar="FILE", help="its private key (PEM)")
     run.add_argument("--origin", metavar="URL",
                      help="the https address a browser sees in front of the organisation's own proxy")
+    agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
+                                description="The endpoint's agent: it sends the engine's own lines to the console.")
+    agent_commands = agent.add_subparsers(dest="agent_command", metavar="COMMAND")
+    home = {"default": None, "metavar": "DIR", "help": "the agent's own folder: its state and its credential "
+                                                       "(default ~/.raqib2-agent)"}
+    enrol = agent_commands.add_parser(
+        "enrol", help="enrol this endpoint with a token an administrator made",
+        description="Enrol this endpoint with an enrolment token made on the console's Enrolment page. The "
+                    "credential the server answers is kept in a file others cannot read (mode 0600).")
+    enrol.add_argument("--server", required=True, metavar="URL",
+                       help="the console's https address (plain http for a loopback address alone)")
+    enrol.add_argument("--token", required=True, metavar="TOKEN", help="the enrolment token, shown once")
+    enrol.add_argument("--name", metavar="NAME", help="the endpoint's name (the machine's own unless said)")
+    enrol.add_argument("--ca", metavar="FILE", help="the certificates the console's is verified by (PEM)")
+    enrol.add_argument("--events", metavar="FILE",
+                       help="the engine's event file (default ~/.raqib/host/events.jsonl, the watch --host's)")
+    enrol.add_argument("--home", **home)
+    send = agent_commands.add_parser(
+        "run", help="send the engine's lines and beat",
+        description="Read the engine's own event file from the cursor, send its lines in batches and beat. "
+                    "Offline it waits, and loses nothing: the engine's file is the queue. It does not start "
+                    "the engine.")
+    send.add_argument("--once", action="store_true", help="one pass, then end (0 sent, 1 not, 3 withdrawn)")
+    send.add_argument("--beat", type=int, default=60, metavar="SECONDS", help="the beat, 10 to 3600 (default 60)")
+    send.add_argument("--policy", default="none", metavar="WORD", help="the policy's version it says")
+    send.add_argument("--blind", action="append", metavar="TEXT", help="a thing this endpoint cannot see")
+    send.add_argument("--events", metavar="FILE", help="the engine's event file, if not the one enrolled with")
+    send.add_argument("--home", **home)
+    status = agent_commands.add_parser("status", help="say the agent's status, from its state file alone",
+                                       description="Say, from the state file alone: the server and the name, "
+                                                   "last sent, the server's last answer, lines waiting, the last "
+                                                   "fault.")
+    status.add_argument("--home", **home)
     return top
+
+
+def agent_main(args):
+    from raqib2 import agent
+    if args.home is None:
+        args.home = agent.HOME
+    if args.agent_command == "run" and not 10 <= args.beat <= 3600:
+        print("raqib2 agent run: refused: --beat: 10 to 3600 seconds", file=sys.stderr)
+        return 2
+    return agent.main(args)
 
 
 def _server_modules(command):
@@ -181,6 +226,8 @@ def main(argv=None):
         return server_init(args)
     if args.command == "server" and args.server_command == "run":
         return server_run(args)
+    if args.command == "agent" and args.agent_command in ("enrol", "run", "status"):
+        return agent_main(args)
     parser().print_help(sys.stderr)
     return 2
 

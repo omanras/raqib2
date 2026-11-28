@@ -39,6 +39,12 @@ reads no forwarded header at all. Not measured behind a real proxy.
 
 B-11: no call of the store runs on the event loop: the loop reads a posted form, and the rest of each request
 runs in the thread pool. Times: now() is the one function that reads a clock; the tests replace it.
+
+ADR-0004: the Enrolment page (an administrator makes a token - shown once, kept as its digest - lists the tokens
+with what is left of each, and withdraws one; each act in the record); an endpoint's page says its enrolment, and
+an administrator withdraws its credential there (in the record); the Findings page shows the engine's findings
+and the server's own (a silence, heard again, a gap) apart. The endpoints' API is api.py's, put under /api/ by
+app(); serve() runs the server's timer beside the console.
 """
 
 import datetime
@@ -94,14 +100,18 @@ FIELDS_MOST = 16
 # alike (CLAUDE.md rule 4) - and of them each line that says alarm: true.
 ALARM_KINDS = tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, ()))
 SEVERITIES = ("high", "medium", "low", "info", "hole")
-CAN = {"account_add": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
+       "credential_withdraw": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
+TOKEN_BYTES = 32                 # the random part of a token
+MARK = 12                        # the hexadecimal digits of a token's digest a page shows
 SESSION_COOKIE, FORM_COOKIE = "raqib2_session", "raqib2_form"
 FIRST_RUN_ORGANISATION = ""      # the names a first-run attempt is counted under: no organisation yet
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
 SEQ = re.compile(r"[0-9]{1,18}\Z")
 METHODS = ("GET", "HEAD", "POST")
 PATHS = ("/", "/first-run", "/sign-in", "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
-         STYLESHEET_PATH)
+         "/enrolment", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines", "/api/v1/beat")
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -283,7 +293,8 @@ class Console:
                 Route("/sign-in", self.route(self.sign_in), methods=["GET", "POST"]),
                 Route("/sign-out", self.route(self.sign_out), methods=["POST"]),
                 Route("/fleet", self.route(self.fleet, seated=True), methods=["GET"]),
-                Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET"]),
+                Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET", "POST"]),
+                Route("/enrolment", self.route(self.enrolment, seated=True), methods=["GET", "POST"]),
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
@@ -528,6 +539,22 @@ class Console:
         held = self.store.endpoint(seat.tenant, name) if name is not None else None
         if held is None:
             raise HTTPException(404)
+        may = seat.role in CAN["credential_withdraw"]
+        message, tone, status = None, "calm", 200
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if not may:
+                raise HTTPException(403)
+            try:
+                self.store.credential_withdraw(seat.tenant, name, now(),
+                                               (seat.account, words.record_credential_withdrawn(name)))
+            except store.StoreError:
+                message, tone, status = words.CREDENTIAL_NOT_HELD, "alarm", 400
+            else:
+                message = words.CREDENTIAL_WITHDRAWN
+        enrolled = self.store.credential_of(seat.tenant, name)
+        server = [finding_shown(r) for r in self.store.findings(seat.tenant, endpoint=name, newest=True,
+                                                               limit=PAGE)]
         t = seconds(now())
         before = seq_param(request, "before")
         rows = self.store.events(seat.tenant, endpoint=name, newest=True, before=before, limit=PAGE + 1)
@@ -536,17 +563,73 @@ class Console:
         older = "/endpoint?" + urllib.parse.urlencode(dict(base, before=rows[-1]["seq"])) if more else None
         about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
                  "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
-                 "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"]}
-        return self.page("endpoint.html", seat, "endpoint", about=about, rows=rows, older=older,
-                         newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None)
+                 "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
+                 "waiting": held["waiting"]}
+        return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
+                         newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
+                         enrolled=enrolled, server=server, may=may, message=message, tone=tone,
+                         here="/endpoint?" + urllib.parse.urlencode(base))
 
     def findings(self, request, form, seat):
         before = seq_param(request, "before")
         rows = self.store.events(seat.tenant, alarmed=True, newest=True, before=before, limit=PAGE + 1)
         more, rows = len(rows) > PAGE, [shown(r) for r in rows[:PAGE]]
         older = "/findings?" + urllib.parse.urlencode({"before": rows[-1]["seq"]}) if more else None
+        server_before = seq_param(request, "server_before")
+        server = self.store.findings(seat.tenant, newest=True, before=server_before, limit=PAGE + 1)
+        server_more, server = len(server) > PAGE, [finding_shown(r) for r in server[:PAGE]]
+        server_older = ("/findings?" + urllib.parse.urlencode({"server_before": server[-1]["seq"]})
+                        if server_more else None)
         return self.page("findings.html", seat, "findings", rows=rows, older=older, kinds=ALARM_KINDS,
-                         paged=before is not None)
+                         paged=before is not None or server_before is not None, server=server,
+                         server_older=server_older)
+
+    def enrolment(self, request, form, seat):
+        """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
+        may = seat.role in CAN["token_add"]
+        message, tone, status, made = None, "calm", 200, None
+        at = now()
+        t = seconds(at)
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if not may:
+                raise HTTPException(403)
+            act = field(form, "act", store.WORD)
+            if act == "make":
+                hours = field(form, "hours", 8).strip() or str(TOKEN_HOURS)
+                uses = field(form, "uses", 8).strip() or str(TOKEN_USES)
+                if not (SEQ.match(hours) and SEQ.match(uses) and 1 <= int(hours) <= store.TOKEN_HOURS_MOST
+                        and 1 <= int(uses) <= store.TOKEN_USES_MOST):
+                    message, tone, status = words.TOKEN_BOUNDS, "alarm", 400
+                else:
+                    secret = secrets.token_urlsafe(TOKEN_BYTES)
+                    digest = store.digest_of(secret)
+                    self.store.token_add(seat.tenant, digest, written(t + int(hours) * 3600), int(uses), at,
+                                         (seat.account, words.record_token_made(digest[:MARK], int(hours),
+                                                                                int(uses))))
+                    made, message = "%s.%s" % (seat.tenant, secret), words.TOKEN_MADE
+            elif act == "withdraw":
+                digest = field(form, "token", store.DIGEST)
+                try:
+                    self.store.token_withdraw(seat.tenant, digest, at,
+                                              (seat.account, words.record_token_withdrawn(digest[:MARK])))
+                except store.StoreError:
+                    message, tone, status = words.TOKEN_NOT_HELD, "alarm", 400
+                else:
+                    message = words.TOKEN_WITHDRAWN
+            else:
+                raise HTTPException(400)
+        rows = []
+        for token in self.store.tokens(seat.tenant, limit=PAGE):
+            state = ("withdrawn" if token["withdrawn"] else "ended" if seconds(token["ends"]) <= t else
+                     "spent" if token["used"] >= token["uses"] else "good")
+            rows.append({"mark": token["digest"][:MARK], "digest": token["digest"], "made": token["made"],
+                         "maker": token["maker"], "ends": token["ends"], "state": state,
+                         "left": words.token_left(token["uses"] - token["used"], token["uses"]),
+                         "withdrawn": token["withdrawn"]})
+        return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made,
+                         message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
+                         hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST)
 
     def record(self, request, form, seat):
         before = seq_param(request, "before")
@@ -594,15 +677,25 @@ class Console:
                          message=message, tone=tone, more=after)
 
 
+def finding_shown(row):
+    """What a page shows of one of the server's own findings (ADR-0004 decision 5): the page escapes it."""
+    state = {"silent": "silent", "heard again": "active"}.get(row["kind"], "alarm")
+    return {"seq": row["seq"], "at": row["at"], "kind": words.finding_kind(row["kind"]), "state": state,
+            "endpoint": row["endpoint"], "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}),
+            "heard": row["heard"] or "", "beat": words.beat(row["beat"]) if row["beat"] else "",
+            "detail": row["detail"] or ""}
+
+
 class Guard:
     """Decision 7, round the whole app: HEADERS on every answer (and HSTS under a certificate or an origin); a
     fault answered by the error page alone, or by its number where even that failed, and logged by its kind
     alone; one log line for each request: its method, the route's fixed path (or words for a path no route has)
     and its status."""
 
-    def __init__(self, inner, console):
+    def __init__(self, inner, console, api=None):
         self.inner = inner
         self.console = console
+        self.api = api
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -621,8 +714,9 @@ class Guard:
 
         where = "%s %s" % (scope.get("method") if scope.get("method") in METHODS else "-",
                            scope.get("path") if scope.get("path") in PATHS else words.OTHER_PATH)
+        inner = self.api if self.api is not None and str(scope.get("path", "")).startswith("/api/") else self.inner
         try:
-            await self.inner(scope, receive, sending)
+            await inner(scope, receive, sending)
         except Exception as exc:
             LOG.error(words.LOG_FAULT, where, type(exc).__name__)
             if "status" not in said:
@@ -633,11 +727,12 @@ class Guard:
 
 def app(s, origin=None):
     """The console over the store s, as an ASGI app (the console itself is its .console)."""
+    from raqib2.server import api
     console = Console(s, origin)
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
                                                                    Exception: console.fault},
                       max_body_size=BODY_MOST)
-    return Guard(inner, console)
+    return Guard(inner, console, api.app(s, console))
 
 
 def console_log(stream=None):
@@ -661,6 +756,11 @@ def serve(application, host, port, cert=None, key=None, origin=None):
     if (cert is None or origin is not None) and not loopback:
         raise ValueError("the console listens beyond loopback only under a certificate of its own, and behind an "
                          "origin on loopback alone")
+    from raqib2.server import api
     console_log()
-    uvicorn.run(application, host=host, port=port, ssl_certfile=cert, ssl_keyfile=key, access_log=False,
-                server_header=False, proxy_headers=False, log_level="info")
+    timer = api.Timer(application.console.store).start()
+    try:
+        uvicorn.run(application, host=host, port=port, ssl_certfile=cert, ssl_keyfile=key, access_log=False,
+                    server_header=False, proxy_headers=False, log_level="info")
+    finally:
+        timer.stop.set()
