@@ -79,3 +79,31 @@ Enrolment and the agents' calls (the next task); the second factor; policies, ca
 single sign-on; API tokens; an Arabic face. The store gains the tables this task needs - accounts, sessions, the
 first-run code, sign-in failures - through ADR-0002's own rules: the tenant first, and the walk of every method
 extended.
+
+## Amendment A (the Table, 2026-11-28) - the first builder stopped (P1.2): the rulings
+
+The builder's questions are docs/review/2026-11-28-P1.2-questions.md on its branch. It stopped rightly: the
+scope named too little, and two sentences of this ADR could not both be held with ADR-0002's tenant-first rule.
+
+- A-1 (the stop; Q1, Q2). The task's scope is the whole of raqib2/ and tests/, and pyproject.toml. A test that
+  counts the store's tables reads the count from the store, not from a number written down. Nothing of the store
+  is released: its new tables join schema version 1, and no step is written.
+- A-2 (the installation's own questions; Q4, decision 3). A short, named list of the store's methods asks of the
+  installation and not of a tenant: the provider's list of tenants, adding a tenant, finding a tenant by its
+  name, and whether the first run is still open (with taking its code). They are one list in the store, and the
+  walk's test holds that every other method takes the tenant first. The web layer may call the last two, and
+  never the provider's list.
+- A-3 (signing in; Q5 to Q8). `server init` asks a name for the organisation (the first tenant) and prints the
+  one-time code. The sign-in page asks the organisation's name, the account's name and the password; a name not
+  known and a password not right are answered with the same words and the same slowing. The cookie holds the
+  tenant's id and a random value, the store holds only the value's digest. Pages before a session carry a value
+  of their own against forged posts. Failures are counted in the store by tenant and account, and in the process
+  by source address for every attempt, a known organisation or not.
+- A-4 (the copy; Q3). Accounts are copied with their tenant. Sessions, sign-in failures and a first-run code are
+  not, and the copy says so in a line.
+- A-5 (silence, and reads with a bound; Q9, Q10). The store keeps with each endpoint the beat it last said (60
+  seconds where it never said one), written when it is heard. An endpoint is silent when it was last heard more
+  than three beats ago, and the Fleet page says since when. The reads the pages use take a bound and can run
+  newest first; no page reads all a tenant holds.
+- A-6 (the documents; Q11, decision 4). The sign-in page says the second factor is not built. The documents'
+  line is the Table's, written at the merge.
