@@ -65,6 +65,23 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   repository goes into the public one; what was measured for the engine stays said as measured for 0.19.0, and a
   change made here is measured here before it is called working.
 
+## 2026-11-28 - a provider and its customers, kept apart to the disk (the commander's word)
+
+- **D-10 A provider serves its customers with each customer's data on storage of its own.** Not the first thing
+  to build, and written here so that it is not forgotten; when it is built it is built tight, and measured
+  against the published standards for shared services and for digital evidence, read at that task and named in
+  its ADR. Two ways of placing a customer, both supported, and chosen customer by customer: (a) a server of the
+  customer's own - the provider's console reaches a number of separate servers; (b) one shared server, where
+  each customer has a database of its own on a disk partition (a volume) of its own. FOR: a backup, a restore, a
+  deletion, and above all a request for a customer's data for a digital forensic investigation down to the bit -
+  an image of the disk - takes that customer's data and no other customer's. MUST NOT TOUCH, from today: nothing
+  built may assume that two tenants share a database - no query joins or counts across tenants, the list of
+  tenants and where each one lives is a directory of its own apart from every tenant's data, and the store finds
+  a tenant's database from the tenant (which the tenant-first rule of ADR-0002 already allows). A single
+  organisation still installs one tenant and sees none of this (D-2). The provider's operator of
+  docs/ARCHITECTURE.md enters a customer only as a named role, and each entry is in that customer's own record,
+  on that customer's own storage.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

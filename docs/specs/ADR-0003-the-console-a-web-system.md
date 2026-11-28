@@ -107,3 +107,50 @@ scope named too little, and two sentences of this ADR could not both be held wit
   newest first; no page reads all a tenant holds.
 - A-6 (the documents; Q11, decision 4). The sign-in page says the second factor is not built. The documents'
   line is the Table's, written at the merge.
+
+## Amendment B (the Table, 2026-11-28) - P1.2b reviewed (NEXT, twenty findings): the rulings
+
+The packet is docs/review/2026-11-28-P1.2b.md. Found by the Table before the review, in a browser: under the
+referrer policy first chosen no sign-in was taken at all; fixed, and held by a test. The fixes below and those
+of ADR-0002 Amendment A are one task, before the merge.
+
+- B-1 (an attempt is counted before it is judged; findings 1, 3, 18). Every attempt to sign in is counted in the
+  same step that reads its wait, before its password is looked at; attempts made at once cannot all pass. The
+  counts are the store's, in one table of the installation that holds digests alone - of the source address, and
+  of the organisation and account names as typed - so an organisation that exists and one that does not cost the
+  same reads and the same write, and a test compares the calls. The table is bounded: rows older than the
+  longest wait are swept when one is written.
+- B-2 (slowing never locks an owner out; finding 2). The wait that grows long is the source's. The wait by
+  account across all sources never passes five seconds, so nobody outside can keep an account shut.
+- B-3 (behind the organisation's own proxy; finding 4, the builder's Q2). `server run --origin URL` says the
+  https address a browser sees. Given, the console listens on loopback alone, compares a post's Origin to it,
+  sets its cookies as under a certificate and sends the transport header; the source address is the last entry
+  of the forwarded-for header, and only then. Not given, no forwarded header is read at all. Tested in process;
+  the documents say it was not measured behind a real proxy.
+- B-4 (alarms beyond the page shown; finding 5, Q3). The Fleet's first lines say, by reads of their own that are
+  counts, how many endpoints of the organisation are silent and how many hold a break, whatever page is shown; a
+  mark of a break is kept with the endpoint when a line is taken. The Record's page checks the entries it shows
+  and says so in its words; a jump in their numbers is shown as a break, never as a fault (finding 11).
+- B-5 (what a finding is; finding 6). The Findings page holds every kind that carries an alarm: the engine's
+  findings and a hole in capture alike (CLAUDE.md rule 4). The list is one tuple with this ruling beside it.
+- B-6 (the console's own log; finding 7). `serve` gives the console's logger its handler; a test reads what
+  serve sets and does not lean on the test's own handler.
+- B-7 (giving a role before the second factor exists; finding 8). Adding an account asks the administrator's own
+  password again in the same form, until the second factor takes that place; every such act is in the record, as
+  built.
+- B-8 (the password's digest; findings 9, 10). scrypt at N = 2^17, r = 8, p = 1, at most two digests worked at
+  once and the rest waiting their turn; a name not known costs what the account's own stored kind would cost. On
+  the first-run page the code is checked, and the source counted, before any digest is made.
+- B-9 (the installation's methods; finding 12). Making the store and its organisation is the command's, not the
+  web layer's; the test walks every call of a store method in the web layer, by whatever name.
+- B-10 (sessions; findings 15, 16, 17). A sign-in ends the browser's earlier session; ended rows of the account
+  are swept at its sign-in; an account holds at most ten sessions, the oldest ended first. A test changes a role
+  and removes an account under a live session. A page's words of success follow from the act just done, never
+  from the address alone. `serve` itself refuses an address beyond loopback without a certificate.
+- B-11 (the store off the loop; finding 19). No call of the store runs on the event loop.
+- B-12 (tests; findings 13, 14, 20). As the packet says: a stored entry of the record changed and a link broken
+  at a page's edge; markup and a quote in an endpoint's name, an organisation's name, an account's name and the
+  blind list; the bounds of a body and of its fields; two takers of the first run at once.
+- B-13 (taken as built, and recorded). The kind column. Organisations' names are unique in the installation, on
+  a digest of the name as ADR-0002 A-3 rules for every name a person chooses. httpx stays as pinned. Until the
+  ingest passes a beat every endpoint is judged by sixty seconds: for the ingest task.
