@@ -38,13 +38,24 @@ POLICY = "Policy"
 BLIND = "Cannot see"
 
 
-def fleet_silent(silent, shown):
-    return "%d of the %d endpoints shown %s silent: not heard for more than three of %s own beats." % (
-        silent, shown, "is" if silent == 1 else "are", "its" if silent == 1 else "their")
+def fleet_silent(silent, total):
+    return ("%d of the organisation's %d endpoints %s silent: not heard for more than three of %s own beats, "
+            "whatever page is shown." % (silent, total, "is" if silent == 1 else "are",
+                                          "its" if silent == 1 else "their"))
 
 
-def fleet_heard(shown):
-    return "Each of the %d endpoints shown was heard within three of its own beats." % shown
+def fleet_heard(total):
+    return "Each of the organisation's %d endpoints was heard within three of its own beats." % total
+
+
+def fleet_broken(broken, total):
+    return "%d of the organisation's %d endpoints %s a break of a chain among %s lines." % (
+        broken, total, "holds" if broken == 1 else "hold", "its" if broken == 1 else "their")
+
+
+def endpoint_breaks(count):
+    return "This endpoint holds %d break%s of a chain among its lines, whatever page is shown." % (
+        count, "" if count == 1 else "s")
 
 
 def silent_since(heard):
@@ -97,14 +108,12 @@ def break_why(word):
     return BREAKS.get(word, word)
 
 
-def breaks_shown(count):
-    return "%d of the events shown %s a break of a chain." % (count, "is" if count == 1 else "are")
 
 
 # --- findings ----------------------------------------------------------------------------------------------------
 def findings_intro(kinds):
-    return ("The organisation's events that the engine marks as findings (of the kinds %s), newest first; each "
-            "leads to its endpoint." % ", ".join(kinds))
+    return ("The organisation's events that carry an alarm - the engine's findings and holes in its capture alike "
+            "(of the kinds %s) - newest first; each leads to its endpoint." % ", ".join(kinds))
 
 
 FINDINGS_NONE = "The console holds no finding of this organisation."
@@ -120,7 +129,8 @@ RECORD_BROKEN = "The chain of the entries shown is broken:"
 
 
 def record_whole(low, high):
-    return "The chain of entries %d to %d, and their link to the entry before them, is whole." % (low, high)
+    return ("This page checks the entries it shows: the chain of entries %d to %d, and their link to the entry "
+            "before them, is whole." % (low, high))
 
 
 RECORD_FIRST_RUN = "first run: the first administrator made"
@@ -142,6 +152,8 @@ ACCOUNT_NAME = "Account name"
 PASSWORD = "Password"
 AGAIN = "The password again"
 ADD = "Add the account"
+OWN_PASSWORD = "Your own password, again (it stands where the second factor will)"
+OWN_PASSWORD_WRONG = "Your own password is not right; nothing was changed."
 ACCOUNTS_READ_ONLY = "Only an administrator adds an account; this role reads the page and changes nothing."
 ACCOUNT_ADDED = "The account was added, and the act is in the record."
 ACCOUNT_HELD = "An account of that name is held already; nothing was changed."

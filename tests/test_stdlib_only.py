@@ -61,6 +61,28 @@ def test_only_the_standard_library_is_imported_but_by_the_server(folder):
             assert name in sys.stdlib_module_names or name in OURS or name in allowed, (path, name)
 
 
+def test_nothing_outside_the_server_imports_it_but_the_command_s_own_entry():
+    """ADR-0002 A-5: an endpoint's module never imports the server; cli.py does, inside the functions of its
+    commands alone, so that `raqib2 --version` runs on the standard library."""
+    for path in python_files("raqib2"):
+        if path.startswith(SERVER):
+            continue
+        with open(path, "rb") as handle:
+            tree = ast.parse(handle.read())
+        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+        for node in ast.walk(tree):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import) else
+                     [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            server = [n for n in names if n.startswith("raqib2.server")] or (
+                ["raqib2.server"] if isinstance(node, ast.ImportFrom) and node.module == "raqib2" and any(
+                    a.name == "server" for a in node.names) else [])
+            if server:
+                assert os.path.basename(path) == "cli.py" and node not in top, (path, server)
+    done = subprocess.run([sys.executable, "-I", "-S", "-c", "import sys; sys.path.insert(0, %r); "
+                           "from raqib2 import cli; cli.main(['--version'])" % ROOT], capture_output=True, text=True)
+    assert done.stdout.startswith("raqib2 "), done.stderr
+
+
 def test_the_server_imports_what_its_extra_names():
     found = set()
     for path in python_files(os.path.join("raqib2", "server")):

@@ -25,8 +25,8 @@
 </div>
 </section>
 <h2>{{ w.EVENTS }}</h2>
-{% if breaks %}
-<p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.breaks_shown(breaks) }}</p>
+{% if about.breaks %}
+<p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.endpoint_breaks(about.breaks) }}</p>
 {% endif %}
 {% if rows %}
 {{ events(rows, w, False) }}

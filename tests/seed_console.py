@@ -26,7 +26,7 @@ from raqib2.server import store, web   # noqa: E402
 def account(s, tenant, name, role, at, who):
     password = secrets.token_urlsafe(12)
     salt = secrets.token_hex(web.SALT_BYTES)
-    s.account_add(tenant, name, role, web.KDF, salt, web.password_digest(password, salt), at,
+    s.account_add(tenant, name, role, web.kdf(), salt, web.password_digest(password, salt), at,
                   (who, "account added: %s, as %s" % (name, role)))
     return password
 
@@ -49,7 +49,7 @@ def seed(url, code):
         admin = "admin-one"
         password = secrets.token_urlsafe(12)
         salt = secrets.token_hex(web.SALT_BYTES)
-        made = s.first_run_take(web.digest_of(code), admin, web.KDF, salt, web.password_digest(password, salt),
+        made = s.first_run_take(store.digest_of(code), admin, web.kdf(), salt, web.password_digest(password, salt),
                                 now, (admin, "first run: the first administrator made"))
         tenant = made["tenant"]
         lines.append((made["name"], admin, "administrator", password))

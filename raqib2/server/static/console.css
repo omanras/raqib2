@@ -207,6 +207,7 @@ main { padding: 1rem 1.25rem 2rem; }
 .sev-high { color: var(--high); }
 .sev-medium { color: var(--medium); }
 .sev-low { color: var(--low); }
+.sev-hole { color: var(--silent); }
 .sev-info, .sev-other { color: var(--info); }
 
 /* tables: dense, clear rows */

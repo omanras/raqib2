@@ -1,6 +1,7 @@
 """The workflow of decision 6 and A-11, read by its lines (the standard library has no YAML reader), and
 pyproject.toml's `test` extra; the install line reads the `server` extra too (ADR-0002, decision 7)."""
 
+import importlib.metadata
 import os
 import re
 import tomllib
@@ -135,3 +136,4 @@ def test_pyproject_names_pytest_at_one_exact_version_the_one_running():
     assert match, line
     assert match.group(1) == pytest.__version__
     assert others == ["httpx==0.29.0"]   # the test client's own (ADR-0003); the only other line
+    assert importlib.metadata.version("httpx") == "0.29.0"   # the one installed (ADR-0003 B-12)
