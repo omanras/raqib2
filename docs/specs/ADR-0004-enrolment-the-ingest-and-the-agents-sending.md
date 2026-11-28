@@ -67,3 +67,54 @@ port is the Table's, by hand.
 A key of the endpoint's own instead of a secret it bears over TLS; the policy's way down to the endpoint;
 protected paths; the status app; the packages and the services; the measure of the credential file's protection
 on Windows; the provider's operator (D-10).
+
+## Amendment A (the Table, 2026-11-28) - P1.3 reviewed (NEXT, seventeen findings): the rulings
+
+The packet is docs/review/2026-11-28-P1.3.md. Read by the Table on a real loopback port before the review: an
+endpoint enrolled with a token made in a browser, four lines of the engine's writer sent and shown, a second use
+of the token refused, and a silence written by the timer after three beats of a real clock.
+
+- A-1 (a right credential is never turned away for its address; finding 1, Q5). The credential is read first.
+  The wait of a source is given only to a request whose credential is not right, and to an enrolment whose token
+  is not good. The API's failures are counted under a key of their own, apart from the sign-in's: an endpoint's
+  fault never slows a person's sign-in, nor the reverse.
+- A-2 (a file that was never there; finding 2). The first look that finds no engine file says it as a gap, and
+  `agent status` and every beat say it for as long as it lasts; the endpoint's page shows it. It is said once as
+  a finding, and again when it changes.
+- A-3 (a withdrawn credential stays answerable; findings 3, 10, Q4). A credential is a row of its own, by its
+  own id. Withdrawn, it is answered as withdrawn for good, a name enrolled again or not; that answer is under
+  the rate like any other, and a request bound before a withdrawal takes no line after it.
+- A-4 (the agent's own files; finding 4, Q12). The agent refuses a home, a credential or a state file that is
+  not its user's own or is open wider than 0700 and 0600 (measured on Linux; on Windows said as not measured). A
+  temporary file is made new and alone. The server's address is judged at every load as at enrolment. The token
+  can be given by `--token-file` or a named variable of the environment, so that it need not stand on a command
+  line others can read.
+- A-5 (one endpoint cannot spend the server; finding 5, Q10). A credential has at most two requests in the
+  server at once, a tenant at most eight; past it the answer is a wait. The server's findings one endpoint may
+  cause in an hour are bounded (100), and past the bound one line says how many more were not written; new runs
+  of one endpoint in a day are bounded (1000). The Findings page says the count of the server's findings.
+- A-6 (the timer says its own state; findings 6, 7). The app starts the timer at its own start. Each tenant's
+  store keeps the time of the timer's last whole pass; Fleet and Findings say when it is older than two ticks.
+  Where the server finds, at its start or between two passes, that silence was not judged for longer than two
+  ticks - it was down, or its clock jumped - it writes that as a finding of its own for each tenant, with both
+  times, and judges no silence for six minutes after: longer than an agent's longest wait.
+- A-7 (the engine's file under the cursor; findings 8, 9, 17, Q9). The agent opens the file once for a pass and
+  reads every batch from that open file. A count from the server beyond what this agent sent is a gap, and a new
+  run begins. A run that arrives under a second endpoint of the tenant is a finding of the server's (the sign
+  ADR-0002 A-7 left to this task). A gap found is said before the backlog is sent; the count of lines waiting is
+  bounded and said as "more than" past its bound.
+- A-8 (heard; Q3). Decision 3's "every request" reads: every request that is taken. One turned away for its rate
+  writes nothing.
+- A-9 (a line too long for a request; Q6, finding 15). The form is taken as built; the server refuses a stated
+  size that a request could have carried.
+- A-10 (making a token; Q8). It asks the administrator's own password again, as adding an account does (ADR-0003
+  B-7): a token adds writers to the organisation.
+- A-11 (smaller things; findings 11 to 14, 16). The tokens' list is paged, the good ones first. The agent says
+  each fault in its own words (no credential, the engine's file unreadable, the server unreachable, a wait asked
+  - whose seconds it keeps), and checks what the server bounds before it sends. An enrolment refused for a name
+  already enrolled says the likely cause and what an administrator does. A token is judged by a read before any
+  lock, at one cost for a tenant known or not. The tests the packet names.
+- A-12 (seen by the Table in a browser). With three cards on the Endpoint page the first one's values were
+  squeezed and cut. No value on a page is cut at 1280 wide or at a phone's width; a long name wraps whole.
+- A-13 (taken as built, and recorded). Q1, Q2, Q11, Q13. Q7 with its effect said in the copy's own line: after a
+  copy each agent sends its file again and each line is answered held.
