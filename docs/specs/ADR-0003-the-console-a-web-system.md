@@ -154,3 +154,18 @@ of ADR-0002 Amendment A are one task, before the merge.
 - B-13 (taken as built, and recorded). The kind column. Organisations' names are unique in the installation, on
   a digest of the name as ADR-0002 A-3 rules for every name a person chooses. httpx stays as pinned. Until the
   ingest passes a beat every endpoint is judged by sixty seconds: for the ingest task.
+
+## Amendment C (the Table, 2026-11-28) - the sign-in page and the organisation (the commander's word from the field)
+
+On the real machine the commander was kept out by an organisation's name not typed exactly, and asked that it be
+chosen, not typed.
+
+- C-1 (one organisation is asked nothing). Where the installation holds one organisation alone, the sign-in page
+  does not ask for it (D-2: a single organisation sees no tenancy at all). The question "is there one alone, and
+  which" is one more named method of the installation's list, which the web layer may call. The answer for a
+  name or a password not right stays one answer, at one cost.
+- C-2 (several organisations). The page asks, as before. It is filled from an address of the organisation's own
+  (`/sign-in?organisation=NAME`, to be kept as a bookmark) and from what the browser last signed in with (a
+  cookie that holds the name alone). No list of organisations is shown to one who is not signed in: it would
+  tell every visitor who a provider's customers are (CLAUDE.md rule 11). The commander asked for a choice on the
+  page; whether a provider's installation may show such a list is open decision O-8.

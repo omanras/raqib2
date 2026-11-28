@@ -121,3 +121,8 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   endpoints do; a tenant's policy masks, by named patterns, what leaves that server for a third party - an
   output, a webhook, a model, an export - with every masking counted and said. Masking on the endpoint stays
   possible later, as an engine task of its own (docs/THREAT_MODEL.md, T-11).
+- **O-8 A list of organisations on the sign-in page.** The commander asked (2026-11-28) that the organisation be
+  chosen on the sign-in page, not typed. Built for one organisation: it is not asked at all (ADR-0003 C-1).
+  Where one installation serves several (a provider, D-10), a list on a page anyone can open names every
+  customer to every visitor. The Table's word: no list; an address of each organisation's own and the browser's
+  memory instead (C-2). His to rule.

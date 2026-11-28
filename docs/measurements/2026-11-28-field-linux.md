@@ -78,7 +78,8 @@ Found in this read:
   "with no start again". The words are the command's; the install's own restart is not said.
 - The commander's word on the sign-in page: an organisation's name mistyped keeps a person out; it should be
   chosen, not typed. D-2 already says a single organisation sees no tenancy at all, and the page asks it.
-- Not said yet by the field: what the Fleet's "cannot see" column showed for the real engine.
+- The Fleet's "cannot see" column, for the real engine under the unit: "15 named", where 0.4.0 had said "nothing
+  named" (the commander's word, twenty minutes after the move).
 
 ## Not read
 
