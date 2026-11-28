@@ -147,11 +147,16 @@ def db_of(args, command):
     url = args.db
     if getattr(args, "db_file", None) is not None:
         try:
-            with open(args.db_file, "rb") as handle:
-                st = os.fstat(handle.fileno())
-                if os.name != "nt" and stat.S_ISREG(st.st_mode) and st.st_mode & 0o077:
-                    raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
-                data = handle.read(DB_FILE_MOST + 1)
+            if args.db_file == "-":
+                # The input already open, never its path: a process whose user was changed may not open
+                # /dev/stdin again (measured on Ubuntu 26.04: "Permission denied", and no store was made).
+                data = sys.stdin.buffer.read(DB_FILE_MOST + 1)
+            else:
+                with open(args.db_file, "rb") as handle:
+                    st = os.fstat(handle.fileno())
+                    if os.name != "nt" and stat.S_ISREG(st.st_mode) and st.st_mode & 0o077:
+                        raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
+                    data = handle.read(DB_FILE_MOST + 1)
             if len(data) > DB_FILE_MOST:
                 raise ValueError("longer than %d bytes" % DB_FILE_MOST)
             url = data.decode("utf-8").splitlines()[0].strip() if data.strip() else ""

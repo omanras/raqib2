@@ -367,11 +367,11 @@ main() {
     say "the store: raqib2 server init, by the service's own user, where the store is not yet made"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
-            "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file /dev/stdin --organisation="$organisation") \
+            "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation") \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     else
         printf '%s\n' "$db_here" | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
-            --db-file /dev/stdin --organisation="$organisation") \
+            --db-file - --organisation="$organisation") \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     fi
 
