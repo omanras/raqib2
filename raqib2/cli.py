@@ -2,7 +2,11 @@
 and A-4); `raqib2 server init --db URL --organisation NAME` and `raqib2 server run --db URL [--listen ADDRESS:PORT]
 [--cert FILE --key FILE | --origin URL]` (ADR-0003, decisions 2 and 3, A-3, B-3 and B-9); `raqib2 agent enrol
 --server URL (--token TOKEN | --token-file FILE | RAQIB2_TOKEN) [--name NAME] [--ca FILE]`, `raqib2 agent run [--once]` and `raqib2 agent status`
-(ADR-0004, decisions 2 and 6: the endpoint's side, raqib2/agent.py, the standard library alone).
+(ADR-0004, decisions 2 and 6: the endpoint's side, raqib2/agent.py, the standard library alone); `raqib2 agent
+service --home DIR` (ADR-0005, decision 1: the endpoint's one service, raqib2/service.py, the standard library
+alone). ADR-0005 decision 4: `server init` and `server run` read the database's URL from the variable RAQIB2_DB
+where --db is not given, so that a URL that holds a password need not stand on a command line others can read;
+`server init --unless-made` makes nothing, and prints no code, where the store is made already.
 
 Standard library only when it is imported: the server's modules, and their dependencies, are imported by the
 command that needs them, so that `raqib2 --version` runs where only the standard library is. Every command that
@@ -18,6 +22,7 @@ import urllib.parse
 
 from raqib2 import __version__
 
+DB_VARIABLE = "RAQIB2_DB"   # ADR-0005 decision 4: the database's URL, off the command line
 LISTEN = "127.0.0.1:8443"   # decision 2: the loopback address, where no certificate is given
 CODE_BYTES = 24             # the first run's one-time code: 192 random bits
 
@@ -43,14 +48,18 @@ def parser():
         "init", help="make the store, the organisation and the first run's one-time code",
         description="Make the store in an empty database, with the organisation (the first tenant), and print "
                     "the one-time code of the console's first run, once; the store keeps only its digest.")
-    init.add_argument("--db", required=True, metavar="URL", help="the empty database, as sqlite:///raqib2.db")
+    init.add_argument("--db", metavar="URL", help="the empty database, as sqlite:///raqib2.db (default: the "
+                                                  "variable %s)" % DB_VARIABLE)
+    init.add_argument("--unless-made", action="store_true",
+                      help="where the store is made already, say so and end 0, with no code (an install run again)")
     init.add_argument("--organisation", required=True, metavar="NAME", help="the organisation's name")
     run = server_commands.add_parser(
         "run", help="serve the console",
         description="Serve the console. Without a certificate it listens on a loopback address alone; it "
                     "refuses any other address without one. Behind the organisation's own proxy, --origin says "
                     "the https address a browser sees.")
-    run.add_argument("--db", required=True, metavar="URL", help="the store, made by raqib2 server init")
+    run.add_argument("--db", metavar="URL", help="the store, made by raqib2 server init (default: the variable "
+                                                 "%s)" % DB_VARIABLE)
     run.add_argument("--listen", default=LISTEN, metavar="ADDRESS:PORT",
                      help="an address and a port, as %s or [::1]:8443 (default %s)" % (LISTEN, LISTEN))
     run.add_argument("--cert", metavar="FILE", help="the console's certificate (PEM)")
@@ -88,6 +97,15 @@ def parser():
     send.add_argument("--blind", action="append", metavar="TEXT", help="a thing this endpoint cannot see")
     send.add_argument("--events", metavar="FILE", help="the engine's event file, if not the one enrolled with")
     send.add_argument("--home", **home)
+    service = agent_commands.add_parser(
+        "service", help="the endpoint's one service: the engine's watch as a child, and the sender beside it",
+        description="Run the engine's own host watch as a child, its home inside the agent's, start it again when "
+                    "it dies - each death a gap said at once - and send its lines beside it. At its stop it stops "
+                    "its child and says so in its last beat. It stops nothing else.")
+    service.add_argument("--beat", type=int, default=60, metavar="SECONDS", help="the beat, 10 to 3600 (default 60)")
+    service.add_argument("--policy", default="none", metavar="WORD", help="the policy's version it says")
+    service.add_argument("--blind", action="append", metavar="TEXT", help="a thing this endpoint cannot see")
+    service.add_argument("--home", **home)
     status = agent_commands.add_parser("status", help="say the agent's status, from its state file alone",
                                        description="Say, from the state file alone: the server and the name, "
                                                    "last sent, the server's last answer, lines waiting, the last "
@@ -100,10 +118,22 @@ def agent_main(args):
     from raqib2 import agent
     if args.home is None:
         args.home = agent.HOME
-    if args.agent_command == "run" and not 10 <= args.beat <= 3600:
-        print("raqib2 agent run: refused: --beat: 10 to 3600 seconds", file=sys.stderr)
+    if args.agent_command in ("run", "service") and not 10 <= args.beat <= 3600:
+        print("raqib2 agent %s: refused: --beat: 10 to 3600 seconds" % args.agent_command, file=sys.stderr)
         return 2
+    if args.agent_command == "service":
+        from raqib2 import service
+        return service.main(args)
     return agent.main(args)
+
+
+def db_of(args, command):
+    """--db, or the variable DB_VARIABLE; None (said) where neither is given."""
+    url = args.db if args.db is not None else os.environ.get(DB_VARIABLE, "").strip() or None
+    if url is None:
+        print("raqib2 %s: refused: the database: --db URL, or the variable %s" % (command, DB_VARIABLE),
+              file=sys.stderr)
+    return url
 
 
 def _server_modules(command):
@@ -144,6 +174,18 @@ def server_init(args):
     if modules is None:
         return 2
     store, web = modules
+    args.db = db_of(args, "server init")
+    if args.db is None:
+        return 2
+    if args.unless_made:
+        try:
+            store.open_source(args.db).close()
+        except store.StoreError:
+            pass
+        else:
+            print("raqib2 server init: the store is made already; nothing is made and no one-time code is printed "
+                  "(it was printed once, when the store was made)")
+            return 0
     try:
         s = store.make(args.db)
     except store.StoreError as exc:
@@ -189,6 +231,9 @@ def server_run(args):
     if modules is None:
         return 2
     store, web = modules
+    args.db = db_of(args, "server run")
+    if args.db is None:
+        return 2
     try:
         store.open_source(args.db).close()
         s = store.open(args.db)
@@ -229,7 +274,7 @@ def main(argv=None):
         return server_init(args)
     if args.command == "server" and args.server_command == "run":
         return server_run(args)
-    if args.command == "agent" and args.agent_command in ("enrol", "run", "status"):
+    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service"):
         return agent_main(args)
     parser().print_help(sys.stderr)
     return 2

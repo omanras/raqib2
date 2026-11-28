@@ -46,7 +46,7 @@ import urllib.parse
 import urllib.request
 
 API = "/api/v1/"
-STATE, CREDENTIAL = "state.json", "credential"
+STATE, CREDENTIAL, SERVICE = "state.json", "credential", "service.json"   # SERVICE: the endpoint's service's
 HOME = os.path.join(os.path.expanduser("~"), ".raqib2-agent")
 EVENTS = os.path.join(os.path.expanduser("~"), ".raqib", "host", "events.jsonl")   # the engine's own (watch --host)
 TOKEN_VARIABLE = "RAQIB2_TOKEN"   # A-4: the token may come from this variable of the environment
@@ -229,7 +229,7 @@ class Agent:
         if not os.path.lexists(self.home):
             return None
         judged(self.home, 0o700)
-        for name in (STATE, CREDENTIAL):
+        for name in (STATE, CREDENTIAL, SERVICE):
             if os.path.lexists(self.path(name)):
                 judged(self.path(name), 0o600)
         try:
@@ -502,9 +502,10 @@ class Agent:
         self.state["waiting"], self.state["more"], self.state["beat_at"] = waiting, more, now()
         self.state["file_said"] = self.state.get("file")
 
-    def step(self, beat=BEAT, policy="none", blind=()):
-        """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch, a
-        beat where one is due. Returns ("sent", 0), ("wait", seconds the server asked, or 0) or ("offline", 0)."""
+    def step(self, beat=BEAT, policy="none", blind=(), batches=10000):
+        """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch (at
+        most batches of them), a beat where one is due. Returns ("sent", 0), ("wait", seconds the server asked, or
+        0) or ("offline", 0)."""
         handle = None
         try:
             credential = self.credential()
@@ -512,7 +513,7 @@ class Agent:
             if self.state.get("gaps") or self.state.get("dropped"):   # A-7: a gap is said before the backlog
                 self.send_beat(handle, credential, beat, policy, blind)
             if handle is not None:
-                for _ in range(10000):
+                for _ in range(batches):
                     if not self.send_lines(handle, credential):
                         break
             # A-2: what the agent says of the engine's file is said again when it changes, not a beat later -
@@ -545,15 +546,7 @@ class Agent:
         failed, or 3 where the credential was withdrawn. What the server bounds is checked first (A-11)."""
         if self.state is None or not self.state.get("enrolled"):
             raise Fault("not enrolled" if self.state is None else NOT_ENROLLED)
-        if isinstance(beat, bool) or not isinstance(beat, int) or not BEAT_LEAST <= beat <= BEAT_MOST:
-            raise Fault("--beat: %d to %d seconds" % (BEAT_LEAST, BEAT_MOST))
-        blind = list(blind)
-        problems = [text_problem(policy, WORD, "--policy")] + [text_problem(b, NAME, "--blind") for b in blind]
-        if len(blind) > LIST_MOST:
-            problems.append("--blind: at most %d" % LIST_MOST)
-        problems = [p for p in problems if p]
-        if problems:
-            raise Fault(problems[0])
+        self.check(beat, policy, blind)
         failures, done = 0, 0
         while True:
             try:
@@ -574,11 +567,55 @@ class Agent:
                 failures += 1
                 sleep(max(asked, wait / 2 + random.uniform(0, wait / 2)))
 
+    @staticmethod
+    def check(beat, policy, blind):
+        """What the server bounds of a beat, checked before anything is sent (A-11)."""
+        if isinstance(beat, bool) or not isinstance(beat, int) or not BEAT_LEAST <= beat <= BEAT_MOST:
+            raise Fault("--beat: %d to %d seconds" % (BEAT_LEAST, BEAT_MOST))
+        blind = list(blind)
+        problems = [text_problem(policy, WORD, "--policy")] + [text_problem(b, NAME, "--blind") for b in blind]
+        if len(blind) > LIST_MOST:
+            problems.append("--blind: at most %d" % LIST_MOST)
+        problems = [p for p in problems if p]
+        if problems:
+            raise Fault(problems[0])
+
     # decision 6: the status, from the state file alone
+
+    def service(self):
+        """ADR-0005 decision 5: what the endpoint's service last wrote of the engine's watch, as lines (none where
+        no service runs over this home)."""
+        path = self.path(SERVICE)
+        if not os.path.lexists(path):
+            return []
+        try:
+            judged(path, 0o600)
+            with open(path, "rb") as handle:
+                kept = json.loads(handle.read(ANSWER_MOST))
+        except (OSError, ValueError, Fault) as exc:
+            return ["the service: its file %s could not be read (%s)" % (path, exc if isinstance(exc, Fault) else
+                                                                          type(exc).__name__)]
+        if not isinstance(kept, dict):
+            return ["the service: its file %s holds nothing it wrote" % path]
+        engine = kept.get("engine")
+        if engine == "running":
+            first = "the engine's watch is running (pid %s) since %s" % (kept.get("pid"), kept.get("since"))
+        elif engine == "stopped":
+            first = "the service stopped at %s, and the engine's watch with it" % kept.get("at")
+        else:
+            first = "the engine's watch is NOT running, since %s" % kept.get("since")
+        lines = ["the service, as it wrote at %s: %s" % (kept.get("at"), first),
+                 "the service: the engine's watch ended %s time(s) under it%s" % (
+                     kept.get("deaths", 0), "; the last: %s" % kept["last_end"] if kept.get("last_end") else "")]
+        if kept.get("sender"):
+            lines.append("the service's sender: %s" % kept["sender"])
+        return lines
 
     def status(self):
         if self.state is None:
-            return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home]
+            service = self.service()
+            return 2, (["raqib2 agent status: not enrolled (no state file in %s)%s" % (
+                self.home, ": the service runs and waits to be enrolled" if service else "")] + service)
         lines = []
         if self.state.get("enrolled"):
             lines.append("enrolled to %s as %s" % (self.state.get("server"), self.state.get("name")))
@@ -595,6 +632,7 @@ class Agent:
         lines.append("the engine's file: %s" % (self.state.get("file") or "read"))
         lines.append("gaps found and not yet said: %d" % len(self.state.get("gaps", [])))
         lines.append("last fault: %s" % (self.state.get("fault") or "none"))
+        lines.extend(self.service())
         if os.name == "nt":
             lines.append(NOT_MEASURED)
         return (0 if self.state.get("enrolled") else 3), lines

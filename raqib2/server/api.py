@@ -66,7 +66,9 @@ SECRET_BYTES = 32              # the random part of a token and of a credential
 CREDENTIAL = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{32})\.([A-Za-z0-9_-]{32,128})\Z")
 TOKEN = re.compile(r"([0-9a-f]{32})\.([A-Za-z0-9_-]{32,128})\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-GAP_KINDS = ("cut short", "replaced", "gone", "too long", "dropped", "ahead")   # what the agent may say
+# What the agent may say; the last two are the endpoint's service's (ADR-0005 decision 1): the engine's watch ended
+# (a death, said at once), and the service stopped with its child.
+GAP_KINDS = ("cut short", "replaced", "gone", "too long", "dropped", "ahead", "engine ended", "service stopped")
 ORGANISATION = "(the endpoints' API)"   # the organisation's name an API attempt is counted under
 MARK = 12                      # the hexadecimal digits of a digest a page and the record show of a token
 WORDS = {200: "done", 400: "not understood", 401: "refused", 403: "withdrawn", 404: "not found",
