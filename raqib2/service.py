@@ -26,6 +26,26 @@ A-8: at each start the engine's installed version is read; one that is not the p
 version" and is in what the endpoint cannot see, in every beat. It is said, never refused: a blind endpoint is
 worse than one that says.
 
+B-1 (ADR-0005 Amendment B): what the endpoint cannot see is the engine's own word. In every pass of the sender the
+service reads the holes the engine names in the files it documents under its home - its state rounds.jsonl.watch.json
+(its watch's holes and its notifier's, "holes"; its blind spots, "host.blind"; and those of its notes, "host.notes",
+that the engine's own words make holes - C-2: one table, NOTE_KINDS, of every kind of note the engine at the pin can
+make, each said a hole or not, held complete by a test that reads the engine's own text) and its latest round's
+inventory inventory.json (that round's holes, "holes", the ones its round line counts; taken only where its round is
+the state's round or a later one, and read again only when the state names another round) - importing nothing of
+it, and sends them as what the endpoint cannot see. C-6: when the list must be cut, the service's own words of the
+child (not running, not beating, not the pin) stand first, then the names an administrator gave by --blind, then
+the engine's holes, the latest round's first and the watch's newest first. The list is bounded as the beat bounds it
+(agent.LIST_MOST lines of agent.NAME bytes, a line past it cut and ended with "..."), its last line then saying how
+many were left out (agent.LEFT_OUT); every entry not made into a line, and every note past NOTES_READ, is counted
+there (C-1). A state that is not there, past its bound, not read, another process's, or (where it shows rounds were
+run) with a part not of the shape read is one line (HOLES_UNREAD), as is a round whose holes cannot be read. C-5: the
+service's own words, and those lines of what cannot be read, force a beat when they come or go; the engine's holes
+travel in the next beat.
+
+C-7: where an enrolled agent sends may be changed by `raqib2 agent server` while the service runs; a transport the
+service made is made anew when the state's server or --ca changes.
+
 The service writes its word to its file SERVICE at least every KEEP_EVERY seconds, so that `raqib2 agent status`
 can say its age and hold an old word as not known. At its own stop (SIGTERM, SIGINT or SIGHUP) the supervisor
 stops its child - SIGTERM to that one process, and SIGKILL to it after STOP_WAIT seconds - and says so: on its
@@ -39,6 +59,7 @@ import json
 import math
 import os
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -53,6 +74,63 @@ ENGINE_COMMAND = ("-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-not
 ENGINE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 STATE_PARTS = (".raqib", "host", "rounds.jsonl.watch.json")   # the engine's own state, with its heartbeat
 STATE_MOST = 1 << 20           # bytes of the engine's state read at most
+INVENTORY_PARTS = (".raqib", "host", "inventory.json")   # B-1: the engine's latest round's inventory, with its holes
+INVENTORY_MOST = 16 << 20      # bytes of the engine's inventory read at most
+NOTES_READ = 1000              # B-1: the engine's notes looked at, at most, for the words it says as holes
+HOLES_UNREAD = "the engine's own holes cannot be read"
+ROUND_UNREAD = "the holes of the engine's round %d cannot be read: %s"
+# C-2: every kind of note the engine's host watch can make at the pin, by the engine's own words (a part of its own
+# text, %s and %d standing for what varies), and whether those words make it a hole. The first that a note holds
+# decides; a note of no kind here is sent as a hole (said, never hidden). tests/test_engine_holes.py reads the
+# engine's own text and fails where the engine can make a note this table does not hold.
+NOTE_KINDS = (
+    ("a tree that lives between two rounds is not seen", True),        # the first lines' hole, Linux and Windows
+    ("a process that begins and ends between two rounds is heard", True),   # its words name what is not judged
+    ("Linux: a tree is keyed by (pid, image", True),
+    ("HOST-RHYTHM (M7.4) sees only what the rounds see", True),        # "the rule's holes"
+    ("the round's inventory carries no process sample", True),
+    ("the round's inventory carries no read of the Sysmon channel", True),
+    ("finds no Sysmon", True),                                         # Windows: the sources fall back
+    ("its read of the channel failed", True),                          # Windows: "the between-rounds hole ... stands"
+    ("the between-rounds hole of the first lines is narrowed", False),  # Windows: Sysmon found
+    ("the Sysmon channel: %s", True),                                  # a kind the channel does not carry
+    ("rule(s) did not run on it", True),
+    ("could not judge them by name", True),
+    ("carry no input_meta.dest_sha256", True),
+    ("tree %s, %s: rule %s %s: %s", True),                             # a rule of a tree's source not run whole
+    ("hooks: not attached", True),
+    ("the tracing, round %s: %s", True),                               # Windows: the bytes' tracing, a hole
+    ("the tracing's stop: %s", True),
+    ("the tracing: a session of a killed watch", False),
+    ("dark after a live tree (note)", False),                          # "not a knock, not an alarm"
+    ("left the live window", False),
+    ("AGENT-DARK-LIVE of the %s footprint cleared", False),
+    ("the RHYTHM streak of tree %s ended", False),
+    ("hooks attached to %s for %s pid %s (--attach-hooks)", False),
+    ("a Raqib hook entry writing to %s is %s", False),
+    ("no event 1 from the channel for %s: left out by its configuration", False),   # "a note ..., never a hole"
+    ("is withdrawn: an event 1", False),
+    ("carries a time %s the time it was logged", False),
+    ("the process events' helper at the stop: %s", False),            # "never a hole of the result"
+    ("to the terminal %s lost since %s", False),                       # the lost words: "a note, never a hole"
+)
+
+
+def note_pattern(words):
+    """The engine's words of a kind of note as a pattern: %s any text, %d a number, the rest as it is."""
+    parts = re.split(r"(%[sd%])", words)
+    return re.compile("".join({"%s": ".*?", "%d": "-?[0-9]+", "%%": "%"}.get(p, re.escape(p)) for p in parts), re.S)
+
+
+NOTE_PATTERNS = tuple((note_pattern(words), hole) for words, hole in NOTE_KINDS)
+
+
+def note_is_hole(text):
+    """C-2: whether the engine's own words make this note a hole (a note of no kind in NOTE_KINDS is one)."""
+    for pattern, hole in NOTE_PATTERNS:
+        if pattern.search(text):
+            return hole
+    return True
 TICK = 1                       # seconds between two looks at the child
 WAIT_FIRST, WAIT_MOST = 1, 60  # decision 1: the wait before a child is started again grows to a minute
 STEADY = 300                   # seconds a child lives for its next wait to begin again at the first
@@ -83,20 +161,36 @@ def engine_state(home):
     return os.path.join(engine_home(home), *STATE_PARTS)
 
 
+def read_state(path):
+    """The engine's documented state, a JSON object of a host watch: (state, None), or (None, words of why not)."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(STATE_MOST + 1)
+        if len(data) > STATE_MOST:   # C-1: past its bound, said as that
+            return None, "the engine's state is past its bound of %d bytes" % STATE_MOST
+        state = json.loads(data.decode("ascii"))
+    except FileNotFoundError:
+        return None, "the engine's state is not there"
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as exc:
+        return None, "the engine's state cannot be read (%s)" % type(exc).__name__
+    if not isinstance(state, dict) or state.get("mode") != "host":
+        return None, "the engine's state is no host watch's"
+    return state, None
+
+
+def state_pid(state):
+    pid = state.get("pid")
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+
+
 def heartbeat(path, wall):
     """The engine's own heartbeat, read from its documented state (a JSON object: mode "host", pid, heartbeat,
     finished, stale_after_seconds) at the wall's time wall: (pid, fresh, words). fresh is True only where the state
     is a host watch's, not finished, and its heartbeat is no older than the state's own staleness."""
-    try:
-        with open(path, "rb") as handle:
-            state = json.loads(handle.read(STATE_MOST).decode("ascii"))
-    except FileNotFoundError:
-        return None, False, "the engine's state is not there"
-    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as exc:
-        return None, False, "the engine's state cannot be read (%s)" % type(exc).__name__
-    if not isinstance(state, dict) or state.get("mode") != "host":
-        return None, False, "the engine's state is no host watch's"
-    pid = state.get("pid") if isinstance(state.get("pid"), int) and not isinstance(state.get("pid"), bool) else None
+    state, words = read_state(path)
+    if state is None:
+        return None, False, words
+    pid = state_pid(state)
     if state.get("finished"):
         return pid, False, "the engine's state is finished"
     beat = agent.parse_written(state.get("heartbeat"))
@@ -109,6 +203,123 @@ def heartbeat(path, wall):
     if age > stale:
         return pid, False, "the engine's heartbeat is %d s old (stale past %d s)" % (age, stale)
     return pid, True, "the engine's heartbeat is %d s old" % max(0, age)
+
+
+def one_line(text):
+    """A text as one line the beat carries: printable ASCII (a control character a space, any other a ?), its
+    spaces folded, at most agent.NAME bytes (past it, cut and ended with ...); None where nothing is left."""
+    if not isinstance(text, str):
+        return None
+    text = " ".join("".join(ch if 32 <= ord(ch) < 127 else ("?" if ord(ch) >= 127 else " ")
+                            for ch in text[:agent.NAME * 8]).split())
+    if not text:
+        return None
+    return text if len(text) <= agent.NAME else text[:agent.NAME - 3] + "..."
+
+
+def said_of(entry):
+    """A hole or a blind spot of the engine's state as the engine's own event of it says it: "kind: detail"."""
+    if isinstance(entry, dict) and isinstance(entry.get("detail"), str):
+        kind = entry.get("kind")
+        return one_line("%s: %s" % (kind, entry["detail"]) if isinstance(kind, str) and kind else entry["detail"])
+    return one_line(entry)
+
+
+def some(entries, newest=False):
+    """At most agent.LIST_MOST lines of a list of the engine's (its newest first where asked), and how many more:
+    those past the bound and every entry not made into a line (C-1)."""
+    entries = entries[::-1] if newest else entries
+    lines = [line for line in (said_of(e) for e in entries[:agent.LIST_MOST]) if line]
+    return lines, len(entries) - len(lines)
+
+
+def round_holes(home, run, n):
+    """B-1: the holes of the engine's round n, from its inventory (inventory.json, "holes", of the run run, taken
+    only where its round is n or a later one, C-1): (lines, more, read). Where they could not be read (read False)
+    the lines are the one that says so."""
+    path = os.path.join(engine_home(home), *INVENTORY_PARTS)
+    why, inv = None, None
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(INVENTORY_MOST + 1)
+        if len(data) > INVENTORY_MOST:
+            why = "its inventory is past its bound of %d bytes" % INVENTORY_MOST
+        else:
+            inv = json.loads(data.decode("ascii"))
+    except FileNotFoundError:
+        why = "its inventory is not there"
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as exc:
+        why = "its inventory cannot be read (%s)" % type(exc).__name__
+    if why is None:
+        at = inv.get("host_watch") if isinstance(inv, dict) else None
+        if not isinstance(at, dict) or at.get("run") != run:
+            why = "its inventory is not of the watch that runs"
+        elif not isinstance(at.get("round"), int) or isinstance(at.get("round"), bool) or at["round"] < n:
+            why = "its inventory is of round %s, before the round the state names" % at.get("round")
+        elif not isinstance(inv.get("holes"), list):
+            why = "its inventory holds no list of holes"
+        else:
+            lines, more = some(inv["holes"])
+            return lines, more, True
+    return [one_line(ROUND_UNREAD % (n, why))], 0, False
+
+
+def engine_holes(home, pid, kept=None):
+    """B-1: the holes the engine names in its documented files, of the child pid alone: (lines, more, kept).
+    In order: the holes of its latest round (round_holes), its blind spots (host.blind), those of its notes its own
+    words make holes (host.notes, by NOTE_KINDS), and the holes of its watch and its notifier (holes), newest first;
+    each list read to agent.LIST_MOST, the rest and every entry not made into a line counted in more, and so is every
+    note past NOTES_READ. kept is the latest round's holes read before, (run, round, lines, more): they are read
+    again only when the state names another round. A state not read, another process's, or not of the shape read
+    here is one line; so is a part of it not of that shape where the state shows rounds were run (C-1)."""
+    state, words = read_state(engine_state(home))
+    if state is not None and state_pid(state) != pid:
+        state, words = None, "the engine's state is another process's (pid %s)" % state_pid(state)
+    if state is not None and (not isinstance(state.get("holes"), list) or not isinstance(state.get("host"), dict)):
+        state, words = None, "the engine's state is not of the shape read here (holes, host)"
+    if state is None:
+        return [one_line("%s: %s" % (HOLES_UNREAD, words))], 0, kept
+    part, run = state["host"], state.get("run")
+    lines, more, odd = [], 0, []
+    rounds, last = part.get("rounds"), part.get("last_round")
+    ran = (isinstance(rounds, int) and not isinstance(rounds, bool) and rounds > 0) or last is not None
+    n = last.get("round") if isinstance(last, dict) else None
+    if not isinstance(n, int) or isinstance(n, bool):
+        n = None
+        if ran:
+            odd.append("host.last_round")
+    for key in ("blind", "notes"):
+        if not isinstance(part.get(key), list) and (ran or part.get(key) is not None):
+            odd.append("host." + key)
+    if odd:
+        lines.append(one_line("%s: the engine's state is not of the shape read here (%s)" % (
+            HOLES_UNREAD, ", ".join(odd))))
+    if n is not None:
+        if kept is None or kept[:2] != (run, n):
+            got, past, read = round_holes(home, run, n)
+            if read:
+                kept = (run, n, got, past)
+            else:
+                lines += got
+        if kept is not None and kept[:2] == (run, n):
+            lines, more = lines + kept[2], more + kept[3]
+    notes = part.get("notes") if isinstance(part.get("notes"), list) else []
+    blind = part.get("blind") if isinstance(part.get("blind"), list) else []
+    holes = [note for note in notes[:NOTES_READ] if not isinstance(note, str) or note_is_hole(note)]
+    more += max(0, len(notes) - NOTES_READ)
+    for entries in (blind, holes):
+        got, past = some(entries)
+        lines, more = lines + got, more + past
+    got, past = some(state["holes"], newest=True)
+    return lines + got, more + past, kept
+
+
+def bounded(lines, more=0):
+    """The beat's bound (ADR-0004 A-11): agent.LIST_MOST lines; past it the last says how many were left out."""
+    if len(lines) <= agent.LIST_MOST and not more:
+        return lines
+    keep = lines[:agent.LIST_MOST - 1]
+    return keep + [agent.LEFT_OUT % (len(lines) - len(keep) + more)]
 
 
 def ended_words(code):
@@ -142,7 +353,8 @@ class Supervisor:
         self.deaths, self.wait, self.last_end, self.unsaid, self.unsaid_dropped = 0, WAIT_FIRST, None, [], 0
         self.stopping, self.send_at, self.failures, self.sender = False, 0, 0, None
         self.blind_said, self.beating, self.not_pin, self.waiting_said = None, None, None, False
-        self.kept_at, self.cut = None, False
+        self.kept_at, self.cut, self.round_kept = None, False, None
+        self.unread_now, self.made_transport, self.where = (False, False), transport is None, None
         self.restarts = []         # the waits kept before each start again, in order (said, and read by tests)
 
     # what it says
@@ -295,8 +507,9 @@ class Supervisor:
 
     # the sender, beside it
 
-    def blind_now(self):
-        blind = list(self.blind)
+    def own_blind(self):
+        """What the service itself says it cannot see of its child: not running, not beating, not the pin."""
+        blind = []
         if self.child is None:
             why = "the service stopped" if self.stopping else (self.last_end or "not started")
             blind.append(("%s since %s: %s" % (NOT_RUNNING, agent.written(self.down_since or self.now()),
@@ -306,7 +519,19 @@ class Supervisor:
                 :agent.NAME])
         if self.not_pin:
             blind.append(self.not_pin[:agent.NAME])
-        return blind[:agent.LIST_MOST]
+        return blind
+
+    def blind_now(self):
+        """B-1, C-6: the service's own words, then the flag's names, then the engine's own holes (of a child that
+        runs); bounded as the beat bounds it, the count of what was left out said. C-5: whether its holes, and its
+        round's, could not be read, kept in unread_now."""
+        lines, more, self.unread_now = self.own_blind() + list(self.blind), 0, (False, False)
+        if self.child is not None:
+            engine, more, self.round_kept = engine_holes(self.home, self.child.pid, self.round_kept)
+            self.unread_now = (any(line.startswith(HOLES_UNREAD) for line in engine),
+                               any(line.startswith(ROUND_UNREAD.split("%d")[0]) for line in engine))
+            lines += engine
+        return bounded(lines, more)
 
     def send(self, force=False, last=None):
         """One pass of ADR-0004's sender, where one is due (or forced by a death, or the last at the stop)."""
@@ -322,6 +547,14 @@ class Supervisor:
             self.note(WAITING if a.state is None else agent.NOT_ENROLLED)
             self.send_at = self.mono() + UNENROLLED_LOOK
             return
+        where = (a.state.get("server"), a.state.get("ca"))
+        if where != self.where:   # C-7: moved by `raqib2 agent server`: a transport of the service's own made anew
+            if self.where is not None:
+                self.say("the sender: the console is now %s%s" % (where[0], " (verified by %s)" % where[1]
+                                                                   if where[1] else ""))
+            if self.made_transport and self.where is not None:
+                self.transport = a.transport = None
+            self.where = where
         self.transport = a.transport if self.transport is None else self.transport
         a.state["events"] = engine_events(self.home)
         for kind, detail in self.unsaid:
@@ -332,8 +565,9 @@ class Supervisor:
         if last is not None:
             a.gap(STOPPED, last)
         blind = self.blind_now()
-        if blind != self.blind_said:
-            a.state["beat_at"] = 0   # what it cannot see changed: said in this pass, not a beat later
+        own = (self.own_blind() + list(self.blind), self.unread_now)
+        if own != self.blind_said:
+            a.state["beat_at"] = 0   # C-5: what the service says, or what cannot be read, changed: said in this pass
         deadline = self.mono() + PASS_MOST
 
         def before():
@@ -351,7 +585,7 @@ class Supervisor:
             return
         self.transport = a.transport
         if said == "sent":
-            self.failures, self.blind_said = 0, blind
+            self.failures, self.blind_said = 0, own
             self.send_at = self.mono() + agent.POLL
             self.note("sending")
         else:

@@ -35,7 +35,7 @@ def test_the_dependency_names_no_branch_tag_or_range():
 
 
 def test_the_version_of_raqib2_and_the_python_it_needs():
-    assert raqib2.__version__ == "0.4.0"
+    assert raqib2.__version__ == "0.5.0"
     project = _project()
     assert project["version"] == raqib2.__version__
     assert project["requires-python"] == ">=3.11"

@@ -97,7 +97,10 @@ def test_a_wheel_whose_files_are_not_those_installed_or_whose_bytes_differ_from_
     good = repack(dist, str(tmp_path))
     assert bundle.pick("raqib", dist.version, dist, found_of(good), TARGET, {}, {})[0] == good
     facts = bundle.facts_of(good)
-    changed = (facts[0], facts[1], facts[2], set(list(facts[3])[1:]), facts[4])
+    # ADR-0005 C-8: a named pair is dropped - the first of the package's own files, sorted, outside its dist-info -
+    # never the first a set gives, whose order follows the hash seed
+    dropped = sorted(pair for pair in facts[3] if ".dist-info/" not in str(pair[0]))[0]
+    changed = (facts[0], facts[1], facts[2], set(facts[3]) - {dropped}, facts[4])
     assert bundle.pick("raqib", dist.version, dist, [(good, "the folder given", changed)], TARGET, {}, {}) is None
     assert bundle.pick("raqib", "0.0.1", dist, found_of(good), TARGET, {}, {}) is None
     # A-7: a member whose bytes differ, its RECORD left as it was: not taken

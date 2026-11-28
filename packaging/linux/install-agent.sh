@@ -22,9 +22,9 @@
 # CAP_SYS_PTRACE lets it reach other processes. /proc is read-only to it. It watches and says; it stops nothing
 # but its own child, the engine's watch.
 #
-# Run again, it keeps what was configured (the enrolment, with --later; the certificates of --ca) unless it is
-# given anew, and says each change. What it wrote is named in /etc/raqib2/install-agent, where only root writes;
-# uninstall.sh removes that alone.
+# Run again, it keeps what was configured (the enrolment, with --later, sent to another --server where one is
+# given, its credential kept; the certificates of --ca) unless it is given anew, and says each change. What it
+# wrote is named in /etc/raqib2/install-agent, where only root writes; uninstall.sh removes that alone.
 #
 # --root DIR writes everything under DIR instead of / (a test), with --no-systemd, the word that stops it before
 # systemd; the word is refused at the real root. Under such a root the system's /usr/bin/python3 and /usr/bin/id
@@ -240,7 +240,15 @@ main() {
     fi
     if [ -f "$etc/agent-ca.pem" ] && listed /etc/raqib2/agent-ca.pem; then ca_args=" --ca /etc/raqib2/agent-ca.pem"; fi
 
-    if [ -n "$token_file" ]; then
+    if [ -n "$later" ] && [ -n "$server" ] && [ -e "$home/state.json" ]; then   # C-7: it follows its console
+        set -- --home "$home" --server "$server"
+        if [ -n "$ca_args" ]; then set -- "$@" --ca "$etc/agent-ca.pem"; fi
+        say "run again with --later and --server $server: the enrolment in $home is kept, its credential with it, and it is to send to $server"
+        (
+            umask 077
+            clean "$venv/bin/python" -I -m raqib2.cli agent server "$@"
+        ) || fail "the enrolment could not be moved to $server (its words are above)"
+    elif [ -n "$token_file" ]; then
         set -- --home "$home" --server "$server" --token-file "$token_file" --events "$home/engine/.raqib/host/events.jsonl"
         if [ -n "$name" ]; then set -- "$@" --name="$name"; fi
         if [ -n "$ca_args" ]; then set -- "$@" --ca "$etc/agent-ca.pem"; fi

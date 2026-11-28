@@ -2,7 +2,8 @@
 # install-server.sh - install Raqib 2's console on Linux by one command, as root (ADR-0005 decision 4, Amendment A).
 #
 #   sudo sh install-server.sh --organisation NAME [--db-file FILE] [--listen ADDRESS:PORT]
-#                             [--cert FILE --key FILE | --origin URL] [--root DIR --no-systemd]
+#                             [--cert FILE --key FILE | --self-signed NAME[,NAME...] | --origin URL]
+#                             [--root DIR --no-systemd]
 #
 # Run from the server's bundle, raqib2-<version>-linux-server-cp3XY-<machine>/. Its first acts: a fixed PATH, and
 # / as its place. It copies the bundle into a new folder only root can reach, checks the copy against its
@@ -17,12 +18,24 @@
 # is not yet made; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
 # raqib2-server.service, hardened; and enables and restarts it, and says the address.
 #
+# A console other machines reach (ADR-0005 B-2): --cert FILE --key FILE, a certificate of the organisation's own
+# authority, the better way; or, for an organisation with none, --self-signed NAME[,NAME...], which makes with the
+# system's own openssl (/usr/bin/openssl) a key and a certificate for the names and addresses given, for ten years
+# (the key /etc/raqib2/server.key, 0600, raqib2's; the certificate /etc/raqib2/server.crt), listens on every
+# IPv4 address at the port given (0.0.0.0, the port of --listen or 8443, unless --listen names an address), and
+# says where the certificate is and its SHA-256 fingerprint: it is given to each endpoint by install-agent.sh --ca.
+# The console then answers on every IPv4 address of the machine, to whatever can reach it; a firewall is the
+# organisation's. Each name (letters, digits, - in labels) and each IPv4 address (four numbers of 0 to 255) is
+# judged whole before anything is written; an IPv6 address is refused until listening there is measured and
+# ruled. Names are compared as a set, whatever their order or case.
+# Without a certificate, or with --origin, the console listens on loopback alone.
+#
 # The database: SQLite under /var/lib/raqib2 unless --db-file FILE names a file (root's, read by no other) whose
 # first line is the URL, or the variable RAQIB2_DB holds it. The URL stands on no command line. A SQLite URL
 # outside the state is refused.
 #
 # Run again, it keeps what was configured (the database, the address, the certificate, the origin) unless it is
-# given anew, and says each change. What it wrote is named in /etc/raqib2/install-server, where only root writes;
+# given anew, and says each change; a certificate it made is made anew only for other names. What it wrote is named in /etc/raqib2/install-server, where only root writes;
 # uninstall.sh removes that alone.
 #
 # --root DIR writes everything under DIR instead of / (a test), with --no-systemd, the word that stops it before
@@ -67,11 +80,36 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# ipv4 TEXT: four numbers of 0 to 255, dot-separated, with no leading zero.
+ipv4() {
+    rest="$1." count=0
+    while [ -n "$rest" ]; do
+        octet=${rest%%.*}
+        rest=${rest#*.}
+        case "$octet" in ''|*[!0-9]*|0?*) return 1 ;; esac
+        [ "${#octet}" -le 3 ] && [ "$octet" -le 255 ] || return 1
+        count=$((count + 1))
+    done
+    [ "$count" -eq 4 ]
+}
+# dns_name TEXT: labels of letters, digits and - (none first or last), 63 at most each, 253 in all.
+dns_name() {
+    [ "${#1}" -le 253 ] || return 1
+    rest="$1."
+    while [ -n "$rest" ]; do
+        label=${rest%%.*}
+        rest=${rest#*.}
+        case "$label" in ''|-*|*-|*[!A-Za-z0-9-]*) return 1 ;; esac
+        [ "${#label}" -le 63 ] || return 1
+    done
+}
+# name_set NAMES: the names as a set - lower case, sorted, each once - to compare two lists of them.
+name_set() { printf '%s\n' "$1" | tr ',' '\n' | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sort -u | paste -s -d, -; }
 mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> "$markfile"; }
 prev() { if [ -f "$markfile" ]; then sed -n "s/^config $1 //p" "$markfile" | head -n 1; fi; }
 
 main() {
-    organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd=""
+    organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --organisation) value "$@"; organisation=$2; shift 2 ;;
@@ -83,7 +121,8 @@ main() {
             --origin) value "$@"; origin=$2; shift 2 ;;
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
-            -h|--help) sed -n '2,31p' "$here/install-server.sh"; exit 0 ;;
+            --self-signed) value "$@"; self_signed=$2; shift 2 ;;
+            -h|--help) sed -n '/^set -eu/q;2,$p' "$here/install-server.sh"; exit 0 ;;
             *) refuse "not understood: $1 (--help says the words)" ;;
         esac
     done
@@ -112,6 +151,34 @@ main() {
     fi
     if [ -n "$origin" ] && [ -n "$cert" ]; then
         refuse "--origin is for a proxy that holds the certificate; give one or the other"
+    fi
+    san="" cn="" ossl=""
+    if [ -n "$self_signed" ]; then
+        if [ -n "$cert" ]; then refuse "--self-signed makes a certificate and --cert gives one: one or the other"; fi
+        if [ -n "$origin" ]; then refuse "--origin is for a proxy that holds the certificate; --self-signed makes one for this console: one or the other"; fi
+        case "$self_signed" in
+            *[!A-Za-z0-9.:,-]*|,*|*,|*,,*) refuse "--self-signed: names and addresses, comma-separated, of letters, digits and .:- alone, as console.example,192.0.2.10" ;;
+        esac
+        old_ifs=$IFS
+        IFS=,
+        for name in $self_signed; do
+            case "$name" in
+                *:*) refuse "--self-signed: $name holds a colon: an IPv6 address is refused, since the console listens on IPv4 alone until listening on IPv6 is measured and ruled, and a port is given by --listen; nothing was written" ;;
+                *[!0-9.]*)
+                    dns_name "$name" || refuse "--self-signed: $name is not a name of a machine (labels of letters, digits and -, none first or last); nothing was written"
+                    san="$san,DNS:$name" ;;
+                *)
+                    ipv4 "$name" || refuse "--self-signed: $name is not an IPv4 address (four numbers of 0 to 255); nothing was written"
+                    san="$san,IP:$name" ;;
+            esac
+            [ -n "$cn" ] || cn=$name
+        done
+        IFS=$old_ifs
+        san=${san#,}
+        [ "${#cn}" -le 64 ] || refuse "--self-signed: the first name stands in the certificate's subject, 64 characters at most: $cn"
+        ossl="$r/usr/bin/openssl"
+        [ -e "$ossl" ] || refuse "--self-signed makes the certificate with the system's own openssl, $ossl, and it is not there (on Debian and Ubuntu, the package openssl); or give a certificate of the organisation's own by --cert FILE --key FILE; nothing was written"
+        judged "$ossl" || refuse "the system's openssl, $ossl: $why"
     fi
     if [ -n "$listen" ]; then
         case "$listen" in *[!]0-9A-Fa-f.:[]*) refuse "--listen: an address and a port, as 127.0.0.1:8443" ;; esac
@@ -151,8 +218,8 @@ main() {
     # The bundle, copied where only root reaches, checked there, and used from there alone.
     mkdir -p "$r/var/tmp"
     work=$(mktemp -d "$r/var/tmp/raqib2-install.XXXXXX")
-    new=""
-    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi' EXIT
+    new="" keynew=""
+    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi' EXIT
     trap 'exit 130' INT TERM HUP
     b="$work/bundle"
     cp -RP -- "$here/." "$b" || refuse "the bundle could not be copied from $here"
@@ -208,6 +275,9 @@ main() {
     unit="$r/etc/systemd/system/raqib2-server.service"
     envfile="$etc/server.env"
     markfile="$etc/install-server"
+    if [ -e "$etc" ] || [ -L "$etc" ]; then   # C-3: the folder of the configuration, judged on every run
+        judged "$etc" || refuse "$etc, the folder of the configuration: $why; nothing was written in it"
+    fi
     if [ -e "$markfile" ]; then
         judged "$markfile" || refuse "$markfile, the mark of what an install of ours wrote: $why"
     fi
@@ -221,7 +291,7 @@ main() {
         listed /etc/systemd/system/raqib2-server.service || refuse "$unit is not named in $markfile: not touched"
     fi
     for file in server.crt server.key; do
-        if [ -n "$cert" ] && [ -e "$etc/$file" ] && ! listed "/etc/raqib2/$file"; then
+        if { [ -n "$cert" ] || [ -n "$self_signed" ]; } && [ -e "$etc/$file" ] && ! listed "/etc/raqib2/$file"; then
             refuse "$etc/$file is there and was not written by an install of ours: not touched"
         fi
     done
@@ -231,18 +301,43 @@ main() {
     was_listen=$(prev listen)
     was_origin=$(prev origin)
     was_tls=$(prev tls)
+    was_self=$(prev self-signed)
+    if [ -z "$listen" ] && [ -n "$self_signed" ]; then
+        port=8443
+        if [ -n "$was_listen" ]; then port=${was_listen##*:}; fi
+        listen="0.0.0.0:$port"
+    fi
     if [ -z "$listen" ]; then listen=${was_listen:-127.0.0.1:8443}; fi
     if [ -n "$was_listen" ] && [ "$listen" != "$was_listen" ]; then changes="$changes|the address: $was_listen, now $listen"; fi
-    tls=""
+    tls="" made_for=""
     if [ -n "$cert" ]; then
         tls=new
-        if [ -n "$was_tls" ]; then changes="$changes|the certificate and its key: given anew"; fi
+        if [ -n "$was_self" ]; then
+            changes="$changes|the certificate made here for $was_self: replaced by the one given (every endpoint given it by --ca is given the new one's authority)"
+        elif [ -n "$was_tls" ]; then
+            changes="$changes|the certificate and its key: given anew"
+        fi
         if [ -n "$was_origin" ]; then changes="$changes|the origin $was_origin: no more (a certificate is given)"; fi
+    elif [ -n "$self_signed" ]; then
+        made_for=$self_signed
+        if [ -n "$was_self" ] && [ "$(name_set "$self_signed")" = "$(name_set "$was_self")" ] && [ "$was_tls" = yes ] && [ -f "$etc/server.crt" ] && [ -f "$etc/server.key" ]; then
+            tls=kept-self
+        else
+            tls=self
+            if [ -n "$was_tls" ]; then changes="$changes|the certificate: made anew for $self_signed (every endpoint must be given the new one by --ca)"; fi
+            if [ -n "$was_origin" ]; then changes="$changes|the origin $was_origin: no more (a certificate is made)"; fi
+        fi
     elif [ "$was_tls" = yes ] && [ -f "$etc/server.crt" ] && [ -f "$etc/server.key" ]; then
         tls=kept
+        made_for=$was_self
         if [ -n "$origin" ]; then refuse "--origin is for a proxy that holds the certificate; this console holds one (uninstall it, or give --cert and --key anew)"; fi
     fi
-    if [ -z "$origin" ] && [ -z "$cert" ]; then origin=$was_origin; fi
+    if [ -n "$made_for" ] && [ -z "$cn" ]; then cn=${made_for%%,*}; fi
+    if [ -n "$made_for" ] && [ -z "$ossl" ]; then
+        ossl="$r/usr/bin/openssl"
+        if [ ! -e "$ossl" ] || ! judged "$ossl"; then ossl=""; fi
+    fi
+    if [ -z "$origin" ] && [ -z "$cert" ] && [ -z "$self_signed" ]; then origin=$was_origin; fi
     if [ -n "$origin" ] && [ -n "$was_origin" ] && [ "$origin" != "$was_origin" ]; then changes="$changes|the origin: $was_origin, now $origin"; fi
     if [ -z "$tls" ]; then
         case "$listen" in
@@ -358,6 +453,32 @@ main() {
         if [ -n "$real" ]; then system chown root:raqib2 "$etc/server.key.new"; fi
         mv -f -- "$etc/server.key.new" "$etc/server.key"
         say "the certificate and its key: copied to $etc (the key 0640, root:raqib2, the service reads it)"
+    elif [ "$tls" = self ]; then
+        mark_add "wrote /etc/raqib2/server.crt"
+        mark_add "wrote /etc/raqib2/server.key"
+        printf '%s\n' "[req]" "distinguished_name = dn" "prompt = no" "[dn]" "CN = $cn" "[ext]" \
+            "basicConstraints = critical,CA:FALSE" "keyUsage = critical,digitalSignature" \
+            "extendedKeyUsage = serverAuth" "subjectAltName = $san" "subjectKeyIdentifier = hash" \
+            "authorityKeyIdentifier = keyid:always" > "$work/certificate.cnf"
+        rm -f -- "$etc/server.key.new" "$etc/server.crt.new"
+        keynew="$etc/server.key.new"
+        (umask 077; clean "$ossl" req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 \
+            -days 3650 -config "$work/certificate.cnf" -extensions ext -keyout "$etc/server.key.new" \
+            -out "$etc/server.crt.new" > "$work/openssl.said" 2>&1) \
+            || fail "the system's openssl did not make the certificate: $(tr '\n' ' ' < "$work/openssl.said")"
+        chmod 600 "$etc/server.key.new"
+        chmod 644 "$etc/server.crt.new"
+        if [ -n "$real" ]; then system chown raqib2:raqib2 "$etc/server.key.new"; fi
+        mv -f -- "$etc/server.key.new" "$etc/server.key"
+        mv -f -- "$etc/server.crt.new" "$etc/server.crt"
+        keynew=""
+        if [ -n "$real" ]; then
+            say "a key and a certificate are made by the system's openssl for $self_signed, for ten years: the key $etc/server.key (0600, raqib2's)"
+        else
+            say "a key and a certificate are made by the system's openssl for $self_signed, for ten years: the key $etc/server.key (0600; given to raqib2 by an install at the real root alone)"
+        fi
+    elif [ "$tls" = kept-self ]; then
+        say "the certificate made here for $self_signed: kept as it was, in $etc (the endpoints given it reach the console still)"
     elif [ "$tls" = kept ]; then
         say "the certificate and its key: kept as they were, in $etc"
     fi
@@ -432,6 +553,7 @@ EOF
     printf '%s\n' "config listen $listen" >> "$markfile.new"
     if [ -n "$origin" ]; then printf '%s\n' "config origin $origin" >> "$markfile.new"; fi
     if [ -n "$tls" ]; then printf '%s\n' "config tls yes" >> "$markfile.new"; fi
+    if [ -n "$made_for" ]; then printf '%s\n' "config self-signed $made_for" >> "$markfile.new"; fi
     chmod 644 "$markfile.new"
     mv -f -- "$markfile.new" "$markfile"
     if [ -n "$changes" ]; then
@@ -453,6 +575,19 @@ EOF
     fi
     if [ -n "$origin" ]; then
         say "the console: $origin (the organisation's proxy, in front of http://$listen/ on this machine)"
+    elif [ -n "$made_for" ]; then
+        port=${listen##*:}
+        case "$cn" in *:*) url_host="[$cn]" ;; *) url_host=$cn ;; esac
+        print=""
+        if [ -n "$ossl" ]; then
+            print=$(clean "$ossl" x509 -in "$etc/server.crt" -noout -fingerprint -sha256 2>/dev/null | sed -n 's/^[^=]*=//p') || print=""
+        fi
+        case "$listen" in
+            0.0.0.0:*) say "the console: https://$url_host:$port/ - it now answers on every IPv4 address of this machine, port $port, to whatever can reach it: a firewall is the organisation's. The names and addresses its certificate holds ($made_for) bind only an endpoint or a browser that checks them; they keep no one out" ;;
+            *) say "the console: https://$url_host:$port/ - it answers on $listen, to whatever can reach that address: a firewall is the organisation's. The names and addresses its certificate holds ($made_for) bind only an endpoint or a browser that checks them; they keep no one out" ;;
+        esac
+        say "its certificate: $etc/server.crt (made here, self-signed, for ten years; SHA-256 ${print:-not read}). Copy it to each endpoint, check its fingerprint there (openssl x509 -in FILE -noout -fingerprint -sha256), and give it by --ca: sudo sh install-agent.sh --server https://$url_host:$port --ca FILE --token-file FILE"
+        say "a self-signed certificate is for an organisation with no certificates of its own: a certificate of the organisation's own authority is the better way (--cert FILE --key FILE); a browser warns of this one until it is trusted there"
     elif [ -n "$tls" ]; then
         say "the console: https://$listen/ (a browser reaches it by a name its certificate holds)"
     else

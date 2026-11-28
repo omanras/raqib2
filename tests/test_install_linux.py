@@ -53,6 +53,7 @@ if [ "$3" = raqib2.cli ] && [ "$4" = server ]; then
     exit $?
 fi
 if [ "$3" = raqib2.cli ] && [ "$4" = agent ] && [ "$5" = enrol ]; then echo "raqib2 agent enrol: enrolled (a stand-in)"; exit 0; fi
+if [ "$3" = raqib2.cli ] && [ "$4" = agent ] && [ "$5" = server ]; then echo "raqib2 agent server: moved (a stand-in)"; exit 0; fi
 exit 9
 """
 ID = """#!/bin/sh
@@ -520,8 +521,206 @@ def test_the_readme_is_ascii_and_says_the_commands_no_signature_and_what_is_not_
     assert "sudo sh install-server.sh --organisation" in text and "--db-file FILE" in text
     assert "sudo sh install-agent.sh --server https://console.example --token-file" in text
     assert "NO SIGNATURE" in text and "What is not measured" in text
-    for words in ("CAP_NET_ADMIN", "ownership", "the real pip", "read every file", "reach other processes"):
+    for words in ("CAP_NET_ADMIN", "ownership", "the real pip", "read every file", "reach other processes",
+                  "--self-signed console.example,192.0.2.10", "--ca FILE", "The better way"):
         assert words in text, words
+    # B-3: what the field read is a list of its own, each line naming the record it is read in
+    read = text.split("What was read on a real machine\n", 1)[1].split("What is not measured\n", 1)
+    entries = ("\n" + read[0]).split("\n- ")[1:]
+    assert len(entries) >= 8
+    for entry in entries:
+        assert "(docs/measurements/2026-11-28-field-linux.md)" in entry, entry
+        assert os.path.isfile(os.path.join(ROOT, "docs", "measurements", "2026-11-28-field-linux.md"))
+    for gone in ("whether systemd takes the two units as written, on a real Ubuntu",
+                 "that the engine's watch, run by the service with HOME inside the agent's home, writes"):
+        assert gone not in read[1], gone
+
+
+NAMES = "console.example,192.0.2.10"
+
+
+def with_openssl(fx):
+    """The system's own openssl, where the system has it, as the root's /usr/bin/openssl: a call of the real one."""
+    real = shutil.which("openssl", path="/usr/bin:/bin")
+    if real:
+        fx.write(fx.at("usr", "bin", "openssl"), '#!/bin/sh\nexec %s "$@"\n' % real)
+    return real
+
+
+def no_openssl(done, fx):
+    assert done.returncode == 2 and "refused: --self-signed makes the certificate with the system's own openssl" in (
+        done.stderr) and "it is not there (on Debian and Ubuntu, the package openssl)" in done.stderr
+    assert "--cert FILE --key FILE" in done.stderr and not fx.at("etc").exists() and not fx.at("var").exists()
+
+
+def openssl(real, *args):
+    return subprocess.run([real] + list(args), capture_output=True, text=True, timeout=60)
+
+
+def test_a_console_other_machines_reach_by_a_certificate_the_system_s_openssl_makes_kept_on_a_run_again(fx):
+    real = with_openssl(fx)
+    done = server(fx, "--self-signed", NAMES)
+    if not real:   # a system with no openssl: a refusal in words, and nothing written
+        no_openssl(done, fx)
+        return
+    assert done.returncode == 0, done.stderr
+    crt, key = fx.at("etc", "raqib2", "server.crt"), fx.at("etc", "raqib2", "server.key")
+    assert mode(key) == 0o600 and mode(crt) == 0o644 and "PRIVATE KEY" in key.read_text()
+    text = openssl(real, "x509", "-in", str(crt), "-noout", "-text").stdout
+    assert "DNS:console.example" in text and "IP Address:192.0.2.10" in text and "CA:FALSE" in text
+    assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3649 * 86400)).returncode == 0
+    assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3651 * 86400)).returncode == 1
+    unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
+    want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 0.0.0.0:8443 --cert "
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key")
+    assert want in unit.read_text().splitlines()
+    mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
+    for line in ("wrote /etc/raqib2/server.crt", "wrote /etc/raqib2/server.key", "config tls yes",
+                 "config listen 0.0.0.0:8443", "config self-signed " + NAMES):
+        assert line in mark, line
+    print_ = openssl(real, "x509", "-in", str(crt), "-noout", "-fingerprint", "-sha256").stdout.split("=", 1)[1]
+    assert ("the console: https://console.example:8443/ - it now answers on every IPv4 address of this machine, port "
+            "8443, to whatever can reach it: a firewall is the organisation's") in done.stdout
+    assert "they keep no one out" in done.stdout
+    assert "its certificate: %s (made here, self-signed, for ten years; SHA-256 %s)" % (crt, print_.strip()) in (
+        done.stdout)
+    assert "--ca FILE" in done.stdout and "the better way (--cert FILE --key FILE)" in done.stdout
+    assert "the key %s (0600; given to raqib2 by an install at the real root alone)" % key in done.stdout
+    made = crt.read_bytes(), key.read_bytes()
+    for again in (server(fx), server(fx, "--self-signed", NAMES), server(fx, "--self-signed", "192.0.2.10,CONSOLE.example")):
+        # run again, with no word of it, or the same names as a set in another order or case: the certificate kept
+        assert again.returncode == 0, again.stderr
+        assert (crt.read_bytes(), key.read_bytes()) == made and want in unit.read_text().splitlines()
+        assert "kept as" in again.stdout and "its certificate: %s" % crt in again.stdout
+    other = server(fx, "--self-signed", "console.example")
+    assert other.returncode == 0, other.stderr
+    assert crt.read_bytes() != made[0] and mode(fx.at("etc", "raqib2", "server.key")) == 0o600
+    assert "changed: the certificate: made anew for console.example (every endpoint must be given the new one" in (
+        other.stdout)
+
+
+def test_a_self_signed_certificate_is_refused_in_words_where_the_system_has_no_openssl(fx):
+    no_openssl(server(fx, "--self-signed", NAMES), fx)
+
+
+@pytest.mark.parametrize("more, words", [
+    (("--self-signed", NAMES, "--origin", "https://console.example"), "--origin is for a proxy"),
+    (("--self-signed", "console.example,", ), "comma-separated"),
+    (("--self-signed", "console example"), "comma-separated"),
+    (("--self-signed", "-console.example"), "is not a name of a machine"),
+    (("--self-signed", "console.example,2001:db8::10"), "an IPv6 address is refused"),
+    (("--self-signed", "console.example:8443"), "holds a colon"),
+    (("--self-signed", "console.example,192.0.2.300"), "is not an IPv4 address"),
+    (("--self-signed", "console.example,192.0.2"), "is not an IPv4 address"),
+    (("--self-signed", "console.example,192.0.02.10"), "is not an IPv4 address"),
+    (("--self-signed", "console..example"), "is not a name of a machine"),
+], ids=["origin", "trailing-comma", "space", "leading-dash", "ipv6", "port", "octet", "three-parts", "leading-zero",
+        "empty-label"])
+def test_a_self_signed_certificate_of_wrong_words_is_refused_and_nothing_written(fx, more, words):
+    with_openssl(fx)
+    done = server(fx, *more)
+    assert done.returncode == 2 and words in done.stderr and not fx.at("etc").exists()
+
+
+def test_a_self_signed_certificate_and_a_given_one_are_one_or_the_other(fx, tmp_path):
+    with_openssl(fx)
+    cert, key = tmp_path / "cert.txt", tmp_path / "secret.txt"
+    cert.write_text("a made-up certificate\n")
+    key.write_text("a made-up private part\n")
+    done = server(fx, "--self-signed", NAMES, "--cert", str(cert), "--key", str(key))
+    assert done.returncode == 2 and "one or the other" in done.stderr and not fx.at("etc").exists()
+
+
+def over_tls(cert, key, send, served):
+    """socket.create_connection in process, no port: each connection a pair of sockets, the console's end served
+    by a thread under the certificate and its key, its one request given to send (the console's app, in process)."""
+    import socket
+    import ssl
+    import threading
+
+    def serve(sock):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        sock.settimeout(10)
+        try:
+            with context.wrap_socket(sock, server_side=True) as tls:
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = tls.recv(65536)
+                    if not chunk:
+                        return
+                    data += chunk
+                head, _, body = data.partition(b"\r\n\r\n")
+                lines = head.decode("latin-1").split("\r\n")
+                method, path = lines[0].split(" ")[:2]
+                headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+                while len(body) < int(headers.get("content-length", "0")):
+                    body += tls.recv(65536)
+                status, answer = send(method, "https://console.example" + path, {
+                    k: headers[k] for k in ("content-type", "authorization") if k in headers}, body)
+                tls.sendall(b"HTTP/1.1 %d A\r\nContent-Type: application/json\r\nContent-Length: %d\r\n"
+                            b"Connection: close\r\n\r\n" % (status, len(answer)) + answer)
+        except (ssl.SSLError, OSError) as exc:
+            served.append(exc)   # a handshake the agent refused ends here
+        finally:
+            sock.close()
+
+    class Pair(socket.socket):
+        def setsockopt(self, level, *args):
+            if level != socket.IPPROTO_TCP:   # TCP's own options mean nothing to a pair of sockets
+                socket.socket.setsockopt(self, level, *args)
+
+    def create_connection(address, timeout=None, source_address=None, *more, **kw):
+        mine, theirs = socket.socketpair()
+        mine = Pair(socket.AF_UNIX, socket.SOCK_STREAM, fileno=mine.detach())
+        mine.settimeout(10)
+        thread = threading.Thread(target=serve, args=(theirs,), daemon=True)
+        thread.start()
+        served.append(thread)
+        return mine
+    return create_connection
+
+
+def test_an_agent_given_that_certificate_by_ca_is_taken_and_one_without_it_or_for_another_name_refuses_it(
+        fx, tmp_path, monkeypatch):
+    import socket
+
+    import server_fixtures
+    import test_ingest
+    real = with_openssl(fx)
+    done = server(fx, "--self-signed", NAMES)
+    if not real:   # no openssl, no certificate: the refusal in words is what this system shows
+        no_openssl(done, fx)
+        return
+    assert done.returncode == 0, done.stderr
+    crt, key = str(fx.at("etc", "raqib2", "server.crt")), str(fx.at("etc", "raqib2", "server.key"))
+    s, _tenant, application, c = test_ingest.console_of(server_fixtures.sqlite_url(tmp_path))
+    served = []
+    try:
+        _got, token = test_ingest.make_token(c, uses="2")
+        for name in ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY",
+                     "no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setattr(socket, "create_connection", over_tls(crt, key, test_ingest.wire(application), served))
+        with pytest.raises(agent.Fault) as no_ca:   # the system's store does not hold a certificate made here
+            agent.Agent(str(tmp_path / "a1")).enrol("https://console.example:8443", token, name="alpha-one.example")
+        assert "the console's certificate is refused by this agent" in str(no_ca.value), no_ca.value
+        assert "self-signed" in str(no_ca.value)
+        with pytest.raises(agent.Fault) as other:   # a name the certificate does not hold
+            agent.Agent(str(tmp_path / "a2")).enrol("https://other.example:8443", token, name="alpha-two.example",
+                                                    ca=crt)
+        assert "the console's certificate is refused by this agent" in str(other.value)
+        assert "other.example" in str(other.value)
+        for n, url in enumerate(("https://console.example:8443", "https://192.0.2.10:8443"), 3):
+            home = str(tmp_path / ("a%d" % n))
+            assert agent.Agent(home).enrol(url, token, name="alpha-%d.example" % n, ca=crt) == "alpha-%d.example" % n
+            assert agent.Agent(home).state["enrolled"] is True and agent.Agent(home).state["ca"] == crt
+        assert sum(1 for item in served if isinstance(item, Exception)) == 2   # the two refused, at the handshake
+    finally:
+        for item in served:
+            if not isinstance(item, Exception):
+                item.join(10)
+        s.close()
 
 
 def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_bundle_built_here(tmp_path):
@@ -565,3 +764,120 @@ def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_
                   for n in dirs + names)
     assert not [path for path in left if "raqib2" in path], left
     assert not [text for text in outputs if FAULT in text]
+
+
+def test_a_run_whose_openssl_fails_leaves_no_key_and_a_folder_of_the_configuration_open_to_others_is_refused(fx):
+    fx.write(fx.at("usr", "bin", "openssl"), "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n"
+             "    if [ \"$1\" = -keyout ]; then echo 'a made-up private part' > \"$2\"; fi\n    shift\ndone\n"
+             "echo 'a made-up failure of openssl' >&2\nexit 1\n")
+    done = server(fx, "--self-signed", NAMES)
+    assert done.returncode == 1 and "the system's openssl did not make the certificate" in done.stderr
+    assert "a made-up failure of openssl" in done.stderr
+    assert not [n for n in os.listdir(str(fx.at("etc", "raqib2"))) if n.startswith(("server.key", "server.crt"))], "a key was left"
+    os.chmod(str(fx.at("etc", "raqib2")), 0o777)
+    again = server(fx)
+    assert again.returncode == 2 and "the folder of the configuration" in again.stderr
+    assert "can be written by others than root" in again.stderr
+
+
+def test_the_gate_says_in_its_own_line_where_the_system_has_no_openssl(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gate_of_this_tree", os.path.join(ROOT, "tools", "gate.py"))
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    assert gate.openssl_line(str(tmp_path / "no-openssl")).startswith("not seen: a certificate made by install")
+    real = tmp_path / "openssl"
+    real.write_text("#!/bin/sh\n")
+    os.chmod(str(real), 0o755)
+    assert gate.openssl_line(str(real)) is None
+
+
+def state_of_an_enrolment(fx, server_url):
+    """The agent's state file as an enrolment writes it, in the root's agent home (the stand-in enrols nothing)."""
+    home = fx.at("var", "lib", "raqib2-agent")
+    home.mkdir(parents=True, exist_ok=True)
+    os.chmod(str(home), 0o700)
+    (home / "state.json").write_text('{"server": "%s", "name": "alpha-laptop.example", "enrolled": true}\n'
+                                     % server_url)
+    return home
+
+
+def test_an_endpoint_install_run_again_with_later_and_another_server_moves_its_enrolment_and_says_so(fx, tmp_path):
+    token = tmp_path / "token.txt"
+    token.write_text("a-made-up-token\n")
+    os.chmod(str(token), 0o600)
+    first = fx.run("install-agent.sh", "--server", "http://127.0.0.1:8443", "--token-file", str(token))
+    assert first.returncode == 0, first.stderr
+    home = state_of_an_enrolment(fx, "http://127.0.0.1:8443")
+    ca = tmp_path / "server.crt"
+    ca.write_text("a made-up certificate\n")
+    moved = fx.run("install-agent.sh", "--server", "https://console.example:8443", "--ca", str(ca), "--later")
+    assert moved.returncode == 0, moved.stderr
+    assert ("run again with --later and --server https://console.example:8443: the enrolment in %s is kept, its "
+            "credential with it, and it is to send to https://console.example:8443" % home) in moved.stdout
+    want = ("venv-python -I -m raqib2.cli agent server --home %s --server https://console.example:8443 --ca %s"
+            % (home, fx.at("etc", "raqib2", "agent-ca.pem")))
+    assert want in fx.calls() and "raqib2 agent server: moved (a stand-in)" in moved.stdout
+    assert not [line for line in fx.calls() if " agent enrol " in line][1:]   # enrolled once, never again
+
+
+def test_an_enrolled_agent_moved_to_a_console_behind_a_made_certificate_goes_on_sending(fx, tmp_path, monkeypatch):
+    import socket
+
+    import server_fixtures
+    import test_ingest
+    from raqib2 import cli
+    real = with_openssl(fx)
+    done = server(fx, "--self-signed", NAMES)
+    if not real:
+        no_openssl(done, fx)
+        return
+    crt, key = str(fx.at("etc", "raqib2", "server.crt")), str(fx.at("etc", "raqib2", "server.key"))
+    s, tenant, application, c = test_ingest.console_of(server_fixtures.sqlite_url(tmp_path))
+    served = []
+    try:
+        _got, token = test_ingest.make_token(c)
+        home, events, name = str(tmp_path / "agent"), tmp_path / "events.jsonl", "alpha-laptop.example"
+        one = agent.Agent(home, transport=test_ingest.wire(application))
+        one.enrol("http://127.0.0.1:8443", token, name=name, events=str(events))
+        clock = test_ingest.Clock()
+        test_ingest.write(events, clock, "run-before", word="alpha")
+        assert one.step()[0] == "sent"
+        from raqib2 import service
+        import io
+        supervisor = service.Supervisor(home, out=io.StringIO())   # a transport of its own, made as it runs
+        supervisor.transport = test_ingest.wire(application)      # as the one it made for the loopback console
+        supervisor.send(force=True)
+        assert supervisor.sender == "sending"
+        for variable in ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY",
+                         "no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(variable, raising=False)
+        monkeypatch.setattr(socket, "create_connection", over_tls(crt, key, test_ingest.wire(application), served))
+        assert cli.main(["agent", "server", "--home", home, "--server", "http://console.example"]) == 2
+        assert cli.main(["agent", "server", "--home", home, "--server", "https://console.example:8443",
+                         "--ca", str(tmp_path / "no-such.crt")]) == 2
+        assert cli.main(["agent", "server", "--home", home, "--server", "https://console.example:8443",
+                         "--ca", crt]) == 0
+        code, lines = agent.Agent(home).status()
+        assert any(line.startswith("enrolled to https://console.example:8443 as %s (moved from "
+                                   "http://127.0.0.1:8443 at " % name) for line in lines), lines
+        with open(os.path.join(home, agent.CREDENTIAL)) as handle:
+            assert handle.read().strip()   # the credential kept
+        engine_events = service.engine_events(home)   # the service sends the engine's own file
+        os.makedirs(os.path.dirname(engine_events), exist_ok=True)
+        test_ingest.write(engine_events, clock, "run-after", word="beta")
+        supervisor.send(force=True)   # the running service follows: its transport made anew, by the state's --ca
+        assert supervisor.sender == "sending", supervisor.out.getvalue()
+        assert "the sender: the console is now https://console.example:8443 (verified by %s)" % crt in (
+            supervisor.out.getvalue())
+        moved = agent.Agent(home)   # the agent alone: its own wire, the console's address and certificate from its state
+        assert moved.step()[0] == "sent"
+        page = c.get("/endpoint", params={"name": name}).text
+        assert "alpha finding summary 0" in page and "beta finding summary 0" in page
+        assert cli.main(["agent", "server", "--home", home, "--server", "https://console.example:8443",
+                         "--ca", crt]) == 0   # the same again: nothing changed
+    finally:
+        for item in served:
+            if not isinstance(item, Exception):
+                item.join(10)
+        s.close()

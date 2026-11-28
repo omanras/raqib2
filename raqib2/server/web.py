@@ -543,7 +543,7 @@ class Console:
                          "state": state_of(e["heard"], e["quiet"], t), "heard": e["heard"],
                          "since": words.ago(t - seconds(e["heard"])), "beat": words.beat(e["beat"]),
                          "breaks": e["breaks"], "engine": e["engine"], "policy": e["policy"],
-                         "blind": words.blind_count(len(e["blind"]))})
+                         "blind": blind_named(e["blind"])})
         rows.sort(key=lambda r: (r["state"] == "active" and not r["breaks"], r["name"]))
         after = "/fleet?" + urllib.parse.urlencode({"after": held[-1]["name"]}) if more else None
         return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after,
@@ -579,6 +579,7 @@ class Console:
         about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
                  "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
                  "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
+                 "blind_count": blind_named(held["blind"]),
                  "waiting": held["waiting"], "more": held["more"], "file": held["file"]}
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
@@ -793,6 +794,20 @@ def console_log(stream=None):
     LOG.addHandler(handler)
     LOG.setLevel(logging.INFO)
     return handler
+
+
+# ADR-0005 B-1: the last line an endpoint sends where the beat's bound cut its list (the agent's LEFT_OUT)
+LEFT_OUT = re.compile(r"([0-9]{1,9}) more named, left out of the beat by its bound of [0-9]{1,4} lines\Z")
+BLIND_MOST = 64   # the lines of a beat's blind (api.LIST_MOST; a test holds them equal)
+
+
+def blind_named(blind):
+    """B-1: how many things an endpoint names that it cannot see: its list, and those its bound left out."""
+    blind = list(blind)
+    cut = LEFT_OUT.match(blind[-1]) if len(blind) == BLIND_MOST and isinstance(blind[-1], str) else None
+    if cut:
+        return words.blind_count(len(blind) - 1 + int(cut.group(1)), int(cut.group(1)))
+    return words.blind_count(len(blind))
 
 
 def serve(application, host, port, cert=None, key=None, origin=None):

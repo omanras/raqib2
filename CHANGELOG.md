@@ -3,6 +3,24 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.5.0 - 2026-11-28
+
+What is new (ADR-0005 Amendments B and C, from the first read on a real machine):
+- What an endpoint cannot see is the engine's own word: the service reads the holes the engine names, from the
+  engine's files, and sends them in every beat; the Fleet says how many, the Endpoint's page each one. On the
+  real machine the console had said "nothing named" of an engine that named eleven.
+- A console other machines reach: `install-server.sh --self-signed NAMES` makes a key and a certificate with the
+  system's openssl and listens on every IPv4 address; its words say what that exposes. An endpoint is given the
+  certificate by `--ca`.
+- `raqib2 agent server` moves an enrolled endpoint to its console's new address, its credential kept.
+
+Measured, and not:
+- The gate, three times: 550 tests on SQLite (twice), 586 with PostgreSQL 16, on Linux in the Table's own
+  environment. A test that had failed by chance was found (an element dropped from a set) and made sure.
+- Not read on a real machine yet: the engine's holes from a real engine reaching the console; --self-signed, the
+  console serving on the network under systemd, a second machine or a browser reaching it; the move of an
+  enrolment. Windows and macOS not read. One review; its fixes not reviewed again.
+
 ## 0.4.0 - 2026-11-28
 
 What is new:
