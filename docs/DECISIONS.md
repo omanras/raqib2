@@ -44,6 +44,16 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   and isolates nothing; a path whose blocking could not be set is said as watched only, never as blocked.
   Blocking on Windows needs a signed driver in the kernel: a decision of its own, not made (O-1).
 
+## 2026-11-28 - the console and its database (the commander's word)
+
+- **D-8 The console is a web system, and its database is not one product's.** The control panel runs on a server
+  and is used through a browser. The store behind it supports most database systems from the start, and an
+  installation can replace the database it began with by another. He asked for the whole project, every part.
+  FOR: an organisation runs the console on the database it already runs and is never held to one. MUST NOT
+  TOUCH: D-2 - every tenant's data stays its own on every database, whether or not that database can itself
+  refuse a row; and "supported" is said of a database only where the store was tested against a real server of
+  it (rule 7).
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

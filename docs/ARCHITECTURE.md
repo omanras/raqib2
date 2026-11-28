@@ -13,7 +13,7 @@ to start with, and what would change it. Nothing here is built or measured yet.
  |    paths                         |                |  ingest         <- agents            |
  |        | local pipe / socket     |    HTTPS,      |  policy, rules, updates -> agents    |
  |  agent service (the system's)    | ------------>  |  outputs  -> SIEM, XDR, webhooks     |
- |    engine: watch, judge, record  |  agent calls   |  store (PostgreSQL), evidence files  |
+ |    engine: watch, judge, record  |  agent calls   |  store (a database), evidence files |
  |    queue on disk, updater        |  out, always   +--------------------------------------+
  +----------------------------------+
 ```
@@ -123,8 +123,9 @@ is closed or lowered by it (rule 3).
 ## Tenancy and roles (D-2)
 
 Every row carries its tenant. A request is bound to one tenant before it reads anything, in one place in the
-code, and the database refuses a row of another tenant (row-level security), so that a missed filter is an
-error and not a leak (rule 11).
+code - the store, which has no way to read or write without a tenant (rule 11, ADR-0002). Where the database can
+itself refuse a row of another tenant (row-level security), that is added as a second guard; it is not the
+ground, because not every database has it (D-8).
 
 Roles, per tenant: administrator (policy, enrolment, accounts), analyst (findings, cases, collections), auditor
 (reads everything, changes nothing). Above tenants: a provider's operator, who can enter a tenant only as a
@@ -147,8 +148,10 @@ named role and whose every entry is in that tenant's record.
   What would change it: the measured cost of the packed agent on an endpoint (memory, disk, start time) being
   more than an organisation accepts - then the sensor is rewritten in a compiled language behind the same
   event contract, and the rules and the server do not move.
-- **The server is Python (an ASGI framework) with PostgreSQL, its pages rendered on the server.** FOR: the
-  event contract and the chain's check are one implementation, shared with the agent; no second build chain.
+- **The server is Python, its pages rendered on the server, and its store one layer over any of several
+  databases (D-8, docs/specs/ADR-0002-the-store-over-many-databases.md).** FOR: the event contract and the
+  chain's check are one implementation, shared with the agent; no second build chain; an organisation keeps the
+  database it already runs.
 - **macOS:** the engine's host watch reads Linux and Windows today. A first macOS agent samples processes and
   connections as the Linux one does, without Apple's entitlement; the deep events wait for O-2.
 
