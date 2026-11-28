@@ -5,30 +5,26 @@ its words say - and nothing else. Read it whole first, then docs/THREAT_MODEL.md
 
 Scope:
   raqib2/server/ (new)  raqib2/cli.py (new: `raqib2 db copy`, `raqib2 --version`)  pyproject.toml
-  tools/gate.py and .github/workflows/gate.yml (ONLY as E6 says)  tests/ (new files; and
-  tests/test_stdlib_only.py and tests/test_workflow.py ONLY as E6 says)
+  tests/ (new files); ONLY as E6 says: tools/gate.py, the workflow, tests/test_stdlib_only.py, test_workflow.py
 
 Expect:
   E1 raqib2/server/store.py on SQLAlchemy Core (decision 1): open(url), the schema made and its version
      held (decision 5); no other module imports sqlalchemy (a test).
-  E2 Decision 6's tables and the store's methods for them, the tenant first in each (decision 3): tenants;
-     endpoints; events taken once, a line held answered as held, a line that does not continue its run's
-     chain kept and marked a break, the server's time of receipt beside the line; the administrators'
-     record, chained, added to and never changed (no method changes or removes a line of it).
-  E3 A test that walks every public method of the store and shows a second tenant reads nothing of the
-     first and changes nothing of it; it fails if a method is added without being named in it.
-  E4 `raqib2 db copy --from URL --to URL` (decision 4), every sentence tested, copying SQLite to PostgreSQL
-     and back where both are given, SQLite to SQLite always.
-  E5 Every store test runs once for each database in RAQIB2_TEST_DATABASES and for SQLite (decision 7);
-     none skips. Times are passed in (a clock argument), never read inside a method, so tests fix them.
-  E6 Dependencies (decision 7): pyproject.toml's `server` extra (sqlalchemy at the exact version installed
-     in $VENV) and `postgresql` extra (psycopg likewise); tests/test_stdlib_only.py holds raqib2/ outside
-     raqib2/server/ and tools/ to the standard library, and raqib2/server/ to those extras; the workflow's
-     install line reads the `server` extra from pyproject.toml too, and its test says so. tools/gate.py
-     changes only if a check refuses what this task rightly adds.
+  E2 Decision 6's tables and the store's methods, the tenant first in each (decision 3): tenants; endpoints;
+     events taken once (a line held is answered as held; one that does not continue its run's chain is
+     kept and marked a break; the time of receipt beside the line); the administrators' record, chained,
+     added to and never changed.
+  E3 A test walks every public method of the store: a second tenant reads nothing of the first and changes
+     nothing of it; it fails if a method is added without being named in it.
+  E4 `raqib2 db copy --from URL --to URL` (decision 4), every sentence tested: SQLite to SQLite always,
+     SQLite to PostgreSQL and back where both are given.
+  E5 Every store test runs for SQLite and for each database in RAQIB2_TEST_DATABASES (decision 7); none
+     skips. Times are passed in, never read inside a method.
+  E6 Decision 7: pyproject.toml's `server` and `postgresql` extras at the exact versions in $VENV;
+     tests/test_stdlib_only.py holds raqib2/server/ to those and the rest to the standard library; the
+     workflow's install line reads the `server` extra too. tools/gate.py only if a check wrongly refuses.
 
-Build offending samples from parts at run time. ASCII everywhere. No real name of anything: a database URL
-in a test or a document is SQLite's, or uses a .example host; real ones come from the environment alone.
+Samples that offend are built from parts at run time. ASCII. No real name of anything: a URL in a test or
+a document is SQLite's or a .example host's; real ones come from the environment alone.
 Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green, with and without RAQIB2_TEST_DATABASES. Install nothing.
-Design questions go to docs/review/2026-11-28-P1.1-questions.md (rule 8), not into the code.
-End with ONE commit, `landed: P1.1 ...` or `STOP: ...`, on this branch; the tree clean.
+Questions: docs/review/2026-11-28-P1.1-questions.md. ONE commit at the end: `landed: P1.1 ...` or `STOP: ...`.
