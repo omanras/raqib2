@@ -82,3 +82,11 @@ Splunk takes.
 - Signed Windows packages and notarised macOS packages; macOS's deep events (O-2).
 - The package key (O-5); whether a person is always told (O-6); secrets in command lines (O-7).
 - Splunk run on the rig (O-4).
+
+## Added by the commander's word, 2026-11-28 (D-11 to D-14)
+
+- Signing in by the user's name alone, straight to its tenant; the provider's master page of all customers
+  (D-11, with D-10).
+- The server stores alarms alone; a heartbeat is not stored (D-12).
+- Installing the agent on machines from the console (D-13).
+- General reports with statistics (D-14).
