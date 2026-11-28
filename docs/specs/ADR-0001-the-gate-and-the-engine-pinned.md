@@ -101,3 +101,101 @@ Windows and macOS logs are read, not assumed.
 - The installed engine's files compared with the commit's (decision 2): it arrives with the packed agent, where
   the files are ours to list.
 - The actions the workflow uses named by commit instead of by tag: wanted, not done here.
+
+## Amendment A (the Table, 2026-11-27) - P0.1 reviewed (NEXT, seventeen findings): the rulings
+
+The packet is docs/review/2026-11-27-P0.1.md; the builder's questions are
+docs/review/2026-11-27-P0.1-questions.md. Read on Linux: the gate green, 187 tests, the engine THE PINNED
+ENGINE. Not read anywhere else: at the branch's first push GitHub started no job - "The job was not started
+because recent account payments have failed or your spending limit needs to be increased" - which is the
+commander's account to put right. Nothing here is measured on Windows or macOS, and the record pip writes is
+measured on Python 3.13 only while CI uses 3.12.
+
+- A-1 (the first catch, and Q1). The gate's first refusal was a line of the Table's own HANDOFF, which named the
+  sandbox's path. Ruled the builder's way: no sandbox path is written into this tree; the Table names the Python
+  to a builder when it starts it. No name is added to the placeholders for it.
+- A-2 (a URL's host; finding 2). Decision 4 gives a host no placeholder. The authority of a URL is read up to
+  the first slash, white space or quote, braces and angle brackets included. An at-sign in it is refused
+  whatever stands before it. An authority that is wholly one variable form names nothing and passes. Any other
+  has each variable form in it read as one made-up label, and what results is held to the host rule: a variable
+  before a real domain, or a real domain before a variable port, is refused. FOR: a template of ours passes; a
+  real host does not ride through behind one.
+- A-3 (a file that is not text; findings 3 and 10). A tracked file that is not UTF-8 text, or holds a zero byte,
+  is an offence of (c) in words of its own: it was not read as text and its names were not seen. A file that
+  must be so (an image) is named by its exact path in a list in the gate, with why; the list starts empty. A
+  tracked symbolic link is refused in words of its own. Each tracked path is itself read by (b) and by (c) as a
+  line of text. FOR: rule 4 - what was not read is said.
+- A-4 (the tests' run; finding 4). The gate starts the tests without PYTEST_ADDOPTS and PYTEST_PLUGINS and with
+  PYTHONDONTWRITEBYTECODE set; it reads the count from standard output alone; and any outcome beside passed -
+  failed, an error, skipped, xfailed, xpassed, deselected - is a failure of (f), said with its count. A test
+  that did not run is not a test that passed. When a later task has tests that belong to one system, the Table
+  rules how their skips are named; until then there is none.
+- A-5 (a check that raises; finding 5). A check that raises is that check failed - its line says that it raised,
+  the kind and the words - the other checks still run, and the verdict is RED. A record of the engine that
+  cannot be decoded is NOT KNOWN.
+- A-6 (one engine, not two; finding 6, and the builder's reading 5). THE PINNED ENGINE is said only where the
+  module imported is a file of the distribution whose record was read; otherwise NOT KNOWN, saying that the
+  engine imported is not the one installed and where it was imported from. An engine that says no version of
+  itself, or cannot be imported, is NOT KNOWN too, as built.
+- A-7 (addresses; findings 8, 11 and 12). An IPv6 address is looked for in each longest run of hex digits,
+  colons and dots, tried as it stands and with one colon or dot taken from either end; it is an address for the
+  gate where it parses and holds a group of three or more hex digits or three or more colons. So a slice of
+  Python is no address, and an address joined to a key by a colon is seen. Allowed beside decision 4's: the
+  limited broadcast address, the three whole-byte masks, and the link-local address cloud machines ask their own
+  settings of (the server's outputs must refuse it by name; docs/THREAT_MODEL.md, T-11). Any other is a change
+  of this list.
+- A-8 (private keys; finding 9). (d) refuses a line that begins a private key in any of the forms in use - the
+  PEM line whatever stands between BEGIN and PRIVATE KEY (a PGP block's included), the SSH2 form, a PuTTY key
+  file's first line - and a tracked file named as a key store (.key, .p12, .pfx, .ppk, .jks, .keystore). A
+  binary key under another name is refused by A-3.
+- A-9 (a user's folder; finding 11, the builder's reading 2). The name after the Windows users folder is
+  compared without regard to case. Added to the placeholders: Public, Default, Shared and linuxbrew - folders
+  every such system has, no person's. The rule reads paths, not URLs: text inside a URL is not held to it. The
+  names of GitHub's runners are not placeholders; a field log is filed with `user` in their place, by the Table.
+  A user's identifier of the S-1-12-1 kind is refused as the S-1-5-21 kind is.
+- A-10 (what is not seen; finding 10). The gate's lines before its verdict say all of it: a name in plain prose;
+  a name built from parts when a program runs; a user and a host written with no dot, a share's path, an
+  account's name inside a public site's URL; an IPv4 address not written as four numbers, and an IPv6 address of
+  short groups around one double colon; a file not yet added (the gate reads what git tracks: it is run after
+  `git add`); and the engine's files against its commit.
+- A-11 (CI; findings 7 and 16, the builder's reading 7). Ruled as the Table added them: each job ends after ten
+  minutes; the checkout keeps no credential. A run is one of a group named by its event and its ref, and only a
+  push to a branch that is not main ends the run before it - a run asked by hand, and a run on main, are never
+  ended by another. The gate runs at pushes to branches, not to tags. Asked by hand it runs the three systems:
+  that ask is how a branch is read before its merge. pytest is named at one exact version in pyproject.toml's
+  `test` extra, and the workflow reads it from there as it reads the engine.
+- A-12 (small; findings 13 to 15). The tests named in finding 13; git's own first line of refusal in (g)'s
+  words; lines counted one way.
+- A-13 (landing). The fixes are a session of the builder's, ending in the `landed:` commit rule 2 asks. The
+  merge waits for decision 6: the three systems read. Not measured, and to be read at the first chance: whether
+  GitHub runs a workflow asked by hand on a branch before that workflow is on main; if it does not, the first
+  merge is read on main's own run, and main is put back if that is red. Next after it: the first reading the
+  threat model asks for (what the pinned engine's record holds of processes in no AI agent's tree), and the
+  server's first task.
+
+## Amendment B (the Table, 2026-11-27) - the builder's second questions, after the fixes landed (8492593)
+
+- B-1 (a template with a port; Q2.2). A host that is wholly one variable names nothing whatever port stands
+  after it, a variable or a number; A-2 otherwise as it is. FOR: `{host}:{port}` is how our own code will write
+  an address it was given.
+- B-2 (a run never ended by another; Q2.1). Not measured, and read by the builder in GitHub's documents: a newer
+  run waiting in a group takes the place of one already waiting there, whatever `cancel-in-progress` says. So
+  the group of a run asked by hand, and of a run on main, also names the run's own number: it is alone in its
+  group and nothing can take its place. A push to a branch that is not main keeps the group of A-11.
+- B-3 (readings taken; Q2.3 and the three further). "Whatever stands between" in A-8 is capital letters, digits
+  and spaces, as built. The placeholders are compared exactly after the Linux and macOS home folders and without
+  regard to case after the Windows one. A tracked symbolic link is refused by (g) and its path alone is read by
+  the others. The test that runs tools/gate.sh needs `sh` on the job's path: not measured on Windows, and read
+  at the first run there.
+- B-4 (still waiting). 8492593 is the `landed:` commit rule 2 asks. The gate on Linux: green, 298 tests. GitHub
+  started no job for this branch at any push (the account's billing). The merge waits for decision 6.
+
+## Amendment C (the Table, 2026-11-28) - P0.1 lands as 0.1.0 on the Linux gate alone
+
+- C-1 (merging while CI cannot run). The commander asked on 2026-11-28 for the whole product, and GitHub still
+  starts no job on this repository. Decision 6's wait for the three systems is lifted until it does: a task
+  lands on the gate read green on Linux by the Table, and its changelog entry says each time that Windows and
+  macOS were not read. The server runs on Linux alone; what runs on an endpoint - the agent, the status app, the
+  installers - is not called working on Windows or macOS before it is read there. FOR: the product is built now
+  and nothing is claimed that was not read. MUST NOT TOUCH: the first run of CI, when it can run, is read whole
+  and what it refuses is fixed before any new merge.
