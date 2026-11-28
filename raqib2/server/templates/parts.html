@@ -23,3 +23,24 @@
 </tbody>
 </table>
 {% endmacro %}
+{% macro server_findings(rows, w, with_endpoint) %}
+<table class="events server">
+<thead><tr>
+<th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.AT_SERVER }}</th>{% if with_endpoint %}<th scope="col">{{ w.ENDPOINT }}</th>{% endif %}
+<th scope="col">{{ w.KIND }}</th><th scope="col">{{ w.LAST_HEARD }}</th><th scope="col">{{ w.BEAT }}</th><th scope="col">{{ w.DETAIL }}</th>
+</tr></thead>
+<tbody>
+{% for r in rows %}
+<tr class="{% if r.state != "active" %}row-alarm{% endif %}">
+<td class="num">{{ r.seq }}</td>
+<td class="time">{{ r.at }}</td>
+{% if with_endpoint %}<td>{% if r.href %}<a href="{{ r.href }}">{{ r.endpoint }}</a>{% endif %}</td>{% endif %}
+<td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span> {{ r.kind }}</td>
+<td class="time">{{ r.heard }}</td>
+<td>{{ r.beat }}</td>
+<td class="text">{{ r.detail }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endmacro %}

@@ -27,7 +27,7 @@ TEMPLATES = os.path.join(SERVER, "templates")
 STYLESHEET = os.path.join(SERVER, "static", "console.css")
 HTTP, HTTPS = "http://console.example", "https://console.example"
 PASSWORD = "a long password of the tests"
-PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example")
+PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example", "/enrolment")
 FORM = re.compile(r'name="form" value="([^"]+)"')
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 LT, GT, QUOTE = chr(60), chr(62), chr(34)

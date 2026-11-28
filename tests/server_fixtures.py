@@ -111,14 +111,20 @@ def fill(s, tmp_path, word="alpha", minute=0):
     who = "%s-admin" % word
     s.record_add(tenant, who, "%s act one" % word, at(30, minute))
     s.record_add(tenant, who, "%s act two" % word, at(31, minute))
+    token = store.digest_of("%s token" % word)
+    s.token_add(tenant, token, at(59, 59), 1, at(32, minute), (who, "%s act token" % word))
+    s.enrol(tenant, token, endpoint, "linux", ENGINE_VERSION, store.digest_of("%s id" % word)[:32],
+            store.digest_of("%s secret" % word), at(33, minute), ("enrolment", "%s act enrolled" % word))
+    s.gap_add(tenant, endpoint, "%s gap detail" % word, at(34, minute))
     return {"tenant": tenant, "name": name, "endpoint": endpoint, "host": host, "run": run, "lines": lines,
-            "who": who, "word": word}
+            "who": who, "word": word, "token": token, "id": store.digest_of("%s id" % word)[:32]}
 
 
 def marks(filled):
     """What of a tenant filled is its own and could be seen elsewhere only by a fault."""
     return [filled["tenant"], filled["name"], filled["endpoint"], filled["host"], filled["run"], filled["who"],
             "%s act" % filled["word"], "%s blind spot" % filled["word"], "%s-policy" % filled["word"],
+            "%s gap detail" % filled["word"], filled["token"], filled["id"],
             store.name_key(filled["endpoint"]), store.run_key(filled["host"], filled["run"])] + [
         event.digest(line) for line in filled["lines"]]
 
@@ -128,6 +134,8 @@ def everything(s, tenant):
     return {"tenant": s.tenant(tenant), "endpoints": s.endpoints(tenant), "events": s.events(tenant),
             "heads": s.copy_heads(tenant), "record": s.record(tenant), "record_check": s.record_check(tenant),
             "accounts": s.accounts(tenant), "alarms": s.alarms(tenant, at(0, 30)),
+            "findings": s.findings(tenant), "credential": s.credential_of(tenant, s.endpoints(tenant)[0]["name"])
+            if s.endpoints(tenant) else None,
             "counts": [s.copy_count(tenant, t) for t in store.ORDER],
             "rows": [s.copy_rows(tenant, t) for t in store.ORDER]}
 

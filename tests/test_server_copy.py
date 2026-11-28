@@ -46,15 +46,18 @@ def digest_of(path):
 
 
 STILL = "copy: the source must be still: nothing may write to it from the copy's start to its end"
-NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code (ADR-0003 A-4): the copy's people "
-              "sign in anew, and no first run is open in it")
+NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code, enrolment tokens, the counts of the "
+              "agents' runs (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it; each agent "
+              "sends its engine's file again, and each line is answered as held (ADR-0004 A-13)")
 AGREED = [
     NOT_COPIED,
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 5 rows copied; the source holds 5, the target 5; every row compared whole: the same",
+    "record: 9 rows copied; the source holds 9, the target 9; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
     "the administrators' record: 2 tenants; its own check run on the target finds it whole: 2; not whole: 0",
     "copy: every row of the small tables, the count of the large one, each run's head and each record's own check "
@@ -71,7 +74,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert code == copy.AGREE
     assert lines[0] == STILL
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
-                        "tenants, endpoints, events, record, accounts; batches of at most %d rows" % store.BATCH)
+                        "tenants, endpoints, events, record, accounts, credentials, findings; batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
 

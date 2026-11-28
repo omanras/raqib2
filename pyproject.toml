@@ -1,6 +1,6 @@
 [project]
 name = "raqib2"
-version = "0.2.0"
+version = "0.3.0"
 description = "Raqib for an organisation: an agent on each endpoint and a console on a server of its own."
 requires-python = ">=3.11"
 # The one dependency: the engine at the repository and the commit raqib2/engine.py names (ADR-0001, decision 1).

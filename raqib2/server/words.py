@@ -7,8 +7,9 @@ words, and the pages escape what they show.
 LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
-NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("record", "Record"), ("accounts", "Accounts"))
-TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts",
+NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("enrolment", "Enrolment"), ("record", "Record"),
+       ("accounts", "Accounts"))
+TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
@@ -117,6 +118,105 @@ def findings_intro(kinds):
 
 
 FINDINGS_NONE = "The console holds no finding of this organisation."
+ENGINE_FINDINGS = "The engines' own: findings and holes in capture, from the endpoints' lines"
+SERVER_FINDINGS = ("The server's own, kept apart from every endpoint's chain: an endpoint fallen silent, heard "
+                   "again, or a gap its agent found in the engine's file")
+SERVER_FINDINGS_NONE = "The server holds no finding of its own here."
+FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap in what it sent",
+                 "file": "the engine's file", "absent": "the server's own absence",
+                 "run elsewhere": "a run under a second endpoint", "not written": "findings not written",
+                 "bounded": "a bound reached"}
+TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
+               "has been judged.")
+FILE = "Its engine's file, as its agent says"
+FILE_READ = "read"
+
+
+def timer_old(passed, ago_):
+    return ("The server's timer last finished a pass of this organisation at %s (%s ago), more than two of its "
+            "ticks: silence is not being judged." % (passed, ago_))
+
+
+def server_findings_count(count, alarms):
+    return "The server holds %d finding%s of its own here, %d of them alarms." % (count, "" if count == 1 else "s",
+                                                                               alarms)
+
+
+def more_than(count):
+    return "more than %d" % count
+LAST_HEARD = "Last heard before (server's clock)"
+DETAIL = "What was said"
+AT_SERVER = "When (server's clock)"
+
+
+def finding_kind(kind):
+    return FINDING_KINDS.get(kind, kind)
+
+
+def gap_too_long(size, digest):
+    return "too long: a line of %d bytes, longer than one request carries, was passed unsent (sha256 %s)" % (
+        size, digest)
+
+
+# --- enrolment (ADR-0004 decision 2) -----------------------------------------------------------------------------
+ENROLMENT_INTRO = ("An endpoint joins the organisation with an enrolment token: raqib2 agent enrol --server URL "
+                   "--token TOKEN. A token is shown once, when it is made, and kept only as its digest; it ends at "
+                   "its time or when its uses are spent, and an administrator can withdraw it.")
+TOKEN_MARK = "Token (the start of its digest)"
+TOKEN_ENDS = "Ends (server's clock)"
+TOKEN_LEFT = "Uses left"
+TOKEN_STATES = {"good": "good", "ended": "ended", "spent": "used up", "withdrawn": "withdrawn"}
+TOKENS_NONE = "No enrolment token was made in this organisation."
+MAKE_TOKEN = "Make an enrolment token"
+TOKEN_HOURS = "Good for, in hours (at most 720: 30 days)"
+TOKEN_USES = "Enrolments it is good for (at most 1000)"
+MAKE = "Make the token"
+WITHDRAW = "Withdraw"
+TOKEN_MADE = ("The token was made, and the act is in the record. It is shown this once and kept nowhere but as "
+              "its digest; copy it now:")
+TOKEN_BOUNDS = "A token is good for 1 to 720 hours, and for 1 to 1000 enrolments."
+TOKEN_WITHDRAWN = "The token was withdrawn, and the act is in the record."
+TOKEN_NOT_HELD = "No token of that mark that is not withdrawn; nothing was changed."
+ENROLMENT_READ_ONLY = "Only an administrator makes or withdraws a token; this role reads the page and changes nothing."
+RECORD_ENROLMENT = "an endpoint's enrolment"
+
+
+def token_left(left, uses):
+    return "%d of %d" % (max(0, left), uses)
+
+
+def record_token_made(mark, hours, uses):
+    return "enrolment token made: %s, good for %d hours, for %d enrolments" % (mark, hours, uses)
+
+
+def record_token_withdrawn(mark):
+    return "enrolment token withdrawn: %s" % mark
+
+
+def record_enrolled(name, system, mark):
+    return "endpoint enrolled: %s (%s), by the token %s" % (name, system, mark)
+
+
+def record_credential_withdrawn(name):
+    return "endpoint's credential withdrawn: %s" % name
+
+
+ENROLLED = "Its enrolment"
+SYSTEM = "System"
+ENROLLED_AT = "Enrolled (server's clock)"
+CREDENTIAL = "Its credential"
+CREDENTIAL_GOOD = "held: the endpoint sends with it"
+NEVER_ENROLLED = "This endpoint was never enrolled: no credential of it is held."
+WITHDRAW_CREDENTIAL = "Withdraw its credential"
+WITHDRAW_SAYS = ("The endpoint is then not enrolled any more, and its name can be enrolled again with a new "
+                 "token. The act is in the record.")
+CREDENTIAL_WITHDRAWN = "Its credential was withdrawn, and the act is in the record."
+CREDENTIAL_NOT_HELD = "No credential of this endpoint that is not withdrawn; nothing was changed."
+WAITING = "Lines waiting, as its agent said at its last beat"
+
+
+def credential_withdrawn_at(at):
+    return "withdrawn at %s" % at
 
 # --- the administrators' record ----------------------------------------------------------------------------------
 RECORD_INTRO = ("The administrators' record: every act done here that changes anything, newest first, chained as "
@@ -201,4 +301,5 @@ def error_title(code):
 # --- the console's log (decision 7): no value of a tenant, no secret ----------------------------------------------
 LOG_ANSWER = "%s %d"
 LOG_FAULT = "%s: a fault of the kind %s; its detail is not logged"
+LOG_TIMER = "the server's timer: a fault of the kind %s; its detail is not logged; it goes on"
 OTHER_PATH = "(a path the console does not serve)"

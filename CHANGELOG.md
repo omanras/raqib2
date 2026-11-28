@@ -3,6 +3,31 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.3.0 - 2026-11-28
+
+What is new:
+- Enrolment (ADR-0004 with its Amendment A): an administrator makes a token on the console's Enrolment page;
+  `raqib2 agent enrol --server URL --token-file FILE` joins a machine to the organisation and keeps its
+  credential in a file of its own. A credential is withdrawn on the endpoint's page.
+- The ingest: `raqib2 agent run` sends the engine's lines from a cursor that follows the server's count, beats,
+  and says what it found wrong with the engine's file - cut short, replaced, gone, or never there. Offline it
+  waits and loses nothing: the engine's file is the queue. `raqib2 agent status` says its state. The endpoint's
+  side is the standard library alone.
+- Silence as a finding: the server's timer writes one line when an endpoint falls silent and one when it is
+  heard again, says when the timer itself last passed, and writes its own absence as a finding instead of
+  blaming endpoints for it.
+- Bounds: a right credential is never turned away for its address; one endpoint cannot spend the server.
+
+Not measured, and not built:
+- Read on Linux only, in the Table's own environment: 437 tests on SQLite, 473 with PostgreSQL 16. Windows and
+  macOS not read (the account's billing); the protection of the credential's file on Windows not measured.
+- Tried by hand on a real loopback port: a token made in a browser, a machine enrolled, the engine's own lines
+  sent and shown, a second use of the token refused, a silence written after three beats of a real clock, a file
+  never there said and then said as read. Never over a real certificate, never from a second machine, never with
+  more than one endpoint, never with several server processes.
+- One review; its fixes (P1.3b) were not reviewed again. One fault was found by hand after them and fixed.
+- The agent does not start the engine and neither runs as a service yet: the packages are the next task.
+
 ## 0.2.0 - 2026-11-28
 
 What is new:
