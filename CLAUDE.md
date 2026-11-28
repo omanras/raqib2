@@ -22,8 +22,9 @@ version. This repository is private.
 7. Measure before ruling. A claim about what an operating system gives is measured on a real machine of that
    system before a design rests on it; what was not measured is said as not measured.
 8. Design questions are returned in `docs/review/<date>-<task>-questions.md`, never answered locally.
-9. Engine changes go to Raqib first. A fault or a gap in what the engine sees or judges is fixed in the public
-   repository and arrives here by moving the pin; it is not patched in this tree.
+9. The engine is ours to change here (decision D-9). The first Raqib is not worked on. A fault or a gap in what
+   the engine sees or judges is fixed in this repository, in the engine's code once it is brought in, and is
+   measured here before it is called working.
 10. Nothing from the private Haris tree is copied here; only the doctrine. No real IP address, host name or
     user name is ever written into the tree: examples use .example names and documentation addresses.
 11. Every tenant's data is its own. No query, log line, export or error message may hold one tenant's data
