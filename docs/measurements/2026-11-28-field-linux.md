@@ -32,11 +32,25 @@ read by the Table. No name or address of that machine is written here.
 - The machine also runs a small Kubernetes: the engine took its kubelite and calico-node as candidate trees (a
   tree that talks and has children). No finding was raised. Recorded for the engine's own work (D-9).
 
+## Read after, the same day: enrolment, and a machine on the console
+
+- The console's first run was taken in a browser through an ssh tunnel with the one-time code from root's log; a
+  token was made on the Enrolment page; `raqib2 agent enrol --token-file` enrolled the machine, its credential
+  kept at 0600.
+- The Fleet page then showed the machine ACTIVE, heard 0 s before, its beat 60 s, its chain WHOLE, the engine
+  0.17.0. This is the first endpoint of a real machine on the console.
+- The reader of process events: the engine's own note in its events says that a process that begins and ends
+  between two rounds is heard, by its helper process. So it runs under the unit as written. This is the engine's
+  word of itself; no short-lived process was shown caught.
+- A fault for the next task: the Fleet said of the machine "cannot see: nothing named", while the engine at its
+  start names eleven holes. What the endpoint cannot see is taken today from a flag of the command, not from the
+  engine's own holes; the console must show the engine's.
+- The engine followed a RHYTHM streak of the machine's calico-node and ended it after ten rounds without a
+  cycle: no finding, and one more sign that a host of Kubernetes is noise the engine must learn.
+
 ## Not read
 
-- Whether the engine's reader of process events works under the unit without CAP_NET_ADMIN: its child process
-  was alive, and the journal said nothing either way. The next read asks the engine's own notes.
-- Enrolment against the console and a line seen on the Endpoint page, on this machine.
+- Whether the service took the enrolment without being started again; the Endpoint page's own lines.
 - The engine dying or hanging under systemd; a stop; the uninstall, with and without --purge.
 - A port below 1024; a certificate; `--origin`; a database of another product.
 - Debian; any other Ubuntu; Windows; macOS.
