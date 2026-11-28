@@ -9,15 +9,22 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# pytest at one exact version; the workflow reads it from here as it reads the engine (ADR-0001, A-11).
-test = ["pytest==9.2.0"]
+# pytest at one exact version; the workflow reads it from here as it reads the engine (ADR-0001, A-11). httpx: what
+# starlette's test client runs the console on, in process (ADR-0003).
+test = ["pytest==9.2.0", "httpx==0.29.0"]
 # ADR-0002, decision 7: what raqib2/server/ imports beside the engine, each at one exact version; the driver of each
 # database in an extra of its own. The workflow installs `server`; a database's driver is installed where its server is.
-server = ["SQLAlchemy==2.1.9"]
+# ADR-0003, decision 1: the console - Starlette for its requests, Jinja2 for its pages, uvicorn to serve, and
+# python-multipart, which Starlette's own form parser imports to read a posted form.
+server = ["SQLAlchemy==2.1.9", "starlette==1.10.0", "Jinja2==3.1.6", "uvicorn==0.54.0", "python-multipart==0.0.34"]
 postgresql = ["psycopg==3.3.9", "psycopg-binary==3.3.9"]
 
 [project.scripts]
 raqib2 = "raqib2.cli:main"
+
+# ADR-0003: the console's templates and its stylesheet are package data, read relative to raqib2/server/web.py.
+[tool.setuptools.package-data]
+"raqib2.server" = ["templates/*.html", "static/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

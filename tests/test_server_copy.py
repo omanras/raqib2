@@ -20,6 +20,8 @@ def source(tmp_path, name="source.db"):
     at = fx.sqlite_url(tmp_path, name)
     with store.open(at) as s:
         filled = [fx.fill(s, tmp_path, "alpha", 0), fx.fill(s, tmp_path, "beta", 1)]
+        s.account_add(filled[0]["tenant"], filled[0]["who"], "administrator", fx.KDF, fx.SALT, fx.SECRET, fx.at(35),
+                      (filled[0]["who"], "alpha act account"))
         extra = fx.written_run(tmp_path / "second.jsonl", "alpha-second-run", filled[0]["host"], 4)
         for i, line in enumerate(extra):
             s.take(filled[0]["tenant"], filled[0]["endpoint"], line, fx.at(40 + i))
@@ -42,11 +44,15 @@ def digest_of(path):
         return hashlib.sha256(handle.read()).hexdigest()
 
 
+NOT_COPIED = ("copy: not copied: sessions, sign-in failures, the first-run code (ADR-0003 A-4): the copy's people "
+              "sign in anew, and no first run is open in it")
 AGREED = [
+    NOT_COPIED,
     "tenants: 2 rows copied; the source holds 2, the target 2: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2: the same",
     "events: 14 rows copied; the source holds 14, the target 14: the same",
-    "record: 4 rows copied; the source holds 4, the target 4: the same",
+    "record: 5 rows copied; the source holds 5, the target 5: the same",
+    "accounts: 1 rows copied; the source holds 1, the target 1: the same",
     "chains: 3 runs; the last chain value the same in both: 3; not the same: 0",
     "the administrators' record: 2 tenants; its last chain value the same in both: 2; not the same: 0",
     "copy: every count and every chain agree (exit 0)",
@@ -61,7 +67,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     assert code == copy.AGREE
     assert lines[0] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
-                        "tenants, endpoints, events, record; batches of at most %d rows" % store.BATCH)
+                        "tenants, endpoints, events, record, accounts; batches of at most %d rows" % store.BATCH)
     assert lines[1:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
 
@@ -128,7 +134,7 @@ def test_it_refuses_a_target_that_is_not_empty_and_changes_nothing_of_it(url, tm
     store.open(url).close()   # the store's tables, no row: not an empty database
     code, lines = run(at, url)
     assert code == copy.REFUSED
-    assert lines == ["copy: REFUSED: the target: the target is not empty: it holds 5 table(s); nothing was written"]
+    assert lines == ["copy: REFUSED: the target: the target is not empty: it holds %d table(s); nothing was written" % len(store.metadata.tables)]
     with store.open(url) as s:
         mine = fx.fill(s, tmp_path, "gamma")
         before = fx.everything(s, mine["tenant"])
@@ -144,7 +150,8 @@ def test_it_says_table_by_table_the_rows_and_whether_the_chains_are_the_same_and
     at, filled = source(tmp_path)
     _code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     said = "\n".join(lines)
-    assert [line.split(":")[0] for line in lines[1:5]] == list(store.ORDER)
+    assert lines[1] == NOT_COPIED
+    assert [line.split(":")[0] for line in lines[2:2 + len(store.ORDER)]] == list(store.ORDER)
     assert [m for f in filled for m in fx.marks(f) if m in said] == []
     assert "sqlite:" not in said and str(tmp_path) not in said
 
@@ -186,7 +193,7 @@ def test_a_chain_that_does_not_agree_ends_1(tmp_path, monkeypatch, method, said)
     monkeypatch.setattr(store.Store, method, other_on_the_target)
     code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     assert code == copy.DIFFER and said in lines
-    assert all(line.endswith(": the same") for line in lines[1:5])
+    assert all(line.endswith(": the same") for line in lines[2:2 + len(store.ORDER)])
     assert lines[-1] == "copy: NOT EVERY COUNT AND CHAIN AGREE (exit 1)"
 
 

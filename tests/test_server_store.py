@@ -142,7 +142,8 @@ def test_an_endpoint_is_held_with_its_versions_what_it_cannot_see_and_when_it_wa
         s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-2", [], fx.at(2))
         s.endpoint_heard(tenant, "another.example", "0.16.0", "p-1", ["a", "b"], fx.at(3))
         assert s.endpoint(tenant, "ep.example") == {"tenant": tenant, "name": "ep.example", "engine": "0.17.0",
-                                                    "policy": "p-2", "heard": fx.at(2), "blind": []}
+                                                    "policy": "p-2", "heard": fx.at(2), "beat": store.BEAT,
+                                                    "blind": []}
         assert [e["name"] for e in s.endpoints(tenant)] == ["another.example", "ep.example"]
         assert s.endpoint(tenant, "none.example") is None
 
@@ -282,7 +283,16 @@ def test_a_store_opened_to_be_read_writes_nothing(url, tmp_path):
         writes = [lambda: r.tenant_add(other, "Beta organisation", fx.at(0)),
                   lambda: r.endpoint_heard(tenant, filled["endpoint"], "9.9.9", "p-9", [], fx.at(0)),
                   lambda: r.take(tenant, filled["endpoint"], filled["lines"][2], fx.at(0)),
-                  lambda: r.record_add(tenant, "admin", "an act", fx.at(0))]
+                  lambda: r.record_add(tenant, "admin", "an act", fx.at(0)),
+                  lambda: r.account_add(tenant, "admin", "auditor", fx.KDF, fx.SALT, fx.SECRET, fx.at(0),
+                                        ("admin", "an act")),
+                  lambda: r.session_add(tenant, fx.SECRET, "admin", "form", fx.at(0)),
+                  lambda: r.session_used(tenant, fx.SECRET, fx.at(0)),
+                  lambda: r.session_end(tenant, fx.SECRET),
+                  lambda: r.failure_add(tenant, "admin", fx.at(0), fx.at(0)),
+                  lambda: r.failures_clear(tenant, "admin"),
+                  lambda: r.first_run_take(fx.SECRET, "admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(0),
+                                           ("admin", "an act"))]
         for write in writes:
             with pytest.raises(store.StoreError, match="opened to be read"):
                 write()
@@ -299,11 +309,131 @@ def test_a_source_that_is_not_there_is_refused_and_not_made(tmp_path):
         store.open_source(fx.sqlite_url(tmp_path, "made.db"))
 
 
-# --- decision 3: tenancy is the store's - the walk of every public method ----------------------------------------
+# --- ADR-0003 A-5: the beat an endpoint said; reads with a bound, newest first -----------------------------------
+
+def test_an_endpoint_keeps_the_beat_it_last_said_and_the_default_where_it_never_said_one(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(1))
+        assert s.endpoint(tenant, "ep.example")["beat"] == store.BEAT == 60
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(2), beat=20.0)
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(3))
+        assert s.endpoint(tenant, "ep.example")["beat"] == 20
+        s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(4), beat=0.5)
+        assert s.endpoint(tenant, "ep.example")["beat"] == 1
+        for wrong in (0, -1, True, "60", store.BEAT_MOST + 1):
+            with pytest.raises(store.StoreError, match="beat"):
+                s.endpoint_heard(tenant, "ep.example", "0.17.0", "p-1", [], fx.at(5), beat=wrong)
+
+
+def test_the_reads_of_the_pages_take_a_bound_and_run_newest_first(url, tmp_path):
+    with store.open(url) as s:
+        a = fx.fill(s, tmp_path)
+        tenant = a["tenant"]
+        seqs = [r["seq"] for r in s.events(tenant)]
+        assert [r["seq"] for r in s.events(tenant, newest=True, limit=2)] == seqs[::-1][:2]
+        assert [r["seq"] for r in s.events(tenant, newest=True, before=seqs[-2], limit=2)] == seqs[::-1][2:4]
+        assert [r["kind"] for r in s.events(tenant)] == ["watch"] * 4 + [None]
+        assert [r["seq"] for r in s.events(tenant, kinds=["watch"], newest=True)] == seqs[:4][::-1]
+        assert s.events(tenant, kinds=["finding", "source-finding"]) == []
+        assert [r["seq"] for r in s.record(tenant, newest=True, limit=1)] == [2]
+        assert [r["seq"] for r in s.record(tenant, newest=True, before=2)] == [1]
+        assert [e["name"] for e in s.endpoints(tenant, limit=1)] == [a["endpoint"]]
+        assert s.endpoints(tenant, after=a["endpoint"]) == []
+        assert s.record_check(tenant, after=1, limit=1) == [] and s.record_check(tenant, after=9) == [
+            "entry 9: not there"]
+        for wrong in (lambda: s.events(tenant, limit=0), lambda: s.events(tenant, kinds=[]),
+                      lambda: s.events(tenant, before="9"), lambda: s.record(tenant, limit=store.BATCH_MOST + 1)):
+            with pytest.raises(store.StoreError):
+                wrong()
+
+
+# --- ADR-0003 decisions 3 and 4, A-2 and A-3: the first run, accounts, sessions, failures -------------------------
+
+def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
+    with store.make(url) as s:
+        assert s.first_run_open() is False
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0), code="11" * 32)
+        with pytest.raises(store.StoreError, match="first-run code is kept already"):
+            s.tenant_add(store.new_tenant_id(), "Beta organisation", fx.at(1), code="22" * 32)
+        with pytest.raises(store.StoreError, match="name is held already"):
+            s.tenant_add(store.new_tenant_id(), "Alpha organisation", fx.at(1))
+        assert s.tenant_named("Alpha organisation") == tenant and s.tenant_named("Beta organisation") is None
+        assert s.first_run_open() is True
+        take = lambda code: s.first_run_take(code, "first-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2),
+                                             ("first-admin", "the first run"))
+        with pytest.raises(store.StoreError, match="no first run is open with that code"):
+            take("22" * 32)
+        assert s.first_run_open() is True and s.accounts(tenant) == []
+        assert take("11" * 32) == {"tenant": tenant, "name": "Alpha organisation"}
+        assert s.first_run_open() is False
+        with pytest.raises(store.StoreError, match="no first run is open with that code"):
+            take("11" * 32)
+        assert s.accounts(tenant) == [{"name": "first-admin", "role": "administrator", "made": fx.at(2),
+                                       "maker": "first-admin"}]
+        assert [r["what"] for r in s.record(tenant)] == ["the first run"] and s.record_check(tenant) == []
+    with pytest.raises(store.StoreError, match="not empty"):
+        store.make(url)
+
+
+def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_it(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        add = lambda name, role: s.account_add(tenant, name, role, fx.KDF, fx.SALT, fx.SECRET, fx.at(1),
+                                                ("maker", "made %s" % name))
+        add("one", "analyst")
+        with pytest.raises(store.StoreError, match="held in this tenant already"):
+            add("one", "auditor")
+        with pytest.raises(store.StoreError, match="role: one of administrator, analyst, auditor"):
+            add("two", "owner")
+        assert s.account(tenant, "one") == {"tenant": tenant, "name": "one", "role": "analyst", "kdf": fx.KDF,
+                                            "salt": fx.SALT, "digest": fx.SECRET, "made": fx.at(1), "maker": "maker"}
+        assert "digest" not in s.accounts(tenant)[0] and "salt" not in s.accounts(tenant)[0]
+        assert [r["what"] for r in s.record(tenant)] == ["made one"]
+        assert store.ROLES == ("administrator", "analyst", "auditor")
+
+
+def test_a_session_is_a_row_named_by_a_digest_and_ends(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        with pytest.raises(store.Unknown):
+            s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(1))
+        s.account_add(tenant, "one", "auditor", fx.KDF, fx.SALT, fx.SECRET, fx.at(1), ("maker", "made one"))
+        s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(2))
+        s.session_used(tenant, fx.SECRET, fx.at(3))
+        assert s.session(tenant, fx.SECRET) == {"account": "one", "role": "auditor", "form": "form-value",
+                                                "made": fx.at(2), "used": fx.at(3)}
+        assert s.session_end(tenant, fx.SECRET) == 1 and s.session(tenant, fx.SECRET) is None
+        assert s.session_end(tenant, fx.SECRET) == 0
+        with pytest.raises(store.Unknown):
+            s.session_used(tenant, fx.SECRET, fx.at(4))
+
+
+def test_failed_sign_ins_are_counted_by_tenant_and_account_and_begin_again_after_a_while(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        assert s.failures(tenant, "one") is None
+        assert [s.failure_add(tenant, "one", fx.at(i), fx.at(0)) for i in range(3)] == [1, 2, 3]
+        assert s.failures(tenant, "one") == {"failed": 3, "last": fx.at(2)}
+        assert s.failure_add(tenant, "one", fx.at(30), fx.at(10)) == 1
+        assert s.failures_clear(tenant, "one") == 1 and s.failures(tenant, "one") is None
+        with pytest.raises(store.Unknown):
+            s.failure_add(store.new_tenant_id(), "one", fx.at(1), fx.at(0))
+
+
+# --- decision 3 and ADR-0003 A-2: tenancy is the store's - the walk of every public method ------------------------
 
 WALK = {
-    "provider_tenants": "the provider's own list, the one exception: both ids and nothing else of either",
-    "tenant_add": "the first's id given by another is refused; the first's row is unchanged",
+    "provider_tenants": "the installation's (A-2), the provider's own list: both ids and nothing else of either",
+    "tenant_add": "the installation's (A-2): the first's id or name given again is refused; the first is unchanged",
+    "tenant_named": "the installation's (A-2): a name finds its own tenant's id, and nothing else of any",
+    "first_run_open": "the installation's (A-2): a yes or a no",
+    "first_run_take": "the installation's (A-2): a code not the one kept is refused; once taken it is void",
     "tenant": "the second's own row only",
     "endpoint_heard": "the second's endpoint of the first's name is its own; the first's is unchanged",
     "endpoint": "the first's endpoint, asked by its name, is not found",
@@ -315,6 +445,16 @@ WALK = {
     "record": "none of the first's entries",
     "record_head": "None, not the first's last value",
     "record_check": "the second's own record",
+    "account_add": "the second's account of the first's name is its own; the first's is unchanged",
+    "account": "the first's account, asked by its name, is not found",
+    "accounts": "none of the first's",
+    "session_add": "the second's session of the first's digest is its own; the first's is unchanged",
+    "session": "the first's session, asked by its digest, is not found",
+    "session_used": "the first's session, marked by the second, is unknown; the first's is unchanged",
+    "session_end": "the first's session, ended by the second, ends nothing",
+    "failures": "none of the first's",
+    "failure_add": "the second's count under the first's account's name begins at one; the first's is unchanged",
+    "failures_clear": "the second's own count; the first's stays",
     "count": "the second's own rows",
     "rows": "none of the first's rows",
     "put_rows": "the first's rows put under the second are refused",
@@ -322,16 +462,23 @@ WALK = {
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing"}
 
 
+def test_the_installation_s_own_methods_are_a_2_s_list_and_nothing_beside_it():
+    assert store.INSTALLATION == ("provider_tenants", "tenant_add", "tenant_named", "first_run_open",
+                                  "first_run_take")
+    untenanted = {name for name in WALK
+                  if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
+    assert untenanted == set(store.INSTALLATION) - {"tenant_add"}
+
+
 def test_every_public_method_of_the_store_is_named_in_the_walk():
     public = {n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v)}
     assert public == set(WALK) | set(NOT_DATA)
 
 
-def test_every_method_but_the_provider_s_list_takes_the_tenant_first_and_has_no_form_without_it():
+def test_every_method_but_the_installation_s_takes_the_tenant_first_and_has_no_form_without_it():
     for name in WALK:
         params = inspect.signature(getattr(store.Store, name)).parameters
-        if name == "provider_tenants":
-            assert list(params) == ["self"]
+        if name in store.INSTALLATION:
             continue
         assert list(params)[:2] == ["self", "tenant"], name
         assert params["tenant"].default is inspect.Parameter.empty, name
@@ -340,11 +487,21 @@ def test_every_method_but_the_provider_s_list_takes_the_tenant_first_and_has_no_
 def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(url, tmp_path):
     with store.open_empty(url) as s:
         a = fx.fill(s, tmp_path)
-        first, line = a["tenant"], a["lines"][0]
+        first, line, who, digest = a["tenant"], a["lines"][0], a["who"], "11" * 32
+        s.account_add(first, who, "administrator", fx.KDF, fx.SALT, fx.SECRET, fx.at(40), (who, "alpha act account"))
+        s.session_add(first, digest, who, "alpha-form-value", fx.at(41))
+        s.failure_add(first, who, fx.at(42), fx.at(0))
+        gamma, code = store.new_tenant_id(), "22" * 32
+        s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
         s.tenant_add(b, "Beta organisation", fx.at(0, 5))
-        before = fx.everything(s, first)
-        marks = fx.marks(a)
+
+        def mine(tenant):
+            return (fx.everything(s, tenant), s.accounts(tenant), s.account(tenant, who), s.session(tenant, digest),
+                    s.failures(tenant, who))
+
+        before = mine(first)
+        marks = fx.marks(a) + ["alpha-form-value", digest]
         walked = set()
 
         def walk(name, call):
@@ -357,33 +514,57 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             assert [m for m in marks if m in text] == [], (name, text)
             return got
 
-        assert sorted(s.provider_tenants()) == sorted([first, b])
+        assert sorted(s.provider_tenants()) == sorted([first, b, gamma])
         walked.add("provider_tenants")
+        assert walk("tenant_named", lambda: s.tenant_named("Beta organisation")) == b
+        assert walk("tenant_named", lambda: s.tenant_named("None organisation")) is None
+        assert walk("first_run_open", lambda: s.first_run_open()) is True
         assert walk("tenant", lambda: s.tenant(b))["name"] == "Beta organisation"
         assert walk("endpoint", lambda: s.endpoint(b, a["endpoint"])) is None
         assert walk("endpoints", lambda: s.endpoints(b)) == []
-        assert walk("events", lambda: s.events(b) + s.events(b, endpoint=a["endpoint"])) == []
+        assert walk("events", lambda: s.events(b) + s.events(b, endpoint=a["endpoint"]) + s.events(
+            b, newest=True, kinds=["watch"])) == []
         assert walk("heads", lambda: s.heads(b)) == {}
-        assert walk("record", lambda: s.record(b)) == []
+        assert walk("record", lambda: s.record(b) + s.record(b, newest=True)) == []
         assert walk("record_head", lambda: s.record_head(b)) is None
         assert walk("record_check", lambda: s.record_check(b)) == []
-        assert walk("count", lambda: [s.count(b, t) for t in store.ORDER]) == [1, 0, 0, 0]
+        assert walk("account", lambda: s.account(b, who)) is None
+        assert walk("accounts", lambda: s.accounts(b)) == []
+        assert walk("session", lambda: s.session(b, digest)) is None
+        assert walk("failures", lambda: s.failures(b, who)) is None
+        assert isinstance(walk("session_used", lambda: s.session_used(b, digest, fx.at(1, 5))), store.Unknown)
+        assert walk("session_end", lambda: s.session_end(b, digest)) == 0
+        assert walk("count", lambda: [s.count(b, t) for t in store.ORDER]) == [1] + [0] * (len(store.ORDER) - 1)
         assert [[r["tenant"] for r in rows] for rows in walk("rows", lambda: [s.rows(b, t) for t in store.ORDER])
-                ] == [[b], [], [], []]
+                ] == [[b]] + [[]] * (len(store.ORDER) - 1)
 
         assert isinstance(walk("tenant_add", lambda: s.tenant_add(first, "Beta organisation", fx.at(1, 5))),
                           store.StoreError)
+        assert isinstance(walk("tenant_add", lambda: s.tenant_add(store.new_tenant_id(), a["name"], fx.at(1, 5))),
+                          store.StoreError)
+        take = lambda given: s.first_run_take(given, "gamma-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2, 5),
+                                              ("gamma-admin", "gamma act first run"))
+        assert isinstance(walk("first_run_take", lambda: take(digest)), store.StoreError)
+        assert walk("first_run_take", lambda: take(code)) == {"tenant": gamma, "name": "Gamma organisation"}
+        assert isinstance(walk("first_run_take", lambda: take(code)), store.StoreError)
+        assert s.first_run_open() is False
         assert isinstance(walk("take", lambda: s.take(b, a["endpoint"], line, fx.at(2, 5))), store.Unknown)
         assert walk("endpoint_heard", lambda: s.endpoint_heard(b, a["endpoint"], "9.9.9", "beta-policy",
-                                                               ["beta"], fx.at(3, 5))) is None
+                                                               ["beta"], fx.at(3, 5), beat=5)) is None
         assert walk("take", lambda: s.take(b, a["endpoint"], line, fx.at(4, 5))) == {
             "answer": "taken", "seq": 1, "broken": None, "after": None}
         assert walk("record_add", lambda: s.record_add(b, "beta-admin", "beta act", fx.at(5, 5)))["prev"] == (
             event.FIRST)
+        assert walk("account_add", lambda: s.account_add(b, who, "auditor", fx.KDF, fx.SALT, fx.SECRET,
+                                                         fx.at(6, 5), ("beta-admin", "beta act account"))) is None
+        assert walk("session_add", lambda: s.session_add(b, digest, who, "beta-form", fx.at(7, 5))) is None
+        assert walk("failure_add", lambda: s.failure_add(b, who, fx.at(8, 5), fx.at(0))) == 1
+        assert walk("failures_clear", lambda: s.failures_clear(b, who)) == 1
         for table in store.ORDER:
             refused = walk("put_rows", lambda: s.put_rows(b, table, s.rows(first, table)))
             assert isinstance(refused, store.StoreError) and "another tenant" in str(refused)
 
         assert walked == set(WALK)
-        assert fx.everything(s, first) == before
+        assert mine(first) == before
         assert [r["tenant"] for r in s.events(b)] == [b] and s.record_check(b) == []
+        assert s.account(b, who)["role"] == "auditor" and s.session(b, digest)["form"] == "beta-form"

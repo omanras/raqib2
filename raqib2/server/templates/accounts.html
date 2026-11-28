@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="aside">{{ w.ACCOUNTS_INTRO }}</p>
+<table class="accounts">
+<thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr><td>{{ r.name }}</td><td><span class="role">{{ w.ROLES[r.role] }}</span></td><td class="time">{{ r.made }}</td><td>{{ r.maker }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+{% if may %}
+<section class="card narrow">
+<h2>{{ w.ADD_ACCOUNT }}</h2>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
+<label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+<label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
+<button type="submit">{{ w.ADD }}</button>
+</form>
+</section>
+{% else %}
+<p class="quiet">{{ w.ACCOUNTS_READ_ONLY }}</p>
+{% endif %}
+{% endblock %}

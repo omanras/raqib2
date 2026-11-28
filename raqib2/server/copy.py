@@ -1,7 +1,8 @@
 """raqib2 db copy --from URL --to URL (ADR-0002, decision 4).
 
 It copies an installation's store into an empty database of any supported kind: table by table in a fixed order
-(store.ORDER), in bounded batches; it never writes to the source (store.open_source) and refuses a target that
+(store.ORDER: accounts with their tenant; not sessions, sign-in failures or a first-run code, and it says so in
+a line - ADR-0003 A-4), in bounded batches; it never writes to the source (store.open_source) and refuses a target that
 is not empty (store.open_empty). At the end it reads both and says, table by table, the rows copied and whether
 each run's last chain value and each administrators' record's are the same in both. It ends 0 only where every
 count and every chain agree; 1 where one does not; 2 where it was refused or failed.
@@ -43,6 +44,8 @@ def copy(source_url, target_url, say=print, batch=store.BATCH):
 def _copy(source, target, say, batch):
     say("copy: from a database of the kind %s to one of the kind %s; tables in this order: %s; batches of at "
         "most %d rows" % (source.kind, target.kind, ", ".join(store.ORDER), batch))
+    say("copy: not copied: %s (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it"
+        % ", ".join(store.NOT_COPIED))
     tenants = source.provider_tenants()
     copied = {}
     table = None

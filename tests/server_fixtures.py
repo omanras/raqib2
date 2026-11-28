@@ -16,6 +16,7 @@ GIVEN = os.environ.get("RAQIB2_TEST_DATABASES", "").split()
 PARAMS = list(range(1 + len(GIVEN)))
 IDS = ["sqlite"] + ["given%d-%s" % (i, url.split(":", 1)[0].split("+", 1)[0]) for i, url in enumerate(GIVEN, 1)]
 ENGINE_VERSION = "0.17.0"
+KDF, SALT, SECRET = "scrypt:16384:8:1:32", "ab" * 16, "cd" * 32   # an account's made-up digest, for the store's tests
 
 
 def at(second=0, minute=0):
@@ -85,3 +86,33 @@ def everything(s, tenant):
             "heads": s.heads(tenant), "record": s.record(tenant), "record_head": s.record_head(tenant),
             "record_check": s.record_check(tenant), "counts": [s.count(tenant, t) for t in store.ORDER],
             "rows": [s.rows(tenant, t) for t in store.ORDER]}
+
+
+def engine_lines(path, run, host, beat, wanted):
+    """Lines of one run, written by the engine's own writer to path, as an endpoint writes them. wanted: a list of
+    (kind, time, said): "watch" (a start), "finding" (said: {summary, path, and severity or rule where given}),
+    "hole" (said: its detail). Returns each line's bytes, without its newline."""
+    facts = event.facts({"run": run, "mode": "host", "platform": "linux"}, host=host, beat=beat)
+    log = eventlog.EventLog(str(path), facts, {})
+    for i, (kind, time, said) in enumerate(wanted, 1):
+        if kind == "watch":
+            about = "watch"
+
+            def build(n, rev, time=time):
+                return event.watch_start({}, log.facts, time, n, rev=rev)
+        elif kind == "finding":
+            about = "finding:%d" % i
+
+            def build(n, rev, time=time, said=said, about=about, i=i):
+                entry = {"severity": said.get("severity", "high"), "summary": said["summary"],
+                         "rule_id": said.get("rule", "RULE-%d" % i), "path": said["path"], "round": i}
+                return event.finding(entry, log.facts, time, n, about, rev=rev, rule={"attack": ["T1059"]})
+        else:
+            about = "hole:%d" % i
+
+            def build(n, rev, time=time, said=said, about=about):
+                return event.hole({"kind": "capture", "detail": said}, log.facts, time, n, about, rev=rev)
+        got = log.say(about, build, force=True)
+        assert got[0] == "written", got
+    with open(str(path), "rb") as handle:
+        return handle.read().splitlines()

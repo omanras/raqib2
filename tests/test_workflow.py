@@ -130,7 +130,8 @@ def test_pyproject_names_pytest_at_one_exact_version_the_one_running():
     with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
         extra = tomllib.load(handle)["project"]["optional-dependencies"]
     assert list(extra) == ["test", "server", "postgresql"]
-    (line,) = extra["test"]
+    line, *others = extra["test"]
     match = re.fullmatch(r"pytest==([0-9]+\.[0-9]+\.[0-9]+)", line)
     assert match, line
     assert match.group(1) == pytest.__version__
+    assert others == ["httpx==0.29.0"]   # the test client's own (ADR-0003); the only other line

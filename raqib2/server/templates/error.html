@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="{{ w.LANG }}" dir="{{ w.DIR }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ w.error_title(code) }} - {{ w.PRODUCT }}</title>
+<link rel="stylesheet" href="/static/console.css">
+</head>
+<body class="door">
+<main class="door-box">
+<div class="product">{{ w.PRODUCT }}</div>
+<p class="code">{{ code }}</p>
+<p>{{ w.ERRORS.get(code, w.ERROR) }}</p>
+<p><a href="/">{{ w.BACK }}</a></p>
+</main>
+</body>
+</html>

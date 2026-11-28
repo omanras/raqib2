@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "parts.html" import events %}
+{% block body %}
+<p class="aside">{{ w.findings_intro(kinds) }}</p>
+{% if rows %}
+{{ events(rows, w, True) }}
+{% else %}
+<p class="notice calm">{{ w.FINDINGS_NONE }}</p>
+{% endif %}
+<p class="pager">{% if paged %}<a href="/findings">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+{% endblock %}

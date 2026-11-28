@@ -17,6 +17,9 @@ OURS = {"raqib2", "gate"}
 SERVER = os.path.join(ROOT, "raqib2", "server") + os.sep
 ENGINE = "raqib"
 EXACT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9]+\.[0-9]+\.[0-9]+)")
+# A dependency of the `server` extra that no code of ours imports: python-multipart, which starlette's own form
+# parser imports (as python_multipart) to read a posted form (ADR-0003, decision 1).
+NEEDED_NOT_IMPORTED = {"python-multipart": "python_multipart"}
 
 
 def extra(name):
@@ -26,7 +29,8 @@ def extra(name):
 
 def server_modules():
     """The names the server may import beside the standard library, ours and the engine: the `server` extra's."""
-    return {EXACT.fullmatch(line).group(1).lower() for line in extra("server")}
+    names = {EXACT.fullmatch(line).group(1).lower() for line in extra("server")}
+    return names - set(NEEDED_NOT_IMPORTED)
 
 
 def python_files(folder):
@@ -62,6 +66,13 @@ def test_the_server_imports_what_its_extra_names():
     for path in python_files(os.path.join("raqib2", "server")):
         found.update(name for name in imported(path) if name not in sys.stdlib_module_names and name not in OURS)
     assert found == server_modules() | {ENGINE}
+
+
+def test_a_dependency_no_code_of_ours_imports_is_one_the_server_s_dependencies_import():
+    from starlette import formparsers
+    names = {EXACT.fullmatch(line).group(1).lower() for line in extra("server")}
+    assert set(NEEDED_NOT_IMPORTED) <= names
+    assert formparsers.multipart.__name__ == NEEDED_NOT_IMPORTED["python-multipart"]
 
 
 @pytest.mark.parametrize("name", ["server", "postgresql"])

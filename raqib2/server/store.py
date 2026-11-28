@@ -5,7 +5,9 @@ text in the engine's one written form, 2026-11-28T10:00:00.000Z), no feature of 
 by hand. The database is named by one URL.
 
 Decision 3: every table carries its tenant; every public method that reads or writes takes the tenant first and
-has no form without it. The one exception is provider_tenants(), the provider's own list of tenants.
+has no form without it. The exceptions are one named list, INSTALLATION (ADR-0003 A-2): the methods that ask of
+the installation and not of a tenant - the provider's own list of tenants, adding a tenant, finding a tenant by
+its name, and whether the first run is still open, with taking its code.
 
 Decision 5: one table holds the schema's version. open() refuses a schema newer than VERSION and moves an older
 one forward step by step (STEPS: version -> a function of a connection, written on Core as decision 1 says).
@@ -13,6 +15,13 @@ one forward step by step (STEPS: version -> a function of a connection, written 
 Decision 6: tenants; endpoints; events as the engine wrote them, taken once, with the server's time of receipt
 beside the line and never in it (T-21), and a line that does not continue its run's chain kept and marked as a
 break (T-4); the administrators' record, chained as events are, added to and never changed.
+
+ADR-0003 and its Amendment A, in schema version 1 (nothing of the store is released yet): the first run's
+one-time code, kept as its digest beside the first tenant and void once taken; accounts of one tenant and one
+role (ROLES), each with its password's salted digest and never the password; sessions as rows, named by the
+digest of a cookie's random value and never the value; failed sign-ins counted by tenant and account; with each
+endpoint the beat it last said (BEAT where it never said one); and reads with a bound that can run newest first.
+A copy carries accounts with their tenant (ORDER) and not sessions, failures or a first-run code (NOT_COPIED).
 
 The chain is the engine's: a run is its host and its run word (watch.host, watch.run) within the endpoint that
 sent it; a line continues its run where raqib.event.chains(), given the run's last line held and the line,
@@ -22,13 +31,15 @@ value of another tenant: a database's own error text (which holds values) is nev
 """
 
 import functools
+import hmac
 import json
+import math
 import os
 import re
 import secrets
 
 from sqlalchemy import (BigInteger, Column, Index, Integer, MetaData, PrimaryKeyConstraint, String, Table, Text,
-                        UniqueConstraint, and_, create_engine, func, insert, inspect, select, update)
+                        UniqueConstraint, and_, create_engine, delete, func, insert, inspect, select, update)
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, SQLAlchemyError
 
@@ -40,13 +51,19 @@ BATCH = 500           # decision 4: the rows of one batch, unless the caller bou
 BATCH_MOST = 10000    # no read returns more rows than this at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
-ORDER = ("tenants", "endpoints", "events", "record")    # decision 4: the fixed order of a copy
-KEYS = {"tenants": "tenant", "endpoints": "name", "events": "seq", "record": "seq"}   # a table's key in its tenant
+ORDER = ("tenants", "endpoints", "events", "record", "accounts")   # decision 4: the fixed order of a copy
+KEYS = {"tenants": "tenant", "endpoints": "name", "events": "seq", "record": "seq", "accounts": "name"}
+NOT_COPIED = ("sessions", "sign-in failures", "the first-run code")   # ADR-0003 A-4: what a copy does not carry
+INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take")   # A-2
 
 TENANT_ID = re.compile(r"[0-9a-f]{32}\Z")   # a tenant's id: random, so it says nothing of how many (T-6)
 NAME, WORD, TIME, DIGEST = 200, 64, 24, 64   # the bounds of the bounded texts
 BIGGEST = 2 ** 63 - 1
 NOT_AN_EVENT = "not an event"   # a break's word for a line that is no event of a run (kept, T-4)
+ROLES = ("administrator", "analyst", "auditor")   # ADR-0003 decision 4: an account's one role; the one list of them
+BEAT = 60             # ADR-0003 A-5: the beat, in seconds, of an endpoint that never said its own
+BEAT_MOST = 7 * 24 * 3600
+HEX = re.compile(r"[0-9a-f]{32,64}\Z")   # a salt or a digest, in hexadecimal digits
 
 metadata = MetaData()
 
@@ -57,9 +74,10 @@ SCHEMA = Table(
 TENANTS = Table(
     "raqib2_tenants", metadata,
     Column("tenant", String(32), nullable=False),
-    Column("name", String(NAME), nullable=False),
+    Column("name", String(NAME), nullable=False),        # one tenant of a name in the installation (A-3)
     Column("made", String(TIME), nullable=False),
-    PrimaryKeyConstraint("tenant", name="raqib2_tenants_pk"))
+    PrimaryKeyConstraint("tenant", name="raqib2_tenants_pk"),
+    UniqueConstraint("name", name="raqib2_tenants_name"))
 
 ENDPOINTS = Table(
     "raqib2_endpoints", metadata,
@@ -68,6 +86,7 @@ ENDPOINTS = Table(
     Column("engine", String(WORD), nullable=False),      # the engine's version
     Column("policy", String(WORD), nullable=False),      # the policy's version
     Column("heard", String(TIME), nullable=False),       # when the server last heard it, by the server's clock
+    Column("beat", Integer, nullable=False),             # the beat it last said, in seconds (BEAT: never said)
     Column("blind", Text, nullable=False),               # what it cannot see: a JSON list of texts
     PrimaryKeyConstraint("tenant", "name", name="raqib2_endpoints_pk"))
 
@@ -79,6 +98,7 @@ EVENTS = Table(
     Column("host", String(NAME)),                        # watch.host (None: no event of a run)
     Column("run", String(NAME)),                         # watch.run
     Column("n", BigInteger),                             # its number in the run
+    Column("kind", String(WORD)),                        # the line's kind, where it is an event of a run
     Column("digest", String(DIGEST), nullable=False),    # raqib.event.digest of the line
     Column("prev", String(DIGEST)),                      # the line's own prev, where it is a text that fits
     Column("after", String(DIGEST)),                     # the digest of the run's last line held when it came
@@ -87,7 +107,8 @@ EVENTS = Table(
     Column("received", String(TIME), nullable=False),    # the server's time of receipt, beside the line
     PrimaryKeyConstraint("tenant", "seq", name="raqib2_events_pk"),
     UniqueConstraint("tenant", "endpoint", "digest", name="raqib2_events_once"),
-    Index("raqib2_events_run", "tenant", "endpoint", "host", "run", "seq"))
+    Index("raqib2_events_run", "tenant", "endpoint", "host", "run", "seq"),
+    Index("raqib2_events_kind", "tenant", "kind", "seq"))
 
 RECORD = Table(
     "raqib2_record", metadata,
@@ -101,7 +122,45 @@ RECORD = Table(
     Column("line", Text, nullable=False),                # the entry's one line, chained as events are
     PrimaryKeyConstraint("tenant", "seq", name="raqib2_record_pk"))
 
-TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD}
+ACCOUNTS = Table(
+    "raqib2_accounts", metadata,
+    Column("tenant", String(32), nullable=False),
+    Column("name", String(NAME), nullable=False),
+    Column("role", String(WORD), nullable=False),        # one of ROLES
+    Column("kdf", String(WORD), nullable=False),         # how the digest was made: scrypt and its parameters
+    Column("salt", String(DIGEST), nullable=False),      # the account's own random salt
+    Column("digest", String(DIGEST), nullable=False),    # the password's salted digest, never the password
+    Column("made", String(TIME), nullable=False),
+    Column("maker", String(NAME), nullable=False),       # who made it
+    PrimaryKeyConstraint("tenant", "name", name="raqib2_accounts_pk"))
+
+SESSIONS = Table(
+    "raqib2_sessions", metadata,
+    Column("tenant", String(32), nullable=False),
+    Column("digest", String(DIGEST), nullable=False),    # the digest of its cookie's random value, never the value
+    Column("account", String(NAME), nullable=False),
+    Column("form", String(WORD), nullable=False),        # the value every request of it that changes anything carries
+    Column("made", String(TIME), nullable=False),
+    Column("used", String(TIME), nullable=False),
+    PrimaryKeyConstraint("tenant", "digest", name="raqib2_sessions_pk"))
+
+FAILURES = Table(
+    "raqib2_failures", metadata,
+    Column("tenant", String(32), nullable=False),
+    Column("account", String(NAME), nullable=False),     # the name a sign-in gave, an account's or not
+    Column("failed", Integer, nullable=False),           # the failures since its count last began
+    Column("last", String(TIME), nullable=False),
+    PrimaryKeyConstraint("tenant", "account", name="raqib2_failures_pk"))
+
+FIRST_RUN = Table(
+    "raqib2_first_run", metadata,
+    Column("tenant", String(32), nullable=False),        # the first tenant, named by `raqib2 server init`
+    Column("digest", String(DIGEST), nullable=False),    # the one-time code's digest, never the code
+    Column("made", String(TIME), nullable=False),
+    Column("used", String(TIME)),                        # None while the code is good; once taken it is void
+    PrimaryKeyConstraint("tenant", name="raqib2_first_run_pk"))
+
+TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS}
 
 
 class StoreError(Exception):
@@ -154,6 +213,16 @@ def open_source(url):
 def open_empty(url):
     """The store at url, made in a database that holds no table at all (a copy's target, decision 4); it is the
     only store that may put rows as they were (put_rows). A database that holds any table is refused."""
+    return _made_empty(url, copying=True)
+
+
+def make(url):
+    """The store made anew in a database that holds no table at all (`raqib2 server init`, ADR-0003 decision 3);
+    a database that holds any table is refused, so that a store is made, and its first-run code kept, once."""
+    return _made_empty(url, copying=False)
+
+
+def _made_empty(url, copying):
     engine = _engine(url)
     try:
         held = _guard(lambda: inspect(engine).get_table_names())
@@ -163,7 +232,7 @@ def open_empty(url):
     except BaseException:
         engine.dispose()
         raise
-    return Store(engine, version, copying=True)
+    return Store(engine, version, copying=copying)
 
 
 def drop(url):
@@ -267,10 +336,45 @@ def _tenant(tenant):
     return tenant
 
 
+def _hex(value, what):
+    if not isinstance(value, str) or not HEX.match(value):
+        raise StoreError("%s: 32 to 64 hexadecimal digits" % what)
+    return value
+
+
+def _secret(kdf, salt, digest):
+    _text(kdf, WORD, "kdf"), _hex(salt, "salt"), _hex(digest, "digest")
+
+
+def _entry(entry):
+    """The line of the administrators' record given beside an act: (who, what)."""
+    if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+        raise StoreError("entry: (who, what), the act's line of the administrators' record")
+    who, what = entry
+    _text(who, NAME, "who")
+    if not isinstance(what, str) or not what:
+        raise StoreError("what: a text")
+    return who, what
+
+
 def _limit(limit):
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= BATCH_MOST:
         raise StoreError("limit: a number of rows from 1 to %d" % BATCH_MOST)
     return limit
+
+
+def _seq(value, what):
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise StoreError("%s: a seq" % what)
+    return value
+
+
+def _beat(beat):
+    if beat is None:
+        return None
+    if isinstance(beat, bool) or not isinstance(beat, (int, float)) or not 0 < beat <= BEAT_MOST:
+        raise StoreError("beat: the endpoint's beat, more than 0 and at most %d seconds" % BEAT_MOST)
+    return max(1, int(math.ceil(beat)))
 
 
 def _raw(line):
@@ -336,10 +440,20 @@ def _guarded(method):
     return guarded
 
 
+def _paged(table, where, after, before, newest, limit):
+    """A bounded read of a table by seq: after and before bound it, newest runs it from the newest down."""
+    if after:
+        where.append(table.c.seq > after)
+    if before is not None:
+        where.append(table.c.seq < before)
+    order = table.c.seq.desc() if newest else table.c.seq
+    return select(table).where(*where).order_by(order).limit(limit)
+
+
 # --- the store -------------------------------------------------------------------------------------------------
 
 class Store:
-    """The store over one database. Made by open(), open_source() or open_empty(); close() when done."""
+    """The store over one database. Made by open(), open_source(), open_empty() or make(); close() when done."""
 
     def __init__(self, engine, version, read_only=False, copying=False):
         self._engine = engine
@@ -374,24 +488,73 @@ class Store:
         if not self._held_tenant(c, tenant):
             raise Unknown("no such tenant")
 
-    # the provider's own list: the one method without a tenant (decision 3)
+    # the installation's own questions (INSTALLATION, ADR-0003 A-2): the only methods that take no tenant first
 
     @_guarded
     def provider_tenants(self):
-        """The provider's own list of tenants: their ids, in order; the one method that takes no tenant."""
+        """The provider's own list of tenants: their ids, in order. The web layer never calls it."""
         with self._read() as c:
             return list(c.execute(select(TENANTS.c.tenant).order_by(TENANTS.c.tenant)).scalars())
 
-    # tenants
-
     @_guarded
-    def tenant_add(self, tenant, name, at):
-        """Hold a new tenant under the id given (new_tenant_id()); an id held already is refused, unchanged."""
+    def tenant_add(self, tenant, name, at, code=None):
+        """Hold a new tenant under the id given (new_tenant_id()) and a name no other tenant holds; an id or a
+        name held already is refused, unchanged. code: the digest of the installation's first-run code, kept
+        beside this tenant (`raqib2 server init`); refused where a first-run code is kept already."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
+        if code is not None:
+            _hex(code, "code")
         with self._write() as c:
             if self._held_tenant(c, tenant):
                 raise StoreError("a tenant of that id is held already; nothing was changed")
+            if c.execute(select(TENANTS.c.tenant).where(TENANTS.c.name == name)).first() is not None:
+                raise StoreError("a tenant of that name is held already; nothing was changed")
+            if code is not None and c.execute(select(FIRST_RUN.c.tenant).limit(1)).first() is not None:
+                raise StoreError("the installation's first-run code is kept already; nothing was changed")
             c.execute(insert(TENANTS).values(tenant=tenant, name=name, made=at))
+            if code is not None:
+                c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None))
+
+    @_guarded
+    def tenant_named(self, name):
+        """The id of the tenant of that name, or None: how a sign-in finds the organisation it names (A-3)."""
+        if not isinstance(name, str) or not name or len(name) > NAME:
+            return None
+        with self._read() as c:
+            return c.execute(select(TENANTS.c.tenant).where(TENANTS.c.name == name)).scalar()
+
+    @_guarded
+    def first_run_open(self):
+        """Whether the installation's first run is still open: a first-run code is kept and was never taken."""
+        with self._read() as c:
+            return c.execute(select(FIRST_RUN.c.tenant).where(FIRST_RUN.c.used.is_(None)).limit(1)).first() is not None
+
+    @_guarded
+    def first_run_take(self, code, admin, kdf, salt, digest, at, entry):
+        """The first run, once: where the first-run code is not taken and its digest is code, make the first
+        tenant's first administrator (admin: its password's kdf, salt and digest), void the code and add entry
+        (who, what) to that tenant's administrators' record - all of it or nothing. Returns {tenant, name}, the
+        first tenant's; any other case is one refusal, which says nothing of why."""
+        _hex(code, "code"), _text(admin, NAME, "admin"), _secret(kdf, salt, digest), _time(at, "at")
+        who, what = _entry(entry)
+        refused = StoreError("no first run is open with that code; nothing was changed")
+        with self._write() as c:
+            row = c.execute(select(FIRST_RUN).where(FIRST_RUN.c.used.is_(None)).limit(1)).first()
+            if row is None or not hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii")):
+                raise refused
+            done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == row.tenant, FIRST_RUN.c.used.is_(None))
+                             .values(used=at))
+            if done.rowcount != 1:
+                raise refused
+            name = c.execute(select(TENANTS.c.name).where(TENANTS.c.tenant == row.tenant)).scalar()
+            if name is None:
+                raise refused
+            c.execute(insert(ACCOUNTS).values(tenant=row.tenant, name=admin, role=ROLES[0], kdf=kdf, salt=salt,
+                                              digest=digest, made=at, maker=who))
+            self._record_entry(c, row.tenant, who, what, at)
+        return {"tenant": row.tenant, "name": name}
+
+    # tenants
 
     @_guarded
     def tenant(self, tenant):
@@ -404,19 +567,23 @@ class Store:
     # endpoints
 
     @_guarded
-    def endpoint_heard(self, tenant, name, engine, policy, blind, at):
+    def endpoint_heard(self, tenant, name, engine, policy, blind, at, beat=None):
         """The tenant's endpoint by the name it gave: its engine's and policy's versions, what it cannot see (a
-        list of texts) and when the server heard it (at, the server's clock); held, or held anew."""
+        list of texts), when the server heard it (at, the server's clock) and the beat it said, in seconds (None:
+        it said none now - the beat it said last is kept, BEAT where it never said one); held, or held anew."""
         _tenant(tenant), _text(name, NAME, "name"), _text(engine, WORD, "engine"), _text(policy, WORD, "policy")
         _time(at, "at")
+        beat = _beat(beat)
         if not isinstance(blind, (list, tuple)) or not all(isinstance(x, str) and x for x in blind):
             raise StoreError("blind: a list of texts, what the endpoint cannot see")
         row = {"engine": engine, "policy": policy, "heard": at, "blind": json.dumps(list(blind), ensure_ascii=True)}
+        if beat is not None:
+            row["beat"] = beat
         with self._write() as c:
             self._need_tenant(c, tenant)
             where = and_(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.name == name)
             if c.execute(select(ENDPOINTS.c.name).where(where)).first() is None:
-                c.execute(insert(ENDPOINTS).values(tenant=tenant, name=name, **row))
+                c.execute(insert(ENDPOINTS).values(tenant=tenant, name=name, **dict({"beat": BEAT}, **row)))
             else:
                 c.execute(update(ENDPOINTS).where(where).values(**row))
 
@@ -436,11 +603,14 @@ class Store:
         return self._endpoint_row(row) if row is not None else None
 
     @_guarded
-    def endpoints(self, tenant):
-        """The tenant's endpoints, by name."""
-        _tenant(tenant)
+    def endpoints(self, tenant, after=None, limit=BATCH):
+        """The tenant's endpoints by name, after the name given, at most limit."""
+        _tenant(tenant), _limit(limit)
+        where = [ENDPOINTS.c.tenant == tenant]
+        if after is not None:
+            where.append(ENDPOINTS.c.name > _text(after, NAME, "after"))
         with self._read() as c:
-            rows = c.execute(select(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant).order_by(ENDPOINTS.c.name))
+            rows = c.execute(select(ENDPOINTS).where(*where).order_by(ENDPOINTS.c.name).limit(limit))
             return [self._endpoint_row(row) for row in rows]
 
     # events
@@ -455,6 +625,8 @@ class Store:
         raw = _raw(line)
         digest = event.digest(raw)
         text, host, run, n, prev, obj, why = _read_line(raw)
+        kind_ = obj.get("kind") if why is None else None
+        kind_ = kind_ if isinstance(kind_, str) and 0 < len(kind_) <= WORD else None
         with self._write() as c:
             if c.execute(select(ENDPOINTS.c.name).where(ENDPOINTS.c.tenant == tenant,
                                                         ENDPOINTS.c.name == endpoint)).first() is None:
@@ -474,22 +646,27 @@ class Store:
                 broken = _link(last.line if last is not None else None, raw, obj)
             seq = (c.execute(select(func.max(EVENTS.c.seq)).where(EVENTS.c.tenant == tenant)).scalar() or 0) + 1
             c.execute(insert(EVENTS).values(tenant=tenant, seq=seq, endpoint=endpoint, host=host, run=run, n=n,
-                                            digest=digest, prev=prev, after=after, broken=broken, line=text,
-                                            received=received))
+                                            kind=kind_, digest=digest, prev=prev, after=after, broken=broken,
+                                            line=text, received=received))
         return {"answer": "taken", "seq": seq, "broken": broken, "after": after}
 
     @_guarded
-    def events(self, tenant, endpoint=None, after=0, limit=BATCH):
-        """The tenant's events in the order of receipt, after the seq given, at most limit; of one endpoint where
-        it is named."""
-        _tenant(tenant), _limit(limit)
-        if isinstance(after, bool) or not isinstance(after, int):
+    def events(self, tenant, endpoint=None, after=0, limit=BATCH, newest=False, before=None, kinds=None):
+        """The tenant's events in the order of receipt, at most limit: after the seq given and before the seq
+        given (None: no bound); newest first where newest; of one endpoint where it is named; of the kinds named
+        where kinds is a list of them."""
+        _tenant(tenant), _limit(limit), _seq(after, "after"), _seq(before, "before")
+        if after is None:
             raise StoreError("after: a seq")
-        where = [EVENTS.c.tenant == tenant, EVENTS.c.seq > after]
+        where = [EVENTS.c.tenant == tenant]
         if endpoint is not None:
             where.append(EVENTS.c.endpoint == _text(endpoint, NAME, "endpoint"))
+        if kinds is not None:
+            if not isinstance(kinds, (list, tuple)) or not kinds or not all(isinstance(k, str) for k in kinds):
+                raise StoreError("kinds: a list of the kinds asked for")
+            where.append(EVENTS.c.kind.in_(list(kinds)))
         with self._read() as c:
-            rows = c.execute(select(EVENTS).where(*where).order_by(EVENTS.c.seq).limit(limit))
+            rows = c.execute(_paged(EVENTS, where, after, before, newest, limit))
             return [dict(row._mapping) for row in rows]
 
     @_guarded
@@ -517,25 +694,29 @@ class Store:
             raise StoreError("what: a text")
         with self._write() as c:
             self._need_tenant(c, tenant)
-            last = c.execute(select(RECORD.c.seq, RECORD.c.digest).where(RECORD.c.tenant == tenant)
-                             .order_by(RECORD.c.seq.desc()).limit(1)).first()
-            seq = last.seq + 1 if last is not None else 1
-            prev = last.digest if last is not None else event.FIRST
-            line = event.line(event.chained({"tenant": tenant, "n": seq, "at": at, "who": who, "what": what}, prev))
-            digest = event.digest(line)
-            c.execute(insert(RECORD).values(tenant=tenant, seq=seq, at=at, who=who, what=what, prev=prev,
-                                            digest=digest, line=line))
+            return self._record_entry(c, tenant, who, what, at)
+
+    @staticmethod
+    def _record_entry(c, tenant, who, what, at):
+        last = c.execute(select(RECORD.c.seq, RECORD.c.digest).where(RECORD.c.tenant == tenant)
+                         .order_by(RECORD.c.seq.desc()).limit(1)).first()
+        seq = last.seq + 1 if last is not None else 1
+        prev = last.digest if last is not None else event.FIRST
+        line = event.line(event.chained({"tenant": tenant, "n": seq, "at": at, "who": who, "what": what}, prev))
+        digest = event.digest(line)
+        c.execute(insert(RECORD).values(tenant=tenant, seq=seq, at=at, who=who, what=what, prev=prev,
+                                        digest=digest, line=line))
         return {"seq": seq, "prev": prev, "digest": digest, "line": line}
 
     @_guarded
-    def record(self, tenant, after=0, limit=BATCH):
-        """The tenant's administrators' record, in order, after the seq given, at most limit."""
-        _tenant(tenant), _limit(limit)
-        if isinstance(after, bool) or not isinstance(after, int):
+    def record(self, tenant, after=0, limit=BATCH, newest=False, before=None):
+        """The tenant's administrators' record, in order, after the seq given and before the seq given (None: no
+        bound), at most limit; newest first where newest."""
+        _tenant(tenant), _limit(limit), _seq(after, "after"), _seq(before, "before")
+        if after is None:
             raise StoreError("after: a seq")
         with self._read() as c:
-            rows = c.execute(select(RECORD).where(RECORD.c.tenant == tenant, RECORD.c.seq > after)
-                             .order_by(RECORD.c.seq).limit(limit))
+            rows = c.execute(_paged(RECORD, [RECORD.c.tenant == tenant], after, before, newest, limit))
             return [dict(row._mapping) for row in rows]
 
     @_guarded
@@ -547,14 +728,23 @@ class Store:
                              .order_by(RECORD.c.seq.desc()).limit(1)).scalar()
 
     @_guarded
-    def record_check(self, tenant):
+    def record_check(self, tenant, after=0, limit=None):
         """The problems of the tenant's administrators' record, as texts; [] where it is whole: numbered from 1
         without a gap, each prev the digest of the line before it (first on the first), each digest its line's,
-        each line its row's."""
-        _tenant(tenant)
-        problems, seq, head = [], 0, event.FIRST
-        while True:
-            rows = self.record(tenant, after=seq, limit=BATCH)
+        each line its row's. after and limit bound it: the entries after the seq given, at most limit (None: to
+        the end), the first of them held to the digest of the entry after names."""
+        _tenant(tenant), _seq(after, "after")
+        if after is None or after < 0:
+            raise StoreError("after: a seq")
+        if limit is not None:
+            _limit(limit)
+        problems, seq, head, left = [], after, event.FIRST, limit
+        if after:
+            head = self._record_digest(tenant, after)
+            if head is None:
+                return ["entry %d: not there" % after]
+        while left is None or left > 0:
+            rows = self.record(tenant, after=seq, limit=BATCH if left is None else min(BATCH, left))
             for row in rows:
                 seq += 1
                 line = event.line(event.chained({"tenant": tenant, "n": row["seq"], "at": row["at"],
@@ -569,8 +759,138 @@ class Store:
                 if row["digest"] != event.digest(row["line"]):
                     problems.append("entry %d: its digest is not its line's" % seq)
                 head = row["digest"]
+            if left is not None:
+                left -= len(rows)
             if len(rows) < BATCH:
                 return problems
+        return problems
+
+    def _record_digest(self, tenant, seq):
+        with self._read() as c:
+            return c.execute(select(RECORD.c.digest).where(RECORD.c.tenant == tenant, RECORD.c.seq == seq)).scalar()
+
+    # accounts (ADR-0003 decision 4)
+
+    @_guarded
+    def account_add(self, tenant, name, role, kdf, salt, digest, at, entry):
+        """A new account of the tenant: its name, its one role (ROLES), its password's kdf, salt and digest (never
+        the password); entry (who, what) is added to the tenant's administrators' record with it, all or nothing.
+        A name the tenant holds already is refused, unchanged."""
+        _tenant(tenant), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
+        if role not in ROLES:
+            raise StoreError("role: one of %s" % ", ".join(ROLES))
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._need_tenant(c, tenant)
+            if c.execute(select(ACCOUNTS.c.name).where(ACCOUNTS.c.tenant == tenant,
+                                                       ACCOUNTS.c.name == name)).first() is not None:
+                raise StoreError("an account of that name is held in this tenant already; nothing was changed")
+            c.execute(insert(ACCOUNTS).values(tenant=tenant, name=name, role=role, kdf=kdf, salt=salt,
+                                              digest=digest, made=at, maker=who))
+            self._record_entry(c, tenant, who, what, at)
+
+    @_guarded
+    def account(self, tenant, name):
+        """The tenant's account of that name, with its kdf, salt and digest (what a sign-in checks), or None."""
+        _tenant(tenant), _text(name, NAME, "name")
+        with self._read() as c:
+            row = c.execute(select(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.name == name)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def accounts(self, tenant, after=None, limit=BATCH):
+        """The tenant's accounts by name, {name, role, made, maker}, after the name given, at most limit: no salt
+        and no digest."""
+        _tenant(tenant), _limit(limit)
+        where = [ACCOUNTS.c.tenant == tenant]
+        if after is not None:
+            where.append(ACCOUNTS.c.name > _text(after, NAME, "after"))
+        with self._read() as c:
+            rows = c.execute(select(ACCOUNTS.c.name, ACCOUNTS.c.role, ACCOUNTS.c.made, ACCOUNTS.c.maker)
+                             .where(*where).order_by(ACCOUNTS.c.name).limit(limit))
+            return [dict(row._mapping) for row in rows]
+
+    # sessions (ADR-0003 decision 4): rows, named by the digest of a cookie's random value
+
+    @_guarded
+    def session_add(self, tenant, digest, account, form, at):
+        """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
+        the value every request of it that changes anything carries (form); made and used at the time given."""
+        _tenant(tenant), _hex(digest, "digest"), _text(account, NAME, "account"), _text(form, WORD, "form")
+        _time(at, "at")
+        with self._write() as c:
+            if c.execute(select(ACCOUNTS.c.name).where(ACCOUNTS.c.tenant == tenant,
+                                                       ACCOUNTS.c.name == account)).first() is None:
+                raise Unknown("no account of that name in this tenant")
+            c.execute(insert(SESSIONS).values(tenant=tenant, digest=digest, account=account, form=form, made=at,
+                                              used=at))
+
+    @_guarded
+    def session(self, tenant, digest):
+        """The tenant's session of that digest, {account, role, form, made, used} with its account's role now; None
+        where there is none, or its account is not there."""
+        _tenant(tenant), _hex(digest, "digest")
+        query = (select(SESSIONS.c.account, ACCOUNTS.c.role, SESSIONS.c.form, SESSIONS.c.made, SESSIONS.c.used)
+                 .select_from(SESSIONS.join(ACCOUNTS, and_(ACCOUNTS.c.tenant == SESSIONS.c.tenant,
+                                                           ACCOUNTS.c.name == SESSIONS.c.account)))
+                 .where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest))
+        with self._read() as c:
+            row = c.execute(query).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def session_used(self, tenant, digest, at):
+        """Mark the tenant's session of that digest used at the time given; Unknown where there is none."""
+        _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
+        with self._write() as c:
+            done = c.execute(update(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest)
+                             .values(used=at))
+            if done.rowcount != 1:
+                raise Unknown("no such session in this tenant")
+
+    @_guarded
+    def session_end(self, tenant, digest):
+        """End the tenant's session of that digest; returns how many ended (0 or 1)."""
+        _tenant(tenant), _hex(digest, "digest")
+        with self._write() as c:
+            return c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant,
+                                                    SESSIONS.c.digest == digest)).rowcount
+
+    # failed sign-ins (ADR-0003 A-3): counted by tenant and account; by source, the process counts
+
+    @_guarded
+    def failures(self, tenant, account):
+        """The tenant's failed sign-ins under that account's name, {failed, last}, or None."""
+        _tenant(tenant), _text(account, NAME, "account")
+        with self._read() as c:
+            row = c.execute(select(FAILURES.c.failed, FAILURES.c.last).where(
+                FAILURES.c.tenant == tenant, FAILURES.c.account == account)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def failure_add(self, tenant, account, at, since):
+        """Count one failed sign-in of the tenant under that account's name (an account's or not); a count whose
+        last failure is before since begins again at one. Returns the count."""
+        _tenant(tenant), _text(account, NAME, "account"), _time(at, "at"), _time(since, "since")
+        where = and_(FAILURES.c.tenant == tenant, FAILURES.c.account == account)
+        with self._write() as c:
+            self._need_tenant(c, tenant)
+            row = c.execute(select(FAILURES.c.failed, FAILURES.c.last).where(where)).first()
+            if row is None:
+                c.execute(insert(FAILURES).values(tenant=tenant, account=account, failed=1, last=at))
+                return 1
+            failed = 1 if row.last < since else min(row.failed + 1, 2 ** 31 - 1)
+            c.execute(update(FAILURES).where(where).values(failed=failed, last=at))
+            return failed
+
+    @_guarded
+    def failures_clear(self, tenant, account):
+        """Forget the tenant's failed sign-ins under that account's name (after it signed in); returns how many
+        counts were forgotten (0 or 1)."""
+        _tenant(tenant), _text(account, NAME, "account")
+        with self._write() as c:
+            return c.execute(delete(FAILURES).where(FAILURES.c.tenant == tenant,
+                                                    FAILURES.c.account == account)).rowcount
 
     # what a copy reads and puts (decision 4)
 
