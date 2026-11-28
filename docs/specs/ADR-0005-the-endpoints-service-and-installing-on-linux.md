@@ -55,3 +55,51 @@ the field's, and are said as not measured until read there.
 
 Packages of a distribution's own kind (deb, rpm) and a repository; signing (O-5); Windows and macOS; the status
 app; updating an installed endpoint from the console; a server with more than one process.
+
+## Amendment A (the Table, 2026-11-28) - P1.4 reviewed (NEXT, twenty findings, four high): the rulings
+
+The packet is docs/review/2026-11-28-P1.4.md. The field's machine for this task is a virtual machine of the
+commander's own, Ubuntu Server 26.04, made for it; what this ADR calls not measured is read there before 0.4.0
+says otherwise.
+
+- A-1 (a script run by root trusts nothing another can write; findings 1, 2, 3, 15, 19). Its first acts: a fixed
+  PATH, set and exported, and the root folder as its place. The bundle is copied into a new folder only root can
+  reach, checked there - every file, those in folders and those hidden too, and any file not listed refused -
+  and installed from that copy alone. The interpreter is taken at a fixed path of the system's, and refused
+  where it, or a folder above it, is not root's or can be written by others. Every call of an interpreter is
+  isolated and with a clean environment. pip takes wheels alone, by plain names that SHA256SUMS lists. An
+  environment is made under a new name, marked, then put in its place.
+- A-2 (the database's URL never on a command line; finding 4, Q13). Decision 4 is amended: `--db-file FILE`, a
+  file only root reads, or a named variable of the environment; never `--db URL`. The test reads the arguments
+  of the real processes.
+- A-3 (capture never waits on the server; findings 5, 13, Q10). The supervisor looks at its child, and starts it
+  again where due, before every request it sends and at a deadline of its own; its waits and deadlines are timed
+  on a clock that only goes forward, and the wall's clock is kept for what is written.
+- A-4 (alive is not well; findings 6, 7, 8, Q18). The supervisor reads the engine's own heartbeat, by the
+  engine's own means. A child that lives and no longer beats is a gap, and is in what the endpoint says it
+  cannot see. After a death a new start waits until the engine's own heartbeat is no longer fresh, says that it
+  waits, and the whole is one death. `agent status` says the age of what it reads; a claim of running older than
+  a few ticks is said as not known; it ends non-zero wherever the engine is not known to run.
+- A-5 (an install run again, and what is ours; findings 9, 10, 17, 18). A run again keeps what was configured
+  unless it is given anew, and says each change. The store is made by the service's own user, never by root in a
+  folder that user can write. The install's marks are kept where only root writes, and name each thing an
+  install wrote; the uninstall removes only those. The word that stops before systemd is refused at the real
+  root. An account named raqib2 that an install of ours did not make is used only if it is a system account that
+  cannot log in; else the install stops.
+- A-6 (the units say what they give; findings 11, 12, 16). Each kept capability is said for what it really gives
+  - reading every file; reaching other processes - in the unit and the README; /proc is read-only to the
+  service. Whether the engine's reader of process events works under the unit is not measured, and is the first
+  thing read on the field's machine. A SQLite URL outside the state is refused.
+- A-7 (the bundle; finding 14, Q1). Decision 3 is amended: the endpoint's bundle (pure wheels, any Python from
+  3.11) is apart from a server's bundle for one CPython version and one machine, named in its folder's name;
+  `tools/build.sh --python X.Y`. With `--fetch` the build - never an install - may take the pinned wheels from
+  the index by exact version; their digests are kept in a lock file in the tree, and a wheel that differs from
+  its line is refused. A wheel's members are hashed against its own record. An install that finds another Python
+  says which bundle it wants.
+- A-8 (the engine's version; Q20). Said, never refused: an engine that is not the pin is a gap at each start and
+  in what the endpoint cannot see, in every beat. A blind endpoint is worse than one that says.
+- A-9 (the three systems' gate; Q11). Tests that need a POSIX shell and its signals are collected on Linux
+  alone, and the gate says so in its own line of what was not seen; they are not skips.
+- A-10 (smaller things; Q6, Q9, finding 20). The server's environment file is root's alone, 0600. The two new
+  kinds of gap are ADR-0004's. The README's list of what is not measured gains ownership, a server's whole
+  install with the real pip, and the capability question; the check of the sums is not conditional.
