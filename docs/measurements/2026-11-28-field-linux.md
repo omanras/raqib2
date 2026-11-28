@@ -50,6 +50,36 @@ read by the Table. No name or address of that machine is written here.
 
 - The service took the enrolment by itself, with no start again: the commander's word, the same hour.
 
+## The third read, the same day: 0.5.0 over the installs there, and the console moved to the network
+
+The bundles of 0.5.0, by one script in two steps; its file read by the Table, and the commander's word of what a
+browser showed.
+
+- Both installs run again over the ones there kept what was configured and said so: the store, the address, the
+  enrolment and its credential. The endpoint went on sending; `agent status` ended 0.
+- `install-server.sh --self-signed ADDRESS`: a key 0600 and the service's, a certificate 0644 and root's - not
+  an authority, for a server alone, the address as its alternative name, ten years. The change of address was
+  said. Under systemd the console then served https on every IPv4 address at its port; plain http on loopback
+  answered no more; https with the certificate given was answered (303 to the Fleet), and with no certificate
+  given the client refused.
+- The enrolled endpoint was moved after its console (`install-agent.sh` again with the new --server and --ca):
+  status said "moved from" the old address, "its credential kept", and the console's log showed its beats and
+  lines taken (200) from the new address.
+- A browser on another machine of the same network reached the console directly at its address and signed in:
+  the commander's word. The browser's warning of a self-signed certificate is as said.
+- The engine's state after five hours: 33 kB, far below the bound the service reads.
+
+Found in this read:
+
+- The engine's record of its rounds (rounds.jsonl) was 8.3 MB after five hours - some 40 MB a day - and the
+  engine has no bound or rotation for it; its events file grows too (0.2 MB in the same hours). An endpoint's
+  disk fills in time. This is the engine's to change, and the first change it needs (D-9).
+- Each install run again starts the unit again, and so the engine's watch, though the words of the move say
+  "with no start again". The words are the command's; the install's own restart is not said.
+- The commander's word on the sign-in page: an organisation's name mistyped keeps a person out; it should be
+  chosen, not typed. D-2 already says a single organisation sees no tenancy at all, and the page asks it.
+- Not said yet by the field: what the Fleet's "cannot see" column showed for the real engine.
+
 ## Not read
 
 - The Endpoint page's own lines.
