@@ -54,6 +54,17 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   refuse a row; and "supported" is said of a database only where the store was tested against a real server of
   it (rule 7).
 
+## 2026-11-28 - the first Raqib is left as it is (the commander's word)
+
+- **D-9 No more work on the first Raqib.** "Nobody wants you to fix the first version": the public Raqib stays
+  at 0.19.0 and is not worked on. Raqib 2 is the product. What the engine still needs is done here: its code is
+  brought into this repository, whole and as it stands at 0.19.0, when the first change to it is needed, and is
+  developed here from then on; until that moment the pin gives the same code. This replaces D-3's "improved in
+  the public repository and arrives here by a pinned version" and CLAUDE.md's rule 9. FOR: every hour goes to
+  the product he asked for - the console, the agent and their installers. MUST NOT TOUCH: nothing of this
+  repository goes into the public one; what was measured for the engine stays said as measured for 0.19.0, and a
+  change made here is measured here before it is called working.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
