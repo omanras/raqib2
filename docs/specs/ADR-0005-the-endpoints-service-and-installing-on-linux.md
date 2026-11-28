@@ -125,3 +125,40 @@ needs B-2, since an endpoint on a second machine reaches no console that listens
 - B-4 (recorded, not built here). A host of Kubernetes: its own parts are taken as candidate trees and one held
   a RHYTHM streak. It is the engine's to learn, in the engine's code once it is brought in (D-9), by a ruling of
   its own; nothing here hides a tree from the console to make it quiet.
+
+## Amendment C (the Table, 2026-11-28) - P1.5 reviewed (NEXT, fifteen findings, none high): the rulings
+
+The packet is docs/review/2026-11-28-P1.5.md.
+
+- C-1 (the reader says what it could not read; findings 1, 9, 10, 11). A part of the engine's state that is not
+  of the shape read is said as one line, where the state shows rounds were run. A file past its bound is said as
+  past its bound, not as one that cannot be read. Every entry not made into a line, and every note past the
+  bound, is counted in what was left out. A round's inventory is taken only where its round is the state's round
+  or a later one.
+- C-2 (which of the engine's notes are holes; finding 2, the builder's Q1). The engine's own words decide, not
+  where a note was made. The service holds one table of the kinds of note the engine can make, each said as a
+  hole or not; a test reads the engine's own text at the pin and fails where the engine can make a note the
+  table does not hold - on every system the engine names, Windows too. The note the engine calls never a hole is
+  not sent as one.
+- C-3 (a self-signed console says what it exposes; findings 3, 4, 5, 14, Q7). Its words: the console now answers
+  on every IPv4 address of this machine, to whatever can reach it, and a firewall is the organisation's. An IPv6
+  name is refused under --self-signed until listening there is measured and ruled. Each name and address is
+  judged whole before anything is written, and a key of a run that failed is removed. The folder of the
+  configuration is judged - root's, writable by no other - on every run. Names are compared as a set, whatever
+  their order or case.
+- C-4 (the README says no more than the record; finding 6). What docs/measurements does not hold stays not
+  measured, for 26.04.1 too.
+- C-5 (a change is said at once; finding 7, Q4). Holes that cease to be readable, or become readable again,
+  force a beat.
+- C-6 (what is cut first; Q5). When the list must be cut, the service's own words stand first, then the names an
+  administrator gave by the flag, then the round's holes, the newest first.
+- C-7 (an endpoint follows its console to a new address). Found by the Table when the field's console was to be
+  moved from loopback to the network: an enrolled endpoint had no way to follow. `raqib2 agent server --home DIR
+  --server URL [--ca FILE]` changes where an enrolled agent sends, judged as at enrolment, its credential kept,
+  said in status; `install-agent.sh` run again with another --server does the same and says so.
+- C-8 (tests; findings 8, 12, 13, 15). The test that failed by chance drops a named pair. The gate says in its
+  own line when the system has no openssl. The engine's writer is run once as Linux and its start notes reach
+  the beat. The console reads a count of what was left out only from a list at its bound. The console's own
+  serving with a made key is listed as not exercised.
+- C-9 (taken as built, and recorded). Q2, Q6, Q8, Q9. Q3: the size of the engine's state over a day is read on
+  the field's machine.
