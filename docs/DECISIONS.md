@@ -125,6 +125,28 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
 - **D-13 comes first.** "It is not ready: there is no place from which I can install the agent on the rest of
   the machines of the network." Installing from the console is built now, before D-11 and D-12 (ADR-0007).
 
+## 2026-11-30 - the whole project, and three words on its shape (the commander's word)
+
+- **D-17 All the phases, by the whole cycle, without returning to him.** "Carry out all the phases by the full
+  SDLC and do not come back to me until the project is complete." Each task goes its whole way - a design
+  written, a builder, a fresh reviewer, fixes, the gate, a merge with a number - and no question is brought to
+  him. Where a decision would be his, the Table takes the more careful way, writes it here as taken under this
+  word and his to overrule, and goes on. MUST NOT TOUCH: what was not measured is still said as not measured; a
+  decision that cannot be undone and could go either way is prepared and left for him.
+- **D-18 macOS is set aside.** "As for the Mac, we can park it." No macOS agent, package or status app is built
+  until he says; the roadmap's lines for it wait.
+- **D-19 Certificates are each organisation's own.** "We do not need to install a certificate: each organisation
+  buys its own; we give them the choice by the right settings." No certificate of ours is bought, installed or
+  required. The product gives the settings: the console's own certificate (already `--cert`, `--self-signed`),
+  and, where an organisation signs what it installs or updates, its own key and certificate, set by its
+  administrator. This gives O-2 (for Windows) and O-5 their direction: nothing is signed by us; an organisation
+  that wants signed packages or signed updates signs with its own.
+- **D-20 Every setting from the administrator's console, the rules too.** "Remember: from the control panel the
+  administrator can make all the settings, even controlling the rules and adding them." What an organisation can
+  set, it sets on the console: no setting of the product needs a shell on the server once it is installed. The
+  rules that judge are seen, switched and added there, and reach the endpoints from there. MUST NOT TOUCH: a
+  rule set from the console judges and tells; it gives no power to act (D-1).
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

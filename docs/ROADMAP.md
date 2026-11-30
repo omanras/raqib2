@@ -90,3 +90,12 @@ Splunk takes.
 - The server stores alarms alone; a heartbeat is not stored (D-12).
 - Installing the agent on machines from the console (D-13).
 - General reports with statistics (D-14).
+
+## Added by the commander's word, 2026-11-30 (D-13 first, D-16 to D-20)
+
+- A machine known by its host name, its address and its hardware address (D-16); installing from the console
+  first (D-13): ADR-0007.
+- All the phases by the whole cycle, with no question brought to him (D-17). macOS set aside (D-18).
+- No certificate of ours: each organisation's own, by settings (D-19).
+- Every setting on the administrator's console, the rules too - seen, switched, added there (D-20): Phase 2's
+  policies and rules, with a settings page for the rest.
