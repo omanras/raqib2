@@ -67,3 +67,44 @@ branch). The commander ruled the first (D-15).
 - A-4 (how the rest finds it). This repository's tests, its service in tests and its build import and run the
   engine of `engine/` and no other: the gate's check holds that no other engine is installed beside it. The
   endpoint's bundle carries a wheel built from `engine/`.
+
+## Amendment B (the Table, 2026-11-30) - P1.6b reviewed (STOP for a ruling; seventeen findings, two high): the rulings
+
+The packet is docs/review/2026-11-30-P1.6b.md. The allowance was read by the Table before this: every name after
+a user's folder is a placeholder or a made-up one, the one Windows identity is the documentation's own, fifteen
+public addresses are those of outside services, the rest private and link-local ranges; no person's name and no
+machine of ours.
+
+- B-1 (what more is brought, so that the engine is not carried untested; the builder's Q1). The files of the
+  public repository that the engine's own unit tests read are brought with it, byte for byte, under engine/ at
+  their own places: its README.md, tools/event_examples.py, tools/siem_content.py and siem/. Their lines join
+  the base's digests and the allowance at this same bringing - the bringing is this task, whole, and the lists
+  are closed when it lands. The rig and its tests stay out (decision 2), each file named. Tests that read the
+  public repository's own documents and workflow stay deselected, as tests of that repository's papers and not
+  of the engine. A-3's "few" is replaced by this.
+- B-2 (the gate holds the lists; findings 1, 2, 15). The digest and the count of engine/ALLOWED, and the digest
+  of engine/BASE.sha256, are constants of tools/gate.py: the gate fails where either file differs. An allowed
+  line passes as many times in its file as the base held it, no more. The Table itself computes the base's
+  digests from the public commit, apart from the builder, and writes in docs/measurements that it did.
+- B-3 (when the engine's run is made, and what it says; findings 3, 4, 5). The run is made where the working
+  tree - what git tracks and what it does not - differs from main under engine/, or in the root's
+  pyproject.toml, or in tools/gate.py; and where main cannot be found. The gate fails where the count deselected
+  is not the count of ids engine/LEFT lists, or where the engine's skips pass the count the gate holds; its line
+  says how many files were not brought.
+- B-4 (a changed module is tested by its own tests; finding 6). With B-1 the unit tests of event and of eventlog
+  run. A test holds that the version's suffix of this repository's own form is read, and no other.
+- B-5 (the record across a fault; findings 7, 10 to 13; Q5). At its start the watch reads the older file
+  wherever the record gives no good line; a start from the first count while an older file lies there is a hole,
+  said. A record absent or empty beside an older file says once what the older holds - a turning whose saying a
+  crash lost is thus said at the next start. A bound below 64 KiB is refused; the owed newline is counted. A
+  turning that failed is tried again only after as much growth again, and the state says the record's size. Only
+  a regular file is read as a record. A turning made and said is not a hole; one that could not be made is.
+- B-6 (an engine that is not the carried one; finding 8). The service gives the bound's flag only to the engine
+  its bundle carried; of another it says, in ADR-0005 A-8's own line, that it watches without the bound.
+- B-7 (the count means the code; finding 9). A test ties the count in the engine's version to the digests of the
+  files changed: a changed engine file with the count unmoved fails.
+- B-8 (words and smaller things; findings 14, 16, 17; Q4). The gate's line of what its check of the engine does
+  not see says each thing the packet names. Every word that still says a pin says the engine of engine/. The
+  root's README gives the by-hand commands as they now are. The tests the packet names.
+- B-9 (the workflow; Q3). The three systems' workflow is the Table's to change at the merge: its time, the whole
+  history it needs to find main, and its words.
