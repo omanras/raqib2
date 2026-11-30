@@ -37,6 +37,13 @@ the organisation's proxy: it listens on loopback alone, compares a post's Origin
 cookies as under a certificate, and takes the source from the last entry of X-Forwarded-For; without one it
 reads no forwarded header at all. Not measured behind a real proxy.
 
+ADR-0007: the Fleet shows beside an endpoint's enrolled name what it says of itself - its host name, its first
+address, its system - and is searched by any of these within the tenant; the Endpoint's page shows all it says of
+itself, and apart where the console heard it from. The Enrolment page gains "Add a machine" (decision 4): a token
+for one use and one hour, and a script made for this console (machine.py), pinned to the certificate the console
+serves and to the endpoint's bundle it holds (decision 5, --bundles); where the console listens on loopback alone,
+stands behind a proxy, or holds no bundle, the page says so and what to give it.
+
 B-11: no call of the store runs on the event loop: the loop reads a posted form, and the rest of each request
 runs in the thread pool. Times: now() is the one function that reads a clock; the tests replace it.
 
@@ -77,7 +84,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from raqib2.server import store, words
+from raqib2.server import machine, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -108,6 +115,7 @@ ALARM_KINDS = tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, (
 SEVERITIES = ("high", "medium", "low", "info", "hole")
 CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
        "credential_withdraw": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
 TOKEN_BYTES = 32                 # the random part of a token
 MARK = 12                        # the hexadecimal digits of a token's digest a page shows
@@ -117,7 +125,8 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
 SEQ = re.compile(r"[0-9]{1,18}\Z")
 METHODS = ("GET", "HEAD", "POST")
 PATHS = ("/", "/first-run", "/sign-in", "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
-         "/enrolment", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines", "/api/v1/beat")
+         "/enrolment", "/enrolment/add-machine.sh", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
+         "/api/v1/beat", "/api/v1/bundle", "/api/v1/script")
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -284,9 +293,16 @@ class Seat:
 class Console:
     """The console's pages over one store; origin: the https address a browser sees in front of the proxy."""
 
-    def __init__(self, s, origin=None):
+    def __init__(self, s, origin=None, cert=None, listen=None, bundles=None):
         self.store = s
         self.origin = origin
+        self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
+        # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start
+        self.facts = machine.certificate_facts(cert) if cert else None
+        try:
+            self.bundle, self.bundle_said = machine.endpoint_bundle(bundles), None
+        except machine.Refused as exc:
+            self.bundle, self.bundle_said = None, exc.args[0]
         self.closed = False
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
@@ -302,6 +318,7 @@ class Console:
                 Route("/fleet", self.route(self.fleet, seated=True), methods=["GET"]),
                 Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET", "POST"]),
                 Route("/enrolment", self.route(self.enrolment, seated=True), methods=["GET", "POST"]),
+                Route("/enrolment/add-machine.sh", self.route(self.machine_download, seated=True), methods=["GET"]),
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
@@ -535,7 +552,9 @@ class Console:
         at = now()
         t = seconds(at)
         alarms = self.store.alarms(seat.tenant, at)
-        held = self.store.endpoints(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1)
+        q = request.query_params.get("q", "").strip()
+        q = q if q and name_problem(q) is None else None
+        held = self.store.endpoints(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1, search=q)
         more, held = len(held) > PAGE, held[:PAGE]
         rows = []
         for e in held:
@@ -543,11 +562,13 @@ class Console:
                          "state": state_of(e["heard"], e["quiet"], t), "heard": e["heard"],
                          "since": words.ago(t - seconds(e["heard"])), "beat": words.beat(e["beat"]),
                          "breaks": e["breaks"], "engine": e["engine"], "policy": e["policy"],
-                         "blind": blind_named(e["blind"])})
+                         "blind": blind_named(e["blind"]), "host": e["host"], "address": e["address"],
+                         "os": e["os"]})
         rows.sort(key=lambda r: (r["state"] == "active" and not r["breaks"], r["name"]))
-        after = "/fleet?" + urllib.parse.urlencode({"after": held[-1]["name"]}) if more else None
+        after = "/fleet?" + urllib.parse.urlencode(dict({"after": held[-1]["name"]}, **({"q": q} if q else {}))) if (
+            more) else None
         return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after,
-                         timer=self.timer_said(seat, t))
+                         timer=self.timer_said(seat, t), q=q or "")
 
     def endpoint(self, request, form, seat):
         name = name_param(request, "name")
@@ -580,7 +601,10 @@ class Console:
                  "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
                  "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
                  "blind_count": blind_named(held["blind"]),
-                 "waiting": held["waiting"], "more": held["more"], "file": held["file"]}
+                 "waiting": held["waiting"], "more": held["more"], "file": held["file"],
+                 "identity": json.loads(held["identity"]) if held["identity"] else None,
+                 "identity_at": held["identity_at"], "origin": held["origin"], "origin_at": held["origin_at"],
+                 "address": held["address"]}
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
                          enrolled=enrolled, server=server, may=may, message=message, tone=tone,
@@ -604,7 +628,7 @@ class Console:
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
         may = seat.role in CAN["token_add"]
-        message, tone, status, made = None, "calm", 200, None
+        message, tone, status, made, machine_made = None, "calm", 200, None, None
         at = now()
         t = seconds(at)
         if request.method == "POST":
@@ -612,8 +636,8 @@ class Console:
             if not may:
                 raise HTTPException(403)
             act = field(form, "act", store.WORD)
-            me = self.store.account(seat.tenant, seat.account) if act == "make" else None
-            if act == "make" and (me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST],
+            me = self.store.account(seat.tenant, seat.account) if act in ("make", "machine") else None
+            if act in ("make", "machine") and (me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST],
                                                                          me["salt"], me["kdf"]), me["digest"])):
                 message, tone, status = words.OWN_PASSWORD_WRONG, "alarm", 403   # A-10, as ADR-0003 B-7
             elif act == "make":
@@ -629,6 +653,32 @@ class Console:
                                          (seat.account, words.record_token_made(digest[:MARK], int(hours),
                                                                                 int(uses))))
                     made, message = "%s.%s" % (seat.tenant, secret), words.TOKEN_MADE
+            elif act == "machine":   # ADR-0007 decision 4 and A-1: an address the served certificate names
+                address = field(form, "address", store.NAME)
+                try:
+                    if field(form, "system", store.WORD) != "linux":
+                        raise machine.Refused("MACHINE_SYSTEM_WRONG")
+                    offered = self.machine_offered()
+                    if address not in offered:
+                        raise machine.Refused("ADDRESS_NOT_OFFERED")
+                    script = self.machine_script(address)
+                except machine.Refused as exc:
+                    message, tone, status = getattr(words, exc.args[0]), "alarm", 400
+                else:
+                    secret, fetch = secrets.token_urlsafe(TOKEN_BYTES), secrets.token_urlsafe(TOKEN_BYTES)
+                    digest = store.digest_of(secret)
+                    self.store.token_add(seat.tenant, digest, written(t + MACHINE_HOURS * 3600), 1, at,
+                                         (seat.account, words.record_machine_token(digest[:MARK], "linux", address)),
+                                         address=address, fetch=store.digest_of(fetch))
+                    made, message = "%s.%s" % (seat.tenant, secret), words.MACHINE_MADE
+                    key = "%s.%s" % (seat.tenant, fetch)
+                    machine_made = {"script": script, "address": address,
+                                    "command": machine.command(address, self.listen[1], self.facts, script, key),
+                                    "digest": hashlib.sha256(script.encode("ascii")).hexdigest(),
+                                    "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode(
+                                        {"address": address}),
+                                    "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
+                                                                   self.bundle["digest"], self.facts["self_issued"])}
             elif act == "withdraw":
                 digest = field(form, "token", store.DIGEST)
                 try:
@@ -663,9 +713,56 @@ class Console:
                          "maker": token["maker"], "ends": token["ends"], "state": state,
                          "left": words.token_left(token["uses"] - token["used"], token["uses"]),
                          "withdrawn": token["withdrawn"]})
+        try:
+            offered, machine_said = self.machine_offered(), None
+            fingerprint = machine.colons(self.facts["fingerprint"])
+            way = words.machine_way(self.facts["self_issued"])
+        except machine.Refused as exc:
+            offered, machine_said, fingerprint, way = [], getattr(words, exc.args[0]), None, None
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
-                         hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST)
+                         hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
+                         machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint,
+                         offered=offered, way=way)
+
+    def machine_offered(self):
+        """ADR-0007 decisions 4, 5 and A-1: the addresses a script may be made for - the names the served
+        certificate holds, of their closed form, no loopback - or machine.Refused with the key of its words. Nothing
+        of a request is read here."""
+        if self.origin is not None:
+            raise machine.Refused("BEHIND_ORIGIN")
+        try:
+            loopback = self.listen is None or ipaddress.ip_address(self.listen[0]).is_loopback
+        except ValueError:
+            loopback = True
+        if self.cert is None or loopback:
+            raise machine.Refused("LOOPBACK_ALONE")
+        if self.facts is None:
+            raise machine.Refused("CERTIFICATE_NOT_READ")
+        if self.bundle is None:
+            raise machine.Refused(self.bundle_said or "NO_BUNDLE")
+        offered = machine.offered(self.facts)
+        if not offered:
+            raise machine.Refused("NO_ADDRESS")
+        return offered
+
+    def machine_script(self, address):
+        """The script for a machine to reach this console at an address its certificate names (A-1)."""
+        if address not in self.machine_offered():
+            raise machine.Refused("ADDRESS_NOT_OFFERED")
+        return machine.make(address, self.listen[1], self.facts, self.bundle)
+
+    def machine_download(self, request, form, seat):
+        """ADR-0007 decision 4: the script, to download, for an address offered. It holds no token."""
+        if seat.role not in CAN["token_add"]:
+            raise HTTPException(403)
+        try:
+            script = self.machine_script(request.query_params.get("address", "")[:store.NAME])
+        except machine.Refused:
+            raise HTTPException(404) from None
+        return Response(script.encode("ascii"), media_type="text/x-shellscript; charset=us-ascii", headers={
+            "content-disposition": "attachment; filename=%s" % machine.SCRIPT_NAME})
+
 
     def record(self, request, form, seat):
         before = seq_param(request, "before")
@@ -749,8 +846,10 @@ class Guard:
                 said["status"] = message["status"]
             await send(message)
 
+        path = str(scope.get("path", ""))
+        path = machine.SCRIPT_PATH.rstrip("/") if path.startswith(machine.SCRIPT_PATH) else path   # no key logged
         where = "%s %s" % (scope.get("method") if scope.get("method") in METHODS else "-",
-                           scope.get("path") if scope.get("path") in PATHS else words.OTHER_PATH)
+                           path if path in PATHS else words.OTHER_PATH)
         inner = self.api if self.api is not None and str(scope.get("path", "")).startswith("/api/") else self.inner
         try:
             await inner(scope, receive, sending)
@@ -762,10 +861,11 @@ class Guard:
         LOG.info(words.LOG_ANSWER, where, said.get("status", 0))
 
 
-def app(s, origin=None):
-    """The console over the store s, as an ASGI app (the console itself is its .console)."""
+def app(s, origin=None, cert=None, listen=None, bundles=None):
+    """The console over the store s, as an ASGI app (the console itself is its .console). cert: the certificate it
+    serves; listen: (address, port) it listens on; bundles: the folder of the endpoint's bundle (ADR-0007)."""
     from raqib2.server import api
-    console = Console(s, origin)
+    console = Console(s, origin, cert=cert, listen=listen, bundles=bundles)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):

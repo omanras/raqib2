@@ -3,6 +3,29 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.7.0 - 2026-12-01
+
+What is new (ADR-0007 with its Amendment A; decisions D-13 and D-16):
+- A machine is known on the console by what it is: its host name, its system, its interfaces with their hardware
+  and IP addresses, said by the endpoint at enrolment and when they change; and, apart, the address the console
+  heard it from. The Fleet shows host name, address and system beside the enrolled name, and is searched by any
+  of them; the Endpoint's page shows all of it.
+- A change of identity is said: another machine sending with an endpoint's credential is an alarm, judged on
+  real hardware addresses so that a dock, a bridge or a randomised address raises none.
+- Installing from the console (D-13's first way): "Add a machine" on the Enrolment page gives a token for one
+  use and one hour and a script for the other machine, which checks the console's certificate and the bundle's
+  digest before it installs and enrols. The server's bundle carries the endpoint's, placed where root alone
+  writes. Linux; Windows is said on the page as not built yet.
+- The three systems' workflow follows the engine's coming in; the gate itself makes the engine's run on Linux
+  alone.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 657 tests of ours and 4687 of the engine's on SQLite, 694
+  of ours with PostgreSQL 16.
+- Not read on a real machine: the identity read from a real system, the script run over a real port and a real
+  terminal, a second machine of a real network given its agent, the bundle placed at the real root. The workflow
+  not read on GitHub. One review; its fixes not reviewed again.
+
 ## 0.6.0 - 2026-11-30
 
 What is new (ADR-0006 with its Amendments A to D; decisions D-9 and D-15):

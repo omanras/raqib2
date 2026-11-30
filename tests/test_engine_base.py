@@ -194,7 +194,7 @@ def test_pyproject_names_no_engine_and_the_tests_find_the_tree_s():
     assert data["project"]["dependencies"] == [] and "git+" not in str(data)
     assert data["tool"]["pytest"]["ini_options"]["pythonpath"] == [".", "tools", "engine"]
     assert data["tool"]["setuptools"]["packages"] == ["raqib2", "raqib2.server"]
-    assert raqib2.__version__ == data["project"]["version"] == "0.6.0" and data["project"]["requires-python"] == ">=3.11"
+    assert raqib2.__version__ == data["project"]["version"] == "0.7.0" and data["project"]["requires-python"] == ">=3.11"
 
 
 def test_a_console_command_with_no_engine_to_import_names_the_engine(tmp_path):

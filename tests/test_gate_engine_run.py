@@ -116,3 +116,12 @@ def test_the_list_of_what_was_left_is_read_and_its_ids_are_deselected_from_the_r
     (tmp_path / "engine" / "LEFT").write_text("not a line of it\n")
     with pytest.raises(ValueError, match="not a line of the list of what was left"):
         gate.read_left(root)
+
+
+@pytest.mark.parametrize("system", ["win32", "darwin"])
+def test_the_engine_s_own_run_is_made_on_linux_alone_by_the_gate_s_own_rule_and_said(tmp_path, system):
+    # ADR-0007 A-8 (ADR-0006 D-3): on another system the run is not made, whatever the tree differs by, and the
+    # gate says why in its own line
+    result = gate.check_tests(tree(tmp_path), lambda root: OURS, True, never, differs=lambda root: (True, "differs"),
+                              system=system)
+    assert result.ok and "they are made on Linux alone (ADR-0006 D-3" in result.unseen and system in result.unseen

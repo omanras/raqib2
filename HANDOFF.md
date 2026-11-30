@@ -1,4 +1,4 @@
-# HANDOFF - none open  (0.6.0 on main: the engine brought in, its record bounded; landed 2026-11-30)
+# HANDOFF - none open  (0.7.0 on main: a machine's identity; installing from the console; 2026-12-01)
 
 Task: none on main. Do not build here.
 

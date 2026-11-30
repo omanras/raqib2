@@ -11,9 +11,13 @@ touches the system (systemctl, useradd, userdel, chown, runuser) is called by th
 that refuses it under a root of a test, and every test reads that it never did. One test runs the endpoint's
 install whole with this Python, its venv and its pip, on a bundle built here with no network."""
 
+import hashlib
+import io
+import json
 import os
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -881,3 +885,338 @@ def test_an_enrolled_agent_moved_to_a_console_behind_a_made_certificate_goes_on_
             if not isinstance(item, Exception):
                 item.join(10)
         s.close()
+
+
+# --- ADR-0007 decisions 4 and 5, A-2, A-3, A-6: the server's bundle placing the endpoint's; the script run whole ---
+
+def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and_runs_the_console_by_it(fx):
+    agent_name = "raqib2-0.3.0-linux-agent"
+    digest = bundle.carry_endpoint(str(fx.bundles["agent"]), agent_name, str(fx.bundles["server"]))
+    fx.sums("server")
+    state = fx.at("var", "lib", "raqib2")
+    state.mkdir(parents=True)
+    (state / "bundles").symlink_to(fx.tmp / "elsewhere")   # a name the service's user could have placed: not followed
+    mark = fx.at("etc", "raqib2", "install-server")
+    mark.parent.mkdir(parents=True)
+    mark.write_text("# raqib2-install/1 server: what install-server.sh wrote, read by uninstall.sh server. Root's "
+                    "alone.\nwrote /var/lib/raqib2\n")
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    placed = fx.at("opt", "raqib2", "bundles", agent_name + ".tar")
+    assert placed.read_bytes() == (fx.bundles["server"] / "endpoint" / (agent_name + ".tar")).read_bytes()
+    assert mode(placed) == 0o644 and mode(placed.parent) == 0o755 and mode(placed.parent.parent) == 0o755
+    assert (placed.parent / (agent_name + ".tar.sha256")).read_text().split()[0] == digest
+    assert "the runner's here, root's at the real root; SHA-256 %s" % digest in done.stdout
+    assert os.path.islink(str(state / "bundles")) and not (fx.tmp / "elsewhere").exists()
+    unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
+    assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
+            "/opt/raqib2/bundles") in unit
+    again = server(fx)
+    assert again.returncode == 0 and placed.read_bytes() and "wrote /opt/raqib2/bundles" in mark.read_text()
+    gone = fx.run("uninstall.sh", "server")
+    assert gone.returncode == 0 and not placed.parent.exists()
+
+
+def test_install_server_refuses_a_bundle_folder_not_its_own_another_number_or_not_its_digest(fx):
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.2.0-linux-agent", str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "is not of its number 0.3.0" in done.stderr
+    shutil.rmtree(str(fx.bundles["server"] / "endpoint"))
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.3.0-linux-agent", str(fx.bundles["server"]))
+    (fx.bundles["server"] / "endpoint" / "raqib2-0.3.0-linux-agent.tar.sha256").write_text("00" * 32 + "\n")
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "does not match its digest" in done.stderr
+    fx.at("opt", "raqib2", "bundles").mkdir(parents=True)
+    done = server(fx)
+    assert done.returncode == 2 and "bundles is there and is not an install of ours" in done.stderr
+
+
+def test_install_agent_with_the_system_store_removes_a_certificate_an_earlier_install_kept(fx, tmp_path):
+    ca = tmp_path / "ca.pem"
+    ca.write_text("a made-up certificate\n")
+    token = tmp_path / "token.txt"
+    token.write_text("a-made-up-token\n")
+    os.chmod(str(token), 0o600)
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--ca", str(ca), "--later").returncode == 0
+    kept = fx.at("etc", "raqib2", "agent-ca.pem")
+    assert kept.exists()
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--system-store", "--later")
+    assert done.returncode == 0 and not kept.exists()
+    assert "is removed: the console is verified by this machine's own store alone" in done.stdout
+    both = fx.run("install-agent.sh", "--server", "https://console.example", "--ca", str(ca), "--system-store",
+                  "--later")
+    assert both.returncode == 2 and "--ca FILE or --system-store, not both" in both.stderr
+
+
+AGENT_STAND_IN = """#!/bin/sh
+printf '%%s\\n' "$@" > '%(args)s'
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --token-file) cat "$2" > '%(token)s'; stat -c '%%a %%u' "$2" > '%(token_mode)s' ;;
+        --ca) cat "$2" > '%(ca)s' ;;
+    esac
+    shift
+done
+echo "install-agent.sh: a stand-in of the test"
+"""
+
+
+class Machine:
+    """A machine to be given its agent: a root of the test's own, whose python3 runs a fetch with the console in
+    process (machine_console.py), and a console's store holding an organisation and a token for one machine."""
+
+    def __init__(self, tmp_path):
+        from raqib2.server import machine, store, web
+        self.tmp, self.machine, self.store = tmp_path, machine, store
+        self.root = tmp_path / "machine"
+        (self.root / "usr" / "bin").mkdir(parents=True)
+        self.log, self.uid, self.config = tmp_path / "python3.log", tmp_path / "uid", tmp_path / "config.json"
+        self.uid.write_text("0\n")
+        self.cert, self.key = tmp_path / "console.crt", tmp_path / "console.key"
+        subprocess.run(["/usr/bin/openssl", "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt",
+                        "ec_paramgen_curve:prime256v1", "-nodes", "-sha256", "-days", "2", "-subj",
+                        "/CN=console.example", "-addext", "subjectAltName=DNS:console.example", "-keyout",
+                        str(self.key), "-out", str(self.cert)], check=True, capture_output=True)
+        self.seen = {name: tmp_path / ("seen-" + name) for name in ("args", "token", "token_mode", "ca")}
+        self.bundles = self.serve_bundle(install=True)
+        self.url = "sqlite:///" + str(tmp_path / "console.db")
+        s = store.make(self.url)
+        self.tenant = store.new_tenant_id()
+        s.tenant_add(self.tenant, "Alpha organisation", web.now())
+        secret, self.fetch = "a-made-up-token-of-one-machine-for-the-tests", "a-made-up-address-of-the-script-of-this-hour"
+        self.digest = store.digest_of(secret)
+        s.token_add(self.tenant, self.digest, web.written(web.seconds(web.now()) + 3600), 1, web.now(),
+                    ("alpha-admin", "a token of the tests"), address="console.example",
+                    fetch=store.digest_of(self.fetch))
+        s.close()
+        self.token = "%s.%s" % (self.tenant, secret)
+        self.facts = machine.certificate_facts(str(self.cert))
+        self.configure()
+        Fx.write(self.root / "usr" / "bin" / "python3", "#!/bin/sh\nexec '%s' -I '%s' '%s' '%s' \"$@\"\n" % (
+            sys.executable, os.path.join(ROOT, "tests", "machine_console.py"), self.config, self.log))
+        Fx.write(self.root / "usr" / "bin" / "id", "#!/bin/sh\ncat '%s'\n" % self.uid)
+
+    def serve_bundle(self, install=True, outside=None):
+        """The endpoint's bundle the console serves: a folder holding a stand-in of install-agent.sh (or none), and
+        a member outside its folder where outside names one; made into a tar with its digest."""
+        name = self.machine.bundle_name()
+        made = self.tmp / ("made-%d" % len(list(self.tmp.glob("made-*"))))
+        folder = made / name
+        folder.mkdir(parents=True)
+        (folder / "README").write_text("a stand-in bundle of the tests\n")
+        if install:
+            Fx.write(folder / "install-agent.sh", AGENT_STAND_IN % self.seen)
+        bundle.write_sums(str(folder))
+        bundle.carry_endpoint(str(folder), name, str(made))
+        if outside:
+            import tarfile
+            path = made / bundle.ENDPOINT / (name + ".tar")
+            with tarfile.open(str(path), "a") as tar:
+                info = tarfile.TarInfo(outside)
+                tar.addfile(info, io.BytesIO(b""))
+            (made / bundle.ENDPOINT / (name + ".tar.sha256")).write_text("%s  %s.tar\n" % (
+                hashlib.sha256(path.read_bytes()).hexdigest(), name))
+        self.bundles = made / bundle.ENDPOINT
+        self.bundle = self.machine.endpoint_bundle(str(self.bundles))
+        return self.bundles
+
+    def configure(self, refuse=False):
+        self.config.write_text(json.dumps({"tree": ROOT, "url": self.url, "cert": str(self.cert), "key": str(self.key),
+                                           "bundles": str(self.bundles), "refuse": refuse}))
+
+    def script(self, fingerprint=None, digest=None, size=None):
+        facts = dict(self.facts, fingerprint=fingerprint or self.facts["fingerprint"])
+        made = dict(self.bundle, digest=digest or self.bundle["digest"])
+        if size is not None:
+            made["data"] = b"x" * size
+        path = self.tmp / "raqib2-add-machine.sh"
+        path.write_text(self.machine.make("console.example", 8443, facts, made))
+        return path
+
+    def run(self, *args, root=True, **more):
+        argv = ["sh", str(self.script(**more))] + list(args) + (["--root", str(self.root), "--no-systemd"] if root else
+                                                                [])
+        return subprocess.run(argv, capture_output=True, text=True, timeout=120, cwd=str(self.tmp),
+                              env={"PATH": "/usr/bin:/bin", "LANG": "C"}, start_new_session=True,
+                              stdin=subprocess.DEVNULL)
+
+    def lines(self, start):
+        return [line for line in self.log.read_text().splitlines() if line.startswith(start)] if (
+            self.log.exists()) else []
+
+    def on_terminal(self, typed):
+        """The script run on a terminal of its own (a pty), the token typed at its prompt: (code, what it wrote,
+        whether the terminal echoes after)."""
+        import pty
+        import select
+        import termios
+        script = self.script()
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execve("/bin/sh", ["sh", str(script), "--root", str(self.root), "--no-systemd"],
+                      {"PATH": "/usr/bin:/bin", "LANG": "C"})
+        said = b""
+        while b"not shown as typed" not in said:
+            ready, _w, _x = select.select([fd], [], [], 30)
+            assert ready, said
+            said += os.read(fd, 4096)
+        os.write(fd, typed)
+        while True:
+            ready, _w, _x = select.select([fd], [], [], 60)
+            if not ready:
+                break
+            try:
+                part = os.read(fd, 4096)
+            except OSError:
+                break
+            if not part:
+                break
+            said += part
+        _pid, status = os.waitpid(pid, 0)
+        echo = bool(termios.tcgetattr(fd)[3] & termios.ECHO)
+        os.close(fd)
+        return os.waitstatus_to_exitcode(status), said.decode("utf-8", "replace"), echo
+
+
+@pytest.fixture
+def lab(tmp_path):
+    return Machine(tmp_path)
+
+
+def assert_installed(lab, done_text):
+    args = lab.seen["args"].read_text().splitlines()
+    work = os.path.dirname(args[3])
+    assert args == ["--server", "https://console.example:8443", "--token-file", work + "/token", "--ca",
+                    work + "/console.crt", "--root", str(lab.root), "--no-systemd"]
+    assert work.startswith(str(lab.root / "var" / "tmp" / "raqib2-add-machine.")) and not os.path.exists(work)
+    assert lab.seen["token"].read_text() == lab.token + "\n"
+    assert lab.seen["token_mode"].read_text().split()[0] == "600"
+    with open(str(lab.cert)) as handle:
+        assert ssl.PEM_cert_to_DER_cert(lab.seen["ca"].read_text()) == ssl.PEM_cert_to_DER_cert(handle.read())
+    assert lab.token not in lab.log.read_text() and lab.token not in "\n".join(args)   # on no command line
+    assert "the console and the bundle are the ones written here" in done_text
+
+
+def test_the_script_checks_the_console_and_the_bundle_over_one_connection_and_runs_install_agent_sh(lab):
+    done = lab.run("--token-file", str(lab.token_file()))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert_installed(lab, done.stdout)
+    assert lab.lines("connection ") == ["connection console.example 8443"]   # a second would fail here
+    assert lab.lines("served ") == ["served /api/v1/bundle"]
+
+
+def test_the_one_command_fetches_the_script_checks_its_digest_and_runs_it(lab):
+    script = lab.machine.make("console.example", 8443, lab.facts, lab.bundle)
+    command = lab.machine.command("console.example", 8443, lab.facts, script, "%s.%s" % (lab.tenant, lab.fetch))
+    here = lab.tmp / "fetched.sh"
+    given = lab.token_file()
+    tried = command.replace("sudo python3 ", "'%s' " % (lab.root / "usr" / "bin" / "python3"), 1).replace(
+        "'%s'" % lab.machine.TARGET, "'%s'" % here).replace(
+        "sudo sh %s" % lab.machine.TARGET, "sh %s --token-file %s --root %s --no-systemd" % (here, given, lab.root))
+    assert "--root" in tried and lab.machine.TARGET not in tried and "sudo" not in tried
+    done = subprocess.run(["sh", "-c", tried], capture_output=True, text=True, timeout=120, cwd=str(lab.tmp),
+                          env={"PATH": "/usr/bin:/bin", "LANG": "C"}, start_new_session=True, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert here.read_text() == script and mode(here) == 0o700
+    assert_installed(lab, done.stdout)
+    assert lab.lines("served ") == ["served /api/v1/script/%s.%s" % (lab.tenant, lab.fetch), "served /api/v1/bundle"]
+    other = command.replace(hashlib.sha256(script.encode("ascii")).hexdigest(), "00" * 32)
+    other = other.replace("sudo python3 ", "'%s' " % (lab.root / "usr" / "bin" / "python3"), 1).replace(
+        "'%s'" % lab.machine.TARGET, "'%s'" % (lab.tmp / "other.sh")).split(" && ")[0]
+    refused = subprocess.run(["sh", "-c", other], capture_output=True, text=True, timeout=120, cwd=str(lab.tmp),
+                             env={"PATH": "/usr/bin:/bin", "LANG": "C"}, stdin=subprocess.DEVNULL)
+    assert refused.returncode != 0 and "the script is not the one of this page" in refused.stderr
+    assert not (lab.tmp / "other.sh").exists()
+
+
+def test_the_token_typed_at_the_prompt_is_taken_and_the_echo_given_back(lab):
+    code, said, echo = lab.on_terminal(lab.token.encode("ascii") + b"\n")
+    assert code == 0, said
+    assert lab.token not in said and echo   # not shown as typed, and the echo given back
+    assert_installed(lab, said)
+
+
+@pytest.mark.parametrize("typed, words", [
+    (b"a token" + b"\n", "the token: the value the console showed"),
+    (b"\x03", ""),
+], ids=["a token not of its form", "an interrupt at the prompt"])
+def test_a_typed_token_not_of_its_form_or_an_interrupt_installs_nothing_and_gives_the_echo_back(lab, typed, words):
+    code, said, echo = lab.on_terminal(typed)
+    assert code != 0 and words in said and echo
+    assert not lab.seen["args"].exists() and lab.lines("connection ") == []
+    assert not os.listdir(str(lab.root / "var" / "tmp"))
+
+
+def token_file(self, value=None, file_mode=0o600):
+    path = self.tmp / "token.txt"
+    path.write_text((value or self.token) + "\n")
+    os.chmod(str(path), file_mode)
+    return path
+
+
+Machine.token_file = token_file
+
+
+@pytest.mark.parametrize("how, words", [
+    ("fingerprint", "the console is not the one this script was made for"),
+    ("digest", "the endpoint's bundle is not the one this script was made for"),
+    ("size", "past its size"),
+    ("bad token", "the console refused the bundle"),
+    ("not reached", "the console could not be reached"),
+    ("member outside", "outside its folder"),
+    ("no install-agent.sh", "the bundle holds no install-agent.sh"),
+    ("open token file", "can be read by others (mode 644)"),
+    ("token file not root's", "is not root's"),
+    ("python writable by others", "can be written by others than root"),
+    ("not root", "run it as root"),
+    ("no terminal", "no terminal to ask the token on"),
+    ("token on the command line", "--token is not taken"),
+    ("a root without the word", "give --no-systemd with it"),
+])
+def test_the_script_refuses_and_installs_nothing(lab, how, words):
+    args, more, root = ["--token-file", str(lab.token_file())], {}, True
+    if how == "fingerprint":
+        more["fingerprint"] = "00" * 32
+    elif how == "digest":
+        more["digest"] = "11" * 32
+    elif how == "size":
+        more["size"] = 10
+    elif how == "bad token":
+        args = ["--token-file", str(lab.token_file(lab.tenant + ".not-the-token-of-this-machine-at-all"))]
+    elif how == "not reached":
+        lab.configure(refuse=True)
+    elif how == "member outside":
+        lab.serve_bundle(outside="another-folder/" + "a-file")
+        lab.configure()
+    elif how == "no install-agent.sh":
+        lab.serve_bundle(install=False)
+        lab.configure()
+    elif how == "open token file":
+        args = ["--token-file", str(lab.token_file(file_mode=0o644))]
+    elif how == "token file not root's":
+        if os.geteuid() == 0:
+            os.chown(str(lab.token_file()), 65534, 65534)
+        else:   # a runner not root cannot give a file away: here the words of the check are read alone
+            assert "is not root's" in lab.script().read_text()
+            return
+    elif how == "python writable by others":
+        os.chmod(str(lab.root / "usr" / "bin" / "python3"), 0o777)
+    elif how == "not root":
+        lab.uid.write_text("1000\n")
+    elif how == "no terminal":
+        args = []
+    elif how == "token on the command line":
+        args = ["--token", lab.token]
+    else:
+        args, root = args + ["--root", str(lab.root)], False
+    done = lab.run(*args, root=root, **more)
+    assert done.returncode == 2 and words in done.stderr, done.stdout + done.stderr
+    assert not lab.seen["args"].exists()
+    assert not os.path.exists(str(lab.root / "var" / "tmp")) or not os.listdir(str(lab.root / "var" / "tmp"))
+    if how == "fingerprint":
+        assert lab.lines("served ") == ["served "]   # the console refused: the token was never sent
+    if how in ("open token file", "token file not root's", "python writable by others", "not root", "no terminal",
+               "token on the command line", "a root without the word"):
+        assert lab.lines("connection ") == []        # refused before the console was asked anything

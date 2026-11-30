@@ -23,6 +23,12 @@ A-3, A-5, A-8: a right credential is under its endpoint's rate (RATE a second), 
 at most CREDENTIAL_AT_ONCE requests in the server at once, a tenant TENANT_AT_ONCE; past any of these the answer
 is a wait, and nothing is written. Every request that is taken writes that its endpoint was heard.
 
+ADR-0007 decisions 1 to 4: an enrolment and a beat may carry what the endpoint says of itself (identity_of judges
+it whole, and bounds it, before anything is written); the address the console heard it from is the console's
+source() of the request - the proxy's word behind an --origin - kept apart from it. GET /api/v1/bundle answers the
+endpoint's bundle to a request bearing a good enrolment token alone: a request without one, or with one not good,
+gets the one answer and the slowing of A-1, and is not told whether a bundle is there.
+
 Decision 5 and A-6: Timer. The app starts it at its own start (a first pass at once, then every TICK seconds).
 Each pass walks the tenants (the store's timer_tenants, the installation's, called here and nowhere else) and gives
 each tenant's newly silent endpoints their line (store.silences); the store keeps each tenant's last whole pass,
@@ -35,6 +41,8 @@ on the event loop (ADR-0003 B-11).
 
 import base64
 import binascii
+import hashlib
+import ipaddress
 import json
 import logging
 import re
@@ -44,10 +52,10 @@ import threading
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from raqib2.server import store, web, words
+from raqib2.server import machine, store, web, words
 
 LOG = logging.getLogger("raqib2.server.web")
 BODY_MOST = 1024 * 1024        # decision 3: a body of lines, one mebibyte at most
@@ -72,6 +80,10 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 GAP_KINDS = ("cut short", "replaced", "gone", "too long", "dropped", "ahead", "engine ended", "service stopped",
              "engine silent", "engine version")
 ORGANISATION = "(the endpoints' API)"   # the organisation's name an API attempt is counted under
+IDENTITY_INTERFACES, IDENTITY_ADDRESSES, IDENTITY_NOT_READ = 16, 8, 33   # ADR-0007 decision 1 (the agent's 32, and
+                                                                           # the line that counts what it cut)
+IDENTITY_BYTES = 32 * 1024     # A-4: what an identity whole may add to a beat's body
+MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5,19}\Z")
 MARK = 12                      # the hexadecimal digits of a digest a page and the record show of a token
 WORDS = {200: "done", 400: "not understood", 401: "refused", 403: "withdrawn", 404: "not found",
          405: "not a method this address takes", 409: "name enrolled", 413: "too large", 429: "wait",
@@ -99,6 +111,89 @@ def count_of(value, least=0, most=store.BIGGEST - 1):
     return value
 
 
+def address_of(text, version=None):
+    """ADR-0007 A-4: an address with no zone (of the version given), as its normal text; None for anything else."""
+    if not isinstance(text, str) or not text.isascii() or "%" in text or len(text) > 64:
+        return None
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    return str(address) if version is None or address.version == version else None
+
+
+def digest_of_said(value):
+    """A-4: the digest of an identity as the agent sent it (its canonical JSON): what a beat names it by after."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
+        "ascii")).hexdigest()
+
+
+def identity_of(value):
+    """ADR-0007 decision 1 and A-4: what an endpoint says of itself, each part judged and bounded: a part not of its
+    form is left out and said. Returns (the identity - {host, system, version, interfaces: [{name, mac, device,
+    ipv4, ipv6}], not read} - or None where nothing of it is of its form, the server's words of what was left)."""
+    left = []
+    if not isinstance(value, dict):
+        return None, [words.identity_left_whole()]
+    strange = [key for key in value if key not in ("host", "system", "version", "interfaces", "not read")]
+    if strange:
+        left.append(words.identity_left_words(len(strange)))
+    said = {"host": None, "system": None, "version": None, "interfaces": [], "not read": []}
+    for key, bound in (("host", store.NAME), ("system", store.WORD), ("version", store.NAME)):
+        if value.get(key) is not None:
+            said[key] = text_of(value[key], bound)
+            if said[key] is None:
+                left.append(words.identity_left_part(key))
+    interfaces = value.get("interfaces", [])
+    if not isinstance(interfaces, list):
+        left.append(words.identity_left_part("interfaces"))
+        interfaces = []
+    if len(interfaces) > IDENTITY_INTERFACES:
+        left.append(words.identity_cut("interfaces", len(interfaces) - IDENTITY_INTERFACES, IDENTITY_INTERFACES))
+    for place, entry in enumerate(interfaces[:IDENTITY_INTERFACES], 1):
+        name = text_of(entry.get("name"), store.WORD) if isinstance(entry, dict) else None
+        if name is None:
+            left.append(words.identity_left_interface(place))
+            continue
+        mac, device = entry.get("mac"), entry.get("device")
+        if mac is not None and not (isinstance(mac, str) and MAC.match(mac)):
+            left.append(words.identity_left_of(place, "hardware address"))
+            mac = None
+        if device is not None and not isinstance(device, bool):
+            left.append(words.identity_left_of(place, "word of a device"))
+            device = None
+        found = {"name": name, "mac": mac, "device": device, "ipv4": [], "ipv6": []}
+        bad = 0
+        for family, version in (("ipv4", 4), ("ipv6", 6)):
+            given = entry.get(family, [])
+            for text in given if isinstance(given, list) else [None]:
+                address = address_of(text, version)
+                if address is None:
+                    bad += 1
+                else:
+                    found[family].append(address)
+        if bad:
+            left.append(words.identity_left_addresses(place, bad))
+        more = len(found["ipv4"]) + len(found["ipv6"]) - IDENTITY_ADDRESSES
+        if more > 0:
+            left.append(words.identity_cut("addresses of the interface at place %d" % place, more, IDENTITY_ADDRESSES))
+            found["ipv4"] = found["ipv4"][:IDENTITY_ADDRESSES]
+            found["ipv6"] = found["ipv6"][:IDENTITY_ADDRESSES - len(found["ipv4"])]
+        said["interfaces"].append(found)
+    nots = value.get("not read", [])
+    nots = nots if isinstance(nots, list) else [None]
+    if len(nots) > IDENTITY_NOT_READ:
+        left.append(words.identity_cut("lines of what it could not read", len(nots) - IDENTITY_NOT_READ,
+                                       IDENTITY_NOT_READ))
+    kept = [text_of(line, store.NAME) for line in nots[:IDENTITY_NOT_READ]]
+    if None in kept:
+        left.append(words.identity_left_part("not read"))
+    said["not read"] = [line for line in kept if line is not None]
+    if said["system"] is None:
+        said["system"] = words.NOT_SAID_WORD
+    return said, left
+
+
 class Seat:
     """An API request as bind() found it: its tenant, its endpoint's name and its credential's id."""
 
@@ -120,7 +215,9 @@ class Api:
     def routes(self):
         return [Route("/api/v1/enrol", self.route(self.enrol, bound=False, most=SMALL_MOST), methods=["POST"]),
                 Route("/api/v1/lines", self.route(self.lines), methods=["POST"]),
-                Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST), methods=["POST"])]
+                Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST + IDENTITY_BYTES), methods=["POST"]),
+                Route("/api/v1/bundle", self.fetched(self.bundle_of), methods=["GET"]),
+                Route(machine.SCRIPT_PATH + "{key}", self.fetched(self.script_of), methods=["GET"])]
 
     def route(self, handler, bound=True, most=BODY_MOST):
         async def endpoint(request):
@@ -261,17 +358,21 @@ class Api:
         name = text_of(given.get("name"), store.NAME)
         system, engine = text_of(given.get("system"), store.WORD), text_of(given.get("engine"), store.WORD)
         token = given.get("token") if isinstance(given.get("token"), str) else ""
+        identity, left = identity_of(given["identity"]) if "identity" in given else (None, [])
+        digest = digest_of_said(given["identity"]) if identity is not None else None
         if name is None or system is None or engine is None:
             return answer(400)
         match = TOKEN.match(token[:200])
         tenant, secret = match.groups() if match else (store.NO_TENANT, "-")
-        digest = store.digest_of(secret)
+        said_digest, digest = digest, store.digest_of(secret)
         if not self.store.token_good(tenant, digest, at):
             return self.refused(self.console.source(request), tenant, "token", at, t)
         id, value = secrets.token_hex(16), secrets.token_urlsafe(SECRET_BYTES)
         try:
             self.store.enrol(tenant, digest, name, system, engine, id, store.digest_of(value), at,
-                             (words.RECORD_ENROLMENT, words.record_enrolled(name, system, digest[:MARK])))
+                             (words.RECORD_ENROLMENT, words.record_enrolled(name, system, digest[:MARK])),
+                             identity=identity, origin=origin_of(self.console.source(request)),
+                             identity_digest=said_digest, left=left)
         except store.Refused:
             return self.refused(self.console.source(request), tenant, "token", at, t)
         except store.Enrolled:
@@ -353,21 +454,109 @@ class Api:
             said.append("%s: %s" % (gap["kind"], detail))
         if None in blind:
             return answer(400)
+        identity, left, said_digest, kept = None, [], None, None
+        if "identity" in given:   # A-4: whole, at enrolment and when it changes; a part not of its form left out
+            identity, left = identity_of(given["identity"])
+            said_digest = digest_of_said(given["identity"]) if identity is not None else None
+            kept = "kept"
+        elif isinstance(given.get("identity_digest"), str):   # A-4: otherwise its digest
+            held = self.store.endpoint(seat.tenant, seat.endpoint)
+            kept = "kept" if held is not None and web.same(given["identity_digest"],
+                                                          held.get("identity_digest") or "") else "wanted"
+        local = None
+        if given.get("local") is not None:   # A-5: the address it reaches the console from, by its socket's word
+            local = address_of(given["local"])
+            if local is None:
+                left.append(words.LOCAL_NOT_AN_ADDRESS)
         at = web.now()
         try:
             self.store.endpoint_heard(seat.tenant, seat.endpoint, engine, policy, blind, at, beat=beat,
-                                      waiting=waiting, more=more, file=file or "")
+                                      waiting=waiting, more=more, file=file or "", identity=identity,
+                                      origin=origin_of(self.console.source(request)), identity_digest=said_digest,
+                                      local=local, left=left)
             for detail in said:
                 self.store.gap_add(seat.tenant, seat.endpoint, detail, at)
         except store.Conflict:
             return answer(429, seconds=1)
-        return answer(200, "heard", beat=beat, gaps=len(said))
+        more_ = {"identity": kept} if kept else {}
+        return answer(200, "heard", beat=beat, gaps=len(said), **more_)
+
+    # ADR-0007 decision 4, A-6 and A-7: the endpoint's bundle and the script, to a good token alone
+
+    def fetched(self, handler):
+        async def endpoint(request):
+            return await run_in_threadpool(handler, request)
+        return endpoint
+
+    def fetch(self, request, tenant, digest, at, t, what):
+        """A-7: a token's fetch, under the rate and the requests at once of any credential, at most
+        store.FETCHES_MOST, each in the record. None where it may go on; else the answer."""
+        seat = Seat(tenant, "(a fetch)", "fetch." + digest[:24])
+        wait = self.rate(seat, t)
+        if wait:
+            return answer(429, seconds=wait)
+        if not self.fly(seat):
+            return answer(429, seconds=1)
+        try:
+            self.store.token_fetched(tenant, digest, at, (words.RECORD_ENROLMENT, what))
+        except store.Refused:
+            return answer(403, "fetches spent")
+        except store.Conflict:
+            return answer(429, seconds=1)
+        finally:
+            self.land(seat)
+        return None
+
+    def bundle_of(self, request):
+        """The token is read first, as a credential is (A-1); not good: the one answer, slowed by source, whether a
+        bundle is there or not. Good: a fetch (A-7), then the endpoint's bundle the console read at its start, or
+        "no bundle"."""
+        at = web.now()
+        t = web.seconds(at)
+        scheme, _space, value = request.headers.get("authorization", "")[:400].partition(" ")
+        match = TOKEN.match(value) if scheme.lower() == "bearer" else None
+        tenant, secret = match.groups() if match else (store.NO_TENANT, "-")
+        digest = store.digest_of(secret)
+        if not self.store.token_good(tenant, digest, at):
+            return self.refused(self.console.source(request), tenant, "token", at, t)
+        if self.console.bundle is None:
+            return answer(404, "no bundle")
+        stop = self.fetch(request, tenant, digest, at, t, words.record_bundle_fetched(digest[:MARK]))
+        if stop is not None:
+            return stop
+        found = self.console.bundle
+        return Response(found["data"], media_type="application/x-tar", headers={
+            "content-disposition": "attachment; filename=%s" % found["file"]})
+
+    def script_of(self, request):
+        """A-6: the script of a token for one machine, at the address good for its hour (TENANT.RANDOM, the random
+        part's digest kept with the token); not good: the one answer, slowed by source."""
+        at = web.now()
+        t = web.seconds(at)
+        key = request.path_params.get("key", "")
+        tenant, _dot, secret = key.partition(".") if machine.FETCH_KEY.match(key) else (store.NO_TENANT, ".", "-")
+        held = self.store.machine_token(tenant, store.digest_of(secret), at)
+        if held is None:
+            return self.refused(self.console.source(request), tenant, "script", at, t)
+        try:
+            script = self.console.machine_script(held["address"])
+        except machine.Refused:
+            return answer(404, "no script")
+        stop = self.fetch(request, tenant, held["digest"], at, t, words.record_script_fetched(held["digest"][:MARK]))
+        if stop is not None:
+            return stop
+        return Response(script.encode("ascii"), media_type="text/x-shellscript; charset=us-ascii")
 
     async def error(self, request, exc):
         return answer(exc.status_code)
 
     async def fault(self, request, exc):
         return answer(500)
+
+
+def origin_of(text):
+    """A-4: the address the console heard an endpoint from: an address with no zone, or said as not one."""
+    return address_of(text) or words.NOT_AN_ADDRESS
 
 
 def app(s, console):

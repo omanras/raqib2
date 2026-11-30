@@ -14,10 +14,17 @@
 {% if alarms.broken %}
 <p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.fleet_broken(alarms.broken, alarms.endpoints) }}</p>
 {% endif %}
+<form method="get" action="/fleet" class="search">
+<label>{{ w.SEARCH_LABEL }} <input name="q" type="search" maxlength="200" value="{{ q }}"></label>
+<button type="submit">{{ w.SEARCH }}</button>{% if q %} <a href="/fleet">{{ w.SEARCH_ALL }}</a>{% endif %}
+</form>
+{% if q %}
+<p class="notice calm" role="status">{% if rows %}{{ w.search_found(rows|length, q, more) }}{% else %}{{ w.SEARCH_NONE }}{% endif %}</p>
+{% endif %}
 {% if rows %}
 <table class="fleet">
 <thead><tr>
-<th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD }}</th><th scope="col">{{ w.SINCE }}</th>
+<th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HOST }}</th><th scope="col">{{ w.ADDRESS }}</th><th scope="col">{{ w.OS }}</th><th scope="col">{{ w.HEARD }}</th><th scope="col">{{ w.SINCE }}</th>
 <th scope="col">{{ w.BEAT }}</th><th scope="col">{{ w.CHAIN }}</th><th scope="col">{{ w.ENGINE }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col">{{ w.BLIND }}</th>
 </tr></thead>
 <tbody>
@@ -25,6 +32,9 @@
 <tr class="row-{{ r.state }}">
 <td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span></td>
 <td><a href="{{ r.href }}">{{ r.name }}</a></td>
+<td class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
+<td class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</td>
+<td class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
 <td class="time">{% if r.state == "silent" %}{{ w.silent_since(r.heard) }}{% else %}{{ r.heard }}{% endif %}</td>
 <td class="num">{{ r.since }}</td>
 <td class="num">{{ r.beat }}</td>

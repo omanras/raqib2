@@ -69,6 +69,25 @@ Also: --ca FILE (the certificates the console's is verified by), --name NAME (th
 --later in place of --token-file, which installs the service to wait unenrolled (`raqib2 agent status` says so;
 the install prints the one command that enrols it later).
 
+From the console's own page (ADR-0007): the server's bundle carries the endpoint's bundle of its number, and
+install-server.sh places it in /opt/raqib2/bundles - root's own, outside the console's state: the console reads it,
+root alone writes it. On the Enrolment page an administrator chooses "Add a machine", names its system (Linux), the
+address that machine reaches the console by (one of the names the console's certificate holds), gives his own
+password again, and is given a token for one use, good for one hour, the script made for that address (to
+download), and one command. On the other machine he types that command; it fetches the script from the console at
+an address good for the token's hour, checks it against the digest the page shows, and runs it (or, with the
+script downloaded: sudo sh raqib2-add-machine.sh).
+
+The script asks for the token on the terminal (the echo is given back on every way out), or reads it from
+--token-file FILE, root's alone. Over one connection it checks the console - by its certificate's SHA-256
+fingerprint where the certificate is the console's own, and by the machine's own store and the fingerprint where
+it is of an authority - sends the token, fetches the endpoint's bundle, refuses it unless its size and SHA-256 are
+the ones written, and runs the bundle's install-agent.sh: with --ca where the certificate is the console's own,
+with --system-store (an earlier install's kept certificate removed) where it is of an authority. A console that
+listens on loopback alone, stands behind a proxy (--origin), holds no endpoint's bundle of its number, or whose
+certificate names no address, says so on that page and makes no script. Not measured yet on a second machine of a
+real network.
+
 To remove: sudo sh uninstall.sh server   or   sudo sh uninstall.sh agent   (each names what it leaves: the state,
 the database, the credential); with --purge it removes those too, and says each.
 

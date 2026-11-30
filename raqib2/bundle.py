@@ -6,6 +6,9 @@ Two bundles, apart:
 - raqib2-<version>-linux-server-cp3XY-<machine>/: a server's, for one CPython version and one machine, both named
   in the folder's name (--python X.Y; the build's own Python where it is not given). raqib2, the engine, and the
   server's dependencies at their exact versions with what they need. install-server.sh, uninstall.sh, README.
+ADR-0007 decision 5: a server's bundle carries the endpoint's bundle of the same number, whole, as one tar file under
+endpoint/ (its members in a fixed order, owned by root, of fixed modes and time: the same bytes from the same
+tree), with its digest beside it (NAME.tar.sha256); install-server.sh places both in the console's state.
 Each holds wheels/, WHEELS (the plain names of the wheels its install takes, in order), TARGET (the Python and the
 machine its wheels are for, or "any") and SHA256SUMS of every other file. No signature (open decision O-5).
 
@@ -35,6 +38,7 @@ import platform
 import re
 import shutil
 import sys
+import tarfile
 import tomllib
 import zipfile
 
@@ -45,6 +49,7 @@ SCRIPTS = ("install-server.sh", "install-agent.sh", "uninstall.sh")
 AGENT_SCRIPTS = ("install-agent.sh", "uninstall.sh")
 SERVER_SCRIPTS = ("install-server.sh", "uninstall.sh")
 README = "README"
+ENDPOINT = "endpoint"                  # ADR-0007 decision 5: the folder of a server's bundle that carries the endpoint's
 SUMS, WHEELS, TARGET = "SHA256SUMS", "WHEELS", "TARGET"
 FETCHED_MACHINE = "x86_64"             # what tools/build.sh --fetch asks of the index: manylinux, x86_64
 STAMP = (1980, 1, 1, 0, 0, 0)          # every entry of the wheel built here: the same bytes from the same tree
@@ -463,6 +468,41 @@ def write_sums(folder):
         handle.write(sums_of(folder))
 
 
+def pack_tar(folder, top, path):
+    """The folder as one tar file under the name top: members in order, root's, of fixed modes and time."""
+    stamp = 315532800   # STAMP, in seconds
+    with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as tar:
+        found = [(top, folder)]
+        for base, folders, names in os.walk(folder):
+            folders.sort()
+            rel = os.path.relpath(base, folder)
+            for name in sorted(folders) + sorted(names):
+                found.append(("/".join(part for part in (top, "" if rel == "." else rel.replace(os.sep, "/"), name)
+                                       if part), os.path.join(base, name)))
+        for name, full in sorted(found):
+            info = tar.gettarinfo(full, name)
+            info.uid = info.gid = 0
+            info.uname = info.gname = "root"
+            info.mtime = stamp
+            info.mode = 0o755 if info.isdir() or name.endswith(".sh") else 0o644
+            if info.isdir():
+                tar.addfile(info)
+            else:
+                with open(full, "rb") as handle:
+                    tar.addfile(info, handle)
+
+
+def carry_endpoint(agent_work, agent_name, server_work):
+    """ADR-0007 decision 5: the endpoint's bundle, whole, into the server's, with its digest; returns the digest."""
+    os.makedirs(os.path.join(server_work, ENDPOINT))
+    path = os.path.join(server_work, ENDPOINT, agent_name + ".tar")
+    pack_tar(agent_work, agent_name, path)
+    digest = digest_of(path)
+    with open(path + ".sha256", "w", encoding="ascii", newline="\n") as handle:
+        handle.write("%s  %s\n" % (digest, agent_name + ".tar"))
+    return digest
+
+
 def fill(tree, work, wheels, scripts, target_line):
     for name in scripts + (README,):
         shutil.copyfile(os.path.join(tree, *PACKAGING, name), os.path.join(work, name))
@@ -526,6 +566,9 @@ def build(tree, out, folders=(), pip_cache=None, find=importlib.metadata.distrib
             lists[1].append(target_name)
             say("%s %s (%s): %s, from %s" % (name, got, role, target_name, where))
         fill(tree, works[0], lists[0], AGENT_SCRIPTS, "agent any")
+        carried = carry_endpoint(works[0], os.path.basename(finals[0]), works[1])
+        say("the endpoint's bundle, carried whole in the server's: %s/%s.tar (SHA-256 %s)" % (
+            ENDPOINT, os.path.basename(finals[0]), carried))
         fill(tree, works[1], lists[1], SERVER_SCRIPTS, "server 3.%d %s" % (minor, machine) if impure else
              "server any")
         if added:

@@ -123,12 +123,14 @@ def findings_intro(kinds):
 FINDINGS_NONE = "The console holds no finding of this organisation."
 ENGINE_FINDINGS = "The engines' own: findings and holes in capture, from the endpoints' lines"
 SERVER_FINDINGS = ("The server's own, kept apart from every endpoint's chain: an endpoint fallen silent, heard "
-                   "again, or a gap its agent found in the engine's file")
+                   "again, a gap its agent found in the engine's file, or a change in what it says of its machine")
 SERVER_FINDINGS_NONE = "The server holds no finding of its own here."
 FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap in what it sent",
                  "file": "the engine's file", "absent": "the server's own absence",
                  "run elsewhere": "a run under a second endpoint", "not written": "findings not written",
-                 "bounded": "a bound reached"}
+                 "bounded": "a bound reached", "another machine": "another machine under its credential",
+                 "identity changed": "its host name or addresses changed",
+                 "identity left out": "a part of what it says of itself, left out"}
 TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
                "has been judged.")
 FILE = "Its engine's file, as its agent says"
@@ -306,3 +308,151 @@ LOG_ANSWER = "%s %d"
 LOG_FAULT = "%s: a fault of the kind %s; its detail is not logged"
 LOG_TIMER = "the server's timer: a fault of the kind %s; its detail is not logged; it goes on"
 OTHER_PATH = "(a path the console does not serve)"
+
+
+# ADR-0007 decision 2: a machine's identity, on the Fleet and on its page
+HOST = "Host name"
+ADDRESS = "Address it reaches the console from"
+NOT_KNOWN = "not known"
+OS = "System"
+NOT_SAID = "not said"
+SEARCH_LABEL = "Find an endpoint by its enrolled name, host name, address, hardware address or system"
+SEARCH = "Find"
+SEARCH_ALL = "All endpoints"
+
+
+def search_found(count, text, more=False):
+    return "%s%d endpoint%s found by %s." % ("More than " if more else "", count, "" if count == 1 else "s", text)
+
+
+SEARCH_NONE = "No endpoint of this organisation is found by that."
+IDENTITY = "Its machine, as it says of itself"
+IDENTITY_NONE = ("Its agent has said nothing of its machine: an agent before 0.7.0 does not, and one of 0.7.0 says it "
+                 "at its enrolment and in every beat.")
+IDENTITY_AT = "Said (server's clock)"
+HOST_NAME = "Host name"
+VERSION = "System's version"
+INTERFACES = "Its interfaces that are up and are not the loopback"
+INTERFACES_NONE = "It names no interface that is up and is not the loopback."
+INTERFACE = "Interface"
+HARDWARE = "Hardware address"
+IPV4 = "IPv4 addresses"
+IPV6 = "IPv6 addresses"
+NOT_READ = "not read"
+NOT_READ_SAID = "What it could not read of its machine"
+HEARD_FROM = "Where the console heard it from"
+HEARD_FROM_SAYS = ("The address its agent's requests came from, as the console saw it - behind the organisation's "
+                   "proxy, the address the proxy gives. It is the console's word, not the endpoint's.")
+ORIGIN = "Address"
+ORIGIN_AT = "Last heard so (server's clock)"
+ORIGIN_NONE = "The console has not kept the address it heard this endpoint from yet: it does at its next beat."
+
+# ADR-0007 decisions 4 and 5: installing an endpoint from the console
+ADD_MACHINE = "Add a machine"
+ADD_MACHINE_SAYS = ("Give another machine of the network its agent. Name its system: the console makes a token good "
+                    "for one use and for one hour, and a short script made for this console. Run the script as root "
+                    "on that machine; it asks there for the token, which never stands on a command line.")
+MACHINE_SYSTEM = "Its system"
+MACHINE_LINUX = "Linux"
+MACHINE_WINDOWS = "Windows: not built yet"
+MACHINE_MAKE = "Make the token and the script"
+MACHINE_SYSTEM_WRONG = "Only Linux is built; Windows is not built yet. Nothing was made."
+MACHINE_MADE = ("A token was made for one machine - one use, one hour - and the act is in the record. The token is "
+                "shown this once.")
+MACHINE_TOKEN = "The token: type it on that machine when the script asks for it"
+MACHINE_DOWNLOAD = "Download the script"
+MACHINE_DOWNLOAD_SAYS = "then, on that machine: sudo sh raqib2-add-machine.sh"
+MACHINE_COMMAND = ("Or type this on that machine, as one command: it fetches the script from this console - its address "
+                   "is good for this token's hour - checks it against the digest below, and runs it.")
+MACHINE_FINGERPRINT = "The certificate this console serves, by its SHA-256 fingerprint:"
+NO_BUNDLE = ("This console holds no endpoint's bundle of its number, so no machine can be given its agent from here. "
+             "Give it one: install-server.sh of this number places the endpoint's bundle its server's bundle carries "
+             "in the console's state; or run the console with --bundles DIR, a folder holding the endpoint's bundle "
+             "(raqib2-VERSION-linux-agent.tar and its .sha256, made by tools/build.sh).")
+BUNDLE_DIFFERS = ("The endpoint's bundle this console holds does not match its digest: no script is made. Install the "
+                  "server's bundle of this number again.")
+LOOPBACK_ALONE = ("This console listens on loopback alone: no other machine reaches it, so none can be given its "
+                  "agent from here. It is made reachable by install-server.sh --self-signed NAME[,ADDRESS] (a "
+                  "certificate made on this machine) or --cert FILE --key FILE (a certificate of the organisation's "
+                  "own authority).")
+BEHIND_ORIGIN = ("This console stands behind the organisation's proxy (--origin) and does not hold the certificate the "
+                 "proxy shows, so it cannot make a script that checks it. Give a machine its agent by hand: from the "
+                 "endpoint's bundle, sudo sh install-agent.sh --server URL --token-file FILE.")
+CERTIFICATE_NOT_READ = "The certificate this console serves could not be read: no script is made."
+REACHED_BY_LOOPBACK = ("This page was reached by a loopback address: open the console by the name or the address other "
+                       "machines reach it by, and make the script there.")
+HOST_NOT_TAKEN = ("This page was reached by a name that is not a name of a machine or an address: no script is made.")
+
+
+def machine_checks(fingerprint, digest, self_issued):
+    return ("The script refuses the console unless its certificate's SHA-256 fingerprint is %s, and the endpoint's "
+            "bundle unless its SHA-256 is %s. %s" % (fingerprint, digest, machine_way(self_issued)))
+
+
+def record_machine_token(mark, system, address):
+    return "an enrolment token %s... made to add one machine (%s) by %s: one use, one hour" % (mark, system, address)
+
+
+def record_bundle_fetched(mark):
+    return "the endpoint's bundle fetched with the token %s..." % mark
+
+
+def record_script_fetched(mark):
+    return "the script of the token %s... fetched" % mark
+
+
+# ADR-0007 A-4: what the server left out of what an endpoint said of itself - its own words, and counts
+NOT_SAID_WORD = "not said"
+NOT_AN_ADDRESS = "not an address"
+LOCAL_NOT_AN_ADDRESS = "the address it reaches the console from is not an address: left out"
+
+
+def identity_left_whole():
+    return "what it said of itself is not of its form: left out whole"
+
+
+def identity_left_words(count):
+    return "%d word%s not of its identity: left out" % (count, "" if count == 1 else "s")
+
+
+def identity_left_part(part):
+    return "its %s is not of its form: left out" % part
+
+
+def identity_left_interface(place):
+    return "the interface at place %d is not of its form: left out" % place
+
+
+def identity_left_of(place, part):
+    return "the interface at place %d: its %s is not of its form: left out" % (place, part)
+
+
+def identity_left_addresses(place, count):
+    return "the interface at place %d: %d address%s with a zone or not of its form, left out" % (
+        place, count, "" if count == 1 else "es")
+
+
+def identity_cut(what, count, bound):
+    return "%d %s more, past the bound of %d: left out" % (count, what, bound)
+
+
+NO_ADDRESS = ("The certificate this console serves names no address other machines reach it by (a DNS name or an IP "
+              "address that is not the loopback): no script is made. Give it a certificate that names one.")
+ADDRESS_NOT_OFFERED = "That address is not one the console's certificate names: nothing was made."
+MACHINE_ADDRESS = "The address that machine reaches the console by (the names its certificate holds)"
+DEVICE = "A device behind it"
+DEVICE_YES = "yes"
+DEVICE_NO = "no"
+
+
+def machine_way(self_issued):
+    if self_issued:
+        return ("The certificate this console serves is its own, made for itself: the script checks it by its "
+                "fingerprint alone, and hands it to the agent, which verifies the console by it alone.")
+    return ("The certificate this console serves is of an authority: the script checks the console by that machine's "
+            "own store and by its fingerprint, and the agent verifies the console by that store; a certificate an "
+            "earlier install kept there is removed.")
+
+
+def machine_digest(digest):
+    return "The script's SHA-256, which the command checks before it runs it: %s" % digest

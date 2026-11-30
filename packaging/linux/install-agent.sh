@@ -2,7 +2,10 @@
 # install-agent.sh - install Raqib 2's agent on a Linux endpoint by one command, as root (ADR-0005 decision 5,
 # Amendment A).
 #
-#   sudo sh install-agent.sh --server URL (--token-file FILE | --later) [--ca FILE] [--name NAME]
+#   sudo sh install-agent.sh --server URL (--token-file FILE | --later) [--ca FILE | --system-store] [--name NAME]
+#
+# --system-store (ADR-0007 A-3): the console is verified by this machine's own store alone; a certificate an earlier
+# install kept (/etc/raqib2/agent-ca.pem) is removed, and the enrolment kept is moved to that store.
 #                            [--root DIR --no-systemd]
 #
 # Run from the endpoint's bundle, raqib2-<version>-linux-agent/ (pure wheels, any Python from 3.11). Its first
@@ -69,13 +72,14 @@ listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
 mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> "$markfile"; }
 
 main() {
-    server="" token_file="" later="" ca="" name="" root="/" no_systemd=""
+    server="" token_file="" later="" ca="" name="" root="/" no_systemd="" system_store=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --server) value "$@"; server=$2; shift 2 ;;
             --token-file) value "$@"; token_file=$2; shift 2 ;;
             --later) later=1; shift ;;
             --ca) value "$@"; ca=$2; shift 2 ;;
+            --system-store) system_store=1; shift ;;
             --name) value "$@"; name=$2; shift 2 ;;
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
@@ -116,6 +120,7 @@ main() {
         case "$server" in *[!]A-Za-z0-9.:/[-]*) refuse "--server: scheme and host alone, as https://console.example" ;; esac
     fi
     if [ -n "$ca" ]; then [ -f "$ca" ] || refuse "--ca: no file at $ca"; fi
+    if [ -n "$ca" ] && [ -n "$system_store" ]; then refuse "--ca FILE or --system-store, not both"; fi
     if [ -n "$name" ]; then
         case "$name" in *[!A-Za-z0-9._-]*) refuse "--name: letters, digits and ._- alone" ;; esac
     fi
@@ -235,6 +240,13 @@ main() {
         chmod 644 "$etc/agent-ca.pem.new"
         mv -f -- "$etc/agent-ca.pem.new" "$etc/agent-ca.pem"
         say "the certificates the console's is verified by: copied to $etc/agent-ca.pem"
+    elif [ -n "$system_store" ]; then
+        if listed /etc/raqib2/agent-ca.pem && [ -f "$etc/agent-ca.pem" ]; then
+            rm -f -- "$etc/agent-ca.pem"
+            say "the certificate an earlier install kept, $etc/agent-ca.pem, is removed: the console is verified by this machine's own store alone"
+        else
+            say "the console is verified by this machine's own store alone"
+        fi
     elif listed /etc/raqib2/agent-ca.pem && [ -f "$etc/agent-ca.pem" ]; then
         say "the certificates the console's is verified by: kept as they were, in $etc/agent-ca.pem"
     fi
