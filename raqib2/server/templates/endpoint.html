@@ -59,10 +59,10 @@
 <h3>{{ w.INTERFACES }}</h3>
 {% if about.identity.interfaces %}
 <table class="interfaces">
-<thead><tr><th scope="col">{{ w.INTERFACE }}</th><th scope="col">{{ w.HARDWARE }}</th><th scope="col">{{ w.IPV4 }}</th><th scope="col">{{ w.IPV6 }}</th></tr></thead>
+<thead><tr><th scope="col">{{ w.INTERFACE }}</th><th scope="col">{{ w.DEVICE }}</th><th scope="col">{{ w.HARDWARE }}</th><th scope="col">{{ w.IPV4 }}</th><th scope="col">{{ w.IPV6 }}</th></tr></thead>
 <tbody>
 {% for i in about.identity.interfaces %}
-<tr><td class="mono">{{ i.name }}</td><td class="mono">{% if i.mac %}{{ i.mac }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</td><td class="mono">{{ i.ipv4|join(", ") }}</td><td class="mono">{{ i.ipv6|join(", ") }}</td></tr>
+<tr><td class="mono">{{ i.name }}</td><td>{% if i.device %}{{ w.DEVICE_YES }}{% elif i.device is sameas false %}{{ w.DEVICE_NO }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td><td class="mono">{% if i.mac %}{{ i.mac }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</td><td class="mono">{{ i.ipv4|join(", ") }}</td><td class="mono">{{ i.ipv6|join(", ") }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -85,6 +85,7 @@
 {% if about.origin %}
 <dl class="facts">
 <dt>{{ w.ORIGIN }}</dt><dd class="mono">{{ about.origin }}</dd>
+<dt>{{ w.ADDRESS }}</dt><dd class="mono">{% if about.address %}{{ about.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
 <dt>{{ w.ORIGIN_AT }}</dt><dd class="time">{{ about.origin_at }}</dd>
 </dl>
 {% else %}

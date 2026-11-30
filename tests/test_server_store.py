@@ -220,7 +220,8 @@ def test_an_endpoint_is_held_with_its_versions_what_it_cannot_see_and_when_it_wa
             "policy": "p-2", "heard": fx.at(2), "beat": store.BEAT, "breaks": 0, "blind": [ARABIC],
             "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000, "silent": 0, "waiting": 0, "more": 0,
             "file": None, "unwritten": 0, "identity": None, "identity_at": None, "host": None, "address": None,
-            "os": None, "origin": None, "origin_at": None, "said": None}   # ADR-0007: nothing said of itself
+            "os": None, "origin": None, "origin_at": None, "said": None, "identity_digest": None, "hardware": None,
+            "identity_unwritten": 0}   # ADR-0007: nothing said of itself
         assert [e["name"] for e in s.endpoints(tenant)] == ["another.example", "ep.example"]
         assert s.endpoint(tenant, "none.example") is None
 
@@ -537,6 +538,7 @@ def writers(r, tenant, filled, other):
         "gap_add": lambda: r.gap_add(tenant, filled["endpoint"], "a gap", fx.at(0)),
         "token_add": lambda: r.token_add(tenant, fx.SECRET, fx.at(1), 1, fx.at(0), ("admin", "an act")),
         "token_withdraw": lambda: r.token_withdraw(tenant, filled["token"], fx.at(0), ("admin", "an act")),
+        "token_fetched": lambda: r.token_fetched(tenant, filled["token"], fx.at(0), ("admin", "a fetch")),
         "enrol": lambda: r.enrol(tenant, filled["token"], "new.example", "linux", "0.17.0", fx.SALT, fx.SECRET,
                                  fx.at(0), ("enrolment", "an act")),
         "credential_withdraw": lambda: r.credential_withdraw(tenant, filled["endpoint"], fx.at(0), ("admin", "act")),
@@ -781,6 +783,8 @@ WALK = {
     "passed": "the second's own timer's pass",
     "findings_count": "the second's own counts",
     "token_good": "the first's token, judged under the second, is not good; then the second's own is",
+    "machine_token": "the first's token for a machine, asked under the second by its script's digest, is not found",
+    "token_fetched": "the first's token, fetched under the second, is refused; the first's count is unchanged",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -927,6 +931,10 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("credential", lambda: s.credential(b, "44" * 16))["endpoint"] == "beta-endpoint.example"
         assert walk("token_good", lambda: s.token_good(b, a["token"], at9)) is False
         assert walk("token_good", lambda: s.token_good(b, "66" * 32, fx.at(0, 50))) is False   # used once: spent
+        # ADR-0007 A-6, A-7: the first's token, asked or fetched under the second, is not found and not counted
+        assert walk("machine_token", lambda: s.machine_token(b, a["token"], at9)) is None
+        assert isinstance(walk("token_fetched", lambda: s.token_fetched(b, a["token"], at9, ("x", "a fetch"))),
+                          store.Refused)
         assert walk("passed", lambda: s.passed(b)) is None
         assert walk("findings_count", lambda: s.findings_count(b)) == {"findings": 0, "alarms": 0}
         got = walk("take_run", lambda: s.take_run(b, "beta-endpoint.example", "run-1", 0, beta_line, at9))

@@ -112,6 +112,9 @@ KIND_RE = re.compile(r": '.*'\Z")
 # under engine/; the skips of that run alone are counted and said, never those of this repository's own tests.
 MAIN = "main"
 ENGINE_RUN_NONE = "not seen: the engine's own tests - this tree holds no engine/tests/"
+ENGINE_RUN_LINUX_ALONE = ("not seen: the engine's own tests (engine/tests/) - not run: they are made on Linux alone "
+                          "(ADR-0006 D-3: the count of the engine's own skips the gate holds is measured there), and "
+                          "this system is %s; %d test files of the engine are not brought, each named in engine/LEFT")
 ENGINE_RUN_NOT = ("not seen: the engine's own tests (engine/tests/) - not run: %s (ADR-0006 B-3: they are run where "
                   "the working tree differs from main under engine/, in pyproject.toml or in tools/gate.py, or where "
                   "main is not found); %d test files of the engine are not brought, each named in engine/LEFT")
@@ -706,7 +709,8 @@ def _our_tests(root, runner, pytest_found):
     return Result(False, TITLE_F, "the tests do not pass (pytest exit %d): %s" % (code, summary), offences)
 
 
-def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differs=None, skips_most=None):
+def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differs=None, skips_most=None,
+                system=None):
     """This repository's tests, which refuse a skip; then, where A-3 asks it, the engine's own run, whose skips
     (tests of other systems) are counted and said in a line of what was not seen."""
     ours = _our_tests(root, runner, pytest_found)
@@ -716,6 +720,9 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     ids = sum(1 for name, _why in left if "::" in name)
     files = len(left) - ids
     skips_most = ENGINE_SKIPS_MOST if skips_most is None else skips_most
+    system = sys.platform if system is None else system
+    if not system.startswith("linux"):   # ADR-0007 A-8: the gate's own rule, said in its own line
+        return ours._replace(unseen=ENGINE_RUN_LINUX_ALONE % (system, files))
     changed, why = (differs or engine_differs)(root)
     if changed is False:
         return ours._replace(unseen=ENGINE_RUN_NOT % (why, files))

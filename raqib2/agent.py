@@ -19,7 +19,12 @@ command; bounded (IDENTITY_INTERFACES interfaces, IDENTITY_ADDRESSES addresses e
 cannot be read is said in its list "not read", never left out in silence. On Linux: the host name by the system's
 call, /etc/os-release and the kernel's release, /sys/class/net (flags, hardware address), the kernel's own netlink
 socket for IPv4 and /proc/net/if_inet6 for IPv6. On another system the interfaces are said as not read (a later
-task reads them).
+task reads them). ADR-0007 A-4 and A-5: the interfaces with a device behind them (on Linux, a device entry under
+/sys/class/net) come first, then the others, and each says which; whatever a bound cuts is counted in a line of its
+own; an address is sent with no zone. The identity is sent whole at enrolment and when it changes, and otherwise
+as its digest; the server answers "wanted" where it holds another, and it is sent whole again. The address the
+agent reaches the console from - the local address of its own connection, by the socket's own word - is said in
+every beat.
 
 Sending: `raqib2 agent run [--once]` opens the engine's file once for a pass and reads every batch from that open
 file (A-7); the cursor - the file (its device, its number, a digest of its first bytes), the place in it, the
@@ -185,20 +190,48 @@ def transport_for(server, ca=None):
     """The wire: a function (method, url, headers, body) -> (status, body). https verifies the certificate and the
     server's name by the system's own store, or by the file ca; no proxy for plain http (a loopback address); no
     redirect is followed."""
+    seen = {}
+
+    def recording(base):
+        class Recording(base):
+            """ADR-0007 A-5: the connection's own local address, by its socket's word."""
+
+            def connect(self):
+                super().connect()
+                try:
+                    seen["local"] = str(self.sock.getsockname()[0]).split("%")[0] or None
+                except (OSError, IndexError, TypeError, AttributeError):
+                    seen["local"] = None
+        return Recording
+
+    context = ssl.create_default_context(cafile=ca) if server.startswith("https:") else None
+
+    class Https(urllib.request.HTTPSHandler):
+        def do_open(self, http_class, req, **kwargs):
+            return super().do_open(recording(http_class), req, **kwargs)
+
+    class Http(urllib.request.HTTPHandler):
+        def do_open(self, http_class, req, **kwargs):
+            return super().do_open(recording(http_class), req, **kwargs)
+
     handlers = [NoRedirect()]
     if server.startswith("https:"):
-        handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca)))
+        handlers.append(Https(context=context))
     else:
-        handlers.append(urllib.request.ProxyHandler({}))
+        handlers += [urllib.request.ProxyHandler({}), Http()]
     opener = urllib.request.build_opener(*handlers)
 
     def send(method, url, headers, body):
+        seen["local"] = None
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with opener.open(request, timeout=TIMEOUT) as got:
                 return got.status, got.read(ANSWER_MOST + 1)
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read(ANSWER_MOST + 1)
+        finally:
+            send.local = seen.get("local")
+    send.local = None
     return send
 
 
@@ -224,7 +257,8 @@ def system():
 
 
 IDENTITY_INTERFACES, IDENTITY_ADDRESSES = 16, 8   # ADR-0007 decision 1: the bounds of what an endpoint says of itself
-IDENTITY_NOT_READ = 32                           # the lines of what it could not read
+IDENTITY_NOT_READ = 32                           # the lines of what it could not read (and one that counts more)
+NET_ENTRIES_MOST, INET6_MOST = 256, 256 * 1024   # A-4: the entries of /sys/class/net, the bytes of if_inet6 read
 SYS_NET, IF_INET6, OS_RELEASE = "/sys/class/net", "/proc/net/if_inet6", "/etc/os-release"
 IFF_UP, IFF_LOOPBACK = 0x1, 0x8
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5,19}\Z")
@@ -283,10 +317,16 @@ def netlink_ipv4(limit=64):
         return found
 
 
-def ipv6_of(path=IF_INET6):
-    """{interface name: [IPv6 addresses]} from the kernel's own file."""
+def ipv6_of(path=IF_INET6, nots=None):
+    """{interface name: [IPv6 addresses]} from the kernel's own file; past INET6_MOST bytes, said in nots."""
     found = {}
-    for line in read_small(path, 256 * 1024).splitlines():
+    text = read_small(path, INET6_MOST + 1)
+    if len(text.encode("utf-8", "replace")) > INET6_MOST:
+        text = text[:text.rfind("\n", 0, INET6_MOST) + 1]
+        if nots is not None:
+            nots.append("its IPv6 addresses: %s is longer than %d bytes; what is past it is not read" % (
+                path, INET6_MOST))
+    for line in text.splitlines():
         parts = line.split()
         if len(parts) >= 6 and re.fullmatch(r"[0-9a-f]{32}", parts[0]):
             found.setdefault(parts[5], []).append(str(ipaddress.IPv6Address(bytes.fromhex(parts[0]))))
@@ -326,11 +366,17 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
         nots.append("its system's version: the system said none")
     if said["system"] != "linux":
         nots.append("its interfaces: not read on %s (a later task reads them)" % said["system"])
+        said["not read"] = cut_lines(nots)
         return said
     try:
         names = sorted(os.listdir(sys_net))
+        if len(names) > NET_ENTRIES_MOST:
+            nots.append("%d entries more of %s, past the bound of %d: not read" % (
+                len(names) - NET_ENTRIES_MOST, sys_net, NET_ENTRIES_MOST))
+            names = names[:NET_ENTRIES_MOST]
     except OSError as exc:
         nots.append("its interfaces: %s could not be read (%s)" % (sys_net, type(exc).__name__))
+        said["not read"] = cut_lines(nots)
         return said
     try:
         v4 = ipv4()
@@ -338,11 +384,11 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
         v4 = None
         nots.append("its IPv4 addresses: the kernel's netlink socket could not be read (%s)" % type(exc).__name__)
     try:
-        v6 = ipv6_of(if_inet6)
+        v6 = ipv6_of(if_inet6, nots)
     except (OSError, ValueError) as exc:
         v6 = None
         nots.append("its IPv6 addresses: %s could not be read (%s)" % (if_inet6, type(exc).__name__))
-    up, left = [], 0
+    up = []
     for name in names:
         folder = os.path.join(sys_net, name)
         try:
@@ -352,10 +398,11 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
             continue
         if not flags & IFF_UP or flags & IFF_LOOPBACK:
             continue
-        if len(up) >= IDENTITY_INTERFACES:
-            left += 1
+        entry = {"name": bounded(name, WORD), "mac": None, "device": os.path.lexists(os.path.join(folder, "device")),
+                 "ipv4": [], "ipv6": []}
+        if entry["name"] is None:
+            nots.append("an interface whose name is no text: left out")
             continue
-        entry = {"name": bounded(name, WORD), "mac": None, "ipv4": [], "ipv6": []}
         try:
             mac = read_small(os.path.join(folder, "address")).strip().lower()
         except OSError:
@@ -373,6 +420,8 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
             entry["ipv4"] = list(v4.get(index, []))
         if v6 is not None:
             entry["ipv6"] = list(v6.get(name, []))
+        entry["ipv4"] = [a.split("%")[0] for a in entry["ipv4"]]
+        entry["ipv6"] = [a.split("%")[0] for a in entry["ipv6"]]
         addresses = entry["ipv4"] + entry["ipv6"]
         if len(addresses) > IDENTITY_ADDRESSES:
             nots.append("the interface %s: %d addresses more, left out by the bound of %d" % (
@@ -380,11 +429,28 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
             entry["ipv4"] = entry["ipv4"][:IDENTITY_ADDRESSES]
             entry["ipv6"] = entry["ipv6"][:IDENTITY_ADDRESSES - len(entry["ipv4"])]
         up.append(entry)
-    if left:
-        nots.append("%d interfaces more, left out by the bound of %d" % (left, IDENTITY_INTERFACES))
-    said["interfaces"] = up
-    said["not read"] = [bounded(line, NAME) for line in nots[:IDENTITY_NOT_READ]]
+    up.sort(key=lambda e: (not e["device"], e["name"]))   # A-5: those with a device behind them first
+    if len(up) > IDENTITY_INTERFACES:
+        nots.append("%d interfaces more, left out by the bound of %d" % (len(up) - IDENTITY_INTERFACES,
+                                                                       IDENTITY_INTERFACES))
+    said["interfaces"] = up[:IDENTITY_INTERFACES]
+    said["not read"] = cut_lines(nots)
     return said
+
+
+def cut_lines(nots):
+    """A-4: the lines of what was not read, bounded; what the bound cuts is counted in a line of its own."""
+    lines = [line for line in (bounded(text, NAME) for text in nots) if line]
+    if len(lines) > IDENTITY_NOT_READ:
+        return lines[:IDENTITY_NOT_READ] + ["%d lines more of what was not read, left out by the bound of %d" % (
+            len(lines) - IDENTITY_NOT_READ, IDENTITY_NOT_READ)]
+    return lines
+
+
+def identity_digest(said):
+    """A-4: the digest an identity is named by when it is not sent whole (the server works out the same)."""
+    return hashlib.sha256(json.dumps(said, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
+        "ascii")).hexdigest()
 
 
 def write_private(path, data):
@@ -487,6 +553,9 @@ class Agent:
             got = None
         got = got if isinstance(got, dict) else {}
         self.state["answer"] = {"at": written(now()), "status": status, "word": str(got.get("word", ""))[:64]}
+        local = getattr(self.transport, "local", None)
+        if isinstance(local, str) and local:
+            self.state["local"] = local[:WORD]
         if status == 403 and got.get("word") == "withdrawn":
             self.state["enrolled"], self.state["fault"] = False, NOT_ENROLLED
             raise Withdrawn()
@@ -510,8 +579,9 @@ class Agent:
         self.state = {"server": server_url(server), "name": name, "ca": ca, "events": events or EVENTS,
                       "enrolled": False, "gaps": [], "cursor": None}
         try:
+            said = identity()
             status, got = self.send("enrol", {"token": token, "name": name, "system": system(),
-                                              "engine": engine_version(), "identity": identity()}, None)
+                                              "engine": engine_version(), "identity": said}, None)
         except Unreachable as exc:
             raise Fault("the server could not be reached (%s)" % exc) from None
         except Wait as exc:
@@ -526,6 +596,7 @@ class Agent:
         judged(self.home, 0o700)
         write_private(self.path(CREDENTIAL), credential.encode("ascii") + b"\n")
         self.state["enrolled"], self.state["fault"] = True, None
+        self.state["identity_kept"] = identity_digest(said)
         self.save()
         return name
 
@@ -720,12 +791,21 @@ class Agent:
             gaps.append({"kind": "dropped", "detail": "%d gaps more were found and not kept" % self.state["dropped"]})
         waiting, more = self.waiting(handle)
         body = {"beat": beat, "engine": engine_version(), "policy": policy, "blind": list(blind), "waiting": waiting,
-                "more": more, "gaps": gaps[:GAPS_MOST], "identity": identity()}
+                "more": more, "gaps": gaps[:GAPS_MOST]}
+        said = identity()
+        digest = identity_digest(said)
+        if digest == self.state.get("identity_kept"):   # A-4: whole at a change, else its digest
+            body["identity_digest"] = digest
+        else:
+            body["identity"] = said
+        if self.state.get("local"):
+            body["local"] = self.state["local"]
         if self.state.get("file"):
             body["file"] = self.state["file"][:900]
         status, got = self.send("beat", body, credential)
         if status != 200 or got.get("word") != "heard":
             raise Fault("the server answered the beat %d %s" % (status, got.get("word", "with no word")))
+        self.state["identity_kept"] = digest if got.get("identity") == "kept" else None
         kept, sent = len(self.state.get("gaps", [])), min(len(gaps), GAPS_MOST)
         self.state["gaps"] = self.state.get("gaps", [])[min(kept, sent):]
         if sent > kept:

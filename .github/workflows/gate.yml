@@ -5,8 +5,9 @@
 # ADR-0007 decision 7 (ADR-0006 D-4): each job installs from the tree with no pin - the engine is the tree's own,
 # under engine/, and pytest's version and the server's dependencies (the `server` extra, ADR-0002 decision 7) are
 # read from the tree's pyproject.toml, not written here. The engine's own run is made on Linux alone (ADR-0006 D-3:
-# its count of skips is measured there): the Windows and macOS jobs run the same gate with that run turned off by
-# the gate's own word, and it says so. The Linux job has twenty minutes, and the history it needs to find main.
+# its count of skips is measured there) by the gate's own rule (ADR-0007 A-8), which says so in its own line on
+# Windows and macOS; the workflow injects nothing. The Linux job has twenty minutes, and the history it needs to
+# find main.
 name: gate
 
 on:
@@ -68,8 +69,8 @@ jobs:
       - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
           python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate, the engine's own run made on Linux alone
-        run: python -c "import sys; sys.path.insert(0, 'tools'); import gate; code, lines = gate.gate('.', differs=lambda root: (False, 'it is made on Linux alone (ADR-0006 D-3)')); print('\n'.join(line.encode('ascii', 'backslashreplace').decode('ascii') for line in lines)); sys.exit(code)"
+      - name: The gate
+        run: python tools/gate.py
 
   macos:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -89,5 +90,5 @@ jobs:
       - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
           python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate, the engine's own run made on Linux alone
-        run: python -c "import sys; sys.path.insert(0, 'tools'); import gate; code, lines = gate.gate('.', differs=lambda root: (False, 'it is made on Linux alone (ADR-0006 D-3)')); print('\n'.join(line.encode('ascii', 'backslashreplace').decode('ascii') for line in lines)); sys.exit(code)"
+      - name: The gate
+        run: python tools/gate.py

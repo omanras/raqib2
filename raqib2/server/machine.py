@@ -1,13 +1,25 @@
-"""Installing an endpoint from the console (ADR-0007 decisions 4 and 5): what the console knows of its own
-certificate and of the endpoint's bundle it holds, and the short script it makes for one machine.
+"""Installing an endpoint from the console (ADR-0007 decisions 4 and 5, with Amendment A): what the console knows of
+the certificate it serves and of the endpoint's bundle it holds - both read once, when it starts (A-1, A-7) - and
+the short script it makes for one machine.
+
+A-1: nothing of a request enters the script. The console's address written in it is one of the names the served
+certificate holds, chosen by the administrator on the page, and held to a closed form: a DNS name, or an IP
+address with no zone; a loopback name or address is never offered. Every other value is held to a closed form
+before it is written (make()).
 
 The script is run as root on the machine to be given its agent. Its first acts: a fixed PATH, / as its place, a
-mask that keeps what it writes to root. In a new folder only root reaches, it takes the console's certificate and
-refuses it unless its SHA-256 fingerprint is the one written in it; over that very connection, and only then, it
-sends the token and fetches the endpoint's bundle, and refuses the bundle unless its SHA-256 is the one written in
-it; then it runs the bundle's own install-agent.sh with the console's address, the certificate (where the console's
-is self-issued; else the machine's own store verifies it) and the token. The token is asked for on the terminal, or
-read from a file of root's that no other reads; it never stands on a command line (ADR-0004 A-4).
+mask that keeps what it writes to root. In a new folder only root reaches it opens one connection to the console
+and checks it (A-3): where the console's certificate is self-issued (made for itself), by its SHA-256 fingerprint
+alone, and it hands that certificate to the agent, which verifies by it alone; where the certificate is of an
+authority, by the machine's own store and the console's name, and the fingerprint is a second check on the same
+connection, and the agent verifies by that store (install-agent.sh --system-store removes a certificate an earlier
+install kept). Over that connection alone it sends the token and fetches the endpoint's bundle, no longer than its
+size and refused unless its SHA-256 is the one written; then it runs the bundle's own install-agent.sh. The token
+is asked for on the terminal - whose echo is given back on every way out (A-6) - or read from a file of root's that
+no other reads; it never stands on a command line (ADR-0004 A-4).
+
+A-6: the one command fetches the script from the console at an address good for the token's hour, checks it
+against the digest the page shows, and runs it.
 
 The standard library alone; nothing here reads a tenant's data.
 """
@@ -22,26 +34,41 @@ from raqib2 import __version__
 
 BUNDLE_NAME = "raqib2-%s-linux-agent"     # the endpoint's bundle, a folder; the console serves it as NAME.tar
 SCRIPT_NAME = "raqib2-add-machine.sh"
-HEREDOC = "RAQIB2_ADD_MACHINE"
+TARGET = "/root/" + SCRIPT_NAME           # where the one command writes the script on the other machine
+SCRIPT_PATH = "/api/v1/script/"           # A-6: the address of the script, good for its token's hour
 DNS = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}"
                  r"[A-Za-z0-9])?)*\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+VERSION = re.compile(r"[0-9][0-9A-Za-z.+]{0,40}\Z")
+FETCH_KEY = re.compile(r"[0-9a-f]{32}\.[A-Za-z0-9_-]{32,64}\Z")
+LOOPBACK_NAMES = ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback")
+WAYS = ("self", "store")                  # A-3: by the certificate alone, or by the machine's own store
 CERTIFICATE_MOST = 1024 * 1024
+BUNDLE_MOST = 256 * 1024 * 1024           # the most a bundle may be, read once at the console's start
+SCRIPT_MOST = 64 * 1024
+SAN = b"\x55\x1d\x11"                     # the OID of subjectAltName (id-ce, its seventeenth)
 
 # The fetch, run by the system's own python3 (-I, a clean environment). No single quote stands in it: the script
-# holds it between single quotes. Its codes: 3 the certificate refused, 4 the bundle refused, 5 the console refused,
-# 6 the console not reached.
+# holds it between single quotes. Its codes: 3 the console refused (its certificate), 4 the bundle refused, 5 the
+# console refused the token, 6 the console not reached.
 FETCH = """
 import hashlib, http.client, ssl, sys
-host, port, pin, digest, token_file, cert_out, bundle_out = sys.argv[1:8]
-most = 512 * 1024 * 1024
-context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-context.check_hostname = False
-context.verify_mode = ssl.CERT_NONE
+host, port, pin, digest, size, way, token_file, cert_out, bundle_out = sys.argv[1:10]
+size = int(size)
+if way == "store":
+    context = ssl.create_default_context()
+else:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 connection = http.client.HTTPSConnection(host, int(port), context=context, timeout=60)
 try:
     connection.connect()
+except ssl.SSLCertVerificationError as exc:
+    print("the console is not verified by the store of this machine for the name %s (%s); nothing was sent to it"
+          % (host, " ".join(str(exc.verify_message or exc).split())[:200]), file=sys.stderr)
+    sys.exit(3)
 except OSError as exc:
     print("the console could not be reached at %s port %s (%s)" % (host, port, type(exc).__name__), file=sys.stderr)
     sys.exit(6)
@@ -51,8 +78,9 @@ if said != pin:
     print("the certificate of the console is refused: its SHA-256 fingerprint is %s, not %s, the one written in this "
           "script; nothing was sent to it" % (said, pin), file=sys.stderr)
     sys.exit(3)
-with open(cert_out, "w", encoding="ascii") as handle:
-    handle.write(ssl.DER_cert_to_PEM_cert(der))
+if way == "self":
+    with open(cert_out, "w", encoding="ascii") as handle:
+        handle.write(ssl.DER_cert_to_PEM_cert(der))
 with open(token_file, "r", encoding="ascii") as handle:
     token = handle.readline().strip()
 try:
@@ -62,15 +90,20 @@ try:
         word = answer.read(4096).decode("ascii", "replace")[:300]
         print("the console refused the bundle: %d %s" % (answer.status, word), file=sys.stderr)
         sys.exit(5)
-    hashed, size = hashlib.sha256(), 0
+    length = answer.getheader("content-length") or ""
+    if not length.isdigit() or int(length) > size:
+        print("the bundle is refused: the console says %s bytes, past its size, %d" % (length[:20] or "no length",
+              size), file=sys.stderr)
+        sys.exit(4)
+    hashed, got = hashlib.sha256(), 0
     with open(bundle_out, "wb") as handle:
         while True:
             part = answer.read(65536)
             if not part:
                 break
-            size += len(part)
-            if size > most:
-                print("the bundle is refused: it is longer than %d bytes" % most, file=sys.stderr)
+            got += len(part)
+            if got > size:
+                print("the bundle is refused: it is longer than its size, %d bytes" % size, file=sys.stderr)
                 sys.exit(4)
             hashed.update(part)
             handle.write(part)
@@ -89,14 +122,15 @@ SCRIPT = r"""#!/bin/sh
 #
 #   sudo sh raqib2-add-machine.sh [--token-file FILE] [--name NAME]
 #
-# It asks for the enrolment token on the terminal (it is not shown as typed), or reads it from --token-file FILE, a
-# file of root's that no other can read; the token never stands on a command line. Its first acts: a fixed PATH,
-# and / as its place. In a new folder only root can reach, it takes the console's certificate and refuses it
-# unless its SHA-256 fingerprint is @@FINGERPRINT@@;
-# over that connection alone it sends the token and fetches the endpoint's bundle, and refuses it unless its
-# SHA-256 is @@DIGEST@@;
-# then it runs the bundle's own install-agent.sh with the console's address, the certificate and the token. The
-# folder, and the token with it, is removed at its end.
+# It asks for the enrolment token on the terminal (it is not shown as typed; the echo is given back on every way
+# out), or reads it from --token-file FILE, a file of root's that no other can read; the token never stands on a
+# command line. Its first acts: a fixed PATH, and / as its place. In a new folder only root can reach, it opens one
+# connection to the console and checks it: @@WAY_SAID@@
+# Its SHA-256 fingerprint must be @@FINGERPRINT@@.
+# Over that connection alone it sends the token and fetches the endpoint's bundle, at most @@SIZE@@ bytes, and
+# refuses it unless its SHA-256 is @@DIGEST@@;
+# then it runs the bundle's own install-agent.sh with the console's address and the token. The folder, and the
+# token with it, is removed at its end.
 #
 # --root DIR writes everything under DIR instead of / (a test), with --no-systemd, the word that stops the install
 # before systemd; the word is refused at the real root.
@@ -111,16 +145,25 @@ HOST='@@HOST@@'
 PORT='@@PORT@@'
 FINGERPRINT='@@FINGERPRINT@@'
 DIGEST='@@DIGEST@@'
+SIZE='@@SIZE@@'
 BUNDLE='@@BUNDLE@@'
-GIVE_CA='@@GIVE_CA@@'
+WAY='@@WAY@@'
 FETCH='@@FETCH@@'
 
 me="raqib2 add-machine"
 SAFE_PATH=/usr/sbin:/usr/bin:/sbin:/bin
+work="" echo_off=""
 say() { printf '%s: %s\n' "$me" "$*"; }
 refuse() { printf '%s: refused: %s\n' "$me" "$*" >&2; exit 2; }
 value() { [ "$#" -ge 2 ] || refuse "$1 needs a value"; }
 clean() { env -i PATH="$SAFE_PATH" LANG=C.UTF-8 "$@"; }
+# On every way out: the terminal's echo given back, where it was taken; the folder, and the token in it, removed.
+ending() {
+    if [ -n "$echo_off" ]; then stty echo < /dev/tty 2>/dev/null || true; fi
+    if [ -n "$work" ]; then rm -rf -- "$work"; fi
+}
+trap ending EXIT
+trap 'exit 130' INT TERM HUP
 # judged FILE: FILE, resolved, and every folder above it are root's (under a root of a test, the runner's) and
 # can be written by no other; the folders above a root of a test are the test's, and are not judged.
 judged() {
@@ -163,7 +206,7 @@ main() {
     fi
     runner=$(id -u)
     who=$("$r/usr/bin/id" -u 2>/dev/null) || refuse "$r/usr/bin/id did not say who runs this"
-    [ "$who" = 0 ] || refuse "run it as root (sudo sh $0 ...): it asks for no elevation itself"
+    [ "$who" = 0 ] || refuse "run it as root (sudo sh $SCRIPT_NAME_SAID ...): it asks for no elevation itself"
     py="$r/usr/bin/python3"
     judged "$py" || refuse "the system's Python, $py: $why (on Debian and Ubuntu, the package python3)"
     if [ -n "$token_file" ]; then
@@ -177,34 +220,38 @@ main() {
 
     mkdir -p "$r/var/tmp"
     work=$(mktemp -d "$r/var/tmp/raqib2-add-machine.XXXXXX")
-    trap 'rm -rf -- "$work"' EXIT
-    trap 'exit 130' INT TERM HUP
     if [ -n "$token_file" ]; then
         IFS= read -r token < "$token_file" || [ -n "${token-}" ] || refuse "--token-file: $token_file holds no token on its first line"
     else
-        printf '%s' "$me: the enrolment token (made on the console's Enrolment page; it is not shown as typed): " > /dev/tty
+        echo_off=1
         stty -echo < /dev/tty 2>/dev/null || true
+        printf '%s' "$me: the enrolment token (made on the console's Enrolment page; it is not shown as typed): " > /dev/tty
         IFS= read -r token < /dev/tty || token=""
         stty echo < /dev/tty 2>/dev/null || true
+        echo_off=""
         printf '\n' > /dev/tty
     fi
     case "$token" in ''|*[!A-Za-z0-9._-]*) refuse "the token: the value the console showed, of letters, digits and ._- alone" ;; esac
     printf '%s\n' "$token" > "$work/token"
     token=""
 
-    say "the console: $SERVER; its certificate is taken and checked against the fingerprint written here"
+    if [ "$WAY" = store ]; then
+        say "the console: $SERVER; it is checked by this machine's own store and by the fingerprint written here"
+    else
+        say "the console: $SERVER; its certificate, made for itself, is checked by the fingerprint written here"
+    fi
     set +e
-    clean "$py" -I -c "$FETCH" "$HOST" "$PORT" "$FINGERPRINT" "$DIGEST" "$work/token" "$work/console.crt" "$work/bundle.tar"
+    clean "$py" -I -c "$FETCH" "$HOST" "$PORT" "$FINGERPRINT" "$DIGEST" "$SIZE" "$WAY" "$work/token" "$work/console.crt" "$work/bundle.tar"
     code=$?
     set -e
     case "$code" in
         0) ;;
-        3) refuse "the console's certificate is not the one this script was made for (above); nothing was sent to it and nothing was installed" ;;
+        3) refuse "the console is not the one this script was made for (above); nothing was sent to it and nothing was installed" ;;
         4) refuse "the endpoint's bundle is not the one this script was made for (above); nothing was installed" ;;
         5) refuse "the console refused the bundle (above): a token not good - used, ended or withdrawn - or none of its number; nothing was installed" ;;
         *) refuse "the console could not be reached or read (above); nothing was installed" ;;
     esac
-    say "the certificate's fingerprint and the bundle's SHA-256 are the ones written here"
+    say "the console and the bundle are the ones written here"
     odd=$(tar -t -f "$work/bundle.tar" | while IFS= read -r member; do
         case "$member" in
             *..*|/*) printf '%s\n' "$member"; break ;;
@@ -217,10 +264,12 @@ main() {
     tar -x -f "$work/bundle.tar" -C "$work/b" --no-same-owner --no-same-permissions
     [ -f "$work/b/$BUNDLE/install-agent.sh" ] || refuse "the bundle holds no install-agent.sh; nothing was installed"
     set -- --server "$SERVER" --token-file "$work/token"
-    if [ "$GIVE_CA" = yes ]; then
+    if [ "$WAY" = self ]; then
         set -- "$@" --ca "$work/console.crt"
+        say "the agent verifies the console by its certificate alone, the one checked here"
     else
-        say "the console's certificate is of the organisation's own authority: the agent verifies it by this machine's own store, where that authority must be"
+        set -- "$@" --system-store
+        say "the agent verifies the console by this machine's own store, as was done here; a certificate an earlier install kept is removed"
     fi
     if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
     if [ -n "$r" ]; then set -- "$@" --root "$r" --no-systemd; fi
@@ -231,12 +280,28 @@ main() {
 main "$@"; exit "$?"
 """
 
+# A-6: the one command. Its python fetches the script by one connection, checked as the script checks its own, and
+# refuses it unless its SHA-256 is the digest the page shows; no double quote, dollar, backquote or exclamation
+# mark stands in it, so that the shell it is pasted into reads it as it is.
+COMMAND = ("sudo python3 -I -c \"import hashlib,http.client,os,ssl,sys;c=@@CONTEXT@@;"
+           "c.minimum_version=ssl.TLSVersion.TLSv1_2;k=http.client.HTTPSConnection('@@HOST@@',@@PORT@@,context=c,"
+           "timeout=60);k.connect();hashlib.sha256(k.sock.getpeercert(True)).hexdigest()=='@@FINGERPRINT@@' or "
+           "sys.exit('raqib2: refused: the console is not the one of this page');k.request('GET','@@PATH@@');"
+           "r=k.getresponse();d=r.read(@@MOST@@);r.status==200 and hashlib.sha256(d).hexdigest()=='@@DIGEST@@' or "
+           "sys.exit('raqib2: refused: the script is not the one of this page');f=os.open('@@TARGET@@',"
+           "os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o700);os.write(f,d);os.close(f)\" && "
+           "sudo sh @@TARGET@@\n")
+CONTEXTS = {"store": "ssl.create_default_context()",
+            "self": "ssl._create_unverified_context()"}
+
 
 class Refused(Exception):
     """A script cannot be made: its words are words.py's, named by the key it carries."""
 
 
 def bundle_name(version=__version__):
+    if not isinstance(version, str) or not VERSION.match(version):
+        raise Refused("NO_BUNDLE")
     return BUNDLE_NAME % version
 
 
@@ -255,10 +320,36 @@ def _der(data, at):
     return tag, at, at + length
 
 
+def _children(data, start, stop, most=64):
+    at, seen = start, 0
+    while at < stop and seen < most:
+        tag, begin, end = _der(data, at)
+        yield tag, begin, end
+        at, seen = end, seen + 1
+
+
+def _names(der, extensions):
+    """The DNS names and IP addresses of the subjectAltName among a certificate's extensions, as texts."""
+    names = []
+    _tag, start, stop = _der(der, extensions)
+    for _tag, begin, end in _children(der, start, stop):
+        items = list(_children(der, begin, end, 3))
+        if not items or der[items[0][1]:items[0][2]] != SAN:
+            continue
+        _tag, value, _end = items[-1]
+        _tag, first, last = _der(der, value)
+        for tag, b, e in _children(der, first, last):
+            if tag == 0x82:
+                names.append(der[b:e].decode("ascii", "replace"))
+            elif tag == 0x87 and e - b in (4, 16):
+                names.append(str(ipaddress.ip_address(der[b:e])))
+    return names
+
+
 def certificate_facts(path):
-    """The console's certificate, the first of the PEM file at path: {fingerprint (SHA-256 of its DER, hex),
-    self_issued (its issuer is its subject: made by install-server.sh --self-signed, or of no authority)}; None
-    where it is not read."""
+    """The console's certificate, the first of the PEM file at path, read once when the console starts (A-1):
+    {fingerprint (SHA-256 of its DER, hex), self_issued (its issuer is its subject: a certificate made for itself),
+    names (the DNS names and IP addresses its subjectAltName holds)}; None where it is not read."""
     try:
         with open(path, "rb") as handle:
             text = handle.read(CERTIFICATE_MOST).decode("ascii", "replace")
@@ -267,17 +358,18 @@ def certificate_facts(path):
         der = ssl.PEM_cert_to_DER_cert(text[begin:end] + "\n")
         _tag, start, stop = _der(der, 0)
         _tag, start, stop = _der(der, start)
-        parts, at = [], start
-        while at < stop and len(parts) < 7:
-            tag, value, after = _der(der, at)
-            parts.append((tag, der[value:after]))
-            at = after
+        parts = [(tag, b, e) for tag, b, e in _children(der, start, stop, 12)]
         if parts and parts[0][0] == 0xA0:
             parts = parts[1:]
-        if len(parts) < 5:
+        if len(parts) < 6:
             return None
-        return {"fingerprint": hashlib.sha256(der).hexdigest(), "self_issued": parts[2][1] == parts[4][1]}
-    except (OSError, ValueError):
+        names = []
+        for tag, b, _e in parts[6:]:
+            if tag == 0xA3:
+                names = _names(der, b)
+        return {"fingerprint": hashlib.sha256(der).hexdigest(),
+                "self_issued": der[parts[2][1]:parts[2][2]] == der[parts[4][1]:parts[4][2]], "names": names}
+    except (OSError, ValueError, IndexError):
         return None
 
 
@@ -286,9 +378,37 @@ def colons(fingerprint):
     return ":".join(fingerprint[i:i + 2] for i in range(0, len(fingerprint), 2)).upper()
 
 
+def address_form(text):
+    """A-1: the closed form of an address a script may hold - a DNS name (lower case), or an IP address with no
+    zone - that is not a loopback name or address; None for anything else."""
+    if not isinstance(text, str) or not text.isascii() or "%" in text or not 0 < len(text) <= 253:
+        return None
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        address = None
+    if address is not None:
+        return None if address.is_loopback or address.is_unspecified else str(address)
+    name = text.lower()
+    if not DNS.match(name) or name in LOOPBACK_NAMES or name.endswith(".localhost"):
+        return None
+    return name
+
+
+def offered(facts):
+    """The addresses the page offers: the certificate's names of the closed form, each once, in its order."""
+    found = []
+    for name in (facts or {}).get("names", []):
+        form = address_form(name)
+        if form is not None and form not in found:
+            found.append(form)
+    return found
+
+
 def endpoint_bundle(folder, version=__version__):
-    """ADR-0007 decision 5: the endpoint's bundle of this number in folder - {path, name, file, digest} - or Refused
-    with the key of its words: none given, none there, or one that does not match its digest file."""
+    """ADR-0007 decision 5 and A-7, read once when the console starts: the endpoint's bundle of this number in folder
+    - {name, file, digest, data} - or Refused with the key of its words: none given, none of this number there
+    (A-9), or one that does not match its digest file."""
     if not folder:
         raise Refused("NO_BUNDLE")
     name = bundle_name(version)
@@ -296,47 +416,60 @@ def endpoint_bundle(folder, version=__version__):
     try:
         with open(path + ".sha256", "rb") as handle:
             said = handle.read(4096).decode("ascii", "replace").split()
-        hashed = hashlib.sha256()
         with open(path, "rb") as handle:
-            for part in iter(lambda: handle.read(1024 * 1024), b""):
-                hashed.update(part)
+            data = handle.read(BUNDLE_MOST + 1)
     except OSError:
         raise Refused("NO_BUNDLE") from None
-    digest = hashed.hexdigest()
-    if not said or said[0] != digest:
+    digest = hashlib.sha256(data).hexdigest()
+    if len(data) > BUNDLE_MOST or not data or not said or said[0] != digest:
         raise Refused("BUNDLE_DIFFERS")
-    return {"path": path, "name": name, "file": name + ".tar", "digest": digest}
+    return {"name": name, "file": name + ".tar", "digest": digest, "data": data}
 
 
-def host_of(host):
-    """A host the script may hold: a name of letters, digits and - in labels, or an IP address; else None."""
-    if not isinstance(host, str) or not host:
-        return None
-    try:
-        return str(ipaddress.ip_address(host))
-    except ValueError:
-        return host if DNS.match(host) else None
-
-
-def make(host, port, facts, bundle, version=__version__):
-    """The script for one machine, to reach the console at host:port (as the administrator's browser reached it),
-    pinned to the certificate's fingerprint and to the bundle's digest."""
-    host = host_of(host)
-    if host is None or not (isinstance(port, int) and 0 < port < 65536):
+def make(address, port, facts, bundle, version=__version__):
+    """The script for one machine, to reach the console at an address its certificate holds, chosen on the page, at
+    the port it listens on. Every value written is held to its closed form first (A-1); Refused where one is not."""
+    host = address_form(address)
+    if host is None or host not in offered(facts):
+        raise Refused("ADDRESS_NOT_OFFERED")
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         raise Refused("HOST_NOT_TAKEN")
-    if not HEX64.match(facts["fingerprint"]) or not HEX64.match(bundle["digest"]):
+    size = len(bundle.get("data", b""))
+    if not (isinstance(facts.get("fingerprint"), str) and HEX64.match(facts["fingerprint"])
+            and isinstance(bundle.get("digest"), str) and HEX64.match(bundle["digest"])
+            and 0 < size <= BUNDLE_MOST and bundle.get("name") == bundle_name(version)
+            and isinstance(facts.get("self_issued"), bool)):
         raise Refused("BUNDLE_DIFFERS")
+    way = "self" if facts["self_issued"] else "store"
     shown = "[%s]" % host if ":" in host else host
-    server = "https" + "://" + "%s:%d" % (shown, port)
+    way_said = ("the certificate is the console's own, made for itself: it is checked by its fingerprint alone, and "
+                "handed to the agent, which verifies the console by it alone." if way == "self" else
+                "the certificate is of an authority: it is checked by this machine's own store and the console's "
+                "name, and by its fingerprint; the agent verifies the console by that store.")
     text = SCRIPT
-    for key, value in (("FETCH", FETCH), ("SERVER", server), ("HOST", host), ("PORT", str(port)),
-                       ("FINGERPRINT", facts["fingerprint"]), ("DIGEST", bundle["digest"]),
-                       ("BUNDLE", bundle["name"]), ("GIVE_CA", "yes" if facts["self_issued"] else "no"),
+    for key, value in (("FETCH", FETCH), ("SERVER", "https" + "://" + "%s:%d" % (shown, port)), ("HOST", host),
+                       ("PORT", str(port)), ("FINGERPRINT", facts["fingerprint"]), ("DIGEST", bundle["digest"]),
+                       ("SIZE", str(size)), ("BUNDLE", bundle["name"]), ("WAY", way), ("WAY_SAID", way_said),
                        ("VERSION", version)):
         text = text.replace("@@%s@@" % key, value)
+    return text.replace("$SCRIPT_NAME_SAID", SCRIPT_NAME)
+
+
+def way_of(facts):
+    return "self" if facts["self_issued"] else "store"
+
+
+def command(address, port, facts, script, key):
+    """A-6: the one command for the other machine: it fetches the script at the address good for the token's hour
+    (key: TENANT.RANDOM), checks it against the digest the page shows, writes it where root alone writes, runs it."""
+    host = address_form(address)
+    if host is None or host not in offered(facts) or not FETCH_KEY.match(key or "") or not HEX64.match(
+            facts["fingerprint"]) or isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+        raise Refused("ADDRESS_NOT_OFFERED")
+    text = COMMAND
+    for name, value in (("CONTEXT", CONTEXTS[way_of(facts)]), ("HOST", host), ("PORT", str(port)),
+                        ("FINGERPRINT", facts["fingerprint"]), ("PATH", SCRIPT_PATH + key),
+                        ("MOST", str(SCRIPT_MOST)), ("DIGEST", hashlib.sha256(script.encode("ascii")).hexdigest()),
+                        ("TARGET", TARGET)):
+        text = text.replace("@@%s@@" % name, value)
     return text
-
-
-def command(script):
-    """The script as one command to paste into a terminal of the machine: the shell reads it from what follows."""
-    return "sudo sh -s <<'%s'\n%s%s\n" % (HEREDOC, script, HEREDOC)

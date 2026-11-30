@@ -112,6 +112,13 @@ main() {
         fi
         unmark "wrote /opt/raqib2/$role"
     fi
+    if [ "$role" = server ] && listed /opt/raqib2/bundles; then   # ADR-0007 A-2: root's own folder
+        if [ -e "$r/opt/raqib2/bundles" ]; then
+            rm -rf -- "$r/opt/raqib2/bundles"
+            say "removed: the endpoint's bundle $r/opt/raqib2/bundles"
+        fi
+        unmark "wrote /opt/raqib2/bundles"
+    fi
     for file in server.env server.crt server.key agent-ca.pem; do
         if listed "/etc/raqib2/$file"; then
             if [ -e "$etc/$file" ]; then

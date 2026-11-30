@@ -93,31 +93,14 @@ def test_the_linux_job_ends_after_twenty_minutes_and_the_others_after_ten(name):
 
 
 GATE = "run: python tools/gate.py"
-GATE_LINUX_ALONE = (
-    "run: python -c \"import sys; sys.path.insert(0, 'tools'); import gate; code, lines = gate.gate('.', differs=lambda "
-    "root: (False, 'it is made on Linux alone (ADR-0006 D-3)')); print('\\n'.join(line.encode('ascii', "
-    "'backslashreplace').decode('ascii') for line in lines)); sys.exit(code)\"")
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
-def test_the_engine_s_own_run_is_made_on_linux_alone_by_the_gate_s_own_word(name):
-    lines = jobs()[name]
-    if name == "linux":
-        assert GATE in lines and GATE_LINUX_ALONE not in lines
-    else:
-        assert GATE not in lines and GATE_LINUX_ALONE in lines
-
-
-def test_the_gate_s_word_the_other_systems_give_is_the_one_its_run_takes(monkeypatch):
-    import sys
-    sys.path.insert(0, os.path.join(ROOT, "tools"))
-    try:
-        import gate
-    finally:
-        sys.path.pop(0)
-    import inspect
-    assert "differs" in inspect.signature(gate.gate).parameters
-    assert "differs" in inspect.signature(gate.check_tests).parameters
+def test_each_job_runs_the_gate_as_it_is_and_the_workflow_injects_nothing(name):
+    # ADR-0007 A-8: the engine's run on Linux alone is the gate's own rule (tests/test_gate_engine_run.py)
+    assert GATE in jobs()[name]
+    assert "differs=" not in TEXT and "import gate" not in TEXT and "python -c" not in "".join(
+        line for line in jobs()[name] if "gate" in line)
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
@@ -143,7 +126,7 @@ def test_each_job_checks_out_without_line_ending_conversion_then_installs_then_r
     checkout = lines.index("uses: actions/checkout@v4")
     python = lines.index('python-version: "3.12"')
     installs = [i for i, line in enumerate(lines) if "pip" in line and "install" in line]
-    gate_run = lines.index(GATE if name == "linux" else GATE_LINUX_ALONE)
+    gate_run = lines.index(GATE)
     assert len(installs) == 1
     assert no_conversion < checkout < python < installs[0] < gate_run
 

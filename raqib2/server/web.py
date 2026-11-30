@@ -126,7 +126,7 @@ SEQ = re.compile(r"[0-9]{1,18}\Z")
 METHODS = ("GET", "HEAD", "POST")
 PATHS = ("/", "/first-run", "/sign-in", "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
          "/enrolment", "/enrolment/add-machine.sh", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
-         "/api/v1/beat", "/api/v1/bundle")
+         "/api/v1/beat", "/api/v1/bundle", "/api/v1/script")
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -297,6 +297,12 @@ class Console:
         self.store = s
         self.origin = origin
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
+        # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start
+        self.facts = machine.certificate_facts(cert) if cert else None
+        try:
+            self.bundle, self.bundle_said = machine.endpoint_bundle(bundles), None
+        except machine.Refused as exc:
+            self.bundle, self.bundle_said = None, exc.args[0]
         self.closed = False
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
@@ -312,7 +318,7 @@ class Console:
                 Route("/fleet", self.route(self.fleet, seated=True), methods=["GET"]),
                 Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET", "POST"]),
                 Route("/enrolment", self.route(self.enrolment, seated=True), methods=["GET", "POST"]),
-                Route("/enrolment/add-machine.sh", self.route(self.machine_script, seated=True), methods=["GET"]),
+                Route("/enrolment/add-machine.sh", self.route(self.machine_download, seated=True), methods=["GET"]),
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
@@ -597,7 +603,8 @@ class Console:
                  "blind_count": blind_named(held["blind"]),
                  "waiting": held["waiting"], "more": held["more"], "file": held["file"],
                  "identity": json.loads(held["identity"]) if held["identity"] else None,
-                 "identity_at": held["identity_at"], "origin": held["origin"], "origin_at": held["origin_at"]}
+                 "identity_at": held["identity_at"], "origin": held["origin"], "origin_at": held["origin_at"],
+                 "address": held["address"]}
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
                          enrolled=enrolled, server=server, may=may, message=message, tone=tone,
@@ -646,22 +653,32 @@ class Console:
                                          (seat.account, words.record_token_made(digest[:MARK], int(hours),
                                                                                 int(uses))))
                     made, message = "%s.%s" % (seat.tenant, secret), words.TOKEN_MADE
-            elif act == "machine":   # ADR-0007 decision 4
+            elif act == "machine":   # ADR-0007 decision 4 and A-1: an address the served certificate names
+                address = field(form, "address", store.NAME)
                 try:
                     if field(form, "system", store.WORD) != "linux":
                         raise machine.Refused("MACHINE_SYSTEM_WRONG")
-                    script, facts, bundle = self.machine_ready(request)
+                    offered = self.machine_offered()
+                    if address not in offered:
+                        raise machine.Refused("ADDRESS_NOT_OFFERED")
+                    script = self.machine_script(address)
                 except machine.Refused as exc:
                     message, tone, status = getattr(words, exc.args[0]), "alarm", 400
                 else:
-                    secret = secrets.token_urlsafe(TOKEN_BYTES)
+                    secret, fetch = secrets.token_urlsafe(TOKEN_BYTES), secrets.token_urlsafe(TOKEN_BYTES)
                     digest = store.digest_of(secret)
                     self.store.token_add(seat.tenant, digest, written(t + MACHINE_HOURS * 3600), 1, at,
-                                         (seat.account, words.record_machine_token(digest[:MARK], "linux")))
+                                         (seat.account, words.record_machine_token(digest[:MARK], "linux", address)),
+                                         address=address, fetch=store.digest_of(fetch))
                     made, message = "%s.%s" % (seat.tenant, secret), words.MACHINE_MADE
-                    machine_made = {"script": script, "command": machine.command(script),
-                                    "checks": words.machine_checks(machine.colons(facts["fingerprint"]),
-                                                                   bundle["digest"], facts["self_issued"])}
+                    key = "%s.%s" % (seat.tenant, fetch)
+                    machine_made = {"script": script, "address": address,
+                                    "command": machine.command(address, self.listen[1], self.facts, script, key),
+                                    "digest": hashlib.sha256(script.encode("ascii")).hexdigest(),
+                                    "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode(
+                                        {"address": address}),
+                                    "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
+                                                                   self.bundle["digest"], self.facts["self_issued"])}
             elif act == "withdraw":
                 digest = field(form, "token", store.DIGEST)
                 try:
@@ -697,19 +714,21 @@ class Console:
                          "left": words.token_left(token["uses"] - token["used"], token["uses"]),
                          "withdrawn": token["withdrawn"]})
         try:
-            _script, facts, _bundle = self.machine_ready(request)
-            machine_said = None
-            fingerprint = machine.colons(facts["fingerprint"])
+            offered, machine_said = self.machine_offered(), None
+            fingerprint = machine.colons(self.facts["fingerprint"])
+            way = words.machine_way(self.facts["self_issued"])
         except machine.Refused as exc:
-            machine_said, fingerprint = getattr(words, exc.args[0]), None
+            offered, machine_said, fingerprint, way = [], getattr(words, exc.args[0]), None, None
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
-                         machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint)
+                         machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint,
+                         offered=offered, way=way)
 
-    def machine_ready(self, request):
-        """ADR-0007 decisions 4 and 5: (the script, the certificate's facts, the bundle) for a machine to reach this
-        console as this request reached it; machine.Refused, with the key of its words, where none can be made."""
+    def machine_offered(self):
+        """ADR-0007 decisions 4, 5 and A-1: the addresses a script may be made for - the names the served
+        certificate holds, of their closed form, no loopback - or machine.Refused with the key of its words. Nothing
+        of a request is read here."""
         if self.origin is not None:
             raise machine.Refused("BEHIND_ORIGIN")
         try:
@@ -718,29 +737,32 @@ class Console:
             loopback = True
         if self.cert is None or loopback:
             raise machine.Refused("LOOPBACK_ALONE")
-        facts = machine.certificate_facts(self.cert)
-        if facts is None:
+        if self.facts is None:
             raise machine.Refused("CERTIFICATE_NOT_READ")
-        bundle = machine.endpoint_bundle(self.bundles)
-        host = request.url.hostname or ""
-        try:
-            reached_by_loopback = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            reached_by_loopback = host.lower() == "localhost"
-        if reached_by_loopback:
-            raise machine.Refused("REACHED_BY_LOOPBACK")
-        return machine.make(host, request.url.port or 443, facts, bundle), facts, bundle
+        if self.bundle is None:
+            raise machine.Refused(self.bundle_said or "NO_BUNDLE")
+        offered = machine.offered(self.facts)
+        if not offered:
+            raise machine.Refused("NO_ADDRESS")
+        return offered
 
-    def machine_script(self, request, form, seat):
-        """ADR-0007 decision 4: the script, to download. It holds no token: its fingerprint and digest alone."""
+    def machine_script(self, address):
+        """The script for a machine to reach this console at an address its certificate names (A-1)."""
+        if address not in self.machine_offered():
+            raise machine.Refused("ADDRESS_NOT_OFFERED")
+        return machine.make(address, self.listen[1], self.facts, self.bundle)
+
+    def machine_download(self, request, form, seat):
+        """ADR-0007 decision 4: the script, to download, for an address offered. It holds no token."""
         if seat.role not in CAN["token_add"]:
             raise HTTPException(403)
         try:
-            script, _facts, _bundle = self.machine_ready(request)
+            script = self.machine_script(request.query_params.get("address", "")[:store.NAME])
         except machine.Refused:
             raise HTTPException(404) from None
         return Response(script.encode("ascii"), media_type="text/x-shellscript; charset=us-ascii", headers={
             "content-disposition": "attachment; filename=%s" % machine.SCRIPT_NAME})
+
 
     def record(self, request, form, seat):
         before = seq_param(request, "before")
@@ -824,8 +846,10 @@ class Guard:
                 said["status"] = message["status"]
             await send(message)
 
+        path = str(scope.get("path", ""))
+        path = machine.SCRIPT_PATH.rstrip("/") if path.startswith(machine.SCRIPT_PATH) else path   # no key logged
         where = "%s %s" % (scope.get("method") if scope.get("method") in METHODS else "-",
-                           scope.get("path") if scope.get("path") in PATHS else words.OTHER_PATH)
+                           path if path in PATHS else words.OTHER_PATH)
         inner = self.api if self.api is not None and str(scope.get("path", "")).startswith("/api/") else self.inner
         try:
             await inner(scope, receive, sending)

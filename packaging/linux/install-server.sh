@@ -31,9 +31,10 @@
 # Without a certificate, or with --origin, the console listens on loopback alone.
 #
 # ADR-0007 decision 5: the server's bundle carries the endpoint's bundle of the same number under endpoint/ (a tar
-# file and its .sha256); it is placed in the state, /var/lib/raqib2/bundles (raqib2's), checked against its digest,
-# and the console is run with --bundles there, so that its Enrolment page gives other machines their agent. A
-# bundle that carries none is said, and the console's page says what to give it.
+# file and its .sha256); it is checked against its digest, placed in /opt/raqib2/bundles (root's), and the
+# console is run with --bundles there, so that its Enrolment page gives other machines their agent. A
+# bundle that carries none is said, and the console's page says what to give it. A-2: it lies in /opt/raqib2/bundles,
+# root's own, outside the state: the service reads it and root alone writes it.
 #
 # The database: SQLite under /var/lib/raqib2 unless --db-file FILE names a file (root's, read by no other) whose
 # first line is the URL, or the variable RAQIB2_DB holds it. The URL stands on no command line. A SQLite URL
@@ -287,6 +288,8 @@ main() {
         judged "$markfile" || refuse "$markfile, the mark of what an install of ours wrote: $why"
     fi
     if [ -e "$venv" ] && ! listed /opt/raqib2/server; then refuse "$venv is there and is not an install of ours: not touched"; fi
+    bundles="$r/opt/raqib2/bundles"
+    if { [ -e "$bundles" ] || [ -L "$bundles" ]; } && ! listed /opt/raqib2/bundles; then refuse "$bundles is there and is not an install of ours: not touched"; fi
     if [ -e "$state" ] && ! listed /var/lib/raqib2; then refuse "$state is there and was not made by an install of ours: not touched"; fi
     if [ -e "$envfile" ] && ! listed /etc/raqib2/server.env; then refuse "$envfile is there and is not ours: not touched"; fi
     if [ -e "$unit" ]; then
@@ -447,6 +450,8 @@ main() {
     say "the environment file: $envfile (0600, root's alone)"
 
     args="--listen $listen"
+    # ADR-0007 A-2: the endpoint's bundle and its digest in a folder of root's own, outside the console's state:
+    # read by the service, written by root alone, made under a new name and then put in its place.
     agent_tar=""
     for file in "$b/endpoint/"*.tar; do
         if [ -f "$file" ]; then agent_tar=$file; fi
@@ -456,18 +461,20 @@ main() {
         [ "$tar_name" = "raqib2-$version-linux-agent.tar" ] || refuse "the endpoint's bundle the server's carries, $tar_name, is not of its number $version"
         read -r tar_sum _rest < "$agent_tar.sha256" || refuse "the endpoint's bundle carries no digest beside it"
         [ "$(sha256sum -- "$agent_tar" | cut -d ' ' -f 1)" = "$tar_sum" ] || refuse "the endpoint's bundle does not match its digest"
-        mkdir -p -m 700 -- "$state/bundles"
-        for file in "$state/bundles/"raqib2-*-linux-agent.tar*; do
-            if [ -f "$file" ]; then rm -f -- "$file"; fi
-        done
-        cp -- "$agent_tar" "$state/bundles/$tar_name.new"
-        cp -- "$agent_tar.sha256" "$state/bundles/$tar_name.sha256.new"
-        chmod 600 "$state/bundles/$tar_name.new" "$state/bundles/$tar_name.sha256.new"
-        mv -f -- "$state/bundles/$tar_name.new" "$state/bundles/$tar_name"
-        mv -f -- "$state/bundles/$tar_name.sha256.new" "$state/bundles/$tar_name.sha256"
-        if [ -n "$real" ]; then system chown -R raqib2:raqib2 "$state/bundles"; fi
-        args="$args --bundles /var/lib/raqib2/bundles"
-        say "the endpoint's bundle of this number: placed in $state/bundles (SHA-256 $tar_sum); the console's Enrolment page gives other machines their agent from it"
+        mark_add "wrote /opt/raqib2/bundles"
+        new=$(mktemp -d "$r/opt/raqib2/.bundles.new.XXXXXX")
+        cp -- "$agent_tar" "$agent_tar.sha256" "$new/"
+        chmod 644 "$new/$tar_name" "$new/$tar_name.sha256"
+        chmod 755 "$new"
+        if [ -e "$bundles" ]; then rm -rf -- "$bundles"; fi
+        mv -- "$new" "$bundles"
+        new=""
+        args="$args --bundles /opt/raqib2/bundles"
+        if [ -n "$real" ]; then
+            say "the endpoint's bundle of this number: placed in $bundles (root's, 0755, its files 0644: the console reads them, root alone writes them; SHA-256 $tar_sum)"
+        else
+            say "the endpoint's bundle of this number: placed in $bundles (0755, its files 0644; the runner's here, root's at the real root; SHA-256 $tar_sum)"
+        fi
     else
         say "this server's bundle carries no endpoint's bundle: the console's Enrolment page says what to give it"
     fi

@@ -447,7 +447,7 @@ def test_the_api_s_bounds_and_its_answers_each_a_word_of_its_own(alpha, clock, m
     heard.append(alpha["store"].endpoint(alpha["tenant"], "alpha-laptop.example")["heard"])
     assert heard == [clock()]   # heard, though its body was refused unread
     assert answer("lines", content=iter([b"x" * 65536] * 17))[0] == 413   # no length said: bounded as it streams
-    assert answer("beat", content=b"x" * (api.SMALL_MOST + 1))[0] == 413
+    assert answer("beat", content=b"x" * (api.SMALL_MOST + api.IDENTITY_BYTES + 1))[0] == 413   # ADR-0007 A-4
     assert answer("lines", {"run": "r", "from": 0, "lines": ["eA=="] * (api.LINES_MOST + 1)})[0] == 413
     for wrong in ({"run": "r" * 65, "from": 0, "lines": []}, {"run": "r", "from": -1, "lines": []},
                   {"run": "r", "from": True, "lines": []}, {"run": "r", "from": 0, "lines": ["not base64!"]},
@@ -625,12 +625,14 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     for function, _owner, method, first in found:
         if method in store.INSTALLATION:
             assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants")}, (function, method)
-        elif function in ("bind", "enrol", "tick", "bundle_of"):   # ADR-0007: the bundle is bound by its token, as enrol
+        elif function in ("bind", "enrol", "tick", "bundle_of", "script_of", "fetch"):   # ADR-0007: bound by a token
             assert first == "tenant", (function, method)
         else:
             assert first == "seat.tenant", (function, method, first)
     assert {m for f, _o, m, _a in found if f == "bind"} == {"credential", "heard"}
-    assert {m for f, _o, m, _a in found if f == "bundle_of"} == {"token_good"}   # it reads, and writes nothing
+    assert {m for f, _o, m, _a in found if f == "bundle_of"} == {"token_good"}   # A-7: and fetch() counts it
+    assert {m for f, _o, m, _a in found if f == "script_of"} == {"machine_token"}
+    assert {m for f, _o, m, _a in found if f == "fetch"} == {"token_fetched"}
     for name in ("web.py", "copy.py"):
         with open(os.path.join(ROOT, "raqib2", "server", name), encoding="ascii") as handle:
             assert "timer_tenants" not in handle.read(), name

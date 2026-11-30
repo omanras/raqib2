@@ -37,13 +37,15 @@
 <p>{{ w.MACHINE_TOKEN }}</p>
 <p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
 <p>{{ machine_made.checks }}</p>
-<p><a href="/enrolment/add-machine.sh" download>{{ w.MACHINE_DOWNLOAD }}</a> - {{ w.MACHINE_DOWNLOAD_SAYS }}</p>
+<p><a href="{{ machine_made.download }}" download>{{ w.MACHINE_DOWNLOAD }}</a> - {{ w.MACHINE_DOWNLOAD_SAYS }}</p>
 <p>{{ w.MACHINE_COMMAND }}</p>
 <pre class="mono script">{{ machine_made.command }}</pre>
+<p>{{ w.machine_digest(machine_made.digest) }}</p>
 {% elif machine_said %}
 <p class="notice alarm" role="alert">{{ machine_said }}</p>
 {% else %}
 <p>{{ w.MACHINE_FINGERPRINT }} <code class="mono">{{ fingerprint }}</code></p>
+<p>{{ way }}</p>
 <form method="post" action="/enrolment" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="machine">
@@ -51,6 +53,7 @@
 <label><input type="radio" name="system" value="linux" checked> {{ w.MACHINE_LINUX }}</label>
 <label><input type="radio" name="system" value="windows" disabled> {{ w.MACHINE_WINDOWS }}</label>
 </fieldset>
+<label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <button type="submit">{{ w.MACHINE_MAKE }}</button>
 </form>

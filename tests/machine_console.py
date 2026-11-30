@@ -1,23 +1,34 @@
-"""A stand-in for the system's python3 under a root of a test (ADR-0007 decision 4): it runs the script's fetch with
-this tree's console in the same process, over a socket pair - no port is opened. The console is the app over the
-test's own store, serving the certificate and key the test made; each request the fetch sends reaches the app
-whole, by the starlette test client.
+"""A stand-in for the system's python3 under a root of a test (ADR-0007 decision 4, A-6): it runs the fetch it is
+given - the script's, or the one command's - with this tree's console in the same process, over a socket pair: no
+port is opened. The console is the app over the test's own store, serving the certificate and key the test made;
+each request reaches the app whole, by the starlette test client. Every connection opened is counted (A-6: a test
+fails where a second is opened).
 
-    python -I machine_console.py TREE STORE_URL CERT KEY BUNDLES LOG -I -c CODE ARGS...
+    python -I machine_console.py CONFIG LOG -I -c CODE ARGS...
 
-It writes to LOG the arguments it was given (all but the code) and the paths the console was asked."""
+CONFIG is a JSON file: {tree, url, cert, key, bundles, refuse}; refuse: the console is not reached. It writes to LOG
+the arguments it was given (all but the code), each connection, and the paths the console was asked."""
 
+import json
 import os
 import socket
 import ssl
 import sys
 import threading
 
-tree, store_url, cert, key, bundles, log = sys.argv[1:7]
-given = sys.argv[7:]
-sys.path[:0] = [tree, os.path.join(tree, "engine")]
-with open(log, "a", encoding="utf-8") as handle:
-    handle.write("argv %s\n" % " ".join(given[:2] + given[3:]))
+config_path, log = sys.argv[1:3]
+given = sys.argv[3:]
+with open(config_path, encoding="utf-8") as handle:
+    config = json.load(handle)
+sys.path[:0] = [config["tree"], os.path.join(config["tree"], "engine")]
+
+
+def note(text):
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write(text + "\n")
+
+
+note("argv %s" % " ".join(given[:2] + given[3:]))
 if given[:2] != ["-I", "-c"]:
     sys.exit(9)
 
@@ -26,8 +37,8 @@ from starlette.testclient import TestClient  # noqa: E402
 from raqib2.server import store, web  # noqa: E402
 
 served = []
-s = store.open(store_url)
-console = TestClient(web.app(s, cert=cert, listen=("0.0.0.0", 8443), bundles=bundles),
+s = store.open(config["url"])
+console = TestClient(web.app(s, cert=config["cert"], listen=("0.0.0.0", 8443), bundles=config["bundles"]),
                      base_url="https://console.example:8443")
 
 
@@ -40,7 +51,7 @@ class Pair(socket.socket):
 
 def serve(end):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(cert, key)
+    context.load_cert_chain(config["cert"], config["key"])
     try:
         tls = context.wrap_socket(end, server_side=True)
         data = b""
@@ -62,6 +73,9 @@ def serve(end):
 
 
 def create_connection(address, *args, **kwargs):
+    note("connection %s %s" % address[:2])
+    if config.get("refuse"):
+        raise ConnectionRefusedError("the console of the test is not reached")
     mine, theirs = socket.socketpair()
     threading.Thread(target=serve, args=(theirs,), daemon=True).start()
     return Pair(fileno=mine.detach())
@@ -70,7 +84,6 @@ def create_connection(address, *args, **kwargs):
 socket.create_connection = create_connection
 sys.argv = ["-c"] + given[3:]
 try:
-    exec(compile(given[2], "<the script's fetch>", "exec"), {"__name__": "__main__"})
+    exec(compile(given[2], "<the fetch>", "exec"), {"__name__": "__main__"})
 finally:
-    with open(log, "a", encoding="utf-8") as handle:
-        handle.write("served %s\n" % ",".join(served))
+    note("served %s" % ",".join(served))

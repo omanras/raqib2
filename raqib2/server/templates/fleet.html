@@ -33,7 +33,7 @@
 <td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span></td>
 <td><a href="{{ r.href }}">{{ r.name }}</a></td>
 <td class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
-<td class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
+<td class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</td>
 <td class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
 <td class="time">{% if r.state == "silent" %}{{ w.silent_since(r.heard) }}{% else %}{{ r.heard }}{% endif %}</td>
 <td class="num">{{ r.since }}</td>
