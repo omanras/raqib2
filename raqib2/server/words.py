@@ -11,7 +11,7 @@ NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("enrolment", "Enrolment"),
        ("accounts", "Accounts"))
 TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
-          "provider": "Provider", "second-factor": "Second factor"}
+          "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server's clock"
@@ -274,7 +274,8 @@ def password_short(least):
 
 # --- before a session --------------------------------------------------------------------------------------------
 SIGN_IN = "Sign in"
-SIGN_IN_NAME = "Your name, as name@suffix (the name alone where the console serves one organisation)"
+SIGN_IN_NAME = "Your name, as name@suffix"
+SIGN_IN_NAME_PLAIN = "Your name"
 SIGN_IN_REFUSED = "The name or the password is not right."
 FIRST_RUN_DONE = "Made. Sign in as"
 
@@ -288,8 +289,7 @@ def sign_in_wait(seconds):
 
 
 FIRST_RUN = "First run"
-FIRST_RUN_SAYS = ("Give a one-time code - the one `raqib2 server init` printed, or one the provider gave for an "
-                  "organisation's first administrator - and make the account it is for. Each works once.")
+FIRST_RUN_SAYS = "Give the one-time code you were given, and make the account it is for. A code works once."
 CODE = "One-time code"
 FIRST_RUN_MAKE = "Make the first administrator"
 FIRST_RUN_REFUSED = "That is not the one-time code of this installation, or it was used."
@@ -524,7 +524,7 @@ LEAVE = "Leave"
 
 def customer_added(suffix):
     return ("The customer was made. Its first administrator is made on the first-run page with this one-time code, "
-            "shown once; its people sign in as name@%s:" % suffix)
+            "shown once and good for seven days; its people sign in as name@%s:" % suffix)
 
 
 def customer_alarms(events, findings):
@@ -540,8 +540,8 @@ def record_entered(operator, role, reason):
     return "the provider's operator %s entered as %s%s" % (operator, role, ": " + reason if reason else "")
 
 
-def record_left(operator, role):
-    return "the provider's operator %s left (in as %s)" % (operator, role)
+def record_left(operator, role, lapsed=False):
+    return "the provider's operator %s left (in as %s)%s" % (operator, role, ": its session lapsed" if lapsed else "")
 
 
 def record_customer_made(operator):
@@ -550,3 +550,75 @@ def record_customer_made(operator):
 
 def operator_who(name):
     return "%s@provider" % name
+
+
+# --- ADR-0008 Amendment A ---------------------------------------------------------------------------------------
+NAME_AT = "A name holds no @."
+FACTOR_NO_KEY = ("The console was started without the server's key that seals second factors (raqib2 server run "
+                 "--factor-key FILE): a second factor cannot be turned on, nor its codes read, until it is given.")
+FACTOR_TURN_OFF = "Turn the second factor off"
+FACTOR_TURNED_OFF = "Your second factor is off, and the act is in the record."
+RECORD_FACTOR_OFF = "second factor turned off"
+RECORD_CODE_WRONG = "a sign-in: the password was right and the code was not"
+FACTOR_RESET = "The second factor was reset, and the act is in the record."
+RESET_FACTOR = "Reset the second factor of another account"
+RESET = "Reset"
+ACCOUNT_NOT_HELD = "No other account of that name; nothing was changed."
+ENTER_MOVED = "The session was moved elsewhere at the same moment; it is not in this customer, and its record says so."
+CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open"}
+CUSTOMER_CODE = "First administrator's code"
+MAKE_CODE = "Make another"
+CODE_WITHDRAWN = "The code was withdrawn, and the act is in the records."
+CODE_NOT_OPEN = "No open code of that customer; nothing was changed."
+CODE_TAKEN = "Its first administrator was made: no other code is made."
+OPERATOR_CODE = "Make a code for a new operator"
+OPERATOR_CODE_MADE = ("A one-time code for a new operator, shown once and good for seven days: the operator gives it "
+                      "on the first-run page and chooses its own name and password there:")
+RECORD_OPERATOR_CODE = "a code for a new operator made"
+REMOVE_OPERATOR = "Remove another operator"
+REMOVE = "Remove"
+RESET_OPERATOR = "Reset another operator's second factor"
+OPERATOR_REMOVED = "The operator was removed - its entries left, each in its customer's record - and its sessions ended."
+OPERATOR_NOT_REMOVED = ("Not another operator of that name, or the last; nothing was changed.")
+INSTALLATION_RECORD_LINK = "The installation's own record"
+SERVER_COMMAND = "the server's command"
+
+
+def record_factor_reset(target, by):
+    return "second factor of %s reset by %s" % (target, by)
+
+
+def record_first_operator(name):
+    return "the provider's first operator %s made, by the code server init printed" % name
+
+
+def record_operator_made(name, maker):
+    return "the provider's operator %s made, by a code %s made" % (name, maker)
+
+
+def record_operator_removed(name):
+    return "the provider's operator %s removed" % name
+
+
+def record_customer_added(suffix):
+    return "customer added: %s" % suffix
+
+
+def record_customer_code(suffix, done):
+    return "the first administrator's code of %s %s" % (suffix, done)
+
+
+def record_code_made(operator):
+    return "a first administrator's code made by the provider's operator %s" % operator
+
+
+def record_code_withdrawn(operator):
+    return "the first administrator's code withdrawn by the provider's operator %s" % operator
+
+
+def customer_code_made(suffix):
+    return ("Another code for the first administrator of %s, shown once and good for seven days:" % suffix)
+
+
+def record_server_command(what):
+    return "%s, by the server's own command" % what

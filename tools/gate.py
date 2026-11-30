@@ -142,6 +142,7 @@ TITLE_G = "(g) the tree read is the tracked tree (git ls-files)"
 
 # A URL: its scheme; its authority, read up to the first slash, white space or quote, braces and angle brackets
 # included (A-2); and the rest of it, which the folder rule does not read (A-9).
+NOT_HOSTS = ("otpauth",)   # ADR-0008 A-8: the schemes whose first part is not a host (otpauth://totp/...)
 URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*)://([^\s/?#\"'`\\()\[\]|^,;]*)([^\s\"'`<>()]*)")
 VARIABLE_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[^%\s]+%|\{[^}]*\}|<[^>]*>|\*")
 MADE_UP_LABEL = "variable"
@@ -359,6 +360,8 @@ def name_offences(line):
         authorities.append(match.span(2))
         urls.append(match.span())
         before = line[match.start() - 1] if match.start() else ""
+        if match.group(1).lower() in NOT_HOSTS:
+            continue
         found.extend(_url_offences(match.group(2), before))
     for match in MAIL_RE.finditer(line):
         if any(start <= match.start() < end for start, end in authorities):

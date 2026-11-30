@@ -531,6 +531,18 @@ main() {
     if [ -n "$tls" ]; then args="$args --cert /etc/raqib2/server.crt --key /etc/raqib2/server.key"; fi
     if [ -n "$origin" ]; then args="$args --origin $origin"; fi
 
+    # ADR-0008 A-5: the server's own key that seals second factors, in the state (0600, the service's alone),
+    # outside the database; made once - a run again keeps it - and named to the console by --factor-key.
+    if [ -n "$real" ]; then
+        system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$venv/bin/python" -I -m raqib2.cli server factor-key --make /var/lib/raqib2/factor.key \
+            || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
+    else
+        clean "$venv/bin/python" -I -m raqib2.cli server factor-key --make "$state/factor.key" \
+            || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
+    fi
+    say "the server's key that seals second factors: /var/lib/raqib2/factor.key - in no copy of the store: keep it with the organisation's backups of the database"
+    args="$args --factor-key /var/lib/raqib2/factor.key"
     say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already keeps the suffix and the provider it was made with, and init says so)"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \

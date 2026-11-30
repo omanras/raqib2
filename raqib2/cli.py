@@ -81,6 +81,29 @@ def parser():
                           "machine' serves (ADR-0007; install-server.sh places it in the state)")
     run.add_argument("--origin", metavar="URL",
                      help="the https address a browser sees in front of the organisation's own proxy")
+    run.add_argument("--factor-key", metavar="FILE",
+                     help="the server's own key that seals second factors (ADR-0008 A-5): a file outside the "
+                          "database, read by the service alone (0600 at most); made by `raqib2 server factor-key`. "
+                          "Without it no second factor is turned on, nor read")
+    key = server_commands.add_parser(
+        "factor-key", help="make the server's own key that seals second factors, in a new file",
+        description="Make the server's own key that seals second factors (ADR-0008 A-5) in a new file, 0600; a "
+                    "file that is there is never written again. It is in no copy of the store: keep it with the "
+                    "organisation's backups of the database, or every second factor is lost with it.")
+    key.add_argument("--make", required=True, metavar="FILE", help="the new file")
+    for name, said in (("factor-reset", "reset the second factor of one locked out with nobody above"),
+                       ("operator-code", "a one-time code for the provider's operator, where it has none")):
+        command = server_commands.add_parser(name, help=said, description=(
+            "ADR-0008 A-2, the server's own command, written in the record as such. factor-reset: the second factor "
+            "of the last operator (--operator NAME), or of the one administrator of an installation with no "
+            "provider (--account NAME). operator-code: where the installation has a provider and no operator, a "
+            "one-time code for a first operator, good for seven days."))
+        command.add_argument("--db", metavar="URL", help="the store (default: the variable %s)" % DB_VARIABLE)
+        command.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
+        if name == "factor-reset":
+            who = command.add_mutually_exclusive_group(required=True)
+            who.add_argument("--operator", metavar="NAME", help="the last operator")
+            who.add_argument("--account", metavar="NAME", help="the one administrator (NAME or NAME@SUFFIX)")
     agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
                                 description="The endpoint's agent: it sends the engine's own lines to the console.")
     agent_commands = agent.add_subparsers(dest="agent_command", metavar="COMMAND")
@@ -277,6 +300,90 @@ def server_init(args):
     return 0
 
 
+def server_factor_key(args):
+    """A-5: the server's own key, made in a new file, 0600; a file there already is never written again."""
+    modules = _server_modules("server factor-key")
+    if modules is None:
+        return 2
+    _store, web = modules
+    try:
+        made = web.factor_key_make(args.make)
+    except OSError as exc:
+        print("raqib2 server factor-key: refused: %s (%s)" % (args.make, type(exc).__name__), file=sys.stderr)
+        return 2
+    if not made:
+        print("raqib2 server factor-key: the file is there already and is kept as it is: %s" % args.make)
+        return 0
+    print("raqib2 server factor-key: made %s (0600): it seals the second factors and is in no copy of the store - "
+          "keep it with the organisation's backups of the database" % args.make)
+    return 0
+
+
+def server_own_command(args):
+    """A-2: the server's own command, for one locked out with nobody above; written in the record as such."""
+    command = "server " + args.server_command
+    modules = _server_modules(command)
+    if modules is None:
+        return 2
+    store, web = modules
+    args.db = db_of(args, command)
+    if args.db is None:
+        return 2
+    try:
+        store.open_source(args.db).close()
+        s = store.open(args.db)
+    except store.StoreError as exc:
+        print("raqib2 %s: refused: %s" % (command, exc), file=sys.stderr)
+        return 2
+    at = web.now()
+    try:
+        return _own_command(s, store, web, args, command, at)
+    except store.StoreError as exc:
+        print("raqib2 %s: refused: %s" % (command, exc), file=sys.stderr)
+        return 2
+    finally:
+        s.close()
+
+
+def _own_command(s, store, web, args, command, at):
+    from raqib2.server import words
+    operators = s.operators(limit=2)
+    if args.server_command == "operator-code":
+        if s.provider() is None or operators:
+            print("raqib2 %s: refused: only where the installation has a provider and no operator" % command,
+                  file=sys.stderr)
+            return 2
+        code = secrets.token_urlsafe(CODE_BYTES)
+        s.operator_code_add(store.digest_of(code), at, web.Console.code_ends(at), words.SERVER_COMMAND)
+        s.installation_record_add(words.SERVER_COMMAND, words.record_server_command(words.RECORD_OPERATOR_CODE), at)
+        print("raqib2 %s: a one-time code for the provider's first operator, given on the first-run page, good for "
+              "seven days - shown once, kept nowhere but as its digest:" % command)
+        print(code)
+        return 0
+    if args.operator is not None:
+        if [o["name"] for o in operators] != [args.operator]:
+            print("raqib2 %s: refused: only the last operator's second factor is reset here; another operator "
+                  "resets it on the master page" % command, file=sys.stderr)
+            return 2
+        s.operator_factor_off(args.operator)
+        s.installation_record_add(words.SERVER_COMMAND, words.record_server_command(words.record_factor_reset(
+            words.operator_who(args.operator), words.SERVER_COMMAND)), at)
+    else:
+        name, suffix = web.signed_name(args.account)
+        tenant = s.tenant_signing(suffix)
+        account = s.account(tenant, name) if tenant is not None and web.name_problem(name) is None else None
+        admins = [a for a in s.accounts(tenant, limit=store.BATCH) if a["role"] == "administrator"] if (
+            tenant is not None) else []
+        if s.provider() is not None or account is None or [a["name"] for a in admins] != [name]:
+            print("raqib2 %s: refused: only the one administrator of an installation with no provider; another "
+                  "administrator resets it on the Accounts page" % command, file=sys.stderr)
+            return 2
+        s.factor_off(tenant, name, at, (words.SERVER_COMMAND, words.record_server_command(words.record_factor_reset(
+            name, words.SERVER_COMMAND))))
+    print("raqib2 %s: the second factor is reset, and the act is in the record as the server's command" % command)
+    return 0
+
+
 def server_run(args):
     try:
         address, port = listen_of(args.listen)
@@ -303,6 +410,13 @@ def server_run(args):
     if modules is None:
         return 2
     store, web = modules
+    factor_key = None
+    if args.factor_key is not None:
+        try:
+            factor_key = web.factor_key_read(args.factor_key)
+        except ValueError as exc:
+            print("raqib2 server run: refused: --factor-key: %s" % exc, file=sys.stderr)
+            return 2
     args.db = db_of(args, "server run")
     if args.db is None:
         return 2
@@ -323,8 +437,11 @@ def server_run(args):
     else:
         print("raqib2 server run: %s with the certificate given" % shown)
     try:
-        web.serve(web.app(s, origin=origin, cert=args.cert, listen=(str(address), port), bundles=args.bundles),
-                  str(address), port, args.cert, args.key, origin=origin)
+        if factor_key is None:
+            print("raqib2 server run: no --factor-key: no second factor can be turned on or read (ADR-0008 A-5)",
+                  file=sys.stderr)
+        web.serve(web.app(s, origin=origin, cert=args.cert, listen=(str(address), port), bundles=args.bundles,
+                          factor_key=factor_key), str(address), port, args.cert, args.key, origin=origin)
     except ValueError as exc:
         print("raqib2 server run: refused: %s" % exc, file=sys.stderr)
         return 2
@@ -347,6 +464,10 @@ def main(argv=None):
         return server_init(args)
     if args.command == "server" and args.server_command == "run":
         return server_run(args)
+    if args.command == "server" and args.server_command == "factor-key":
+        return server_factor_key(args)
+    if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
+        return server_own_command(args)
     if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server"):
         return agent_main(args)
     parser().print_help(sys.stderr)

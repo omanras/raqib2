@@ -91,22 +91,34 @@ def _copy(source, target, say, batch):
             rows = source.copy_own_rows(table, after=after, limit=batch)
             if not rows:
                 break
-            copied[table] += target.copy_own_put(table, rows)
+            copied[table] += target.copy_own_put(table, [_carried(table, row) for row in rows])
             after = rows[-1][store.OWN_TABLES[table][1]]
             if len(rows) < batch:
                 break
     return _compare(source, target, tenants, copied, say, batch)
 
 
+def _carried(table, row):
+    """ADR-0008 A-9: the provider's first operator's code is not carried while it is open - a first-run code is in
+    no copy (ADR-0003 A-4): the row arrives with its code void."""
+    if table == "provider" and row["used"] is None:
+        return dict(row, digest="0" * 64, used=row["made"])
+    return row
+
+
 def _own_rows(s, table, batch):
-    """Every row of one of the installation's own tables, read in batches."""
+    """Every row of one of the installation's own tables, read in batches (as the copy carries them)."""
     rows, after = [], None
     while True:
-        got = s.copy_own_rows(table, after=after, limit=batch)
+        got = [_carried(table, row) for row in s.copy_own_rows(table, after=after, limit=batch)]
         rows += got
         if len(got) < batch:
             return rows
         after = got[-1][store.OWN_TABLES[table][1]]
+
+
+def _code_open(code):
+    return code is not None and code["used"] is None and code["withdrawn"] is None
 
 
 def _same_rows(source, target, tenant, table, batch):
@@ -159,6 +171,20 @@ def _compare(source, target, tenants, copied, say, batch):
     agree = agree and alike == runs
     say("chains: %d runs; each run's head worked out again from the bytes the target holds is the source's: %d; "
         "not: %d" % (runs, alike, runs - alike))
+    held = [r for r in source.copy_own_rows("provider")]
+    if held and held[0]["used"] is None:
+        say("the provider's first operator's code: open in the source, not carried; `raqib2 server operator-code` "
+            "makes another on the target")
+    waiting = [source.tenant(t)["suffix"] for t in again if _code_open(source.customer_code(t))]
+    say("customers whose first administrator's code was open in the source arrive without it: %d%s" % (
+        len(waiting), (" (%s); an operator makes each another on the master page" % ", ".join(waiting)) if waiting
+        else ""))
+    say("the server's own key that seals second factors is in no copy: the target's console is given the same "
+        "file (raqib2 server run --factor-key), kept with the organisation's backups")
+    own_whole = target.installation_record_check() == []
+    agree = agree and own_whole
+    say("the installation's own record: its own check run on the target finds it %s" % (
+        "whole" if own_whole else "NOT WHOLE"))
     whole = sum(target.record_check(tenant) == [] for tenant in again)
     agree = agree and whole == len(again)
     say("the administrators' record: %d tenants; its own check run on the target finds it whole: %d; not whole: %d"

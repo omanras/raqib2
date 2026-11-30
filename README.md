@@ -54,3 +54,23 @@ authenticator app: the codes are held to RFC 6238's own test vector in the tests
 
 The seed, for a look at the pages: `server init --provider ...`, then `tests/seed_console.py --db URL --code=CODE
 --provider-code=SECOND`; it prints what to type to sign in.
+
+### Recovery, keys and records (ADR-0008 Amendment A)
+
+- The second factors' keys are sealed with a key of the server's own, outside the database:
+  `raqib2 server factor-key --make FILE` makes it (0600; never written again), `server run --factor-key FILE` is
+  given it, and `install-server.sh` makes it in the state (`/var/lib/raqib2/factor.key`) and names it in the unit. It
+  is in no copy of the store: keep it with the organisation's backups of the database, or every second factor is lost
+  with it. A console given none says that no second factor can be turned on.
+- Turning a factor on asks the password again; turning it off asks the password and a code (or a spare code). An
+  administrator resets another account's factor on the Accounts page; an operator removes another operator, or resets
+  its factor, on the master page - never the last operator. For one locked out with nobody above,
+  `raqib2 server factor-reset --db URL (--operator NAME | --account NAME)` is the server's own command, written in the
+  record as such; `raqib2 server operator-code --db URL` makes a first operator's code where a provider has none.
+- A new operator comes by a one-time code another operator makes, and chooses its own name and password on the
+  first-run page. A customer's first administrator's code is good for seven days; the master page shows whether it was
+  taken, and an operator withdraws it or makes another. `/first-run` answers the same in every installation.
+- The installation keeps a chained record of its own - operators' sign-ins and sign-outs, operators made and removed,
+  factors turned on, off and reset, customers and codes, the server's own commands - read by operators at
+  `/provider/record`. A customer's record says when an account's password was right and its code was not.
+

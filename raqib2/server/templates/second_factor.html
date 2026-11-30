@@ -14,7 +14,20 @@
 <dt>{{ w.FACTOR_ADDRESS }}</dt><dd><code class="made">{{ address }}</code></dd>
 </dl>
 {% endif %}
-{% if not on %}
+{% if on %}
+<section class="card narrow">
+<h2>{{ w.FACTOR_TURN_OFF }}</h2>
+<form method="post" action="/second-factor" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="off">
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_CODE }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.FACTOR_TURN_OFF }}</button>
+</form>
+</section>
+{% elif not sealed %}
+<p class="notice alarm">{{ w.FACTOR_NO_KEY }}</p>
+{% else %}
 <section class="card narrow">
 {% if key %}
 <h2>{{ w.FACTOR_CONFIRM }}</h2>
@@ -28,6 +41,7 @@
 <form method="post" action="/second-factor" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="begin">
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <button type="submit">{{ w.FACTOR_BEGIN }}</button>
 </form>
 {% endif %}

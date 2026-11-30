@@ -13,6 +13,7 @@ import threading
 import tomllib
 
 import pytest
+from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
 import seed_console
@@ -34,6 +35,7 @@ LT, GT, QUOTE = chr(60), chr(62), chr(34)
 START = "2026-11-28T10:00:00.000Z"
 STYLESHEET_PATH = web.STYLESHEET_PATH
 REAL_SCRYPT = dict(web.SCRYPT)
+FACTOR_KEY = Fernet.generate_key()   # ADR-0008 A-5: the server's own key, made at the tests' run
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +97,7 @@ def made(url_, organisation="Alpha organisation", origin=None):
     s = store.make(url_)
     code = "a-made-up-one-time-code-of-the-tests"
     s.tenant_add(store.new_tenant_id(), organisation, web.now(), code=store.digest_of(code))
-    return s, code, web.app(s, origin=origin)
+    return s, code, web.app(s, origin=origin, factor_key=FACTOR_KEY)
 
 
 @pytest.fixture
@@ -264,15 +266,17 @@ def test_while_the_first_run_is_open_every_page_leads_to_it_and_it_works_once(tm
     clock.t += web.WAIT_FIRST
     done = first_run(c, code)
     assert done.status_code == 200 and words.FIRST_RUN_DONE in done.text
-    assert "alpha-admin@alpha-organisation" in done.text and "Alpha organisation" not in done.text   # ADR-0008
+    assert words.first_run_done("alpha-admin") in done.text and "Alpha organisation" not in done.text   # A-6
     assert len(digests) == 1
     told = c.get("/sign-in?organisation=Alpha+organisation&done=first-run")
     assert words.FIRST_RUN_DONE not in told.text and "Alpha organisation" not in told.text   # B-10
-    assert c.get("/first-run").status_code == 404
-    assert c.post("/first-run", data={"code": code}).status_code == 404
+    again = c.get("/first-run")   # ADR-0008 A-6: the page answers the same, whether a code is open or not
+    assert again.status_code == 200 and FORM.sub("", again.text) == FORM.sub("", page.text)
+    clock.t += web.SOURCE_WAIT_MOST
+    assert first_run(c, code).status_code == 403   # a code taken: the one answer
     assert not s.first_run_open()
     other = client(web.app(s))
-    assert other.get("/first-run").status_code == 404 and other.get("/fleet").headers["location"] == "/sign-in"
+    assert other.get("/first-run").status_code == 200 and other.get("/fleet").headers["location"] == "/sign-in"
     tenant = s.tenant_named("Alpha organisation")
     assert [r["what"] for r in s.record(tenant)] == [words.RECORD_FIRST_RUN]
     assert [(a["name"], a["role"]) for a in s.accounts(tenant)] == [("alpha-admin", "administrator")]
@@ -339,7 +343,7 @@ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_c
         seen.append(list(calls))
     assert {a.status_code for a in answers} == {403}
     assert {NOTICE.search(a.text).group(1) for a in answers} == {words.SIGN_IN_REFUSED}
-    assert seen[0] == seen[1] == seen[2] == ["attempt", "tenant_signing", "account"]
+    assert seen[0] == seen[1] == seen[2] and seen[0][1:4] == ["tenant_signing", "attempt", "account"]   # A-3
     assert kinds == [alpha["store"].account(alpha["tenant"], "alpha-admin")["kdf"], web.kdf(), web.kdf()]
 
 
@@ -708,25 +712,42 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         tree = ast.parse(handle.read())
     calls = [c for c in store_calls(tree) if c[0] != "route"]
     assert calls and {owner for _f, owner, _m, _a in calls} == {"self.store"}
-    installation = {"tenant_signing", "first_run_open", "first_run_take", "attempt", "attempt_passed", "provider",
-                    "provider_take", "operator", "operator_add", "operators", "directory", "customer_add",
-                    "operator_session_add", "operator_session", "operator_session_used", "operator_session_end",
-                    "operator_enter", "operator_factor_begin", "operator_factor_confirm", "operator_factor_use"}
+    may = {   # ADR-0008 A-9: each of the installation's methods, held to the functions that may call it
+        "tenant_signing": {"sign_in", "plain"}, "first_run_open": {"first_run_page", "first_run"},
+        "first_run_take": {"first_run_page"}, "attempt": {"counted"},
+        "attempt_passed": {"first_run_page", "sign_in", "sign_in_code", "guarded"},
+        "provider": {"first_run_page", "plain"}, "provider_take": {"first_run_page"},
+        "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
+        "operator": {"sign_in", "own", "provider_page"}, "operators": {"provider_page"},
+        "directory": {"provider_page"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
+        "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
+        "operator_entries": {"provider_page"}, "operator_enter": {"leave", "provider_page"},
+        "operator_session_add": {"sign_in"}, "operator_session": {"bind"},
+        "operator_session_used": {"bind", "sign_in_code"}, "operator_session_end": {"bind", "end", "lapse"},
+        "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
+        "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
+        "installation_record_add": {"first_run_page", "sign_in", "sign_in_code", "sign_out", "second_factor",
+                                    "provider_page"},
+        "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
+    }
+    assert set(may) <= set(store.INSTALLATION)
     for function, _owner, method, first in calls:
-        assert method not in {"provider_tenants", "tenant_add", "tenant_named"} | set(store.COPY), (function, method)
+        assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",
+                              "operator_factor_pending_clear"} | set(store.COPY), (function, method)
         if method in store.INSTALLATION:
-            assert method in installation, (function, method)
-        elif function == "bind":
+            assert function in may.get(method, ()), (function, method)
+        elif function in ("bind", "leave"):
             assert first == "tenant", (function, method)
         elif function == "sign_in":
             assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant")}, (
                 method, first)
         elif function == "provider_page" and first == "customer":   # ADR-0008 decision 4: each customer's own calls
-            assert method in {"tenant", "record_add", "alarms", "open_alarms"}, (function, method)
+            assert method in {"tenant", "record_add", "alarms", "open_alarms", "customer_code", "customer_code_make",
+                              "customer_code_withdraw"}, (function, method)
+        elif function == "provider_page" and first == "new":
+            assert method == "record_add", (function, method)
         else:
             assert first == "seat.tenant", (function, method, first)
-    assert {f for f, _o, m, _a in calls if m == "tenant_signing"} == {"sign_in"}
-    assert {f for f, _o, m, _a in calls if m in ("directory", "customer_add", "operator_add")} == {"provider_page"}
     text = open(WEB_PY, encoding="ascii").read()
     assert "provider_tenants(" not in text and "open_source" not in text and "open_empty" not in text
 
