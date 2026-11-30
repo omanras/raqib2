@@ -219,7 +219,8 @@ def test_an_endpoint_is_held_with_its_versions_what_it_cannot_see_and_when_it_wa
             "tenant": tenant, "key": store.name_key("ep.example"), "name": "ep.example", "engine": "0.17.0",
             "policy": "p-2", "heard": fx.at(2), "beat": store.BEAT, "breaks": 0, "blind": [ARABIC],
             "quiet": store.millis(fx.at(2)) + 3 * store.BEAT * 1000, "silent": 0, "waiting": 0, "more": 0,
-            "file": None, "unwritten": 0}
+            "file": None, "unwritten": 0, "identity": None, "identity_at": None, "host": None, "address": None,
+            "os": None, "origin": None, "origin_at": None, "said": None}   # ADR-0007: nothing said of itself
         assert [e["name"] for e in s.endpoints(tenant)] == ["another.example", "ep.example"]
         assert s.endpoint(tenant, "none.example") is None
 

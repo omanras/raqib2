@@ -23,6 +23,12 @@ A-3, A-5, A-8: a right credential is under its endpoint's rate (RATE a second), 
 at most CREDENTIAL_AT_ONCE requests in the server at once, a tenant TENANT_AT_ONCE; past any of these the answer
 is a wait, and nothing is written. Every request that is taken writes that its endpoint was heard.
 
+ADR-0007 decisions 1 to 4: an enrolment and a beat may carry what the endpoint says of itself (identity_of judges
+it whole, and bounds it, before anything is written); the address the console heard it from is the console's
+source() of the request - the proxy's word behind an --origin - kept apart from it. GET /api/v1/bundle answers the
+endpoint's bundle to a request bearing a good enrolment token alone: a request without one, or with one not good,
+gets the one answer and the slowing of A-1, and is not told whether a bundle is there.
+
 Decision 5 and A-6: Timer. The app starts it at its own start (a first pass at once, then every TICK seconds).
 Each pass walks the tenants (the store's timer_tenants, the installation's, called here and nowhere else) and gives
 each tenant's newly silent endpoints their line (store.silences); the store keeps each tenant's last whole pass,
@@ -35,6 +41,7 @@ on the event loop (ADR-0003 B-11).
 
 import base64
 import binascii
+import ipaddress
 import json
 import logging
 import re
@@ -44,10 +51,10 @@ import threading
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from raqib2.server import store, web, words
+from raqib2.server import machine, store, web, words
 
 LOG = logging.getLogger("raqib2.server.web")
 BODY_MOST = 1024 * 1024        # decision 3: a body of lines, one mebibyte at most
@@ -72,6 +79,8 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 GAP_KINDS = ("cut short", "replaced", "gone", "too long", "dropped", "ahead", "engine ended", "service stopped",
              "engine silent", "engine version")
 ORGANISATION = "(the endpoints' API)"   # the organisation's name an API attempt is counted under
+IDENTITY_INTERFACES, IDENTITY_ADDRESSES, IDENTITY_NOT_READ = 16, 8, 32   # ADR-0007 decision 1 (the agent's)
+MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5,19}\Z")
 MARK = 12                      # the hexadecimal digits of a digest a page and the record show of a token
 WORDS = {200: "done", 400: "not understood", 401: "refused", 403: "withdrawn", 404: "not found",
          405: "not a method this address takes", 409: "name enrolled", 413: "too large", 429: "wait",
@@ -99,6 +108,51 @@ def count_of(value, least=0, most=store.BIGGEST - 1):
     return value
 
 
+def addresses_of(value, version):
+    if not isinstance(value, list):
+        return None
+    out = []
+    for text in value:
+        try:
+            address = ipaddress.ip_address(text) if isinstance(text, str) and len(text) <= 64 else None
+        except ValueError:
+            address = None
+        if address is None or address.version != version:
+            return None
+        out.append(str(address))
+    return out
+
+
+def identity_of(value):
+    """ADR-0007 decision 1: what an endpoint says of itself, judged whole and bounded - {host, system, version,
+    interfaces: [{name, mac, ipv4, ipv6}], not read} - or None where any part of it is not of its shape."""
+    if not isinstance(value, dict) or set(value) != {"host", "system", "version", "interfaces", "not read"}:
+        return None
+    host = value["host"] if value["host"] is None else text_of(value["host"], store.NAME)
+    version = value["version"] if value["version"] is None else text_of(value["version"], store.NAME)
+    system = text_of(value["system"], store.WORD)
+    nots, interfaces = value["not read"], value["interfaces"]
+    if (host is None and value["host"] is not None) or (version is None and value["version"] is not None) or (
+            system is None or not isinstance(nots, list) or not isinstance(interfaces, list)
+            or len(nots) > IDENTITY_NOT_READ or len(interfaces) > IDENTITY_INTERFACES):
+        return None
+    nots = [text_of(line, store.NAME) for line in nots]
+    said = []
+    for entry in interfaces:
+        if not isinstance(entry, dict) or set(entry) != {"name", "mac", "ipv4", "ipv6"}:
+            return None
+        name = text_of(entry["name"], store.WORD)
+        mac = entry["mac"]
+        ipv4, ipv6 = addresses_of(entry["ipv4"], 4), addresses_of(entry["ipv6"], 6)
+        if name is None or ipv4 is None or ipv6 is None or len(ipv4) + len(ipv6) > IDENTITY_ADDRESSES or not (
+                mac is None or (isinstance(mac, str) and MAC.match(mac))):
+            return None
+        said.append({"name": name, "mac": mac, "ipv4": ipv4, "ipv6": ipv6})
+    if None in nots:
+        return None
+    return {"host": host, "system": system, "version": version, "interfaces": said, "not read": nots}
+
+
 class Seat:
     """An API request as bind() found it: its tenant, its endpoint's name and its credential's id."""
 
@@ -120,7 +174,8 @@ class Api:
     def routes(self):
         return [Route("/api/v1/enrol", self.route(self.enrol, bound=False, most=SMALL_MOST), methods=["POST"]),
                 Route("/api/v1/lines", self.route(self.lines), methods=["POST"]),
-                Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST), methods=["POST"])]
+                Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST), methods=["POST"]),
+                Route("/api/v1/bundle", self.bundle, methods=["GET"])]
 
     def route(self, handler, bound=True, most=BODY_MOST):
         async def endpoint(request):
@@ -261,7 +316,8 @@ class Api:
         name = text_of(given.get("name"), store.NAME)
         system, engine = text_of(given.get("system"), store.WORD), text_of(given.get("engine"), store.WORD)
         token = given.get("token") if isinstance(given.get("token"), str) else ""
-        if name is None or system is None or engine is None:
+        identity = identity_of(given["identity"]) if "identity" in given else None
+        if name is None or system is None or engine is None or (identity is None and "identity" in given):
             return answer(400)
         match = TOKEN.match(token[:200])
         tenant, secret = match.groups() if match else (store.NO_TENANT, "-")
@@ -271,7 +327,8 @@ class Api:
         id, value = secrets.token_hex(16), secrets.token_urlsafe(SECRET_BYTES)
         try:
             self.store.enrol(tenant, digest, name, system, engine, id, store.digest_of(value), at,
-                             (words.RECORD_ENROLMENT, words.record_enrolled(name, system, digest[:MARK])))
+                             (words.RECORD_ENROLMENT, words.record_enrolled(name, system, digest[:MARK])),
+                             identity=identity, origin=self.console.source(request))
         except store.Refused:
             return self.refused(self.console.source(request), tenant, "token", at, t)
         except store.Enrolled:
@@ -351,17 +408,40 @@ class Api:
             if detail is None:
                 return answer(400)
             said.append("%s: %s" % (gap["kind"], detail))
-        if None in blind:
+        identity = identity_of(given["identity"]) if "identity" in given else None
+        if None in blind or (identity is None and "identity" in given):
             return answer(400)
         at = web.now()
         try:
             self.store.endpoint_heard(seat.tenant, seat.endpoint, engine, policy, blind, at, beat=beat,
-                                      waiting=waiting, more=more, file=file or "")
+                                      waiting=waiting, more=more, file=file or "", identity=identity,
+                                      origin=self.console.source(request))
             for detail in said:
                 self.store.gap_add(seat.tenant, seat.endpoint, detail, at)
         except store.Conflict:
             return answer(429, seconds=1)
         return answer(200, "heard", beat=beat, gaps=len(said))
+
+    # ADR-0007 decision 4: the endpoint's bundle, to a good enrolment token alone
+
+    async def bundle(self, request):
+        return await run_in_threadpool(self.bundle_of, request)
+
+    def bundle_of(self, request):
+        """The token is read first, as a credential is (A-1); not good: the one answer, slowed by source, whether a
+        bundle is there or not. Good: the endpoint's bundle of this console's number, or "no bundle"."""
+        at = web.now()
+        t = web.seconds(at)
+        scheme, _space, value = request.headers.get("authorization", "")[:400].partition(" ")
+        match = TOKEN.match(value) if scheme.lower() == "bearer" else None
+        tenant, secret = match.groups() if match else (store.NO_TENANT, "-")
+        if not self.store.token_good(tenant, store.digest_of(secret), at):
+            return self.refused(self.console.source(request), tenant, "token", at, t)
+        try:
+            found = machine.endpoint_bundle(self.console.bundles)
+        except machine.Refused:
+            return answer(404, "no bundle")
+        return FileResponse(found["path"], media_type="application/x-tar", filename=found["file"])
 
     async def error(self, request, exc):
         return answer(exc.status_code)

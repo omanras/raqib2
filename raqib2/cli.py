@@ -71,6 +71,9 @@ def parser():
                      help="an address and a port, as %s or [::1]:8443 (default %s)" % (LISTEN, LISTEN))
     run.add_argument("--cert", metavar="FILE", help="the console's certificate (PEM)")
     run.add_argument("--key", metavar="FILE", help="its private key (PEM)")
+    run.add_argument("--bundles", metavar="DIR",
+                     help="the folder of the endpoint's bundle of this number, which the Enrolment page's 'Add a "
+                          "machine' serves (ADR-0007; install-server.sh places it in the state)")
     run.add_argument("--origin", metavar="URL",
                      help="the https address a browser sees in front of the organisation's own proxy")
     agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
@@ -300,7 +303,8 @@ def server_run(args):
     else:
         print("raqib2 server run: %s with the certificate given" % shown)
     try:
-        web.serve(web.app(s, origin=origin), str(address), port, args.cert, args.key, origin=origin)
+        web.serve(web.app(s, origin=origin, cert=args.cert, listen=(str(address), port), bundles=args.bundles),
+                  str(address), port, args.cert, args.key, origin=origin)
     except ValueError as exc:
         print("raqib2 server run: refused: %s" % exc, file=sys.stderr)
         return 2

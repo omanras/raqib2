@@ -625,11 +625,12 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     for function, _owner, method, first in found:
         if method in store.INSTALLATION:
             assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants")}, (function, method)
-        elif function in ("bind", "enrol", "tick"):
+        elif function in ("bind", "enrol", "tick", "bundle_of"):   # ADR-0007: the bundle is bound by its token, as enrol
             assert first == "tenant", (function, method)
         else:
             assert first == "seat.tenant", (function, method, first)
     assert {m for f, _o, m, _a in found if f == "bind"} == {"credential", "heard"}
+    assert {m for f, _o, m, _a in found if f == "bundle_of"} == {"token_good"}   # it reads, and writes nothing
     for name in ("web.py", "copy.py"):
         with open(os.path.join(ROOT, "raqib2", "server", name), encoding="ascii") as handle:
             assert "timer_tenants" not in handle.read(), name

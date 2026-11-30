@@ -881,3 +881,165 @@ def test_an_enrolled_agent_moved_to_a_console_behind_a_made_certificate_goes_on_
             if not isinstance(item, Exception):
                 item.join(10)
         s.close()
+
+
+# --- ADR-0007 decisions 4 and 5: the script of "Add a machine", run whole; the server's bundle placing the endpoint's
+
+def test_install_server_places_the_endpoint_s_bundle_its_server_s_carries_and_runs_the_console_by_it(fx):
+    agent_name = "raqib2-0.3.0-linux-agent"
+    digest = bundle.carry_endpoint(str(fx.bundles["agent"]), agent_name, str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    placed = fx.at("var", "lib", "raqib2", "bundles", agent_name + ".tar")
+    assert placed.read_bytes() == (fx.bundles["server"] / "endpoint" / (agent_name + ".tar")).read_bytes()
+    assert mode(placed) == 0o600 and mode(placed.parent) == 0o700
+    assert "the endpoint's bundle of this number: placed in %s (SHA-256 %s)" % (placed.parent, digest) in done.stdout
+    unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
+    assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
+            "/var/lib/raqib2/bundles") in unit
+
+
+def test_install_server_refuses_an_endpoint_s_bundle_of_another_number_or_not_its_digest(fx):
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.2.0-linux-agent", str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "is not of its number 0.3.0" in done.stderr
+    shutil.rmtree(str(fx.bundles["server"] / "endpoint"))
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.3.0-linux-agent", str(fx.bundles["server"]))
+    (fx.bundles["server"] / "endpoint" / "raqib2-0.3.0-linux-agent.tar.sha256").write_text("00" * 32 + "\n")
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "does not match its digest" in done.stderr
+
+
+AGENT_STAND_IN = """#!/bin/sh
+printf '%%s\\n' "$@" > '%(args)s'
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --token-file) cat "$2" > '%(token)s'; stat -c '%%a %%u' "$2" > '%(token_mode)s' ;;
+        --ca) cat "$2" > '%(ca)s' ;;
+    esac
+    shift
+done
+echo "install-agent.sh: a stand-in of the test"
+"""
+
+
+class Machine:
+    """A machine to be given its agent: a root of the test's own, whose python3 runs the fetch with the console in
+    process (machine_console.py), and a console's store holding an organisation and a token for one machine."""
+
+    def __init__(self, tmp_path):
+        from raqib2.server import machine, store, web
+        self.tmp, self.machine = tmp_path, machine
+        self.root = tmp_path / "machine"
+        (self.root / "usr" / "bin").mkdir(parents=True)
+        self.log, self.uid = tmp_path / "python3.log", tmp_path / "uid"
+        self.uid.write_text("0\n")
+        self.cert, self.key = tmp_path / "console.crt", tmp_path / "console.key"
+        subprocess.run(["/usr/bin/openssl", "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt",
+                        "ec_paramgen_curve:prime256v1", "-nodes", "-sha256", "-days", "2", "-subj",
+                        "/CN=console.example", "-keyout", str(self.key), "-out", str(self.cert)],
+                       check=True, capture_output=True)
+        self.seen = {name: tmp_path / ("seen-" + name) for name in ("args", "token", "token_mode", "ca")}
+        name = machine.bundle_name()
+        folder = tmp_path / "made" / name
+        folder.mkdir(parents=True)
+        Fx.write(folder / "install-agent.sh", AGENT_STAND_IN % self.seen)
+        bundle.write_sums(str(folder))
+        bundle.carry_endpoint(str(folder), name, str(tmp_path / "made"))
+        self.bundles = tmp_path / "made" / bundle.ENDPOINT
+        self.url = "sqlite:///" + str(tmp_path / "console.db")
+        s = store.make(self.url)
+        self.tenant = store.new_tenant_id()
+        s.tenant_add(self.tenant, "Alpha organisation", web.now())
+        secret = "a-made-up-token-of-one-machine-for-the-tests"
+        s.token_add(self.tenant, store.digest_of(secret), web.written(web.seconds(web.now()) + 3600), 1, web.now(),
+                    ("alpha-admin", "a token of the tests"))
+        s.close()
+        self.token = "%s.%s" % (self.tenant, secret)
+        self.facts = machine.certificate_facts(str(self.cert))
+        self.bundle = machine.endpoint_bundle(str(self.bundles))
+        Fx.write(self.root / "usr" / "bin" / "python3", "#!/bin/sh\nexec '%s' -I '%s' '%s' '%s' '%s' '%s' '%s' '%s' "
+                 "\"$@\"\n" % (sys.executable, os.path.join(ROOT, "tests", "machine_console.py"), ROOT, self.url,
+                               self.cert, self.key, self.bundles, self.log))
+        Fx.write(self.root / "usr" / "bin" / "id", "#!/bin/sh\ncat '%s'\n" % self.uid)
+
+    def token_file(self, value=None, file_mode=0o600):
+        path = self.tmp / "token.txt"
+        path.write_text((value or self.token) + "\n")
+        os.chmod(str(path), file_mode)
+        return path
+
+    def run(self, *args, fingerprint=None, digest=None):
+        facts = dict(self.facts, fingerprint=fingerprint or self.facts["fingerprint"])
+        made = dict(self.bundle, digest=digest or self.bundle["digest"])
+        script = self.tmp / "raqib2-add-machine.sh"
+        script.write_text(self.machine.make("console.example", 8443, facts, made))
+        argv = ["sh", str(script)] + list(args) + ["--root", str(self.root), "--no-systemd"]
+        return subprocess.run(argv, capture_output=True, text=True, timeout=120, cwd=str(self.tmp),
+                              env={"PATH": "/usr/bin:/bin", "LANG": "C"}, start_new_session=True,
+                              stdin=subprocess.DEVNULL)
+
+    def served(self):
+        return [line for line in self.log.read_text().splitlines() if line.startswith("served ")] if (
+            self.log.exists()) else []
+
+
+@pytest.fixture
+def lab(tmp_path):
+    return Machine(tmp_path)
+
+
+def test_the_script_checks_the_certificate_and_the_bundle_and_runs_the_bundle_s_install_agent_sh(lab):
+    done = lab.run("--token-file", str(lab.token_file()))
+    assert done.returncode == 0, done.stdout + done.stderr
+    args = lab.seen["args"].read_text().splitlines()
+    work = os.path.dirname(args[3])
+    assert args == ["--server", "https://console.example:8443", "--token-file", work + "/token", "--ca",
+                    work + "/console.crt", "--root", str(lab.root), "--no-systemd"]
+    assert work.startswith(str(lab.root / "var" / "tmp" / "raqib2-add-machine.")) and not os.path.exists(work)
+    assert lab.seen["token"].read_text() == lab.token + "\n"
+    assert lab.seen["token_mode"].read_text().split()[0] == "600"
+    with open(str(lab.cert)) as handle:
+        import ssl
+        assert ssl.PEM_cert_to_DER_cert(lab.seen["ca"].read_text()) == ssl.PEM_cert_to_DER_cert(handle.read())
+    assert lab.served() == ["served /api/v1/bundle"]
+    assert lab.token not in lab.log.read_text() and lab.token not in "\n".join(args)   # on no command line
+    assert "the certificate's fingerprint and the bundle's SHA-256 are the ones written here" in done.stdout
+
+
+@pytest.mark.parametrize("how, words", [
+    ("fingerprint", "the console's certificate is not the one this script was made for"),
+    ("digest", "the endpoint's bundle is not the one this script was made for"),
+    ("bad token", "the console refused the bundle"),
+    ("open token file", "can be read by others (mode 644)"),
+    ("not root", "run it as root"),
+    ("no terminal", "no terminal to ask the token on"),
+    ("token on the command line", "--token is not taken"),
+])
+def test_the_script_refuses_and_installs_nothing(lab, how, words):
+    args, more = ["--token-file", str(lab.token_file())], {}
+    if how == "fingerprint":
+        more["fingerprint"] = "00" * 32
+    elif how == "digest":
+        more["digest"] = "11" * 32
+    elif how == "bad token":
+        args = ["--token-file", str(lab.token_file(lab.tenant + ".not-the-token-of-this-machine-at-all"))]
+    elif how == "open token file":
+        args = ["--token-file", str(lab.token_file(file_mode=0o644))]
+    elif how == "not root":
+        lab.uid.write_text("1000\n")
+    elif how == "no terminal":
+        args = []
+    else:
+        args = ["--token", lab.token]
+    done = lab.run(*args, **more)
+    assert done.returncode == 2 and words in done.stderr, done.stdout + done.stderr
+    assert not lab.seen["args"].exists()
+    assert not [n for n in os.listdir(str(lab.root / "var" / "tmp"))] if (lab.root / "var" / "tmp").exists() else True
+    if how == "fingerprint":
+        assert lab.served() == ["served "]   # the certificate refused: the token was never sent
+    if how in ("open token file", "not root", "no terminal", "token on the command line"):
+        assert lab.served() == []            # refused before the console was asked anything

@@ -86,8 +86,46 @@ def test_asked_by_hand_it_runs_the_three_systems_and_macos_otherwise_only_at_pus
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
-def test_each_job_ends_after_ten_minutes(name):
-    assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == ["timeout-minutes: 10"]
+def test_the_linux_job_ends_after_twenty_minutes_and_the_others_after_ten(name):
+    # ADR-0007 decision 7: the Linux job makes the engine's own run too
+    want = "timeout-minutes: 20" if name == "linux" else "timeout-minutes: 10"
+    assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == [want]
+
+
+GATE = "run: python tools/gate.py"
+GATE_LINUX_ALONE = (
+    "run: python -c \"import sys; sys.path.insert(0, 'tools'); import gate; code, lines = gate.gate('.', differs=lambda "
+    "root: (False, 'it is made on Linux alone (ADR-0006 D-3)')); print('\\n'.join(line.encode('ascii', "
+    "'backslashreplace').decode('ascii') for line in lines)); sys.exit(code)\"")
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+def test_the_engine_s_own_run_is_made_on_linux_alone_by_the_gate_s_own_word(name):
+    lines = jobs()[name]
+    if name == "linux":
+        assert GATE in lines and GATE_LINUX_ALONE not in lines
+    else:
+        assert GATE not in lines and GATE_LINUX_ALONE in lines
+
+
+def test_the_gate_s_word_the_other_systems_give_is_the_one_its_run_takes(monkeypatch):
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    try:
+        import gate
+    finally:
+        sys.path.pop(0)
+    import inspect
+    assert "differs" in inspect.signature(gate.gate).parameters
+    assert "differs" in inspect.signature(gate.check_tests).parameters
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+def test_the_linux_job_alone_takes_the_history_it_needs_to_find_main(name):
+    lines = jobs()[name]
+    deep = "fetch-depth: 0" in lines
+    finds = "run: git rev-parse --verify --quiet refs/heads/main > /dev/null || git branch main origin/main" in lines
+    assert deep == finds == (name == "linux")
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
@@ -95,6 +133,7 @@ def test_each_checkout_keeps_no_credential(name):
     lines = jobs()[name]
     checkout = lines.index("uses: actions/checkout@v4")
     assert lines[checkout + 1:checkout + 3] == ["with:", "persist-credentials: false"]
+    assert not [line for line in lines if "persist-credentials: true" in line]
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
@@ -104,17 +143,19 @@ def test_each_job_checks_out_without_line_ending_conversion_then_installs_then_r
     checkout = lines.index("uses: actions/checkout@v4")
     python = lines.index('python-version: "3.12"')
     installs = [i for i, line in enumerate(lines) if "pip" in line and "install" in line]
-    gate_run = lines.index("run: python tools/gate.py")
+    gate_run = lines.index(GATE if name == "linux" else GATE_LINUX_ALONE)
     assert len(installs) == 1
     assert no_conversion < checkout < python < installs[0] < gate_run
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
-def test_the_install_line_reads_the_engine_and_pytest_from_pyproject_toml(name):
-    (install,) = [line for line in jobs()[name] if "pip" in line and "install" in line]
+def test_the_install_line_installs_from_the_tree_s_pyproject_toml_with_no_pin(name):
+    # ADR-0007 decision 7: the engine is the tree's own (ADR-0006); nothing names a pin
+    (install,) = [line for line in jobs()[name] if "pip" in line and "install" in line and "python -c" in line]
     assert "project = tomllib.load(open('pyproject.toml', 'rb'))['project']" in install
-    assert ("'install', *project['dependencies'], *project['optional-dependencies']['test'], "
-            "*project['optional-dependencies']['server']]" in install)
+    assert ("'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']]"
+            in install)
+    assert "['dependencies']" not in install and "pin" not in install.lower()
 
 
 def test_pytest_s_version_is_typed_nowhere_in_the_workflow():

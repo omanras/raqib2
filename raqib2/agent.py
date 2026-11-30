@@ -12,6 +12,15 @@ load as at enrolment.
 The wire: https alone, its certificate and its name verified by the system's own store or by --ca FILE; plain
 http for a loopback address alone. No redirect is followed. A request carries the credential and no cookie.
 
+Identity (ADR-0007 decision 1): at enrolment and in every beat the agent says its machine - its host name, its
+system and that system's version, and each interface that is up and is not the loopback, with its hardware address
+and its IPv4 and IPv6 addresses - read from the system's own files and calls, the standard library alone, running no
+command; bounded (IDENTITY_INTERFACES interfaces, IDENTITY_ADDRESSES addresses each, each text bounded). What
+cannot be read is said in its list "not read", never left out in silence. On Linux: the host name by the system's
+call, /etc/os-release and the kernel's release, /sys/class/net (flags, hardware address), the kernel's own netlink
+socket for IPv4 and /proc/net/if_inet6 for IPv6. On another system the interfaces are said as not read (a later
+task reads them).
+
 Sending: `raqib2 agent run [--once]` opens the engine's file once for a pass and reads every batch from that open
 file (A-7); the cursor - the file (its device, its number, a digest of its first bytes), the place in it, the
 count of lines passed and the run (an id the agent makes when it begins a file) - is kept in the state file,
@@ -39,8 +48,10 @@ import platform
 import random
 import re
 import secrets
+import socket
 import ssl
 import stat
+import struct
 import sys
 import time
 import urllib.error
@@ -212,6 +223,170 @@ def system():
     return (platform.system() or "unknown").lower()[:WORD]
 
 
+IDENTITY_INTERFACES, IDENTITY_ADDRESSES = 16, 8   # ADR-0007 decision 1: the bounds of what an endpoint says of itself
+IDENTITY_NOT_READ = 32                           # the lines of what it could not read
+SYS_NET, IF_INET6, OS_RELEASE = "/sys/class/net", "/proc/net/if_inet6", "/etc/os-release"
+IFF_UP, IFF_LOOPBACK = 0x1, 0x8
+MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5,19}\Z")
+
+
+def bounded(text, most=NAME):
+    """A text cut to most bytes of UTF-8, with no control character; None where nothing is left."""
+    if not isinstance(text, str):
+        return None
+    text = "".join(ch for ch in text if ord(ch) >= 32 and ord(ch) != 127).strip()
+    text = text.encode("utf-8", "replace")[:most].decode("utf-8", "ignore")
+    return text or None
+
+
+def read_small(path, most=4096):
+    with open(path, "rb") as handle:
+        return handle.read(most).decode("utf-8", "replace")
+
+
+def netlink_ipv4(limit=64):
+    """{interface index: [IPv4 addresses]} by the kernel's own netlink socket (RTM_GETADDR): a socket's call, no
+    command. OSError where the system gives no such socket."""
+    rtm_getaddr, rtm_newaddr, nlmsg_done, nlmsg_error = 22, 20, 3, 2
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 0) as link:
+        link.settimeout(2)
+        link.bind((0, 0))
+        link.send(struct.pack("=IHHII", 24, rtm_getaddr, 0x1 | 0x300, 1, 0) + struct.pack("=BBBBI", socket.AF_INET,
+                                                                                          0, 0, 0, 0))
+        found = {}
+        for _ in range(limit):
+            data, at = link.recv(65536), 0
+            if not data:
+                return found
+            while at + 16 <= len(data):
+                length, kind = struct.unpack_from("=IH", data, at)
+                if length < 16 or kind == nlmsg_done:
+                    return found
+                if kind == nlmsg_error:
+                    raise OSError("netlink said an error")
+                if kind == rtm_newaddr and length >= 24:
+                    index = struct.unpack_from("=I", data, at + 20)[0]
+                    place, end, local, address = at + 24, min(at + length, len(data)), None, None
+                    while place + 4 <= end:
+                        size, what = struct.unpack_from("=HH", data, place)
+                        if size < 4:
+                            break
+                        value = data[place + 4:place + size]
+                        if what == 2 and len(value) == 4:
+                            local = socket.inet_ntoa(value)
+                        elif what == 1 and len(value) == 4:
+                            address = socket.inet_ntoa(value)
+                        place += (size + 3) & ~3
+                    if local or address:
+                        found.setdefault(index, []).append(local or address)
+                at += (length + 3) & ~3
+        return found
+
+
+def ipv6_of(path=IF_INET6):
+    """{interface name: [IPv6 addresses]} from the kernel's own file."""
+    found = {}
+    for line in read_small(path, 256 * 1024).splitlines():
+        parts = line.split()
+        if len(parts) >= 6 and re.fullmatch(r"[0-9a-f]{32}", parts[0]):
+            found.setdefault(parts[5], []).append(str(ipaddress.IPv6Address(bytes.fromhex(parts[0]))))
+    return found
+
+
+def os_version(path=OS_RELEASE):
+    """The system's version: its release's own name (os-release) and the kernel's release."""
+    pretty = None
+    try:
+        for line in read_small(path, 16384).splitlines():
+            if line.startswith("PRETTY_NAME="):
+                pretty = line.partition("=")[2].strip().strip("\"'")
+    except OSError:
+        pretty = None
+    kernel = platform.release() or None
+    if pretty and kernel:
+        return "%s (kernel %s)" % (pretty, kernel)
+    return pretty or kernel
+
+
+def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=netlink_ipv4, system_name=None):
+    """ADR-0007 decision 1: what this endpoint says of itself, bounded; what could not be read is said."""
+    said = {"host": None, "system": (system_name or system()), "version": None, "interfaces": [], "not read": []}
+    nots = said["not read"]
+    try:
+        said["host"] = bounded(socket.gethostname())
+    except OSError:
+        pass
+    if said["host"] is None:
+        nots.append("its host name: the system said none")
+    if said["system"] == "linux":
+        said["version"] = bounded(os_version(os_release))
+    else:
+        said["version"] = bounded(platform.release() or "")
+    if said["version"] is None:
+        nots.append("its system's version: the system said none")
+    if said["system"] != "linux":
+        nots.append("its interfaces: not read on %s (a later task reads them)" % said["system"])
+        return said
+    try:
+        names = sorted(os.listdir(sys_net))
+    except OSError as exc:
+        nots.append("its interfaces: %s could not be read (%s)" % (sys_net, type(exc).__name__))
+        return said
+    try:
+        v4 = ipv4()
+    except (OSError, ValueError, struct.error) as exc:
+        v4 = None
+        nots.append("its IPv4 addresses: the kernel's netlink socket could not be read (%s)" % type(exc).__name__)
+    try:
+        v6 = ipv6_of(if_inet6)
+    except (OSError, ValueError) as exc:
+        v6 = None
+        nots.append("its IPv6 addresses: %s could not be read (%s)" % (if_inet6, type(exc).__name__))
+    up, left = [], 0
+    for name in names:
+        folder = os.path.join(sys_net, name)
+        try:
+            flags = int(read_small(os.path.join(folder, "flags")).strip(), 16)
+        except (OSError, ValueError):
+            nots.append("the interface %s: its flags could not be read" % bounded(name, WORD))
+            continue
+        if not flags & IFF_UP or flags & IFF_LOOPBACK:
+            continue
+        if len(up) >= IDENTITY_INTERFACES:
+            left += 1
+            continue
+        entry = {"name": bounded(name, WORD), "mac": None, "ipv4": [], "ipv6": []}
+        try:
+            mac = read_small(os.path.join(folder, "address")).strip().lower()
+        except OSError:
+            mac = ""
+        if MAC.match(mac) and mac.replace(":", "").strip("0"):
+            entry["mac"] = mac
+        else:
+            nots.append("the interface %s: no hardware address is given by the system" % entry["name"])
+        if v4 is not None:
+            try:
+                index = int(read_small(os.path.join(folder, "ifindex")).strip())
+            except (OSError, ValueError):
+                index = None
+                nots.append("the interface %s: its index could not be read, so its IPv4 addresses" % entry["name"])
+            entry["ipv4"] = list(v4.get(index, []))
+        if v6 is not None:
+            entry["ipv6"] = list(v6.get(name, []))
+        addresses = entry["ipv4"] + entry["ipv6"]
+        if len(addresses) > IDENTITY_ADDRESSES:
+            nots.append("the interface %s: %d addresses more, left out by the bound of %d" % (
+                entry["name"], len(addresses) - IDENTITY_ADDRESSES, IDENTITY_ADDRESSES))
+            entry["ipv4"] = entry["ipv4"][:IDENTITY_ADDRESSES]
+            entry["ipv6"] = entry["ipv6"][:IDENTITY_ADDRESSES - len(entry["ipv4"])]
+        up.append(entry)
+    if left:
+        nots.append("%d interfaces more, left out by the bound of %d" % (left, IDENTITY_INTERFACES))
+    said["interfaces"] = up
+    said["not read"] = [bounded(line, NAME) for line in nots[:IDENTITY_NOT_READ]]
+    return said
+
+
 def write_private(path, data):
     """A file others cannot read (0600 where the system has modes), written whole or not at all, by way of a
     temporary file made new and alone (A-4)."""
@@ -336,7 +511,7 @@ class Agent:
                       "enrolled": False, "gaps": [], "cursor": None}
         try:
             status, got = self.send("enrol", {"token": token, "name": name, "system": system(),
-                                              "engine": engine_version()}, None)
+                                              "engine": engine_version(), "identity": identity()}, None)
         except Unreachable as exc:
             raise Fault("the server could not be reached (%s)" % exc) from None
         except Wait as exc:
@@ -545,7 +720,7 @@ class Agent:
             gaps.append({"kind": "dropped", "detail": "%d gaps more were found and not kept" % self.state["dropped"]})
         waiting, more = self.waiting(handle)
         body = {"beat": beat, "engine": engine_version(), "policy": policy, "blind": list(blind), "waiting": waiting,
-                "more": more, "gaps": gaps[:GAPS_MOST]}
+                "more": more, "gaps": gaps[:GAPS_MOST], "identity": identity()}
         if self.state.get("file"):
             body["file"] = self.state["file"][:900]
         status, got = self.send("beat", body, credential)

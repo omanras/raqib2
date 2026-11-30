@@ -30,6 +30,11 @@
 # ruled. Names are compared as a set, whatever their order or case.
 # Without a certificate, or with --origin, the console listens on loopback alone.
 #
+# ADR-0007 decision 5: the server's bundle carries the endpoint's bundle of the same number under endpoint/ (a tar
+# file and its .sha256); it is placed in the state, /var/lib/raqib2/bundles (raqib2's), checked against its digest,
+# and the console is run with --bundles there, so that its Enrolment page gives other machines their agent. A
+# bundle that carries none is said, and the console's page says what to give it.
+#
 # The database: SQLite under /var/lib/raqib2 unless --db-file FILE names a file (root's, read by no other) whose
 # first line is the URL, or the variable RAQIB2_DB holds it. The URL stands on no command line. A SQLite URL
 # outside the state is refused.
@@ -442,6 +447,30 @@ main() {
     say "the environment file: $envfile (0600, root's alone)"
 
     args="--listen $listen"
+    agent_tar=""
+    for file in "$b/endpoint/"*.tar; do
+        if [ -f "$file" ]; then agent_tar=$file; fi
+    done
+    if [ -n "$agent_tar" ]; then
+        tar_name=${agent_tar##*/}
+        [ "$tar_name" = "raqib2-$version-linux-agent.tar" ] || refuse "the endpoint's bundle the server's carries, $tar_name, is not of its number $version"
+        read -r tar_sum _rest < "$agent_tar.sha256" || refuse "the endpoint's bundle carries no digest beside it"
+        [ "$(sha256sum -- "$agent_tar" | cut -d ' ' -f 1)" = "$tar_sum" ] || refuse "the endpoint's bundle does not match its digest"
+        mkdir -p -m 700 -- "$state/bundles"
+        for file in "$state/bundles/"raqib2-*-linux-agent.tar*; do
+            if [ -f "$file" ]; then rm -f -- "$file"; fi
+        done
+        cp -- "$agent_tar" "$state/bundles/$tar_name.new"
+        cp -- "$agent_tar.sha256" "$state/bundles/$tar_name.sha256.new"
+        chmod 600 "$state/bundles/$tar_name.new" "$state/bundles/$tar_name.sha256.new"
+        mv -f -- "$state/bundles/$tar_name.new" "$state/bundles/$tar_name"
+        mv -f -- "$state/bundles/$tar_name.sha256.new" "$state/bundles/$tar_name.sha256"
+        if [ -n "$real" ]; then system chown -R raqib2:raqib2 "$state/bundles"; fi
+        args="$args --bundles /var/lib/raqib2/bundles"
+        say "the endpoint's bundle of this number: placed in $state/bundles (SHA-256 $tar_sum); the console's Enrolment page gives other machines their agent from it"
+    else
+        say "this server's bundle carries no endpoint's bundle: the console's Enrolment page says what to give it"
+    fi
     if [ "$tls" = new ]; then
         mark_add "wrote /etc/raqib2/server.crt"
         mark_add "wrote /etc/raqib2/server.key"

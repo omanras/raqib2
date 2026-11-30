@@ -1,9 +1,12 @@
 # The gate of Raqib 2 on the three systems (ADR-0001, decision 6, and Amendment A, A-11).
 # Linux and Windows at every push to a branch (not to a tag); macOS at pushes to main; all three when asked by hand
 # (workflow_dispatch), which is how a branch is read before its merge. A macOS minute of this private repository is
-# counted as ten. A job's colour is not its claims: the Windows and macOS logs are read, not assumed. The engine's
-# pin, pytest's version and the server's dependencies (the `server` extra, ADR-0002 decision 7) are read from
-# pyproject.toml and are not written here.
+# counted as ten. A job's colour is not its claims: the Windows and macOS logs are read, not assumed.
+# ADR-0007 decision 7 (ADR-0006 D-4): each job installs from the tree with no pin - the engine is the tree's own,
+# under engine/, and pytest's version and the server's dependencies (the `server` extra, ADR-0002 decision 7) are
+# read from the tree's pyproject.toml, not written here. The engine's own run is made on Linux alone (ADR-0006 D-3:
+# its count of skips is measured there): the Windows and macOS jobs run the same gate with that run turned off by
+# the gate's own word, and it says so. The Linux job has twenty minutes, and the history it needs to find main.
 name: gate
 
 on:
@@ -27,7 +30,7 @@ defaults:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false
@@ -35,13 +38,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: The history it needs to find main (the engine's run is made where the tree differs from it)
+        run: git rev-parse --verify --quiet refs/heads/main > /dev/null || git branch main origin/main
       - name: Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the engine at the pin, pytest and the server's dependencies at their versions (read from pyproject.toml)
+      - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
-          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['dependencies'], *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
+          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
       - name: The gate
         run: python tools/gate.py
 
@@ -59,11 +65,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the engine at the pin, pytest and the server's dependencies at their versions (read from pyproject.toml)
+      - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
-          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['dependencies'], *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate
-        run: python tools/gate.py
+          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
+      - name: The gate, the engine's own run made on Linux alone
+        run: python -c "import sys; sys.path.insert(0, 'tools'); import gate; code, lines = gate.gate('.', differs=lambda root: (False, 'it is made on Linux alone (ADR-0006 D-3)')); print('\n'.join(line.encode('ascii', 'backslashreplace').decode('ascii') for line in lines)); sys.exit(code)"
 
   macos:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -80,8 +86,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the engine at the pin, pytest and the server's dependencies at their versions (read from pyproject.toml)
+      - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
-          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['dependencies'], *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate
-        run: python tools/gate.py
+          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
+      - name: The gate, the engine's own run made on Linux alone
+        run: python -c "import sys; sys.path.insert(0, 'tools'); import gate; code, lines = gate.gate('.', differs=lambda root: (False, 'it is made on Linux alone (ADR-0006 D-3)')); print('\n'.join(line.encode('ascii', 'backslashreplace').decode('ascii') for line in lines)); sys.exit(code)"

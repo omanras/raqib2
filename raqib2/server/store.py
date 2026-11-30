@@ -102,8 +102,10 @@ TOKEN_USES_MOST = 1000       # ADR-0004 decision 2: and is good for 1000 enrolme
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")   # ADR-0004 decision 3: the id of an agent's run of sending
 SILENT, HEARD_AGAIN, GAP = "silent", "heard again", "gap"   # ADR-0004 decisions 4 and 5: the server's findings
 FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED = "file", "absent", "run elsewhere", "not written", "bounded"   # A
-FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED)
-ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED)   # A-5: the findings an endpoint's own sending causes, bounded
+OTHER_MACHINE, IDENTITY_CHANGED = "another machine", "identity changed"   # ADR-0007 decision 3
+FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED, OTHER_MACHINE, IDENTITY_CHANGED)
+ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED, OTHER_MACHINE, IDENTITY_CHANGED)
+IDENTITY_MOST = 64 * 1024   # ADR-0007: the bytes of what an endpoint says of itself, as the store keeps it   # A-5: the findings an endpoint's own sending causes, bounded
 FINDINGS_AN_HOUR = 100   # A-5: of them, one endpoint's in an hour
 RUNS_A_DAY = 1000        # A-5: the new runs of one endpoint in a day
 TICK = 30                # ADR-0004 decision 5: the server's timer, in seconds
@@ -152,6 +154,15 @@ ENDPOINTS = Table(
     Column("more", Integer, nullable=False, default=0),        # 1: more than waiting (A-7: the count is bounded)
     Column("file", Unicode(REASON)),                           # A-2: what its agent says of the engine's file
     Column("unwritten", BigInteger, nullable=False, default=0),   # A-5: its findings past the bound, not written
+    # ADR-0007 decision 2: the last it said of itself, with its time; apart, where the console heard it from
+    Column("identity", LONG_TEXT),                       # what it said of itself: JSON (None: never said)
+    Column("identity_at", Unicode(TIME)),                # when, by the server's clock
+    Column("host", Unicode(NAME)),                       # its host name, as it said (the Fleet's column)
+    Column("address", Unicode(WORD)),                    # the first address it said (the Fleet's column)
+    Column("os", Unicode(WORD)),                         # its system, as it said (the Fleet's column)
+    Column("origin", Unicode(NAME)),                     # the address the console last heard it from
+    Column("origin_at", Unicode(TIME)),                  # when, by the server's clock
+    Column("said", LONG_TEXT),                           # what Fleet's search reads: the above, lower case
     PrimaryKeyConstraint("tenant", "key", name="raqib2_endpoints_pk"))
 
 EVENTS = Table(
@@ -648,6 +659,48 @@ def _link(head, raw, obj):
     return None, None
 
 
+def _identity(identity):
+    """ADR-0007: what an endpoint said of itself, as the API judged it (api.identity_of): a dict of its shape, kept as
+    its JSON, at most IDENTITY_MOST bytes; or None."""
+    if identity is None:
+        return None
+    if not isinstance(identity, dict) or not isinstance(identity.get("interfaces"), list) or not isinstance(
+            identity.get("system"), str) or len(json.dumps(identity, ensure_ascii=True)) > IDENTITY_MOST:
+        raise StoreError("identity: what the endpoint said of itself, of its shape")
+    for entry in identity["interfaces"]:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), list) for k in ("ipv4", "ipv6")):
+            raise StoreError("identity: an interface of its shape")
+    if identity.get("host") is not None:
+        _text(identity["host"], NAME, "identity's host")
+    _text(identity["system"], WORD, "identity's system")
+    return identity
+
+
+def _origin(origin):
+    return None if origin is None else _text(origin, NAME, "origin")
+
+
+def _searched(identity, origin):
+    """What Fleet's search reads of an endpoint: its host name, system, version, interfaces' names, hardware
+    addresses and addresses, and where the console heard it from - lower case, one text."""
+    words_ = [origin or ""]
+    if identity:
+        words_ += [identity.get("host") or "", identity.get("system") or "", identity.get("version") or ""]
+        for entry in identity.get("interfaces", []):
+            words_ += [entry.get("name") or "", entry.get("mac") or ""] + entry.get("ipv4", []) + entry.get("ipv6", [])
+    return " ".join(w for w in words_ if w).lower()
+
+
+def _listed(values, most=4):
+    values = sorted(values)
+    shown = ", ".join(values[:most]) or "none"
+    return shown + (" and %d more" % (len(values) - most) if len(values) > most else "")
+
+
+def _cut(text):
+    return text.encode("utf-8")[:REASON].decode("utf-8", "ignore")
+
+
 def _guarded(method):
     @functools.wraps(method)
     def guarded(self, *args, **kwargs):
@@ -891,7 +944,7 @@ class Store:
 
     @_written
     def endpoint_heard(self, tenant, name, engine, policy, blind, at, beat=None, waiting=None, more=False,
-                       file=None):
+                       file=None, identity=None, origin=None):
         """The tenant's endpoint by the name it gave: its engine's and policy's versions, what it cannot see (a
         list of texts), when the server heard it (at, the server's clock) and the beat it said, in seconds (None:
         it said none now - the beat it said last is kept, BEAT where it never said one); held, or held anew. The
@@ -909,20 +962,21 @@ class Store:
         if waiting is not None and (isinstance(waiting, bool) or not isinstance(waiting, int) or not 0 <= waiting <= (
                 BIGGEST)):
             raise StoreError("waiting: a number of lines")
+        identity, origin = _identity(identity), _origin(origin)
         with self._write() as c:
             self._lock(c, tenant)
             self._hear(c, tenant, name, at, engine=engine, policy=policy, blind=blind, beat=beat, waiting=waiting,
-                       more=1 if more else 0, file=file)
+                       more=1 if more else 0, file=file, identity=identity, origin=origin)
 
     def _hear(self, c, tenant, name, at, engine=None, policy=None, blind=None, beat=None, waiting=None, more=None,
-              file=None):
+              file=None, identity=None, origin=None, judge=True):
         """ADR-0004 decisions 3 and 5, inside a tenant's write: the endpoint heard at at - held anew, or made where
         engine is given - and where the line of its silence was written, the line that it is heard again. Returns
         whether that line was written."""
         key = name_key(name)
         where = and_(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == key)
-        held = c.execute(select(ENDPOINTS.c.beat, ENDPOINTS.c.silent, ENDPOINTS.c.heard, ENDPOINTS.c.file)
-                         .where(where)).first()
+        held = c.execute(select(ENDPOINTS.c.beat, ENDPOINTS.c.silent, ENDPOINTS.c.heard, ENDPOINTS.c.file,
+                                ENDPOINTS.c.identity, ENDPOINTS.c.origin).where(where)).first()
         if held is None and engine is None:
             raise Unknown("no endpoint of that name in this tenant")
         beat = beat if beat is not None else held.beat if held is not None else BEAT
@@ -934,6 +988,16 @@ class Store:
                 row[column] = value
         if blind is not None:
             row["blind"] = json.dumps(list(blind), ensure_ascii=True)
+        before = json.loads(held.identity) if held is not None and held.identity else None
+        if identity is not None:
+            first = [a for i in identity["interfaces"] for a in i["ipv4"]] + [
+                a for i in identity["interfaces"] for a in i["ipv6"]]
+            row.update(identity=json.dumps(identity, sort_keys=True, ensure_ascii=True), identity_at=at,
+                       host=identity["host"], address=first[0] if first else None, os=identity["system"])
+        if origin is not None:
+            row.update(origin=origin, origin_at=at)
+        if identity is not None or origin is not None:
+            row["said"] = _searched(identity or before, origin or (held.origin if held is not None else None))
         if held is None:
             row.setdefault("policy", NO_POLICY)
             row.setdefault("blind", "[]")
@@ -941,6 +1005,8 @@ class Store:
             c.execute(insert(ENDPOINTS).values(tenant=tenant, key=key, name=name, breaks=0, **row))
             return False
         c.execute(update(ENDPOINTS).where(where).values(**row))
+        if judge and identity is not None and before is not None:   # ADR-0007 decision 3
+            self._identity_findings(c, tenant, name, at, before, identity)
         if file is not None and (file or None) != held.file:   # A-2: said once, and again when it changes
             self._endpoint_finding(c, tenant, GAP if file else FILE, name, at,
                                    file or "the engine's file is read again", alarm=1 if file else 0)
@@ -948,6 +1014,25 @@ class Store:
             self._finding(c, tenant, HEARD_AGAIN, name, at, heard=held.heard, beat=held.beat)
             return True
         return False
+
+    def _identity_findings(self, c, tenant, name, at, before, now_):
+        """ADR-0007 decision 3: hardware addresses that share none with the ones before - another machine sending
+        with this credential - a finding with an alarm; a host name or addresses that changed, one with none."""
+        macs = [{i["mac"] for i in said.get("interfaces", []) if i.get("mac")} for said in (before, now_)]
+        if macs[0] and macs[1] and not macs[0] & macs[1]:
+            self._endpoint_finding(c, tenant, OTHER_MACHINE, name, at, _cut(
+                "its hardware addresses were %s; now %s - none the same: another machine sends with this credential,"
+                " or every interface of it was replaced" % (_listed(macs[0]), _listed(macs[1]))), alarm=1)
+            return
+        said = []
+        if before.get("host") != now_.get("host"):
+            said.append("its host name was %s; now %s" % (before.get("host"), now_.get("host")))
+        both = [{a for i in s.get("interfaces", []) for a in i.get("ipv4", []) + i.get("ipv6", [])}
+                for s in (before, now_)]
+        if both[0] != both[1]:
+            said.append("its addresses were %s; now %s" % (_listed(both[0]), _listed(both[1])))
+        if said:
+            self._endpoint_finding(c, tenant, IDENTITY_CHANGED, name, at, _cut("; ".join(said)), alarm=0)
 
     def _endpoint_finding(self, c, tenant, kind, name, at, detail, alarm=1):
         """A-5: a finding one endpoint's sending causes, at most FINDINGS_AN_HOUR of them in an hour; past the bound
@@ -1157,7 +1242,7 @@ class Store:
             self._record_entry(c, tenant, who, what, at)
 
     @_written
-    def enrol(self, tenant, token, name, system, engine, id, digest, at, entry):
+    def enrol(self, tenant, token, name, system, engine, id, digest, at, entry, identity=None, origin=None):
         """ADR-0004 decision 2, all of it or nothing: the tenant's token of that digest is good at at (held, not
         withdrawn, not ended, a use left) - else Refused, one answer whatever failed; no endpoint of the name is
         enrolled (a credential not withdrawn) - else Enrolled; then a use is taken, the endpoint is held (made, or
@@ -1166,6 +1251,7 @@ class Store:
         _tenant(tenant), _hex(token, "token"), _text(name, NAME, "name"), _text(system, WORD, "system")
         _text(engine, WORD, "engine"), _hex(id, "id"), _hex(digest, "digest"), _time(at, "at")
         who, what = _entry(entry)
+        identity, origin = _identity(identity), _origin(origin)
         key = name_key(name)
         refused = Refused("no enrolment token of this tenant is good with that value; nothing was changed")
         with self._write() as c:
@@ -1181,7 +1267,7 @@ class Store:
                 raise Enrolled("an endpoint of that name is enrolled in this tenant; nothing was changed")
             c.execute(update(TOKENS).where(TOKENS.c.tenant == tenant, TOKENS.c.digest == token)
                       .values(used=TOKENS.c.used + 1))
-            self._hear(c, tenant, name, at, engine=engine)
+            self._hear(c, tenant, name, at, engine=engine, identity=identity, origin=origin, judge=False)
             if c.execute(select(CREDENTIALS.c.id).where(CREDENTIALS.c.tenant == tenant,
                                                         CREDENTIALS.c.id == id)).first() is not None:
                 raise Conflict("a credential of that id is held already; ask again with another")
@@ -1243,10 +1329,16 @@ class Store:
         return self._endpoint_row(row) if row is not None else None
 
     @_guarded
-    def endpoints(self, tenant, after=None, limit=BATCH):
-        """The tenant's endpoints by name, after the name given, at most limit."""
+    def endpoints(self, tenant, after=None, limit=BATCH, search=None):
+        """The tenant's endpoints by name, after the name given, at most limit; where search is given, those whose
+        enrolled name, host name, addresses, hardware addresses, system or the address the console heard them from
+        hold it, whatever its case (ADR-0007 decision 2)."""
         _tenant(tenant), _limit(limit)
         where = _by_name(ENDPOINTS, [ENDPOINTS.c.tenant == tenant], after)
+        if search is not None:
+            text = _text(search, NAME, "search").lower()
+            where.append(or_(func.lower(ENDPOINTS.c.name).contains(text, autoescape=True),
+                             ENDPOINTS.c.said.contains(text, autoescape=True)))
         with self._read() as c:
             rows = c.execute(select(ENDPOINTS).where(*where).order_by(ENDPOINTS.c.name, ENDPOINTS.c.key)
                              .limit(limit))

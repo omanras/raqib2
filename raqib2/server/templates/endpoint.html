@@ -46,6 +46,52 @@
 {% endif %}
 </div>
 </section>
+<section class="pair">
+<div class="card">
+<h2>{{ w.IDENTITY }}</h2>
+{% if about.identity %}
+<dl class="facts">
+<dt>{{ w.HOST_NAME }}</dt><dd class="mono">{% if about.identity.host %}{{ about.identity.host }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</dd>
+<dt>{{ w.OS }}</dt><dd class="mono">{{ about.identity.system }}</dd>
+<dt>{{ w.VERSION }}</dt><dd class="mono">{% if about.identity.version %}{{ about.identity.version }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</dd>
+<dt>{{ w.IDENTITY_AT }}</dt><dd class="time">{{ about.identity_at }}</dd>
+</dl>
+<h3>{{ w.INTERFACES }}</h3>
+{% if about.identity.interfaces %}
+<table class="interfaces">
+<thead><tr><th scope="col">{{ w.INTERFACE }}</th><th scope="col">{{ w.HARDWARE }}</th><th scope="col">{{ w.IPV4 }}</th><th scope="col">{{ w.IPV6 }}</th></tr></thead>
+<tbody>
+{% for i in about.identity.interfaces %}
+<tr><td class="mono">{{ i.name }}</td><td class="mono">{% if i.mac %}{{ i.mac }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</td><td class="mono">{{ i.ipv4|join(", ") }}</td><td class="mono">{{ i.ipv6|join(", ") }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.INTERFACES_NONE }}</p>
+{% endif %}
+{% if about.identity["not read"] %}
+<h3>{{ w.NOT_READ_SAID }}</h3>
+<ul class="blind">
+{% for line in about.identity["not read"] %}<li>{{ line }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% else %}
+<p class="quiet">{{ w.IDENTITY_NONE }}</p>
+{% endif %}
+</div>
+<div class="card">
+<h2>{{ w.HEARD_FROM }}</h2>
+<p class="quiet">{{ w.HEARD_FROM_SAYS }}</p>
+{% if about.origin %}
+<dl class="facts">
+<dt>{{ w.ORIGIN }}</dt><dd class="mono">{{ about.origin }}</dd>
+<dt>{{ w.ORIGIN_AT }}</dt><dd class="time">{{ about.origin_at }}</dd>
+</dl>
+{% else %}
+<p class="quiet">{{ w.ORIGIN_NONE }}</p>
+{% endif %}
+</div>
+</section>
 <h2>{{ w.SERVER_FINDINGS }}</h2>
 {% if server %}
 {{ server_findings(server, w, False) }}

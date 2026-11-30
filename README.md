@@ -13,6 +13,8 @@ Python is one with the `server` and `test` extras of pyproject.toml installed:
     PYTHONPATH=engine python -m raqib2.cli server init --db sqlite:///console.db --organisation "Example organisation"
     PYTHONPATH=engine python tests/seed_console.py --db sqlite:///console.db --code=CODE
     PYTHONPATH=engine python -m raqib2.cli server run --db sqlite:///console.db
+    PYTHONPATH=engine python -m raqib2.cli server run --db sqlite:///console.db --listen 0.0.0.0:8443 \
+        --cert server.crt --key server.key --bundles dist/raqib2-VERSION-linux-server-cp3XY-MACHINE/endpoint
     PYTHON=python tools/gate.sh
     PYTHON=python tools/build.sh [--python 3.14 --fetch]
 
