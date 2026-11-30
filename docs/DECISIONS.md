@@ -116,6 +116,15 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   lines and no other - a new address, host or user's name fails the gate anywhere, in the engine's files too; no
   real name of a person or of a machine of ours is ever among them. O-9 is settled.
 
+## 2026-11-30 - the commander's word after installing 0.6.0 on his machine
+
+- **D-16 A machine is known on the console by its host name and its address.** "The identification of the
+  machines is not clear: it should show the host name and the machine's IP, and possibly the MAC with it." FOR:
+  an administrator finds a machine on the Fleet by what he knows it by. MUST NOT TOUCH: what a machine says of
+  itself is shown as its own word, apart from the address the console heard it from.
+- **D-13 comes first.** "It is not ready: there is no place from which I can install the agent on the rest of
+  the machines of the network." Installing from the console is built now, before D-11 and D-12 (ADR-0007).
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
@@ -169,3 +178,7 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   is taken as it is, under an allowance fixed to the base's digests, and the gate still refuses every new such
   line anywhere - the Table's word; or (2) the engine's data is cleaned as it is brought, and what was measured
   on it is measured again.
+- **O-10 The console reaching machines itself.** ADR-0007 builds D-13's first way: the console gives, for each
+  machine, a command to run on it. The other way - the console logs in to machines of the network and installs
+  by itself - needs an administrator's credentials of those machines kept on the server, which makes the console
+  the key to every machine. Not built. His to rule, with which systems and by what login.
