@@ -92,8 +92,29 @@ SAID = "What it said of itself"
 NAME = "Name"
 CANNOT_SEE = "What it cannot see"
 BLIND_NONE = "It names nothing it cannot see."
-EVENTS = "Its events, newest first, with the server's time of receipt beside each"
-EVENTS_NONE = "The console holds no event of this endpoint."
+EVENTS = "Its alarms, newest first, with the server's time of receipt beside each"
+EVENTS_NONE = "The console holds no alarm of this endpoint."
+# ADR-0009 decisions 4 and 5: the lines the server holds whole, and the others, which are on the endpoint
+ON_THE_ENDPOINT = ("The server holds whole only the lines that carry an alarm, and a line that breaks its run's "
+                   "chain. Every other line was checked against its run's chain and counted, and is not stored here: "
+                   "it is on the endpoint, in the engine's own file.")
+RUNS = "Its runs of sending"
+RUNS_SAID = ("Run by run: the lines the server counted, those it holds whole and those it only counted. The "
+             "others are on the endpoint; a file collected later is set against each run's count and its chain value.")
+RUNS_NONE = "The server holds no run of this endpoint."
+RUN = "Run"
+BEGUN = "Begun (server's clock)"
+RUN_COUNTED = "Lines counted"
+HELD_WHOLE = "Held whole"
+ONLY_COUNTED = "Only counted (on the endpoint)"
+CHAIN_VALUE = "Chain value"
+NOT_KEPT = "not kept: begun before this version"
+
+
+def digest_only(digest):
+    return "Only its digest came (%s...): the line is on the endpoint." % digest[:12]
+
+
 RECEIVED = "Received (server's clock)"
 SEQ = "No."
 CHAIN = "Chain"
@@ -570,6 +591,13 @@ CUSTOMER_CODE = "First administrator's code"
 MAKE_CODE = "Make another"
 CODE_WITHDRAWN = "The code was withdrawn, and the act is in the records."
 CODE_NOT_OPEN = "No open code of that customer; nothing was changed."
+CODE_NOT_OPEN_OPERATOR = "No open code of that digest; nothing was changed."
+OPERATOR_CODES = "New operators' codes"
+OPERATOR_CODES_NONE = "No code for a new operator was made."
+CODE_MARK = "Code (the start of its digest)"
+CODE_ENDS = "Ends (server's clock)"
+TAKER = "Taken by"
+RECORD_OPERATOR_CODE_WITHDRAWN = "a code for a new operator withdrawn"
 CODE_TAKEN = "Its first administrator was made: no other code is made."
 OPERATOR_CODE = "Make a code for a new operator"
 OPERATOR_CODE_MADE = ("A one-time code for a new operator, shown once and good for seven days: the operator gives it "

@@ -134,9 +134,21 @@ main() {
     if grep -qx 'made-user raqib2' "$markfile"; then made_user=1; fi
     ours_state=""
     if listed "$state_path"; then ours_state=1; fi
+    # ADR-0008 B-1: the server's key that seals second factors, apart from the state: left with it, and purged with it
+    if [ "$role" = server ] && listed /etc/raqib2/factor.key; then
+        if [ -n "$purge" ]; then
+            if [ -e "$etc/factor.key" ]; then
+                rm -f -- "$etc/factor.key"
+                say "removed: the server's key that seals second factors, $etc/factor.key"
+            fi
+            unmark "wrote /etc/raqib2/factor.key"
+        elif [ -e "$etc/factor.key" ]; then
+            say "left: the server's key that seals second factors, $etc/factor.key: a store kept reads its second factors by it; --purge removes it"
+        fi
+    fi
     if [ -z "$purge" ]; then
         if [ "$role" = server ]; then
-            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts), and the server's key that seals second factors (factor.key); --purge removes it"; fi
+            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
             if [ -n "$external" ]; then say "left: the database the environment file named, on a server of its own: its store is not removed by this script, with --purge or without; drop it there"; fi
             if [ -n "$made_user" ]; then say "left: the user raqib2 (--purge removes it: an install of ours made it)"; fi
         elif [ -n "$ours_state" ] && [ -e "$state" ]; then

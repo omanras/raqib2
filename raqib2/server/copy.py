@@ -68,7 +68,8 @@ def _copy(source, target, say, batch):
     say("copy: from a database of the kind %s to one of the kind %s; tables in this order: %s; batches of at "
         "most %d rows" % (source.kind, target.kind, ", ".join(store.ORDER), batch))
     say("copy: not copied: %s (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it; "
-        "each agent sends its engine's file again, and each line is answered as held (ADR-0004 A-13)"
+        "each agent sends its engine's file again, and each line held whole is answered as held, every other counted "
+        "again (ADR-0004 A-13, ADR-0009)"
         % ", ".join(store.NOT_COPIED))
     tenants = source.provider_tenants()
     copied = {}

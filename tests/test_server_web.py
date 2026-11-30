@@ -720,6 +720,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
         "operator": {"sign_in", "own", "provider_page"}, "operators": {"provider_page"},
         "directory": {"provider_page"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
+        "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
         "operator_entries": {"provider_page"}, "operator_enter": {"leave", "provider_page"},
         "operator_session_add": {"sign_in"}, "operator_session": {"bind"},

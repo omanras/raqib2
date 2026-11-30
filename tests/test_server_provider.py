@@ -416,3 +416,41 @@ def test_the_provider_s_last_operator_is_reset_by_the_server_s_command_and_a_cus
         assert words.CODE_STATES["ended"] in op.get("/provider?q=delta").text
     finally:
         s.close()
+
+
+def test_a_new_operator_s_code_is_shown_open_taken_ended_and_withdrawn_and_a_refusal_says_entered(url, clock, capsys):
+    """ADR-0008 B-5: a new operator's code on the master page as a customer's is - open, taken, ended - and withdrawn
+    there; B-6: a page that refuses or fails says that the operator is entered, as every other page does."""
+    p = provider_installation(url, clock, capsys)
+    s, application, op, key = p["store"], p["app"], p["op"], p["key"]
+    try:
+        first = MADE.search(act(op, clock, "/provider", key, act="operator").text).group(1)
+        second = MADE.search(act(op, clock, "/provider", key, act="operator").text).group(1)
+        listed = op.get("/provider").text
+        assert escaped(words.OPERATOR_CODES) in listed and listed.count(">%s<" % words.CODE_STATES["open"]) >= 2
+        assert first not in listed and second not in listed   # the code itself is shown once, at its making
+        assert first_run(client(application), first, name="op-two").status_code == 200
+        digest = store.digest_of(second)
+        assert digest in listed and op.post("/provider", data={"form": form_of(op.get("/provider")),
+                                                               "act": "operator-withdraw", "which": digest}).status_code == 200
+        assert first_run(client(application), second, name="op-three").status_code == 403   # withdrawn: the one answer
+        states = {c["digest"]: web.operator_code_state(c, web.now()) for c in s.operator_codes()}
+        assert states == {store.digest_of(first): "taken", digest: "withdrawn"}
+        assert web.operator_code_state(dict(s.operator_codes()[0], used=None, ends="2000-01-01T00:00:00.000Z"),
+                                       web.now()) == "ended"
+        again = op.post("/provider", data={"form": form_of(op.get("/provider")), "act": "operator-withdraw",
+                                           "which": digest})
+        assert again.status_code == 400 and escaped(words.CODE_NOT_OPEN_OPERATOR) in again.text
+        assert words.RECORD_OPERATOR_CODE_WITHDRAWN in [r["what"] for r in s.installation_record()]
+        alpha = s.tenant_named("Alpha organisation")
+        plain = op.get("/endpoint?name=not-there.example")
+        assert plain.status_code == 302 or "inside" not in plain.text
+        form = form_of(op.get("/provider"))
+        assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
+            "location"] == "/fleet"
+        refused = op.get("/endpoint?name=not-there.example")
+        assert refused.status_code == 404 and escaped(words.entered("Alpha organisation", words.ROLES["auditor"],
+                                                                    "op-one")) in refused.text
+        assert "inside" not in client(application).get("/endpoint?name=x").text
+    finally:
+        s.close()

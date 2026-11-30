@@ -110,7 +110,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 1
+        assert s.version == store.VERSION == 2
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -127,20 +127,20 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
     steps = []
-    monkeypatch.setattr(store, "VERSION", 3)
-    monkeypatch.setattr(store, "STEPS", {2: lambda c: steps.append(2)})
-    with pytest.raises(store.StoreError, match="no step moves a schema of version 1"):
+    monkeypatch.setattr(store, "VERSION", 4)
+    monkeypatch.setattr(store, "STEPS", {3: lambda c: steps.append(3)})
+    with pytest.raises(store.StoreError, match="no step moves a schema of version 2"):
         store.open(url)
-    monkeypatch.setattr(store, "STEPS", {1: lambda c: steps.append(1), 2: lambda c: steps.append(2)})
+    monkeypatch.setattr(store, "STEPS", {2: lambda c: steps.append(2), 3: lambda c: steps.append(3)})
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     assert steps == []
     with store.open(url) as s:
-        assert s.version == 3
-    assert steps == [1, 2]
+        assert s.version == 4
+    assert steps == [2, 3]
     with store.open(url) as s:
-        assert s.version == 3
-    assert steps == [1, 2]
+        assert s.version == 4
+    assert steps == [2, 3]
 
 
 # --- A-2: a database the store cannot use ------------------------------------------------------------------------
@@ -814,6 +814,9 @@ WALK = {
     "credential_withdraw": "the first's endpoint's credential, withdrawn by the second, is unknown",
     "take_run": "the first's endpoint's run, sent by the second, is unknown; then the second's own counted",
     "run_count": "the second's own count",
+    "runs": "the second's own runs (ADR-0009): none of the first's, by its name or another",
+    "operator_codes": "the installation's (ADR-0008 B-5): the new operators' codes, of no tenant",
+    "operator_code_withdraw": "the installation's (ADR-0008 B-5)",
     "passed": "the second's own timer's pass",
     "findings_count": "the second's own counts",
     "token_good": "the first's token, judged under the second, is not good; then the second's own is",
@@ -849,7 +852,7 @@ WALK = {
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
-          "run_key", "millis", "suffix_of"}
+          "run_key", "millis", "suffix_of", "chain_value"}
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -862,7 +865,8 @@ def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_bes
                                   "operator_factor_use", "operator_entries", "operator_sessions_lapsed",
                                   "operator_remove", "operator_factor_off", "operator_factor_pending_clear",
                                   "operator_code_add", "operator_code_open", "operator_code_take",
-                                  "installation_record_add", "installation_record", "installation_record_check")
+                                  "installation_record_add", "installation_record", "installation_record_check",
+                                  "operator_codes", "operator_code_withdraw")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
     assert untenanted - {"copy_own_rows", "copy_own_put"} == set(store.INSTALLATION) - {"tenant_add", "customer_add"}
@@ -933,9 +937,11 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                                     s.findings(b, newest=True)),
                    "tokens": walk("tokens", lambda: s.tokens(b)),
                    "credential_of": walk("credential_of", lambda: s.credential_of(b, "beta-endpoint.example")),
-                   "run_count": walk("run_count", lambda: s.run_count(b, "beta-endpoint.example", "run-1"))}
+                   "run_count": walk("run_count", lambda: s.run_count(b, "beta-endpoint.example", "run-1")),
+                   "runs": walk("runs", lambda: s.runs(b, a["endpoint"]) + s.runs(b, "beta-endpoint.example"))}
             assert walk("credential", lambda: s.credential(b, a["id"])) is None
             assert walk("credential_of", lambda: s.credential_of(b, a["endpoint"])) is None
+            assert walk("runs", lambda: s.runs(b, a["endpoint"])) == []   # ADR-0009: the first's runs, by its name
             assert walk("endpoint", lambda: s.endpoint(b, a["endpoint"])) is None
             assert walk("account", lambda: s.account(b, who)) is None
             assert walk("session", lambda: s.session(b, digest)) is None
@@ -948,6 +954,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert sorted(s.timer_tenants()) == sorted([first, b, gamma]) and len(s.timer_tenants(limit=1)) == 1
         assert s.timer_tenants(after=max([first, b, gamma])) == []
         walked.add("timer_tenants")
+        assert walk("operator_codes", lambda: s.operator_codes()) == []   # ADR-0008 B-5: the installation's, of no tenant
+        assert isinstance(walk("operator_code_withdraw", lambda: s.operator_code_withdraw("66" * 32, fx.at(1, 5))),
+                          store.Unknown)
         empty = reads()
         assert empty["tenant"]["name"] == "Beta organisation" and empty["endpoints"] == [] and empty["events"] == []
         assert empty["copy_count"] == [1] + [0] * (len(store.ORDER) - 1) and empty["copy_heads"] == {}

@@ -112,6 +112,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
+from raqib2 import agent
 from raqib2.server import machine, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -139,7 +140,9 @@ BODY_MOST = 64 * 1024
 FIELDS_MOST = 16
 # B-5: the Findings page holds every kind that carries an alarm - the engine's findings and a hole in capture
 # alike (CLAUDE.md rule 4) - and of them each line that says alarm: true.
-ALARM_KINDS = tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, ()))
+# ADR-0009 decision 1: the list is the agent's, in one place - the kinds it sends whole (the engine's own derivation,
+# its kinds that require alarm, is set against it by a test).
+ALARM_KINDS = agent.ALARM_KINDS
 SEVERITIES = ("high", "medium", "low", "info", "hole")
 CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
        "credential_withdraw": ("administrator",), "factor_required": ("administrator",),
@@ -221,6 +224,9 @@ def now():
     return written(datetime.datetime.now(datetime.timezone.utc).timestamp())
 
 
+EMPTY = event.digest(b"")   # the digest of a line of no bytes
+
+
 def written(at_seconds):
     """Seconds since the epoch, in the one written form (2026-11-28T10:00:00.000Z)."""
     moment = datetime.datetime.fromtimestamp(at_seconds, datetime.timezone.utc)
@@ -288,6 +294,15 @@ def _text(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
+def run_shown(row):
+    """ADR-0009 decision 4: a run of the agent's as the Endpoint's page says it - its count, the lines of it held
+    whole and those only counted (None: begun before the server kept them)."""
+    whole = row["whole"]
+    return {"run": row["run"], "begun": written(row["made"] / 1000.0), "count": row["count"], "whole": whole,
+            "counted": row["count"] - whole if whole is not None else None,
+            "chain": row["chain"][:MARK] if row["chain"] else None}
+
+
 def shown(row):
     """What a page shows of one event the store holds: fields read from its line, as texts (the page escapes
     them); the line whole, as text, where it is no JSON object."""
@@ -297,6 +312,8 @@ def shown(row):
     except (ValueError, RecursionError):
         obj = None
     line = "" if isinstance(obj, dict) else text
+    if not row["line"] and row.get("digest") != EMPTY:   # ADR-0009: a break that came as its digest alone
+        line = words.digest_only(row["digest"])
     obj = obj if isinstance(obj, dict) else {}
     rule = obj.get("rule") if isinstance(obj.get("rule"), dict) else {}
     subject = obj.get("subject")
@@ -365,6 +382,13 @@ def account_name_problem(name):
     """A-4: an account's or an operator's name: a name, and no @ in it - so that an operator's line in a customer's
     record cannot be made by an account's name."""
     return name_problem(name) or (words.NAME_AT if "@" in name else None)
+
+
+def operator_code_state(code, at):
+    """ADR-0008 B-5: a new operator's code, in a word, as a customer's is: taken, withdrawn, ended, open."""
+    if code["used"] is not None:
+        return "taken" if code["taker"] is not None else "withdrawn"
+    return "ended" if code["ends"] <= at else "open"
 
 
 def code_state(code, at):
@@ -662,10 +686,23 @@ class Console:
         return response
 
     async def error(self, request, exc):
-        return self.render("error.html", exc.status_code, code=exc.status_code)
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", exc.status_code, code=exc.status_code, seat=seat)
 
     async def fault(self, request, exc):
-        return self.render("error.html", 500, code=500)
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", 500, code=500, seat=seat)
+
+    def entered_seat(self, request):
+        """ADR-0008 B-6: a page that refuses or fails says that the operator is entered, as every other page does:
+        the seat where an operator is entered into a customer, else None. A fault in reading it shows no seat."""
+        if request.url.path.startswith("/api/"):
+            return None
+        try:
+            seat = self.bind(request)
+        except Exception:   # the page of a fault is shown whatever failed; it says nothing of it
+            return None
+        return seat if seat is not None and seat.operator and seat.tenant else None
 
     async def stylesheet(self, request):
         return Response(self.css, media_type="text/css; charset=utf-8")
@@ -1016,6 +1053,7 @@ class Console:
         more, rows = len(rows) > PAGE, [shown(r) for r in rows[:PAGE]]
         base = {"name": name}
         older = "/endpoint?" + urllib.parse.urlencode(dict(base, before=rows[-1]["seq"])) if more else None
+        runs = [run_shown(r) for r in self.store.runs(seat.tenant, name, limit=PAGE)]
         about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
                  "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
                  "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
@@ -1026,7 +1064,7 @@ class Console:
                  "address": held["address"]}
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
-                         enrolled=enrolled, server=server, may=may, message=message, tone=tone,
+                         enrolled=enrolled, server=server, may=may, message=message, tone=tone, runs=runs,
                          here="/endpoint?" + urllib.parse.urlencode(base))
 
     def findings(self, request, form, seat):
@@ -1275,7 +1313,8 @@ class Console:
                 if seat.tenant is not None:
                     self.leave(seat.digest, seat.operator, seat.tenant, seat.role, at)
                 return redirect("/provider")
-            if act not in ("enter", "customer", "code", "withdraw", "operator", "remove", "reset"):
+            if act not in ("enter", "customer", "code", "withdraw", "operator", "operator-withdraw", "remove",
+                           "reset"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
             held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
@@ -1308,6 +1347,17 @@ class Console:
                     return redirect("/fleet")
                 self.store.record_add(customer, seat.account, words.record_left(seat.operator, role), at)
                 message, tone, status = words.ENTER_MOVED, "alarm", 409
+            elif act == "operator-withdraw":   # B-5: a new operator's code, withdrawn on the master page
+                which = field(form, "which", 64)
+                try:
+                    if not store.SHA256.match(which):
+                        raise store.StoreError("not a code's digest")
+                    self.store.operator_code_withdraw(which, at)
+                except store.StoreError:
+                    message, tone, status = words.CODE_NOT_OPEN_OPERATOR, "alarm", 400
+                else:
+                    self.store.installation_record_add(seat.account, words.RECORD_OPERATOR_CODE_WITHDRAWN, at)
+                    message = words.CODE_WITHDRAWN
             elif act == "withdraw":
                 try:
                     self.store.customer_code_withdraw(customer, at, (seat.account, words.record_code_withdrawn(
@@ -1391,7 +1441,9 @@ class Console:
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
-                         operators=self.store.operators(limit=PAGE), message=message, tone=tone)
+                         operators=self.store.operators(limit=PAGE), message=message, tone=tone,
+                         codes=[dict(c, state=operator_code_state(c, at), mark=c["digest"][:MARK])
+                                for c in self.store.operator_codes(limit=PAGE)])
 
     @staticmethod
     def code_ends(at):

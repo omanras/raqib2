@@ -52,6 +52,22 @@
 {% endfor %}
 </tbody>
 </table>
+<h2>{{ w.OPERATOR_CODES }}</h2>
+{% if codes %}
+<table class="accounts codes">
+<thead><tr><th scope="col">{{ w.CODE_MARK }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.CODE_ENDS }}</th><th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.TAKER }}</th></tr></thead>
+<tbody>
+{% for c in codes %}
+<tr><td class="mono">{{ c.mark }}</td><td class="time">{{ c.made }}</td><td>{{ c.maker }}</td><td class="time">{{ c.ends }}</td>
+<td>{{ w.CODE_STATES[c.state] }}{% if c.state == "open" %}
+<form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="operator-withdraw"><input type="hidden" name="which" value="{{ c.digest }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>
+<td>{{ c.taker or "" }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="notice calm">{{ w.OPERATOR_CODES_NONE }}</p>
+{% endif %}
 <section class="card narrow">
 <h2>{{ w.OPERATOR_CODE }}</h2>
 <form method="post" action="/provider" class="stack">

@@ -36,7 +36,7 @@ SECRET_URL = "postgresql+psycopg:///raqib2?host=db.example&user=raqib2&password=
 
 PYTHON3 = """#!/bin/sh
 printf 'python3 %%s\\n' "$*" >> '%(log)s'
-if [ "$1" = -I ] && [ "$2" = -c ]; then cat '%(said)s'; exit 0; fi
+if [ "$1" = -I ] && [ "$2" = -c ]; then case "$3" in *libc_ver*) cat '%(libc)s' ;; *) cat '%(said)s' ;; esac; exit 0; fi
 if [ "$1" = -I ] && [ "$2" = -m ] && [ "$3" = venv ]; then
     mkdir -p "$4/bin" && cp '%(venv_python)s' "$4/bin/python" && chmod 755 "$4/bin/python"; exit $?
 fi
@@ -79,11 +79,13 @@ class Fx:
             path.write_text("")
         self.said = tmp_path / "python-says"
         self.said.write_text("3 12 x86_64\n")
+        self.libc = tmp_path / "libc-says"
+        self.libc.write_text("glibc 2.36\n")
         self.uid = tmp_path / "uid"
         self.uid.write_text("0\n")
         self.root = tmp_path / "root"
         (self.root / "usr" / "bin").mkdir(parents=True)
-        words = {"log": self.log, "said": self.said, "uid": self.uid, "venv_python": tmp_path / "venv-python",
+        words = {"log": self.log, "said": self.said, "libc": self.libc, "uid": self.uid, "venv_python": tmp_path / "venv-python",
                  "real": sys.executable, "tree": ROOT, "cmdlines": self.cmdlines, "given": self.given,
                  "pip_fails": self.pip_fails}
         self.write(tmp_path / "venv-python", VENV_PYTHON % words)
@@ -165,7 +167,7 @@ def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its
     lines = unit.read_text().splitlines()
     assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 server")
     for line in ("User=raqib2", "Group=raqib2", "EnvironmentFile=/etc/raqib2/server.env",
-                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /var/lib/raqib2/factor.key",
+                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key",
                  "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2", "PrivateTmp=yes",
                  "ProtectHome=yes", "WantedBy=multi-user.target"):
         assert line in lines, line
@@ -200,7 +202,7 @@ def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_chang
     assert done.returncode == 0, done.stderr
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 192.0.2.10:443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /var/lib/raqib2/factor.key")
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key")
     assert want in unit.read_text().splitlines()
     assert mode(fx.at("etc", "raqib2", "server.key")) == 0o640 and mode(fx.at("etc", "raqib2", "server.crt")) == 0o644
     assert "the console: https://192.0.2.10:443/" in done.stdout
@@ -217,7 +219,7 @@ def test_a_server_behind_the_organisation_s_proxy_says_its_origin_and_refuses_on
     assert done.returncode == 0, done.stderr
     lines = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text().splitlines()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --origin "
-            "https://console.example --factor-key /var/lib/raqib2/factor.key") in lines
+            "https://console.example --factor-key /etc/raqib2/factor.key") in lines
     assert "the console: https://console.example (the organisation's proxy" in done.stdout
     refused = server(fx, "--origin", "https://console.example/a/path")
     assert refused.returncode == 2 and "scheme and host alone" in refused.stderr
@@ -581,7 +583,7 @@ def test_a_console_other_machines_reach_by_a_certificate_the_system_s_openssl_ma
     assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3651 * 86400)).returncode == 1
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 0.0.0.0:8443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /var/lib/raqib2/factor.key")
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key")
     assert want in unit.read_text().splitlines()
     mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
     for line in ("wrote /etc/raqib2/server.crt", "wrote /etc/raqib2/server.key", "config tls yes",
@@ -915,7 +917,7 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert os.path.islink(str(state / "bundles")) and not (fx.tmp / "elsewhere").exists()
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
-            "/opt/raqib2/bundles --factor-key /var/lib/raqib2/factor.key") in unit
+            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key") in unit
     again = server(fx)
     assert again.returncode == 0 and placed.read_bytes() and "wrote /opt/raqib2/bundles" in mark.read_text()
     gone = fx.run("uninstall.sh", "server")
@@ -1233,7 +1235,7 @@ def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server
     done = server(fx, "--suffix", "alpha", "--provider")
     assert done.returncode == 0, done.stderr
     assert "NAME@alpha" in done.stdout and "NAME@provider" in done.stdout and len(codes(done.stdout)) == 2
-    key = fx.at("var", "lib", "raqib2", "factor.key")
+    key = fx.at("etc", "raqib2", "factor.key")
     held = key.read_bytes()
     assert mode(key) == 0o600 and len(held.strip()) == 44
     assert "keep it with the organisation's backups" in done.stdout
@@ -1244,3 +1246,44 @@ def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server
     for bad in ("Alpha", "-a", "a-", "provider", "a_b", "a" * 33):
         refused = server(fx, "--suffix", bad)
         assert refused.returncode == 2 and "--suffix" in refused.stderr, bad
+
+
+def test_the_server_s_key_lies_apart_from_the_state_an_older_one_is_moved_and_purge_removes_it(fx):
+    """ADR-0008 B-1: /etc/raqib2/factor.key, 0600, in no copy of the state; an install that finds the key in the state
+    (an older install's) moves it, the same bytes; uninstall leaves it with the state, and --purge removes it."""
+    state = fx.at("var", "lib", "raqib2")
+    state.mkdir(parents=True)
+    os.chmod(str(state), 0o700)
+    older = state / "factor.key"
+    older.write_bytes(b"an-older-install-s-key-of-44-characters-xx=\n")
+    os.chmod(str(older), 0o600)
+    mark = fx.at("etc", "raqib2", "install-server")
+    mark.parent.mkdir(parents=True)
+    mark.write_text("# raqib2-install/1 server: written by install-server.sh, removed by uninstall.sh server.\n"
+                    "wrote /var/lib/raqib2\n")
+    os.chmod(str(mark), 0o644)
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    key = fx.at("etc", "raqib2", "factor.key")
+    assert key.read_bytes() == b"an-older-install-s-key-of-44-characters-xx=\n" and not older.exists()
+    assert mode(key) == 0o600 and "moved: the server's key that seals second factors" in done.stdout
+    assert "--factor-key /etc/raqib2/factor.key" in fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
+    left = fx.run("uninstall.sh", "server")
+    assert left.returncode == 0 and key.exists() and "left: the server's key that seals second factors" in left.stdout
+    purged = fx.run("uninstall.sh", "server", "--purge")
+    assert purged.returncode == 0, purged.stderr
+    assert not key.exists() and "removed: the server's key that seals second factors" in purged.stdout
+
+
+@pytest.mark.parametrize("libc, words", [("glibc 2.31", "the system's glibc is 2.31, older than 2.34"),
+                                         ("glibc 2.9", "the system's glibc is 2.9, older than 2.34"),
+                                         (" ", "the system's C library is not glibc"),
+                                         ("musl 1.2", "the system's C library is not glibc")])
+def test_install_server_refuses_in_words_a_glibc_older_than_2_34(fx, libc, words):
+    """ADR-0008 B-7: the server's wheels ask glibc 2.34 or later; the install refuses another, and writes nothing."""
+    fx.libc.write_text(libc + "\n")
+    done = server(fx)
+    assert done.returncode == 2 and words in done.stderr and "nothing was written" in done.stderr
+    assert not fx.at("etc", "raqib2", "install-server").exists() and not fx.at("opt", "raqib2").exists()
+    fx.libc.write_text("glibc 2.34\n")
+    assert server(fx).returncode == 0

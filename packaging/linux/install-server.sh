@@ -271,6 +271,21 @@ main() {
     if [ "$major" -ne 3 ] || [ "$minor" -lt 11 ]; then
         refuse "the system's Python ($py) is $major.$minor; 3.11 or later is needed"
     fi
+    # ADR-0008 B-7: the server's wheels (cryptography's) are built for glibc 2.34 and later; an older C library, or
+    # another, is refused in words before anything is written.
+    libc=$(clean "$py" -I -c 'import platform; print(" ".join(platform.libc_ver()))') || refuse "the system's Python ($py) did not say its C library"
+    case "$libc" in
+        "glibc "*) ;;
+        *) refuse "the system's C library is not glibc (its Python says: ${libc:-nothing}): the server's wheels ask glibc 2.34 or later; nothing was written" ;;
+    esac
+    glibc=${libc#glibc }
+    glibc_major=${glibc%%.*}
+    glibc_minor=${glibc#*.}
+    glibc_minor=${glibc_minor%%.*}
+    case "$glibc_major$glibc_minor" in *[!0-9]*|'') refuse "the system's glibc said a version that is not read: $glibc" ;; esac
+    if [ "$glibc_major" -lt 2 ] || { [ "$glibc_major" -eq 2 ] && [ "$glibc_minor" -lt 34 ]; }; then
+        refuse "the system's glibc is $glibc, older than 2.34: the server's wheels (cryptography's) ask glibc 2.34 or later; nothing was written"
+    fi
     if [ "$want_minor" != any ] && [ "$want_minor $want_machine" != "$major.$minor $machine" ]; then
         refuse "this bundle's wheels are for Python $want_minor on $want_machine; this system's python3 is $major.$minor on $machine: the bundle for it is raqib2-$version-linux-server-cp3$minor-$machine (tools/build.sh --python $major.$minor)"
     fi
@@ -302,6 +317,7 @@ main() {
     if { [ -e "$bundles" ] || [ -L "$bundles" ]; } && ! listed /opt/raqib2/bundles; then refuse "$bundles is there and is not an install of ours: not touched"; fi
     if [ -e "$state" ] && ! listed /var/lib/raqib2; then refuse "$state is there and was not made by an install of ours: not touched"; fi
     if [ -e "$envfile" ] && ! listed /etc/raqib2/server.env; then refuse "$envfile is there and is not ours: not touched"; fi
+    if { [ -e "$etc/factor.key" ] || [ -L "$etc/factor.key" ]; } && ! listed /etc/raqib2/factor.key; then refuse "$etc/factor.key is there and is not ours: not touched"; fi
     if [ -e "$unit" ]; then
         first=""
         IFS= read -r first < "$unit" || true
@@ -531,18 +547,26 @@ main() {
     if [ -n "$tls" ]; then args="$args --cert /etc/raqib2/server.crt --key /etc/raqib2/server.key"; fi
     if [ -n "$origin" ]; then args="$args --origin $origin"; fi
 
-    # ADR-0008 A-5: the server's own key that seals second factors, in the state (0600, the service's alone),
-    # outside the database; made once - a run again keeps it - and named to the console by --factor-key.
-    if [ -n "$real" ]; then
-        system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
-            "$venv/bin/python" -I -m raqib2.cli server factor-key --make /var/lib/raqib2/factor.key \
-            || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
+    # ADR-0008 A-5 and B-1: the server's own key that seals second factors, apart from the state and the database:
+    # /etc/raqib2/factor.key (0600, the service's user's alone), so that a copy of the state's folder holds no key
+    # beside what it seals. Made once - a run again keeps it; one an older install made in the state is moved here.
+    key="$etc/factor.key"
+    if [ -e "$key" ]; then
+        say "the server's key that seals second factors: /etc/raqib2/factor.key, kept as it is"
+    elif [ -f "$state/factor.key" ] && [ ! -L "$state/factor.key" ]; then
+        mark_add "wrote /etc/raqib2/factor.key"
+        mv -- "$state/factor.key" "$key" || fail "the server's key could not be moved from $state/factor.key to $key"
+        chmod 600 "$key"
+        if [ -n "$real" ]; then system chown raqib2:raqib2 "$key"; fi
+        say "moved: the server's key that seals second factors, from the state ($state/factor.key) to /etc/raqib2/factor.key - the second factors sealed under it are read as before"
     else
-        clean "$venv/bin/python" -I -m raqib2.cli server factor-key --make "$state/factor.key" \
+        mark_add "wrote /etc/raqib2/factor.key"
+        clean "$venv/bin/python" -I -m raqib2.cli server factor-key --make "$key" \
             || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
+        if [ -n "$real" ]; then system chown raqib2:raqib2 "$key"; fi
     fi
-    say "the server's key that seals second factors: /var/lib/raqib2/factor.key - in no copy of the store: keep it with the organisation's backups of the database"
-    args="$args --factor-key /var/lib/raqib2/factor.key"
+    say "the server's key that seals second factors: /etc/raqib2/factor.key (0600, the service's alone) - in no copy of the store nor of the state: keep it with the organisation's backups of the database"
+    args="$args --factor-key /etc/raqib2/factor.key"
     say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already keeps the suffix and the provider it was made with, and init says so)"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \

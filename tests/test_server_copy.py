@@ -47,8 +47,9 @@ def digest_of(path):
 
 STILL = "copy: the source must be still: nothing may write to it from the copy's start to its end"
 NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code, enrolment tokens, the counts of the "
-              "agents' runs (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it; each agent "
-              "sends its engine's file again, and each line is answered as held (ADR-0004 A-13)")
+              "agents' runs, their chain values and their chains (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it; each agent "
+              "sends its engine's file again, and each line held whole is answered as held, every other counted again "
+              "(ADR-0004 A-13, ADR-0009)")
 AGREED = [
     NOT_COPIED,
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
