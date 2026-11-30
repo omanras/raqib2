@@ -25,3 +25,32 @@ Status: design. Nothing here runs yet. Start with:
 - [docs/ROADMAP.md](docs/ROADMAP.md) - the phases, and what each must show on real machines before it lands
 - [docs/specs/PROTECTED-PATHS.md](docs/specs/PROTECTED-PATHS.md) - folders and files an AI agent must not touch
 - [CLAUDE.md](CLAUDE.md) - the rules of every build session
+
+## Signing in (ADR-0008)
+
+Each organisation has a short sign-in suffix of its own - small letters, digits and hyphens, one in the
+installation - given at `server init --suffix SUFFIX` (made from its name where none is given) and shown to its
+administrators on the Accounts page. A person signs in as `name@suffix` with the password, and nothing else is
+asked; where the installation holds one organisation alone, the bare `name` is taken too. A suffix not known, a
+name not known and a password not right get one answer at one cost.
+
+A provider's installation is made by `server init --provider`, which prints a second one-time code beside the
+organisation's: on the first-run page it makes the provider's first operator, who belongs to no organisation and
+signs in as `name@provider`. An operator's second factor is asked from the first sign-in. The operators' page,
+`/provider`, shows every customer - its name, its suffix, its endpoints, how many are silent, the alarms it holds -
+read customer by customer, a page at a time, with a search by name. There an operator adds a customer (its name,
+its suffix, and a one-time code for its first administrator, given on the first-run page), adds an operator, and
+enters a customer: as an auditor by choosing it, or as an administrator by its own password, its code and a
+reason. Each entry and each leaving is in that customer's own record, and every page says so while entered.
+`install-server.sh` takes `--suffix SUFFIX` and `--provider` and passes them to `server init`; a store made
+already keeps what it was made with, and init says so.
+
+The second factor (RFC 6238, the standard library alone) is turned on from the console's "Second factor" page: a
+key shown once, as text and as the `otpauth://` address an authenticator takes, confirmed by a code before it
+counts, then ten spare codes for one use each, kept as digests. An organisation's administrator may require it of
+every account (Accounts page). With it on, signing in asks its code on a page of its own, and adding an account,
+making an enrolment token and the operators' acts ask it beside the password again. Not measured with a real
+authenticator app: the codes are held to RFC 6238's own test vector in the tests.
+
+The seed, for a look at the pages: `server init --provider ...`, then `tests/seed_console.py --db URL --code=CODE
+--provider-code=SECOND`; it prints what to type to sign in.

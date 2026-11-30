@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.ACCOUNTS_INTRO }}</p>
+<p class="aside">{{ w.ACCOUNTS_INTRO }} {{ w.SIGN_IN_AS }}{{ seat.suffix }}</p>
+<p class="aside">{% if required %}{{ w.REQUIRED_ON }}{% else %}{{ w.REQUIRED_OFF }}{% endif %}</p>
 <table class="accounts">
 <thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th></tr></thead>
 <tbody>
@@ -20,7 +21,19 @@
 <label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
 <label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.ADD }}</button>
+</form>
+</section>
+<section class="card narrow">
+<h2>{{ w.REQUIRE }}</h2>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="require">
+<label><input type="checkbox" name="required" value="on"{% if required %} checked{% endif %}> {{ w.REQUIRE }}</label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.REQUIRE_SET }}</button>
 </form>
 </section>
 {% else %}

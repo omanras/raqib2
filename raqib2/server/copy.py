@@ -85,7 +85,28 @@ def _copy(source, target, say, batch):
                 after = rows[-1][key]
                 if len(rows) < batch:
                     break
+    for table in store.OWN:   # ADR-0008: the installation's own tables (its provider, its operators), once
+        copied[table], after = 0, None
+        while True:
+            rows = source.copy_own_rows(table, after=after, limit=batch)
+            if not rows:
+                break
+            copied[table] += target.copy_own_put(table, rows)
+            after = rows[-1][store.OWN_TABLES[table][1]]
+            if len(rows) < batch:
+                break
     return _compare(source, target, tenants, copied, say, batch)
+
+
+def _own_rows(s, table, batch):
+    """Every row of one of the installation's own tables, read in batches."""
+    rows, after = [], None
+    while True:
+        got = s.copy_own_rows(table, after=after, limit=batch)
+        rows += got
+        if len(got) < batch:
+            return rows
+        after = got[-1][store.OWN_TABLES[table][1]]
 
 
 def _same_rows(source, target, tenant, table, batch):
@@ -121,6 +142,12 @@ def _compare(source, target, tenants, copied, say, batch):
             same = held == put == copied[table]
             say("%s: %d rows copied; the source holds %d, the target %d; compared by count: %s" % (
                 table, copied[table], held, put, "the same" if same else "NOT THE SAME"))
+        agree = agree and same
+    for table in store.OWN:
+        mine, theirs_ = _own_rows(source, table, batch), _own_rows(target, table, batch)
+        same = mine == theirs_ and len(mine) == copied[table]
+        say("%s (the installation's own): %d rows copied; the source holds %d, the target %d; every row compared "
+            "whole: %s" % (table, copied[table], len(mine), len(theirs_), "the same" if same else "NOT THE SAME"))
         agree = agree and same
     runs = alike = 0
     for tenant in again:

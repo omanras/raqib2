@@ -2,10 +2,8 @@
 {% block body %}
 <form method="post" action="/sign-in" class="stack">
 <input type="hidden" name="form" value="{{ form }}">
-<label>{{ w.SIGN_IN_ORGANISATION }}<input name="organisation" value="{{ organisation }}" required maxlength="200" autocomplete="organization"></label>
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="username"></label>
+<label>{{ w.SIGN_IN_NAME }}<input name="name" required maxlength="264" autocomplete="username" spellcheck="false" autocapitalize="none"></label>
 <label>{{ w.PASSWORD }}<input type="password" name="password" required autocomplete="current-password"></label>
 <button type="submit">{{ w.SIGN_IN }}</button>
 </form>
-<p class="aside second-factor">{{ w.SECOND_FACTOR_NOT_BUILT }}</p>
 {% endblock %}

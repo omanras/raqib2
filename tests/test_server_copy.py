@@ -58,6 +58,10 @@ AGREED = [
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
+    "the same",
+    "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
+    "the same",
     "chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
     "the administrators' record: 2 tenants; its own check run on the target finds it whole: 2; not whole: 0",
     "copy: every row of the small tables, the count of the large one, each run's head and each record's own check "

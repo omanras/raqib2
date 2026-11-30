@@ -12,9 +12,15 @@
 <nav class="side" aria-label="{{ w.PLACES }}">
 <div class="product">{{ w.PRODUCT }}</div>
 <ul class="places">
+{% if seat.tenant %}
 {% for key, label in w.NAV %}
 <li><a href="/{{ key }}"{% if key == place %} class="here" aria-current="page"{% endif %}>{{ label }}</a></li>
 {% endfor %}
+{% endif %}
+{% if seat.operator %}
+<li><a href="/provider"{% if place == "provider" %} class="here" aria-current="page"{% endif %}>{{ w.PROVIDER_NAV }}</a></li>
+{% endif %}
+<li><a href="/second-factor"{% if place == "second-factor" %} class="here" aria-current="page"{% endif %}>{{ w.FACTOR_NAV }}</a></li>
 </ul>
 <form method="post" action="/sign-out" class="out">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -22,9 +28,22 @@
 </form>
 </nav>
 <div class="main">
+{% if seat.operator and seat.tenant %}
+<div class="notice alarm entered" role="status">{{ w.entered(seat.organisation, w.ROLES[seat.role], seat.operator) }}
+<form method="post" action="/provider" class="out">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="leave">
+<button type="submit">{{ w.LEAVE }}</button>
+</form>
+</div>
+{% endif %}
 <header class="top">
+{% if seat.tenant %}
 <span class="org"><span class="label">{{ w.ORGANISATION }}</span> <strong>{{ seat.organisation }}</strong></span>
-<span class="who"><span class="label">{{ w.SIGNED_IN_AS }}</span> <strong>{{ seat.account }}</strong> <span class="role">{{ w.ROLES[seat.role] }}</span></span>
+{% else %}
+<span class="org"><strong>{{ w.PROVIDER_NAV }}</strong></span>
+{% endif %}
+<span class="who"><span class="label">{{ w.SIGNED_IN_AS }}</span> <strong>{{ seat.account }}</strong>{% if seat.role %} <span class="role">{{ w.ROLES[seat.role] }}</span>{% endif %}</span>
 <span class="clock"><span class="label">{{ w.SERVER_TIME }}</span> <time>{{ at }}</time></span>
 </header>
 <main>

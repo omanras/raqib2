@@ -10,7 +10,8 @@ PLACES = "The console's places"
 NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("enrolment", "Enrolment"), ("record", "Record"),
        ("accounts", "Accounts"))
 TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
-          "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run"}
+          "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
+          "provider": "Provider", "second-factor": "Second factor"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server's clock"
@@ -257,8 +258,8 @@ ACCOUNT_NAME = "Account name"
 PASSWORD = "Password"
 AGAIN = "The password again"
 ADD = "Add the account"
-OWN_PASSWORD = "Your own password, again (it stands where the second factor will)"
-OWN_PASSWORD_WRONG = "Your own password is not right; nothing was changed."
+OWN_PASSWORD = "Your own password, again"
+OWN_PASSWORD_WRONG = "Your own password, or your code, is not right; nothing was changed."
 ACCOUNTS_READ_ONLY = "Only an administrator adds an account; this role reads the page and changes nothing."
 ACCOUNT_ADDED = "The account was added, and the act is in the record."
 ACCOUNT_HELD = "An account of that name is held already; nothing was changed."
@@ -273,11 +274,13 @@ def password_short(least):
 
 # --- before a session --------------------------------------------------------------------------------------------
 SIGN_IN = "Sign in"
-SIGN_IN_ORGANISATION = "Organisation's name"
-SIGN_IN_REFUSED = "The organisation, the name or the password is not right."
-SECOND_FACTOR_NOT_BUILT = ("A second factor at sign-in is not built yet (threat model T-7): this console asks a "
-                           "password alone.")
-FIRST_RUN_DONE = "The first administrator was made. Sign in."
+SIGN_IN_NAME = "Your name, as name@suffix (the name alone where the console serves one organisation)"
+SIGN_IN_REFUSED = "The name or the password is not right."
+FIRST_RUN_DONE = "Made. Sign in as"
+
+
+def first_run_done(signs):
+    return "%s %s." % (FIRST_RUN_DONE, signs)
 
 
 def sign_in_wait(seconds):
@@ -285,8 +288,8 @@ def sign_in_wait(seconds):
 
 
 FIRST_RUN = "First run"
-FIRST_RUN_SAYS = ("No administrator exists yet. Give the one-time code that `raqib2 server init` printed, and make "
-                  "the first administrator. It works once.")
+FIRST_RUN_SAYS = ("Give a one-time code - the one `raqib2 server init` printed, or one the provider gave for an "
+                  "organisation's first administrator - and make the account it is for. Each works once.")
 CODE = "One-time code"
 FIRST_RUN_MAKE = "Make the first administrator"
 FIRST_RUN_REFUSED = "That is not the one-time code of this installation, or it was used."
@@ -456,3 +459,94 @@ def machine_way(self_issued):
 
 def machine_digest(digest):
     return "The script's SHA-256, which the command checks before it runs it: %s" % digest
+
+
+# --- ADR-0008: the second factor, the provider's master page, entering a customer ------------------------------
+FACTOR_NAV = "Second factor"
+PROVIDER_NAV = "Provider"
+FACTOR_CODE = "The code your authenticator shows, or one of your spare codes"
+FACTOR_CODE_SAYS = "Your account has a second factor: give its code to finish signing in."
+FACTOR_CODE_REFUSED = "The code is not right, or it was used already."
+FACTOR_ASKED = "Your code, where your second factor is on"
+FACTOR_INTRO = ("A second factor: a code of six digits that an authenticator makes from a key every 30 seconds "
+                "(RFC 6238). With it on, signing in and every act that asks your own password ask the code too.")
+FACTOR_ON = "Your second factor is on."
+FACTOR_OFF = "Your second factor is off."
+FACTOR_MUST = "A second factor is required of you before any other page of the console: turn it on here."
+FACTOR_BEGIN = "Make a key"
+FACTOR_KEY_SAYS = ("Your key is made, and shown this once. Give it to your authenticator, as text or as the address "
+                   "below, then confirm it with the code the authenticator shows. It counts only once confirmed.")
+FACTOR_KEY = "The key, as text"
+FACTOR_ADDRESS = "The address an authenticator takes"
+FACTOR_CONFIRM = "Confirm with a code"
+FACTOR_CONFIRMED = ("Your second factor is on. Your ten spare codes, each good once, for a lost device - shown this "
+                    "once and kept only as digests; keep them apart from the device:")
+FACTOR_NOT_CONFIRMED = "That code does not match the key made; the second factor is not on."
+FACTOR_ALREADY = "Your second factor is on already; nothing was changed."
+RECORD_FACTOR_ON = "second factor turned on"
+SIGN_IN_AS = "Its people sign in as name@"
+REQUIRED_ON = "Every account of the organisation must have a second factor."
+REQUIRED_OFF = "A second factor is not required of the organisation's accounts."
+REQUIRE = "Require a second factor of every account of the organisation"
+REQUIRE_SET = "Set"
+REQUIRED_SET = "The setting was changed, and the act is in the record."
+
+
+def record_factor_required(on):
+    return "second factor required of every account: %s" % ("yes" if on else "no")
+
+
+PROVIDER_INTRO = ("Every customer of the installation, each read from its own store, one after another; a page at "
+                  "a time.")
+CUSTOMER = "Customer"
+SUFFIX = "Suffix"
+ENDPOINTS = "Endpoints"
+SILENT_COUNT = "Silent"
+ALARMS_HELD = "Alarms held"
+SEARCH = "Search by name"
+SEARCH_DO = "Search"
+CUSTOMERS_NONE = "No customer is found."
+ENTER_AUDITOR = "Enter as auditor"
+ENTER_ADMIN = "Enter as administrator"
+REASON = "The reason, in words"
+ENTER_REFUSED = "Entering as an administrator asks your own password, your code and a reason; nothing was changed."
+ADD_CUSTOMER = "Add a customer"
+CUSTOMER_NAME = "Its name"
+CUSTOMER_SUFFIX = "Its suffix (small letters, digits and hyphens; made from its name where left empty)"
+CUSTOMER_HELD = "A customer of that name or that suffix is held already; nothing was changed."
+SUFFIX_WRONG = "A suffix is 1 to 32 small letters, digits and hyphens, not beginning or ending with one, nor provider."
+OPERATORS = "The provider's operators"
+ADD_OPERATOR = "Add an operator"
+OPERATOR_ADDED = "The operator was added."
+OPERATOR_HELD = "An operator of that name is held already; nothing was changed."
+LEAVE = "Leave"
+
+
+def customer_added(suffix):
+    return ("The customer was made. Its first administrator is made on the first-run page with this one-time code, "
+            "shown once; its people sign in as name@%s:" % suffix)
+
+
+def customer_alarms(events, findings):
+    return "%d (%d of the engines, %d of the server)" % (events + findings, events, findings)
+
+
+def entered(organisation, role, operator):
+    return ("You are inside %s as %s, as the provider's operator %s; your entry and your leaving are in its record."
+            % (organisation, role, operator))
+
+
+def record_entered(operator, role, reason):
+    return "the provider's operator %s entered as %s%s" % (operator, role, ": " + reason if reason else "")
+
+
+def record_left(operator, role):
+    return "the provider's operator %s left (in as %s)" % (operator, role)
+
+
+def record_customer_made(operator):
+    return "the organisation was made by the provider's operator %s" % operator
+
+
+def operator_who(name):
+    return "%s@provider" % name

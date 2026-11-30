@@ -57,6 +57,11 @@ def parser():
     init.add_argument("--unless-made", action="store_true",
                       help="where the store is made already, say so and end 0, with no code (an install run again)")
     init.add_argument("--organisation", required=True, metavar="NAME", help="the organisation's name")
+    init.add_argument("--suffix", metavar="SUFFIX", help="the organisation's sign-in suffix: its people sign in as "
+                      "NAME@SUFFIX (ADR-0008; default: made from its name)")
+    init.add_argument("--provider", action="store_true",
+                      help="a provider's installation: a second one-time code, for the provider's first operator, "
+                           "who signs in as NAME@provider and has the master page of all its customers")
     run = server_commands.add_parser(
         "run", help="serve the console",
         description="Serve the console. Without a certificate it listens on a loopback address alone; it "
@@ -237,20 +242,35 @@ def server_init(args):
         else:
             print("raqib2 server init: the store is made already; nothing is made and no one-time code is printed "
                   "(it was printed once, when the store was made)")
+            if args.suffix is not None or args.provider:
+                print("raqib2 server init: --suffix and --provider are taken only when the store is made: the store "
+                      "keeps the suffix and the provider it was made with")
             return 0
     try:
         s = store.make(args.db)
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s" % exc, file=sys.stderr)
         return 2
-    code = secrets.token_urlsafe(CODE_BYTES)
+    code, second = secrets.token_urlsafe(CODE_BYTES), secrets.token_urlsafe(CODE_BYTES)
     try:
-        s.tenant_add(store.new_tenant_id(), args.organisation, web.now(), code=store.digest_of(code))
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, args.organisation, web.now(), code=store.digest_of(code), suffix=args.suffix)
+        suffix = s.tenant(tenant)["suffix"]
+        if args.provider:
+            s.provider_add(store.digest_of(second), web.now())
     except store.StoreError as exc:
-        print("raqib2 server init: refused: %s" % exc, file=sys.stderr)
+        print("raqib2 server init: refused: %s (nothing of it can be used: give an empty database again)" % exc,
+              file=sys.stderr)
         return 2
     finally:
         s.close()
+    print("raqib2 server init: the organisation's people sign in as NAME@%s (ADR-0008), or by the name alone while "
+          "it is the installation's one organisation" % suffix)
+    if args.provider:
+        print("raqib2 server init: the provider's first operator, who signs in as NAME@%s and has the master page, is "
+              "made on the console's first-run page with this one-time code - shown once, kept nowhere but as its "
+              "digest:" % store.PROVIDER_SUFFIX)
+        print(second)
     print("raqib2 server init: the store is made, and holds the organisation. Its first administrator is made on "
           "the console's first-run page with this one-time code - shown once, kept nowhere but as its digest:")
     print(code)

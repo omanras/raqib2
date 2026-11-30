@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="aside">{{ w.PROVIDER_INTRO }}</p>
+{% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
+<form method="get" action="/provider" class="search">
+<label>{{ w.SEARCH }}<input name="q" value="{{ q }}" maxlength="200"></label>
+<button type="submit">{{ w.SEARCH_DO }}</button>
+</form>
+{% if rows %}
+<table class="customers">
+<thead><tr><th scope="col">{{ w.CUSTOMER }}</th><th scope="col">{{ w.SUFFIX }}</th><th scope="col">{{ w.ENDPOINTS }}</th><th scope="col">{{ w.SILENT_COUNT }}</th><th scope="col">{{ w.ALARMS_HELD }}</th><th scope="col">{{ w.ENTER_AUDITOR }}</th><th scope="col">{{ w.ENTER_ADMIN }}</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td>{{ r.endpoints }}</td><td>{% if r.silent %}<span class="state state-silent">{{ w.STATES["silent"] }}</span> {% endif %}{{ r.silent }}</td><td>{{ r.alarms }}</td>
+<td><form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="enter"><input type="hidden" name="role" value="auditor"><input type="hidden" name="tenant" value="{{ r.tenant }}"><button type="submit">{{ w.ENTER_AUDITOR }}</button></form></td>
+<td><form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="enter"><input type="hidden" name="role" value="administrator"><input type="hidden" name="tenant" value="{{ r.tenant }}">
+<label>{{ w.REASON }}<input name="reason" required maxlength="1000"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.ENTER_ADMIN }}</button></form></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.CUSTOMERS_NONE }}</p>
+{% endif %}
+{% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+<section class="card narrow">
+<h2>{{ w.ADD_CUSTOMER }}</h2>
+<form method="post" action="/provider" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="customer">
+<label>{{ w.CUSTOMER_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.CUSTOMER_SUFFIX }}<input name="suffix" maxlength="32" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.ADD_CUSTOMER }}</button>
+</form>
+</section>
+<h2>{{ w.OPERATORS }}</h2>
+<table class="accounts">
+<thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.FACTOR_NAV }}</th></tr></thead>
+<tbody>
+{% for o in operators %}
+<tr><td>{{ o.name }}</td><td class="time">{{ o.made }}</td><td>{{ o.maker }}</td><td>{% if o.factor %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<section class="card narrow">
+<h2>{{ w.ADD_OPERATOR }}</h2>
+<form method="post" action="/provider" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="operator">
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="180" autocomplete="off"></label>
+<label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+<label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.ADD_OPERATOR }}</button>
+</form>
+</section>
+{% endblock %}

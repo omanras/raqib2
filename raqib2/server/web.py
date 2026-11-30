@@ -53,12 +53,27 @@ an administrator withdraws its credential there (in the record); the Findings pa
 and the server's own (a silence, heard again, a gap) apart. The endpoints' API is api.py's, put under /api/ by
 app(); the app starts the server's timer at its own start.
 
+ADR-0008 (D-11): a person signs in as name@suffix - the organisation's sign-in suffix, one in the installation - or by
+the bare name where the installation holds one organisation alone; the page asks nothing else, and a suffix not
+known, a name not known and a password not right are one answer at one cost, by the same calls (attempt,
+tenant_signing, account). The provider's operators belong to no organisation: they sign in as name@provider, their
+second factor is required from the first sign-in, and /provider, theirs alone, shows every customer read through
+that customer's own calls, one after another (D-10), a page at a time; there they add a customer, an operator, and
+enter a customer - as an auditor by choosing it, as an administrator by their own password, their code and a
+reason - each entry and leaving in that customer's own record, every page saying so while entered. bind() binds an
+operator's session too: to no customer (every tenant page refuses it) or to exactly one, by exactly one role. The
+second factor is RFC 6238 by the standard library: a key shown once as text and as an otpauth address, counted
+only once confirmed by a code; a code taken within WINDOW steps and never twice; ten spare codes kept as digests;
+an organisation's administrator may require it of every account (D-20). With it on, signing in asks its code on a
+page of its own (/sign-in/code), and the acts B-7 guards by the password again ask the code as well.
+
 ADR-0004 Amendment A: Fleet and Findings say when the timer's last whole pass is older than two ticks (A-6);
 Findings says the count of the server's findings (A-5); making a token asks the administrator's own password again
 (A-10); the tokens' list is paged, the good ones first (A-11); an endpoint's page says what its agent says of the
 engine's file (A-2).
 """
 
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -70,6 +85,7 @@ import math
 import os
 import re
 import secrets
+import struct
 import sys
 import threading
 import urllib.parse
@@ -114,7 +130,7 @@ FIELDS_MOST = 16
 ALARM_KINDS = tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, ()))
 SEVERITIES = ("high", "medium", "low", "info", "hole")
 CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
-       "credential_withdraw": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+       "credential_withdraw": ("administrator",), "factor_required": ("administrator",)}   # the acts that change anything, and the roles that may: one list
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
 TOKEN_BYTES = 32                 # the random part of a token
@@ -124,7 +140,7 @@ FIRST_RUN_ORGANISATION = ""      # the names a first-run attempt is counted unde
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
 SEQ = re.compile(r"[0-9]{1,18}\Z")
 METHODS = ("GET", "HEAD", "POST")
-PATHS = ("/", "/first-run", "/sign-in", "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
+PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/provider", "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
          "/enrolment", "/enrolment/add-machine.sh", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
          "/api/v1/beat", "/api/v1/bundle", "/api/v1/script")
 HEADERS = (
@@ -142,6 +158,47 @@ HEADERS = (
 )
 HSTS = ("strict-transport-security", "max-age=31536000")
 _digesting = threading.BoundedSemaphore(DIGESTS_AT_ONCE)
+STEP, DIGITS, WINDOW = 30, 6, 1   # ADR-0008 decision 6, RFC 6238: seconds a step, digits a code, steps either side
+KEY_BYTES = 20                   # the second factor's key: 160 bits, as RFC 4226 asks
+CODE_MOST = 5 * 60               # seconds a sign-in whose password was right waits for its code
+CODE_BYTES = 24                  # a customer's first administrator's one-time code (as `server init`'s)
+SPARE_BYTES = 8                  # a spare code: 64 random bits, as 16 hexadecimal digits
+OPERATOR_NAME_MOST = store.NAME - 16   # an operator's name, with "@provider", is a name of the record
+PROVIDER_PAGE = 50               # the customers one page of /provider shows: each is read through its own calls
+ENTER_ROLES = ("auditor", "administrator")
+CODE = re.compile(r"[0-9]{6}\Z")
+SPARE = re.compile(r"[0-9a-f]{16}\Z")
+
+
+def totp(key, step):
+    """RFC 6238 (HMAC-SHA1, DIGITS digits) of a base32 key at a time step, by the standard library alone."""
+    raw = base64.b32decode(key + "=" * (-len(key) % 8))
+    mac = hmac.new(raw, struct.pack(">Q", step), hashlib.sha1).digest()
+    at = mac[-1] & 0x0F
+    return "%0*d" % (DIGITS, (struct.unpack(">I", mac[at:at + 4])[0] & 0x7FFFFFFF) % 10 ** DIGITS)
+
+
+def steps(t):
+    """The time steps a code is taken at, at t: the step of t and WINDOW either side, the latest first."""
+    here = int(t // STEP)
+    return [here + d for d in range(WINDOW, -WINDOW - 1, -1) if here + d >= 0]
+
+
+def otpauth(key, label):
+    """The address an authenticator takes: the key, its issuer and the label, as text (no image, no script)."""
+    # the scheme and the kind (totp) are written apart: the gate's check (c) reads a word after a scheme as a host
+    return "otpauth:" + "//totp/" + "%s?%s" % (urllib.parse.quote("%s:%s" % (words.PRODUCT, label), safe=""),
+                                     urllib.parse.urlencode({"secret": key, "issuer": words.PRODUCT,
+                                                             "algorithm": "SHA1", "digits": DIGITS,
+                                                             "period": STEP}, quote_via=urllib.parse.quote))
+
+
+def signed_name(typed):
+    """Decision 1: (the name, the suffix or None) of what a person typed: name@suffix, or the bare name."""
+    if "@" in typed:
+        name, _at, suffix = typed.rpartition("@")
+        return name, suffix.strip().lower()
+    return typed, None
 
 
 # --- the clock, digests ------------------------------------------------------------------------------------------
@@ -283,9 +340,12 @@ class Seat:
     """Who a request is, as bind() found it: the tenant it is bound to, the organisation's name, the account and
     its role, its session's value against forged posts, and its session's digest."""
 
-    def __init__(self, tenant, organisation, account, role, form, digest):
+    def __init__(self, tenant, organisation, account, role, form, digest, operator=None, factor=False,
+                 required=False, suffix=None):
         self.tenant, self.organisation, self.account, self.role = tenant, organisation, account, role
         self.form, self.digest = form, digest
+        self.operator = operator   # ADR-0008: the provider's operator's own name; None for an account
+        self.factor, self.required, self.suffix = factor, required, suffix
 
 
 # --- the console -------------------------------------------------------------------------------------------------
@@ -314,6 +374,9 @@ class Console:
         return [Route("/", self.route(self.home), methods=["GET"]),
                 Route("/first-run", self.route(self.first_run_page), methods=["GET", "POST"]),
                 Route("/sign-in", self.route(self.sign_in), methods=["GET", "POST"]),
+                Route("/sign-in/code", self.route(self.sign_in_code), methods=["GET", "POST"]),
+                Route("/second-factor", self.route(self.second_factor, seated="factor"), methods=["GET", "POST"]),
+                Route("/provider", self.route(self.provider_page, seated="provider"), methods=["GET", "POST"]),
                 Route("/sign-out", self.route(self.sign_out), methods=["POST"]),
                 Route("/fleet", self.route(self.fleet, seated=True), methods=["GET"]),
                 Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET", "POST"]),
@@ -341,6 +404,12 @@ class Console:
         seat = self.bind(request)
         if seat is None:
             return redirect("/sign-in")
+        if seat.required and not seat.factor and seated != "factor":
+            return redirect("/second-factor")   # decision 6: required, and not on - nothing else first
+        if seated == "provider" and seat.operator is None:
+            raise HTTPException(404)            # the master page is the operators' alone, and says nothing else
+        if seated is True and seat.tenant is None:
+            return redirect("/provider")        # decision 5: an operator not entered is refused by every tenant page
         return handler(request, form, seat)
 
     # B-3: under a certificate, or behind the proxy an --origin names
@@ -371,30 +440,56 @@ class Console:
 
     # decision 6: the one function that binds a request to its tenant
 
-    def bind(self, request):
-        """The tenant a request is bound to, and who it is: the session its cookie names (the tenant's id and a
-        random value), held by the store under that tenant, alive by the clock. A Seat, or None: no session."""
+    def bind(self, request, pending=False):
+        """The tenant a request is bound to, and who it is: the session its cookie names (the tenant's id, or the
+        word provider for an operator's, and a random value), held by the store, alive by the clock. An operator's
+        session is bound here, and only here, to the one customer it entered by its one role, or to none (ADR-0008
+        decision 5). pending: a session whose password was right and whose code is not yet given. A Seat, or
+        None: no session."""
         value = request.cookies.get(self.cookie_name(request, SESSION_COOKIE), "")
         tenant, dot, secret = value.partition(".")
-        if not dot or not store.TENANT_ID.match(tenant) or not TOKEN.match(secret):
+        if not dot or not TOKEN.match(secret):
             return None
         digest = store.digest_of(secret)
-        row = self.store.session(tenant, digest)
-        if row is None:
+        operator = tenant == store.PROVIDER_SUFFIX
+        if operator:
+            row = self.store.operator_session(digest)
+        elif store.TENANT_ID.match(tenant):
+            row = self.store.session(tenant, digest)
+        else:
             return None
+        if row is None or bool(row["pending"]) != pending:
+            return None
+        if operator:
+            tenant = row["tenant"]   # the customer entered, or None
         at = now()
         t = seconds(at)
-        if t - seconds(row["used"]) > SESSION_IDLE or t - seconds(row["made"]) > SESSION_MOST:
-            self.store.session_end(tenant, digest)
+        if t - seconds(row["used"]) > (CODE_MOST if pending else SESSION_IDLE) or t - seconds(row["made"]) > (
+                SESSION_MOST):
+            if operator:
+                if tenant is not None:
+                    self.store.record_add(tenant, words.operator_who(row["operator"]),
+                                          words.record_left(row["operator"], row["role"]), at)
+                self.store.operator_session_end(digest)
+            else:
+                self.store.session_end(tenant, digest)
             return None
-        held = self.store.tenant(tenant)
-        if held is None:
+        held = self.store.tenant(tenant) if tenant is not None else None
+        if tenant is not None and held is None:
             return None
         try:
-            self.store.session_used(tenant, digest, at)
+            if operator:
+                self.store.operator_session_used(digest, at)
+            else:
+                self.store.session_used(tenant, digest, at)
         except store.StoreError:
             return None
-        return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest)
+        if operator:
+            return Seat(tenant, held["name"] if held else None, words.operator_who(row["operator"]), row["role"],
+                        row["form"], digest, operator=row["operator"], factor=row["factor"], required=True,
+                        suffix=held["suffix"] if held else None)
+        return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest, factor=row["factor"],
+                    required=bool(held["factor"]), suffix=held["suffix"])
 
     def first_run(self):
         """Whether the installation's first run is still open (A-2); once closed it stays closed here."""
@@ -444,7 +539,6 @@ class Console:
         value = value if TOKEN.match(value) else secrets.token_urlsafe(FORM_BYTES)
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
-        values.setdefault("organisation", "")
         response = self.render(name, status, form=value, title=words.TITLES[place], **values)
         self.set_cookie(request, response, FORM_COOKIE, value)
         return response
@@ -464,7 +558,10 @@ class Console:
         return redirect("/first-run" if self.first_run() else "/fleet")
 
     def first_run_page(self, request, form):
-        if not self.first_run():
+        """The installation's first run (ADR-0003 decision 3), and ADR-0008's: the page takes any open one-time
+        code - the installation's own, a customer's first administrator's, the provider's first operator's - and
+        makes the account it is for. Without a provider it is gone once the installation's own is taken."""
+        if not self.first_run() and self.store.provider() is None:
             raise HTTPException(404)
         if request.method == "GET":
             return self.door(request, "first_run.html", "first-run")
@@ -475,56 +572,106 @@ class Console:
         if wait:
             return self.door(request, "first_run.html", "first-run", 429, message=words.sign_in_wait(wait),
                              tone="alarm")
-        if not self.store.first_run_open(store.digest_of(code)):
-            return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
-                             tone="alarm")
-        problem = name_problem(admin) or password_problem(password, again)
+        digest_ = store.digest_of(code)
+        operator = False
+        if not self.store.first_run_open(digest_):
+            if not (self.store.provider(digest_) or {}).get("same"):
+                return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
+                                 tone="alarm")
+            operator = True
+        problem = name_problem(admin) or (words.NAME_WRONG if operator and len(admin.encode("utf-8")) > (
+            OPERATOR_NAME_MOST) else None) or password_problem(password, again)
         if problem:
             return self.door(request, "first_run.html", "first-run", 400, message=problem, tone="alarm")
         salt = secrets.token_hex(SALT_BYTES)
         digest = password_digest(password, salt)
         try:
-            made = self.store.first_run_take(store.digest_of(code), admin, kdf(), salt, digest, now(),
-                                             (admin, words.RECORD_FIRST_RUN))
+            if operator:
+                self.store.provider_take(digest_, admin, kdf(), salt, digest, now())
+                signs = words.operator_who(admin)
+            else:
+                made = self.store.first_run_take(digest_, admin, kdf(), salt, digest, now(),
+                                                 (admin, words.RECORD_FIRST_RUN))
+                signs = "%s@%s" % (admin, made["suffix"])
         except store.StoreError:
             return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
                              tone="alarm")
         self.store.attempt_passed(self.source(request), FIRST_RUN_ORGANISATION, admin)
-        self.closed = True
-        return self.door(request, "sign_in.html", "sign-in", organisation=made["name"],
-                         message=words.FIRST_RUN_DONE)
+        return self.door(request, "sign_in.html", "sign-in", message=words.first_run_done(signs))
 
     def sign_in(self, request, form):
+        """ADR-0008 decisions 1 and 2: name@suffix, or the bare name where one organisation is alone, and the
+        password; nothing else. A suffix not known, a name not known and a password not right: one answer, by the
+        same calls - attempt, tenant_signing, then account (operator, for the provider's suffix) - and one digest."""
         if self.first_run():
             return redirect("/first-run")
         if request.method == "GET":
             return self.door(request, "sign_in.html", "sign-in")
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
-        organisation, name = field(form, "organisation", store.NAME), field(form, "name", store.NAME)
-        password = field(form, "password")
-        wait = self.counted(request, organisation, name)
+        typed, password = field(form, "name", store.NAME + store.WORD).strip(), field(form, "password")
+        name, suffix = signed_name(typed)
+        wait = self.counted(request, suffix or "", name)
         if wait:
-            return self.door(request, "sign_in.html", "sign-in", 429, organisation=organisation,
-                             message=words.sign_in_wait(wait), tone="alarm")
-        tenant = self.store.tenant_named(organisation) or store.NO_TENANT
-        account = self.store.account(tenant, name) if name_problem(name) is None else None
+            return self.door(request, "sign_in.html", "sign-in", 429, message=words.sign_in_wait(wait), tone="alarm")
+        tenant = self.store.tenant_signing(suffix) or store.NO_TENANT
+        operator = suffix == store.PROVIDER_SUFFIX
+        if name_problem(name) is not None:
+            account = None
+        elif operator:
+            account = self.store.operator(name)
+        else:
+            account = self.store.account(tenant, name)
         salt, kind = (account["salt"], account["kdf"]) if account else (DUMMY_SALT, kdf())
         digest = password_digest(password[:PASSWORD_MOST], salt, kind)
         if account is None or len(password) > PASSWORD_MOST or not same(digest, account["digest"]):
-            return self.door(request, "sign_in.html", "sign-in", 403, organisation=organisation,
-                             message=words.SIGN_IN_REFUSED, tone="alarm")
-        self.store.attempt_passed(self.source(request), organisation, name)
-        earlier = self.bind(request)
-        if earlier is not None:
-            self.store.session_end(earlier.tenant, earlier.digest)
+            return self.door(request, "sign_in.html", "sign-in", 403, message=words.SIGN_IN_REFUSED, tone="alarm")
+        self.store.attempt_passed(self.source(request), suffix or "", name)
         at = now()
         t = seconds(at)
+        earlier = self.bind(request)
+        if earlier is not None:
+            self.end(earlier, at)
+        pending = account["factor_key"] is not None
         secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
-        self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                               written(t - SESSION_MOST))
-        self.store.record_add(tenant, name, words.RECORD_SIGNED_IN, at)
-        response = redirect("/fleet")
+        if operator:
+            self.store.operator_session_add(store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                                            written(t - SESSION_MOST), pending=pending)
+            tenant = store.PROVIDER_SUFFIX
+        else:
+            self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                                   written(t - SESSION_MOST), pending=pending)
+            if not pending:
+                self.store.record_add(tenant, name, words.RECORD_SIGNED_IN, at)
+        response = redirect("/sign-in/code" if pending else "/provider" if operator else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
+        self.end_cookie(request, response, FORM_COOKIE)
+        return response
+
+    def sign_in_code(self, request, form):
+        """ADR-0008 decision 6: the code of a sign-in whose password was right, on a page of its own, counted and
+        slowed as a sign-in is; taken once."""
+        seat = self.bind(request, pending=True)
+        if seat is None:
+            return redirect("/sign-in")
+        if request.method == "GET":
+            return self.door(request, "sign_in_code.html", "sign-in-code")
+        self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
+        wait = self.counted(request, "code", seat.account)
+        if wait:
+            return self.door(request, "sign_in_code.html", "sign-in-code", 429, message=words.sign_in_wait(wait),
+                             tone="alarm")
+        me = self.own(seat)
+        if me is None or me["factor_key"] is None or not self.code_taken(seat, me, field(form, "code", 64)):
+            return self.door(request, "sign_in_code.html", "sign-in-code", 403, message=words.FACTOR_CODE_REFUSED,
+                             tone="alarm")
+        self.store.attempt_passed(self.source(request), "code", seat.account)
+        at = now()
+        if seat.operator:
+            self.store.operator_session_used(seat.digest, at, confirm=True)
+        else:
+            self.store.session_used(seat.tenant, seat.digest, at, confirm=True)
+            self.store.record_add(seat.tenant, seat.account, words.RECORD_SIGNED_IN, at)
+        response = redirect("/provider" if seat.operator else "/fleet")
         self.end_cookie(request, response, FORM_COOKIE)
         return response
 
@@ -533,11 +680,98 @@ class Console:
         if seat is None:
             return redirect("/sign-in")
         self.check_post(request, form, seat.form)
-        self.store.session_end(seat.tenant, seat.digest)
-        self.store.record_add(seat.tenant, seat.account, words.RECORD_SIGNED_OUT, now())
+        self.end(seat, now())
+        if seat.operator is None:
+            self.store.record_add(seat.tenant, seat.account, words.RECORD_SIGNED_OUT, now())
         response = redirect("/sign-in")
         self.end_cookie(request, response, SESSION_COOKIE)
         return response
+
+    def end(self, seat, at):
+        """A session ended; an operator's leaving of the customer it was in, written in that customer's record."""
+        if seat.operator is not None:
+            if seat.tenant is not None:
+                self.store.record_add(seat.tenant, seat.account, words.record_left(seat.operator, seat.role), at)
+            self.store.operator_session_end(seat.digest)
+        else:
+            self.store.session_end(seat.tenant, seat.digest)
+
+    # ADR-0008 decision 6: who a seat is, its own password again, and its code
+
+    def own(self, seat):
+        """The seat's own row - the operator's, or the tenant's account's - with its digest and second factor."""
+        if seat.operator is not None:
+            return self.store.operator(seat.operator)
+        return self.store.account(seat.tenant, seat.account)
+
+    def guarded(self, seat, form):
+        """ADR-0003 B-7: an act asks the own password again; with the second factor on, its code as well."""
+        me = self.own(seat)
+        if me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST], me["salt"], me["kdf"]),
+                                  me["digest"]):
+            return False
+        return me["factor_key"] is None or self.code_taken(seat, me, field(form, "code", 64))
+
+    def code_taken(self, seat, me, code):
+        """A code of the seat's key within WINDOW steps of now and after the last taken, or a spare code, once:
+        compared in constant time, taken by the store in one write."""
+        code = code.strip().replace(" ", "").lower()
+        if CODE.match(code):
+            for step in steps(seconds(now())):
+                if same(totp(me["factor_key"], step), code):
+                    return self.use_factor(seat, step=step)
+            return False
+        if SPARE.match(code):
+            return self.use_factor(seat, spare=store.digest_of(code))
+        return False
+
+    def use_factor(self, seat, step=None, spare=None):
+        if seat.operator is not None:
+            return self.store.operator_factor_use(seat.operator, step=step, spare=spare)
+        return self.store.factor_use(seat.tenant, seat.account, step=step, spare=spare)
+
+    def second_factor(self, request, form, seat):
+        """Decision 6: turn the second factor on - a key shown once, as text and as an otpauth address, counted
+        only once a code of it is given; then ten spare codes, shown once and kept as digests."""
+        me = self.own(seat)
+        message, tone, status, key, address, spare = None, "calm", 200, None, None, None
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            act = field(form, "act", store.WORD)
+            if me is None:
+                raise HTTPException(403)
+            if me["factor_key"] is not None:
+                message, tone, status = words.FACTOR_ALREADY, "alarm", 400
+            elif act == "begin":
+                key = base64.b32encode(secrets.token_bytes(KEY_BYTES)).decode("ascii").rstrip("=")
+                if seat.operator is not None:
+                    self.store.operator_factor_begin(seat.operator, key)
+                else:
+                    self.store.factor_begin(seat.tenant, seat.account, key)
+                label = seat.account if seat.operator is not None else "%s@%s" % (seat.account, seat.suffix)
+                address, message = otpauth(key, label), words.FACTOR_KEY_SAYS
+            elif act == "confirm":
+                code = field(form, "code", 64).strip().replace(" ", "")
+                pending = me["factor_pending"]
+                step = next((n for n in steps(seconds(now())) if pending and CODE.match(code)
+                             and same(totp(pending, n), code)), None)
+                if step is None:
+                    message, tone, status = words.FACTOR_NOT_CONFIRMED, "alarm", 400
+                else:
+                    spare = [secrets.token_hex(SPARE_BYTES) for _ in range(store.SPARE_CODES)]
+                    digests = [store.digest_of(c) for c in spare]
+                    if seat.operator is not None:
+                        self.store.operator_factor_confirm(seat.operator, step, digests)
+                    else:
+                        self.store.factor_confirm(seat.tenant, seat.account, step, digests, now(),
+                                                  (seat.account, words.RECORD_FACTOR_ON))
+                    message = words.FACTOR_CONFIRMED
+            else:
+                raise HTTPException(400)
+            me = self.own(seat)
+        on = me is not None and me["factor_key"] is not None
+        return self.page("second_factor.html", seat, "second-factor", status, on=on, must=seat.required and not on,
+                         key=key, address=address, spare=spare, message=message, tone=tone)
 
     # the pages of a session: every store call passes seat.tenant
 
@@ -636,9 +870,7 @@ class Console:
             if not may:
                 raise HTTPException(403)
             act = field(form, "act", store.WORD)
-            me = self.store.account(seat.tenant, seat.account) if act in ("make", "machine") else None
-            if act in ("make", "machine") and (me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST],
-                                                                         me["salt"], me["kdf"]), me["digest"])):
+            if act in ("make", "machine") and not self.guarded(seat, form):
                 message, tone, status = words.OWN_PASSWORD_WRONG, "alarm", 403   # A-10, as ADR-0003 B-7
             elif act == "make":
                 hours = field(form, "hours", 8).strip() or str(TOKEN_HOURS)
@@ -784,10 +1016,14 @@ class Console:
             if not may:
                 raise HTTPException(403)
             name, role = field(form, "name", store.NAME), field(form, "role", store.WORD)
-            password, again, mine = field(form, "password"), field(form, "again"), field(form, "mine")
-            me = self.store.account(seat.tenant, seat.account)
-            if me is None or not same(password_digest(mine[:PASSWORD_MOST], me["salt"], me["kdf"]), me["digest"]):
+            password, again = field(form, "password"), field(form, "again")
+            if not self.guarded(seat, form):
                 message, tone, status = words.OWN_PASSWORD_WRONG, "alarm", 403
+            elif field(form, "act", store.WORD) == "require":   # ADR-0008 decision 6, D-20: the organisation's setting
+                required = field(form, "required", 8) == "on"
+                self.store.tenant_factor(seat.tenant, required, now(),
+                                         (seat.account, words.record_factor_required(required)))
+                message = words.REQUIRED_SET
             else:
                 message = name_problem(name) or (None if role in store.ROLES else words.ROLE_WRONG) or (
                     password_problem(password, again))
@@ -807,7 +1043,95 @@ class Console:
         more, rows = len(rows) > PAGE, rows[:PAGE]
         after = "/accounts?" + urllib.parse.urlencode({"after": rows[-1]["name"]}) if more else None
         return self.page("accounts.html", seat, "accounts", status, rows=rows, may=may, roles=store.ROLES,
-                         message=message, tone=tone, more=after)
+                         message=message, tone=tone, more=after,
+                         required=bool(self.store.tenant(seat.tenant)["factor"]))
+
+    def provider_page(self, request, form, seat):
+        """ADR-0008 decisions 4 and 5, the operators' alone: every customer - its name, its suffix, its endpoints,
+        how many are silent, how many alarms it holds - read customer by customer through each one's own calls,
+        never by a query across them (D-10), a page at a time, searched by name; adding a customer and an operator;
+        entering a customer and leaving it, each in that customer's own record."""
+        at = now()
+        message, tone, status, made = None, "calm", 200, None
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            act = field(form, "act", store.WORD)
+            if act == "leave":
+                if seat.tenant is not None:
+                    self.store.record_add(seat.tenant, seat.account, words.record_left(seat.operator, seat.role), at)
+                    self.store.operator_enter(seat.digest, None, None)
+                return redirect("/provider")
+            if act == "enter":
+                customer, role = field(form, "tenant", 32), field(form, "role", store.WORD)
+                reason = field(form, "reason", store.REASON).strip()
+                held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
+                if held is None or role not in ENTER_ROLES:
+                    raise HTTPException(400)
+                if role == "administrator" and (not reason or len(reason.encode("utf-8")) > store.REASON
+                                                or name_problem(reason[:store.NAME]) or not self.guarded(seat, form)):
+                    message, tone, status = words.ENTER_REFUSED, "alarm", 403
+                else:
+                    if seat.tenant is not None:   # one customer at a time: the one it is in is left first
+                        self.store.record_add(seat.tenant, seat.account, words.record_left(seat.operator, seat.role),
+                                              at)
+                    self.store.record_add(customer, seat.account, words.record_entered(
+                        seat.operator, role, reason[:store.REASON] if role == "administrator" else ""), at)
+                    self.store.operator_enter(seat.digest, customer, role,
+                                              reason if role == "administrator" else None)
+                    return redirect("/fleet")
+            elif act in ("customer", "operator"):
+                name = field(form, "name", store.NAME)
+                if not self.guarded(seat, form):
+                    message, tone, status = words.OWN_PASSWORD_WRONG, "alarm", 403
+                elif act == "customer":
+                    suffix = field(form, "suffix", store.WORD).strip().lower() or None
+                    message = name_problem(name) or (words.SUFFIX_WRONG if suffix is not None and (
+                        not store.SUFFIX.match(suffix) or suffix == store.PROVIDER_SUFFIX) else None)
+                    if message is None:
+                        code, customer = secrets.token_urlsafe(CODE_BYTES), store.new_tenant_id()
+                        try:
+                            suffix = self.store.customer_add(customer, name, suffix, at, store.digest_of(code))
+                        except store.StoreError:
+                            message = words.CUSTOMER_HELD
+                        else:
+                            self.store.record_add(customer, seat.account, words.record_customer_made(seat.operator),
+                                                  at)
+                            made, message = code, words.customer_added(suffix)
+                    if made is None:
+                        tone, status = "alarm", 400
+                else:
+                    password, again = field(form, "password"), field(form, "again")
+                    message = name_problem(name) or (words.NAME_WRONG if len(name.encode("utf-8")) > (
+                        OPERATOR_NAME_MOST) else None) or password_problem(password, again)
+                    if message is None:
+                        salt = secrets.token_hex(SALT_BYTES)
+                        try:
+                            self.store.operator_add(name, kdf(), salt, password_digest(password, salt), at,
+                                                    seat.operator)
+                        except store.StoreError:
+                            message, tone, status = words.OPERATOR_HELD, "alarm", 400
+                        else:
+                            message = words.OPERATOR_ADDED
+                    else:
+                        tone, status = "alarm", 400
+            else:
+                raise HTTPException(400)
+        q = request.query_params.get("q", "").strip()
+        q = q if q and name_problem(q) is None else None
+        held = self.store.directory(after=name_param(request, "after"), limit=PROVIDER_PAGE + 1, search=q)
+        more, held = len(held) > PROVIDER_PAGE, held[:PROVIDER_PAGE]
+        rows = []
+        for entry in held:   # D-10: each customer through its own calls, one after another
+            customer = entry["tenant"]
+            counts = self.store.alarms(customer, at)
+            alarms = self.store.open_alarms(customer)
+            rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"],
+                         "endpoints": counts["endpoints"], "silent": counts["silent"],
+                         "alarms": words.customer_alarms(alarms["events"], alarms["findings"])})
+        after = "/provider?" + urllib.parse.urlencode(dict({"after": held[-1]["name"]}, **({"q": q} if q else {}))) if (
+            more) else None
+        return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
+                         operators=self.store.operators(limit=PAGE), message=message, tone=tone)
 
 
 def finding_shown(row):

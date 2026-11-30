@@ -74,7 +74,7 @@ def form_of(page):
 
 def sign_in(c, organisation, name):
     page = c.get("/sign-in")
-    got = c.post("/sign-in", data={"form": form_of(page), "organisation": organisation, "name": name,
+    got = c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % (name, store.suffix_of(organisation)),
                                    "password": PASSWORD})
     assert got.status_code == 303, got.text
     return c
