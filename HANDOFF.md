@@ -1,14 +1,14 @@
-# HANDOFF - P1.6c  the review of P1.6b, fixed  (ADR-0006 Amendment B; 2026-11-30)
+# HANDOFF - P1.6c  the review of P1.6b, fixed  (ADR-0006 Amendments B and C; 2026-11-30)
 
 Task: make the engine's bringing and its bounded record as their review was ruled. Read, whole and first:
-  docs/specs/ADR-0006-the-engine-brought-in.md "Amendment B" (B-1 to B-8; B-9 is the Table's)
+  docs/specs/ADR-0006-the-engine-brought-in.md "Amendment B" (B-1 to B-8) and "Amendment C" (C-1, C-2)
 The packet it answers, for the detail of each finding: docs/review/2026-11-30-P1.6b.md.
 The engine's source is the checkout the builder's brief names, at ADR-0006's commit: read there, write
 nothing there.
 
 Scope:
   engine/   raqib2/   tests/   pyproject.toml   packaging/linux/   tools/build.sh   tools/gate.py   README.md
-  (tools/gate.py ONLY for B-2, B-3 and B-8's line; README.md ONLY for the by-hand commands)
+  (tools/gate.py ONLY for B-2, B-3, B-8's line and C-1; README.md ONLY for the by-hand commands)
 
 Expect:
   F1 B-1: the files the engine's unit tests read brought under engine/ byte for byte, their lines in the
