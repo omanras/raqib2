@@ -27,7 +27,7 @@ FLAG = "a name the flag gives: the shared folder of alpha.example"
 CATALOG = []
 
 
-def engine_wrote(home, rounds=2, holes=(ROUND_HOLE,), finish=True, platform="fixture"):
+def engine_wrote(home, rounds=2, holes=(ROUND_HOLE,), finish=True, platform="fixture", record_most=None):
     """The engine's own host watch over rounds of the tests' own, its files under the agent's engine home; a note
     a round made, in the engine's own form, added before its state is written last."""
     if not CATALOG:
@@ -42,7 +42,8 @@ def engine_wrote(home, rounds=2, holes=(ROUND_HOLE,), finish=True, platform="fix
     notifier = notify.Notifier(host.HOST, enabled=False, reason="fixture", host=True)
     watch = host.HostWatch(reader, catalog, rules, notifier, every=10, out=io.StringIO(), err=io.StringIO(),
                            clock=clock, wall=lambda: fixturegen.WALL0 + clock.t, home=service.engine_home(home),
-                           platform=platform, run="fixture-run", sysmon=lambda: (False, "fixture: no Sysmon"))
+                           platform=platform, run="fixture-run", sysmon=lambda: (False, "fixture: no Sysmon"),
+                           record_most=record_most)
     for _ in range(rounds):
         watch.tick(wait=30)
         clock.t += 10
@@ -327,3 +328,18 @@ def test_the_console_reads_a_count_left_out_only_from_a_list_at_its_bound():
     assert web.blind_named(["a flag's name", said]) == "2 named"   # a --blind of that form, nothing cut
     full = ["line %d" % n for n in range(agent.LIST_MOST - 1)] + [said]
     assert web.blind_named(full) == "%d named (5 left out of the beat)" % (agent.LIST_MOST - 1 + 5)
+
+
+def test_a_turning_of_the_engine_s_record_is_a_note_of_its_own_kind_not_a_hole_and_the_state_is_read_across_it(
+        tmp_path):
+    """ADR-0006 decision 4: the engine of engine/, with a small bound, turns its record over; the service reads its
+    state across the turning, and the turning is not sent as a hole (NOTE_KINDS knows its words)."""
+    home = str(tmp_path / "agent")
+    watch = engine_wrote(home, rounds=8, record_most=1)
+    turned = [n for n in watch.notes if n.startswith("the record of rounds was turned over")]
+    assert len(turned) == watch.record_turned >= 7
+    assert all(not service.note_is_hole(n) for n in turned)
+    lines = service.engine_holes(home, os.getpid())[0]
+    assert ROUND_HOLE in lines and not [line for line in lines if "turned over" in line]
+    assert os.path.exists(watch.rounds_path + ".1")
+    assert service.ENGINE_COMMAND[-2:] == ("--record-most", str(32 * 1024 * 1024))

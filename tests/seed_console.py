@@ -1,8 +1,10 @@
 """Seed a console's store by hand, for a look at its pages; not a test module (ADR-0003).
 
-    python -m raqib2.cli server init --db sqlite:///console.db --organisation "Example organisation"
-    python tests/seed_console.py --db sqlite:///console.db --code CODE
-    python -m raqib2.cli server run --db sqlite:///console.db
+    PYTHONPATH=engine python -m raqib2.cli server init --db sqlite:///console.db --organisation "Example organisation"
+    PYTHONPATH=engine python tests/seed_console.py --db sqlite:///console.db --code CODE
+    PYTHONPATH=engine python -m raqib2.cli server run --db sqlite:///console.db
+
+From the tree's root: the engine is the tree's, under engine/, and is installed nowhere (ADR-0006 A-4).
 
 It takes the first run with the code init printed, adds an analyst and an auditor, a second organisation with
 an administrator of its own, and endpoints whose events the engine's own writer wrote: findings, a hole, a break

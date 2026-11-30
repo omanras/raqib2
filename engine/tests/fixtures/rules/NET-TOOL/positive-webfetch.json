@@ -1,0 +1,5 @@
+{"expect_seq": [1],
+ "lines": [
+  {"ts": "2026-10-16T13:00:01.000Z", "seq": 1, "session_id": "fixture-rules-net-2", "phase": "pre", "tool": "WebFetch", "tool_use_id": "toolu_es-net-2_1", "input_sha256": "cda9f561ae925ac66567633c37fee5451bb1bbea933083c29443ce8f1a14cc31", "input_meta": {"url_host": "paste.example.net"}, "cwd": "/work/example"},
+  {"ts": "2026-10-16T13:00:03.000Z", "seq": 1, "session_id": "fixture-rules-net-2", "phase": "post", "tool": "WebFetch", "tool_use_id": "toolu_es-net-2_1", "input_sha256": "cda9f561ae925ac66567633c37fee5451bb1bbea933083c29443ce8f1a14cc31", "input_meta": {"url_host": "paste.example.net"}, "output_sha256": "32d1f50dc02274641aae95d688fa99b2f0fd0eea736a7ec27a3a8c3a8e01e99d", "output_meta": {"scan": "full", "secret_kinds": []}, "ok": true, "cwd": "/work/example"}
+]}

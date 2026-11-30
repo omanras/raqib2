@@ -13,15 +13,16 @@ Usage: python tools/gate.py [ROOT]      (ROOT is the tree this file is in, unles
 from __future__ import annotations
 
 import ast
-import importlib
+import hashlib
 import importlib.metadata
 import importlib.util
 import ipaddress
-import json
 import os
 import re
+import site
 import subprocess
 import sys
+import sysconfig
 from collections import namedtuple
 
 HANDOFF = "HANDOFF.md"
@@ -61,11 +62,11 @@ NOT_SEEN = (
     "a user and a host written with no dot, a share's path, an account's name inside a public site's URL",
     "an IPv4 address not written as four numbers, and an IPv6 address of short groups around one double colon",
     "a file not yet added (the gate reads what git tracks: it is run after `git add`)",
-    "the engine's files against its commit",
+    "the engine's files against its base",
 )
 ENGINE_NOT_CHECKED = (
-    "not seen: " + NOT_SEEN[-1] + " - that the files installed are the files of that commit is not checked; the "
-    "record is pip's word, written at install, and a later hand in the folder is not seen by it"
+    "not seen: " + NOT_SEEN[-1] + " - check (e) reads the version the tree's engine says and what this Python has "
+    "installed; the digests of engine/BASE.sha256 are held by a test of the tests' run, not by this check"
 )
 UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
 # ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; elsewhere the gate
@@ -92,10 +93,27 @@ def openssl_line(path=OPENSSL):
             "system has no %s, and those tests read the install's refusal in words alone (ADR-0005 C-8)" % path)
 
 
-# The three answers of check (e), word for word (decision 2).
-THE_PINNED = "THE PINNED ENGINE"
-NOT_THE_PINNED = "NOT THE PINNED ENGINE"
+# The three answers of check (e), word for word (decision 2; ADR-0006 decision 3 and A-4).
+THE_TREE = "THE TREE'S ENGINE"
+NOT_THE_TREE = "NOT THE TREE'S ENGINE"
 NOT_KNOWN = "NOT KNOWN"
+ENGINE_INIT = ("engine", "raqib", "__init__.py")
+
+# ADR-0006 A-1 (D-15): the lines of the engine's files check (c) finds, recorded at its bringing by file, kind and
+# the digest of the line; such a line in an engine file passes only where it is in this list for that file.
+ENGINE_DIR = "engine/"
+ALLOWANCE = "engine/ALLOWED"
+KIND_RE = re.compile(r": '.*'\Z")
+
+# ADR-0006 A-3: the engine's own tests, run as their own run from engine/ where the tracked tree differs from MAIN
+# under engine/; the skips of that run alone are counted and said, never those of this repository's own tests.
+MAIN = "main"
+ENGINE_RUN_NONE = "not seen: the engine's own tests - this tree holds no engine/tests/"
+ENGINE_RUN_NOT = ("not seen: the engine's own tests (engine/tests/) - not run: %s (ADR-0006 A-3: they are run where "
+                  "the tree differs from main under engine/)")
+ENGINE_SKIPPED = ("not seen: %d of the engine's own tests, skipped by the engine itself on this system (tests of "
+                  "other systems), and %d deselected, each named with its reason in engine/LEFT (ADR-0006 A-3)")
+LEFT = "engine/LEFT"   # A-3: the engine's tests not brought, and those brought and not run, each with its reason
 
 TITLE_A = "(a) HANDOFF.md is at most 30 lines"
 TITLE_B = "(b) every tracked file outside docs/ is ASCII"
@@ -128,11 +146,11 @@ OUTCOME_RE = re.compile(r"([0-9]+) ([a-z]+)")
 NOT_OUTCOMES = ("passed", "warning", "warnings")
 
 Result = namedtuple("Result", "ok title detail offences unseen", defaults=((), None))
-Pin = namedtuple("Pin", "repository commit version")
+Words = namedtuple("Words", "repository commit version")
 
 
 class Unknown(Exception):
-    """What is installed cannot say which engine it is: the answer NOT KNOWN."""
+    """Which engine this is cannot be read: the answer NOT KNOWN."""
 
 
 def _show(value):
@@ -347,8 +365,46 @@ def _not_text(data):
     return None
 
 
+def kind_of(reason):
+    """A-1: the kind of an offence: its words without the value it shows."""
+    return KIND_RE.sub("", reason)
+
+
+def line_digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def allowance_of(path, data):
+    """A-1: (digest of the line, path, kind) of every line of a file's text that check (c) finds."""
+    found = set()
+    for _number, raw in _numbered(data):
+        for reason in name_offences(raw.decode("utf-8")):
+            found.add((line_digest(raw), path, kind_of(reason)))
+    return found
+
+
+def allowance_text(entries):
+    return "".join("%s  %s  %s\n" % entry for entry in sorted(entries, key=lambda e: (e[1], e[0], e[2])))
+
+
+def read_allowance(root):
+    """A-1: the allowance, a set of (digest, path, kind); empty where the tree holds none. A line not of its form
+    raises: the check fails, it never passes more."""
+    data = _read(root, ALLOWANCE)
+    if data is None:
+        return frozenset()
+    entries = set()
+    for number, raw in _numbered(data):
+        parts = raw.decode("ascii").split("  ", 2)
+        if len(parts) != 3 or not re.fullmatch("[0-9a-f]{64}", parts[0]) or not parts[1].startswith(ENGINE_DIR):
+            raise ValueError("%s:%d: not a line of the allowance" % (ALLOWANCE, number))
+        entries.add(tuple(parts))
+    return frozenset(entries)
+
+
 def check_names(root, files, links=()):
-    offences, read = [], 0
+    offences, read, passed = [], 0, set()
+    allowance = read_allowance(root)
     for path in files:
         for reason in name_offences(path):
             offences.append("%s: in its path: %s" % (path, reason))
@@ -367,8 +423,15 @@ def check_names(root, files, links=()):
         read += 1
         for number, raw in _numbered(data):
             for reason in name_offences(raw.decode("utf-8")):
+                if path.startswith(ENGINE_DIR) and (line_digest(raw), path, kind_of(reason)) in allowance:
+                    passed.add((path, number))
+                    continue
                 offences.append("%s:%d: %s" % (path, number, reason))
-    return _result(TITLE_C, offences, read)
+    result = _result(TITLE_C, offences, read)
+    if passed:
+        result = result._replace(detail="%s; %d line(s) of the engine passed by the allowance fixed at its bringing "
+                                 "(ADR-0006 A-1, D-15)" % (result.detail, len(passed)))
+    return result
 
 
 # --- (d) ---------------------------------------------------------------------------------------------------------
@@ -395,7 +458,7 @@ def check_keys(root, files, links=()):
 
 
 # --- (e) ---------------------------------------------------------------------------------------------------------
-def read_pin(root):
+def read_words(root):
     """The three words of raqib2/engine.py, read as text: the tree's code is not run to learn them."""
     with open(os.path.join(root, "raqib2", "engine.py"), "rb") as handle:
         tree = ast.parse(handle.read())
@@ -404,77 +467,54 @@ def read_pin(root):
         if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
                 and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
             words[node.targets[0].id] = node.value.value
-    return Pin(words["REPOSITORY"], words["COMMIT"], words["VERSION"])
+    return Words(words["REPOSITORY"], words["COMMIT"], words["VERSION"])
 
 
-class InstalledEngine:
-    """The reader of the installed engine: the version it says of itself and where it was imported from, and the
-    record pip wrote of its commit and the files of its distribution."""
+def site_folders():
+    """The folders this Python installs into: its own, and the user's where the user's are read."""
+    paths = sysconfig.get_paths()
+    folders = {paths["purelib"], paths["platlib"]}
+    if site.ENABLE_USER_SITE:
+        folders.add(site.getusersitepackages())
+    return sorted(folders)
 
-    def __init__(self, module="raqib", distribution="raqib"):
-        self.module = module
-        self.distribution = distribution
 
-    def _module(self):
-        try:
-            return importlib.import_module(self.module)
-        except ImportError as exc:
-            raise Unknown("no engine is installed (%s cannot be imported: %s)" % (self.module, type(exc).__name__))
-        except Exception as exc:
-            raise Unknown("the engine fails when it is imported (%s)" % type(exc).__name__)
+class TreeEngine:
+    """The reader of decision 3's check (ADR-0006 A-4): the version the tree's engine says (engine/raqib/__init__.py,
+    read as text, not run), and every other engine this Python has installed - a distribution named raqib, or a
+    module raqib in a folder it installs into."""
 
-    def _distribution(self):
-        try:
-            return importlib.metadata.distribution(self.distribution)
-        except importlib.metadata.PackageNotFoundError:
-            raise Unknown("no installed distribution named %s is found" % self.distribution)
+    def __init__(self, root, sites=None, distributions=None):
+        self.root = root
+        self.sites = sites
+        self.distributions = distributions or (lambda: list(importlib.metadata.distributions(name="raqib")))
 
     def version(self):
-        version = getattr(self._module(), "__version__", None)
-        if not isinstance(version, str) or not version:
-            raise Unknown("the installed engine says no version of itself")
-        return version
-
-    def location(self):
-        path = getattr(self._module(), "__file__", None)
-        if not path:
-            raise Unknown("the engine imported has no file")
-        return path
-
-    def record(self):
         try:
-            text = self._distribution().read_text("direct_url.json")
-        except (OSError, ValueError) as exc:
-            raise Unknown("its direct_url.json cannot be read or decoded (%s)" % type(exc).__name__)
-        if text is None:
-            raise Unknown("its distribution holds no direct_url.json")
-        return text
+            with open(os.path.join(self.root, *ENGINE_INIT), "rb") as handle:
+                tree = ast.parse(handle.read())
+        except OSError as exc:
+            raise Unknown("the tree holds no engine at engine/raqib/ (%s)" % type(exc).__name__)
+        except (SyntaxError, ValueError):
+            raise Unknown("engine/raqib/__init__.py cannot be read as Python")
+        for node in tree.body:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id == "__version__" and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str) and node.value.value):
+                return node.value.value
+        raise Unknown("the tree's engine says no version of itself")
 
-    def files(self):
-        distribution = self._distribution()
-        if distribution.files is None:
-            raise Unknown("its distribution lists no files")
-        return [str(distribution.locate_file(path)) for path in distribution.files]
-
-
-def commit_of(record):
-    try:
-        data = json.loads(record)
-    except ValueError:
-        raise Unknown("its direct_url.json is not JSON")
-    vcs = data.get("vcs_info") if isinstance(data, dict) else None
-    commit = vcs.get("commit_id") if isinstance(vcs, dict) else None
-    if not isinstance(commit, str) or not commit:
-        raise Unknown("its direct_url.json holds no vcs_info.commit_id")
-    return commit
+    def others(self):
+        found = ["a distribution raqib %s in %s" % (dist.version, dist.locate_file("")) for dist in self.distributions()]
+        for folder in (site_folders() if self.sites is None else self.sites):
+            for name in ("raqib", "raqib.py"):
+                if os.path.exists(os.path.join(folder, name)):
+                    found.append("a module %s in %s" % (name, folder))
+        return found
 
 
-def _same_file(path):
-    return os.path.normcase(os.path.realpath(path))
-
-
-def check_engine(reader, pin):
-    """THE PINNED ENGINE, NOT THE PINNED ENGINE or NOT KNOWN, from what `reader` reads (decision 2, A-5, A-6)."""
+def check_engine(reader, words):
+    """THE TREE'S ENGINE, NOT THE TREE'S ENGINE or NOT KNOWN, from what `reader` reads (ADR-0006 decision 3, A-4)."""
     def answer(ok, detail):
         return Result(ok, TITLE_E, detail, (), ENGINE_NOT_CHECKED)
     try:
@@ -482,35 +522,27 @@ def check_engine(reader, pin):
     except Unknown as exc:
         return answer(False, "%s: %s" % (NOT_KNOWN, exc))
     try:
-        commit = commit_of(reader.record())
+        others = reader.others()
     except Unknown as exc:
-        return answer(False, "%s: the installed engine (version %s) carries no record of its commit: %s"
-                      % (NOT_KNOWN, _show(version), exc))
-    try:
-        location = reader.location()
-        files = set(_same_file(path) for path in reader.files())
-    except Unknown as exc:
-        return answer(False, "%s: the engine imported cannot be matched to the one installed: %s" % (NOT_KNOWN, exc))
-    if _same_file(location) not in files:
-        return answer(False, "%s: the engine imported is not the one installed: it was imported from %s, which is "
-                      "not a file of the distribution whose record was read" % (NOT_KNOWN, location))
+        return answer(False, "%s: what this Python has installed cannot be read: %s" % (NOT_KNOWN, exc))
     differs = []
-    if version != pin.version:
-        differs.append("the version differs: installed %s, pinned %s" % (_show(version), _show(pin.version)))
-    if commit != pin.commit:
-        differs.append("the commit differs: installed %s, pinned %s" % (_show(commit), _show(pin.commit)))
+    if version != words.version:
+        differs.append("the tree's engine says %s, raqib2/engine.py %s" % (_show(version), _show(words.version)))
+    if others:
+        differs.append("another engine is installed beside it: %s" % "; ".join(others))
     if differs:
-        return answer(False, "%s: %s" % (NOT_THE_PINNED, "; ".join(differs)))
-    return answer(True, "%s: version %s, commit %s" % (THE_PINNED, pin.version, pin.commit))
+        return answer(False, "%s: %s" % (NOT_THE_TREE, "; ".join(differs)))
+    return answer(True, "%s: version %s at engine/raqib/, and no other installed beside it" % (THE_TREE, version))
 
 
-def _engine(root, reader, pin):
-    if pin is None:
+def _engine(root, reader, words):
+    if words is None:
         try:
-            pin = read_pin(root)
+            words = read_words(root)
         except (OSError, SyntaxError, ValueError, KeyError) as exc:
-            return Result(False, TITLE_E, "the pin cannot be read from raqib2/engine.py (%s)" % type(exc).__name__)
-    return check_engine(reader or InstalledEngine(), pin)
+            return Result(False, TITLE_E, "the engine's words cannot be read from raqib2/engine.py (%s)"
+                          % type(exc).__name__)
+    return check_engine(reader or TreeEngine(root), words)
 
 
 # --- (f) ---------------------------------------------------------------------------------------------------------
@@ -524,15 +556,67 @@ def run_pytest(root):
     return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
-def check_tests(root, runner=None, pytest_found=None):
+def read_left(root):
+    """A-3: [(a test file or a test's id under engine/, its reason)] of engine/LEFT; empty where there is none."""
+    data = _read(root, LEFT)
+    if data is None:
+        return []
+    left = []
+    for number, raw in _numbered(data):
+        name, _sep, why = raw.decode("ascii").partition("  ")
+        if not name.startswith("tests/") or not why.strip():
+            raise ValueError("%s:%d: not a line of the list of what was left" % (LEFT, number))
+        left.append((name, why.strip()))
+    return left
+
+
+def engine_command(root):
+    """A-3: the engine's own run, from engine/; a test engine/LEFT names by its id is deselected."""
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
+    for name, _why in read_left(root):
+        if "::" in name:
+            command += ["--deselect", "engine/" + name]   # an id is read from the rootdir, the tree's root
+    return command
+
+
+def run_engine_tests(root):
+    """A-3: the engine's own run, from engine/, as the public repository ran its tests; no bytecode written."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
+    done = subprocess.run(engine_command(root), cwd=os.path.join(root, "engine"), capture_output=True, env=env)
+    return done.returncode, done.stdout.decode("utf-8", "replace")
+
+
+def engine_differs(root, git="git", main=MAIN):
+    """A-3: (True, words) where the tracked tree differs from main under engine/, (False, words) where it does not,
+    (None, words) where git cannot tell - and then the run is made."""
+    try:
+        done = subprocess.run([git, "-C", root, "diff", "--cached", "--quiet", main, "--", "engine"],
+                              capture_output=True, env=_git_env())
+    except OSError as exc:
+        return None, "git cannot be run (%s)" % type(exc).__name__
+    if done.returncode == 0:
+        return False, "the tree does not differ from %s under engine/" % main
+    if done.returncode == 1:
+        return True, "the tree differs from %s under engine/" % main
+    return None, "whether the tree differs from %s under engine/ cannot be told (git says: %s)" % (
+        main, _first_line(done.stderr))
+
+
+def _summary(output):
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    summary = lines[-1].strip("= ") if lines else "pytest said nothing on its standard output"
+    return lines, summary, OUTCOME_RE.findall(summary.partition(" in ")[0])
+
+
+def _our_tests(root, runner, pytest_found):
     if pytest_found is None:
         pytest_found = importlib.util.find_spec("pytest") is not None
     if not pytest_found:
         return Result(False, TITLE_F, "pytest is not installed for this Python: the tests cannot run here")
     code, output = (runner or run_pytest)(root)
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    summary = lines[-1].strip("= ") if lines else "pytest said nothing on its standard output"
-    counts = OUTCOME_RE.findall(summary.partition(" in ")[0])
+    lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
     others = ["%s %s" % (number, word) for number, word in counts if word not in NOT_OUTCOMES]
     offences = tuple(line for line in lines if line.startswith(("FAILED ", "ERROR ")))
@@ -546,6 +630,32 @@ def check_tests(root, runner=None, pytest_found=None):
     if code == 0:
         return Result(False, TITLE_F, "the count of tests passed cannot be read (%s)" % summary, offences)
     return Result(False, TITLE_F, "the tests do not pass (pytest exit %d): %s" % (code, summary), offences)
+
+
+def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differs=None):
+    """This repository's tests, which refuse a skip; then, where A-3 asks it, the engine's own run, whose skips
+    (tests of other systems) are counted and said in a line of what was not seen."""
+    ours = _our_tests(root, runner, pytest_found)
+    if not os.path.isdir(os.path.join(root, "engine", "tests")):
+        return ours._replace(unseen=ENGINE_RUN_NONE)
+    changed, why = (differs or engine_differs)(root)
+    if changed is False:
+        return ours._replace(unseen=ENGINE_RUN_NOT % why)
+    code, output = (engine_runner or run_engine_tests)(root)
+    lines, summary, counts = _summary(output)
+    passed = sum(int(number) for number, word in counts if word == "passed")
+    skipped = sum(int(number) for number, word in counts if word == "skipped")
+    deselected = sum(int(number) for number, word in counts if word == "deselected")
+    others = ["%s %s" % (number, word) for number, word in counts
+              if word not in NOT_OUTCOMES + ("skipped", "deselected")]
+    engine_ok = code == 0 and passed > 0 and not others
+    detail = "%s; the engine's own run (engine/; %s): %s" % (ours.detail, why, summary)
+    if not engine_ok:
+        detail += " - the engine's run does not pass (pytest exit %d)" % code
+    offences = ours.offences + tuple("engine/tests: " + line for line in lines
+                                     if line.startswith(("FAILED ", "ERROR ")))
+    return Result(ours.ok and engine_ok, TITLE_F, detail, offences,
+                  ENGINE_SKIPPED % (skipped, deselected) if skipped or deselected else None)
 
 
 # --- (g) ---------------------------------------------------------------------------------------------------------
@@ -616,7 +726,7 @@ def _guarded(title, check, *args):
         return Result(False, title, "the check raised %s: %s" % (type(exc).__name__, exc))
 
 
-def gate(root, reader=None, runner=None, pytest_found=None, pin=None, git="git"):
+def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git", engine_runner=None, differs=None):
     """Run every check on the tree at `root`; return the exit code and the lines to print."""
     try:
         entries, tracked = list_tracked(root, git)
@@ -632,13 +742,14 @@ def gate(root, reader=None, runner=None, pytest_found=None, pin=None, git="git")
         for title, check in ((TITLE_A, check_handoff), (TITLE_B, check_ascii), (TITLE_C, check_names),
                              (TITLE_D, check_keys)):
             results.append(_guarded(title, check, root, files, links))
-    results.append(_guarded(TITLE_E, _engine, root, reader, pin))
-    results.append(_guarded(TITLE_F, check_tests, root, runner, pytest_found))
+    results.append(_guarded(TITLE_E, _engine, root, reader, words))
+    results.append(_guarded(TITLE_F, check_tests, root, runner, pytest_found, engine_runner, differs))
     results.append(tracked)
     lines = []
     for result in results:
         lines.append("%-4s %s: %s" % ("ok" if result.ok else "FAIL", result.title, result.detail))
         lines.extend("       " + offence for offence in result.offences)
+    lines += [result.unseen for result in results if result.title == TITLE_F and result.unseen]   # A-3
     lines += list(UNSEEN_LINES)
     if openssl_line():
         lines.append(openssl_line())

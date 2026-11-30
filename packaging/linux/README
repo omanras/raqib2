@@ -7,7 +7,7 @@ you trust, or make it yourself with tools/build.sh; keep it in a folder that onl
 Two bundles, apart
 ------------------
 
-raqib2-<version>-linux-agent/ is the endpoint's: pure wheels (raqib2, and the engine, raqib, at its pin), for any
+raqib2-<version>-linux-agent/ is the endpoint's: pure wheels (raqib2, and the engine, raqib, built from engine/), for any
 Python from 3.11. raqib2-<version>-linux-server-cp3XY-<machine>/ is a server's, for one CPython version and one
 machine, both named in its folder's name: raqib2, the engine, and the console's dependencies at their exact
 versions, some of them compiled for that Python. Each holds wheels/, WHEELS (the wheels its install takes), TARGET

@@ -13,7 +13,7 @@ collect_ignore = [] if gate.linux_alone_line() is None else [path.split("/", 1)[
 from raqib2 import engine
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PIN = gate.Pin(engine.REPOSITORY, engine.COMMIT, engine.VERSION)
+WORDS = gate.Words(engine.REPOSITORY, engine.COMMIT, engine.VERSION)
 SITE = os.path.join(os.sep, "site", "raqib")
 
 CLEAN = {
@@ -62,39 +62,22 @@ def make_tree(tmp_path):
 
 
 class StandIn:
-    """Stands in for gate.InstalledEngine. `version` None: no engine. `record` None: no record. `location`
-    None: the module has no file. `files` None: the distribution lists none."""
+    """Stands in for gate.TreeEngine. `version` None: the tree's engine cannot be read. `others` None: what this
+    Python has installed cannot be read; else the other engines it has installed beside the tree's."""
 
-    def __init__(self, version=engine.VERSION, record="pinned", location="inside", files="the engine's"):
+    def __init__(self, version=engine.VERSION, others=()):
         self._version = version
-        self._record = record
-        self._location = location
-        self._files = files
+        self._others = others
 
     def version(self):
         if self._version is None:
-            raise gate.Unknown("no engine is installed (a stand-in)")
+            raise gate.Unknown("the tree holds no engine at engine/raqib/ (a stand-in)")
         return self._version
 
-    def record(self):
-        if self._record is None:
-            raise gate.Unknown("its distribution holds no direct_url.json (a stand-in)")
-        if self._record == "pinned":
-            return '{"url": "%s", "vcs_info": {"vcs": "git", "commit_id": "%s"}}' % (engine.REPOSITORY,
-                                                                                    engine.COMMIT)
-        return self._record
-
-    def location(self):
-        if self._location is None:
-            raise gate.Unknown("the engine imported has no file (a stand-in)")
-        return os.path.join(SITE, "__init__.py") if self._location == "inside" else self._location
-
-    def files(self):
-        if self._files is None:
-            raise gate.Unknown("its distribution lists no files (a stand-in)")
-        if self._files == "the engine's":
-            return [os.path.join(SITE, "__init__.py"), os.path.join(SITE, "rules.py")]
-        return self._files
+    def others(self):
+        if self._others is None:
+            raise gate.Unknown("its distributions cannot be read (a stand-in)")
+        return list(self._others)
 
 
 @pytest.fixture
@@ -108,5 +91,5 @@ def passing_runner(root):
 
 @pytest.fixture
 def green_kwargs():
-    """Everything but the tree stood in as green: the engine pinned, the tests passing, the pin given."""
-    return {"reader": StandIn(), "runner": passing_runner, "pytest_found": True, "pin": PIN}
+    """Everything but the tree stood in as green: the tree's engine, the tests passing, the engine's words given."""
+    return {"reader": StandIn(), "runner": passing_runner, "pytest_found": True, "words": WORDS}

@@ -2,7 +2,7 @@
 DIR`, a supervisor, the standard library alone.
 
 It runs the engine's own host watch as its child - the engine's own command, `python -I -m raqib watch --host
---no-page --no-notify`, by the interpreter it runs under (the pinned engine is installed beside raqib2), with HOME
+--no-page --no-notify`, by the interpreter it runs under (its bundle's engine is installed beside raqib2), with HOME
 the folder ENGINE_DIR inside the agent's home, so that the engine writes under DIR/engine/.raqib/host/ its event
 file events.jsonl (which the sender reads) and its state rounds.jsonl.watch.json (its own heartbeat, written on
 every tick, as the engine documents it) - and ADR-0004's sender beside it, in the same loop. The child's
@@ -22,7 +22,7 @@ says that it waits; the whole is one death. The wait before a start grows from W
 a child that lived STEADY seconds begins it again at the first. Each death is a gap of the kind "engine ended",
 said at once (rule 4).
 
-A-8: at each start the engine's installed version is read; one that is not the pin is a gap of the kind "engine
+A-8: at each start the engine's installed version is read; one that is not the one its bundle carried (raqib2/engine.py) is a gap of the kind "engine
 version" and is in what the endpoint cannot see, in every beat. It is said, never refused: a blind endpoint is
 worse than one that says.
 
@@ -66,11 +66,12 @@ import sys
 import time
 
 from raqib2 import agent
-from raqib2 import engine as pin
+from raqib2 import engine as carried
 
 ENGINE_DIR = "engine"          # the engine's home, inside the agent's home (decision 1)
 SERVICE = agent.SERVICE        # what the supervisor last said of its child, for status
-ENGINE_COMMAND = ("-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify")   # the engine's own
+RECORD_MOST = 32 << 20   # ADR-0006 decision 4: the bound of the engine's record of rounds the service gives its flag
+ENGINE_COMMAND = ("-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify", "--record-most", str(RECORD_MOST))   # the engine's own
 ENGINE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 STATE_PARTS = (".raqib", "host", "rounds.jsonl.watch.json")   # the engine's own state, with its heartbeat
 STATE_MOST = 1 << 20           # bytes of the engine's state read at most
@@ -113,6 +114,7 @@ NOTE_KINDS = (
     ("carries a time %s the time it was logged", False),
     ("the process events' helper at the stop: %s", False),            # "never a hole of the result"
     ("to the terminal %s lost since %s", False),                       # the lost words: "a note, never a hole"
+    ("the record of rounds was turned over", False),                   # ADR-0006 decision 4: said, the rounds judged
 )
 
 
@@ -405,9 +407,9 @@ class Supervisor:
     def start(self):
         self.restart_at, self.waiting_said, self.beating = None, False, None
         version = self.version_of()
-        if version != pin.VERSION:   # A-8: said at each start, never refused
-            self.not_pin = ("the engine installed is %s, not the pin %s: the endpoint watches with it all the same"
-                            % (version, pin.VERSION))[:agent.NAME]
+        if version != carried.VERSION:   # A-8: said at each start, never refused
+            self.not_pin = ("the engine installed is %s, not the one this endpoint's bundle carried (%s): the "
+                            "endpoint watches with it all the same" % (version, carried.VERSION))[:agent.NAME]
             self.queue(VERSION, self.not_pin)
             self.say(self.not_pin)
         else:
