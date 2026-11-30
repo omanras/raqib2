@@ -53,3 +53,54 @@ calls; codes by the replaced clock, a code used twice refused.
 
 Single sign-on; each customer's data on storage of its own (D-10's two placements: the master page already reads
 customer by customer, so that it holds when they come); reports.
+
+## Amendment A (the Table, 2026-12-01) - P1.8 reviewed (NEXT, eighteen findings, two high): the rulings
+
+The packet is docs/review/2026-12-01-P1.8.md. Ruled under D-17.
+
+- A-1 (an entry always has its leaving; findings 1, 5). Whatever ends an operator's session while it is entered
+  - a sign-out, a lapse, the sweep at a sign-in, the cap, the operator's removal - writes the leaving in that
+  customer's record first; the server's timer ends lapsed entries and writes them. An operator is in one
+  customer at a time across all its sessions: entering ends any other entry, each leaving written. The binding
+  is taken away before anything is written for the next customer, and is moved by a write that names the
+  customer it expects.
+- A-2 (what was turned on can be turned off, and who can be removed; findings 2, 3; Q6). An account turns its
+  own factor off by its password and a code, or a spare code; an organisation's administrator resets another
+  account's, by the guarded way; an operator removes another operator - its sessions ended, its leavings written
+  - and resets another's factor; never the last operator by itself. Turning a factor on is itself a guarded act
+  (the password again). For one who is locked out with nobody above - the last operator, or the one
+  administrator of an installation with no provider - the server's own command resets the factor, written in the
+  record as the server's command. A new operator is made with a one-time code of its own and chooses its own
+  password, as a first administrator does; no operator knows another's password. Each of these acts is in a
+  record.
+- A-3 (counting, and the step between the password and the code; findings 4, 10, 11; Q1). An attempt is counted
+  under the tenant's own id, or the provider, with the name - one key whichever way the name was typed, and
+  never one key for two organisations. A code not right at a guarded act is counted as at sign-in. The step
+  after a right password lasts five minutes from its making, and the session's value is made anew when the code
+  is taken.
+- A-4 (a name holds no @; finding 6). Neither an account's name nor an operator's may hold `@`: an operator's
+  line in a customer's record cannot be made by an account's name.
+- A-5 (keys are sealed; finding 7; Q7). A second factor's key is kept sealed with a key of the server's own that
+  lies outside the database - made at install, read by the service alone, named to `server run`; a console given
+  none says that the second factor cannot be turned on, and why. The sealing is the pinned `cryptography`
+  library's authenticated encryption, not a construction of ours (ADR-0002 decision 7 lets the server use pinned
+  dependencies). The key is in no copy of the store, and the install and the copy say that it must be kept with
+  an organisation's backups. A key made and not confirmed is cleared after ten minutes.
+- A-6 (the first-run page says nothing; findings 8, 14; Q4). `/first-run` answers the same in every
+  installation, whether a code is open or not, and a code not good gets the one answer. A customer's first-
+  administrator code ends after seven days; the master page shows whether it was taken, and an operator
+  withdraws it or makes another. The pages speak of a provider, of several organisations or of a suffix only
+  where there is one.
+- A-7 (the installation's own record; finding 9; Q5). A chained record of the installation's own, apart from
+  every customer's and read by operators on a page of theirs: an operator's sign-in and sign-out, the making and
+  removing of operators, factors turned on, off and reset, customers added, codes made and withdrawn, the
+  server's own commands. In a customer's record: a line when an account's password was right and its code was
+  not.
+- A-8 (the gate learns a scheme; finding 18; Q11). tools/gate.py knows, in one short named list, the schemes
+  whose first part is not a host; the address split to pass the check is written whole again.
+- A-9 (smaller things, and what is confirmed; findings 12, 13, 15 to 17; Q2, Q3). The tests the packet names, on
+  every database. The walk holds each operator's method to the functions that may call it. The whole reason is
+  checked. The setting has its own entry in the one list of who can what. The copy does not carry the provider's
+  open code, and says which customers arrive without theirs. The master page shows alarms held until ADR-0009
+  says what open means. Decision 4's reading of the customers through the directory's own method stands, for the
+  master page alone.
