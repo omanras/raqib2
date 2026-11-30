@@ -1,6 +1,6 @@
-# HANDOFF - none open  (0.5.0 on main; PAUSED by the commander's word, 2026-11-28, until he says to go on)
+# HANDOFF - none open  (0.5.0 on main; the pause ended 2026-11-30; the task in hand is on claude/P1.6)
 
-Task: none. Do not build here, and start no builder, until the commander says the pause is over.
+Task: none on main. Do not build here.
 
 Where things stand (docs/DECISIONS.md D-11 to D-14, O-9; docs/measurements/2026-11-28-field-linux.md):
   - main is 0.5.0: the store, the console, enrolment and the ingest, the endpoint's service and the Linux

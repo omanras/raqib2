@@ -106,6 +106,16 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
 - **The pause.** "When you finish the task you have, stop the development until I tell you the tokens have
   returned." Nothing is built after the task in hand until his word.
 
+## 2026-11-30 - the pause ended; the engine's own files (the commander's word)
+
+- **D-15 The engine's base is taken as it is, under an allowance fixed to it.** His choice of the two ways O-9
+  set out. The engine's own files hold addresses of outside services it knows, network ranges it judges by, and
+  placeholders; they are brought byte for byte (D-9, ADR-0006), and each line of them that the gate's check of
+  names and addresses finds is recorded by its digest at the moment of bringing. FOR: the engine is not changed
+  in the act of bringing, and what was measured on it stays measured. MUST NOT TOUCH: the allowance is those
+  lines and no other - a new address, host or user's name fails the gate anywhere, in the engine's files too; no
+  real name of a person or of a machine of ours is ever among them. O-9 is settled.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
