@@ -1,29 +1,28 @@
-# HANDOFF - P1.7  a machine's identity on the console; installing an endpoint from the console  (2026-11-30)
+# HANDOFF - P1.7b  the review of P1.7, fixed  (ADR-0007 Amendment A; 2026-11-30)
 
-Task: build what docs/specs/ADR-0007-identity-and-installing-from-the-console.md rules - its decisions 1 to
-5 and 7, each as its words say. Read it whole first, then docs/DECISIONS.md D-13 and D-16, ADR-0004
-(decisions 1, 2, 4 and Amendment A: A-4), ADR-0005 (Amendment A: A-1; Amendment C: C-3), CLAUDE.md rules 10, 11.
+Task: make the identity and the install from the console as their review was ruled. Read, whole and first:
+  docs/specs/ADR-0007-identity-and-installing-from-the-console.md "Amendment A" (A-1 to A-8; A-9 recorded)
+The packet it answers, for the detail of each finding: docs/review/2026-11-30-P1.7.md.
 Change nothing under engine/.
 
 Scope:
   raqib2/   tests/   pyproject.toml   packaging/linux/   tools/build.sh   README.md
-  .github/workflows/gate.yml (ONLY for decision 7)
+  .github/workflows/gate.yml   tools/gate.py (ONLY for A-8)
 
 Expect:
-  E1 Decision 1: the endpoint says its host name, system, interfaces with hardware and IP addresses, at
-     enrolment and in every beat; standard library alone, no command run; bounded; what is not read said.
-  E2 Decision 2: the store keeps the last said and, apart, where the console heard it from; the Fleet's
-     columns and its search within the tenant; the Endpoint's page under two headings.
-  E3 Decision 3: the two findings, with and without an alarm; tested with the replaced clock.
-  E4 Decision 4: "Add a machine" on the Enrolment page; the token for one use and one hour; the script made
-     for it; the certificate's fingerprint and the bundle's digest checked by the script; the token never
-     on a command line; the bundle served to a good token alone. The script run whole in tests against a
-     console in process, with a made certificate; each refusal tested.
-  E5 Decision 5: the server's bundle carries the endpoint's; install-server.sh places it; the page's words
-     where there is none, and where the console listens on loopback alone.
-  E6 Decision 7: the workflow and the tests of its shape.
-  E7 No test skips; tests/seed_console.py still seeds; the by-hand commands in README.md still work.
+  F1 A-1: the address chosen from the served certificate's names; every value of the script held to a
+     closed form; the served certificate's fingerprint. Tests of each form refused.
+  F2 A-2: the bundle where root alone writes; the unit names it; nothing of root's follows the service's
+     names. Tested against a folder, the ownership it would give said where the test cannot give it.
+  F3 A-3: the two ways, each said on the page and in the script; a kept certificate removed.
+  F4 A-4: an identity part not of its form left out and said, the beat taken; whole at enrolment and at a
+     change, a digest otherwise; addresses with no zone; cuts counted.
+  F5 A-5: interfaces with a device first; the alarm's rule; once an hour; their own bound; the Fleet's
+     address by the socket's word. Tests of a dock, a bridge, a randomised address, an empty beat.
+  F6 A-6 and A-7: the one command and the hour's address; echo given back; each refusal named in the
+     packet tested, and the test that fails on a second connection; fetches bounded and recorded.
+  F7 A-8: the gate's own rule and line; the workflow without its injection. A-9's test. No test skips.
 
 ASCII. No real name, address or path of this machine in any file. No file of docs/ but yours.
 Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green, with and without RAQIB2_TEST_DATABASES. Install nothing.
-Questions: docs/review/2026-11-30-P1.7-questions.md. ONE commit at the end: `landed: P1.7 ...` or `STOP: ...`.
+Questions: docs/review/2026-11-30-P1.7b-questions.md. ONE commit at the end: `landed: P1.7b ...` or `STOP: ...`.

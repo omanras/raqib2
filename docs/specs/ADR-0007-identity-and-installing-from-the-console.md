@@ -48,3 +48,48 @@ The tests that hold its shape change with it.
 
 8. Measured. On the field's machine: the Fleet's new columns for the machine there; and a second machine of the
 commander's network given its agent from the console's page.
+
+## Amendment A (the Table, 2026-11-30) - P1.7 reviewed (NEXT, fourteen findings, two high): the rulings
+
+The packet is docs/review/2026-11-30-P1.7.md.
+
+- A-1 (nothing of a request enters the script; findings 1, 9, 13; Q3). The console's address written into a
+  script is chosen by the administrator on the page from the names the console's own served certificate holds -
+  never taken from the request - and each is held to a closed form: a DNS name, or an IP address with no zone; a
+  loopback name or address is not offered. Every other value written is held to a closed form before it is
+  written. The fingerprint written is that of the certificate the running console serves.
+- A-2 (the bundle lies where root alone writes; finding 2). `install-server.sh` places the endpoint's bundle and
+  its digest in a folder of root's own, outside the console's state, read by the service and written by root
+  alone; the console's unit names it. Nothing root does at an install follows a name the service's user could
+  have placed.
+- A-3 (what the agent will verify by, said exactly; finding 3; Q1). For a certificate the console made for
+  itself the script hands that certificate to the agent, which verifies by it alone. For a certificate of an
+  organisation's own authority the script checks the console by the machine's own store on the very connections
+  it makes - the fingerprint is then a second check on the same connections - and the agent verifies by that
+  store; an earlier install's kept certificate is removed, so that the script's words are true. The page and the
+  script say which of the two holds.
+- A-4 (identity never costs the beat; findings 4, 11, 12). A part of an identity that is not of its form is left
+  out and said - by the agent where it reads, by the server where it judges, as a finding with no alarm - and
+  the beat, its gaps and the lines go on. The identity is sent whole at enrolment and when it changes, and
+  otherwise as its digest. An address is an address with no zone; the address heard from is an address or is
+  said as not one. Whatever a bound cuts is counted in a line of its own.
+- A-5 (ordinary life raises no alarm; findings 5, 6). The agent lists first the interfaces that have a device
+  behind them, then the others, and says which are which. "Another machine" is judged only on hardware addresses
+  that are not locally administered: the alarm is raised where there were some before, there are some now, and
+  none is shared; a beat that names none changes nothing. A changed host name or address is a finding at most
+  once an hour for an endpoint, and neither kind is counted against the bound kept for gaps. The Fleet's address
+  is the one the endpoint reaches the console from, by its own socket's word; where that is not known the column
+  says so.
+- A-6 (the one command, and the terminal; findings 7, 8). The form that passed the script through a shell as
+  text is removed. The page gives the script to download and, for the other machine, one command that fetches
+  the script from an address good for that hour, checks it against the digest the page shows, and runs it; the
+  token is typed at its prompt. The terminal's echo is given back on every way out. Each refusal the packet
+  names has its test, and a test fails where a second connection is opened.
+- A-7 (fetching the bundle; finding 10; Q4). A fetch is not the token's one use, and is bounded - five for a
+  token, and the rate of any credential - and written in the record. The bundle's digest is worked out once,
+  when the console starts.
+- A-8 (the engine's run on Linux alone is the gate's own rule; finding 14; Q7). tools/gate.py says it (ADR-0006
+  D-3) in its own line; the workflow injects nothing.
+- A-9 (confirmed, and recorded). Q2: behind `--origin` no script is made, and the page says the by-hand way. Q5,
+  Q6 as built. Q8: a console that holds a bundle of another number says it has none - a test. A machine cloned
+  and enrolled again under its name gives no finding today: recorded for the task that follows enrolments.
