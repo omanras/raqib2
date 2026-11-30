@@ -571,8 +571,9 @@ class Timer:
     """Decision 5 and A-6: the server's timer. tick() is one pass; start() runs one at once in the caller and then
     one every TICK seconds in a thread of its own until stop is set."""
 
-    def __init__(self, s):
+    def __init__(self, s, console=None):
         self.store = s
+        self.console = console   # ADR-0008 A-1: the console whose entered sessions that lapsed are left
         self.stop = threading.Event()
         self.thread = None
         self.faults = 0
@@ -581,10 +582,19 @@ class Timer:
         """The walk over tenants (timer_tenants, the installation's, here alone), tenant by tenant: each tenant's
         endpoints newly silent get their line, and its last whole pass is kept. Returns the lines written."""
         at = web.now()
+        before = web.written(web.seconds(at) - store.PENDING_MOST)   # ADR-0008 A-5: keys made, not confirmed
         after, written = None, 0
+        if self.console is not None:
+            self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+        self.store.operator_factor_pending_clear(before)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)
             for tenant in tenants:
+                try:
+                    self.store.factor_pending_clear(tenant, before)
+                except store.StoreError as exc:
+                    self.faults += 1
+                    LOG.error(words.LOG_TIMER, type(exc).__name__)
                 while True:
                     try:
                         done = self.store.silences(tenant, at)

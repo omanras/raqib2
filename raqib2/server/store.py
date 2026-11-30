@@ -43,6 +43,12 @@ bounded (FINDINGS_AN_HOUR), and past the bound one line says how many more were 
 judged for longer than two ticks writes the server's own absence and judges no silence for HOLD after (A-6). A run
 under a second endpoint of the tenant is a finding (A-7). The API's attempts are counted apart from sign-in's (A-1).
 
+ADR-0008 Amendment A: an operator's session bound to a customer is never swept, capped nor ended here - it is left
+first, its leaving written in the customer's record by the caller, and moved by a write that names the customer it
+expects (operator_enter); a second factor's key is kept sealed by the console (never in plain) and a key not
+confirmed in ten minutes is cleared; a customer's first administrator's code ends after seven days and is withdrawn
+or made anew; a new operator is made by a code of its own; the installation keeps a chained record of its own.
+
 "Empty" (make, open_empty) is no table in the database's default schema, as the library lists them: tables in
 another schema, views and sequences are not seen. Times are passed in; no method reads a clock. No message of
 this module holds a value of any tenant: a database's own error text (which holds values) is never passed on.
@@ -79,8 +85,30 @@ SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings"
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code", "enrolment tokens",
               "the counts of the agents' runs")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
-                "attempt_passed", "timer_tenants")   # ADR-0003 A-2, B-1; ADR-0004 decision 5: no tenant first
-COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads")   # A-5: the methods the copy alone uses
+                "attempt_passed", "timer_tenants",   # ADR-0003 A-2, B-1; ADR-0004 decision 5: no tenant first
+                # ADR-0008, added by name: the sign-in's finding of its tenant (decisions 1, 2), the directory the
+                # master page reads customer by customer (decision 4), and the provider's operators, who belong to
+                # no organisation (decisions 3, 5, 6)
+                "tenant_signing", "customer_add", "directory", "provider", "provider_add", "provider_take",
+                "operator", "operator_add", "operators", "operator_session_add", "operator_session",
+                "operator_session_used", "operator_session_end", "operator_enter", "operator_factor_begin",
+                "operator_factor_confirm", "operator_factor_use",
+                # ADR-0008 Amendment A, added by name: an entry always has its leaving (A-1), what was turned on is
+                # turned off and an operator removed (A-2), operators made by codes of their own, and the
+                # installation's own record (A-7)
+                "operator_entries", "operator_sessions_lapsed", "operator_remove", "operator_factor_off",
+                "operator_factor_pending_clear", "operator_code_add", "operator_code_open", "operator_code_take",
+                "installation_record_add", "installation_record", "installation_record_check")
+COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads",   # A-5: the methods the copy alone uses
+        "copy_own_rows", "copy_own_put")   # ADR-0008: the installation's own tables the copy follows (OWN)
+OWN = ("provider", "operators", "installation_record")   # ADR-0008: the installation's own tables a copy carries'
+SUFFIX = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")   # ADR-0008 decision 1: an organisation's suffix
+PROVIDER_SUFFIX = "provider"   # decision 3: the operators' suffix, which no organisation can take
+SPARE_CODES = 10               # decision 6: the codes for one use each, for a lost device
+SEALED_MOST = 600              # A-5: a sealed key, as the console's sealing writes it (base64 of a token)
+SEALED = re.compile(r"[A-Za-z0-9_=-]{40,600}\Z")
+PENDING_MOST = 10 * 60         # A-5: seconds a key made and not confirmed is kept
+CODE_DAYS = 7                  # A-6: the days a customer's or an operator's one-time code is good for
 CONNECT = {"postgresql": {"client_encoding": "UTF8"}, "mysql": {"charset": "utf8mb4"},
            "mariadb": {"charset": "utf8mb4"}}   # A-2: what a product needs to give and take Unicode as it is
 ENCODING = {"postgresql": ("server_encoding", ("UTF8",))}   # A-2: the encodings a product may say, by kind
@@ -140,8 +168,20 @@ TENANTS = Table(
     Column("made", Unicode(TIME), nullable=False),
     Column("passed", Unicode(TIME)),                     # A-6: the server's timer's last whole pass of the tenant
     Column("hold", BigInteger),                          # A-6: no silence is judged before this millisecond
+    Column("suffix", Unicode(WORD), nullable=False),     # ADR-0008 decision 1: its sign-in suffix (SUFFIX)
+    Column("factor", Integer, nullable=False, default=0),   # decision 6: 1 - every account must have a second factor
     PrimaryKeyConstraint("tenant", name="raqib2_tenants_pk"),
-    UniqueConstraint("key", name="raqib2_tenants_name"))
+    UniqueConstraint("key", name="raqib2_tenants_name"),
+    UniqueConstraint("suffix", name="raqib2_tenants_suffix"))
+
+
+def _factor_columns():
+    """ADR-0008 decision 6: an account's or an operator's second factor: its key (base32, None: off), a key shown
+    and not yet confirmed, the last time step a code was taken at (never twice), and the digests of its spare
+    codes (a JSON list)."""
+    return [Column("factor_key", Unicode(SEALED_MOST)), Column("factor_pending", Unicode(SEALED_MOST)),
+            Column("factor_pending_at", Unicode(TIME)),   # A-5: when the key waiting was made
+            Column("factor_step", BigInteger), Column("factor_spare", LONG_TEXT)]
 
 ENDPOINTS = Table(
     "raqib2_endpoints", metadata,
@@ -223,6 +263,7 @@ ACCOUNTS = Table(
     Column("digest", Unicode(DIGEST), nullable=False),   # the password's salted digest, never the password
     Column("made", Unicode(TIME), nullable=False),
     Column("maker", Unicode(NAME), nullable=False),      # who made it
+    *_factor_columns(),
     PrimaryKeyConstraint("tenant", "key", name="raqib2_accounts_pk"))
 
 SESSIONS = Table(
@@ -234,8 +275,44 @@ SESSIONS = Table(
     Column("form", Unicode(WORD), nullable=False),       # the value every request of it that changes anything carries
     Column("made", Unicode(TIME), nullable=False),
     Column("used", Unicode(TIME), nullable=False),
+    Column("pending", Integer, nullable=False, default=0),   # ADR-0008: 1 - the password was right, no code yet
     PrimaryKeyConstraint("tenant", "digest", name="raqib2_sessions_pk"),
     Index("raqib2_sessions_account", "tenant", "account_key", "made"))
+
+OPERATORS = Table(
+    "raqib2_operators", metadata,                        # ADR-0008 decision 3: the installation's own directory
+    Column("key", Unicode(DIGEST), nullable=False),      # name_key(name)
+    Column("name", Unicode(NAME), nullable=False),
+    Column("kdf", Unicode(WORD), nullable=False),
+    Column("salt", Unicode(DIGEST), nullable=False),
+    Column("digest", Unicode(DIGEST), nullable=False),
+    Column("made", Unicode(TIME), nullable=False),
+    Column("maker", Unicode(NAME), nullable=False),
+    *_factor_columns(),
+    PrimaryKeyConstraint("key", name="raqib2_operators_pk"))
+
+OPERATOR_SESSIONS = Table(
+    "raqib2_operator_sessions", metadata,                # decision 5: bound to no customer, or to one, by one role
+    Column("digest", Unicode(DIGEST), nullable=False),
+    Column("operator_key", Unicode(DIGEST), nullable=False),
+    Column("operator", Unicode(NAME), nullable=False),
+    Column("form", Unicode(WORD), nullable=False),
+    Column("made", Unicode(TIME), nullable=False),
+    Column("used", Unicode(TIME), nullable=False),
+    Column("pending", Integer, nullable=False, default=0),
+    Column("tenant", Unicode(32)),                       # the customer entered (None: none)
+    Column("role", Unicode(WORD)),                       # the role it entered by (None: none)
+    Column("reason", Unicode(REASON)),                   # the reason given in words (None: none)
+    PrimaryKeyConstraint("digest", name="raqib2_operator_sessions_pk"),
+    Index("raqib2_operator_sessions_operator", "operator_key", "made"))
+
+PROVIDER = Table(
+    "raqib2_provider", metadata,                         # decision 3: held only by `server init --provider`
+    Column("one", Integer, nullable=False),
+    Column("digest", Unicode(DIGEST), nullable=False),   # the first operator's one-time code's digest
+    Column("made", Unicode(TIME), nullable=False),
+    Column("used", Unicode(TIME)),
+    PrimaryKeyConstraint("one", name="raqib2_provider_pk"))
 
 ATTEMPTS = Table(
     "raqib2_attempts", metadata,                         # ADR-0003 B-1: the installation's, digests alone
@@ -250,7 +327,31 @@ FIRST_RUN = Table(
     Column("digest", Unicode(DIGEST), nullable=False),   # the one-time code's digest, never the code
     Column("made", Unicode(TIME), nullable=False),
     Column("used", Unicode(TIME)),                       # None while the code is good; once taken it is void
+    Column("first", Integer, nullable=False, default=1),   # 1: the installation's own (init); 0: a customer's
+    Column("ends", Unicode(TIME)),                       # A-6: a customer's code ends (None: the installation's own)
+    Column("withdrawn", Unicode(TIME)),                  # A-6: withdrawn by an operator
     PrimaryKeyConstraint("tenant", name="raqib2_first_run_pk"))
+
+OPERATOR_CODES = Table(
+    "raqib2_operator_codes", metadata,                   # A-2: a new operator's one-time code, kept as its digest
+    Column("digest", Unicode(DIGEST), nullable=False),
+    Column("made", Unicode(TIME), nullable=False),
+    Column("ends", Unicode(TIME), nullable=False),
+    Column("maker", Unicode(NAME), nullable=False),
+    Column("used", Unicode(TIME)),
+    Column("taker", Unicode(NAME)),
+    PrimaryKeyConstraint("digest", name="raqib2_operator_codes_pk"))
+
+INSTALLATION_RECORD = Table(
+    "raqib2_installation_record", metadata,              # A-7: the installation's own record, chained as a tenant's
+    Column("seq", BigInteger, nullable=False, autoincrement=False),
+    Column("at", Unicode(TIME), nullable=False),
+    Column("who", Unicode(NAME), nullable=False),
+    Column("what", LONG_TEXT, nullable=False),
+    Column("prev", Unicode(DIGEST), nullable=False),
+    Column("digest", Unicode(DIGEST), nullable=False),
+    Column("line", LONG_TEXT, nullable=False),
+    PrimaryKeyConstraint("seq", name="raqib2_installation_record_pk"))
 
 TOKENS = Table(
     "raqib2_tokens", metadata,                           # ADR-0004 decision 2: the enrolment tokens
@@ -311,7 +412,10 @@ FINDINGS = Table(
 
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS}
-UNTENANTED = (SCHEMA.name, ATTEMPTS.name)   # the two tables that carry no tenant, by intent
+UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
+              OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
+OWN_TABLES = {"provider": (PROVIDER, "one"), "operators": (OPERATORS, "key"),
+              "installation_record": (INSTALLATION_RECORD, "seq")}
 
 
 class StoreError(Exception):
@@ -352,6 +456,14 @@ def digest_of(text):
 
 def name_key(name):
     return digest_of(name)
+
+
+def suffix_of(name):
+    """ADR-0008 decision 1: the sign-in suffix made from an organisation's name where none is said - small letters,
+    digits and hyphens, at most 32; never the operators' own."""
+    text = re.sub(r"[^a-z0-9]+", "-", name.lower() if isinstance(name, str) else "").strip("-")[:32].strip("-")
+    text = text or "organisation"
+    return "the-" + text if text == PROVIDER_SUFFIX else text
 
 
 def run_key(host, run):
@@ -563,6 +675,90 @@ def _hex(value, what):
 
 def _secret(kdf, salt, digest):
     _text(kdf, WORD, "kdf"), _hex(salt, "salt"), _hex(digest, "digest")
+
+
+def _suffix(suffix):
+    """ADR-0008 decision 1: None, or a suffix of SUFFIX that is not the operators' own."""
+    if suffix is not None and (not isinstance(suffix, str) or not SUFFIX.match(suffix) or suffix == PROVIDER_SUFFIX):
+        raise StoreError("suffix: 1 to 32 small letters, digits and hyphens, not beginning or ending with one, and not "
+                         "the word %s" % PROVIDER_SUFFIX)
+    return suffix
+
+
+def _open_code(at):
+    """A-6: a first-run code not taken, not withdrawn, and not ended at at."""
+    ends = FIRST_RUN.c.ends.is_(None) if at is None else or_(FIRST_RUN.c.ends.is_(None), FIRST_RUN.c.ends > at)
+    return FIRST_RUN.c.used.is_(None), FIRST_RUN.c.withdrawn.is_(None), ends
+
+
+def _step(step):
+    if isinstance(step, bool) or not isinstance(step, int) or not 0 <= step <= BIGGEST:
+        raise StoreError("step: a time step of the second factor")
+    return step
+
+
+def _sealed(key):
+    if not isinstance(key, str) or not SEALED.match(key):
+        raise StoreError("key: a sealed key, as the console seals it (A-5: never a key in plain)")
+    return key
+
+
+def _factor_begin(c, table, where, key, at):
+    _sealed(key), _time(at, "at")
+    held = c.execute(select(table.c.factor_key).where(where)).first()
+    if held is None:
+        raise Unknown("no such account")
+    if held.factor_key is not None:
+        raise StoreError("the second factor is on already; nothing was changed")
+    c.execute(update(table).where(where).values(factor_pending=key, factor_pending_at=at))
+
+
+def _factor_confirm(c, table, where, step, spare, at):
+    _step(step), _time(at, "at")
+    spare = list(spare)
+    if len(spare) != SPARE_CODES or not all(isinstance(d, str) and HEX.match(d) for d in spare):
+        raise StoreError("spare: the digests of %d codes" % SPARE_CODES)
+    held = c.execute(select(table.c.factor_pending, table.c.factor_pending_at, table.c.factor_key)
+                     .where(where)).first()
+    if held is None or held.factor_pending is None or held.factor_key is not None or (
+            held.factor_pending_at is None or millis(at) - millis(held.factor_pending_at) > PENDING_MOST * 1000):
+        raise StoreError("no key waits to be confirmed (one is kept ten minutes); nothing was changed")
+    c.execute(update(table).where(where).values(factor_key=held.factor_pending, factor_pending=None,
+                                                factor_pending_at=None, factor_step=step,
+                                                factor_spare=json.dumps(spare)))
+
+
+def _factor_off(c, table, where):
+    """A-2: the second factor taken away - its key, a key waiting, its step and its spare codes. Returns whether
+    one was on."""
+    held = c.execute(select(table.c.factor_key).where(where)).first()
+    if held is None:
+        raise Unknown("no such account")
+    c.execute(update(table).where(where).values(factor_key=None, factor_pending=None, factor_pending_at=None,
+                                                factor_step=None, factor_spare=None))
+    return held.factor_key is not None
+
+
+
+def _factor_use(c, table, where, step, spare):
+    held = c.execute(select(table.c.factor_key, table.c.factor_step, table.c.factor_spare).where(where)).first()
+    if held is None or held.factor_key is None:
+        return False
+    if step is not None:
+        _step(step)
+        if held.factor_step is not None and step <= held.factor_step:
+            return False   # never twice: a code of a step at or before the last taken is refused
+        c.execute(update(table).where(where).values(factor_step=step))
+        return True
+    if not isinstance(spare, str) or not HEX.match(spare):
+        return False
+    kept = json.loads(held.factor_spare or "[]")
+    found = [d for d in kept if hmac.compare_digest(d.encode("ascii"), spare.encode("ascii"))]
+    if not found:
+        return False
+    kept.remove(found[0])
+    c.execute(update(table).where(where).values(factor_spare=json.dumps(kept)))
+    return True
 
 
 def _entry(entry):
@@ -846,24 +1042,495 @@ class Store:
                                   .limit(limit)).scalars())
 
     @_written
-    def tenant_add(self, tenant, name, at, code=None):
+    def tenant_add(self, tenant, name, at, code=None, suffix=None):
         """Hold a new tenant under the id given (new_tenant_id()) and a name no other tenant holds, compared
         exactly (A-3); an id or a name held already is refused, unchanged. code: the digest of the installation's
-        first-run code, kept beside this tenant (`raqib2 server init`); refused where one is kept already."""
+        first-run code, kept beside this tenant (`raqib2 server init`); refused where one is kept already.
+        suffix: its sign-in suffix (ADR-0008 decision 1), one in the installation - refused where held; where
+        None, made from its name (suffix_of), and a number added where that one is held."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
         if code is not None:
             _hex(code, "code")
+        _suffix(suffix)
         with self._write() as c:
             self._lock_installation(c)
-            if self._held_tenant(c, tenant):
-                raise StoreError("a tenant of that id is held already; nothing was changed")
-            if c.execute(select(TENANTS.c.tenant).where(TENANTS.c.key == name_key(name))).first() is not None:
-                raise StoreError("a tenant of that name is held already; nothing was changed")
-            if code is not None and c.execute(select(FIRST_RUN.c.tenant).limit(1)).first() is not None:
+            if code is not None and c.execute(select(FIRST_RUN.c.tenant).where(FIRST_RUN.c.first == 1)
+                                              .limit(1)).first() is not None:
                 raise StoreError("the installation's first-run code is kept already; nothing was changed")
-            c.execute(insert(TENANTS).values(tenant=tenant, key=name_key(name), name=name, made=at))
+            self._tenant_put(c, tenant, name, at, suffix)
             if code is not None:
-                c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None))
+                c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None, first=1))
+
+    def _tenant_put(self, c, tenant, name, at, suffix):
+        if self._held_tenant(c, tenant):
+            raise StoreError("a tenant of that id is held already; nothing was changed")
+        if c.execute(select(TENANTS.c.tenant).where(TENANTS.c.key == name_key(name))).first() is not None:
+            raise StoreError("a tenant of that name is held already; nothing was changed")
+        held = lambda s: c.execute(select(TENANTS.c.tenant).where(TENANTS.c.suffix == s)).first() is not None
+        if suffix is not None:
+            if held(suffix):
+                raise StoreError("a tenant of that suffix is held already; nothing was changed")
+        else:
+            base = suffix_of(name)
+            suffix, n = base, 1
+            while held(suffix):
+                n += 1
+                suffix = "%s-%d" % (base[:28].strip("-"), n)
+        c.execute(insert(TENANTS).values(tenant=tenant, key=name_key(name), name=name, made=at, suffix=suffix,
+                                         factor=0))
+        return suffix
+
+    @_written
+    def customer_add(self, tenant, name, suffix, at, code, ends):
+        """ADR-0008 decision 4, the master page's: a new customer (as tenant_add) and the digest of the one-time code
+        of its first administrator, kept beside it, good until ends (A-6). Returns its suffix."""
+        _tenant(tenant), _text(name, NAME, "name"), _time(at, "at"), _hex(code, "code"), _suffix(suffix)
+        _time(ends, "ends")
+        with self._write() as c:
+            self._lock_installation(c)
+            made = self._tenant_put(c, tenant, name, at, suffix)
+            c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None, first=0, ends=ends))
+        return made
+
+    @_guarded
+    def customer_code(self, tenant):
+        """A-6: the tenant's first administrator's code - {made, ends, used, withdrawn} - or None: none was made."""
+        _tenant(tenant)
+        with self._read() as c:
+            row = c.execute(select(FIRST_RUN.c.made, FIRST_RUN.c.ends, FIRST_RUN.c.used, FIRST_RUN.c.withdrawn)
+                            .where(FIRST_RUN.c.tenant == tenant)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_written
+    def customer_code_make(self, tenant, code, at, ends, entry):
+        """A-6: another code for the tenant's first administrator, good until ends, with entry in its record;
+        refused where its first administrator was made."""
+        _tenant(tenant), _hex(code, "code"), _time(at, "at"), _time(ends, "ends")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            row = c.execute(select(FIRST_RUN.c.used).where(FIRST_RUN.c.tenant == tenant)).first()
+            if row is not None and row.used is not None:
+                raise StoreError("its first administrator was made; nothing was changed")
+            if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant).limit(1)).first() is not None:
+                raise StoreError("it holds accounts; nothing was changed")
+            c.execute(delete(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant))
+            c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None, first=0, ends=ends))
+            self._record_entry(c, tenant, who, what, at)
+
+    @_written
+    def customer_code_withdraw(self, tenant, at, entry):
+        """A-6: the tenant's open first-administrator code withdrawn, with entry in its record; Unknown where it
+        holds none open."""
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.used.is_(None),
+                                                     FIRST_RUN.c.withdrawn.is_(None)).values(withdrawn=at))
+            if done.rowcount != 1:
+                raise Unknown("no open code of this tenant")
+            self._record_entry(c, tenant, who, what, at)
+
+    @_guarded
+    def tenant_signing(self, suffix=None):
+        """ADR-0008 decisions 1 and 2: the tenant a sign-in names - by its suffix; with none, the one tenant where
+        the installation holds one alone (ADR-0003 C-1) - or None. One read, whatever is found; no name of one
+        organisation is tested against another's."""
+        if suffix is not None and (not isinstance(suffix, str) or not SUFFIX.match(suffix)):
+            suffix = PROVIDER_SUFFIX   # held by no tenant: the same one read, answered None
+        with self._read() as c:
+            if suffix is None:
+                rows = list(c.execute(select(TENANTS.c.tenant).order_by(TENANTS.c.tenant).limit(2)).scalars())
+                return rows[0] if len(rows) == 1 else None
+            return c.execute(select(TENANTS.c.tenant).where(TENANTS.c.suffix == suffix)).scalar()
+
+    @_guarded
+    def directory(self, after=None, limit=BATCH, search=None):
+        """ADR-0008 decision 4: the installation's directory of customers, by name - {tenant, name, suffix} - after
+        the name given, at most limit; where search is given, those whose name or suffix holds it, whatever its
+        case. It reads the directory alone, never a customer's data: the master page reads each customer's own
+        through that customer's own calls (D-10)."""
+        _limit(limit)
+        where = _by_name(TENANTS, [], after)
+        if search is not None:
+            text = _text(search, NAME, "search").lower()
+            where.append(or_(func.lower(TENANTS.c.name).contains(text, autoescape=True),
+                             TENANTS.c.suffix.contains(text, autoescape=True)))
+        with self._read() as c:
+            rows = c.execute(select(TENANTS.c.tenant, TENANTS.c.name, TENANTS.c.suffix).where(*where)
+                             .order_by(TENANTS.c.name, TENANTS.c.key).limit(limit))
+            return [dict(row._mapping) for row in rows]
+
+    # the provider's operators (ADR-0008 decisions 3, 5 and 6): the installation's own, of no organisation
+
+    @_guarded
+    def provider(self, code=None):
+        """Decision 3: None where the installation was made without a provider; else {open: the first operator's
+        code not yet taken, same: code (a digest) given is that code and it is open}."""
+        if code is not None:
+            _hex(code, "code")
+        with self._read() as c:
+            row = c.execute(select(PROVIDER.c.digest, PROVIDER.c.used)).first()
+        if row is None:
+            return None
+        open_ = row.used is None
+        return {"open": open_, "same": bool(open_ and code is not None and hmac.compare_digest(
+            row.digest.encode("ascii"), code.encode("ascii")))}
+
+    @_written
+    def provider_add(self, code, at):
+        """`raqib2 server init --provider`: the installation has a provider, and the digest of its first operator's
+        one-time code is kept; refused where it has one."""
+        _hex(code, "code"), _time(at, "at")
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(PROVIDER.c.one)).first() is not None:
+                raise StoreError("the installation has a provider already; nothing was changed")
+            c.execute(insert(PROVIDER).values(one=1, digest=code, made=at, used=None))
+
+    @_written
+    def provider_take(self, code, name, kdf, salt, digest, at):
+        """Decision 3, once: where the provider's code is not taken and its digest is code, make the first operator
+        and void the code. Any other case is one refusal, which says nothing of why."""
+        _hex(code, "code"), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
+        refused = StoreError("no first run is open with that code; nothing was changed")
+        with self._write() as c:
+            self._lock_installation(c)
+            row = c.execute(select(PROVIDER.c.digest).where(PROVIDER.c.used.is_(None))).first()
+            if row is None or not hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii")):
+                raise refused
+            c.execute(update(PROVIDER).values(used=at))
+            self._operator_put(c, name, kdf, salt, digest, at, name)
+
+    @staticmethod
+    def _operator_put(c, name, kdf, salt, digest, at, maker):
+        if c.execute(select(OPERATORS.c.key).where(OPERATORS.c.key == name_key(name))).first() is not None:
+            raise StoreError("an operator of that name is held already; nothing was changed")
+        c.execute(insert(OPERATORS).values(key=name_key(name), name=name, kdf=kdf, salt=salt, digest=digest, made=at,
+                                           maker=maker))
+
+    @_written
+    def operator_add(self, name, kdf, salt, digest, at, maker):
+        """Decision 3: an operator made by an operator on the master page; a name held already is refused."""
+        _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at"), _text(maker, NAME, "maker")
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(PROVIDER.c.one)).first() is None:
+                raise StoreError("the installation has no provider; nothing was changed")
+            self._operator_put(c, name, kdf, salt, digest, at, maker)
+
+    @_guarded
+    def operator(self, name):
+        """The operator of exactly that name, with its kdf, salt, digest and second factor, or None."""
+        _text(name, NAME, "name")
+        with self._read() as c:
+            row = c.execute(select(OPERATORS).where(OPERATORS.c.key == name_key(name))).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def operators(self, after=None, limit=BATCH):
+        """The operators by name, {name, made, maker, factor}: no salt, no digest, no key."""
+        _limit(limit)
+        where = _by_name(OPERATORS, [], after)
+        with self._read() as c:
+            rows = c.execute(select(OPERATORS.c.name, OPERATORS.c.made, OPERATORS.c.maker, OPERATORS.c.factor_key)
+                             .where(*where).order_by(OPERATORS.c.name, OPERATORS.c.key).limit(limit))
+            return [{"name": r.name, "made": r.made, "maker": r.maker, "factor": r.factor_key is not None}
+                    for r in rows]
+
+    @_written
+    def operator_session_add(self, digest, operator, form, at, used_since, made_since, pending=False):
+        """An operator's session, as session_add makes an account's (ADR-0003 B-10), bound to no customer. The
+        sweep and the cap end sessions bound to no customer alone (A-1): an entered one ends by its leaving."""
+        _hex(digest, "digest"), _text(operator, NAME, "operator"), _text(form, WORD, "form"), _time(at, "at")
+        _time(used_since, "used_since"), _time(made_since, "made_since")
+        okey = name_key(operator)
+        mine = OPERATOR_SESSIONS.c.operator_key == okey
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(OPERATORS.c.key).where(OPERATORS.c.key == okey)).first() is None:
+                raise Unknown("no operator of that name")
+            free = OPERATOR_SESSIONS.c.tenant.is_(None)   # A-1: a session bound to a customer is never swept here
+            c.execute(delete(OPERATOR_SESSIONS).where(mine, free, or_(OPERATOR_SESSIONS.c.used < used_since,
+                                                                       OPERATOR_SESSIONS.c.made < made_since)))
+            c.execute(insert(OPERATOR_SESSIONS).values(digest=digest, operator_key=okey, operator=operator, form=form,
+                                                       made=at, used=at, pending=1 if pending else 0))
+            kept = list(c.execute(select(OPERATOR_SESSIONS.c.digest).where(mine, free).order_by(
+                OPERATOR_SESSIONS.c.made.desc(), OPERATOR_SESSIONS.c.digest)).scalars())
+            for old in kept[SESSIONS_MOST:]:
+                c.execute(delete(OPERATOR_SESSIONS).where(OPERATOR_SESSIONS.c.digest == old, free))
+
+    @_guarded
+    def operator_session(self, digest):
+        """The operator's session of that digest - {operator, form, made, used, pending, tenant, role, reason,
+        factor} - or None where there is none or its operator is not there."""
+        _hex(digest, "digest")
+        s = OPERATOR_SESSIONS
+        query = (select(s.c.operator, s.c.form, s.c.made, s.c.used, s.c.pending, s.c.tenant, s.c.role, s.c.reason,
+                        OPERATORS.c.factor_key)
+                 .select_from(s.join(OPERATORS, OPERATORS.c.key == s.c.operator_key)).where(s.c.digest == digest))
+        with self._read() as c:
+            row = c.execute(query).first()
+        if row is None:
+            return None
+        out = dict(row._mapping)
+        out["factor"] = out.pop("factor_key") is not None
+        return out
+
+    @_written
+    def operator_session_used(self, digest, at, confirm=False, anew=None):
+        """Mark the operator's session used at at. confirm: its code was given - it is pending no more, and it is
+        named anew by the digest anew (A-3), only where it was pending."""
+        _hex(digest, "digest"), _time(at, "at")
+        where = [OPERATOR_SESSIONS.c.digest == digest]
+        values = {"used": at}
+        if confirm:
+            values.update(pending=0, digest=_hex(anew, "anew"))
+            where.append(OPERATOR_SESSIONS.c.pending == 1)
+        with self._write() as c:
+            self._lock_installation(c)
+            done = c.execute(update(OPERATOR_SESSIONS).where(*where).values(**values))
+            if done.rowcount != 1:
+                raise Unknown("no such session")
+
+    @_written
+    def operator_session_end(self, digest):
+        """End the operator's session of that digest, where it is bound to no customer (A-1: an entered session
+        is left first, its leaving written); returns how many ended (0 or 1)."""
+        _hex(digest, "digest")
+        with self._write() as c:
+            self._lock_installation(c)
+            return c.execute(delete(OPERATOR_SESSIONS).where(OPERATOR_SESSIONS.c.digest == digest,
+                                                             OPERATOR_SESSIONS.c.tenant.is_(None))).rowcount
+
+    @_written
+    def operator_enter(self, digest, expected, tenant, role=None, reason=None):
+        """Decision 5 and A-1: move the operator's session from the customer expected (None: none) to tenant by one
+        role (auditor or administrator) and the reason given; tenant None leaves. One write that names the
+        customer it expects: where the session is not bound to it now, nothing is changed and False is returned.
+        The entry and the leaving are written by the caller in that customer's own record, through its own call
+        (D-10: never a write across them) - a leaving before the binding is taken away, an entry before it is
+        given."""
+        _hex(digest, "digest")
+        if expected is not None:
+            _tenant(expected)
+        if tenant is not None:
+            _tenant(tenant)
+            if role not in ("auditor", "administrator"):
+                raise StoreError("role: auditor or administrator")
+            if reason is not None:
+                _text(reason, REASON, "reason")
+            values = {"tenant": tenant, "role": role, "reason": reason}
+        else:
+            values = {"tenant": None, "role": None, "reason": None}
+        now_ = OPERATOR_SESSIONS.c.tenant.is_(None) if expected is None else OPERATOR_SESSIONS.c.tenant == expected
+        with self._write() as c:
+            self._lock_installation(c)
+            done = c.execute(update(OPERATOR_SESSIONS).where(OPERATOR_SESSIONS.c.digest == digest, now_,
+                                                             OPERATOR_SESSIONS.c.pending == 0).values(**values))
+            return done.rowcount == 1
+
+    @_guarded
+    def operator_entries(self, operator):
+        """A-1: the operator's sessions bound to a customer now - [{digest, tenant, role}] - so that entering one
+        ends every other entry first."""
+        _text(operator, NAME, "operator")
+        s = OPERATOR_SESSIONS
+        with self._read() as c:
+            rows = c.execute(select(s.c.digest, s.c.tenant, s.c.role).where(
+                s.c.operator_key == name_key(operator), s.c.tenant.is_not(None)).order_by(s.c.digest))
+            return [dict(row._mapping) for row in rows]
+
+    @_guarded
+    def operator_sessions_lapsed(self, used_before, made_before, limit=BATCH):
+        """A-1, the server's timer's: sessions bound to a customer that lapsed - last used before used_before, or
+        made before made_before - [{digest, operator, tenant, role}], at most limit."""
+        _time(used_before, "used_before"), _time(made_before, "made_before"), _limit(limit)
+        s = OPERATOR_SESSIONS
+        with self._read() as c:
+            rows = c.execute(select(s.c.digest, s.c.operator, s.c.tenant, s.c.role).where(
+                s.c.tenant.is_not(None), or_(s.c.used < used_before, s.c.made < made_before))
+                .order_by(s.c.digest).limit(limit))
+            return [dict(row._mapping) for row in rows]
+
+    @_written
+    def operator_remove(self, name, by):
+        """A-2: the operator of that name removed by another (by), with its sessions; refused where it is the
+        last, where by is itself, or where a session of it is still bound to a customer (A-1: it is left first,
+        its leaving written)."""
+        _text(name, NAME, "name"), _text(by, NAME, "by")
+        key = name_key(name)
+        with self._write() as c:
+            self._lock_installation(c)
+            if name_key(by) == key:
+                raise StoreError("an operator does not remove itself; nothing was changed")
+            if c.execute(select(OPERATORS.c.key).where(OPERATORS.c.key == key)).first() is None:
+                raise Unknown("no operator of that name")
+            if c.execute(select(func.count()).select_from(OPERATORS)).scalar_one() < 2:
+                raise StoreError("the last operator is not removed; nothing was changed")
+            if c.execute(select(OPERATOR_SESSIONS.c.digest).where(OPERATOR_SESSIONS.c.operator_key == key,
+                                                                  OPERATOR_SESSIONS.c.tenant.is_not(None))
+                         .limit(1)).first() is not None:
+                raise StoreError("a session of it is in a customer: it leaves first; nothing was changed")
+            c.execute(delete(OPERATOR_SESSIONS).where(OPERATOR_SESSIONS.c.operator_key == key))
+            c.execute(delete(OPERATORS).where(OPERATORS.c.key == key))
+
+    @_written
+    def operator_factor_off(self, name):
+        """A-2: the operator's second factor taken away (by itself, guarded; by another; by the server's own
+        command). Returns whether one was on."""
+        _text(name, NAME, "name")
+        with self._write() as c:
+            self._lock_installation(c)
+            return _factor_off(c, OPERATORS, OPERATORS.c.key == name_key(name))
+
+    @_written
+    def operator_factor_pending_clear(self, before):
+        """A-5, the server's timer's: operators' keys made before before and not confirmed, cleared. Returns how
+        many."""
+        _time(before, "before")
+        with self._write() as c:
+            self._lock_installation(c)
+            return c.execute(update(OPERATORS).where(OPERATORS.c.factor_pending.is_not(None),
+                                                     OPERATORS.c.factor_pending_at < before)
+                             .values(factor_pending=None, factor_pending_at=None)).rowcount
+
+    @_written
+    def operator_code_add(self, code, at, ends, maker):
+        """A-2: a one-time code for a new operator, who chooses its own name and password with it; kept as its
+        digest, good until ends. Refused where the installation has no provider."""
+        _hex(code, "code"), _time(at, "at"), _time(ends, "ends"), _text(maker, NAME, "maker")
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(PROVIDER.c.one)).first() is None:
+                raise StoreError("the installation has no provider; nothing was changed")
+            c.execute(insert(OPERATOR_CODES).values(digest=code, made=at, ends=ends, maker=maker, used=None,
+                                                    taker=None))
+
+    @_guarded
+    def operator_code_open(self, code, at):
+        """A-2: whether a code of that digest makes an operator at at."""
+        _hex(code, "code"), _time(at, "at")
+        with self._read() as c:
+            return c.execute(select(OPERATOR_CODES.c.digest).where(
+                OPERATOR_CODES.c.digest == code, OPERATOR_CODES.c.used.is_(None), OPERATOR_CODES.c.ends > at)
+                ).first() is not None
+
+    @_written
+    def operator_code_take(self, code, name, kdf, salt, digest, at):
+        """A-2, once: the operator a code makes, of the name and the password its taker chose; the code void.
+        Returns the name of the operator who made the code. Any other case is one refusal."""
+        _hex(code, "code"), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
+        with self._write() as c:
+            self._lock_installation(c)
+            row = c.execute(select(OPERATOR_CODES.c.maker).where(
+                OPERATOR_CODES.c.digest == code, OPERATOR_CODES.c.used.is_(None), OPERATOR_CODES.c.ends > at)).first()
+            if row is None:
+                raise StoreError("no first run is open with that code; nothing was changed")
+            self._operator_put(c, name, kdf, salt, digest, at, row.maker)
+            c.execute(update(OPERATOR_CODES).where(OPERATOR_CODES.c.digest == code).values(used=at, taker=name))
+        return row.maker
+
+    # the installation's own record (A-7): chained as a tenant's record is, apart from every tenant's
+
+    @_written
+    def installation_record_add(self, who, what, at):
+        """A-7: one entry of the installation's own record, chained as a tenant's record is. Returns {seq, prev,
+        digest, line}."""
+        _text(who, NAME, "who"), _time(at, "at")
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        with self._write() as c:
+            self._lock_installation(c)
+            return self._installation_entry(c, who, what, at)
+
+    @staticmethod
+    def _installation_line(seq, at, who, what, prev):
+        return event.line(event.chained({"record": "installation", "n": seq, "at": at, "who": who, "what": what},
+                                        prev))
+
+    def _installation_entry(self, c, who, what, at):
+        last = c.execute(select(INSTALLATION_RECORD.c.seq, INSTALLATION_RECORD.c.digest)
+                         .order_by(INSTALLATION_RECORD.c.seq.desc()).limit(1)).first()
+        seq = last.seq + 1 if last is not None else 1
+        prev = last.digest if last is not None else event.FIRST
+        line = self._installation_line(seq, at, who, what, prev)
+        digest = event.digest(line)
+        c.execute(insert(INSTALLATION_RECORD).values(seq=seq, at=at, who=who, what=what, prev=prev, digest=digest,
+                                                     line=line))
+        return {"seq": seq, "prev": prev, "digest": digest, "line": line}
+
+    @_guarded
+    def installation_record(self, after=0, limit=BATCH, newest=False, before=None):
+        """A-7: the installation's own record, as record() reads a tenant's."""
+        _limit(limit), _seq(after, "after"), _seq(before, "before")
+        if after is None:
+            raise StoreError("after: a seq")
+        with self._read() as c:
+            return [dict(row._mapping) for row in c.execute(_paged(INSTALLATION_RECORD, [], after, before, newest,
+                                                                   limit))]
+
+    @_guarded
+    def installation_record_check(self, after=0, limit=None):
+        """A-7: the problems of the installation's own record, as record_check finds a tenant's."""
+        _seq(after, "after")
+        if after is None or after < 0:
+            raise StoreError("after: a seq")
+        if limit is not None:
+            _limit(limit)
+        problems, seq, head, left = [], after, event.FIRST, limit
+        if after:
+            with self._read() as c:
+                head = c.execute(select(INSTALLATION_RECORD.c.digest).where(INSTALLATION_RECORD.c.seq == after)).scalar()
+            if head is None:
+                problems.append("entry %d: not there" % after)
+        while left is None or left > 0:
+            rows = self.installation_record(after=seq, limit=BATCH if left is None else min(BATCH, left))
+            for row in rows:
+                seq += 1
+                line = self._installation_line(row["seq"], row["at"], row["who"], row["what"], row["prev"])
+                if row["seq"] != seq:
+                    problems.append("entry %d: numbered %d" % (seq, row["seq"]))
+                    seq = row["seq"]
+                if head is not None and row["prev"] != head:
+                    problems.append("entry %d: its prev is not the digest of the entry before it" % seq)
+                if row["line"] != line:
+                    problems.append("entry %d: its line is not its row's" % seq)
+                if row["digest"] != event.digest(row["line"]):
+                    problems.append("entry %d: its digest is not its line's" % seq)
+                head = row["digest"]
+            if left is not None:
+                left -= len(rows)
+            if len(rows) < BATCH:
+                return problems
+        return problems
+
+    @_written
+    def operator_factor_begin(self, name, key, at):
+        """Decision 6: a key shown to the operator, sealed (A-5), waiting for a code before it counts."""
+        _text(name, NAME, "name")
+        with self._write() as c:
+            self._lock_installation(c)
+            _factor_begin(c, OPERATORS, OPERATORS.c.key == name_key(name), key, at)
+
+    @_written
+    def operator_factor_confirm(self, name, step, spare, at):
+        """Decision 6: the waiting key confirmed by a code of step, within ten minutes of its making (A-5): it
+        counts from now, with the spare codes' digests."""
+        _text(name, NAME, "name")
+        with self._write() as c:
+            self._lock_installation(c)
+            _factor_confirm(c, OPERATORS, OPERATORS.c.key == name_key(name), step, spare, at)
+
+    @_written
+    def operator_factor_use(self, name, step=None, spare=None):
+        """Decision 6: a code taken - of the time step given, only after the last taken; or a spare code's digest,
+        once. Returns whether it was taken."""
+        _text(name, NAME, "name")
+        with self._write() as c:
+            self._lock_installation(c)
+            return _factor_use(c, OPERATORS, OPERATORS.c.key == name_key(name), step, spare)
 
     @_guarded
     def tenant_named(self, name):
@@ -876,16 +1543,20 @@ class Store:
             return c.execute(select(TENANTS.c.tenant).where(TENANTS.c.key == name_key(name))).scalar()
 
     @_guarded
-    def first_run_open(self, code=None):
+    def first_run_open(self, code=None, at=None):
         """Whether the installation's first run is still open: a first-run code is kept and was never taken; with
         code (a digest) given, whether it is that code (ADR-0003 B-8: checked before any password's digest)."""
-        if code is not None:
-            _hex(code, "code")
+        if code is None:
+            with self._read() as c:
+                return c.execute(select(FIRST_RUN.c.tenant).where(FIRST_RUN.c.used.is_(None), FIRST_RUN.c.first == 1)
+                                 .limit(1)).first() is not None
+        _hex(code, "code")   # ADR-0008: a customer's first administrator's code is a first run of its own
+        if at is not None:   # A-6: a customer's code ends (at None: a code with no end alone); a withdrawn one is none
+            _time(at, "at")
         with self._read() as c:
-            row = c.execute(select(FIRST_RUN.c.digest).where(FIRST_RUN.c.used.is_(None)).limit(1)).first()
-        if row is None:
-            return False
-        return code is None or hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii"))
+            row = c.execute(select(FIRST_RUN.c.digest).where(FIRST_RUN.c.digest == code, *_open_code(at))
+                            .limit(1)).first()
+        return row is not None and hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii"))
 
     @_written
     def first_run_take(self, code, admin, kdf, salt, digest, at, entry):
@@ -898,7 +1569,7 @@ class Store:
         refused = StoreError("no first run is open with that code; nothing was changed")
         with self._write() as c:
             self._lock_installation(c)
-            row = c.execute(select(FIRST_RUN).where(FIRST_RUN.c.used.is_(None)).limit(1)).first()
+            row = c.execute(select(FIRST_RUN).where(FIRST_RUN.c.digest == code, *_open_code(at)).limit(1)).first()
             if row is None or not hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii")):
                 raise refused
             self._lock(c, row.tenant)
@@ -906,11 +1577,11 @@ class Store:
                              .values(used=at))
             if done.rowcount != 1:
                 raise refused
-            name = c.execute(select(TENANTS.c.name).where(TENANTS.c.tenant == row.tenant)).scalar()
+            held = c.execute(select(TENANTS.c.name, TENANTS.c.suffix).where(TENANTS.c.tenant == row.tenant)).first()
             c.execute(insert(ACCOUNTS).values(tenant=row.tenant, key=name_key(admin), name=admin, role=ROLES[0],
                                               kdf=kdf, salt=salt, digest=digest, made=at, maker=who))
             self._record_entry(c, row.tenant, who, what, at)
-        return {"tenant": row.tenant, "name": name}
+        return {"tenant": row.tenant, "name": held.name, "suffix": held.suffix}
 
     @staticmethod
     def _attempt_keys(source, organisation, name, api=False):
@@ -965,12 +1636,34 @@ class Store:
 
     @_guarded
     def tenant(self, tenant):
-        """The tenant's own row ({tenant, name, made}), or None."""
+        """The tenant's own row ({tenant, name, made, suffix, factor}), or None."""
         _tenant(tenant)
         with self._read() as c:
-            row = c.execute(select(TENANTS.c.tenant, TENANTS.c.name, TENANTS.c.made)
-                            .where(TENANTS.c.tenant == tenant)).first()
+            row = c.execute(select(TENANTS.c.tenant, TENANTS.c.name, TENANTS.c.made, TENANTS.c.suffix,
+                                   TENANTS.c.factor).where(TENANTS.c.tenant == tenant)).first()
         return dict(row._mapping) if row is not None else None
+
+    @_written
+    def tenant_factor(self, tenant, required, at, entry):
+        """ADR-0008 decision 6 (D-20): the organisation's setting - every account of it must have a second factor
+        (required) or not - with entry in its record."""
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            c.execute(update(TENANTS).where(TENANTS.c.tenant == tenant).values(factor=1 if required else 0))
+            self._record_entry(c, tenant, who, what, at)
+
+    @_guarded
+    def open_alarms(self, tenant):
+        """ADR-0008 decision 4: the tenant's alarms held, by counts of its own - its events whose line says alarm:
+        true, and the server's findings that carry one - {events, findings}."""
+        _tenant(tenant)
+        with self._read() as c:
+            return {"events": c.execute(select(func.count()).select_from(EVENTS).where(
+                        EVENTS.c.tenant == tenant, EVENTS.c.alarm == 1)).scalar_one(),
+                    "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
+                        FINDINGS.c.tenant == tenant, FINDINGS.c.alarm == 1)).scalar_one()}
 
     # endpoints
 
@@ -1703,9 +2396,68 @@ class Store:
         _tenant(tenant), _text(name, NAME, "name")
         with self._read() as c:
             row = c.execute(select(ACCOUNTS.c.tenant, ACCOUNTS.c.name, ACCOUNTS.c.role, ACCOUNTS.c.kdf,
-                                   ACCOUNTS.c.salt, ACCOUNTS.c.digest, ACCOUNTS.c.made, ACCOUNTS.c.maker)
+                                   ACCOUNTS.c.salt, ACCOUNTS.c.digest, ACCOUNTS.c.made, ACCOUNTS.c.maker,
+                                   ACCOUNTS.c.factor_key, ACCOUNTS.c.factor_pending, ACCOUNTS.c.factor_pending_at)
                             .where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == name_key(name))).first()
         return dict(row._mapping) if row is not None else None
+
+    def _account_where(self, tenant, name):
+        _tenant(tenant), _text(name, NAME, "name")
+        return and_(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == name_key(name))
+
+    @_written
+    def factor_begin(self, tenant, name, key, at):
+        """ADR-0008 decision 6: a key shown to the tenant's account, sealed (A-5), waiting for a code before it
+        counts."""
+        where = self._account_where(tenant, name)
+        with self._write() as c:
+            self._lock(c, tenant)
+            _factor_begin(c, ACCOUNTS, where, key, at)
+
+    @_written
+    def factor_off(self, tenant, name, at, entry):
+        """A-2: the tenant's account's second factor taken away (by itself, guarded; by an administrator; by the
+        server's own command), with entry in its record. Returns whether one was on."""
+        where = self._account_where(tenant, name)
+        _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            was = _factor_off(c, ACCOUNTS, where)
+            self._record_entry(c, tenant, who, what, at)
+        return was
+
+    @_written
+    def factor_pending_clear(self, tenant, before):
+        """A-5, the server's timer's: the tenant's keys made before before and not confirmed, cleared. Returns how
+        many."""
+        _tenant(tenant), _time(before, "before")
+        with self._write() as c:
+            self._lock(c, tenant)
+            return c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.factor_pending.is_not(None),
+                                                    ACCOUNTS.c.factor_pending_at < before)
+                             .values(factor_pending=None, factor_pending_at=None)).rowcount
+
+    @_written
+    def factor_confirm(self, tenant, name, step, spare, at, entry):
+        """Decision 6: the tenant's account's waiting key confirmed by a code of step - it counts from now, with
+        the spare codes' digests - and entry in the record."""
+        where = self._account_where(tenant, name)
+        _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            _factor_confirm(c, ACCOUNTS, where, step, spare, at)
+            self._record_entry(c, tenant, who, what, at)
+
+    @_written
+    def factor_use(self, tenant, name, step=None, spare=None):
+        """Decision 6: a code of the tenant's account taken - of the time step given, only after the last taken;
+        or a spare code's digest, once. Returns whether it was taken."""
+        where = self._account_where(tenant, name)
+        with self._write() as c:
+            self._lock(c, tenant)
+            return _factor_use(c, ACCOUNTS, where, step, spare)
 
     @_guarded
     def accounts(self, tenant, after=None, limit=BATCH):
@@ -1721,7 +2473,7 @@ class Store:
     # sessions (ADR-0003 decision 4 and B-10): rows, named by the digest of a cookie's random value
 
     @_written
-    def session_add(self, tenant, digest, account, form, at, used_since, made_since):
+    def session_add(self, tenant, digest, account, form, at, used_since, made_since, pending=False):
         """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
         the value every request of it that changes anything carries (form); made and used at the time given. In
         the same step the account's ended sessions - used before used_since or made before made_since - are swept,
@@ -1737,7 +2489,7 @@ class Store:
                 raise Unknown("no account of that name in this tenant")
             c.execute(delete(SESSIONS).where(mine, or_(SESSIONS.c.used < used_since, SESSIONS.c.made < made_since)))
             c.execute(insert(SESSIONS).values(tenant=tenant, digest=digest, account_key=akey, account=account,
-                                              form=form, made=at, used=at))
+                                              form=form, made=at, used=at, pending=1 if pending else 0))
             kept = list(c.execute(select(SESSIONS.c.digest).where(mine).order_by(SESSIONS.c.made.desc(),
                                                                                   SESSIONS.c.digest)).scalars())
             for old in kept[SESSIONS_MOST:]:
@@ -1745,25 +2497,37 @@ class Store:
 
     @_guarded
     def session(self, tenant, digest):
-        """The tenant's session of that digest, {account, role, form, made, used}, with its account's role now;
-        None where there is none, or its account is not there."""
+        """The tenant's session of that digest, {account, role, form, made, used, pending, factor}, with its
+        account's role now and whether its second factor is on; None where there is none, or its account is not
+        there."""
         _tenant(tenant), _hex(digest, "digest")
-        query = (select(SESSIONS.c.account, ACCOUNTS.c.role, SESSIONS.c.form, SESSIONS.c.made, SESSIONS.c.used)
+        query = (select(SESSIONS.c.account, ACCOUNTS.c.role, SESSIONS.c.form, SESSIONS.c.made, SESSIONS.c.used,
+                        SESSIONS.c.pending, ACCOUNTS.c.factor_key)
                  .select_from(SESSIONS.join(ACCOUNTS, and_(ACCOUNTS.c.tenant == SESSIONS.c.tenant,
                                                            ACCOUNTS.c.key == SESSIONS.c.account_key)))
                  .where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest))
         with self._read() as c:
             row = c.execute(query).first()
-        return dict(row._mapping) if row is not None else None
+        if row is None:
+            return None
+        out = dict(row._mapping)
+        out["factor"] = out.pop("factor_key") is not None
+        return out
 
     @_written
-    def session_used(self, tenant, digest, at):
-        """Mark the tenant's session of that digest used at the time given; Unknown where there is none."""
+    def session_used(self, tenant, digest, at, confirm=False, anew=None):
+        """Mark the tenant's session of that digest used at the time given. confirm: its code was given - it is
+        pending no more, and named anew by the digest anew (A-3), only where it was pending. Unknown where there
+        is none."""
         _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
+        where = [SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest]
+        values = {"used": at}
+        if confirm:
+            values.update(pending=0, digest=_hex(anew, "anew"))
+            where.append(SESSIONS.c.pending == 1)
         with self._write() as c:
             self._lock(c, tenant)
-            done = c.execute(update(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest)
-                             .values(used=at))
+            done = c.execute(update(SESSIONS).where(*where).values(**values))
             if done.rowcount != 1:
                 raise Unknown("no such session in this tenant")
 
@@ -1860,6 +2624,35 @@ class Store:
                             or row["digest"] != event.digest(line)):
                         raise StoreError("an entry of the record that does not continue its chain; nothing was put")
                     seq, head = row["seq"], row["digest"]
+            if rows:
+                c.execute(insert(t), rows)
+        return len(rows)
+
+    @_guarded
+    def copy_own_rows(self, table, after=None, limit=BATCH):
+        """The copy's (ADR-0008): the rows of one of the installation's own tables (OWN) as they are held, by its
+        key, after the key given, at most limit."""
+        _limit(limit)
+        if table not in OWN_TABLES:
+            raise StoreError("table: one of %s" % ", ".join(OWN))
+        t, key = OWN_TABLES[table][0], OWN_TABLES[table][0].c[OWN_TABLES[table][1]]
+        with self._read() as c:
+            return [dict(row._mapping) for row in c.execute(
+                select(t).where(*([key > after] if after is not None else [])).order_by(key).limit(limit))]
+
+    @_written
+    def copy_own_put(self, table, rows):
+        """The copy's (ADR-0008): put rows of one of the installation's own tables as they were held (a copy's
+        target only), each whole. Returns the rows put."""
+        if table not in OWN_TABLES:
+            raise StoreError("table: one of %s" % ", ".join(OWN))
+        if not self.copying:
+            raise StoreError("rows are put as they were only into a store opened empty for a copy")
+        t = OWN_TABLES[table][0]
+        rows = list(rows)
+        if any(not isinstance(row, dict) or set(row) != set(t.c.keys()) for row in rows):
+            raise StoreError("a row of %s holds the table's columns and no other; nothing was put" % table)
+        with self._write() as c:
             if rows:
                 c.execute(insert(t), rows)
         return len(rows)

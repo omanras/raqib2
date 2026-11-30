@@ -48,6 +48,11 @@ tr '\\000' ' ' < /proc/$$/cmdline >> '%(cmdlines)s'; echo >> '%(cmdlines)s'
 tr '\\000' ' ' < /proc/$PPID/cmdline >> '%(cmdlines)s'; echo >> '%(cmdlines)s'
 if [ "$3" = pip ]; then [ ! -e '%(pip_fails)s' ] || exit 1; exit 0; fi
 if [ "$3" = raqib2.cli ] && [ "$4" = --version ]; then echo "raqib2 0.3.0"; exit 0; fi
+if [ "$3" = raqib2.cli ] && [ "$4" = server ] && [ "$5" = factor-key ]; then
+    shift 3
+    '%(real)s' -I -c 'import os, sys; t = sys.argv.pop(1); sys.path[:0] = [t, os.path.join(t, "engine")]; from raqib2.cli import main; sys.exit(main(sys.argv[1:]))' '%(tree)s' "$@" < /dev/null
+    exit $?
+fi
 if [ "$3" = raqib2.cli ] && [ "$4" = server ]; then
     url=$(cat)
     printf '%%s\\n' "$url" > '%(given)s'
@@ -160,7 +165,7 @@ def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its
     lines = unit.read_text().splitlines()
     assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 server")
     for line in ("User=raqib2", "Group=raqib2", "EnvironmentFile=/etc/raqib2/server.env",
-                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443",
+                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /var/lib/raqib2/factor.key",
                  "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2", "PrivateTmp=yes",
                  "ProtectHome=yes", "WantedBy=multi-user.target"):
         assert line in lines, line
@@ -195,7 +200,7 @@ def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_chang
     assert done.returncode == 0, done.stderr
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 192.0.2.10:443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key")
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /var/lib/raqib2/factor.key")
     assert want in unit.read_text().splitlines()
     assert mode(fx.at("etc", "raqib2", "server.key")) == 0o640 and mode(fx.at("etc", "raqib2", "server.crt")) == 0o644
     assert "the console: https://192.0.2.10:443/" in done.stdout
@@ -212,7 +217,7 @@ def test_a_server_behind_the_organisation_s_proxy_says_its_origin_and_refuses_on
     assert done.returncode == 0, done.stderr
     lines = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text().splitlines()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --origin "
-            "https://console.example") in lines
+            "https://console.example --factor-key /var/lib/raqib2/factor.key") in lines
     assert "the console: https://console.example (the organisation's proxy" in done.stdout
     refused = server(fx, "--origin", "https://console.example/a/path")
     assert refused.returncode == 2 and "scheme and host alone" in refused.stderr
@@ -576,7 +581,7 @@ def test_a_console_other_machines_reach_by_a_certificate_the_system_s_openssl_ma
     assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3651 * 86400)).returncode == 1
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 0.0.0.0:8443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key")
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /var/lib/raqib2/factor.key")
     assert want in unit.read_text().splitlines()
     mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
     for line in ("wrote /etc/raqib2/server.crt", "wrote /etc/raqib2/server.key", "config tls yes",
@@ -910,7 +915,7 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert os.path.islink(str(state / "bundles")) and not (fx.tmp / "elsewhere").exists()
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
-            "/opt/raqib2/bundles") in unit
+            "/opt/raqib2/bundles --factor-key /var/lib/raqib2/factor.key") in unit
     again = server(fx)
     assert again.returncode == 0 and placed.read_bytes() and "wrote /opt/raqib2/bundles" in mark.read_text()
     gone = fx.run("uninstall.sh", "server")
@@ -1220,3 +1225,22 @@ def test_the_script_refuses_and_installs_nothing(lab, how, words):
     if how in ("open token file", "token file not root's", "python writable by others", "not root", "no terminal",
                "token on the command line", "a root without the word"):
         assert lab.lines("connection ") == []        # refused before the console was asked anything
+
+
+def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server_s_key_once(fx):
+    """ADR-0008: --suffix and --provider reach server init; A-5: the server's own key that seals second factors is
+    made once, in the state, 0600, named to the console, and kept on a run again."""
+    done = server(fx, "--suffix", "alpha", "--provider")
+    assert done.returncode == 0, done.stderr
+    assert "NAME@alpha" in done.stdout and "NAME@provider" in done.stdout and len(codes(done.stdout)) == 2
+    key = fx.at("var", "lib", "raqib2", "factor.key")
+    held = key.read_bytes()
+    assert mode(key) == 0o600 and len(held.strip()) == 44
+    assert "keep it with the organisation's backups" in done.stdout
+    again = server(fx, "--suffix", "other")
+    assert again.returncode == 0, again.stderr
+    assert key.read_bytes() == held and "kept as it is" in again.stdout
+    assert "--suffix and --provider are taken only when the store is made" in again.stdout
+    for bad in ("Alpha", "-a", "a-", "provider", "a_b", "a" * 33):
+        refused = server(fx, "--suffix", bad)
+        assert refused.returncode == 2 and "--suffix" in refused.stderr, bad

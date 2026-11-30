@@ -1,5 +1,7 @@
 # The wheels a bundle may take by digest (ADR-0005 A-7), written by tools/build.sh --fetch:
 # name==version, the wheel's tags, its sha256. A wheel that differs from its line is refused.
+cffi==2.1.1 cp312-cp312-manylinux2014_x86_64.cp312-cp312-manylinux_2_17_x86_64 c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+cffi==2.1.1 cp314-cp314-manylinux2014_x86_64.cp314-cp314-manylinux_2_17_x86_64 b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96
 markupsafe==3.0.4 cp312-cp312-manylinux2014_x86_64.cp312-cp312-manylinux_2_17_x86_64.cp312-cp312-manylinux_2_28_x86_64 8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581
 markupsafe==3.0.4 cp314-cp314-manylinux2014_x86_64.cp314-cp314-manylinux_2_17_x86_64.cp314-cp314-manylinux_2_28_x86_64 a8e9f292fcda89b324f2f5c91d13f1424a153e40fc2756f38ee23b15835ff300
 psycopg-binary==3.3.9 cp312-cp312-manylinux2014_x86_64.cp312-cp312-manylinux_2_17_x86_64 a99f0b9a19ed7a56bf5d6776456b8f15f5364db8853b0f5d184db394a45c391d

@@ -3,6 +3,41 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.8.0 - 2026-12-01
+
+What is new (ADR-0008 with its Amendments A and B; decisions D-11 and D-20, toward D-10):
+- Signing in asks a name and a password and nothing else. An organisation has a sign-in suffix and its people
+  sign in as `name@suffix`; where the installation holds one organisation alone, the bare name is enough. The
+  organisation field is gone. One answer at one cost whatever was wrong.
+- The provider's master page (`server init --provider`, `install-server.sh --provider`): the provider's
+  operators are of the installation, not of any customer; they see every customer on one page, add a customer
+  with its suffix and its first administrator's one-time code, and enter a customer as an auditor, or as an
+  administrator by the password again and a reason. Each entry and each leaving is written in that customer's
+  own record, whatever ends the session; an operator is in one customer at a time; every page says so while
+  entered. An installation without a provider has no such page.
+- The second factor: a code from an authenticator application (RFC 6238), turned on with a confirmed code and
+  the password, ten spare codes for one use; required of operators, and of an organisation's accounts where its
+  administrator sets it. Turned off, reset by an administrator or another operator, and - for one locked out
+  with nobody above - by a command of the server's own, written in the record as such. The guarded acts ask it.
+- A factor's key is kept sealed by the `cryptography` library (pinned at 50.0.2) under a key of the server's own
+  that lies outside the database, made at install and in no copy of the store. A console started without it says
+  that the second factor cannot be turned on.
+- The installation's own chained record, read by operators: their signing in and out, operators made and
+  removed, factors, customers added, codes made and withdrawn, the server's commands. Attempts are counted under
+  the organisation and the name; a name holds no `@`; `/first-run` answers the same everywhere, and a customer's
+  first code ends after seven days.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 667 tests of ours and 4687 of the engine's on SQLite, 710
+  of ours with PostgreSQL 16.
+- Not measured: no authenticator application, no browser and no real machine ran the new pages, the install's
+  key step or the server's commands; the codes are held to RFC 6238's vector in the tests. The server's bundle
+  now asks glibc 2.34 or later (Ubuntu 22.04, Debian 12, RHEL 9), and the install does not check it itself yet.
+- Known and carried to the next task (ADR-0008 Amendment B): the server's key lies in the state's folder and is
+  to lie under /etc/raqib2; no command seals the keys again under a new server's key; a new operator's code is
+  not listed on the master page; a page of refusal does not say "entered". One review, of P1.8; its fixes are
+  read with the next task's review.
+
 ## 0.7.0 - 2026-12-01
 
 What is new (ADR-0007 with its Amendment A; decisions D-13 and D-16):

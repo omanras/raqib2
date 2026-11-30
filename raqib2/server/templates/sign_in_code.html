@@ -1,0 +1,9 @@
+{% extends "door.html" %}
+{% block body %}
+<p class="aside">{{ w.FACTOR_CODE_SAYS }}</p>
+<form method="post" action="/sign-in/code" class="stack">
+<input type="hidden" name="form" value="{{ form }}">
+<label>{{ w.FACTOR_CODE }}<input name="code" required autocomplete="one-time-code" spellcheck="false" autocapitalize="none"></label>
+<button type="submit">{{ w.SIGN_IN }}</button>
+</form>
+{% endblock %}

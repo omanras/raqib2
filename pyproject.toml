@@ -1,6 +1,6 @@
 [project]
 name = "raqib2"
-version = "0.7.0"
+version = "0.8.0"
 description = "Raqib for an organisation: an agent on each endpoint and a console on a server of its own."
 requires-python = ">=3.11"
 # No dependency: the engine is this tree's, under engine/ (ADR-0006 with its Amendment A). The endpoint's bundle
@@ -15,7 +15,10 @@ test = ["pytest==9.2.0", "httpx==0.29.0"]
 # database in an extra of its own. The workflow installs `server`; a database's driver is installed where its server is.
 # ADR-0003, decision 1: the console - Starlette for its requests, Jinja2 for its pages, uvicorn to serve, and
 # python-multipart, which Starlette's own form parser imports to read a posted form.
-server = ["SQLAlchemy==2.1.9", "starlette==1.10.0", "Jinja2==3.1.6", "uvicorn==0.54.0", "python-multipart==0.0.34"]
+# ADR-0008 A-5: cryptography, whose Fernet (authenticated encryption) seals each second factor's key with the
+# server's own key; it brings cffi and pycparser, taken at the versions the tests ran on.
+server = ["SQLAlchemy==2.1.9", "starlette==1.10.0", "Jinja2==3.1.6", "uvicorn==0.54.0", "python-multipart==0.0.34",
+          "cryptography==50.0.2"]
 postgresql = ["psycopg==3.3.9", "psycopg-binary==3.3.9"]
 
 [project.scripts]

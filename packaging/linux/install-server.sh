@@ -1,7 +1,7 @@
 #!/bin/sh
 # install-server.sh - install Raqib 2's console on Linux by one command, as root (ADR-0005 decision 4, Amendment A).
 #
-#   sudo sh install-server.sh --organisation NAME [--db-file FILE] [--listen ADDRESS:PORT]
+#   sudo sh install-server.sh --organisation NAME [--suffix SUFFIX] [--provider] [--db-file FILE] [--listen ADDRESS:PORT]
 #                             [--cert FILE --key FILE | --self-signed NAME[,NAME...] | --origin URL]
 #                             [--root DIR --no-systemd]
 #
@@ -116,9 +116,12 @@ prev() { if [ -f "$markfile" ]; then sed -n "s/^config $1 //p" "$markfile" | hea
 
 main() {
     organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
+    suffix="" provider=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --organisation) value "$@"; organisation=$2; shift 2 ;;
+            --suffix) value "$@"; suffix=$2; shift 2 ;;
+            --provider) provider=1; shift ;;
             --db-file) value "$@"; db_file=$2; shift 2 ;;
             --db) refuse "--db URL is not taken: the URL would stand on a command line; give --db-file FILE" ;;
             --listen) value "$@"; listen=$2; shift 2 ;;
@@ -150,6 +153,13 @@ main() {
     [ "$who" = 0 ] || refuse "run it as root (sudo sh install-server.sh ...): it asks for no elevation itself"
 
     [ -n "$organisation" ] || refuse "--organisation NAME: the organisation's name is needed"
+    if [ -n "$suffix" ]; then   # ADR-0008 decision 1: small letters, digits and hyphens, 32 at most
+        case "$suffix" in *[!a-z0-9-]*|-*|*-|provider) refuse "--suffix: 1 to 32 small letters, digits and hyphens, not beginning or ending with one, and not the word provider" ;; esac
+        [ "${#suffix}" -le 32 ] || refuse "--suffix: 32 characters at most"
+    fi
+    init_args=""
+    if [ -n "$suffix" ]; then init_args="--suffix=$suffix"; fi
+    if [ -n "$provider" ]; then init_args="$init_args --provider"; fi
     if [ -n "$cert" ] || [ -n "$key" ]; then
         if [ -z "$cert" ] || [ -z "$key" ]; then refuse "a certificate and its key, both or neither"; fi
         [ -f "$cert" ] || refuse "--cert: no file at $cert"
@@ -521,14 +531,26 @@ main() {
     if [ -n "$tls" ]; then args="$args --cert /etc/raqib2/server.crt --key /etc/raqib2/server.key"; fi
     if [ -n "$origin" ]; then args="$args --origin $origin"; fi
 
-    say "the store: raqib2 server init, by the service's own user, where the store is not yet made"
+    # ADR-0008 A-5: the server's own key that seals second factors, in the state (0600, the service's alone),
+    # outside the database; made once - a run again keeps it - and named to the console by --factor-key.
+    if [ -n "$real" ]; then
+        system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$venv/bin/python" -I -m raqib2.cli server factor-key --make /var/lib/raqib2/factor.key \
+            || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
+    else
+        clean "$venv/bin/python" -I -m raqib2.cli server factor-key --make "$state/factor.key" \
+            || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
+    fi
+    say "the server's key that seals second factors: /var/lib/raqib2/factor.key - in no copy of the store: keep it with the organisation's backups of the database"
+    args="$args --factor-key /var/lib/raqib2/factor.key"
+    say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already keeps the suffix and the provider it was made with, and init says so)"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
-            "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation") \
+            "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation" $init_args) \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     else
         printf '%s\n' "$db_here" | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
-            --db-file - --organisation="$organisation") \
+            --db-file - --organisation="$organisation" $init_args) \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     fi
 

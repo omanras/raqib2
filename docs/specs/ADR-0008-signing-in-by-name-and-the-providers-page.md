@@ -104,3 +104,28 @@ The packet is docs/review/2026-12-01-P1.8.md. Ruled under D-17.
   open code, and says which customers arrive without theirs. The master page shows alarms held until ADR-0009
   says what open means. Decision 4's reading of the customers through the directory's own method stands, for the
   master page alone.
+
+## Amendment B (the Table, 2026-12-01) - P1.8b landed: its questions ruled
+
+The builder's questions are docs/review/2026-12-01-P1.8b-questions.md. Ruled under D-17; each is the commander's
+to overrule.
+
+- B-1 (where the server's key lies; Q2). Apart from the state: `/etc/raqib2/factor.key`, the service's user's
+  alone to read, so that a copy of the state's folder holds no key beside what it seals. Until the next task
+  moves it, it lies in the state, and the changelog says so.
+- B-2 (a server's key replaced; Q3). A command of the server's own seals every key again under a new key, the
+  old one named to it; built with the settings of Phase 2. Until then a replaced key loses the factors sealed
+  under the old one, and the install's words say it.
+- B-3 (a leaving more than one; Q4). Stands as built: a leaving written twice for one entry is said twice; a
+  leaving not written is the fault A-1 closed.
+- B-4 (what is counted, and the server's commands; Q5, Q6). Confirmed as built.
+- B-5 (codes for new operators; Q7). Shown on the master page as a customer's are - open, taken, ended - and
+  withdrawn there; with the next task.
+- B-6 (pages of refusal; Q8). A page that refuses or fails says that the operator is entered, as every other
+  page does; with the next task.
+- B-7 (the lock; Q1). The Table fetched the wheels and wrote the lock's lines at the merge: cffi for CPython
+  3.12 and 3.14. `cryptography` is taken as the very files the tests ran on (one wheel for every CPython from
+  3.11, built for glibc 2.34 and later), and pycparser is a pure wheel; by ADR-0005 A-7 neither needs a line.
+  The server therefore asks glibc 2.34 or later: said in the changelog, not yet in the install's own check.
+- B-8 (the fixes are read once more). P1.8b was not reviewed again by itself. The reviewer of the next task
+  reads its sealing (A-5) and its leaving (A-1) with that task's commit.

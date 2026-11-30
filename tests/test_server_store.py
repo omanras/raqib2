@@ -200,7 +200,8 @@ def test_a_tenant_is_held_once_under_its_id_and_its_name_once_exactly(url):
         for name in others:
             s.tenant_add(store.new_tenant_id(), name, fx.at(2))
         assert len({s.tenant_named(n) for n in ["Alpha organisation"] + others}) == 4
-        assert s.tenant(tenant) == {"tenant": tenant, "name": "Alpha organisation", "made": fx.at(0)}
+        assert s.tenant(tenant) == {"tenant": tenant, "name": "Alpha organisation", "made": fx.at(0),
+                                    "suffix": "alpha-organisation", "factor": 0}
         assert s.tenant(s.tenant_named(others[2]))["name"] == others[2]
         with pytest.raises(store.StoreError, match="32 hexadecimal"):
             s.tenant("not an id")
@@ -493,7 +494,9 @@ def test_the_record_is_chained_as_events_are_and_only_added_to(url):
         assert s.record_check(tenant) == [] and s.record_check(tenant, after=1, limit=2) == []
         assert '"tenant":"%s"' % tenant in added[0]["line"]
         public = sorted(n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v))
-        assert [n for n in public if "record" in n] == ["record", "record_add", "record_check"]
+        assert [n for n in public if "record" in n] == ["installation_record", "installation_record_add",
+                                                        "installation_record_check", "record", "record_add",
+                                                        "record_check"]   # ADR-0008 A-7: the installation's own
         with pytest.raises(store.StoreError, match="only into a store opened empty"):
             s.copy_put(tenant, "record", [])
 
@@ -543,6 +546,34 @@ def writers(r, tenant, filled, other):
                                  fx.at(0), ("enrolment", "an act")),
         "credential_withdraw": lambda: r.credential_withdraw(tenant, filled["endpoint"], fx.at(0), ("admin", "act")),
         "take_run": lambda: r.take_run(tenant, filled["endpoint"], "run-1", 0, filled["lines"][2], fx.at(0)),
+        # ADR-0008
+        "customer_add": lambda: r.customer_add(other, "Other organisation", None, fx.at(0), "33" * 32, fx.at(1)),
+        "provider_add": lambda: r.provider_add("44" * 32, fx.at(0)),
+        "provider_take": lambda: r.provider_take("44" * 32, "op", fx.KDF, fx.SALT, fx.SECRET, fx.at(0)),
+        "operator_add": lambda: r.operator_add("op", fx.KDF, fx.SALT, fx.SECRET, fx.at(0), "op"),
+        "operator_session_add": lambda: r.operator_session_add(fx.SECRET, "op", "form", fx.at(0), fx.at(0), fx.at(0)),
+        "operator_session_used": lambda: r.operator_session_used(fx.SECRET, fx.at(0)),
+        "operator_session_end": lambda: r.operator_session_end(fx.SECRET),
+        "operator_enter": lambda: r.operator_enter(fx.SECRET, None, tenant, "auditor"),
+        "operator_factor_begin": lambda: r.operator_factor_begin("op", "A" * 60, fx.at(0)),
+        "operator_factor_confirm": lambda: r.operator_factor_confirm("op", 1, ["66" * 32] * 10, fx.at(0)),
+        "operator_factor_use": lambda: r.operator_factor_use("op", step=1),
+        "tenant_factor": lambda: r.tenant_factor(tenant, True, fx.at(0), ("admin", "an act")),
+        "factor_begin": lambda: r.factor_begin(tenant, "admin", "A" * 60, fx.at(0)),
+        "factor_confirm": lambda: r.factor_confirm(tenant, "admin", 1, ["66" * 32] * 10, fx.at(0), ("admin", "act")),
+        "factor_use": lambda: r.factor_use(tenant, "admin", step=1),
+        "copy_own_put": lambda: r.copy_own_put("provider", []),
+        # ADR-0008 Amendment A
+        "customer_code_make": lambda: r.customer_code_make(tenant, "33" * 32, fx.at(0), fx.at(1), ("admin", "act")),
+        "customer_code_withdraw": lambda: r.customer_code_withdraw(tenant, fx.at(0), ("admin", "act")),
+        "factor_off": lambda: r.factor_off(tenant, "admin", fx.at(0), ("admin", "act")),
+        "factor_pending_clear": lambda: r.factor_pending_clear(tenant, fx.at(0)),
+        "operator_remove": lambda: r.operator_remove("op", "op-two"),
+        "operator_factor_off": lambda: r.operator_factor_off("op"),
+        "operator_factor_pending_clear": lambda: r.operator_factor_pending_clear(fx.at(0)),
+        "operator_code_add": lambda: r.operator_code_add("55" * 32, fx.at(0), fx.at(1), "op"),
+        "operator_code_take": lambda: r.operator_code_take("55" * 32, "op", fx.KDF, fx.SALT, fx.SECRET, fx.at(0)),
+        "installation_record_add": lambda: r.installation_record_add("op", "act", fx.at(0)),
     }
 
 
@@ -603,7 +634,7 @@ def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("22" * 32)
         assert s.first_run_open() is True and s.accounts(tenant) == []
-        assert take("11" * 32) == {"tenant": tenant, "name": "Alpha organisation"}
+        assert take("11" * 32) == {"tenant": tenant, "name": "Alpha organisation", "suffix": "alpha-organisation"}
         assert s.first_run_open() is False and s.first_run_open("11" * 32) is False
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("11" * 32)
@@ -647,7 +678,8 @@ def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_
         with pytest.raises(store.StoreError, match="role: one of administrator, analyst, auditor"):
             add("two", "owner")
         assert s.account(tenant, "one") == {"tenant": tenant, "name": "one", "role": "analyst", "kdf": fx.KDF,
-                                            "salt": fx.SALT, "digest": fx.SECRET, "made": fx.at(1), "maker": "maker"}
+                                            "salt": fx.SALT, "digest": fx.SECRET, "made": fx.at(1), "maker": "maker",
+                                            "factor_key": None, "factor_pending": None, "factor_pending_at": None}
         assert set(s.accounts(tenant)[0]) == {"name", "role", "made", "maker"}
         assert [r["what"] for r in s.record(tenant)] == ["made one"]
         assert store.ROLES == ("administrator", "analyst", "auditor")
@@ -662,7 +694,7 @@ def test_a_session_is_a_row_named_by_a_digest_swept_and_bounded(url):
         s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(2), fx.at(0), fx.at(0))
         s.session_used(tenant, fx.SECRET, fx.at(3))
         assert s.session(tenant, fx.SECRET) == {"account": "one", "role": "auditor", "form": "form-value",
-                                                "made": fx.at(2), "used": fx.at(3)}
+                                                "made": fx.at(2), "used": fx.at(3), "pending": 0, "factor": False}
         assert s.session_end(tenant, fx.SECRET) == 1 and s.session(tenant, fx.SECRET) is None
         assert s.session_end(tenant, fx.SECRET) == 0
         with pytest.raises(store.Unknown):
@@ -726,7 +758,9 @@ def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_t
         if table.name in store.UNTENANTED:
             continue
         assert [c.name for c in table.primary_key.columns][0] == "tenant", table.name
-    assert set(store.UNTENANTED) == {"raqib2_schema", "raqib2_attempts"}
+    assert set(store.UNTENANTED) == {"raqib2_schema", "raqib2_attempts", "raqib2_operators",
+                                     "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
+                                     "raqib2_installation_record"}   # ADR-0008: the installation's
     assert [c.name for c in store.ATTEMPTS.columns] == ["key", "failed", "last"]   # digests alone
 
 
@@ -785,19 +819,53 @@ WALK = {
     "token_good": "the first's token, judged under the second, is not good; then the second's own is",
     "machine_token": "the first's token for a machine, asked under the second by its script's digest, is not found",
     "token_fetched": "the first's token, fetched under the second, is refused; the first's count is unchanged",
+    # ADR-0008
+    "tenant_signing": "the installation's: a suffix finds its own tenant's id, and nothing else of any",
+    "customer_add": "the installation's: a new tenant beside the others, with its own first-run code",
+    "directory": "the installation's directory: names and suffixes, never a tenant's data",
+    "provider": "the installation's: a yes or a no", "provider_add": "the installation's: nothing returned",
+    "provider_take": "the installation's: the first operator, of no tenant",
+    "operator": "the installation's: an operator, of no tenant", "operator_add": "the installation's",
+    "operators": "the installation's: names alone", "operator_session_add": "the installation's",
+    "operator_session": "the installation's: the customer it entered, its id alone",
+    "operator_session_used": "the installation's", "operator_session_end": "the installation's",
+    "operator_enter": "the installation's: bound to the second alone", "operator_factor_begin": "the installation's",
+    "operator_factor_confirm": "the installation's", "operator_factor_use": "the installation's: a yes or a no",
+    "tenant_factor": "the second's own setting", "open_alarms": "the second's own counts",
+    "factor_begin": "the second's account of the first's name is its own", "factor_confirm": "the second's own",
+    "factor_use": "the second's own: a yes or a no",
+    "copy_own_rows": "the copy's: the installation's own rows", "copy_own_put": "the copy's",
+    # ADR-0008 Amendment A
+    "customer_code": "the second's own code", "customer_code_make": "the second's own code, made anew",
+    "customer_code_withdraw": "the second's own code withdrawn", "factor_off": "the second's own account",
+    "factor_pending_clear": "the second's own keys waiting", "operator_entries": "the installation's: ids alone",
+    "operator_sessions_lapsed": "the installation's: ids alone", "operator_remove": "the installation's",
+    "operator_factor_off": "the installation's", "operator_factor_pending_clear": "the installation's",
+    "operator_code_add": "the installation's", "operator_code_open": "the installation's: a yes or a no",
+    "operator_code_take": "the installation's: the maker's name", "installation_record_add": "the installation's",
+    "installation_record": "the installation's own record, never a tenant's",
+    "installation_record_check": "the installation's own record",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
-          "run_key", "millis"}
+          "run_key", "millis", "suffix_of"}
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
     assert store.INSTALLATION == ("provider_tenants", "tenant_add", "tenant_named", "first_run_open",
-                                  "first_run_take", "attempt", "attempt_passed", "timer_tenants")
+                                  "first_run_take", "attempt", "attempt_passed", "timer_tenants",
+                                  "tenant_signing", "customer_add", "directory", "provider", "provider_add",
+                                  "provider_take", "operator", "operator_add", "operators", "operator_session_add",
+                                  "operator_session", "operator_session_used", "operator_session_end",
+                                  "operator_enter", "operator_factor_begin", "operator_factor_confirm",
+                                  "operator_factor_use", "operator_entries", "operator_sessions_lapsed",
+                                  "operator_remove", "operator_factor_off", "operator_factor_pending_clear",
+                                  "operator_code_add", "operator_code_open", "operator_code_take",
+                                  "installation_record_add", "installation_record", "installation_record_check")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
-    assert untenanted == set(store.INSTALLATION) - {"tenant_add"}
+    assert untenanted - {"copy_own_rows", "copy_own_put"} == set(store.INSTALLATION) - {"tenant_add", "customer_add"}
 
 
 def test_every_public_method_and_function_of_the_store_is_named():
@@ -811,7 +879,7 @@ def test_every_public_method_and_function_of_the_store_is_named():
 def test_every_method_but_the_installation_s_takes_the_tenant_first_and_has_no_form_without_it():
     for name in WALK:
         params = inspect.signature(getattr(store.Store, name)).parameters
-        if name in store.INSTALLATION:
+        if name in store.INSTALLATION or name in ("copy_own_rows", "copy_own_put"):   # ADR-0008: the copy's, of OWN
             continue
         assert list(params)[:2] == ["self", "tenant"], name
         assert params["tenant"].default is inspect.Parameter.empty, name
@@ -893,7 +961,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         take = lambda given: s.first_run_take(given, "gamma-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2, 5),
                                               ("gamma-admin", "gamma act first run"))
         assert isinstance(walk("first_run_take", lambda: take(digest)), store.StoreError)
-        assert walk("first_run_take", lambda: take(code)) == {"tenant": gamma, "name": "Gamma organisation"}
+        assert walk("first_run_take", lambda: take(code)) == {"tenant": gamma, "name": "Gamma organisation",
+                                                              "suffix": "gamma-organisation"}
         assert walk("attempt", lambda: s.attempt("192.0.2.10", "Beta organisation", "beta-admin", fx.at(2, 5),
                                                  fx.at(0, 5), lambda *x: 0)) == {"source": 0, "account": 0}
         assert walk("attempt_passed", lambda: s.attempt_passed("192.0.2.10", "Beta organisation", "beta-admin")) is None
@@ -960,5 +1029,72 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert all(r["tenant"] == b for rows in full["copy_rows"] for r in rows)
         assert list(full["copy_heads"].values()) == [{"held": event.digest(beta_line),
                                                       "worked": event.digest(beta_line)}]
+        # ADR-0008: the new methods, each walked under the second; nothing of the first in any answer
+        assert walk("tenant_signing", lambda: s.tenant_signing(s.tenant(b)["suffix"])) == b
+        assert walk("tenant_signing", lambda: s.tenant_signing("no-such-suffix")) is None
+        assert [r["tenant"] for r in walk("directory", lambda: s.directory(search="beta"))] == [b]
+        assert walk("open_alarms", lambda: s.open_alarms(b))["events"] >= 0
+        walk("tenant_factor", lambda: s.tenant_factor(b, True, fx.at(50), ("beta-admin", "required")))
+        assert s.tenant(b)["factor"] == 1 and s.tenant(first)["factor"] == 0
+        delta = store.new_tenant_id()
+        walk("customer_add", lambda: s.customer_add(delta, "Delta organisation", "delta", fx.at(50), "33" * 32,
+                                                    fx.at(59)))
+        assert walk("customer_code", lambda: s.customer_code(b)) is None and s.customer_code(delta)["used"] is None
+        assert s.first_run_open("33" * 32, fx.at(51)) and not s.first_run_open("33" * 32, fx.at(59))   # A-6: it ends
+        walk("customer_code_withdraw", lambda: s.customer_code_withdraw(delta, fx.at(52), ("op", "withdrawn")))
+        assert not s.first_run_open("33" * 32, fx.at(53))
+        walk("customer_code_make", lambda: s.customer_code_make(delta, "34" * 32, fx.at(53), fx.at(59), ("op", "made")))
+        assert s.first_run_open("34" * 32, fx.at(54)) and s.customer_code(delta)["withdrawn"] is None
+        assert walk("provider", lambda: s.provider()) is None
+        walk("provider_add", lambda: s.provider_add("44" * 32, fx.at(50)))
+        assert s.provider("44" * 32) == {"open": True, "same": True}
+        walk("provider_take", lambda: s.provider_take("44" * 32, "op-one", fx.KDF, fx.SALT, fx.SECRET, fx.at(51)))
+        assert s.provider("44" * 32) == {"open": False, "same": False}
+        walk("operator_add", lambda: s.operator_add("op-two", fx.KDF, fx.SALT, fx.SECRET, fx.at(51), "op-one"))
+        assert walk("operator", lambda: s.operator("op-one") is not None)
+        assert [o["name"] for o in walk("operators", lambda: s.operators())] == ["op-one", "op-two"]
+        walk("operator_session_add", lambda: s.operator_session_add("55" * 32, "op-one", "op-form", fx.at(52),
+                                                                    fx.at(0), fx.at(0)))
+        walk("operator_session_used", lambda: s.operator_session_used("55" * 32, fx.at(53)))
+        assert walk("operator_enter", lambda: s.operator_enter("55" * 32, None, b, "auditor")) is True
+        assert s.operator_enter("55" * 32, first, None) is False   # A-1: a move names the customer it expects
+        assert walk("operator_session", lambda: s.operator_session("55" * 32))["tenant"] == b
+        assert walk("operator_entries", lambda: s.operator_entries("op-one")) == [
+            {"digest": "55" * 32, "tenant": b, "role": "auditor"}]
+        assert walk("operator_sessions_lapsed", lambda: s.operator_sessions_lapsed(fx.at(59), fx.at(0))) == [
+            {"digest": "55" * 32, "operator": "op-one", "tenant": b, "role": "auditor"}]
+        assert s.operator_session_end("55" * 32) == 0   # A-1: a session in a customer is left first
+        assert s.operator_enter("55" * 32, b, None) is True
+        assert walk("operator_session_end", lambda: s.operator_session_end("55" * 32)) == 1
+        walk("operator_factor_begin", lambda: s.operator_factor_begin("op-one", "A" * 60, fx.at(55)))
+        walk("operator_factor_confirm", lambda: s.operator_factor_confirm("op-one", 5, ["66" * 32] * 10, fx.at(55)))
+        assert walk("operator_factor_use", lambda: s.operator_factor_use("op-one", step=5)) is False   # never twice
+        assert s.operator_factor_use("op-one", step=6) is True and s.operator_factor_use("op-one", spare="66" * 32)
+        s.account_add(b, "beta-factor", "analyst", fx.KDF, fx.SALT, fx.SECRET, fx.at(54), ("beta-admin", "made"))
+        walk("factor_begin", lambda: s.factor_begin(b, "beta-factor", "B" * 60, fx.at(54)))
+        walk("factor_confirm", lambda: s.factor_confirm(b, "beta-factor", 7, ["77" * 32] * 10, fx.at(54),
+                                                        ("beta-admin", "factor on")))
+        assert walk("factor_use", lambda: s.factor_use(b, "beta-factor", step=8)) is True
+        assert walk("factor_use", lambda: s.factor_use(b, "beta-factor", step=8)) is False   # never twice
+        assert s.account(first, who)["factor_key"] is None and s.factor_use(first, who, step=9) is False
+        assert walk("factor_off", lambda: s.factor_off(b, "beta-factor", fx.at(56), ("beta-admin", "off"))) is True
+        assert s.account(b, "beta-factor")["factor_key"] is None and s.factor_use(b, "beta-factor", step=99) is False
+        s.factor_begin(b, "beta-factor", "C" * 60, fx.at(56))
+        assert walk("factor_pending_clear", lambda: s.factor_pending_clear(b, fx.at(57))) == 1
+        assert walk("operator_factor_off", lambda: s.operator_factor_off("op-one")) is True
+        assert walk("operator_factor_pending_clear", lambda: s.operator_factor_pending_clear(fx.at(57))) == 0
+        walk("operator_code_add", lambda: s.operator_code_add("88" * 32, fx.at(57), fx.at(59), "op-one"))
+        assert walk("operator_code_open", lambda: s.operator_code_open("88" * 32, fx.at(58))) is True
+        assert walk("operator_code_take", lambda: s.operator_code_take("88" * 32, "op-three", fx.KDF, fx.SALT, fx.SECRET,
+                                                                        fx.at(58))) == "op-one"
+        assert not s.operator_code_open("88" * 32, fx.at(58))
+        assert isinstance(walk("operator_remove", lambda: s.operator_remove("op-one", "op-one")), store.StoreError)
+        walk("operator_remove", lambda: s.operator_remove("op-three", "op-one"))
+        assert [o["name"] for o in s.operators()] == ["op-one", "op-two"]
+        walk("installation_record_add", lambda: s.installation_record_add("op-one@provider", "an act", fx.at(58)))
+        assert [r["what"] for r in walk("installation_record", lambda: s.installation_record())] == ["an act"]
+        assert walk("installation_record_check", lambda: s.installation_record_check()) == []
+        assert walk("copy_own_rows", lambda: len(s.copy_own_rows("operators"))) == 2
+        assert walk("copy_own_put", lambda: s.copy_own_put("provider", [])) == 0
         assert walked == set(WALK)
         assert mine(first) == before

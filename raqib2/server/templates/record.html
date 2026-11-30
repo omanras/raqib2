@@ -19,5 +19,5 @@
 </tbody>
 </table>
 {% endif %}
-<p class="pager">{% if paged %}<a href="/record">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+<p class="pager">{% if paged %}<a href="{{ base }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
 {% endblock %}

@@ -443,3 +443,10 @@ def test_b1_a_host_that_is_wholly_one_variable_passes_whatever_port_stands_after
         assert gate.name_offences(line) == [], line
     bad = scheme + "{tenant}." + ".".join(["intranet", "corp"]) + ":{port}/x"
     assert any("not a name the gate allows" in said for said in gate.name_offences(bad)), bad
+
+
+def test_c_knows_the_short_named_list_of_schemes_whose_first_part_is_no_host():
+    # ADR-0008 A-8: an authenticator's address is read whole; a host in any other scheme is still held to the rule
+    assert gate.NOT_HOSTS == ("otpauth",)
+    assert gate.name_offences("otpauth" + "://totp/Raqib%202%3Aop%40provider?secret=ABCDEFGHIJKLMNOP") == []
+    assert gate.name_offences("https" + "://totp/Raqib") != []

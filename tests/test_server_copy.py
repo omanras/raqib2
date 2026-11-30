@@ -58,7 +58,17 @@ AGREED = [
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
+    "the same",
+    "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
+    "the same",
+    "installation_record (the installation's own): 0 rows copied; the source holds 0, the target 0; every row "
+    "compared whole: the same",
     "chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
+    "customers whose first administrator's code was open in the source arrive without it: 0",
+    "the server's own key that seals second factors is in no copy: the target's console is given the same file "
+    "(raqib2 server run --factor-key), kept with the organisation's backups",
+    "the installation's own record: its own check run on the target finds it whole",
     "the administrators' record: 2 tenants; its own check run on the target finds it whole: 2; not whole: 0",
     "copy: every row of the small tables, the count of the large one, each run's head and each record's own check "
     "agree; the target's mark is taken away (exit 0)",
@@ -280,3 +290,32 @@ def test_raqib2_db_copy_wants_both_urls(argv, capsys):
 @pytest.mark.parametrize("argv", [[], ["db"]])
 def test_raqib2_without_a_command_says_its_use_and_ends_2(argv, capsys):
     assert cli.main(argv) == 2 and "usage: raqib2" in capsys.readouterr().err
+
+
+# ADR-0008 A-9: the installation's own tables, held and copied; no open code carried, and the customers that wait
+# for theirs named
+
+def test_the_installation_s_own_tables_are_copied_and_no_open_code_with_them(tmp_path):
+    at, _filled = source(tmp_path)
+    gamma = store.new_tenant_id()
+    with store.open(at) as s:
+        s.provider_add("44" * 32, fx.at(50))   # the first operator's code, still open
+        for name in ("op-one", "op-two"):
+            s.operator_add(name, fx.KDF, fx.SALT, fx.SECRET, fx.at(51), "op-one")
+        s.installation_record_add("op-one@provider", "an act of the installation", fx.at(52))
+        s.customer_add(gamma, "Gamma organisation", "gamma", fx.at(53), "33" * 32, fx.at(59))
+    target = fx.sqlite_url(tmp_path, "target.db")
+    code, lines = run(at, target)
+    assert code == 0, lines
+    for table, count in (("provider", 1), ("operators", 2), ("installation_record", 1)):
+        assert ("%s (the installation's own): %d rows copied; the source holds %d, the target %d; every row compared "
+                "whole: the same" % (table, count, count, count)) in lines
+    assert [line for line in lines if line.startswith("the provider's first operator's code: open in the source, "
+                                                      "not carried")]
+    assert ("customers whose first administrator's code was open in the source arrive without it: 1 (gamma); an "
+            "operator makes each another on the master page") in lines
+    with store.open(target) as t:
+        assert [o["name"] for o in t.operators()] == ["op-one", "op-two"]
+        assert t.provider("44" * 32) == {"open": False, "same": False}
+        assert t.customer_code(gamma) is None and t.installation_record_check() == []
+        assert [r["what"] for r in t.installation_record()] == ["an act of the installation"]

@@ -74,7 +74,7 @@ def form_of(page):
 
 def sign_in(c, organisation, name):
     page = c.get("/sign-in")
-    got = c.post("/sign-in", data={"form": form_of(page), "organisation": organisation, "name": name,
+    got = c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % (name, store.suffix_of(organisation)),
                                    "password": PASSWORD})
     assert got.status_code == 303, got.text
     return c
@@ -624,7 +624,8 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     assert found and {owner for _f, owner, _m, _a in found} == {"self.store"}
     for function, _owner, method, first in found:
         if method in store.INSTALLATION:
-            assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants")}, (function, method)
+            assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants"),
+                                        ("tick", "operator_factor_pending_clear")}   # ADR-0008 A-5, (function, method)
         elif function in ("bind", "enrol", "tick", "bundle_of", "script_of", "fetch"):   # ADR-0007: bound by a token
             assert first == "tenant", (function, method)
         else:

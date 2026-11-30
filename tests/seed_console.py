@@ -43,7 +43,7 @@ def endpoint(s, tenant, folder, word, heard, beat, wanted, skip=()):
             s.take(tenant, name, line, heard)
 
 
-def seed(url, code):
+def seed(url, code, provider_code=None):
     t = web.seconds(web.now())
     now, before = web.written(t), web.written(t - 7200)
     lines = []
@@ -53,12 +53,10 @@ def seed(url, code):
         salt = secrets.token_hex(web.SALT_BYTES)
         made = s.first_run_take(store.digest_of(code), admin, web.kdf(), salt, web.password_digest(password, salt),
                                 now, (admin, "first run: the first administrator made"))
-        tenant = made["tenant"]
-        lines.append((made["name"], admin, "administrator", password))
-        lines.append((made["name"], "analyst-one", "analyst", account(s, tenant, "analyst-one", "analyst", now,
-                                                                       admin)))
-        lines.append((made["name"], "auditor-one", "auditor", account(s, tenant, "auditor-one", "auditor", now,
-                                                                       admin)))
+        tenant, at = made["tenant"], "@" + made["suffix"]   # ADR-0008: name@suffix
+        lines.append((admin + at, "administrator", password))
+        lines.append(("analyst-one" + at, "analyst", account(s, tenant, "analyst-one", "analyst", now, admin)))
+        lines.append(("auditor-one" + at, "auditor", account(s, tenant, "auditor-one", "auditor", now, admin)))
         endpoint(s, tenant, folder, "build-runner", now, 3600, [
             ("watch", now, None),
             ("finding", now, {"summary": "an agent wrote under a protected path", "path": "/srv/keys/deploy.pem"}),
@@ -70,13 +68,20 @@ def seed(url, code):
             skip=(1,))
         endpoint(s, tenant, folder, "lab-desktop-2", before, 60, [("watch", before, None)])
         other = store.new_tenant_id()
-        s.tenant_add(other, "Second organisation", now)
-        lines.append(("Second organisation", "second-admin", "administrator",
+        s.tenant_add(other, "Second organisation", now, suffix="second")
+        lines.append(("second-admin@second", "administrator",
                       account(s, other, "second-admin", "administrator", now, "provider")))
+        if provider_code:   # ADR-0008 decision 3: the provider's first operator, by init --provider's second code
+            password = secrets.token_urlsafe(12)
+            salt = secrets.token_hex(web.SALT_BYTES)
+            s.provider_take(store.digest_of(provider_code), "operator-one", web.kdf(), salt,
+                            web.password_digest(password, salt), now)
+            lines.append(("operator-one@" + store.PROVIDER_SUFFIX, "the provider's operator: its second factor is "
+                          "turned on at its first sign-in", password))
     print("seeded: three endpoints of %s (one silent, one with a break of a chain), and a second organisation"
           % made["name"])
-    for organisation, name, role, password in lines:
-        print("sign in: organisation %r, name %r (%s), password %r" % (organisation, name, role, password))
+    for signs, role, password in lines:
+        print("sign in as %r (%s), password %r" % (signs, role, password))
     return 0
 
 
@@ -84,8 +89,10 @@ def main(argv=None):
     top = argparse.ArgumentParser(description="Seed a console's store, for a look at its pages.")
     top.add_argument("--db", required=True, metavar="URL", help="a store made by raqib2 server init")
     top.add_argument("--code", required=True, help="the one-time code raqib2 server init printed")
+    top.add_argument("--provider-code", help="the second code `raqib2 server init --provider` printed, for the "
+                                             "provider's first operator")
     args = top.parse_args(argv)
-    return seed(args.db, args.code)
+    return seed(args.db, args.code, args.provider_code)
 
 
 if __name__ == "__main__":
