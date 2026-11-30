@@ -42,3 +42,28 @@ this repository.
 
 6. Measured. On the field's machine: the bundle installed over the one there, the engine's version in the
 Fleet's column, and after a day the sizes of the record's two files.
+
+## Amendment A (the Table, 2026-11-30) - the builder's stop answered (D-15), and how the engine lies in the tree
+
+The builder of P1.6 stopped rightly and asked three things (docs/review/2026-11-28-P1.6-questions.md on its
+branch). The commander ruled the first (D-15).
+
+- A-1 (the allowance; D-15). At the bringing, every line of the engine's files that the gate's check of names
+  and addresses finds is recorded - its file, its kind, the digest of the line - in one tracked list beside the
+  base's digests. The gate passes such a line in an engine file only where its digest is in that list for that
+  file; every other line, there and everywhere, is judged as before. A test holds that the list has no line the
+  base did not hold, and that an engine file changed by a later task brings no new one.
+- A-2 (where it lies). Decision 1's place is replaced: the engine is brought as the public repository lays it
+  out, under `engine/`: `engine/raqib/` (the package), `engine/tests/` (its tests and their fixtures), its
+  licence at `engine/LICENSE`. So its tests find the engine and their fixtures as they always did, unchanged,
+  and its licence is not read as this repository's. The digests of the base are `engine/BASE.sha256`.
+- A-3 (its tests). The engine's tests are run as their own run, from `engine/`, by the gate. The few that test
+  the public repository itself - its own gate against its own checkout, its own packaging file - are not
+  brought, each named in the list of what was left. Tests the engine itself skips on this system (they are of
+  other systems) are counted and said in the gate's own line of what was not seen; the gate's refusal of skips
+  stays whole for this repository's own tests. Because the engine's run takes minutes, the gate makes it where
+  the tree under the gate differs from main in anything under `engine/`, and otherwise says that it was not run
+  and why; a merge into main that touches the engine is made on a gate that ran it.
+- A-4 (how the rest finds it). This repository's tests, its service in tests and its build import and run the
+  engine of `engine/` and no other: the gate's check holds that no other engine is installed beside it. The
+  endpoint's bundle carries a wheel built from `engine/`.

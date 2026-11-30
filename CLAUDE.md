@@ -27,6 +27,7 @@ version. This repository is private.
    measured here before it is called working.
 10. Nothing from the private Haris tree is copied here; only the doctrine. No real IP address, host name or
     user name is ever written into the tree: examples use .example names and documentation addresses.
+    One allowance, fixed (decision D-15): the lines the engine's own files held when they were brought in.
 11. Every tenant's data is its own. No query, log line, export or error message may hold one tenant's data
     while serving another (decision D-2).
 12. Keep `HANDOFF.md` to 30 lines. Keep every file ASCII outside `docs/`.
