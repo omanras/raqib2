@@ -864,7 +864,7 @@ def test_the_seed_fills_a_store_init_made_and_a_person_can_sign_in_to_it(tmp_pat
     at = fx.sqlite_url(tmp_path)
     assert cli.main(["server", "init", "--db", at, "--organisation", "Example organisation"]) == 0
     code = capsys.readouterr().out.splitlines()[-1]
-    assert seed_console.main(["--db", at, "--code", code]) == 0
+    assert seed_console.main(["--db", at, "--code=" + code]) == 0
     said = capsys.readouterr().out.splitlines()
     assert len(said) == 5 and said[1].startswith("sign in: organisation 'Example organisation', name 'admin-one'")
     password = re.search(r"password '([^']+)'", said[1]).group(1)

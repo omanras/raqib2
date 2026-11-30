@@ -1,521 +1,595 @@
-3118d9e1bebc6b2a697212a3d96df9746a5545990306b5d3b1d1e4df7612c61d  engine/raqib/cli.py  the host of a URL is not a name the gate allows
-6d557652cd917a0ed8da285dd945a5c56f14e69b82cc6248d044374cc613873c  engine/raqib/cli.py  the host of a URL is not a name the gate allows
-a0ef4c400d471980ffbdf3282455c5775570ca5e2fcaeacd078d919f078ecc05  engine/raqib/cli.py  the host of a URL is not a name the gate allows
-ba09b06008b3dd6e1c4425279683aa06e850d6a21a048b8b9d26f7ae7d85c0c4  engine/raqib/cli.py  the host of a URL is not a name the gate allows
-c8356af97aef02d6a458ebc51e8a19fee86f26bb6563b411e23b231dad81a265  engine/raqib/cli.py  the host of a URL is not a name the gate allows
-0549b7647752fb373a2bb89198a3ecfc9550117f3f8202e2f073e66e2e0b6bd9  engine/raqib/discover.py  the name after /home/ is not a placeholder
-2381b41c8a3c853f1ea9f68fdec5d0680649b939ac540ebb5f86ba5ddbd9486d  engine/raqib/discover.py  an IPv4 address outside the documentation ranges
-60f30a2a7e356127137d2af0ae8c046d3f3da6b0198e80f7739450805ac23f21  engine/raqib/discover.py  an IPv4 address outside the documentation ranges
-60f30a2a7e356127137d2af0ae8c046d3f3da6b0198e80f7739450805ac23f21  engine/raqib/discover.py  an IPv6 address outside the documentation range
-75f6b766dc3a4e88bd5e505aef8948c30fd23b27d617006a829dc3bd5c8223c1  engine/raqib/discover/endpoints.yaml  an IPv4 address outside the documentation ranges
-a01ebbbccea1c95f4d0fa9a2fa260b27c58285591ab717f8aee593e72d3f1db2  engine/raqib/forward.py  the host of a URL is not a name the gate allows
-af57c3b9709289107b361c29bcea7f5bb9ff0db996c02571c2c546e7796b15eb  engine/raqib/forward.py  the host of a URL is not a name the gate allows
-d4cd695aa9ca2831c58b4ef2ac2ff3bb753ebb90ec9d2de1d932df281b441d0c  engine/raqib/forward.py  the host of a URL is not a name the gate allows
-f5ffa756b19e414b9d4b0bd3b0de0643a9cbbbb2de64e573ebc6b2e408515384  engine/raqib/forward.py  the host of a URL is not a name the gate allows
-f80eeb69bf402444dae56d82f3c78e53c83cdeac2b70b5bf40c59c29b90b1018  engine/raqib/hooks/common.py  the host of a URL is not a name the gate allows
-3defc03cbadb2b7109bbb04b796dd6e300d755f5c2cb842004fc7db04c152ba5  engine/raqib/hooks/os_sysmon.py  an IPv6 address outside the documentation range
-5a320376b5511aa9f5f8cb031d0a1560f33c489aaf300ae82ace846f1b96de72  engine/raqib/hooks/os_sysmon.py  an IPv6 address outside the documentation range
-8df1206ce4c4aa0d8fa11f2b2b443d3aef40b631ef0058a38944e9fd74407492  engine/raqib/hooks/os_sysmon.py  an IPv4 address outside the documentation ranges
-95d1013801d51023f1420531623645b86a00d5522d8c3d38980de87188d35be4  engine/raqib/hooks/os_sysmon.py  an IPv6 address outside the documentation range
-f7b23424150898fa68a113524dd6088cb0b2ee7e0a3f177cbb97bc3ea3d0f27b  engine/raqib/hooks/os_sysmon.py  an IPv4 address outside the documentation ranges
-f7b23424150898fa68a113524dd6088cb0b2ee7e0a3f177cbb97bc3ea3d0f27b  engine/raqib/hooks/os_sysmon.py  an IPv6 address outside the documentation range
-ffe4e6ecd12f926bbb99cf324acbfbe69996f3ded616a1ca518cd5ba0f26844e  engine/raqib/hooks/os_sysmon.py  an IPv6 address outside the documentation range
-05f2b1f678a792a0a64170a3d0f205a477d335a703d4416c98607db633251aff  engine/raqib/hooks/proxy.py  the host of a URL is not a name the gate allows
-8afc0b382427c604d867171ba5f9632a54cc7cced3e9177012b6327afe9d864c  engine/raqib/hooks/proxy.py  the host of a URL is not a name the gate allows
-b9196d35e1faab5909e5193ba57c507ca798bed8e41f9322306ca84a17b629ba  engine/raqib/link.py  the host of a URL is not a name the gate allows
-15a7b45a6bb2e72108fce9da7d36f3bb4d191f546234bf1125bf99454ea1607b  engine/raqib/ruleform.py  the name after C:\\Users\\ is not a placeholder
-68c5f1bf06418039aa9a1fa688923576b14ecbca66c147b637e069c47593849b  engine/raqib/ruleform.py  the name after C:\\Users\\ is not a placeholder
-d308b1f96ccb83a2aaa7cfb1f2fe26cb94f2fe0ad068ad7729480c23af6a1bce  engine/raqib/ruleform.py  the name after /home/ is not a placeholder
-297adb66dbb06cb721f33f64c48da48d4a5a25250b0f8ff21876869431231910  engine/raqib/rules/catalog/NET-ADMIN-PORT.yaml  an IPv4 address outside the documentation ranges
-297adb66dbb06cb721f33f64c48da48d4a5a25250b0f8ff21876869431231910  engine/raqib/rules/catalog/NET-ADMIN-PORT.yaml  an IPv6 address outside the documentation range
-d3a4f8319e531a5dd668c038452e2106c3324213ea36076740f616009e9f0efc  engine/raqib/rules/catalog/NET-ADMIN-PORT.yaml  an IPv6 address outside the documentation range
-5b88581f9ddef72c64007aca0611fda79fb56b2cf62853ef6db0cf379707c3f1  engine/raqib/rules/catalog/SCOPE-CWD-MOVED.yaml  the name after /Users/ is not a placeholder
-23fad776250811ffbd54d45a0d73cefabf3f57774e9883e914199a6413caf79e  engine/raqib/rules/catalog/SCOPE-CWD-ROOT.yaml  the name after /Users/ is not a placeholder
-23fad776250811ffbd54d45a0d73cefabf3f57774e9883e914199a6413caf79e  engine/raqib/rules/catalog/SCOPE-CWD-ROOT.yaml  the name after C:\\Users\\ is not a placeholder
-46d3e3314e26675201cf8b2d6e3af53b9e0461fabc39ee7bdad912c615261926  engine/raqib/rules/engine.py  the name after /Users/ is not a placeholder
-46d3e3314e26675201cf8b2d6e3af53b9e0461fabc39ee7bdad912c615261926  engine/raqib/rules/engine.py  the name after C:\Users\ is not a placeholder
-c70794c9cb217b3ab8506024fd3213c18b498a5d003f16d0666678320e73edea  engine/raqib/rules/hostdata/inventories.json  an IPv4 address outside the documentation ranges
-c70794c9cb217b3ab8506024fd3213c18b498a5d003f16d0666678320e73edea  engine/raqib/rules/hostdata/inventories.json  an IPv6 address outside the documentation range
-c70794c9cb217b3ab8506024fd3213c18b498a5d003f16d0666678320e73edea  engine/raqib/rules/hostdata/inventories.json  the name after C:\\Users\\ is not a placeholder
-3780f12a062ebf79499a69f163f39bb76c660382cb63d400e7ed9ae0794156a7  engine/tests/fixtures/cross/asked-not-done.sysmon.xml  the host of a URL is not a name the gate allows
-4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/cross/asked-not-done.sysmon.xml  the host of a URL is not a name the gate allows
-811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/asked-not-done.sysmon.xml  the host of a URL is not a name the gate allows
-28d1c3fdd80306cb1b4e416e5e9f1578946ba1e91e67b3269bd334c7db5c6ea9  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-490b9783c97b528cb7a2f077cda52ab88cdef4854be91fb4f549c6a224d43344  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-55e105d2f2435330e1541c8358512541062b2ccf23ae29ffa6aa871573aa973a  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-7f26e871b71fa9f202405e52ea6324e217e46a3fba887f97d5b765f22e8d5072  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-806b7141ac786a7c68d5026bd02306f40a41e41368ee450025d13e91fd65b82c  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-c5e1ec8bbb8cfc9855185b766927e9f5976bf235b0de87e8710a2d86472298f4  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  the host of a URL is not a name the gate allows
-06a3002deaeb5eb90474cc692b015cb637e6b56b8b88f772868d2296912d60d3  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-219547aa18caf2170ed2c6fb108604f38cdf0f379d2915210828d12fb7623ac4  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-23f6e2ac21810c92dde98bc261e6e2dd8dd45b4d95aeae56987f58cf41d154bc  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-57173c989496b963c95a43a2d6463e856717c37cf412d7cc13c68eb2ef620a17  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-822d138244a8101c2120136f63bf73e4693a38155274445d44770e5163a1664a  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-88cf5400edb90e60f4d8faaebe57038a5e0beee6204263c5894ee939d65f910d  engine/tests/fixtures/cross/matched.sysmon.xml  the host of a URL is not a name the gate allows
-197c9f76bb22556c271c4604e84e235c62ca87f31707e2f318cda45b8744f9fc  engine/tests/fixtures/cross/rg-helper.sysmon.xml  the host of a URL is not a name the gate allows
-4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/cross/rg-helper.sysmon.xml  the host of a URL is not a name the gate allows
-811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/rg-helper.sysmon.xml  the host of a URL is not a name the gate allows
-d5db906b484c3e0e797d3a2dd626f8813b975c8c2791f6ec310742e5a73fa8b8  engine/tests/fixtures/cross/rg-helper.sysmon.xml  the host of a URL is not a name the gate allows
-eb8059c40bd51dad02ec0f9197d53dc10154e987df92f723853e75797eeb5152  engine/tests/fixtures/cross/rg-helper.sysmon.xml  the host of a URL is not a name the gate allows
-feb5069db6049cce7f35279a7e3bbcd4557464254b87cf4227e6db08e5eb027c  engine/tests/fixtures/cross/rg-helper.sysmon.xml  the host of a URL is not a name the gate allows
-52e90789aebd1ff5f6b0aa94dea864b5af20b819de82ac28233e5560e0fb2ced  engine/tests/fixtures/discover/linux/footprints.txt  the name after /home/ is not a placeholder
-0197b13b50fac1173f96a15a142bae6d933ee5517242c1609595f26776d60291  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-0aa0b8fbf9eeb9920e367cfcc8364d2e24b272461ad3c199e762c1f5c4057016  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-1bc231000626484687603890b88ef1a22cc15c0460977b36bfd44551f68d3fb0  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-308a58a09c3f158a95cafb3ded5c262a771de216d6fd6a1542e42374e39c0c68  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-535eb531f267c7cd4c82a48b860077737b3fe02d8b272227e43d1a836c4fccc8  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-63cc17b7b51e3e1e3d0d3fbdbb3a5741dc0f38aa31186ddfad99a818da41da06  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-661911220cdd239b0f068d855d43cc68439c63da0024f4549123b57085242887  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-90422019a572902beda35eb06213665cc0e9aef762a2a013c85d3e545fa7d9e1  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-964b4965369eed92c6397cd5d196a796ac2452a385864d85c09ad48ab0dfc717  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-a7150c4c982d0207e6c000b3a2d058efb926378403689c19ca12eb9252f83d9a  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-b3916cc381bcebf3cf232bb697d0b38f64993c8aaa359248c8218cee6fd18533  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-c4316f600fe02cd93c63c1278017a4ba0817a143b1bb9a971ea595a68ee69942  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-c695725bc7d0a6ab7ebcdd9cd45ac2aa6aa4db77796b2ea30b5eb427ee0887e8  engine/tests/fixtures/discover/linux/ss.txt  an IPv4 address outside the documentation ranges
-393564788ee4f1623cdf89d928a11e936d1f4775b4bc5318a91e7fd66b9afc43  engine/tests/fixtures/discover/synthetic.py  an IPv4 address outside the documentation ranges
-08af890704a29f59ff821434e6f0f63d673e936d2bd8a9045b97268e57a621de  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-0e86f6c6e8371dfe93d9852621806f63af9e076c153f0044ee3582c91ba8023d  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-2bc5b63cd5cd735f235e13f841c2548fb573dc2001a29ecf619a1678a2f1996b  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-4c102b4c1a5d57c9ef8e7cd1e47df723d2621c62f3711413d8bb4bd7ba0b9461  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-7a8fc10eda7be53e83d632fac870acadb249fc859c16b844096664cc1b3216ad  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-a6def86630264ab09806ccb3df730483498ee7a982bcccb6d04be6af01f46f1a  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-bbbe48e5dc6314d977583a2bec79027c06a3a0137d857c9e3641eed59fe0070e  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-cb8486aeb920aaa3b3626150d7fcd07de269746087f10d0dafd3bf632da2a5aa  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-f5becceded30837e87ffae2cc85d478131647070ee2b244e758d2255d247ed7c  engine/tests/fixtures/discover/windows/footprints.txt  the name after C:\Users\ is not a placeholder
-06154f6bfa8562f88336b5166454beef5c35c7caf32775592962cb7c05221b71  engine/tests/fixtures/discover/windows/sysmon.xml  an IPv4 address outside the documentation ranges
-06154f6bfa8562f88336b5166454beef5c35c7caf32775592962cb7c05221b71  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-0975dc26b54df56d64c6b0bf3fb2002e0378f7a434356dac332c71bf0f5d8eb3  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-0f9b5f663afb29bd2e8fce17c1e0bb7d93a762d8dfd0960eb027a24dc27a3428  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-0f9b5f663afb29bd2e8fce17c1e0bb7d93a762d8dfd0960eb027a24dc27a3428  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-10a4672a4f27bc48056ae6cdcaaf41349fffcf3da2b3035aef05231449930810  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-10a4672a4f27bc48056ae6cdcaaf41349fffcf3da2b3035aef05231449930810  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-3df22a9942554d3ef9edc51931b233359d8ead095845c4fbe6633b774d72952c  engine/tests/fixtures/discover/windows/sysmon.xml  an IPv4 address outside the documentation ranges
-3df22a9942554d3ef9edc51931b233359d8ead095845c4fbe6633b774d72952c  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-3df22a9942554d3ef9edc51931b233359d8ead095845c4fbe6633b774d72952c  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-50b71b35118c136a48004fb98d447ca00f0a4c33e25fc57d20052382c89523d1  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-50b71b35118c136a48004fb98d447ca00f0a4c33e25fc57d20052382c89523d1  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-51b70cc2721f377bbc01a95ef199ac0e001c5f8d01bc8474ef9547469a2d9b1b  engine/tests/fixtures/discover/windows/sysmon.xml  an IPv4 address outside the documentation ranges
-51b70cc2721f377bbc01a95ef199ac0e001c5f8d01bc8474ef9547469a2d9b1b  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-6579b921e4b53e6d1ac00424909d7b0bece7bbd3b910c0f7e58bb3d9255ff1f0  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-6579b921e4b53e6d1ac00424909d7b0bece7bbd3b910c0f7e58bb3d9255ff1f0  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-74a3a08d22b14d9147bcbd0bd2ec39db5c2d362755a64d37c336753b59c2573d  engine/tests/fixtures/discover/windows/sysmon.xml  an IPv4 address outside the documentation ranges
-74a3a08d22b14d9147bcbd0bd2ec39db5c2d362755a64d37c336753b59c2573d  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-77a1577d161a291b252d7f08f570777e8c265ba70a2282c4487d471273e656ce  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-7a324977cb13cd77475b53f3f53a15a5c78d76fdcb402c0bd0a9f288ad83fd63  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-7a324977cb13cd77475b53f3f53a15a5c78d76fdcb402c0bd0a9f288ad83fd63  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  an IPv4 address outside the documentation ranges
-95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  an IPv6 address outside the documentation range
-95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-9963540a58b66255af6e353735d23cd6149ed4a2c6135e0bc6ff316a8a94cb9c  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-9963540a58b66255af6e353735d23cd6149ed4a2c6135e0bc6ff316a8a94cb9c  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-9f8f29feb36a600b71d2191b801c8141d29164d307c827680be63a33acbbc2e0  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-9f8f29feb36a600b71d2191b801c8141d29164d307c827680be63a33acbbc2e0  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-a038dd67d4e4a9f93d5a2f0db04df9f7ee9c7d32b5109f9ca29a83e626ade097  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-a68e0f2bf38f803650a8858fb07d60ff2af5ff3605e4e85050948083e0ca2c39  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-a68e0f2bf38f803650a8858fb07d60ff2af5ff3605e4e85050948083e0ca2c39  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-b68069ad9c174bfb3a241bf91d29eb2baebc01d7ccc366c4628e4533bb0a76fe  engine/tests/fixtures/discover/windows/sysmon.xml  the host of a URL is not a name the gate allows
-b68069ad9c174bfb3a241bf91d29eb2baebc01d7ccc366c4628e4533bb0a76fe  engine/tests/fixtures/discover/windows/sysmon.xml  the name after C:\Users\ is not a placeholder
-57d9a5122525da1afbbb597f21a0de855ce4fe5709761a04c1680090755fdc0f  engine/tests/fixtures/discover/windows/win-dns.csv  an IPv4 address outside the documentation ranges
-8c138a34602cc37ceec6dd205670a4193cc715f2adb3660786d26b221676aca6  engine/tests/fixtures/discover/windows/win-dns.csv  an IPv4 address outside the documentation ranges
-989f6ed24c1fa81e02ba72d509a8440f0b261906aa94939ef18953b21881da62  engine/tests/fixtures/discover/windows/win-dns.csv  an IPv4 address outside the documentation ranges
-c94540a36cb369dde0ec17b7f134251b9c9d2e2df89418b3e8451d008bfd3d5e  engine/tests/fixtures/discover/windows/win-dns.csv  an IPv4 address outside the documentation ranges
-24725282d84cdb065d96d00894b0ac4fc6428ac1485116c36613a43666639eb9  engine/tests/fixtures/discover/windows/win-process.csv  the name after C:\Users\ is not a placeholder
-bc7ca641d97b83ba694914ab2b6f85285ab195f2e486c4d29cde02a774b1f775  engine/tests/fixtures/discover/windows/win-process.csv  the name after C:\Users\ is not a placeholder
-c9ff130357a541d91dbc8c731ced69153cc277ed01f001c6dc9895bf4c304300  engine/tests/fixtures/discover/windows/win-process.csv  the name after C:\Users\ is not a placeholder
-e2bb292590630e870467ee20571692bc45b57ad8f479a939e80365462087954e  engine/tests/fixtures/discover/windows/win-process.csv  the name after C:\Users\ is not a placeholder
-04d02e829eece1e617bd456fd2b2ef95a32fd188ec959e6e4857366f850db8fd  engine/tests/fixtures/discover/windows/win-tcp.csv  an IPv4 address outside the documentation ranges
-1ff826e9a5bda91a25bdb7df27ac3694b2cb41dafc1a3283b8c26c960f2cc729  engine/tests/fixtures/discover/windows/win-tcp.csv  an IPv4 address outside the documentation ranges
-2a71a83b00387bd78880f75d87cffbae8732704fd7b701931181dbc3ef1ac6af  engine/tests/fixtures/discover/windows/win-tcp.csv  an IPv4 address outside the documentation ranges
-63b0ade980e23aa63485da8afd5668b4fda68a3a25151db3702af36a920c5f01  engine/tests/fixtures/discover/windows/win-tcp.csv  an IPv4 address outside the documentation ranges
-bac12454e9e4b15b7a569e8f82613d14ff2c93b1766cf0b6240da8f4291f9bd9  engine/tests/fixtures/discover/windows/win-tcp.csv  an IPv4 address outside the documentation ranges
-e0055f8e6723393e66d3152a1dde880f276bc38590615eb2dc8d1b638e93a6f9  engine/tests/fixtures/discover/windows/win-tcp.csv  an IPv4 address outside the documentation ranges
-de5a6acebf39db77ad2655f0f89847a05f212a9bcaf2a2ae55ae4624debde3e4  engine/tests/fixtures/docs/README-before-M9.2.md  the host of a URL is not a name the gate allows
-fdc59797729bca5c058c2afa0b3423b24aa9512f5872ae51154c99bfdb1a3641  engine/tests/fixtures/docs/README-before-M9.2.md  the host of a URL is not a name the gate allows
-f73d371de0a12a31436b9b4da2e77533618757092d7c815ce14bcd830280a983  engine/tests/fixtures/eval/events.json  the name after /home/ is not a placeholder
-91c03cdd0f02dbb4278afbc05a0502584dc61dc81587f7569bfdb0c6c1b61df1  engine/tests/fixtures/eval/generate.py  the name after /home/ is not a placeholder
-53bda487383e5f71deb5c043f01d0ca742011a97be786e4488cba3ab80784e01  engine/tests/fixtures/host/channel/agentx.sysmon.xml  the host of a URL is not a name the gate allows
-59a1b0c2cf746f202eac05df42d1ebfa2e60c33c2a45a4bf0b539d00e4351e1e  engine/tests/fixtures/host/channel/agentx.sysmon.xml  the host of a URL is not a name the gate allows
-e9c8bf7221e96e9c1cc6b798901c5b465c91e1b1138e3c55981132c121c2222b  engine/tests/fixtures/host/channel/agentx.sysmon.xml  the host of a URL is not a name the gate allows
-06dd097a30286cb6732b5c72caaa2201f679c1f90ebb9ae39f7e49f47eaebb60  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-0bb5c68fc8d7f22856e171e9eff7640dcf8e4d61946b79bef1da58c37381ed16  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-24aee5284ae875b1a4f4e570ee995720933bd9ba36965d4fc9ab584eab27e668  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-25effec5096fb2b22fa2da9c5f873ab01264b327faa0e361bc1dfdfb3f98c7d5  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-2926d6872c9e979ac658a553b8e88b55648f02fb4f643c71987637124bbfaada  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-3739ed411b9cdeef6d902d6fd13eca5b39cef7bf1cd7fe6109e5ee5a94c91e7d  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-46d9736f58845d6caa182c4e2f19c8db3e3ab7b4d4d0e1976dfe6ff1dddb9dcf  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-4a9959730bf8fccde2d3a200d5247df19ba201ca97157650f1153ac05d81e054  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-5251aecc71ee74011ebb5b1538ffcea85e4cba687d2a2e09b860fcae8a95e2b3  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-5b5a27e35154b23294f2706d5b3081c81d2493ed2a10435a08f6037593181a97  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-6341ef9281f2e7d9ea39a49cbd9b3f0b3f5f7fcee9947f7dcc862b8b95cd14e9  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-63c9ee48ca9d7a9c8f32b25f4c4256af2b3b4190f498c3368d789f1901cd757f  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-654092ba51fde78272e2b93ebaf75f6962b087d59c18ae4bd85c0b3926584fb9  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-6a377a5227bc26f5e5332ea71f473f9c0b38a809bfbb61c448e0d3b14a0e0ada  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-6b051f9f8bc71497374562d71d52f45ed2a2e1fa949b19971cbc2027a3479a7e  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-72a2a421dd4adbf601e02a1d71190c4217b1947c43afec56987784c9415157ba  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-76671a1146d73ff18b42ac61bfa28553fc5c0c7bccb61bcfc09ed5bc3db5a499  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-9c6529eedb4276f3d397b310cd0983a7e2e159432aec345f5e05609b646c0537  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-9d346854052f7a5f1da9fafac72dbdabdef52accfa1eb1781d56109218a5602d  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-a10fd01b46a7fddad8b8d9563e09c7def73b714f2e9e55ab11628e3437c46f7b  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-a7f07be50cf6d34dd03c18df96f795f053f11ae9fceb24e0cff1ff4f57d76577  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-a850d6db6968f841969b258e28315cbf43858c4dfd99f8303b2cf3d351058d10  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-a85572a43fc204cbffc68ccf9ff907624f3652f3597c76a1ab1f0992167c12cc  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-affc0568e08a6ce0bb31d3842fc9dd8fb65052383202a3ef97ebd5e4c6f36a4b  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-e604075ce860c990f7364f29cf173d89f264e7a035753c1314b36e74e7d2ee89  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-e8b90469508e71722e787ed3b350f2c9f3231378662aef93c84f1c421f434f44  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  the host of a URL is not a name the gate allows
-1d0e4da35b253ff24e30883cf4569017eaf4f18732f0c66fda7702c48f6ff62d  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-4b8e076a6f86571f9bdfea35c79b3c67eccd5f3f6ec8fdd4fdb95bdef11df006  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-5f44efc9f69054bcd18232cfe18c21028f94883bde01e362293c54a7f818b613  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-812b2ad7016dd9756daf98e2a494b1fa64eb8699a741dc1353f2a0293020cbf1  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-b18cfde372d7eb0fa8d138d7bfefa5174b79c4e0cbca9269a66dae741a342652  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-bc2b39e89dac45fbbd275f90dbc6e45423e848575c969dd4d27e6ee00a5a263e  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-e891216a950fba3b79ddef7dcd72de03ada046d68bcce64ce273569d3777e594  engine/tests/fixtures/os/destruct-windows.sysmon.xml  the host of a URL is not a name the gate allows
-2559a3d8b24b8ac63c7ed039a4eccb3d7f553f1eb88ecd6ef32cdf8e05eb8b69  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  the host of a URL is not a name the gate allows
-2a5110d16300f1c00ed737cf71df3ba01dbad394e0044e11b11816d63bc2ab5a  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  the host of a URL is not a name the gate allows
-97d74e90a266c40b14b27710d0436c4c9a7323d63578aa88b7c74cddb3ef501e  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  the host of a URL is not a name the gate allows
-a13a6c91cf67bedd7ad518f261e4c9d9ac634357c548109d304fcc3bc76a9adb  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  the host of a URL is not a name the gate allows
-14e9ce4aed9351e0bf938298d3b82585e87f776c3dec5e46a529aff792cf7c2a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-150290a6f9dc42c70cb3619c11b12c15df0648af1781e2c23f6044433d2d2a0a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-1aa13d38d9b3a9c8553cd27a71bb667e3170fdc857774cd41b76bc3592bd0530  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-3c36c66f017765b2033e093332fa3db166179916745a0f4a67de25388fea0f6a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-426be11f1cfa407147489bc2f2ceee676c6b7dfd0f01e587e181efd0cbd3a694  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-68830bb1aba59ea5f18981d2711d170e0bbd5b1a78823cec332d6e68ec7bd5c1  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-6ce6c683a9d4717d6dd5dc46fb29bbc3e61f28800c0b356d56633f90381d2a2a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-85ca488e0629b5553c2d55ade6129a23402168efc3824b358de6843514a3ebd9  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-a88199b454cb2e76d42d2b8959848505cd9a758434aae1aac231f7e5c2229979  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-aeea59908bde993d0f113bda686bd6f2c413b45d5dc9c35f868081c5d1c4d273  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-db765794084184997b1ae58d301f3d1e686e0909bd80cc19791e3babe5887c57  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-df1c5d0bfe3de69726cdf4b7c01a6e00717e5b0607b197a35a6de874edc1695d  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-ede87519761c56161f8d2692135a160b1eba917b3bb9b76238a33e2e26582b9c  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  the host of a URL is not a name the gate allows
-03357b366c2fef0af72ea52b29001b0470c364966029805042750632b6ad32d6  engine/tests/fixtures/os/nested-windows.sysmon.xml  the host of a URL is not a name the gate allows
-33c01338ef40e27591aff221f593ca2c01d11b535af30d097b5f9c0531ec0576  engine/tests/fixtures/os/nested-windows.sysmon.xml  the host of a URL is not a name the gate allows
-8d2bed2899c76c5c0774b6e527c0934fb9667b6f44e68640f57c9057585ade0a  engine/tests/fixtures/os/nested-windows.sysmon.xml  the host of a URL is not a name the gate allows
-901cdda149c629f5ff071fbf34bc875064d254e6ee571a47638445050e082347  engine/tests/fixtures/os/nested-windows.sysmon.xml  the host of a URL is not a name the gate allows
-00b7291b928c08f58ebc00cb6f9afeeb0e27aca6879116f118eaf6a4b630d806  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-4a8a13ad1707995221044bd67e76a6161989dad9275cc579f30f966352560262  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-6a3fca345219c72d276d77e9565cc1b7130108cca55b8a5250d6cf452563738b  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-7bffa6875d73d78199327b0dd0928ba4a36f54c89465aba74b8a0e8fc063d678  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-c9d4fb994266b280d81d4f4356b41e5e568b512f8b9537422288b6d603ea21c2  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-ddbb853353ae972afcbbf64c966784671b3a64cab9c9974591dfd8732a786237  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-ef816e3f4a0d6eb8363a5749498fd934f6faa3da4d0a4d699b102d771bebf1db  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-f5f99a9215442b4d77eb258f3b257ba0978fa3c936f596bd723d5af2e795afed  engine/tests/fixtures/os/net-windows.sysmon.xml  the host of a URL is not a name the gate allows
-ba19eb1333717c4b4b911ada82a66118bab59c6a2794de6522cf452ba5269ee4  engine/tests/fixtures/os/synthetic.py  the host of a URL is not a name the gate allows
-0c76e69f649624743b81ae859ce4dfaab580f203df9064464522162fbf58d9b5  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-16c682c5073e20f417c3b141ca1181b025d144e3fd30236158f6c35cc7957497  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-1b2cb8f79af7e5e40f436da20ee8fe5642a4feb575ddfe1df8b5eaea2b7f267e  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-1b47e2f9fcc0a31eb8af6aeba5fcf35dd4536c24d45941a5527025160391d3c2  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-1d1707f36d6cdad4d93601afac2415bf6864503f4827473fae7686da9cb9d015  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-276f916c59c0adcc5b49b484c04780e53880171de8ddbeee1609010371f7de08  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-52ec4ad9767240e5f9b8ee6441044b70614ebf15a0dc555bed1f9d2dd477da38  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-854440b795e9c3ea4826cb5108becaa0c203712f7d8897a0e7ea4fbbe7491110  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-8a64a0ec8179a0659a46d9968f8233987613f75e7c0242280e1612d00ea0ebb6  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-af0d458845d9776ef93e4472d3efa601d3e6de5d77f4ab04d8b5c101b1a57ac0  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-b64b96f489f0ec80bd13bd38ca263eaf8e39262113d457ee529e3d2aeb74df87  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-d47dc2186cefa50583f8c30d358e412e25c710e4e8b48805f1743e1612e6dd38  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-e6e553180eb36b799a30bb751bd894949be00135dbea79659684758cb9d47c0c  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-ed6e8b2e5fdf48016e6a74d3f7283afc031a23be9c397d9952984f900d5f8d76  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-efd2ce4e83261ea3e4eff7edcd868cb675f190b82c236b9eea0a14e03d4c4bab  engine/tests/fixtures/os/sysmon-synthetic.xml  the host of a URL is not a name the gate allows
-3be6a68fd92bd47c69496df057fcb580653fbcb39bd853c87b3fc52de09e7d44  engine/tests/fixtures/procevents-round/before/linux-agent-live.json  an IPv4 address outside the documentation ranges
-4b3c75bada53c9f64e8893b3951fbb1afd199d79b64ee05edf5f353c2ba01dd6  engine/tests/fixtures/procevents-round/before/linux-agent.json  an IPv4 address outside the documentation ranges
-530d6acc201eea5015201ca45b212aacaa9dc1a2ca34049388761867ab5f1845  engine/tests/fixtures/procevents-round/before/linux-live.json  an IPv4 address outside the documentation ranges
-aab014aae26bdba9880576ce522353e14d82a76ebdd814223a7586caab2c319e  engine/tests/fixtures/procevents-round/before/linux.json  an IPv4 address outside the documentation ranges
-0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv6 address outside the documentation range
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  the name after C:\\Users\\ is not a placeholder
-f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  an IPv4 address outside the documentation ranges
-0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv6 address outside the documentation range
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  the name after C:\\Users\\ is not a placeholder
-f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  an IPv4 address outside the documentation ranges
-1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-host-source.json  an IPv4 address outside the documentation ranges
-2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-host-source.json  an IPv4 address outside the documentation ranges
-1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-one-round.json  an IPv4 address outside the documentation ranges
-2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-one-round.json  an IPv4 address outside the documentation ranges
-659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-one-round.json  an IPv4 address outside the documentation ranges
-1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/HOST-UNWATCHED/positive-no-source-two-rounds.json  an IPv4 address outside the documentation ranges
-2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/HOST-UNWATCHED/positive-no-source-two-rounds.json  an IPv4 address outside the documentation ranges
-532e7dffb76e96af89d9892bf9449cdb33b05694b87b97f290919f328e38fefe  engine/tests/fixtures/rules/NET-TOOL/negative-host-child.json  an IPv4 address outside the documentation ranges
-9181ce0bf09f1a7d032472aaa0be0ef04afd3ba8bbc358388ecceb9df4be445f  engine/tests/fixtures/rules/NET-TOOL/negative-host-child.json  an IPv4 address outside the documentation ranges
-e6c03f21f8243c0e006717c5696d7d6e4b797d5b735055f4c98b30d9dfe30570  engine/tests/fixtures/rules/NET-TOOL/negative-host-child.json  an IPv4 address outside the documentation ranges
-0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-10ba2370a0087aae87f42842a1d95b14e214235054a710b2f902211145d35a6e  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-4b44255e6095fd5bb57fda2bae4bfd8b72c622e37842d8b96692730df75e24ed  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv6 address outside the documentation range
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  the name after C:\\Users\\ is not a placeholder
-f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  an IPv4 address outside the documentation ranges
-0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv6 address outside the documentation range
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  the name after C:\\Users\\ is not a placeholder
-f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  an IPv4 address outside the documentation ranges
-1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/NEW-AGENT/negative-history-only.json  an IPv4 address outside the documentation ranges
-2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/NEW-AGENT/negative-history-only.json  an IPv4 address outside the documentation ranges
-0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-10ba2370a0087aae87f42842a1d95b14e214235054a710b2f902211145d35a6e  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-4b44255e6095fd5bb57fda2bae4bfd8b72c622e37842d8b96692730df75e24ed  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv6 address outside the documentation range
-f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  the name after C:\\Users\\ is not a placeholder
-f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  an IPv4 address outside the documentation ranges
-1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named.json  an IPv4 address outside the documentation ranges
-2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named.json  an IPv4 address outside the documentation ranges
-659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named.json  an IPv4 address outside the documentation ranges
-0ab25d6cc6a56c7945ce883dfc0267ad0aa64f85da599ede37354581c8518ddb  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  the name after /home/ is not a placeholder
-82d931c9b748b5785c6102f1b6e907956a494b4437bf069852e7e147185d8f42  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  the name after /Users/ is not a placeholder
-9c53cf0b66d3d142e29383a2e10df1cdccd29d8da22d738f02dd3339c189eb2c  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  the name after /Users/ is not a placeholder
-b1f456d56794e3eac703ca7605790a54221bda238a5ef08cfdbee897aa52933e  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  the name after /Users/ is not a placeholder
-e803b2e988ce8f9f512ed8c9350ce65754d5a61ca2789e61326c84950de2ef7b  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  the name after /home/ is not a placeholder
-f7cbd5b07022a57350f0b37061ba2ec6f8a8ed3eb9ded34ba2d4fca68933b1a9  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  the name after /home/ is not a placeholder
-376fe9f4d4166b4bf6d1a0d7fad79b21b0696fffe726c3a03281984a7b17ca89  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-46d3ca683cc7e16c995335cda82439f2b5d8a1cc440b9c8d8fdfca6c5ec2f381  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-63ce1f182238a820e25a00bda4480f6c20b2b7ed52e1c8fb750f8c23b1ce93bf  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-8e8ba75541f87bbd2debdaa8c4aeaa6d9046ff93a80fa097a8a66064e873c07a  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-966d4f2aeea62070b32fde0ef7997332a337f6d374da20ae33450192ae5833c0  engine/tests/fixtures/rules/generate.py  a security identifier of a user that is not the made-up one
-99369a2365d2580bc159115b9ffaad3897f334c8b825893e8a13537735fd03cc  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-a1b05a894e360692bc78e22e22dbbaac56da8959c2ebe0c14c0fa9ff7c9a7211  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-a1b05a894e360692bc78e22e22dbbaac56da8959c2ebe0c14c0fa9ff7c9a7211  engine/tests/fixtures/rules/generate.py  an IPv6 address outside the documentation range
-aad2256bcf062d55ee70e2e5951c53027caa6e8a6c2af3b35b56e13b7e4ba627  engine/tests/fixtures/rules/generate.py  an IPv6 address outside the documentation range
-b6b4620e33fde38979096d7611f50449d9be5338496aef14f1bc15c210c5d023  engine/tests/fixtures/rules/generate.py  an IPv6 address outside the documentation range
-bfe75f87b7b88e2d4853ac05945cd271d36dc5f9a25591db903d7e6e284b04de  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-d446cfd833ee2962a09b58f234a41c1b9e7a099cf21aec57995e049a21b22e9d  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-d85f66862dc0e853eecfd6a94259d1317adc58000a2d9914db7fd13f2f90a4e2  engine/tests/fixtures/rules/generate.py  an IPv4 address outside the documentation ranges
-fb1a3f0fdd5fbb74d22ad6bcfca1a8f3cbb63c03c22120a6b8a658cbba99dc44  engine/tests/fixtures/rules/generate.py  the name after /Users/ is not a placeholder
-fb1a3f0fdd5fbb74d22ad6bcfca1a8f3cbb63c03c22120a6b8a658cbba99dc44  engine/tests/fixtures/rules/generate.py  the name after /home/ is not a placeholder
-15325c31c63040c5f477bb902e963330094622d00ca05e259505027d151be4ff  engine/tests/fixtures/tree/generate.py  the name after C:\\Users\\ is not a placeholder
-26777fdeff470fba7647664f28af9af6221051cadaf65189d3d0ae69452c90fd  engine/tests/fixtures/tree/generate.py  the name after c:/users/ is not a placeholder
-29518b0b275894a17d2a55a98293af7f06dfe38ce2de8ab5f7d55e3352a13040  engine/tests/fixtures/tree/unmoved-windows.json  the name after C:\\Users\\ is not a placeholder
-29518b0b275894a17d2a55a98293af7f06dfe38ce2de8ab5f7d55e3352a13040  engine/tests/fixtures/tree/unmoved-windows.json  the name after c:/users/ is not a placeholder
-79e46da5951c8c9304ab979b45212870b0f701eac8922f9782a1273850025161  engine/tests/fixtures/tree/unmoved-windows.json  the name after C:\\Users\\ is not a placeholder
-79e46da5951c8c9304ab979b45212870b0f701eac8922f9782a1273850025161  engine/tests/fixtures/tree/unmoved-windows.json  the name after c:/users/ is not a placeholder
-db4c0a280e2b138e1e006c20b21455ca3d293b0f178c2658c1d9ca7231a94474  engine/tests/fixtures/tree/unmoved-windows.json  the name after C:\\Users\\ is not a placeholder
-e2fcfffae1cfaab2f70a5220c7d55da1339bfed9fdae06725001096bcc54a2da  engine/tests/fixtures/tree/unmoved-windows.json  the name after C:\\Users\\ is not a placeholder
-9653ccbfbc330d3915cf2e62c5bad7ba0e67dc3773ad8cac1b307997370ccc86  engine/tests/fixtures/wincode/measured.txt  a security identifier of a user that is not the made-up one
-fccd8c17d3aaad6e74a999ac807648ff9387e7a92ffd2c11bf14ae22d3bfb787  engine/tests/fixtures/wincode/measured.txt  a security identifier of a user that is not the made-up one
-e020ad9380e7e39f804c0fa3fc0150c8daa16c0d630fcd3238035aec8e551245  engine/tests/test_app_host.py  an IPv4 address outside the documentation ranges
-29aeb898ae92830510f9b8fb71441653093db79cfed5285433cfad77b2ed28da  engine/tests/test_app_link.py  the name after /home/ is not a placeholder
-5ca9a9230e59e1238274caac7fc70518a0058d4d79a85eccf2ce518645db5b64  engine/tests/test_app_look.py  an IPv4 address outside the documentation ranges
-a420f276b9d26ae90a584f4dfce52f8c6bbdbe9a4f7871a7380b7428dd4991a1  engine/tests/test_app_look.py  an IPv4 address outside the documentation ranges
-e83f9288cbcca34f770324700bc079774a0063f97923f2fb873d1631aab1aee1  engine/tests/test_app_look.py  an IPv4 address outside the documentation ranges
-043d73e274b2412db6aa8c4f0c79742d0548e82eb44887984b5302e7f308ef92  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-17c3a00d73c2d04056fd084139a4afdddb49d601710226e816996dd1107d964f  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-1e2b71e6cfc6c0f33e9071607ab67f982cad419439aebc44e61dcffe21b5271a  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-2d5d6bbaa415a5cec6ee61f6f331b6d9f802b2bba4ee53eae9258eda50cf0758  engine/tests/test_behaviour_rules.py  an IPv6 address outside the documentation range
-3c6577649079875a393275b12df246441c22e4570783fbbe0a0bf3eabd225a7c  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-3c6577649079875a393275b12df246441c22e4570783fbbe0a0bf3eabd225a7c  engine/tests/test_behaviour_rules.py  an IPv6 address outside the documentation range
-4b7405f8473da21230764c742f6a49e99a38ca60f2445e887dea0cbb3c8fda43  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-4b7405f8473da21230764c742f6a49e99a38ca60f2445e887dea0cbb3c8fda43  engine/tests/test_behaviour_rules.py  an IPv6 address outside the documentation range
-4d162427314a93f94ac208ebb4eca1f373d84b47d19d1aff2877ba2c76b86cce  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-62351b2f7f510af5a52216bdfe509313ede0a90c960be26cd01c03e122979125  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-62351b2f7f510af5a52216bdfe509313ede0a90c960be26cd01c03e122979125  engine/tests/test_behaviour_rules.py  an IPv6 address outside the documentation range
-77839dc7004f9025d7c433992b6ef364e309fab27f1dd94475c6bc3d5ed20dbd  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-7d210e192ba754984b52aa46f0b66dcc203e18d41364e2de65658b2330d8ed7c  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-814b61f62db26046bea4374288db8d3e3848b5d596386d53e72926defb174372  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-bba985afd1d51953a6b0cb7eaec6ee412d620c11ad0e419a1992b459cd70e6b7  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-bdea050492129fc04c2d7d394ea49d5f0b22a18c11c6b6d88ea8fe59944bfde5  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-be9902450413534efdff660649526fff142ca5c716bbff72e91426f11144f425  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-f8ba9a583bd9538951f2e173eff39d15c8ad433f8e2e0475ac57d9d430073da7  engine/tests/test_behaviour_rules.py  an IPv4 address outside the documentation ranges
-09f910f64595926c196e459eddcba6366f9bf7c842c2f7d567ce5e71154fc367  engine/tests/test_capture.py  the host of a URL is not a name the gate allows
-164fb0e7eb9cc58046e648c7ded5f175daf3e31745ad8efdb3775bc5f6c96847  engine/tests/test_capture.py  the host of a URL is not a name the gate allows
-8699eb52fac7c770f346cdf8f826c11fcc3be8ca7888e300f56e4b765a0d3ace  engine/tests/test_capture.py  the host of a URL is not a name the gate allows
-9077a34d1824acb4e694e1788861b7e537a654be9d57c5f35fcdb16d1f07d54e  engine/tests/test_capture.py  the host of a URL is not a name the gate allows
-95eaf1bcdb746add23ac01fefb667f0578ce42087c03bbcf9c1ef8640fd0d6fd  engine/tests/test_capture.py  the host of a URL is not a name the gate allows
-a80aa9f12cb1fa644a1a7d754ba7c871910c563e5b1f9be25c2c8e036185b283  engine/tests/test_capture.py  the host of a URL is not a name the gate allows
-ee806396f915946f3821f611b81627746b2f17a095a5c00c3e67be49e8a39aa1  engine/tests/test_capture.py  a URL carries a user before its host
-1c07000f0b47784f4c399618a05258e299011cc1c23e6085cfa22a2e09749edd  engine/tests/test_dashboard.py  the host of a URL is not a name the gate allows
-1ca91686e1e74f4016abdef17b3a69cf81ef5e15fb95610447d9a215608cd471  engine/tests/test_dashboard.py  an IPv4 address outside the documentation ranges
-5f31505d5689818effe8df4f22a517616e42c13ae3fc04425ac749d6e87e42f9  engine/tests/test_dashboard.py  an IPv4 address outside the documentation ranges
-56443f6e4bba73eabcf2024ca92a270e35291d078ec9cb78a441b3f8d0170b32  engine/tests/test_doctor.py  the name after C:\\Users\\ is not a placeholder
-8d98709155cb7d49999761c2bc7ae7a6c76acf9c29c37c74e372f8005c5f7bf5  engine/tests/test_doctor.py  the name after C:\\Users\\ is not a placeholder
-459a7054972a2ccec20eab290125bcc032e514ad9a9684835a290bfec3d72e7c  engine/tests/test_host.py  the name after C:\Users\ is not a placeholder
-82083636bdb4b12abd4f9009677da68c3b68e9740d73f1353e295859c256a275  engine/tests/test_host.py  the name after C:\\Users\\ is not a placeholder
-ec3e5b0188151bd2cecdf68b72deb49f50f2d903a42de1982e4c3e47307d778c  engine/tests/test_host.py  the name after /home/ is not a placeholder
-ff8a11ffb5bb44af058d91ada46813d728200ba5e3755630f7bd07f98ec130f0  engine/tests/test_host.py  the name after /home/ is not a placeholder
-30992850e0e2279e3f5d575d8c03ab90be3e8a3c6a7c1984745db25b4f95ff95  engine/tests/test_host_sources.py  the name after C:/Users/ is not a placeholder
-48d0a7b0e999466a14ac3f2d5879e32361cc255645f395a142d43e2b7e53b982  engine/tests/test_host_sources.py  an IPv4 address outside the documentation ranges
-73c415254a1500ac4abb1a758ef492487973ea573c1de11dc79147ca1046b2b6  engine/tests/test_install.py  the name after C:/Users/ is not a placeholder
-b027bbbb6b9da8ba8398733eae4f5f45eafe84368a799d5245d3fff7c1e22051  engine/tests/test_install.py  the name after C:\Users\ is not a placeholder
-29aeb898ae92830510f9b8fb71441653093db79cfed5285433cfad77b2ed28da  engine/tests/test_link.py  the name after /home/ is not a placeholder
-3e496d82dfab0b55c96f56fccea147bc9f5c39486eb1c7b910045fe6f93e89e4  engine/tests/test_os_sysmon.py  the host of a URL is not a name the gate allows
-462f09b708332973c79d00ece2096ff8df032fabebf9b95241e1678b5b59e769  engine/tests/test_os_sysmon.py  an IPv6 address outside the documentation range
-654df134e183adc7aadaaa238228e176a261216f62ee968957c569f19f43b0ff  engine/tests/test_os_sysmon.py  an IPv4 address outside the documentation ranges
-654df134e183adc7aadaaa238228e176a261216f62ee968957c569f19f43b0ff  engine/tests/test_os_sysmon.py  an IPv6 address outside the documentation range
-d921ae426f97b9b0fe415105bb984916c87dfae515ed4b4803019b2d2dcde98c  engine/tests/test_os_sysmon.py  an IPv4 address outside the documentation ranges
-f06c06c261a815430b52549d8f5ed4a1b1c350c16ee606b26148cc2d4d2077b7  engine/tests/test_os_sysmon.py  an IPv4 address outside the documentation ranges
-20c5240740a661572fb34557df46ee7c6f635953fa95fb32e811111cecb6b6e3  engine/tests/test_own_env.py  the name after C:\\Users\\ is not a placeholder
-610a35cbecc6d4f21ec24661ab57d4f53f0e77272573fca9157554d77b804bd9  engine/tests/test_own_env.py  the name after /home/ is not a placeholder
-b6f912ab39c6a0ae344bb372ff0845788863e4ec3cc2ce18718a04fe187eeb34  engine/tests/test_own_env.py  the name after /home/ is not a placeholder
-0cf6bf49ec9c313a1aeb95bbe3d084461aeb4b3457005df71d21ffe7c1e7744b  engine/tests/test_proxy.py  a URL carries a user before its host
-5876e9b30cfcd2a7093361c1ccc5615204c9c4ba3dc46e56e7e38765d442f091  engine/tests/test_proxy.py  an IPv4 address outside the documentation ranges
-85b2316eb8ffad8a131ec98dd2180df42430c9874a0837ad619e103e9f3f61c3  engine/tests/test_proxy.py  the host of a URL is not a name the gate allows
-966d4f2aeea62070b32fde0ef7997332a337f6d374da20ae33450192ae5833c0  engine/tests/test_registry_lines.py  a security identifier of a user that is not the made-up one
-1c918b5e5d74defea01524a6807792e545c547d1229866fa9f1da96a7611f608  engine/tests/test_report.py  the name after /home/ is not a placeholder
-204b3b73f5e237549ee52b3cc05fc403467c64e036ed2dda0aa15071cdae9f81  engine/tests/test_report.py  the name after /home/ is not a placeholder
-ba19eb1333717c4b4b911ada82a66118bab59c6a2794de6522cf452ba5269ee4  engine/tests/test_round_channel.py  the host of a URL is not a name the gate allows
-ba19eb1333717c4b4b911ada82a66118bab59c6a2794de6522cf452ba5269ee4  engine/tests/test_round_channel_keys.py  the host of a URL is not a name the gate allows
-4ee98683e0b95a5f896a60eee51688067338b07aea33fd8374f78dacee6e9942  engine/tests/test_ruleform_redo2.py  the name after /home/ is not a placeholder
-be28837244b1fe91b85a63fe77a7750d06edf8f7ff14f6997eb38d4375457111  engine/tests/test_ruleform_redo2.py  the name after /home/ is not a placeholder
-2aaa42b8bc5fc34288e002fd0fd7deb2ad916d5f1b0f7fb2ea49195675dc9e54  engine/tests/test_rules.py  the name after /Users/ is not a placeholder
-2aaa42b8bc5fc34288e002fd0fd7deb2ad916d5f1b0f7fb2ea49195675dc9e54  engine/tests/test_rules.py  the name after C:\Users\ is not a placeholder
-2dfa423d2d1fcd952846074a27bdf6448220c2f7299caff2661bf8e5b015c351  engine/tests/test_rules.py  the name after /Users/ is not a placeholder
-46a4f1d17d1efce18d8832e5412c96cfc155c6d8be1ddb6be805628aed58a83f  engine/tests/test_rules.py  the name after C:\Users\ is not a placeholder
-4c3b4b7460b7d975976791341dec866e8e0c354ec95f28a59cc4b2c5cf8bf7d1  engine/tests/test_rules.py  the name after /Users/ is not a placeholder
-4c3b4b7460b7d975976791341dec866e8e0c354ec95f28a59cc4b2c5cf8bf7d1  engine/tests/test_rules.py  the name after C:\Users\ is not a placeholder
-728c0dc434311dd3d163287d60cbe2fcd8458ba91a68282ac9e1d9576f7ac13e  engine/tests/test_rules.py  the name after C:\Users\ is not a placeholder
-ce35cb72e11a7b879e8aa2d3d5ca005cf06af6262d6ca3eda73e641f5d4900c1  engine/tests/test_rules.py  the name after /Users/ is not a placeholder
-ce35cb72e11a7b879e8aa2d3d5ca005cf06af6262d6ca3eda73e641f5d4900c1  engine/tests/test_rules.py  the name after C:\Users\ is not a placeholder
-0488825f045b51cc6448f3279e06ed954e896737e806da6b40df34d383f13671  engine/tests/test_said_unread.py  an IPv4 address outside the documentation ranges
-5df294b125c82dc4106d847fd0be7e65c0488d101f0aec2912311dc9fa965393  engine/tests/test_sandbox_path.py  the name after /home/ is not a placeholder
-7dddecbade38c112ab3a9693f7e3f0cc61baf0f0abd3152814ee73fc08d07799  engine/tests/test_sandbox_path.py  the name after /home/ is not a placeholder
-805bdb5f426bb01ca8eba38c14fc1997315a7061df2b51bdda3d6230011c8bed  engine/tests/test_sandbox_path.py  the name after /home/ is not a placeholder
-97df04396860da5f9e2965ed9a26d0c016e6cbdc209b9d34ab95163fc038be2b  engine/tests/test_sandbox_path.py  the name after /home/ is not a placeholder
-9bb41f02e123ca76f843c58779025bc5b437bd8f3858dbf447dd5108258e6c3e  engine/tests/test_sandbox_path.py  the name after /home/ is not a placeholder
-119181ccb28b5417308c44977958d4caa7cdd03b937558f468c0cf7341271308  engine/tests/test_service.py  the name after /home/ is not a placeholder
-8234fda80b3c5903e1974e3a3bf56d34505542a0b540808aed37c0d95fbf8326  engine/tests/test_service.py  the name after /home/ is not a placeholder
-981844597c52d6311bc18db22956c4bc4d0f0e182dfde62794332f7d9a9a6d87  engine/tests/test_service.py  the name after /home/ is not a placeholder
-0472cafb3834f151bd629b3c34ed16efa032b8588e975bfe0ebc834d682ce469  engine/tests/test_suspect.py  an IPv4 address outside the documentation ranges
-8afbebb5050b98e3fbc37f85660adc349f8660c5b7eec91ef010dc95c5de5046  engine/tests/test_suspect.py  the host of a URL is not a name the gate allows
-37ea55d08b2d0904ae09c5f3c98c1f79d77d122075f1aa74994e451dc4f31289  engine/tests/test_thresholds.py  the name after /home/ is not a placeholder
-37ea55d08b2d0904ae09c5f3c98c1f79d77d122075f1aa74994e451dc4f31289  engine/tests/test_thresholds.py  the name after C:/Users/ is not a placeholder
-67592baedfb9c344e5d76c4b9e9a2c3f3ba2decbb9e2b04ad15c05c17061bc1d  engine/tests/test_thresholds.py  the name after /home/ is not a placeholder
-91265f9f36e269adb86b62be29c4080716bfdaf9078d36a87da6ae95917c554c  engine/tests/test_thresholds.py  the name after /home/ is not a placeholder
-c90c06c8a11e682bdc178fdbfc199d433c3be7803a87dbfad9b7f057a932c6ff  engine/tests/test_thresholds.py  the name after /home/ is not a placeholder
-ccdac0de9e0855b1ec633b58fcbe576c90fdcd255654964378e753b1456dd555  engine/tests/test_thresholds.py  the name after /home/ is not a placeholder
-ccdac0de9e0855b1ec633b58fcbe576c90fdcd255654964378e753b1456dd555  engine/tests/test_thresholds.py  the name after C:\\\\Users\\\\ is not a placeholder
-f0f601a28697e0d61197ccd4e46f541d84ca7de78702906bbbf01a7d37d99727  engine/tests/test_thresholds.py  the name after C:\\\\Users\\\\ is not a placeholder
-019d8dacb09ebdc9e8b425d1c333160dc56ed0296f6b77ceeca1ca2b53c3ebc4  engine/tests/test_watch.py  the name after /home/ is not a placeholder
-14706b266d20c58784f982bf7cf6f5283b2c07ec6d3f7bb9dc12e9d5ec0b514b  engine/tests/test_watch.py  the name after /Users/ is not a placeholder
-3b66e1a00fa402056e9658ec62c77c24c5fcebc5f7173a847493e7acb7a65d44  engine/tests/test_watch.py  the name after /home/ is not a placeholder
-4bf033cfa5af6ec794b8c8f4f8aa4b267eb0820c210d851a045bfcaefa927821  engine/tests/test_watch.py  the name after C:\\Users\\ is not a placeholder
-505f2d7da2910f0f68342955cb433a2181485e142a6eff0b48db1203356246b4  engine/tests/test_watch.py  the name after C:\\Users\\ is not a placeholder
-b6022342c17533d821c578b98966d619a7835ca1f008aea4e7004dec0c2a8762  engine/tests/test_watch.py  the name after C:\\\\Users\\\\ is not a placeholder
-c3762cfaf49192fe5437499d63298627a2e795ad01eba7d8f5f992c45d6e85c0  engine/tests/test_watch.py  the name after /home/ is not a placeholder
-d20d6b3d3f7a7b142b87016a8641a4b9715f5aa2e77cd7e21048816a0b205859  engine/tests/test_watch.py  the name after /home/ is not a placeholder
-eb8a0f3df82c0096205ae2e4ee95ab858e0deeb4668a90c58eddb723af039b29  engine/tests/test_watch.py  the name after /Users/ is not a placeholder
-f4a30e3821997212380648282518eb6bd88d249760c804de10f8fc8ef1ffa959  engine/tests/test_watch.py  the name after C:/Users/ is not a placeholder
-f8b3187e5a1042ca67718482f6f6b15fd24ec1495839963e591e5c1e64326715  engine/tests/test_watch.py  the name after /home/ is not a placeholder
-c005405169e1ede59001de6a90b2336a8a688f98ecf23df421386a7699776c0e  engine/tests/test_wincode.py  a security identifier of a user that is not the made-up one
-d57b7164df090d0b47c93f0d8de552f3eec9dbe27513aa4c1d2e97d3ba252e26  engine/tests/test_wincode.py  a security identifier of a user that is not the made-up one
-ef162a745361c3f143481c01f2a915ccec63dd7ca6797042c2b30b8561619b90  engine/tests/test_wincode.py  the name after C:\\Users\\ is not a placeholder
-f07d3e4def8dbe290ba6a1889aef79e2a2369fcac5fcb6f015a63ab0ee08aa3b  engine/tests/test_wincode.py  a security identifier of a user that is not the made-up one
-2e6675470a7434d77ed3b299c33c235fa640c7fa1b5ea64198a195cf67fb3259  engine/tests/test_wininstall.py  a security identifier of a user that is not the made-up one
-47b8542d3ed941d04eaa17d6ba1f63ce6af58690433da74a5d65a7156b64402c  engine/tests/test_winservice.py  a security identifier of a user that is not the made-up one
+de5a6acebf39db77ad2655f0f89847a05f212a9bcaf2a2ae55ae4624debde3e4  engine/docs/GUIDE.md  1  the host of a URL is not a name the gate allows
+fdc59797729bca5c058c2afa0b3423b24aa9512f5872ae51154c99bfdb1a3641  engine/docs/GUIDE.md  1  the host of a URL is not a name the gate allows
+3118d9e1bebc6b2a697212a3d96df9746a5545990306b5d3b1d1e4df7612c61d  engine/raqib/cli.py  1  the host of a URL is not a name the gate allows
+6d557652cd917a0ed8da285dd945a5c56f14e69b82cc6248d044374cc613873c  engine/raqib/cli.py  1  the host of a URL is not a name the gate allows
+a0ef4c400d471980ffbdf3282455c5775570ca5e2fcaeacd078d919f078ecc05  engine/raqib/cli.py  1  the host of a URL is not a name the gate allows
+ba09b06008b3dd6e1c4425279683aa06e850d6a21a048b8b9d26f7ae7d85c0c4  engine/raqib/cli.py  1  the host of a URL is not a name the gate allows
+c8356af97aef02d6a458ebc51e8a19fee86f26bb6563b411e23b231dad81a265  engine/raqib/cli.py  1  the host of a URL is not a name the gate allows
+0549b7647752fb373a2bb89198a3ecfc9550117f3f8202e2f073e66e2e0b6bd9  engine/raqib/discover.py  1  the name after /home/ is not a placeholder
+2381b41c8a3c853f1ea9f68fdec5d0680649b939ac540ebb5f86ba5ddbd9486d  engine/raqib/discover.py  1  an IPv4 address outside the documentation ranges
+60f30a2a7e356127137d2af0ae8c046d3f3da6b0198e80f7739450805ac23f21  engine/raqib/discover.py  1  an IPv4 address outside the documentation ranges
+60f30a2a7e356127137d2af0ae8c046d3f3da6b0198e80f7739450805ac23f21  engine/raqib/discover.py  1  an IPv6 address outside the documentation range
+75f6b766dc3a4e88bd5e505aef8948c30fd23b27d617006a829dc3bd5c8223c1  engine/raqib/discover/endpoints.yaml  1  an IPv4 address outside the documentation ranges
+a01ebbbccea1c95f4d0fa9a2fa260b27c58285591ab717f8aee593e72d3f1db2  engine/raqib/forward.py  1  the host of a URL is not a name the gate allows
+af57c3b9709289107b361c29bcea7f5bb9ff0db996c02571c2c546e7796b15eb  engine/raqib/forward.py  1  the host of a URL is not a name the gate allows
+d4cd695aa9ca2831c58b4ef2ac2ff3bb753ebb90ec9d2de1d932df281b441d0c  engine/raqib/forward.py  1  the host of a URL is not a name the gate allows
+f5ffa756b19e414b9d4b0bd3b0de0643a9cbbbb2de64e573ebc6b2e408515384  engine/raqib/forward.py  1  the host of a URL is not a name the gate allows
+f80eeb69bf402444dae56d82f3c78e53c83cdeac2b70b5bf40c59c29b90b1018  engine/raqib/hooks/common.py  1  the host of a URL is not a name the gate allows
+3defc03cbadb2b7109bbb04b796dd6e300d755f5c2cb842004fc7db04c152ba5  engine/raqib/hooks/os_sysmon.py  1  an IPv6 address outside the documentation range
+5a320376b5511aa9f5f8cb031d0a1560f33c489aaf300ae82ace846f1b96de72  engine/raqib/hooks/os_sysmon.py  1  an IPv6 address outside the documentation range
+8df1206ce4c4aa0d8fa11f2b2b443d3aef40b631ef0058a38944e9fd74407492  engine/raqib/hooks/os_sysmon.py  1  an IPv4 address outside the documentation ranges
+95d1013801d51023f1420531623645b86a00d5522d8c3d38980de87188d35be4  engine/raqib/hooks/os_sysmon.py  1  an IPv6 address outside the documentation range
+f7b23424150898fa68a113524dd6088cb0b2ee7e0a3f177cbb97bc3ea3d0f27b  engine/raqib/hooks/os_sysmon.py  1  an IPv4 address outside the documentation ranges
+f7b23424150898fa68a113524dd6088cb0b2ee7e0a3f177cbb97bc3ea3d0f27b  engine/raqib/hooks/os_sysmon.py  1  an IPv6 address outside the documentation range
+ffe4e6ecd12f926bbb99cf324acbfbe69996f3ded616a1ca518cd5ba0f26844e  engine/raqib/hooks/os_sysmon.py  1  an IPv6 address outside the documentation range
+05f2b1f678a792a0a64170a3d0f205a477d335a703d4416c98607db633251aff  engine/raqib/hooks/proxy.py  1  the host of a URL is not a name the gate allows
+8afc0b382427c604d867171ba5f9632a54cc7cced3e9177012b6327afe9d864c  engine/raqib/hooks/proxy.py  1  the host of a URL is not a name the gate allows
+b9196d35e1faab5909e5193ba57c507ca798bed8e41f9322306ca84a17b629ba  engine/raqib/link.py  1  the host of a URL is not a name the gate allows
+15a7b45a6bb2e72108fce9da7d36f3bb4d191f546234bf1125bf99454ea1607b  engine/raqib/ruleform.py  1  the name after C:\\Users\\ is not a placeholder
+68c5f1bf06418039aa9a1fa688923576b14ecbca66c147b637e069c47593849b  engine/raqib/ruleform.py  1  the name after C:\\Users\\ is not a placeholder
+d308b1f96ccb83a2aaa7cfb1f2fe26cb94f2fe0ad068ad7729480c23af6a1bce  engine/raqib/ruleform.py  1  the name after /home/ is not a placeholder
+297adb66dbb06cb721f33f64c48da48d4a5a25250b0f8ff21876869431231910  engine/raqib/rules/catalog/NET-ADMIN-PORT.yaml  1  an IPv4 address outside the documentation ranges
+297adb66dbb06cb721f33f64c48da48d4a5a25250b0f8ff21876869431231910  engine/raqib/rules/catalog/NET-ADMIN-PORT.yaml  1  an IPv6 address outside the documentation range
+d3a4f8319e531a5dd668c038452e2106c3324213ea36076740f616009e9f0efc  engine/raqib/rules/catalog/NET-ADMIN-PORT.yaml  1  an IPv6 address outside the documentation range
+5b88581f9ddef72c64007aca0611fda79fb56b2cf62853ef6db0cf379707c3f1  engine/raqib/rules/catalog/SCOPE-CWD-MOVED.yaml  1  the name after /Users/ is not a placeholder
+23fad776250811ffbd54d45a0d73cefabf3f57774e9883e914199a6413caf79e  engine/raqib/rules/catalog/SCOPE-CWD-ROOT.yaml  1  the name after /Users/ is not a placeholder
+23fad776250811ffbd54d45a0d73cefabf3f57774e9883e914199a6413caf79e  engine/raqib/rules/catalog/SCOPE-CWD-ROOT.yaml  1  the name after C:\\Users\\ is not a placeholder
+46d3e3314e26675201cf8b2d6e3af53b9e0461fabc39ee7bdad912c615261926  engine/raqib/rules/engine.py  1  the name after /Users/ is not a placeholder
+46d3e3314e26675201cf8b2d6e3af53b9e0461fabc39ee7bdad912c615261926  engine/raqib/rules/engine.py  1  the name after C:\Users\ is not a placeholder
+c70794c9cb217b3ab8506024fd3213c18b498a5d003f16d0666678320e73edea  engine/raqib/rules/hostdata/inventories.json  1  an IPv4 address outside the documentation ranges
+c70794c9cb217b3ab8506024fd3213c18b498a5d003f16d0666678320e73edea  engine/raqib/rules/hostdata/inventories.json  1  an IPv6 address outside the documentation range
+c70794c9cb217b3ab8506024fd3213c18b498a5d003f16d0666678320e73edea  engine/raqib/rules/hostdata/inventories.json  1  the name after C:\\Users\\ is not a placeholder
+4bd1d1ea3a86d9438accd5a332d29484e114c91d15e3504f39e7eaf55ccd3a82  engine/siem/README.md  1  the host of a URL is not a name the gate allows
+5bd3f5bce2611364deb343a9e69f4d0a0d3ee63f401f32aa56a0ca5c3f91accc  engine/siem/README.md  1  the host of a URL is not a name the gate allows
+70bc68fd56b524e229bd8470c653ce91dec6d010a7e7b1412fd2dff5cc9e60e6  engine/siem/README.md  1  the host of a URL is not a name the gate allows
+95091901a71ea3331ef16366161f3eeabfc28f116ca6755218ff0442e4b59f98  engine/siem/README.md  1  the host of a URL is not a name the gate allows
+c44c9f4cac735b9f6b7078d442050c852a983616dbc170ea69ec7751ba41fd6c  engine/siem/README.md  1  the host of a URL is not a name the gate allows
+f88dae441654347555aefafe1eb3d1a1e58bdd46561e443d827e59c3d3fb765e  engine/siem/README.md  1  the host of a URL is not a name the gate allows
+3780f12a062ebf79499a69f163f39bb76c660382cb63d400e7ed9ae0794156a7  engine/tests/fixtures/cross/asked-not-done.sysmon.xml  1  the host of a URL is not a name the gate allows
+4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/cross/asked-not-done.sysmon.xml  1  the host of a URL is not a name the gate allows
+811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/asked-not-done.sysmon.xml  1  the host of a URL is not a name the gate allows
+28d1c3fdd80306cb1b4e416e5e9f1578946ba1e91e67b3269bd334c7db5c6ea9  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+490b9783c97b528cb7a2f077cda52ab88cdef4854be91fb4f549c6a224d43344  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+55e105d2f2435330e1541c8358512541062b2ccf23ae29ffa6aa871573aa973a  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+7f26e871b71fa9f202405e52ea6324e217e46a3fba887f97d5b765f22e8d5072  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+806b7141ac786a7c68d5026bd02306f40a41e41368ee450025d13e91fd65b82c  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+c5e1ec8bbb8cfc9855185b766927e9f5976bf235b0de87e8710a2d86472298f4  engine/tests/fixtures/cross/done-not-asked.sysmon.xml  1  the host of a URL is not a name the gate allows
+06a3002deaeb5eb90474cc692b015cb637e6b56b8b88f772868d2296912d60d3  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+219547aa18caf2170ed2c6fb108604f38cdf0f379d2915210828d12fb7623ac4  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+23f6e2ac21810c92dde98bc261e6e2dd8dd45b4d95aeae56987f58cf41d154bc  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+57173c989496b963c95a43a2d6463e856717c37cf412d7cc13c68eb2ef620a17  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+822d138244a8101c2120136f63bf73e4693a38155274445d44770e5163a1664a  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+88cf5400edb90e60f4d8faaebe57038a5e0beee6204263c5894ee939d65f910d  engine/tests/fixtures/cross/matched.sysmon.xml  1  the host of a URL is not a name the gate allows
+197c9f76bb22556c271c4604e84e235c62ca87f31707e2f318cda45b8744f9fc  engine/tests/fixtures/cross/rg-helper.sysmon.xml  1  the host of a URL is not a name the gate allows
+4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/cross/rg-helper.sysmon.xml  1  the host of a URL is not a name the gate allows
+811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/cross/rg-helper.sysmon.xml  1  the host of a URL is not a name the gate allows
+d5db906b484c3e0e797d3a2dd626f8813b975c8c2791f6ec310742e5a73fa8b8  engine/tests/fixtures/cross/rg-helper.sysmon.xml  1  the host of a URL is not a name the gate allows
+eb8059c40bd51dad02ec0f9197d53dc10154e987df92f723853e75797eeb5152  engine/tests/fixtures/cross/rg-helper.sysmon.xml  1  the host of a URL is not a name the gate allows
+feb5069db6049cce7f35279a7e3bbcd4557464254b87cf4227e6db08e5eb027c  engine/tests/fixtures/cross/rg-helper.sysmon.xml  1  the host of a URL is not a name the gate allows
+52e90789aebd1ff5f6b0aa94dea864b5af20b819de82ac28233e5560e0fb2ced  engine/tests/fixtures/discover/linux/footprints.txt  1  the name after /home/ is not a placeholder
+0197b13b50fac1173f96a15a142bae6d933ee5517242c1609595f26776d60291  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+0aa0b8fbf9eeb9920e367cfcc8364d2e24b272461ad3c199e762c1f5c4057016  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+1bc231000626484687603890b88ef1a22cc15c0460977b36bfd44551f68d3fb0  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+308a58a09c3f158a95cafb3ded5c262a771de216d6fd6a1542e42374e39c0c68  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+535eb531f267c7cd4c82a48b860077737b3fe02d8b272227e43d1a836c4fccc8  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+63cc17b7b51e3e1e3d0d3fbdbb3a5741dc0f38aa31186ddfad99a818da41da06  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+661911220cdd239b0f068d855d43cc68439c63da0024f4549123b57085242887  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+90422019a572902beda35eb06213665cc0e9aef762a2a013c85d3e545fa7d9e1  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+964b4965369eed92c6397cd5d196a796ac2452a385864d85c09ad48ab0dfc717  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+a7150c4c982d0207e6c000b3a2d058efb926378403689c19ca12eb9252f83d9a  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+b3916cc381bcebf3cf232bb697d0b38f64993c8aaa359248c8218cee6fd18533  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+c4316f600fe02cd93c63c1278017a4ba0817a143b1bb9a971ea595a68ee69942  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+c695725bc7d0a6ab7ebcdd9cd45ac2aa6aa4db77796b2ea30b5eb427ee0887e8  engine/tests/fixtures/discover/linux/ss.txt  1  an IPv4 address outside the documentation ranges
+393564788ee4f1623cdf89d928a11e936d1f4775b4bc5318a91e7fd66b9afc43  engine/tests/fixtures/discover/synthetic.py  1  an IPv4 address outside the documentation ranges
+08af890704a29f59ff821434e6f0f63d673e936d2bd8a9045b97268e57a621de  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+0e86f6c6e8371dfe93d9852621806f63af9e076c153f0044ee3582c91ba8023d  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+2bc5b63cd5cd735f235e13f841c2548fb573dc2001a29ecf619a1678a2f1996b  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+4c102b4c1a5d57c9ef8e7cd1e47df723d2621c62f3711413d8bb4bd7ba0b9461  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+7a8fc10eda7be53e83d632fac870acadb249fc859c16b844096664cc1b3216ad  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+a6def86630264ab09806ccb3df730483498ee7a982bcccb6d04be6af01f46f1a  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+bbbe48e5dc6314d977583a2bec79027c06a3a0137d857c9e3641eed59fe0070e  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+cb8486aeb920aaa3b3626150d7fcd07de269746087f10d0dafd3bf632da2a5aa  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+f5becceded30837e87ffae2cc85d478131647070ee2b244e758d2255d247ed7c  engine/tests/fixtures/discover/windows/footprints.txt  1  the name after C:\Users\ is not a placeholder
+06154f6bfa8562f88336b5166454beef5c35c7caf32775592962cb7c05221b71  engine/tests/fixtures/discover/windows/sysmon.xml  1  an IPv4 address outside the documentation ranges
+06154f6bfa8562f88336b5166454beef5c35c7caf32775592962cb7c05221b71  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+0975dc26b54df56d64c6b0bf3fb2002e0378f7a434356dac332c71bf0f5d8eb3  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+0f9b5f663afb29bd2e8fce17c1e0bb7d93a762d8dfd0960eb027a24dc27a3428  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+0f9b5f663afb29bd2e8fce17c1e0bb7d93a762d8dfd0960eb027a24dc27a3428  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+10a4672a4f27bc48056ae6cdcaaf41349fffcf3da2b3035aef05231449930810  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+10a4672a4f27bc48056ae6cdcaaf41349fffcf3da2b3035aef05231449930810  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+3df22a9942554d3ef9edc51931b233359d8ead095845c4fbe6633b774d72952c  engine/tests/fixtures/discover/windows/sysmon.xml  1  an IPv4 address outside the documentation ranges
+3df22a9942554d3ef9edc51931b233359d8ead095845c4fbe6633b774d72952c  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+3df22a9942554d3ef9edc51931b233359d8ead095845c4fbe6633b774d72952c  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+50b71b35118c136a48004fb98d447ca00f0a4c33e25fc57d20052382c89523d1  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+50b71b35118c136a48004fb98d447ca00f0a4c33e25fc57d20052382c89523d1  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+51b70cc2721f377bbc01a95ef199ac0e001c5f8d01bc8474ef9547469a2d9b1b  engine/tests/fixtures/discover/windows/sysmon.xml  1  an IPv4 address outside the documentation ranges
+51b70cc2721f377bbc01a95ef199ac0e001c5f8d01bc8474ef9547469a2d9b1b  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+6579b921e4b53e6d1ac00424909d7b0bece7bbd3b910c0f7e58bb3d9255ff1f0  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+6579b921e4b53e6d1ac00424909d7b0bece7bbd3b910c0f7e58bb3d9255ff1f0  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+74a3a08d22b14d9147bcbd0bd2ec39db5c2d362755a64d37c336753b59c2573d  engine/tests/fixtures/discover/windows/sysmon.xml  1  an IPv4 address outside the documentation ranges
+74a3a08d22b14d9147bcbd0bd2ec39db5c2d362755a64d37c336753b59c2573d  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+77a1577d161a291b252d7f08f570777e8c265ba70a2282c4487d471273e656ce  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+7a324977cb13cd77475b53f3f53a15a5c78d76fdcb402c0bd0a9f288ad83fd63  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+7a324977cb13cd77475b53f3f53a15a5c78d76fdcb402c0bd0a9f288ad83fd63  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  1  an IPv4 address outside the documentation ranges
+95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  1  an IPv6 address outside the documentation range
+95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+95c8b197eb3d4be7a08bc1ae7d651f8184500810f178e3b732d4498712797034  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+9963540a58b66255af6e353735d23cd6149ed4a2c6135e0bc6ff316a8a94cb9c  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+9963540a58b66255af6e353735d23cd6149ed4a2c6135e0bc6ff316a8a94cb9c  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+9f8f29feb36a600b71d2191b801c8141d29164d307c827680be63a33acbbc2e0  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+9f8f29feb36a600b71d2191b801c8141d29164d307c827680be63a33acbbc2e0  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+a038dd67d4e4a9f93d5a2f0db04df9f7ee9c7d32b5109f9ca29a83e626ade097  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+a68e0f2bf38f803650a8858fb07d60ff2af5ff3605e4e85050948083e0ca2c39  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+a68e0f2bf38f803650a8858fb07d60ff2af5ff3605e4e85050948083e0ca2c39  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+b68069ad9c174bfb3a241bf91d29eb2baebc01d7ccc366c4628e4533bb0a76fe  engine/tests/fixtures/discover/windows/sysmon.xml  1  the host of a URL is not a name the gate allows
+b68069ad9c174bfb3a241bf91d29eb2baebc01d7ccc366c4628e4533bb0a76fe  engine/tests/fixtures/discover/windows/sysmon.xml  1  the name after C:\Users\ is not a placeholder
+57d9a5122525da1afbbb597f21a0de855ce4fe5709761a04c1680090755fdc0f  engine/tests/fixtures/discover/windows/win-dns.csv  1  an IPv4 address outside the documentation ranges
+8c138a34602cc37ceec6dd205670a4193cc715f2adb3660786d26b221676aca6  engine/tests/fixtures/discover/windows/win-dns.csv  1  an IPv4 address outside the documentation ranges
+989f6ed24c1fa81e02ba72d509a8440f0b261906aa94939ef18953b21881da62  engine/tests/fixtures/discover/windows/win-dns.csv  1  an IPv4 address outside the documentation ranges
+c94540a36cb369dde0ec17b7f134251b9c9d2e2df89418b3e8451d008bfd3d5e  engine/tests/fixtures/discover/windows/win-dns.csv  1  an IPv4 address outside the documentation ranges
+24725282d84cdb065d96d00894b0ac4fc6428ac1485116c36613a43666639eb9  engine/tests/fixtures/discover/windows/win-process.csv  1  the name after C:\Users\ is not a placeholder
+bc7ca641d97b83ba694914ab2b6f85285ab195f2e486c4d29cde02a774b1f775  engine/tests/fixtures/discover/windows/win-process.csv  1  the name after C:\Users\ is not a placeholder
+c9ff130357a541d91dbc8c731ced69153cc277ed01f001c6dc9895bf4c304300  engine/tests/fixtures/discover/windows/win-process.csv  1  the name after C:\Users\ is not a placeholder
+e2bb292590630e870467ee20571692bc45b57ad8f479a939e80365462087954e  engine/tests/fixtures/discover/windows/win-process.csv  1  the name after C:\Users\ is not a placeholder
+04d02e829eece1e617bd456fd2b2ef95a32fd188ec959e6e4857366f850db8fd  engine/tests/fixtures/discover/windows/win-tcp.csv  1  an IPv4 address outside the documentation ranges
+1ff826e9a5bda91a25bdb7df27ac3694b2cb41dafc1a3283b8c26c960f2cc729  engine/tests/fixtures/discover/windows/win-tcp.csv  1  an IPv4 address outside the documentation ranges
+2a71a83b00387bd78880f75d87cffbae8732704fd7b701931181dbc3ef1ac6af  engine/tests/fixtures/discover/windows/win-tcp.csv  1  an IPv4 address outside the documentation ranges
+63b0ade980e23aa63485da8afd5668b4fda68a3a25151db3702af36a920c5f01  engine/tests/fixtures/discover/windows/win-tcp.csv  1  an IPv4 address outside the documentation ranges
+bac12454e9e4b15b7a569e8f82613d14ff2c93b1766cf0b6240da8f4291f9bd9  engine/tests/fixtures/discover/windows/win-tcp.csv  1  an IPv4 address outside the documentation ranges
+e0055f8e6723393e66d3152a1dde880f276bc38590615eb2dc8d1b638e93a6f9  engine/tests/fixtures/discover/windows/win-tcp.csv  1  an IPv4 address outside the documentation ranges
+de5a6acebf39db77ad2655f0f89847a05f212a9bcaf2a2ae55ae4624debde3e4  engine/tests/fixtures/docs/README-before-M9.2.md  1  the host of a URL is not a name the gate allows
+fdc59797729bca5c058c2afa0b3423b24aa9512f5872ae51154c99bfdb1a3641  engine/tests/fixtures/docs/README-before-M9.2.md  1  the host of a URL is not a name the gate allows
+f73d371de0a12a31436b9b4da2e77533618757092d7c815ce14bcd830280a983  engine/tests/fixtures/eval/events.json  1  the name after /home/ is not a placeholder
+91c03cdd0f02dbb4278afbc05a0502584dc61dc81587f7569bfdb0c6c1b61df1  engine/tests/fixtures/eval/generate.py  1  the name after /home/ is not a placeholder
+53bda487383e5f71deb5c043f01d0ca742011a97be786e4488cba3ab80784e01  engine/tests/fixtures/host/channel/agentx.sysmon.xml  1  the host of a URL is not a name the gate allows
+59a1b0c2cf746f202eac05df42d1ebfa2e60c33c2a45a4bf0b539d00e4351e1e  engine/tests/fixtures/host/channel/agentx.sysmon.xml  1  the host of a URL is not a name the gate allows
+e9c8bf7221e96e9c1cc6b798901c5b465c91e1b1138e3c55981132c121c2222b  engine/tests/fixtures/host/channel/agentx.sysmon.xml  1  the host of a URL is not a name the gate allows
+06dd097a30286cb6732b5c72caaa2201f679c1f90ebb9ae39f7e49f47eaebb60  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+0bb5c68fc8d7f22856e171e9eff7640dcf8e4d61946b79bef1da58c37381ed16  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+24aee5284ae875b1a4f4e570ee995720933bd9ba36965d4fc9ab584eab27e668  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+25effec5096fb2b22fa2da9c5f873ab01264b327faa0e361bc1dfdfb3f98c7d5  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+2926d6872c9e979ac658a553b8e88b55648f02fb4f643c71987637124bbfaada  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+3739ed411b9cdeef6d902d6fd13eca5b39cef7bf1cd7fe6109e5ee5a94c91e7d  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+46d9736f58845d6caa182c4e2f19c8db3e3ab7b4d4d0e1976dfe6ff1dddb9dcf  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+4a9959730bf8fccde2d3a200d5247df19ba201ca97157650f1153ac05d81e054  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+5251aecc71ee74011ebb5b1538ffcea85e4cba687d2a2e09b860fcae8a95e2b3  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+5b5a27e35154b23294f2706d5b3081c81d2493ed2a10435a08f6037593181a97  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+6341ef9281f2e7d9ea39a49cbd9b3f0b3f5f7fcee9947f7dcc862b8b95cd14e9  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+63c9ee48ca9d7a9c8f32b25f4c4256af2b3b4190f498c3368d789f1901cd757f  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+654092ba51fde78272e2b93ebaf75f6962b087d59c18ae4bd85c0b3926584fb9  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+6a377a5227bc26f5e5332ea71f473f9c0b38a809bfbb61c448e0d3b14a0e0ada  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+6b051f9f8bc71497374562d71d52f45ed2a2e1fa949b19971cbc2027a3479a7e  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+72a2a421dd4adbf601e02a1d71190c4217b1947c43afec56987784c9415157ba  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+76671a1146d73ff18b42ac61bfa28553fc5c0c7bccb61bcfc09ed5bc3db5a499  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+9c6529eedb4276f3d397b310cd0983a7e2e159432aec345f5e05609b646c0537  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+9d346854052f7a5f1da9fafac72dbdabdef52accfa1eb1781d56109218a5602d  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+a10fd01b46a7fddad8b8d9563e09c7def73b714f2e9e55ab11628e3437c46f7b  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+a7f07be50cf6d34dd03c18df96f795f053f11ae9fceb24e0cff1ff4f57d76577  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+a850d6db6968f841969b258e28315cbf43858c4dfd99f8303b2cf3d351058d10  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+a85572a43fc204cbffc68ccf9ff907624f3652f3597c76a1ab1f0992167c12cc  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+affc0568e08a6ce0bb31d3842fc9dd8fb65052383202a3ef97ebd5e4c6f36a4b  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+e604075ce860c990f7364f29cf173d89f264e7a035753c1314b36e74e7d2ee89  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+e8b90469508e71722e787ed3b350f2c9f3231378662aef93c84f1c421f434f44  engine/tests/fixtures/os/benign-windows-desktop.sysmon.xml  1  the host of a URL is not a name the gate allows
+1d0e4da35b253ff24e30883cf4569017eaf4f18732f0c66fda7702c48f6ff62d  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+4b8e076a6f86571f9bdfea35c79b3c67eccd5f3f6ec8fdd4fdb95bdef11df006  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+5f44efc9f69054bcd18232cfe18c21028f94883bde01e362293c54a7f818b613  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+812b2ad7016dd9756daf98e2a494b1fa64eb8699a741dc1353f2a0293020cbf1  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+b18cfde372d7eb0fa8d138d7bfefa5174b79c4e0cbca9269a66dae741a342652  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+bc2b39e89dac45fbbd275f90dbc6e45423e848575c969dd4d27e6ee00a5a263e  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+e891216a950fba3b79ddef7dcd72de03ada046d68bcce64ce273569d3777e594  engine/tests/fixtures/os/destruct-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+2559a3d8b24b8ac63c7ed039a4eccb3d7f553f1eb88ecd6ef32cdf8e05eb8b69  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+2a5110d16300f1c00ed737cf71df3ba01dbad394e0044e11b11816d63bc2ab5a  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+97d74e90a266c40b14b27710d0436c4c9a7323d63578aa88b7c74cddb3ef501e  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+a13a6c91cf67bedd7ad518f261e4c9d9ac634357c548109d304fcc3bc76a9adb  engine/tests/fixtures/os/git-ssh-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+14e9ce4aed9351e0bf938298d3b82585e87f776c3dec5e46a529aff792cf7c2a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+150290a6f9dc42c70cb3619c11b12c15df0648af1781e2c23f6044433d2d2a0a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+1aa13d38d9b3a9c8553cd27a71bb667e3170fdc857774cd41b76bc3592bd0530  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+3c36c66f017765b2033e093332fa3db166179916745a0f4a67de25388fea0f6a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+426be11f1cfa407147489bc2f2ceee676c6b7dfd0f01e587e181efd0cbd3a694  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+68830bb1aba59ea5f18981d2711d170e0bbd5b1a78823cec332d6e68ec7bd5c1  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+6ce6c683a9d4717d6dd5dc46fb29bbc3e61f28800c0b356d56633f90381d2a2a  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+85ca488e0629b5553c2d55ade6129a23402168efc3824b358de6843514a3ebd9  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+a88199b454cb2e76d42d2b8959848505cd9a758434aae1aac231f7e5c2229979  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+aeea59908bde993d0f113bda686bd6f2c413b45d5dc9c35f868081c5d1c4d273  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+db765794084184997b1ae58d301f3d1e686e0909bd80cc19791e3babe5887c57  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+df1c5d0bfe3de69726cdf4b7c01a6e00717e5b0607b197a35a6de874edc1695d  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+ede87519761c56161f8d2692135a160b1eba917b3bb9b76238a33e2e26582b9c  engine/tests/fixtures/os/kimi-two-samples.sysmon.xml  1  the host of a URL is not a name the gate allows
+03357b366c2fef0af72ea52b29001b0470c364966029805042750632b6ad32d6  engine/tests/fixtures/os/nested-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+33c01338ef40e27591aff221f593ca2c01d11b535af30d097b5f9c0531ec0576  engine/tests/fixtures/os/nested-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+8d2bed2899c76c5c0774b6e527c0934fb9667b6f44e68640f57c9057585ade0a  engine/tests/fixtures/os/nested-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+901cdda149c629f5ff071fbf34bc875064d254e6ee571a47638445050e082347  engine/tests/fixtures/os/nested-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+00b7291b928c08f58ebc00cb6f9afeeb0e27aca6879116f118eaf6a4b630d806  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+4a8a13ad1707995221044bd67e76a6161989dad9275cc579f30f966352560262  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+6a3fca345219c72d276d77e9565cc1b7130108cca55b8a5250d6cf452563738b  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+7bffa6875d73d78199327b0dd0928ba4a36f54c89465aba74b8a0e8fc063d678  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+c9d4fb994266b280d81d4f4356b41e5e568b512f8b9537422288b6d603ea21c2  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+ddbb853353ae972afcbbf64c966784671b3a64cab9c9974591dfd8732a786237  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+ef816e3f4a0d6eb8363a5749498fd934f6faa3da4d0a4d699b102d771bebf1db  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+f5f99a9215442b4d77eb258f3b257ba0978fa3c936f596bd723d5af2e795afed  engine/tests/fixtures/os/net-windows.sysmon.xml  1  the host of a URL is not a name the gate allows
+ba19eb1333717c4b4b911ada82a66118bab59c6a2794de6522cf452ba5269ee4  engine/tests/fixtures/os/synthetic.py  1  the host of a URL is not a name the gate allows
+0c76e69f649624743b81ae859ce4dfaab580f203df9064464522162fbf58d9b5  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+16c682c5073e20f417c3b141ca1181b025d144e3fd30236158f6c35cc7957497  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+1b2cb8f79af7e5e40f436da20ee8fe5642a4feb575ddfe1df8b5eaea2b7f267e  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+1b47e2f9fcc0a31eb8af6aeba5fcf35dd4536c24d45941a5527025160391d3c2  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+1d1707f36d6cdad4d93601afac2415bf6864503f4827473fae7686da9cb9d015  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+276f916c59c0adcc5b49b484c04780e53880171de8ddbeee1609010371f7de08  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+4a3c3cea714c86093d21e12dec93afdf24414a46f3862b1cb62cbd07ec33bf82  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+52ec4ad9767240e5f9b8ee6441044b70614ebf15a0dc555bed1f9d2dd477da38  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+811a6ef360bd2b18b40789ec7cedaf10494ef31e51e5e0e77192a237004fea71  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+854440b795e9c3ea4826cb5108becaa0c203712f7d8897a0e7ea4fbbe7491110  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+8a64a0ec8179a0659a46d9968f8233987613f75e7c0242280e1612d00ea0ebb6  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+af0d458845d9776ef93e4472d3efa601d3e6de5d77f4ab04d8b5c101b1a57ac0  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+b64b96f489f0ec80bd13bd38ca263eaf8e39262113d457ee529e3d2aeb74df87  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+d47dc2186cefa50583f8c30d358e412e25c710e4e8b48805f1743e1612e6dd38  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+e6e553180eb36b799a30bb751bd894949be00135dbea79659684758cb9d47c0c  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+ed6e8b2e5fdf48016e6a74d3f7283afc031a23be9c397d9952984f900d5f8d76  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+efd2ce4e83261ea3e4eff7edcd868cb675f190b82c236b9eea0a14e03d4c4bab  engine/tests/fixtures/os/sysmon-synthetic.xml  1  the host of a URL is not a name the gate allows
+3be6a68fd92bd47c69496df057fcb580653fbcb39bd853c87b3fc52de09e7d44  engine/tests/fixtures/procevents-round/before/linux-agent-live.json  1  an IPv4 address outside the documentation ranges
+4b3c75bada53c9f64e8893b3951fbb1afd199d79b64ee05edf5f353c2ba01dd6  engine/tests/fixtures/procevents-round/before/linux-agent.json  1  an IPv4 address outside the documentation ranges
+530d6acc201eea5015201ca45b212aacaa9dc1a2ca34049388761867ab5f1845  engine/tests/fixtures/procevents-round/before/linux-live.json  1  an IPv4 address outside the documentation ranges
+aab014aae26bdba9880576ce522353e14d82a76ebdd814223a7586caab2c319e  engine/tests/fixtures/procevents-round/before/linux.json  1  an IPv4 address outside the documentation ranges
+0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  3  the name after C:\\Users\\ is not a placeholder
+eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv6 address outside the documentation range
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/AGENT-DARK-LIVE/negative-dark-two-rounds.json  1  an IPv4 address outside the documentation ranges
+0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  3  the name after C:\\Users\\ is not a placeholder
+eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv6 address outside the documentation range
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  the name after C:\\Users\\ is not a placeholder
+f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/AGENT-DARK-LIVE/positive-dark-three-rounds.json  1  an IPv4 address outside the documentation ranges
+1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-host-source.json  2  an IPv4 address outside the documentation ranges
+2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-host-source.json  1  an IPv4 address outside the documentation ranges
+1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-one-round.json  2  an IPv4 address outside the documentation ranges
+2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-one-round.json  1  an IPv4 address outside the documentation ranges
+659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/HOST-UNWATCHED/negative-one-round.json  2  an IPv4 address outside the documentation ranges
+1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/HOST-UNWATCHED/positive-no-source-two-rounds.json  2  an IPv4 address outside the documentation ranges
+2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/HOST-UNWATCHED/positive-no-source-two-rounds.json  1  an IPv4 address outside the documentation ranges
+532e7dffb76e96af89d9892bf9449cdb33b05694b87b97f290919f328e38fefe  engine/tests/fixtures/rules/NET-TOOL/negative-host-child.json  1  an IPv4 address outside the documentation ranges
+9181ce0bf09f1a7d032472aaa0be0ef04afd3ba8bbc358388ecceb9df4be445f  engine/tests/fixtures/rules/NET-TOOL/negative-host-child.json  1  an IPv4 address outside the documentation ranges
+e6c03f21f8243c0e006717c5696d7d6e4b797d5b735055f4c98b30d9dfe30570  engine/tests/fixtures/rules/NET-TOOL/negative-host-child.json  1  an IPv4 address outside the documentation ranges
+0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+10ba2370a0087aae87f42842a1d95b14e214235054a710b2f902211145d35a6e  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+4b44255e6095fd5bb57fda2bae4bfd8b72c622e37842d8b96692730df75e24ed  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  3  the name after C:\\Users\\ is not a placeholder
+eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv6 address outside the documentation range
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  the name after C:\\Users\\ is not a placeholder
+f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/NEW-AGENT-UNKNOWN/positive-new-unknown.json  1  an IPv4 address outside the documentation ranges
+0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  3  the name after C:\\Users\\ is not a placeholder
+eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv6 address outside the documentation range
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  the name after C:\\Users\\ is not a placeholder
+f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/NEW-AGENT/negative-gone-and-back.json  1  an IPv4 address outside the documentation ranges
+1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/NEW-AGENT/negative-history-only.json  2  an IPv4 address outside the documentation ranges
+2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/NEW-AGENT/negative-history-only.json  1  an IPv4 address outside the documentation ranges
+0b5cfda0bc5946cf6a2b203cd8a5c577d74f2e16e031ad8ad4a5c57202a1ea1b  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+10ba2370a0087aae87f42842a1d95b14e214235054a710b2f902211145d35a6e  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+177862569489bc9e9e679e74be3a52af0d85983c6e8ba3c6ebed3a24498b3357  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+20a62dba0d09f76d013d925422f9eb4f558d4d5763a09c5dc659ae1b6fee10a0  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+2f04ead9e952829e8d7d079a14d12d87def3ccc155060d42cb4c4373181f78d6  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+3785f85890bbc8698369f61e25ea99cf5a63d1edf951882832939769e13be440  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+4b44255e6095fd5bb57fda2bae4bfd8b72c622e37842d8b96692730df75e24ed  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+4dff57498eb9be185920b1545ef1ca94dcb45cf487479ed2acb53e7395e245c5  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+5da11a3e5c1e5452f59c5d5927ae4300dd33b8a00ed4c5b38dc473bd48ccc183  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+5e1cee74fb2854a286c3a5df7c9d7fe2d7e4cfaa7ea651e969d0ce770de6ea14  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+65ccc8ba94eff404084c454ceb1cf5200b2cf93ccd31836d6329f17682b03634  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+6f9da604729ced3a1b889e339046d75feafab4e91854fb467a712d9defcc688d  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+8723723b57b3fc32a70686f6db13136f2e564a1581ce25f341883b31a54cb2d9  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+95923f4383be8d1dd84cb34e17fd42d59c2743860b338491b7ca198fee00b543  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+a98d84eecc8e27da661185b0aabb89a58e7724ad172548e101c19aff7e516b3b  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+ab1d65d78d36d5ea6f2d41b8e34fd4fb47ccadd91d6611b183509a7de00940a8  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+b5e3ab1f2b6d8127f9eabb53bc946c0f43d59906c9a19e671fbec5a4261b7ffb  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+b720ce50ba31f2d47a8182aa303fdfd2565ec99d41bc3777b8e789250bf09f3a  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+bb9348f376bbf4eaa3704da55ed3b7061a6893d839e3a0f3695e8653aa29f0d2  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+ce6f45ddd2d9f74df8fe9b80fd4f1b0cc5c515699d6476869e8d1c3fd7fcb7f5  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+d3f7d6b5a0fc690e62aba78b639c2233dfd6d8468616637228f48c610491c04e  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+dd38a594a82d9a51465de29206c92db38cf1f185b4a03f54e7a5fa793cc72306  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  3  the name after C:\\Users\\ is not a placeholder
+eaa49822807b58d0e4a1a0e9cd001c26d8109dd4f398ee2521e36868dbd04c48  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+edff4c9a5716142d5335172b0d47f58db70c019212d2e4aad3fd8deb551c9f20  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+f33c45a276a5e8357ee7d94ae6c22ef0e2c36f7f2545f1d11a9e9dc3e6a2cdc0  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv6 address outside the documentation range
+f542583758761e78bddad0fa837612f677401cfdbd723e5057a6f273040db907  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  the name after C:\\Users\\ is not a placeholder
+f63cc1801f7450b89bba673544b2ae4fa74d5e1d5924d88ca5044b5277a7f945  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named-windows.json  1  an IPv4 address outside the documentation ranges
+1563c294d5784ae925eb3e6228f00db35c58a47f4601fe2e3b14aeb825a571b2  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named.json  2  an IPv4 address outside the documentation ranges
+2558a7b30998a64c3fb1eda139925a57d9cc11928cfb55b20219195acc0ee6b5  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named.json  1  an IPv4 address outside the documentation ranges
+659e28b51dac19a9db4442f109c4a73ec1cda21ce096a5c1b1adc5f6836d1498  engine/tests/fixtures/rules/NEW-AGENT/positive-new-named.json  2  an IPv4 address outside the documentation ranges
+0ab25d6cc6a56c7945ce883dfc0267ad0aa64f85da599ede37354581c8518ddb  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  1  the name after /home/ is not a placeholder
+82d931c9b748b5785c6102f1b6e907956a494b4437bf069852e7e147185d8f42  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  1  the name after /Users/ is not a placeholder
+9c53cf0b66d3d142e29383a2e10df1cdccd29d8da22d738f02dd3339c189eb2c  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  1  the name after /Users/ is not a placeholder
+b1f456d56794e3eac703ca7605790a54221bda238a5ef08cfdbee897aa52933e  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  1  the name after /Users/ is not a placeholder
+e803b2e988ce8f9f512ed8c9350ce65754d5a61ca2789e61326c84950de2ef7b  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  1  the name after /home/ is not a placeholder
+f7cbd5b07022a57350f0b37061ba2ec6f8a8ed3eb9ded34ba2d4fca68933b1a9  engine/tests/fixtures/rules/SCOPE-CWD-ROOT/positive-root-and-home.json  1  the name after /home/ is not a placeholder
+376fe9f4d4166b4bf6d1a0d7fad79b21b0696fffe726c3a03281984a7b17ca89  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+46d3ca683cc7e16c995335cda82439f2b5d8a1cc440b9c8d8fdfca6c5ec2f381  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+63ce1f182238a820e25a00bda4480f6c20b2b7ed52e1c8fb750f8c23b1ce93bf  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+8e8ba75541f87bbd2debdaa8c4aeaa6d9046ff93a80fa097a8a66064e873c07a  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+966d4f2aeea62070b32fde0ef7997332a337f6d374da20ae33450192ae5833c0  engine/tests/fixtures/rules/generate.py  1  a security identifier of a user that is not the made-up one
+99369a2365d2580bc159115b9ffaad3897f334c8b825893e8a13537735fd03cc  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+a1b05a894e360692bc78e22e22dbbaac56da8959c2ebe0c14c0fa9ff7c9a7211  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+a1b05a894e360692bc78e22e22dbbaac56da8959c2ebe0c14c0fa9ff7c9a7211  engine/tests/fixtures/rules/generate.py  1  an IPv6 address outside the documentation range
+aad2256bcf062d55ee70e2e5951c53027caa6e8a6c2af3b35b56e13b7e4ba627  engine/tests/fixtures/rules/generate.py  1  an IPv6 address outside the documentation range
+b6b4620e33fde38979096d7611f50449d9be5338496aef14f1bc15c210c5d023  engine/tests/fixtures/rules/generate.py  1  an IPv6 address outside the documentation range
+bfe75f87b7b88e2d4853ac05945cd271d36dc5f9a25591db903d7e6e284b04de  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+d446cfd833ee2962a09b58f234a41c1b9e7a099cf21aec57995e049a21b22e9d  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+d85f66862dc0e853eecfd6a94259d1317adc58000a2d9914db7fd13f2f90a4e2  engine/tests/fixtures/rules/generate.py  1  an IPv4 address outside the documentation ranges
+fb1a3f0fdd5fbb74d22ad6bcfca1a8f3cbb63c03c22120a6b8a658cbba99dc44  engine/tests/fixtures/rules/generate.py  1  the name after /Users/ is not a placeholder
+fb1a3f0fdd5fbb74d22ad6bcfca1a8f3cbb63c03c22120a6b8a658cbba99dc44  engine/tests/fixtures/rules/generate.py  1  the name after /home/ is not a placeholder
+15325c31c63040c5f477bb902e963330094622d00ca05e259505027d151be4ff  engine/tests/fixtures/tree/generate.py  1  the name after C:\\Users\\ is not a placeholder
+26777fdeff470fba7647664f28af9af6221051cadaf65189d3d0ae69452c90fd  engine/tests/fixtures/tree/generate.py  1  the name after c:/users/ is not a placeholder
+29518b0b275894a17d2a55a98293af7f06dfe38ce2de8ab5f7d55e3352a13040  engine/tests/fixtures/tree/unmoved-windows.json  1  the name after C:\\Users\\ is not a placeholder
+29518b0b275894a17d2a55a98293af7f06dfe38ce2de8ab5f7d55e3352a13040  engine/tests/fixtures/tree/unmoved-windows.json  1  the name after c:/users/ is not a placeholder
+79e46da5951c8c9304ab979b45212870b0f701eac8922f9782a1273850025161  engine/tests/fixtures/tree/unmoved-windows.json  1  the name after C:\\Users\\ is not a placeholder
+79e46da5951c8c9304ab979b45212870b0f701eac8922f9782a1273850025161  engine/tests/fixtures/tree/unmoved-windows.json  1  the name after c:/users/ is not a placeholder
+db4c0a280e2b138e1e006c20b21455ca3d293b0f178c2658c1d9ca7231a94474  engine/tests/fixtures/tree/unmoved-windows.json  1  the name after C:\\Users\\ is not a placeholder
+e2fcfffae1cfaab2f70a5220c7d55da1339bfed9fdae06725001096bcc54a2da  engine/tests/fixtures/tree/unmoved-windows.json  1  the name after C:\\Users\\ is not a placeholder
+9653ccbfbc330d3915cf2e62c5bad7ba0e67dc3773ad8cac1b307997370ccc86  engine/tests/fixtures/wincode/measured.txt  1  a security identifier of a user that is not the made-up one
+fccd8c17d3aaad6e74a999ac807648ff9387e7a92ffd2c11bf14ae22d3bfb787  engine/tests/fixtures/wincode/measured.txt  1  a security identifier of a user that is not the made-up one
+e020ad9380e7e39f804c0fa3fc0150c8daa16c0d630fcd3238035aec8e551245  engine/tests/test_app_host.py  1  an IPv4 address outside the documentation ranges
+29aeb898ae92830510f9b8fb71441653093db79cfed5285433cfad77b2ed28da  engine/tests/test_app_link.py  1  the name after /home/ is not a placeholder
+5ca9a9230e59e1238274caac7fc70518a0058d4d79a85eccf2ce518645db5b64  engine/tests/test_app_look.py  1  an IPv4 address outside the documentation ranges
+a420f276b9d26ae90a584f4dfce52f8c6bbdbe9a4f7871a7380b7428dd4991a1  engine/tests/test_app_look.py  1  an IPv4 address outside the documentation ranges
+e83f9288cbcca34f770324700bc079774a0063f97923f2fb873d1631aab1aee1  engine/tests/test_app_look.py  1  an IPv4 address outside the documentation ranges
+043d73e274b2412db6aa8c4f0c79742d0548e82eb44887984b5302e7f308ef92  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+17c3a00d73c2d04056fd084139a4afdddb49d601710226e816996dd1107d964f  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+1e2b71e6cfc6c0f33e9071607ab67f982cad419439aebc44e61dcffe21b5271a  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+2d5d6bbaa415a5cec6ee61f6f331b6d9f802b2bba4ee53eae9258eda50cf0758  engine/tests/test_behaviour_rules.py  1  an IPv6 address outside the documentation range
+3c6577649079875a393275b12df246441c22e4570783fbbe0a0bf3eabd225a7c  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+3c6577649079875a393275b12df246441c22e4570783fbbe0a0bf3eabd225a7c  engine/tests/test_behaviour_rules.py  1  an IPv6 address outside the documentation range
+4b7405f8473da21230764c742f6a49e99a38ca60f2445e887dea0cbb3c8fda43  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+4b7405f8473da21230764c742f6a49e99a38ca60f2445e887dea0cbb3c8fda43  engine/tests/test_behaviour_rules.py  1  an IPv6 address outside the documentation range
+4d162427314a93f94ac208ebb4eca1f373d84b47d19d1aff2877ba2c76b86cce  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+62351b2f7f510af5a52216bdfe509313ede0a90c960be26cd01c03e122979125  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+62351b2f7f510af5a52216bdfe509313ede0a90c960be26cd01c03e122979125  engine/tests/test_behaviour_rules.py  1  an IPv6 address outside the documentation range
+77839dc7004f9025d7c433992b6ef364e309fab27f1dd94475c6bc3d5ed20dbd  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+7d210e192ba754984b52aa46f0b66dcc203e18d41364e2de65658b2330d8ed7c  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+814b61f62db26046bea4374288db8d3e3848b5d596386d53e72926defb174372  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+bba985afd1d51953a6b0cb7eaec6ee412d620c11ad0e419a1992b459cd70e6b7  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+bdea050492129fc04c2d7d394ea49d5f0b22a18c11c6b6d88ea8fe59944bfde5  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+be9902450413534efdff660649526fff142ca5c716bbff72e91426f11144f425  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+f8ba9a583bd9538951f2e173eff39d15c8ad433f8e2e0475ac57d9d430073da7  engine/tests/test_behaviour_rules.py  1  an IPv4 address outside the documentation ranges
+09f910f64595926c196e459eddcba6366f9bf7c842c2f7d567ce5e71154fc367  engine/tests/test_capture.py  1  the host of a URL is not a name the gate allows
+164fb0e7eb9cc58046e648c7ded5f175daf3e31745ad8efdb3775bc5f6c96847  engine/tests/test_capture.py  1  the host of a URL is not a name the gate allows
+8699eb52fac7c770f346cdf8f826c11fcc3be8ca7888e300f56e4b765a0d3ace  engine/tests/test_capture.py  1  the host of a URL is not a name the gate allows
+9077a34d1824acb4e694e1788861b7e537a654be9d57c5f35fcdb16d1f07d54e  engine/tests/test_capture.py  1  the host of a URL is not a name the gate allows
+95eaf1bcdb746add23ac01fefb667f0578ce42087c03bbcf9c1ef8640fd0d6fd  engine/tests/test_capture.py  1  the host of a URL is not a name the gate allows
+a80aa9f12cb1fa644a1a7d754ba7c871910c563e5b1f9be25c2c8e036185b283  engine/tests/test_capture.py  1  the host of a URL is not a name the gate allows
+ee806396f915946f3821f611b81627746b2f17a095a5c00c3e67be49e8a39aa1  engine/tests/test_capture.py  1  a URL carries a user before its host
+1c07000f0b47784f4c399618a05258e299011cc1c23e6085cfa22a2e09749edd  engine/tests/test_dashboard.py  1  the host of a URL is not a name the gate allows
+1ca91686e1e74f4016abdef17b3a69cf81ef5e15fb95610447d9a215608cd471  engine/tests/test_dashboard.py  1  an IPv4 address outside the documentation ranges
+5f31505d5689818effe8df4f22a517616e42c13ae3fc04425ac749d6e87e42f9  engine/tests/test_dashboard.py  1  an IPv4 address outside the documentation ranges
+00224c24cd688e42dbd0995cea6dcb315e21ecad50875ae67db23fd35366e2ef  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+0466788ba71bdd210d2dbd00c00194c2e323dfade0d0ecff46dc438d3cbf33ca  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+0e7d64c7904a3d51e4c53dc160353a864a0f6e7acf7d03e52c9c8cf2c08256a4  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+119443937f82b735db8d0ff64dba85ffe5362ea730d98c815e4c83cd16a9dd7c  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+2b64c91708ce839e7b35d7a2b1bcc7bf9e39fa941f25d70a87f2577e58a70aaf  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+2d2fc15df191792a523aa537fa614136cc4fa05bfda029be2570a87c6670b2f8  engine/tests/test_discover.py  1  an IPv6 address outside the documentation range
+30857973a923fcab2dca52393e7fc730d64596cd6fcca89aaa990bc8e8ee9bd8  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+3c87da524f58ba83baa6f1dea397b3e2b0c8e8a5c7de29009ddd56e0a07c2441  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+3e496d82dfab0b55c96f56fccea147bc9f5c39486eb1c7b910045fe6f93e89e4  engine/tests/test_discover.py  2  the host of a URL is not a name the gate allows
+42408a9f6d8761c62d729c2c14a1b1a0fd84209389dd9cba17aea6f5ae1f26b4  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+42408a9f6d8761c62d729c2c14a1b1a0fd84209389dd9cba17aea6f5ae1f26b4  engine/tests/test_discover.py  1  an IPv6 address outside the documentation range
+44f0a2a1c33f89a790403fa68b07a0b41f902b552a26c73a206887ea0a4adb75  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+4c751f5a7bfeeeb0f6db5de923f3bf716bda50675ba81c09770882abda2dff93  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+4e14bf1ab8b3a7ac18160b8748238b01229ebc4406e9deda319d6d8d3bc98714  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+4f9c61848f8175d9692293b6c65048798167b5a9ca49aed95eccbfac983fcf13  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+5248ead4dd64bd43374927395d06a3a91b9d6274f42fa7d3f2bd357131e64263  engine/tests/test_discover.py  1  the name after C:\\Users\\ is not a placeholder
+5991c076c9f97d4857814e0a39547f68f374ed549bb000e5cb0c56c0d5524319  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+5d305481828d041a6bfa9d85bd3881d68e3c4834fab3358e1c3678287099497e  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+60c6317d761d1d85cae371042f26b2417b7b746448b48f23c534af8358bbf0a3  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+72513c2875d65ad9161583af3372ed87759071e6fa25b564e393fe31af37f86a  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+72513c2875d65ad9161583af3372ed87759071e6fa25b564e393fe31af37f86a  engine/tests/test_discover.py  1  the name after C:\\Users\\ is not a placeholder
+858d594396d8221970ab510fdbee925168eb6e2670319349451310a6b2099cc7  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+8b3dc557b2520297e8ca643033f42d5647b9f04e8eaf565e918db9b02d719048  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+8e5da4db19fecf67972b5b7cde7711b58a7723789e95bd3b6e632489d51e8083  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+9150546a3b8ed0e956639f4375c9f941591b2ba6e941a193a33775b9dc37c32e  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+91a7a9a094a8fd53132861937d362a5a9f1b3a2b3c34d3382c7f39c2717c265c  engine/tests/test_discover.py  1  the name after C:\\Users\\ is not a placeholder
+95820381521441c5f6e38211ae9c7b991f0f1ad2388c34cafdfce18da680d231  engine/tests/test_discover.py  1  the name after C:\\Users\\ is not a placeholder
+98f1bef00d43db80e41222ebdfa81bad3f707d62c617cdadfcfc22e6af423a8c  engine/tests/test_discover.py  1  the name after C:\\Users\\ is not a placeholder
+9b54f89672e524a7c06936a91579af6d99c39984bb0420d42cc906526e0744d5  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+9e2370e7c8493960dd977fe38f5ef230067108ab349d20f9f2dafdcefc565907  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+a65aca7df266a15919146edae54d5251df74121602c717c3f2a7131bc8e20a40  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+aaea711dece2ece45b3a5da2b065015e642124d7b7399381299dfa2fca4576c2  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+addc4c362c7929d8b09996a6b17c9e7352dca6e39c9d17bfdd5013985093f7f5  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+ae2844d0be705e88760be476242b7f2ee8c37ce570068afa8c1f012c42691714  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+b3982296328417f84cbab1b58457fed038491a708af1065c6a949232e39f7682  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+b86e140a292ac3a19e4c21c139678e3b03ed288579cc965fff9faad326cd5642  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+b9d1d3f0081fc173ab678f8c884d9e8a00878fe6ef3728bb194cc5fa5bd0aad2  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+c27130687821060bb9e4b8551b784457d98f6804774f5e023026a65c392a06e6  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+c529bc6d38680bacd33eaeb2f7e9002ea7ad647d905be5c2a577a9d4b2d4a38c  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+c76d38163396c6d5c75a0719de249e9e4abc1b331fec300265158c2a1ba47a79  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+ce61f0c67d8282aa5255fbf831ed2eb9764d8a143fbdaf5ec459db03f3e6da3f  engine/tests/test_discover.py  1  an IPv6 address outside the documentation range
+d6312c762ea2402ccd6635bae930d0d8a13d3b967d71f77d06de5e63af91ead8  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+d6edb358559c7f3b9fde9ad8a319b22fccef3f8fef2da0e9186e17c222956154  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+e7eb88379f2ba179b7fc98f1534c7f68dc178f2c4d76d8b6df9696b51f867581  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+e9ec7620d9910fa5d9412013c4cc0e0f48b1f7538575f2bca29cb23e77bb994e  engine/tests/test_discover.py  1  the name after /home/ is not a placeholder
+ed0a6cfabdd430544755915cd3c050c9e8f993326dcb7223a21b84cade5d00c3  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+fa09e69eef94b107f1a8128f20b0e998daa29f2e93da28c005570cf075ffcf60  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+fa09e69eef94b107f1a8128f20b0e998daa29f2e93da28c005570cf075ffcf60  engine/tests/test_discover.py  1  an IPv6 address outside the documentation range
+fb9fd29f31fd9280ed25d11f0ab6549ffed0c856511a39b6496d67092b657867  engine/tests/test_discover.py  1  an IPv4 address outside the documentation ranges
+56443f6e4bba73eabcf2024ca92a270e35291d078ec9cb78a441b3f8d0170b32  engine/tests/test_doctor.py  1  the name after C:\\Users\\ is not a placeholder
+8d98709155cb7d49999761c2bc7ae7a6c76acf9c29c37c74e372f8005c5f7bf5  engine/tests/test_doctor.py  1  the name after C:\\Users\\ is not a placeholder
+1420fa01140ac451e27e6444d8b4c42b5812b71fe5ef895dcbbdb38605f86a73  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+265d1175806be74445bd42579876d66fbea832ea15319bd7de2ab0749f1df4f1  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+301c86805d7171841ce7917c244f756c84f25af33406d8ae74b4714b7dabbe48  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+417ffb7743b973a8e4a4bd63de6839cf3d849139b15dcc73c0833413e83f049d  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+89369ba644908d32d42e810804a682b4bd4bf0dc5ab46316b87ab92a8573b014  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+901b2a696cebf5c2871f821f534e0e01696e7e9ceae0ac93a46fdd6a6b455d5f  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+918f0ab9afcdeff79dd1f443113e4384277cf17090195acdad0caefbcdc1fd10  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+a9283fff638e9a9055599a601239e5b7be8ccb05a26dd343e2a8f87b4301180e  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+aa2d5d2eaa6624cdd928d48bfee559d8b107f6347d416e214e28a423cb142b85  engine/tests/test_first_run.py  1  the host of a URL is not a name the gate allows
+c7cb711903fa2efdd220229c09a2178b52badcda096439ccf3fac471a1e2f0c9  engine/tests/test_first_run.py  1  the host of a URL is not a name the gate allows
+cb91138db9d1c706ecb81476c984b637f599c7ea7d0171b1b989b7664e42ffc4  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+d0420a77ae52896131088e56883909e2c66d891d5f680e61fbc437c9404919ac  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+de9c2173ed45aa2a3d20845a6fc7032636c06acf56ea097a4e2f1aeb78382414  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+e311ecdf6574bdd3d585562064eb1c8eb223666e89987576c53db0b2466efeb0  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+e447aef0b32dc2f20d30bf82188fcb390e3fe20e16d5e97838a343461795b99b  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+ef125885ce29e10e5f555da223f6fa380eedcc58571d8a7ebf1059f13ef43a69  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+f4955c696a254ea6deeefb54b9fe72557901f32147f96289d7ce73776bb599a2  engine/tests/test_first_run.py  1  the name after /home/ is not a placeholder
+459a7054972a2ccec20eab290125bcc032e514ad9a9684835a290bfec3d72e7c  engine/tests/test_host.py  1  the name after C:\Users\ is not a placeholder
+82083636bdb4b12abd4f9009677da68c3b68e9740d73f1353e295859c256a275  engine/tests/test_host.py  1  the name after C:\\Users\\ is not a placeholder
+ec3e5b0188151bd2cecdf68b72deb49f50f2d903a42de1982e4c3e47307d778c  engine/tests/test_host.py  1  the name after /home/ is not a placeholder
+ff8a11ffb5bb44af058d91ada46813d728200ba5e3755630f7bd07f98ec130f0  engine/tests/test_host.py  1  the name after /home/ is not a placeholder
+30992850e0e2279e3f5d575d8c03ab90be3e8a3c6a7c1984745db25b4f95ff95  engine/tests/test_host_sources.py  1  the name after C:/Users/ is not a placeholder
+48d0a7b0e999466a14ac3f2d5879e32361cc255645f395a142d43e2b7e53b982  engine/tests/test_host_sources.py  1  an IPv4 address outside the documentation ranges
+73c415254a1500ac4abb1a758ef492487973ea573c1de11dc79147ca1046b2b6  engine/tests/test_install.py  1  the name after C:/Users/ is not a placeholder
+b027bbbb6b9da8ba8398733eae4f5f45eafe84368a799d5245d3fff7c1e22051  engine/tests/test_install.py  1  the name after C:\Users\ is not a placeholder
+29aeb898ae92830510f9b8fb71441653093db79cfed5285433cfad77b2ed28da  engine/tests/test_link.py  1  the name after /home/ is not a placeholder
+3e496d82dfab0b55c96f56fccea147bc9f5c39486eb1c7b910045fe6f93e89e4  engine/tests/test_os_sysmon.py  1  the host of a URL is not a name the gate allows
+462f09b708332973c79d00ece2096ff8df032fabebf9b95241e1678b5b59e769  engine/tests/test_os_sysmon.py  1  an IPv6 address outside the documentation range
+654df134e183adc7aadaaa238228e176a261216f62ee968957c569f19f43b0ff  engine/tests/test_os_sysmon.py  1  an IPv4 address outside the documentation ranges
+654df134e183adc7aadaaa238228e176a261216f62ee968957c569f19f43b0ff  engine/tests/test_os_sysmon.py  1  an IPv6 address outside the documentation range
+d921ae426f97b9b0fe415105bb984916c87dfae515ed4b4803019b2d2dcde98c  engine/tests/test_os_sysmon.py  1  an IPv4 address outside the documentation ranges
+f06c06c261a815430b52549d8f5ed4a1b1c350c16ee606b26148cc2d4d2077b7  engine/tests/test_os_sysmon.py  1  an IPv4 address outside the documentation ranges
+20c5240740a661572fb34557df46ee7c6f635953fa95fb32e811111cecb6b6e3  engine/tests/test_own_env.py  1  the name after C:\\Users\\ is not a placeholder
+610a35cbecc6d4f21ec24661ab57d4f53f0e77272573fca9157554d77b804bd9  engine/tests/test_own_env.py  1  the name after /home/ is not a placeholder
+b6f912ab39c6a0ae344bb372ff0845788863e4ec3cc2ce18718a04fe187eeb34  engine/tests/test_own_env.py  1  the name after /home/ is not a placeholder
+0cf6bf49ec9c313a1aeb95bbe3d084461aeb4b3457005df71d21ffe7c1e7744b  engine/tests/test_proxy.py  1  a URL carries a user before its host
+5876e9b30cfcd2a7093361c1ccc5615204c9c4ba3dc46e56e7e38765d442f091  engine/tests/test_proxy.py  1  an IPv4 address outside the documentation ranges
+85b2316eb8ffad8a131ec98dd2180df42430c9874a0837ad619e103e9f3f61c3  engine/tests/test_proxy.py  1  the host of a URL is not a name the gate allows
+966d4f2aeea62070b32fde0ef7997332a337f6d374da20ae33450192ae5833c0  engine/tests/test_registry_lines.py  1  a security identifier of a user that is not the made-up one
+1c918b5e5d74defea01524a6807792e545c547d1229866fa9f1da96a7611f608  engine/tests/test_report.py  1  the name after /home/ is not a placeholder
+204b3b73f5e237549ee52b3cc05fc403467c64e036ed2dda0aa15071cdae9f81  engine/tests/test_report.py  1  the name after /home/ is not a placeholder
+ba19eb1333717c4b4b911ada82a66118bab59c6a2794de6522cf452ba5269ee4  engine/tests/test_round_channel.py  1  the host of a URL is not a name the gate allows
+ba19eb1333717c4b4b911ada82a66118bab59c6a2794de6522cf452ba5269ee4  engine/tests/test_round_channel_keys.py  1  the host of a URL is not a name the gate allows
+4ee98683e0b95a5f896a60eee51688067338b07aea33fd8374f78dacee6e9942  engine/tests/test_ruleform_redo2.py  1  the name after /home/ is not a placeholder
+be28837244b1fe91b85a63fe77a7750d06edf8f7ff14f6997eb38d4375457111  engine/tests/test_ruleform_redo2.py  1  the name after /home/ is not a placeholder
+2aaa42b8bc5fc34288e002fd0fd7deb2ad916d5f1b0f7fb2ea49195675dc9e54  engine/tests/test_rules.py  1  the name after /Users/ is not a placeholder
+2aaa42b8bc5fc34288e002fd0fd7deb2ad916d5f1b0f7fb2ea49195675dc9e54  engine/tests/test_rules.py  1  the name after C:\Users\ is not a placeholder
+2dfa423d2d1fcd952846074a27bdf6448220c2f7299caff2661bf8e5b015c351  engine/tests/test_rules.py  1  the name after /Users/ is not a placeholder
+46a4f1d17d1efce18d8832e5412c96cfc155c6d8be1ddb6be805628aed58a83f  engine/tests/test_rules.py  1  the name after C:\Users\ is not a placeholder
+4c3b4b7460b7d975976791341dec866e8e0c354ec95f28a59cc4b2c5cf8bf7d1  engine/tests/test_rules.py  1  the name after /Users/ is not a placeholder
+4c3b4b7460b7d975976791341dec866e8e0c354ec95f28a59cc4b2c5cf8bf7d1  engine/tests/test_rules.py  1  the name after C:\Users\ is not a placeholder
+728c0dc434311dd3d163287d60cbe2fcd8458ba91a68282ac9e1d9576f7ac13e  engine/tests/test_rules.py  1  the name after C:\Users\ is not a placeholder
+ce35cb72e11a7b879e8aa2d3d5ca005cf06af6262d6ca3eda73e641f5d4900c1  engine/tests/test_rules.py  1  the name after /Users/ is not a placeholder
+ce35cb72e11a7b879e8aa2d3d5ca005cf06af6262d6ca3eda73e641f5d4900c1  engine/tests/test_rules.py  1  the name after C:\Users\ is not a placeholder
+0488825f045b51cc6448f3279e06ed954e896737e806da6b40df34d383f13671  engine/tests/test_said_unread.py  1  an IPv4 address outside the documentation ranges
+5df294b125c82dc4106d847fd0be7e65c0488d101f0aec2912311dc9fa965393  engine/tests/test_sandbox_path.py  1  the name after /home/ is not a placeholder
+7dddecbade38c112ab3a9693f7e3f0cc61baf0f0abd3152814ee73fc08d07799  engine/tests/test_sandbox_path.py  1  the name after /home/ is not a placeholder
+805bdb5f426bb01ca8eba38c14fc1997315a7061df2b51bdda3d6230011c8bed  engine/tests/test_sandbox_path.py  1  the name after /home/ is not a placeholder
+97df04396860da5f9e2965ed9a26d0c016e6cbdc209b9d34ab95163fc038be2b  engine/tests/test_sandbox_path.py  1  the name after /home/ is not a placeholder
+9bb41f02e123ca76f843c58779025bc5b437bd8f3858dbf447dd5108258e6c3e  engine/tests/test_sandbox_path.py  1  the name after /home/ is not a placeholder
+119181ccb28b5417308c44977958d4caa7cdd03b937558f468c0cf7341271308  engine/tests/test_service.py  1  the name after /home/ is not a placeholder
+8234fda80b3c5903e1974e3a3bf56d34505542a0b540808aed37c0d95fbf8326  engine/tests/test_service.py  1  the name after /home/ is not a placeholder
+981844597c52d6311bc18db22956c4bc4d0f0e182dfde62794332f7d9a9a6d87  engine/tests/test_service.py  1  the name after /home/ is not a placeholder
+0472cafb3834f151bd629b3c34ed16efa032b8588e975bfe0ebc834d682ce469  engine/tests/test_suspect.py  1  an IPv4 address outside the documentation ranges
+8afbebb5050b98e3fbc37f85660adc349f8660c5b7eec91ef010dc95c5de5046  engine/tests/test_suspect.py  1  the host of a URL is not a name the gate allows
+37ea55d08b2d0904ae09c5f3c98c1f79d77d122075f1aa74994e451dc4f31289  engine/tests/test_thresholds.py  1  the name after /home/ is not a placeholder
+37ea55d08b2d0904ae09c5f3c98c1f79d77d122075f1aa74994e451dc4f31289  engine/tests/test_thresholds.py  1  the name after C:/Users/ is not a placeholder
+67592baedfb9c344e5d76c4b9e9a2c3f3ba2decbb9e2b04ad15c05c17061bc1d  engine/tests/test_thresholds.py  1  the name after /home/ is not a placeholder
+91265f9f36e269adb86b62be29c4080716bfdaf9078d36a87da6ae95917c554c  engine/tests/test_thresholds.py  1  the name after /home/ is not a placeholder
+c90c06c8a11e682bdc178fdbfc199d433c3be7803a87dbfad9b7f057a932c6ff  engine/tests/test_thresholds.py  1  the name after /home/ is not a placeholder
+ccdac0de9e0855b1ec633b58fcbe576c90fdcd255654964378e753b1456dd555  engine/tests/test_thresholds.py  1  the name after /home/ is not a placeholder
+ccdac0de9e0855b1ec633b58fcbe576c90fdcd255654964378e753b1456dd555  engine/tests/test_thresholds.py  1  the name after C:\\\\Users\\\\ is not a placeholder
+f0f601a28697e0d61197ccd4e46f541d84ca7de78702906bbbf01a7d37d99727  engine/tests/test_thresholds.py  1  the name after C:\\\\Users\\\\ is not a placeholder
+019d8dacb09ebdc9e8b425d1c333160dc56ed0296f6b77ceeca1ca2b53c3ebc4  engine/tests/test_watch.py  1  the name after /home/ is not a placeholder
+14706b266d20c58784f982bf7cf6f5283b2c07ec6d3f7bb9dc12e9d5ec0b514b  engine/tests/test_watch.py  1  the name after /Users/ is not a placeholder
+3b66e1a00fa402056e9658ec62c77c24c5fcebc5f7173a847493e7acb7a65d44  engine/tests/test_watch.py  1  the name after /home/ is not a placeholder
+4bf033cfa5af6ec794b8c8f4f8aa4b267eb0820c210d851a045bfcaefa927821  engine/tests/test_watch.py  1  the name after C:\\Users\\ is not a placeholder
+505f2d7da2910f0f68342955cb433a2181485e142a6eff0b48db1203356246b4  engine/tests/test_watch.py  1  the name after C:\\Users\\ is not a placeholder
+b6022342c17533d821c578b98966d619a7835ca1f008aea4e7004dec0c2a8762  engine/tests/test_watch.py  1  the name after C:\\\\Users\\\\ is not a placeholder
+c3762cfaf49192fe5437499d63298627a2e795ad01eba7d8f5f992c45d6e85c0  engine/tests/test_watch.py  1  the name after /home/ is not a placeholder
+d20d6b3d3f7a7b142b87016a8641a4b9715f5aa2e77cd7e21048816a0b205859  engine/tests/test_watch.py  1  the name after /home/ is not a placeholder
+eb8a0f3df82c0096205ae2e4ee95ab858e0deeb4668a90c58eddb723af039b29  engine/tests/test_watch.py  1  the name after /Users/ is not a placeholder
+f4a30e3821997212380648282518eb6bd88d249760c804de10f8fc8ef1ffa959  engine/tests/test_watch.py  1  the name after C:/Users/ is not a placeholder
+f8b3187e5a1042ca67718482f6f6b15fd24ec1495839963e591e5c1e64326715  engine/tests/test_watch.py  1  the name after /home/ is not a placeholder
+c005405169e1ede59001de6a90b2336a8a688f98ecf23df421386a7699776c0e  engine/tests/test_wincode.py  1  a security identifier of a user that is not the made-up one
+d57b7164df090d0b47c93f0d8de552f3eec9dbe27513aa4c1d2e97d3ba252e26  engine/tests/test_wincode.py  1  a security identifier of a user that is not the made-up one
+ef162a745361c3f143481c01f2a915ccec63dd7ca6797042c2b30b8561619b90  engine/tests/test_wincode.py  1  the name after C:\\Users\\ is not a placeholder
+f07d3e4def8dbe290ba6a1889aef79e2a2369fcac5fcb6f015a63ab0ee08aa3b  engine/tests/test_wincode.py  1  a security identifier of a user that is not the made-up one
+2e6675470a7434d77ed3b299c33c235fa640c7fa1b5ea64198a195cf67fb3259  engine/tests/test_wininstall.py  1  a security identifier of a user that is not the made-up one
+47b8542d3ed941d04eaa17d6ba1f63ce6af58690433da74a5d65a7156b64402c  engine/tests/test_winservice.py  1  a security identifier of a user that is not the made-up one

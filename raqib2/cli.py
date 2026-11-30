@@ -185,6 +185,10 @@ def _server_modules(command):
     try:
         from raqib2.server import store, web
     except ImportError as exc:
+        if exc.name == "raqib":   # ADR-0006 A-4: the engine is installed from the bundle, or found in engine/
+            print("raqib2 %s: the engine (raqib) cannot be imported: it is installed from the bundle beside raqib2, "
+                  "or, from a checkout, found by PYTHONPATH=engine" % command, file=sys.stderr)
+            return None
         print("raqib2 %s: the server's dependencies are not installed (the `server` extra): %s" % (
             command, exc.name), file=sys.stderr)
         return None

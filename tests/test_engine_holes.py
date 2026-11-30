@@ -331,10 +331,11 @@ def test_the_console_reads_a_count_left_out_only_from_a_list_at_its_bound():
 
 
 def test_a_turning_of_the_engine_s_record_is_a_note_of_its_own_kind_not_a_hole_and_the_state_is_read_across_it(
-        tmp_path):
+        tmp_path, monkeypatch):
     """ADR-0006 decision 4: the engine of engine/, with a small bound, turns its record over; the service reads its
     state across the turning, and the turning is not sent as a hole (NOTE_KINDS knows its words)."""
     home = str(tmp_path / "agent")
+    monkeypatch.setattr(host, "RECORD_LEAST", 1)   # the engine's floor of 64 KiB, the one named place, set below
     watch = engine_wrote(home, rounds=8, record_most=1)
     turned = [n for n in watch.notes if n.startswith("the record of rounds was turned over")]
     assert len(turned) == watch.record_turned >= 7
@@ -342,4 +343,4 @@ def test_a_turning_of_the_engine_s_record_is_a_note_of_its_own_kind_not_a_hole_a
     lines = service.engine_holes(home, os.getpid())[0]
     assert ROUND_HOLE in lines and not [line for line in lines if "turned over" in line]
     assert os.path.exists(watch.rounds_path + ".1")
-    assert service.ENGINE_COMMAND[-2:] == ("--record-most", str(32 * 1024 * 1024))
+    assert service.RECORD_FLAG == ("--record-most", str(32 * 1024 * 1024))

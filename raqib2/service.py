@@ -29,12 +29,12 @@ worse than one that says.
 B-1 (ADR-0005 Amendment B): what the endpoint cannot see is the engine's own word. In every pass of the sender the
 service reads the holes the engine names in the files it documents under its home - its state rounds.jsonl.watch.json
 (its watch's holes and its notifier's, "holes"; its blind spots, "host.blind"; and those of its notes, "host.notes",
-that the engine's own words make holes - C-2: one table, NOTE_KINDS, of every kind of note the engine at the pin can
+that the engine's own words make holes - C-2: one table, NOTE_KINDS, of every kind of note the engine of engine/ can
 make, each said a hole or not, held complete by a test that reads the engine's own text) and its latest round's
 inventory inventory.json (that round's holes, "holes", the ones its round line counts; taken only where its round is
 the state's round or a later one, and read again only when the state names another round) - importing nothing of
 it, and sends them as what the endpoint cannot see. C-6: when the list must be cut, the service's own words of the
-child (not running, not beating, not the pin) stand first, then the names an administrator gave by --blind, then
+child (not running, not beating, not the engine its bundle carried) stand first, then the names an administrator gave by --blind, then
 the engine's holes, the latest round's first and the watch's newest first. The list is bounded as the beat bounds it
 (agent.LIST_MOST lines of agent.NAME bytes, a line past it cut and ended with "..."), its last line then saying how
 many were left out (agent.LEFT_OUT); every entry not made into a line, and every note past NOTES_READ, is counted
@@ -71,7 +71,8 @@ from raqib2 import engine as carried
 ENGINE_DIR = "engine"          # the engine's home, inside the agent's home (decision 1)
 SERVICE = agent.SERVICE        # what the supervisor last said of its child, for status
 RECORD_MOST = 32 << 20   # ADR-0006 decision 4: the bound of the engine's record of rounds the service gives its flag
-ENGINE_COMMAND = ("-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify", "--record-most", str(RECORD_MOST))   # the engine's own
+RECORD_FLAG = ("--record-most", str(RECORD_MOST))   # B-6: given only to the engine its bundle carried
+ENGINE_COMMAND = ("-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify")   # the engine's own
 ENGINE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 STATE_PARTS = (".raqib", "host", "rounds.jsonl.watch.json")   # the engine's own state, with its heartbeat
 STATE_MOST = 1 << 20           # bytes of the engine's state read at most
@@ -80,7 +81,7 @@ INVENTORY_MOST = 16 << 20      # bytes of the engine's inventory read at most
 NOTES_READ = 1000              # B-1: the engine's notes looked at, at most, for the words it says as holes
 HOLES_UNREAD = "the engine's own holes cannot be read"
 ROUND_UNREAD = "the holes of the engine's round %d cannot be read: %s"
-# C-2: every kind of note the engine's host watch can make at the pin, by the engine's own words (a part of its own
+# C-2: every kind of note the engine's host watch can make (the engine of engine/), by the engine's own words (a part of its own
 # text, %s and %d standing for what varies), and whether those words make it a hole. The first that a note holds
 # decides; a note of no kind here is sent as a hole (said, never hidden). tests/test_engine_holes.py reads the
 # engine's own text and fails where the engine can make a note this table does not hold.
@@ -342,7 +343,7 @@ class Supervisor:
     def __init__(self, home, command=None, environ=None, output=None, transport=None, now=None, sleep=None,
                  out=None, beat=agent.BEAT, policy="none", blind=(), mono=None, version=None):
         self.home = home
-        self.command = list(command) if command else [sys.executable] + list(ENGINE_COMMAND)
+        self.command = list(command) if command else [sys.executable] + list(ENGINE_COMMAND) + list(RECORD_FLAG)
         self.environ = dict(environ) if environ is not None else {
             "HOME": engine_home(home), "PATH": ENGINE_PATH, "LANG": "C.UTF-8"}
         self.output, self.transport = output, transport
@@ -406,16 +407,19 @@ class Supervisor:
 
     def start(self):
         self.restart_at, self.waiting_said, self.beating = None, False, None
-        version = self.version_of()
+        version, command = self.version_of(), self.command
         if version != carried.VERSION:   # A-8: said at each start, never refused
+            if command[-len(RECORD_FLAG):] == list(RECORD_FLAG):   # B-6: an engine not carried may not know it
+                command = command[:-len(RECORD_FLAG)]
             self.not_pin = ("the engine installed is %s, not the one this endpoint's bundle carried (%s): the "
-                            "endpoint watches with it all the same" % (version, carried.VERSION))[:agent.NAME]
+                            "endpoint watches with it all the same, its record of rounds without a bound" % (
+                                version, carried.VERSION))[:agent.NAME]
             self.queue(VERSION, self.not_pin)
             self.say(self.not_pin)
         else:
             self.not_pin = None
         try:
-            self.child = subprocess.Popen(self.command, env=self.environ, cwd=engine_home(self.home),
+            self.child = subprocess.Popen(command, env=self.environ, cwd=engine_home(self.home),
                                           stdin=subprocess.DEVNULL, stdout=self.output, stderr=self.output,
                                           close_fds=True)
         except OSError as exc:
@@ -423,7 +427,7 @@ class Supervisor:
             self.died(None, 0, "(%s)" % type(exc).__name__)
             return
         self.started, self.started_wall, self.down_since = self.mono(), self.now(), None
-        self.say("the engine's watch started (pid %d): %s" % (self.child.pid, " ".join(self.command[1:])))
+        self.say("the engine's watch started (pid %d): %s" % (self.child.pid, " ".join(command[1:])))
         self.keep("running")
 
     def died(self, code, lived, more=""):
@@ -510,7 +514,7 @@ class Supervisor:
     # the sender, beside it
 
     def own_blind(self):
-        """What the service itself says it cannot see of its child: not running, not beating, not the pin."""
+        """What the service itself says it cannot see of its child: not running, not beating, not the engine carried."""
         blind = []
         if self.child is None:
             why = "the service stopped" if self.stopping else (self.last_end or "not started")

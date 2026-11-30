@@ -424,3 +424,26 @@ def test_status_says_the_age_of_the_service_s_word_and_an_old_word_of_running_is
     code, lines = agent.Agent(s.home).status()
     assert code == agent.ENGINE_NOT_KNOWN and any("is NOT known" in line for line in lines)
     s.stop()
+
+
+class _Started:
+    pid = 4242
+
+    def poll(self):
+        return None
+
+
+def test_b6_the_bound_s_flag_goes_only_to_the_engine_its_bundle_carried_and_a8_says_the_other_watches_unbound(
+        tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(service.subprocess, "Popen", lambda command, **kwargs: started.append(list(command)) or _Started())
+    head = [sys.executable] + list(service.ENGINE_COMMAND)
+    for version, flagged in ((carried.VERSION, True), ("0.17.0", False)):
+        s = service.Supervisor(str(tmp_path / ("agent-" + version)), version=lambda v=version: v, out=io.StringIO())
+        s.start()
+        assert started[-1][:len(head)] == head
+        assert (started[-1][len(head):] == list(service.RECORD_FLAG)) is flagged and len(started[-1]) in (
+            len(head), len(head) + 2)
+        assert s.command[-2:] == list(service.RECORD_FLAG)   # the command kept is the carried engine's
+    assert s.not_pin.startswith("the engine installed is 0.17.0, not the one this endpoint's bundle carried")
+    assert s.not_pin.endswith("its record of rounds without a bound")

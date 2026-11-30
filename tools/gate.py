@@ -23,7 +23,7 @@ import site
 import subprocess
 import sys
 import sysconfig
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 HANDOFF = "HANDOFF.md"
 HANDOFF_MAX_LINES = 30
@@ -65,8 +65,11 @@ NOT_SEEN = (
     "the engine's files against its base",
 )
 ENGINE_NOT_CHECKED = (
-    "not seen: " + NOT_SEEN[-1] + " - check (e) reads the version the tree's engine says and what this Python has "
-    "installed; the digests of engine/BASE.sha256 are held by a test of the tests' run, not by this check"
+    "not seen: " + NOT_SEEN[-1] + " - check (e) compares two strings of the tree (the version engine/raqib/__init__.py "
+    "says and raqib2/engine.py's) and looks for a distribution or a top-level module raqib in this Python's install "
+    "folders: an engine reached by a .pth file or by PYTHONPATH is not seen; whether the engine the service or a "
+    "bundle runs is the tree's is not seen; a version is not a digest of code. The digests of engine/BASE.sha256 and "
+    "engine/ALLOWED are held by check (c); the engine's files against BASE.sha256 by a test of the tests' run"
 )
 UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
 # ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; elsewhere the gate
@@ -109,10 +112,21 @@ KIND_RE = re.compile(r": '.*'\Z")
 # under engine/; the skips of that run alone are counted and said, never those of this repository's own tests.
 MAIN = "main"
 ENGINE_RUN_NONE = "not seen: the engine's own tests - this tree holds no engine/tests/"
-ENGINE_RUN_NOT = ("not seen: the engine's own tests (engine/tests/) - not run: %s (ADR-0006 A-3: they are run where "
-                  "the tree differs from main under engine/)")
+ENGINE_RUN_NOT = ("not seen: the engine's own tests (engine/tests/) - not run: %s (ADR-0006 B-3: they are run where "
+                  "the working tree differs from main under engine/, in pyproject.toml or in tools/gate.py, or where "
+                  "main is not found); %d test files of the engine are not brought, each named in engine/LEFT")
 ENGINE_SKIPPED = ("not seen: %d of the engine's own tests, skipped by the engine itself on this system (tests of "
-                  "other systems), and %d deselected, each named with its reason in engine/LEFT (ADR-0006 A-3)")
+                  "other systems; at most %d held), %d deselected and %d test files not brought, each named with its "
+                  "reason in engine/LEFT (ADR-0006 A-3, B-3)")
+ENGINE_TRIGGER = ("engine", "pyproject.toml", "tools/gate.py")   # B-3: what the engine's run depends on
+# B-2: the lists fixed at the engine's bringing (ADR-0006 P1.6c), held here and not by the tree's own tests alone.
+BASE_LIST = "engine/BASE.sha256"
+ENGINE_DOCUMENTS = ("engine/README.md", "engine/docs/GUIDE.md")   # C-1: documents, read as docs/ is
+ALLOWANCE_DIGEST = "a6f8d908ad70eb47a3a3399e4f39c9e42eb69388c00d44819ca54e94c775030b"
+ALLOWANCE_LINES = 595
+BASE_DIGEST = "eaaba7e27958b4735beb44fae7c9d3daa95cb28dd712635adc4c0aaddad16a8b"
+FIXED = (ALLOWANCE_DIGEST, ALLOWANCE_LINES, BASE_DIGEST)
+ENGINE_SKIPS_MOST = 110   # B-3: the engine's own skips, measured on Linux (2026-11-30); more fails the run
 LEFT = "engine/LEFT"   # A-3: the engine's tests not brought, and those brought and not run, each with its reason
 
 TITLE_A = "(a) HANDOFF.md is at most 30 lines"
@@ -202,10 +216,26 @@ def check_handoff(root, files, links=()):
 
 
 # --- (b) ---------------------------------------------------------------------------------------------------------
+def engine_documents(root):
+    """ADR-0006 C-1: the engine's two documents, read as docs/ is read, each only while its digest is the one
+    engine/BASE.sha256 holds for it (the base's own list, held by check (c))."""
+    held = {}
+    for raw in _lines(_read(root, BASE_LIST) or b""):
+        digest, _sep, path = raw.decode("ascii", "replace").partition("  ")
+        held[path] = digest
+    found = set()
+    for path in ENGINE_DOCUMENTS:
+        data = _read(root, path)
+        if data is not None and held.get(path) == line_digest(data):
+            found.add(path)
+    return found
+
+
 def check_ascii(root, files, links=()):
     offences, read = [], 0
+    documents = engine_documents(root)
     for path in files:
-        if path.startswith(ASCII_FREE):
+        if path.startswith(ASCII_FREE) or path in documents:
             continue
         if not path.isascii():
             offences.append("%s: its path is not ASCII" % path)
@@ -375,36 +405,63 @@ def line_digest(raw):
 
 
 def allowance_of(path, data):
-    """A-1: (digest of the line, path, kind) of every line of a file's text that check (c) finds."""
-    found = set()
+    """A-1, B-2: {(digest of the line, path, kind): how many lines of the file hold it} for every line of a file's
+    text that check (c) finds."""
+    found = Counter()
     for _number, raw in _numbered(data):
-        for reason in name_offences(raw.decode("utf-8")):
-            found.add((line_digest(raw), path, kind_of(reason)))
+        for kind in sorted({kind_of(reason) for reason in name_offences(raw.decode("utf-8"))}):
+            found[(line_digest(raw), path, kind)] += 1
     return found
 
 
 def allowance_text(entries):
-    return "".join("%s  %s  %s\n" % entry for entry in sorted(entries, key=lambda e: (e[1], e[0], e[2])))
+    return "".join("%s  %s  %d  %s\n" % (digest, path, count, kind) for (digest, path, kind), count in
+                   sorted(entries.items(), key=lambda item: (item[0][1], item[0][0], item[0][2])))
 
 
 def read_allowance(root):
-    """A-1: the allowance, a set of (digest, path, kind); empty where the tree holds none. A line not of its form
-    raises: the check fails, it never passes more."""
+    """A-1, B-2: the allowance, {(digest, path, kind): count}; empty where the tree holds none. A line not of its
+    form raises: the check fails, it never passes more."""
     data = _read(root, ALLOWANCE)
     if data is None:
-        return frozenset()
-    entries = set()
+        return {}
+    entries = {}
     for number, raw in _numbered(data):
-        parts = raw.decode("ascii").split("  ", 2)
-        if len(parts) != 3 or not re.fullmatch("[0-9a-f]{64}", parts[0]) or not parts[1].startswith(ENGINE_DIR):
+        parts = raw.decode("ascii").split("  ", 3)
+        if (len(parts) != 4 or not re.fullmatch("[0-9a-f]{64}", parts[0]) or not parts[1].startswith(ENGINE_DIR)
+                or not re.fullmatch("[1-9][0-9]{0,5}", parts[2]) or (parts[0], parts[1], parts[3]) in entries):
             raise ValueError("%s:%d: not a line of the allowance" % (ALLOWANCE, number))
-        entries.add(tuple(parts))
-    return frozenset(entries)
+        entries[(parts[0], parts[1], parts[3])] = int(parts[2])
+    return entries
 
 
-def check_names(root, files, links=()):
-    offences, read, passed = [], 0, set()
-    allowance = read_allowance(root)
+def lists_offences(root, fixed):
+    """B-2: engine/ALLOWED and engine/BASE.sha256 are those fixed at the engine's bringing - their digests, and the
+    allowance's count of lines, as this file holds them."""
+    allowance_digest, allowance_lines, base_digest = fixed
+    found = []
+    data = _read(root, ALLOWANCE)
+    if data is None:
+        found.append("%s: absent; the allowance fixed at the engine's bringing is held by the gate" % ALLOWANCE)
+    else:
+        if line_digest(data) != allowance_digest:
+            found.append("%s: its digest is not the one fixed at the engine's bringing (ADR-0006 B-2)" % ALLOWANCE)
+        if len(_lines(data)) != allowance_lines:
+            found.append("%s: %d lines, not the %d fixed at the engine's bringing (ADR-0006 B-2)" % (
+                ALLOWANCE, len(_lines(data)), allowance_lines))
+    data = _read(root, BASE_LIST)
+    if data is None:
+        found.append("%s: absent; the base's digests fixed at the engine's bringing are held by the gate" % BASE_LIST)
+    elif line_digest(data) != base_digest:
+        found.append("%s: its digest is not the one fixed at the engine's bringing (ADR-0006 B-2)" % BASE_LIST)
+    return found
+
+
+def check_names(root, files, links=(), fixed=None):
+    offences, read, passed, used, allowance = [], 0, set(), Counter(), {}
+    if any(path.startswith(ENGINE_DIR) for path in files):
+        offences.extend(lists_offences(root, FIXED if fixed is None else fixed))
+        allowance = read_allowance(root)
     for path in files:
         for reason in name_offences(path):
             offences.append("%s: in its path: %s" % (path, reason))
@@ -422,10 +479,18 @@ def check_names(root, files, links=()):
             continue
         read += 1
         for number, raw in _numbered(data):
-            for reason in name_offences(raw.decode("utf-8")):
-                if path.startswith(ENGINE_DIR) and (line_digest(raw), path, kind_of(reason)) in allowance:
+            reasons = name_offences(raw.decode("utf-8"))
+            if reasons and allowance and path.startswith(ENGINE_DIR):
+                allowed = set()
+                for kind in sorted({kind_of(reason) for reason in reasons}):
+                    key = (line_digest(raw), path, kind)
+                    used[key] += 1
+                    if used[key] <= allowance.get(key, 0):   # B-2: no more often than the base held it
+                        allowed.add(kind)
+                if allowed:
                     passed.add((path, number))
-                    continue
+                reasons = [reason for reason in reasons if kind_of(reason) not in allowed]
+            for reason in reasons:
                 offences.append("%s:%d: %s" % (path, number, reason))
     result = _result(TITLE_C, offences, read)
     if passed:
@@ -589,19 +654,28 @@ def run_engine_tests(root):
 
 
 def engine_differs(root, git="git", main=MAIN):
-    """A-3: (True, words) where the tracked tree differs from main under engine/, (False, words) where it does not,
-    (None, words) where git cannot tell - and then the run is made."""
+    """B-3: (True, words) where the working tree - what git tracks and what it does not - differs from main under
+    engine/, in pyproject.toml or in tools/gate.py; (False, words) where it does not; (None, words) where git cannot
+    tell, as where main is not found - and then the run is made."""
+    where = "under engine/, in pyproject.toml or in tools/gate.py"
     try:
-        done = subprocess.run([git, "-C", root, "diff", "--cached", "--quiet", main, "--", "engine"],
+        done = subprocess.run([git, "-C", root, "diff", "--quiet", main, "--"] + list(ENGINE_TRIGGER),
                               capture_output=True, env=_git_env())
+        if done.returncode == 0:
+            others = subprocess.run([git, "-C", root, "ls-files", "--others", "--exclude-standard", "-z", "--"]
+                                    + list(ENGINE_TRIGGER), capture_output=True, env=_git_env())
     except OSError as exc:
         return None, "git cannot be run (%s)" % type(exc).__name__
-    if done.returncode == 0:
-        return False, "the tree does not differ from %s under engine/" % main
     if done.returncode == 1:
-        return True, "the tree differs from %s under engine/" % main
-    return None, "whether the tree differs from %s under engine/ cannot be told (git says: %s)" % (
-        main, _first_line(done.stderr))
+        return True, "the working tree differs from %s %s" % (main, where)
+    if done.returncode != 0:
+        return None, "whether the working tree differs from %s %s cannot be told (git says: %s)" % (
+            main, where, _first_line(done.stderr))
+    if others.returncode != 0:
+        return None, "the files git does not track cannot be listed (git says: %s)" % _first_line(others.stderr)
+    if others.stdout.strip(b"\0"):
+        return True, "the working tree holds files git does not track %s" % where
+    return False, "the working tree does not differ from %s %s" % (main, where)
 
 
 def _summary(output):
@@ -632,15 +706,19 @@ def _our_tests(root, runner, pytest_found):
     return Result(False, TITLE_F, "the tests do not pass (pytest exit %d): %s" % (code, summary), offences)
 
 
-def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differs=None):
+def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differs=None, skips_most=None):
     """This repository's tests, which refuse a skip; then, where A-3 asks it, the engine's own run, whose skips
     (tests of other systems) are counted and said in a line of what was not seen."""
     ours = _our_tests(root, runner, pytest_found)
     if not os.path.isdir(os.path.join(root, "engine", "tests")):
         return ours._replace(unseen=ENGINE_RUN_NONE)
+    left = read_left(root)
+    ids = sum(1 for name, _why in left if "::" in name)
+    files = len(left) - ids
+    skips_most = ENGINE_SKIPS_MOST if skips_most is None else skips_most
     changed, why = (differs or engine_differs)(root)
     if changed is False:
-        return ours._replace(unseen=ENGINE_RUN_NOT % why)
+        return ours._replace(unseen=ENGINE_RUN_NOT % (why, files))
     code, output = (engine_runner or run_engine_tests)(root)
     lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
@@ -652,10 +730,16 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     detail = "%s; the engine's own run (engine/; %s): %s" % (ours.detail, why, summary)
     if not engine_ok:
         detail += " - the engine's run does not pass (pytest exit %d)" % code
+    if deselected != ids:   # B-3: --deselect is a prefix; the count holds it to engine/LEFT's ids
+        engine_ok = False
+        detail += " - %d deselected, not the %d ids engine/LEFT names" % (deselected, ids)
+    if skipped > skips_most:
+        engine_ok = False
+        detail += " - %d skipped by the engine, past the %d the gate holds" % (skipped, skips_most)
     offences = ours.offences + tuple("engine/tests: " + line for line in lines
                                      if line.startswith(("FAILED ", "ERROR ")))
     return Result(ours.ok and engine_ok, TITLE_F, detail, offences,
-                  ENGINE_SKIPPED % (skipped, deselected) if skipped or deselected else None)
+                  ENGINE_SKIPPED % (skipped, skips_most, deselected, files))
 
 
 # --- (g) ---------------------------------------------------------------------------------------------------------

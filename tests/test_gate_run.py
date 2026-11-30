@@ -49,8 +49,7 @@ def test_the_lines_before_the_verdict_say_what_is_not_seen_word_for_word_one_eac
         assert unseen == list(gate.UNSEEN_LINES)
         for line, words in zip(unseen, A_10):
             assert line.startswith("not seen: " + words), line
-        assert unseen[-1].endswith("the digests of engine/BASE.sha256 are held by a test of the tests' run, not by "
-                                   "this check")
+        assert unseen[-1].endswith("the engine's files against BASE.sha256 by a test of the tests' run")
 
 
 def test_an_offence_is_red_with_its_file_and_line(make_tree, green_kwargs):
@@ -160,6 +159,9 @@ def green_tree(make_tree):
     files["raqib2/engine.py"] = engine_file()
     with open(os.path.join(ROOT, "engine", "raqib", "__init__.py"), encoding="ascii") as handle:
         files["engine/raqib/__init__.py"] = handle.read()   # the tree's engine says its version; no engine/tests/
+    for name in ("ALLOWED", "BASE.sha256"):   # B-2: a tree that holds engine/ holds the lists the gate fixes
+        with open(os.path.join(ROOT, "engine", name), encoding="ascii") as handle:
+            files["engine/" + name] = handle.read()
     files["tests/test_one.py"] = "def test_one():\n    assert True\n"
     return make_tree(files)
 

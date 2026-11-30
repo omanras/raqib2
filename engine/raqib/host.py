@@ -155,6 +155,7 @@ import hashlib
 import io
 import json
 import os
+import stat
 import sys
 import tempfile
 import threading
@@ -303,6 +304,7 @@ STATE_SUFFIX = ".watch.json"
 # at most twice the bound lies on the disk; each turning is said in the notes (and so in the events), with what was
 # dropped, its first and its last round.
 RECORD_MOST = 32 << 20
+RECORD_LEAST = 64 << 10            # B-5: a bound below this is refused (each turning is a note the state carries)
 OLDER_SUFFIX = ".1"
 TURNS_KEPT = 10                    # the latest turnings the state carries
 QUIET = "quiet"                    # M7.8 (P-2): a tree whose root is in the round's process sample and does not talk
@@ -1735,6 +1737,34 @@ def judge_source(rules, records):
 NOT_RUN = ("not-evaluated", "disabled")
 
 
+START_AT_ONE = "seqs start at 1 (a cited seq is still one line with this run's id)"
+
+
+class NotRegular(OSError):
+    """Raqib 2, ADR-0006 B-5: what lies at a record's name is not a regular file; it is not read."""
+
+
+def open_regular(path):
+    """B-5: a file of the record opened for reading only where it is a regular file, never waiting on what is
+    not one (a pipe is opened without waiting, then refused)."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise NotRegular("%s is not a regular file" % path)
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def record_size(path):
+    """B-5: the record's size for the state, or None where it cannot be read."""
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return None
+
+
 def _round_of(raw):
     """Raqib 2, ADR-0006 decision 4: {"run", "round", "first_seq", "last_seq"} of a round record's line, or None
     for a line that is not one."""
@@ -1755,16 +1785,18 @@ def _round_of(raw):
 def record_ends(path, most=TAIL_BYTES):
     """Raqib 2, ADR-0006 decision 4: what a file of the record holds, read from its first and its last `most`
     bytes: {"bytes", "first", "last"}, first and last each the round record of _round_of or None; None where the
-    file is absent or cannot be read."""
+    file is absent; {"unread": why} where it cannot be read or is not a regular file (B-5)."""
     try:
-        with open(path, "rb") as f:
+        with open_regular(path) as f:
             head = f.read(most)
             f.seek(0, os.SEEK_END)
             size = f.tell()
             f.seek(max(0, size - most))
             tail = f.read()
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        return {"unread": str(exc) if isinstance(exc, NotRegular) else (exc.strerror or str(exc))}
     heads = [p for p in head.split(b"\n") if p.strip()]
     tails = [p for p in tail.split(b"\n") if p.strip()]
     if size > most:   # a part cut by the read is not a line
@@ -1775,7 +1807,9 @@ def record_ends(path, most=TAIL_BYTES):
 
 
 def ends_words(ends):
-    """The words of record_ends(): its bytes, and its first and last round."""
+    """The words of record_ends(): its bytes, and its first and last round; or why it was not read."""
+    if ends.get("unread"):
+        return "not read: %s" % ends["unread"]
     if not ends["first"] or not ends["last"]:
         return "%d bytes, no round record read in them" % ends["bytes"]
     return "%d bytes, from run %s round %s (seq %s) to run %s round %s (seq %s)" % (
@@ -2338,9 +2372,11 @@ class HostWatch:
         self.deadline_seconds = DEADLINE_FACTOR * self.every if deadline is None else deadline
         self.rounds_max = rounds_max
         self.record_most = RECORD_MOST if record_most is None else record_most   # Raqib 2, ADR-0006 decision 4
-        if isinstance(self.record_most, bool) or not isinstance(self.record_most, int) or self.record_most < 1:
-            raise HostError("--record-most: the bound of the record of rounds is a whole number of bytes from 1,"
-                            " not %r" % (record_most,))
+        if (isinstance(self.record_most, bool) or not isinstance(self.record_most, int)
+                or self.record_most < RECORD_LEAST):
+            raise HostError("--record-most: the bound of the record of rounds is a whole number of bytes from %d,"
+                            " not %r" % (RECORD_LEAST, record_most))
+        self.record_retry_at = None  # B-5: after a turning that failed, the size at which it is tried again
         self.record_turned = 0       # the record's turnings in this watch
         self.record_turns = []       # the latest TURNS_KEPT of them, each with what it kept and what it dropped
         self.out, self.err = out, err
@@ -2592,24 +2628,58 @@ class HostWatch:
     def _resume(self):
         """The last seq of rounds.jsonl, read from its last good line at the
         start; 0 when there is none. A last line that does not parse is a
-        hole, and seqs continue after the last good line. Raqib 2, ADR-0006 decision 4: where the
-        record is absent or empty (a turning just made), seqs continue after the older file's last round."""
-        if not os.path.exists(self.rounds_path) or os.path.getsize(self.rounds_path) == 0:
-            older = record_ends(self.rounds_path + OLDER_SUFFIX)
-            if older and older["last"] and older["last"]["last_seq"] is not None:
-                return older["last"]["last_seq"]
+        hole, and seqs continue after the last good line. Raqib 2, ADR-0006 decision 4 and B-5: wherever the record
+        gives no good line (absent, empty, torn, unreadable, not a regular file), seqs continue after the older
+        file's last round; a start from 1 while an older file lies there is a hole. A record absent or empty beside
+        an older file says once what the older holds: a turning whose saying a crash lost is said at this start."""
+        older = self.rounds_path + OLDER_SUFFIX
+        last, kind, head, size, bad = self._resume_record()
+        if last is not None:
+            if bad:
+                self._hole(self.t0, "rounds-corrupt", "the last %d line(s) of %s are not round records (a torn"
+                           " or foreign write): seqs continue after the last good line, seq %d" % (
+                               bad, self.rounds_path, last))
+            return last
+        if not os.path.lexists(older):
+            if kind:
+                self._hole(self.t0, kind, head + START_AT_ONE)
+            return 0
+        ends = record_ends(older)
+        if size == 0 and ends is not None:
+            self.notes.append("the record of rounds was turned over before this start and its saying is not on the"
+                              " record (%s is absent or empty): %s holds %s" % (self.rounds_path, older,
+                                                                              ends_words(ends)))
+            self._say(self.t0, "NOTE %s" % self.notes[-1])
+        n = ends["last"]["last_seq"] if ends is not None and ends.get("last") else None
+        if n is not None:
+            if kind:
+                self._hole(self.t0, kind, head + "seqs continue after the last round of %s, seq %d" % (older, n))
+            return n
+        self._hole(self.t0, "rounds-older-unread", "%s gives no good line, and %s beside it gives no round to"
+                   " continue from (%s): %s" % (self.rounds_path, older, ends_words(ends) if ends else "absent",
+                                                 START_AT_ONE))
+        if kind:
+            self._hole(self.t0, kind, head + START_AT_ONE)
+        return 0
+
+    def _resume_record(self):
+        """(the last seq or None, a hole's kind or None, its words before what follows, the record's size or
+        None, the lines after the last good one that are not round records), of rounds.jsonl at the start."""
         try:
-            with open(self.rounds_path, "rb") as f:
-                f.seek(0, os.SEEK_END)
-                size = f.tell()
-                f.seek(max(0, size - TAIL_BYTES))
-                data = f.read()
+            f = open_regular(self.rounds_path)
         except FileNotFoundError:
-            return 0
+            return None, None, None, 0, 0
+        except NotRegular:
+            return None, "rounds-not-a-file", "%s is not a regular file at the start, and is not read: " % (
+                self.rounds_path), None, 0
         except OSError as exc:
-            self._hole(self.t0, "rounds-unreadable", "cannot read %s at the start: %s; seqs start at 1 (a cited"
-                       " seq is still one line with this run's id)" % (self.rounds_path, exc.strerror or exc))
-            return 0
+            return None, "rounds-unreadable", "cannot read %s at the start: %s; " % (
+                self.rounds_path, exc.strerror or exc), None, 0
+        with f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - TAIL_BYTES))
+            data = f.read()
         self.newline_owed = bool(data) and not data.endswith(b"\n")
         parts = [p for p in data.split(b"\n") if p.strip()]
         if size > TAIL_BYTES and parts:
@@ -2620,16 +2690,12 @@ class HostWatch:
             if last == ():         # a round record with no seq (a failed round of an older run): look further back
                 continue
             if last is not None:
-                if bad:
-                    self._hole(self.t0, "rounds-corrupt", "the last %d line(s) of %s are not round records (a torn"
-                               " or foreign write): seqs continue after the last good line, seq %d" % (
-                                   bad, self.rounds_path, last))
-                return last
+                return last, None, None, size, bad
             bad += 1
         if bad:
-            self._hole(self.t0, "rounds-corrupt", "no line of the last %d byte(s) of %s is a round record: seqs"
-                       " start at 1 (a cited seq is still one line with this run's id)" % (len(data), self.rounds_path))
-        return 0
+            return None, "rounds-corrupt", "no line of the last %d byte(s) of %s is a round record: " % (
+                len(data), self.rounds_path), size, bad
+        return None, None, None, size, 0
 
     @staticmethod
     def _last_seq_of(raw):
@@ -2961,7 +3027,7 @@ class HostWatch:
         self.round_lines.append(line)
         del self.round_lines[:-ROUNDS_KEPT]
         text = json.dumps(line, sort_keys=True, ensure_ascii=True) + "\n"
-        self._turn(len(text))
+        self._turn(len(text) + (1 if self.newline_owed else 0))   # B-5: the owed newline is counted
         try:
             with open(self.rounds_path, "a", encoding="ascii", newline="\n") as f:
                 f.write(("\n" if self.newline_owed else "") + text)
@@ -2975,12 +3041,15 @@ class HostWatch:
         """Raqib 2, ADR-0006 decision 4: where the record holds a line and `adding` bytes more would pass its
         bound, it is turned over once before the line is written: the full file becomes the one older file,
         replacing the one before, whose rounds are dropped. Said in a note (and so in an event) with what the older
-        file now holds and what was dropped, each by its first and last round; a turning that fails is a hole."""
+        file now holds and what was dropped, each by its first and last round. B-5: a turning that fails is a hole,
+        said once, and is tried again only after as much growth again; the state says the record's size."""
         try:
             size = os.path.getsize(self.rounds_path)
         except OSError:
             return
         if size == 0 or size + adding <= self.record_most:
+            return
+        if self.record_retry_at is not None and size < self.record_retry_at:
             return
         older = self.rounds_path + OLDER_SUFFIX
         dropped, kept = record_ends(older), record_ends(self.rounds_path)
@@ -2988,11 +3057,13 @@ class HostWatch:
         try:
             os.replace(self.rounds_path, older)
         except OSError as exc:
+            self.record_retry_at = size + self.record_most
             detail = "cannot turn %s over into %s: %s; the record grows past its bound of %d bytes" % (
                 self.rounds_path, older, exc.strerror or exc, self.record_most)
             if not any(h["detail"] == detail for h in self.holes):
                 self._hole(now, "rounds-unturned", detail)
             return
+        self.record_retry_at = None
         self.newline_owed = False
         self.record_turned += 1
         self.record_turns.append({"at": self.at(now), "bytes": size, "older": older, "kept": kept,
@@ -6132,7 +6203,8 @@ class HostWatch:
             "every_seconds": self.every, "window_seconds": self.window, "deadline_seconds": self.deadline_seconds,
             "rounds_max": self.rounds_max, "platform": self.platform,
             "record": {"path": self.rounds_path, "older": self.rounds_path + OLDER_SUFFIX,
-                       "most_bytes": self.record_most, "turned": self.record_turned, "turns": self.record_turns},
+                       "most_bytes": self.record_most, "turned": self.record_turned, "turns": self.record_turns,
+                       "bytes": record_size(self.rounds_path)},
             "host": {"rounds": self.rounds, "applied": self.applied, "reader": reader,
                      "last_round": self._public(self.last_round),
                      "history_round": self.history_round,

@@ -68,7 +68,7 @@ TOKEN = re.compile(r"([0-9a-f]{32})\.([A-Za-z0-9_-]{32,128})\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 # What the agent may say; the last two are the endpoint's service's (ADR-0005 decision 1): the engine's watch ended
 # (a death, said at once), and the service stopped with its child.
-# ADR-0005 A-4 and A-8: and the engine's watch alive and not beating; the engine installed not the pin.
+# ADR-0005 A-4 and A-8: and the engine's watch alive and not beating; the engine installed not the one its bundle carried.
 GAP_KINDS = ("cut short", "replaced", "gone", "too long", "dropped", "ahead", "engine ended", "service stopped",
              "engine silent", "engine version")
 ORGANISATION = "(the endpoints' API)"   # the organisation's name an API attempt is counted under
