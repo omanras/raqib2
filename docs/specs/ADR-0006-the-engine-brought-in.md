@@ -108,3 +108,19 @@ machine of ours.
   root's README gives the by-hand commands as they now are. The tests the packet names.
 - B-9 (the workflow; Q3). The three systems' workflow is the Table's to change at the merge: its time, the whole
   history it needs to find main, and its words.
+
+## Amendment C (the Table, 2026-11-30) - the builder's second stop answered: the engine's two documents
+
+The builder of P1.6c stopped rightly: the public README, brought as B-1 rules, holds letters that are not ASCII,
+and nothing allowed the gate to pass it (docs/review/2026-11-30-P1.6c-questions.md on its branch).
+
+- C-1 (the engine's documents are documents). Two documents of the public repository are read by the engine's
+  unit tests when they are loaded: its README.md and its docs/GUIDE.md. Both are brought byte for byte, to
+  engine/README.md and engine/docs/GUIDE.md. CLAUDE.md rule 12 keeps every file ASCII outside docs/, because
+  documents may hold other letters; these two are documents, and the gate's check of ASCII reads them as it
+  reads docs/ - those two files, by name, held unchanged by the base's digests - and every other file under
+  engine/ as before. B-1's list gains docs/GUIDE.md.
+- C-2 (the bringing ends here). Nothing more of the public repository is brought. A test file that still cannot
+  be loaded for want of the rig is left out, named. A test that fails for want of the public repository's other
+  papers, tools, workflow or packaging file is deselected, named with its need; the gate holds their count
+  (B-3). What then runs is the engine's tests of the engine.
