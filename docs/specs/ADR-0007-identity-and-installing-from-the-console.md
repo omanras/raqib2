@@ -93,3 +93,16 @@ The packet is docs/review/2026-11-30-P1.7.md.
 - A-9 (confirmed, and recorded). Q2: behind `--origin` no script is made, and the page says the by-hand way. Q5,
   Q6 as built. Q8: a console that holds a bundle of another number says it has none - a test. A machine cloned
   and enrolled again under its name gives no finding today: recorded for the task that follows enrolments.
+
+## Amendment B (the Table, 2026-12-01) - as it landed (0.7.0): the fixes' readings, taken
+
+- A-5 is judged against every hardware address, not locally administered, that the endpoint has named (the last
+  sixty-four), not the last beat's alone: a machine that changes its one such interface raises the alarm once,
+  at the first change.
+- A-4 is lenient for the identity and the local address alone; a beat whose other parts are not of their form is
+  refused whole, as before.
+- A-7's five fetches count the script and the bundle together. A-1 reads the certificate's alternative names
+  alone, not its common name.
+- A folder of bundles left in the console's state by an install made between 0.6.0 and 0.7.0 is not touched; it
+  goes with the state at a purge. No such install is known but the field's own.
+- The workflow is not read: GitHub still starts no job on this repository (the account's billing).
