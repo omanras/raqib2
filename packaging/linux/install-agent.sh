@@ -11,7 +11,7 @@
 # installs from that copy alone. The Python is the system's own, /usr/bin/python3 (3.11 or later), refused where
 # it or a folder above it is not root's or can be written by others; every call of it is isolated and with a
 # clean environment. It makes a virtual environment /opt/raqib2/agent from the bundle's wheels alone (raqib2 and
-# the engine at its pin; made under a new name, marked, then put in its place); the agent's home
+# the engine its bundle carried, built from engine/; made under a new name, marked, then put in its place); the agent's home
 # /var/lib/raqib2-agent (0700), the engine's home inside it; enrols with the token in FILE where one is given (it
 # stands on no command line), or else installs the service to wait unenrolled, which `raqib2 agent status`
 # says; the unit raqib2-agent.service, hardened as far as the engine's reading allows and said in the unit where

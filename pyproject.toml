@@ -1,12 +1,11 @@
 [project]
 name = "raqib2"
-version = "0.5.0"
+version = "0.6.0"
 description = "Raqib for an organisation: an agent on each endpoint and a console on a server of its own."
 requires-python = ">=3.11"
-# The one dependency: the engine at the repository and the commit raqib2/engine.py names (ADR-0001, decision 1).
-dependencies = [
-    "raqib @ git+https://github.com/omanras/raqib@b9b4e8b7ec454c3127799d6abc9a049938947d1b",
-]
+# No dependency: the engine is this tree's, under engine/ (ADR-0006 with its Amendment A). The endpoint's bundle
+# carries a wheel of it built from there, and the tests import it from there (pythonpath, below).
+dependencies = []
 
 [project.optional-dependencies]
 # pytest at one exact version; the workflow reads it from here as it reads the engine (ADR-0001, A-11). httpx: what
@@ -22,10 +21,14 @@ postgresql = ["psycopg==3.3.9", "psycopg-binary==3.3.9"]
 [project.scripts]
 raqib2 = "raqib2.cli:main"
 
+# Named, not found: the tree holds the engine's package too, under engine/, which is not raqib2's (ADR-0006 A-2).
+[tool.setuptools]
+packages = ["raqib2", "raqib2.server"]
+
 # ADR-0003: the console's templates and its stylesheet are package data, read relative to raqib2/server/web.py.
 [tool.setuptools.package-data]
 "raqib2.server" = ["templates/*.html", "static/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "tools"]
+pythonpath = [".", "tools", "engine"]

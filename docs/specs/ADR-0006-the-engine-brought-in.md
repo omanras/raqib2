@@ -124,3 +124,16 @@ and nothing allowed the gate to pass it (docs/review/2026-11-30-P1.6c-questions.
   be loaded for want of the rig is left out, named. A test that fails for want of the public repository's other
   papers, tools, workflow or packaging file is deselected, named with its need; the gate holds their count
   (B-3). What then runs is the engine's tests of the engine.
+
+## Amendment D (the Table, 2026-11-30) - as it landed: what is not yet tested here, and the workflow
+
+- D-1. Four files of the engine's unit tests cannot be loaded here for want of one more paper of the public
+  repository (its threat model): the tests of its tree, its cross rules, its demands, and of its documents. C-2
+  ended the bringing, and stands. Until a task of its own brings what they need and they run here, nothing of
+  the engine that those tests hold - its rules' tree, cross and demands - is changed.
+- D-2. Two of the engine's own tests of its version's form are deselected: decision 3 replaced the form.
+- D-3. The count of the engine's own skips that the gate holds was measured on Linux. On another system it is
+  another count: the engine's run is made on Linux alone until each is measured.
+- D-4. The three systems' workflow still installs an engine by a pin that is gone, within ten minutes. It is
+  changed, with the tests that hold its shape, by the next task; until then its jobs would fail, and no merge
+  rests on them.

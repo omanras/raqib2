@@ -1,11 +1,14 @@
-"""The engine Raqib 2 is built on, named by a commit (ADR-0001, decision 1).
+"""The engine Raqib 2 is built on: its code is in this tree, under engine/ (ADR-0006 with its Amendment A; D-9).
 
-Three words: the repository, the commit (forty hex digits), and the version that commit says of itself.
-pyproject.toml holds the one dependency, the engine at this repository and this commit, and a test ties the two
-files so that neither moves alone. The pin moves only by a commit of the Table's that names the Raqib changelog
-entry it moves to; never a branch, a tag alone, or a range of versions. Nothing of the engine is copied here.
+It was brought from the public repository at one commit, byte for byte, and is developed here from then on: what
+it is, is that base (engine/BASE.sha256) and the changes this repository's ADRs name. Its version says both: the
+base's version and this repository's own count of changes, BASE + "+r2." + CHANGES. engine/raqib/__init__.py says
+the same; the gate's check (e) and a test hold the two equal. There is no pin: nothing is fetched or installed from
+the public repository, and the endpoint's bundle carries a wheel of the engine built from engine/.
 """
 
-REPOSITORY = "https://github.com/omanras/raqib"
-COMMIT = "b9b4e8b7ec454c3127799d6abc9a049938947d1b"
-VERSION = "0.17.0"
+REPOSITORY = "https://github.com/omanras/raqib"          # where the base came from, once
+COMMIT = "5ed39bd2a619bf5585da7fc131891926ed43b02a"      # the base's commit (ADR-0006 decision 1)
+BASE = "0.19.0"                                           # the version the base says of itself
+CHANGES = 1                                               # ADR-0006 decision 4: the record of rounds bounded
+VERSION = "0.19.0+r2.1"

@@ -1,4 +1,4 @@
-# HANDOFF - none open  (0.5.0 on main; the pause ended 2026-11-30; the task in hand is on claude/P1.6)
+# HANDOFF - none open  (0.6.0 on main: the engine brought in, its record bounded; landed 2026-11-30)
 
 Task: none on main. Do not build here.
 

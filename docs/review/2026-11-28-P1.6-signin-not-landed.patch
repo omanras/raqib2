@@ -1,0 +1,361 @@
+diff --git a/raqib2/server/store.py b/raqib2/server/store.py
+index 68afd00..912fcd1 100644
+--- a/raqib2/server/store.py
++++ b/raqib2/server/store.py
+@@ -78,8 +78,8 @@ KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq
+ SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings")   # A-4: row by row; events by count
+ NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code", "enrolment tokens",
+               "the counts of the agents' runs")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
+-INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
+-                "attempt_passed", "timer_tenants")   # ADR-0003 A-2, B-1; ADR-0004 decision 5: no tenant first
++INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "tenant_alone", "first_run_open", "first_run_take",
++                "attempt", "attempt_passed", "timer_tenants")   # ADR-0003 A-2, B-1, C-1; ADR-0004 decision 5
+ COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads")   # A-5: the methods the copy alone uses
+ CONNECT = {"postgresql": {"client_encoding": "UTF8"}, "mysql": {"charset": "utf8mb4"},
+            "mariadb": {"charset": "utf8mb4"}}   # A-2: what a product needs to give and take Unicode as it is
+@@ -790,6 +790,14 @@ class Store:
+         with self._read() as c:
+             return c.execute(select(TENANTS.c.tenant).where(TENANTS.c.key == name_key(name))).scalar()
+ 
++    @_guarded
++    def tenant_alone(self):
++        """ADR-0003 C-1: the name of the one tenant where the installation holds one alone; None where it holds none
++        or several. Two rows are read at most: it never says how many, nor any name where there are several."""
++        with self._read() as c:
++            rows = c.execute(select(TENANTS.c.name).order_by(TENANTS.c.tenant).limit(2)).scalars().all()
++        return rows[0] if len(rows) == 1 else None
++
+     @_guarded
+     def first_run_open(self, code=None):
+         """Whether the installation's first run is still open: a first-run code is kept and was never taken; with
+diff --git a/raqib2/server/templates/sign_in.html b/raqib2/server/templates/sign_in.html
+index 5cac4b2..4ab3150 100644
+--- a/raqib2/server/templates/sign_in.html
++++ b/raqib2/server/templates/sign_in.html
+@@ -2,8 +2,8 @@
+ {% block body %}
+ <form method="post" action="/sign-in" class="stack">
+ <input type="hidden" name="form" value="{{ form }}">
+-<label>{{ w.SIGN_IN_ORGANISATION }}<input name="organisation" value="{{ organisation }}" required maxlength="200" autocomplete="organization"></label>
+-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="username"></label>
++{% if not alone %}<label>{{ w.SIGN_IN_ORGANISATION }}<input name="organisation" value="{{ organisation }}" required maxlength="200" autocomplete="organization"></label>
++{% endif %}<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="username"></label>
+ <label>{{ w.PASSWORD }}<input type="password" name="password" required autocomplete="current-password"></label>
+ <button type="submit">{{ w.SIGN_IN }}</button>
+ </form>
+diff --git a/raqib2/server/web.py b/raqib2/server/web.py
+index 440ad86..d390f99 100644
+--- a/raqib2/server/web.py
++++ b/raqib2/server/web.py
+@@ -19,6 +19,12 @@ began, at sign-out, and at the browser's next sign-in; an account holds at most
+ account asks the administrator's own password again (B-7). The second factor of T-7 is not built, and the
+ sign-in page says so (A-6). A page's words of success follow from the act just done, never from its address.
+ 
++Amendment C: where the installation holds one organisation alone the sign-in page asks none and shows none
++(tenant_alone, one more method of the installation's list); a sign-in is then counted and judged under that one's
++name, by the same calls and at the same cost. With several it asks, filled from ?organisation= (an address of
++the organisation's own, kept as a bookmark), else from a cookie that holds the name alone that the browser last
++signed in with; a name given there is shown as given, known or not. No page shows a list of organisations.
++
+ Decision 5, A-5, B-4 and B-5: the Fleet (whose first lines say, by counts of their own, how many endpoints of the
+ organisation are silent and how many hold a break, whatever page is shown), one endpoint, Findings (every event
+ that carries an alarm: ALARM_KINDS), the administrators' record (its page checks the entries it shows), and
+@@ -26,7 +32,7 @@ Accounts. Every read has a bound and the lists run newest first; every word is o
+ 
+ Decision 6 and B-9: bind() is the one function that binds a request to its tenant; every store call of a page
+ passes seat.tenant. Of the installation's methods the web layer calls only first_run_open, first_run_take,
+-tenant_named, attempt and attempt_passed - never the provider's list, the adding of a tenant, nor a method of
++tenant_named, tenant_alone, attempt and attempt_passed - never the provider's list, the adding of a tenant, nor a method of
+ the copy's.
+ 
+ Decision 7, B-3, B-6: Guard, round the whole app: HEADERS on every answer (and the transport header under a
+@@ -112,6 +118,8 @@ TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its us
+ TOKEN_BYTES = 32                 # the random part of a token
+ MARK = 12                        # the hexadecimal digits of a token's digest a page shows
+ SESSION_COOKIE, FORM_COOKIE = "raqib2_session", "raqib2_form"
++ORGANISATION_COOKIE = "raqib2_organisation"   # C-2: the name the browser last signed in with, alone
++ORGANISATION_KEPT = 400 * 24 * 3600   # C-2: how long a browser keeps it (the most a browser keeps a cookie)
+ FIRST_RUN_ORGANISATION = ""      # the names a first-run attempt is counted under: no organisation yet
+ TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
+ SEQ = re.compile(r"[0-9]{1,18}\Z")
+@@ -334,11 +342,11 @@ class Console:
+     def cookie_name(self, request, base):
+         return "__Host-" + base if self.secure(request) else base
+ 
+-    def set_cookie(self, request, response, base, value):
++    def set_cookie(self, request, response, base, value, max_age=None):
+         """A cookie sent only to this site (no Domain, SameSite strict), only over this scheme (Secure under a
+-        certificate or an origin), hidden from scripts (HttpOnly)."""
++        certificate or an origin), hidden from scripts (HttpOnly); kept max_age seconds where given."""
+         response.set_cookie(self.cookie_name(request, base), value, path="/", secure=self.secure(request),
+-                            httponly=True, samesite="strict")
++                            httponly=True, samesite="strict", max_age=max_age)
+ 
+     def end_cookie(self, request, response, base):
+         response.delete_cookie(self.cookie_name(request, base), path="/", secure=self.secure(request),
+@@ -474,28 +482,47 @@ class Console:
+                              tone="alarm")
+         self.store.attempt_passed(self.source(request), FIRST_RUN_ORGANISATION, admin)
+         self.closed = True
+-        return self.door(request, "sign_in.html", "sign-in", organisation=made["name"],
+-                         message=words.FIRST_RUN_DONE)
++        return self.sign_in_door(request, self.store.tenant_alone(), organisation=made["name"],
++                                 message=words.FIRST_RUN_DONE)
++
++    def sign_in_door(self, request, alone, status=200, organisation="", **values):
++        """Amendment C: the sign-in page. With one organisation alone (C-1) it asks none and shows none; with
++        several (C-2) it asks, filled with the name given."""
++        return self.door(request, "sign_in.html", "sign-in", status, alone=alone is not None,
++                         organisation="" if alone is not None else organisation, **values)
++
++    def last_organisation(self, request):
++        """C-2: the name of ?organisation=, else the name the browser last signed in with (its cookie holds that
++        name alone, percent-encoded); "" where neither is given or the cookie cannot be read."""
++        given = request.query_params.get("organisation", "")
++        if given:
++            return given[:store.NAME]
++        value = request.cookies.get(self.cookie_name(request, ORGANISATION_COOKIE), "")
++        try:
++            return urllib.parse.unquote(value, errors="strict")[:store.NAME]
++        except UnicodeDecodeError:
++            return ""
+ 
+     def sign_in(self, request, form):
+         if self.first_run():
+             return redirect("/first-run")
++        alone = self.store.tenant_alone()
+         if request.method == "GET":
+-            return self.door(request, "sign_in.html", "sign-in")
++            return self.sign_in_door(request, alone, organisation=self.last_organisation(request))
+         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
+-        organisation, name = field(form, "organisation", store.NAME), field(form, "name", store.NAME)
+-        password = field(form, "password")
++        organisation = alone if alone is not None else field(form, "organisation", store.NAME)
++        name, password = field(form, "name", store.NAME), field(form, "password")
+         wait = self.counted(request, organisation, name)
+         if wait:
+-            return self.door(request, "sign_in.html", "sign-in", 429, organisation=organisation,
+-                             message=words.sign_in_wait(wait), tone="alarm")
++            return self.sign_in_door(request, alone, 429, organisation=organisation,
++                                     message=words.sign_in_wait(wait), tone="alarm")
+         tenant = self.store.tenant_named(organisation) or store.NO_TENANT
+         account = self.store.account(tenant, name) if name_problem(name) is None else None
+         salt, kind = (account["salt"], account["kdf"]) if account else (DUMMY_SALT, kdf())
+         digest = password_digest(password[:PASSWORD_MOST], salt, kind)
+         if account is None or len(password) > PASSWORD_MOST or not same(digest, account["digest"]):
+-            return self.door(request, "sign_in.html", "sign-in", 403, organisation=organisation,
+-                             message=words.SIGN_IN_REFUSED, tone="alarm")
++            return self.sign_in_door(request, alone, 403, organisation=organisation,
++                                     message=words.SIGN_IN_REFUSED, tone="alarm")
+         self.store.attempt_passed(self.source(request), organisation, name)
+         earlier = self.bind(request)
+         if earlier is not None:
+@@ -509,6 +536,9 @@ class Console:
+         response = redirect("/fleet")
+         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
+         self.end_cookie(request, response, FORM_COOKIE)
++        if alone is None:   # C-2: the browser's last, the name alone; one organisation alone is never named to it
++            self.set_cookie(request, response, ORGANISATION_COOKIE, urllib.parse.quote(organisation, safe=""),
++                            max_age=ORGANISATION_KEPT)
+         return response
+ 
+     def sign_out(self, request, form):
+diff --git a/tests/test_server_store.py b/tests/test_server_store.py
+index 0789c39..27b4a23 100644
+--- a/tests/test_server_store.py
++++ b/tests/test_server_store.py
+@@ -585,6 +585,15 @@ def test_a_copy_s_target_is_refused_by_every_other_opening_until_its_mark_is_tak
+ 
+ # --- ADR-0003: the first run, accounts, sessions, attempts (A-2, A-3, B-1, B-10) ----------------------------------
+ 
++def test_c_1_the_one_tenant_alone_is_named_and_none_where_there_is_none_or_several(url):
++    with store.make(url) as s:
++        assert s.tenant_alone() is None
++        s.tenant_add(store.new_tenant_id(), "Alpha organisation", fx.at(0))
++        assert s.tenant_alone() == "Alpha organisation"
++        s.tenant_add(store.new_tenant_id(), "Beta organisation", fx.at(1))
++        assert s.tenant_alone() is None
++
++
+ def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
+     with store.make(url) as s:
+         assert s.first_run_open() is False
+@@ -738,6 +747,7 @@ WALK = {
+     "provider_tenants": "the installation's (A-2), the provider's own list: the ids and nothing else",
+     "tenant_add": "the installation's: the first's id or name given again is refused; the first is unchanged",
+     "tenant_named": "the installation's: a name finds its own tenant's id, and nothing else of any",
++    "tenant_alone": "the installation's (ADR-0003 C-1): the name of one tenant alone, else None - never a list",
+     "first_run_open": "the installation's: a yes or a no",
+     "first_run_take": "the installation's: a code not the one kept is refused; once taken it is void",
+     "attempt": "the installation's (B-1): waits in seconds, and nothing else",
+@@ -788,7 +798,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
+ 
+ 
+ def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
+-    assert store.INSTALLATION == ("provider_tenants", "tenant_add", "tenant_named", "first_run_open",
++    assert store.INSTALLATION == ("provider_tenants", "tenant_add", "tenant_named", "tenant_alone", "first_run_open",
+                                   "first_run_take", "attempt", "attempt_passed", "timer_tenants")
+     untenanted = {name for name in WALK
+                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
+diff --git a/tests/test_server_web.py b/tests/test_server_web.py
+index a94e7f6..f1bffe5 100644
+--- a/tests/test_server_web.py
++++ b/tests/test_server_web.py
+@@ -264,7 +264,7 @@ def test_while_the_first_run_is_open_every_page_leads_to_it_and_it_works_once(tm
+     clock.t += web.WAIT_FIRST
+     done = first_run(c, code)
+     assert done.status_code == 200 and words.FIRST_RUN_DONE in done.text
+-    assert 'value="Alpha organisation"' in done.text and len(digests) == 1
++    assert 'name="organisation"' not in done.text and len(digests) == 1   # C-1: one alone is asked nothing
+     told = c.get("/sign-in?organisation=Alpha+organisation&done=first-run")
+     assert words.FIRST_RUN_DONE not in told.text and "Alpha organisation" not in told.text   # B-10
+     assert c.get("/first-run").status_code == 404
+@@ -315,14 +315,16 @@ def test_with_no_session_every_page_leads_to_sign_in(alpha):
+     assert c.post("/sign-out", data={}).headers["location"] == "/sign-in"
+     page = c.get("/sign-in")
+     assert page.status_code == 200 and words.SECOND_FACTOR_NOT_BUILT in page.text
+-    for name in ('name="organisation"', 'name="name"', 'name="password"'):
++    for name in ('name="name"', 'name="password"'):
+         assert name in page.text
++    assert 'name="organisation"' not in page.text   # C-1: one organisation alone is asked nothing
+ 
+ 
+ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_cost(alpha, monkeypatch):
++    second(alpha["store"])   # C-2: with several the page asks
+     calls, kinds = [], []
+-    for name in ("attempt", "attempt_passed", "tenant_named", "account", "session_add", "record_add", "tenant",
+-                 "session"):
++    for name in ("attempt", "attempt_passed", "tenant_named", "tenant_alone", "account", "session_add", "record_add",
++                 "tenant", "session"):
+         method = getattr(store.Store, name)
+         monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+             self, *a, **k))
+@@ -338,7 +340,7 @@ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_c
+         seen.append(list(calls))
+     assert {a.status_code for a in answers} == {403}
+     assert {NOTICE.search(a.text).group(1) for a in answers} == {words.SIGN_IN_REFUSED}
+-    assert seen[0] == seen[1] == seen[2] == ["attempt", "tenant_named", "account"]
++    assert seen[0] == seen[1] == seen[2] == ["tenant_alone", "tenant_alone", "attempt", "tenant_named", "account"]
+     assert kinds == [alpha["store"].account(alpha["tenant"], "alpha-admin")["kdf"], web.kdf(), web.kdf()]
+ 
+ 
+@@ -709,7 +711,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
+         tree = ast.parse(handle.read())
+     calls = [c for c in store_calls(tree) if c[0] != "route"]
+     assert calls and {owner for _f, owner, _m, _a in calls} == {"self.store"}
+-    installation = {"tenant_named", "first_run_open", "first_run_take", "attempt", "attempt_passed"}
++    installation = {"tenant_named", "tenant_alone", "first_run_open", "first_run_take", "attempt", "attempt_passed"}
+     for function, _owner, method, first in calls:
+         assert method not in {"provider_tenants", "tenant_add"} | set(store.COPY), (function, method)
+         if method in store.INSTALLATION:
+@@ -780,6 +782,7 @@ def escaped(text):
+ def test_text_from_an_event_and_every_name_a_person_chose_is_shown_as_text(tmp_path, clock):
+     organisation = "Q" + QUOTE + " " + LT + "b" + GT + "organisation"
+     s, code, application = made(fx.sqlite_url(tmp_path), organisation=organisation)
++    second(s)   # C-2: with several the page asks, and shows the name typed
+     try:
+         c = client(application)
+         admin = "adm" + LT + "s" + GT + QUOTE + "x"
+@@ -874,3 +877,102 @@ def test_the_seed_fills_a_store_init_made_and_a_person_can_sign_in_to_it(tmp_pat
+         fleet = c.get("/fleet").text
+         assert escaped(words.fleet_silent(1, 3)) in fleet and escaped(words.fleet_broken(1, 3)) in fleet and fleet.count("<tr") == 4
+         assert "an agent wrote under a protected path" in c.get("/findings").text
++
++
++# --- ADR-0003 Amendment C: the sign-in page and the organisation --------------------------------------------------
++
++def second(s, name="Beta organisation"):
++    """A second organisation of the installation, as a provider adds one, with its administrator."""
++    tenant = store.new_tenant_id()
++    s.tenant_add(tenant, name, web.now())
++    add_account(s, tenant, "beta-admin", "administrator")
++    return tenant
++
++
++def kept_cookie(answer):
++    return [h for h in answer.headers.get_list("set-cookie") if h.startswith(web.ORGANISATION_COOKIE + "=")]
++
++
++def test_c_1_with_one_organisation_alone_the_page_asks_none_shows_none_and_names_none_to_the_browser(alpha):
++    c = client(alpha["app"])
++    page = c.get("/sign-in?organisation=Some+other+organisation")
++    assert page.status_code == 200 and 'name="organisation"' not in page.text
++    assert "Alpha organisation" not in page.text and "Some other organisation" not in page.text
++    assert 'name="name"' in page.text and 'name="password"' in page.text
++    done = c.post("/sign-in", data={"form": form_of(page), "name": "alpha-admin", "password": PASSWORD})
++    assert done.status_code == 303 and done.headers["location"] == "/fleet" and kept_cookie(done) == []
++    assert c.get("/fleet").status_code == 200
++
++
++def test_c_1_with_one_alone_every_failure_has_one_answer_the_same_calls_and_the_same_cost(alpha, monkeypatch):
++    calls, kinds = [], []
++    for name in ("attempt", "attempt_passed", "tenant_named", "tenant_alone", "account", "session_add",
++                 "record_add", "tenant", "session"):
++        method = getattr(store.Store, name)
++        monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
++            self, *a, **k))
++    real = web.password_digest
++    monkeypatch.setattr(web, "password_digest", lambda p, salt, kind=None: kinds.append(kind) or real(p, salt, kind))
++    c = client(alpha["app"])
++    answers, seen = [], []
++    for name, password, posted in (("alpha-admin", "not the password", None), ("nobody-here", PASSWORD, None),
++                                   ("nobody-here", PASSWORD, "No such organisation")):
++        calls.clear()
++        page = c.get("/sign-in")
++        data = {"form": form_of(page), "name": name, "password": password}
++        if posted is not None:
++            data["organisation"] = posted   # not read: the one alone is the organisation
++        answers.append(c.post("/sign-in", data=data))
++        seen.append(list(calls))
++    assert {a.status_code for a in answers} == {403}
++    assert {NOTICE.search(a.text).group(1) for a in answers} == {words.SIGN_IN_REFUSED}
++    assert seen[0] == seen[1] == seen[2] == ["tenant_alone", "tenant_alone", "attempt", "tenant_named", "account"]
++    assert kinds == [alpha["store"].account(alpha["tenant"], "alpha-admin")["kdf"], web.kdf(), web.kdf()]
++    assert all('name="organisation"' not in a.text and "No such organisation" not in a.text for a in answers)
++
++
++def test_c_2_with_several_the_page_asks_filled_from_its_address_and_the_browser_s_last(alpha):
++    second(alpha["store"])
++    c = client(alpha["app"])
++    assert 'name="organisation" value=""' in c.get("/sign-in").text
++    told = c.get("/sign-in?organisation=Beta+organisation")
++    assert 'name="organisation" value="Beta organisation"' in told.text
++    unknown = c.get("/sign-in?organisation=No+such+organisation")   # shown as given: it says nothing of who is held
++    assert unknown.status_code == 200 and 'name="organisation" value="No such organisation"' in unknown.text
++    refused = sign_in(c, "Beta organisation", "beta-admin", "not the password")
++    assert refused.status_code == 403 and 'value="Beta organisation"' in refused.text and kept_cookie(refused) == []
++    done = sign_in(c, "Beta organisation", "beta-admin")
++    (kept,) = kept_cookie(done)
++    assert kept.startswith(web.ORGANISATION_COOKIE + "=Beta%20organisation;")
++    assert "Max-Age=%d" % web.ORGANISATION_KEPT in kept and "httponly" in kept.lower()
++    assert "samesite=strict" in kept.lower()
++    assert 'name="organisation" value="Beta organisation"' in c.get("/sign-in").text   # the browser's last
++    assert 'value="Alpha organisation"' in c.get("/sign-in?organisation=Alpha+organisation").text   # the address first
++    assert 'name="organisation" value=""' in client(alpha["app"]).get("/sign-in").text   # another browser: nothing
++
++
++def test_c_2_a_name_of_any_letters_is_kept_by_the_browser_as_the_name_alone(alpha):
++    name = "Organisation \u0639\u0645\u0627\u0646 & Co"
++    second(alpha["store"], name)
++    c = client(alpha["app"], https=True)
++    done = sign_in(c, name, "beta-admin")
++    assert done.status_code == 303
++    (kept,) = [h for h in done.headers.get_list("set-cookie") if h.startswith("__Host-" + web.ORGANISATION_COOKIE)]
++    value = kept.split(";")[0].split("=", 1)[1]
++    assert value.isascii() and web.urllib.parse.unquote(value) == name and "secure" in kept.lower()
++    page = c.get("/sign-in")
++    assert 'name="organisation" value="Organisation \u0639\u0645\u0627\u0646 &amp; Co"' in page.text
++    torn = client(alpha["app"], https=True).get("/sign-in", headers={
++        "cookie": "__Host-%s=%%FF%%FE" % web.ORGANISATION_COOKIE})
++    assert 'name="organisation" value=""' in torn.text   # a cookie that cannot be read fills nothing
++
++
++def test_c_2_no_page_shows_a_list_of_organisations_to_one_not_signed_in(alpha):
++    for several in (False, True):
++        if several:
++            second(alpha["store"])
++        for path in web.PATHS:
++            for method in ("GET", "POST"):
++                c = TestClient(alpha["app"], base_url=HTTP, follow_redirects=True)
++                got = c.request(method, path)
++                assert "Alpha organisation" not in got.text and "Beta organisation" not in got.text, (path, method)

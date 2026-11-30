@@ -15,7 +15,7 @@ ROOT = os.path.dirname(HERE)
 def init(tmp_path, *how, given=None):
     return subprocess.run([sys.executable, "-m", "raqib2.cli", "server", "init", "--unless-made",
                            "--organisation", "Example organisation", *how], input=given, capture_output=True,
-                          cwd=ROOT, env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": ROOT}, timeout=120)
+                          cwd=ROOT, env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": os.pathsep.join([ROOT, os.path.join(ROOT, "engine")])}, timeout=120)
 
 
 def test_the_url_is_read_from_the_input_already_open(tmp_path):

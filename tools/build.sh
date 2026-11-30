@@ -6,7 +6,7 @@
 #   PYTHON=python3 tools/build.sh [--python X.Y] [--fetch] [--out DIR] [--wheels DIR]... [--pip-cache DIR]
 #                                 [--lock FILE]
 #
-# PYTHON is the Python the tests ran on (the engine and the server's dependencies installed in it): what the
+# PYTHON is the Python the tests ran on (the server's dependencies installed in it; the engine is not, its wheel is built from engine/): what the
 # bundles hold is read from it, at the versions installed there. Without --fetch the build reads no network:
 # wheels are taken from the folders given and from pip's cache, and where one cannot be had so the build stops
 # and names it. --fetch is the one network act of a build, and never of an install: pip download takes from

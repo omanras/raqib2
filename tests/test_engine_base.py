@@ -1,0 +1,206 @@
+"""ADR-0006 with its Amendments A, B and C: the engine of engine/ is the base brought from the public repository, byte
+for byte, and the changes this repository's ADRs name (decision 1, A-2, B-1, C-1); the gate holds the base's list and
+the allowance as they were fixed at the bringing, and an allowed line passes no more often than the base held it (A-1,
+B-2, D-15); the engine's two documents are read as documents while the base holds them (C-1); the tests left are named
+(A-3, C-2); the engine imported is the tree's, its version says the base and the count, and the count moves with the
+code (decision 3, A-4, B-4, B-7)."""
+
+import hashlib
+import os
+import subprocess
+import sys
+import tomllib
+
+import pytest
+
+import gate
+import raqib
+import raqib2
+from raqib import event
+from raqib2 import engine
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENGINE = os.path.join(ROOT, "engine")
+# The files of the base this repository has changed, each with the ADR that names the change.
+CHANGED = {
+    "engine/raqib/__init__.py": "ADR-0006 decision 3: the version says the base and this repository's count",
+    "engine/raqib/host.py": "ADR-0006 decision 4 and B-5: the record of rounds bounded, turned over, said, read",
+    "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
+    "engine/raqib/event.py": "ADR-0006 decision 3 and B-4: the version of this build read as its base's numbers",
+}
+# The files this repository has added under engine/, each with why.
+ADDED = {
+    "engine/BASE.sha256": "decision 1: the digests of the base, written at the bringing",
+    "engine/ALLOWED": "A-1: the allowance, written at the bringing",
+    "engine/LEFT": "A-3, C-2: the engine's tests not brought, and those not run, each with its reason",
+    "engine/tests/test_record_bound.py": "decision 4 and B-5: the bound tested in the engine's own run",
+}
+# B-7: for each count of changes the engine's version says, the digests of the changed files at that count. A change
+# of an engine file is a new count: the version, this list and raqib2/engine.py move together.
+HISTORY = [
+    {"engine/raqib/__init__.py": "6650a53353c6f5b96dc2bad2f7c529425d851ab0fd4eccb594dc7595a4c1feb4", "engine/raqib/host.py": "58bab87a150e375a351323929458df6010ace94d6f588e63b602e9b76b156cd1", "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
+     "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213"},
+]
+LINE = "ADDRESS = '%s'" % ".".join(["10", "1", "2", "3"])
+KIND = "an IPv4 address outside the documentation ranges"
+
+
+def digest(path):
+    with open(os.path.join(ROOT, path), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def base():
+    with open(os.path.join(ENGINE, "BASE.sha256"), encoding="ascii") as handle:
+        return dict(reversed(line.split("  ", 1)) for line in handle.read().splitlines())
+
+
+def under_engine():
+    return sorted(os.path.relpath(os.path.join(top, name), ROOT).replace(os.sep, "/")
+                  for top, folders, names in os.walk(ENGINE) if "__pycache__" not in top for name in names)
+
+
+def test_every_file_of_the_base_is_there_and_unchanged_but_those_named_changed():
+    held = base()
+    assert len(held) == 441 and under_engine() == sorted(set(held) | set(ADDED))
+    for path, was in held.items():
+        if path in CHANGED:
+            assert digest(path) != was, "%s is named as changed and is not" % path
+        else:
+            assert digest(path) == was, path
+    assert set(CHANGED) <= set(held) and not set(ADDED) & set(held)
+    assert {"engine/README.md", "engine/docs/GUIDE.md", "engine/tools/event_examples.py",
+            "engine/tools/siem_content.py", "engine/LICENSE"} <= set(held)   # B-1, C-1: brought, unchanged
+
+
+def test_the_gate_holds_the_lists_fixed_at_the_bringing_and_this_tree_passes_them():
+    with open(os.path.join(ENGINE, "ALLOWED"), "rb") as handle:
+        lines = handle.read().count(b"\n")
+    assert gate.FIXED == (digest("engine/ALLOWED"), lines, digest("engine/BASE.sha256"))
+    engine_files = [path for path in under_engine()]
+    result = gate.check_names(ROOT, engine_files)
+    assert result.ok, result.offences[:5]
+    assert gate.check_ascii(ROOT, engine_files).ok
+
+
+def test_the_allowance_holds_the_base_s_lines_as_often_as_the_base_held_them():
+    entries = gate.read_allowance(ROOT)
+    held = base()
+    assert {path for _d, path, _k in entries} <= set(held) - set(ADDED)
+    for path in held:
+        with open(os.path.join(ROOT, path), "rb") as handle:
+            now = gate.allowance_of(path, handle.read())
+        mine = {key: count for key, count in entries.items() if key[1] == path}
+        if path in CHANGED:   # a changed file holds no line, nor any more often, than the base did
+            assert all(count <= mine.get(key, 0) for key, count in now.items()), path
+        else:
+            assert dict(now) == mine, path
+
+
+def lists(entries, base_text="a made-up base\n"):
+    text = gate.allowance_text(entries)
+    fixed = (hashlib.sha256(text.encode("ascii")).hexdigest(), text.count("\n"),
+             hashlib.sha256(base_text.encode("ascii")).hexdigest())
+    return {"engine/ALLOWED": text, "engine/BASE.sha256": base_text}, fixed
+
+
+def names(make_tree, files, fixed):
+    return gate.check_names(make_tree(files), sorted(files), fixed=fixed)
+
+
+def test_an_allowed_line_passes_in_its_own_file_as_often_as_the_base_held_it_and_no_more(make_tree):
+    key = (hashlib.sha256(LINE.encode("ascii")).hexdigest(), "engine/raqib/a.py", KIND)
+    files, fixed = lists({key: 1})
+    files["engine/raqib/a.py"] = LINE + "\n"
+    result = names(make_tree, files, fixed)
+    assert result.ok and result.detail.endswith("; 1 line(s) of the engine passed by the allowance fixed at its "
+                                                "bringing (ADR-0006 A-1, D-15)")
+    for path, text in (("engine/raqib/a.py", LINE + "\n" + LINE + "\n"),       # a line doubled
+                       ("engine/raqib/b.py", LINE + "\n"),                     # a base line moved to another file
+                       ("pkg/a.py", LINE + "\n"),                              # out of the engine
+                       ("engine/raqib/a.py", LINE + "  # changed\n")):         # the line changed
+        files, fixed = lists({key: 1})
+        files[path] = text
+        result = names(make_tree, files, fixed)
+        assert not result.ok and len(result.offences) == 1 and KIND in result.offences[0], (path, text)
+
+
+@pytest.mark.parametrize("change", ["an entry added", "the base changed", "the allowance absent", "a count raised"])
+def test_lists_that_are_not_those_the_gate_holds_are_red(make_tree, change):
+    key = (hashlib.sha256(LINE.encode("ascii")).hexdigest(), "engine/raqib/a.py", KIND)
+    files, fixed = lists({key: 1})
+    files["engine/raqib/a.py"] = LINE + "\n"
+    if change == "an entry added":
+        files["engine/ALLOWED"] += "%s  engine/raqib/b.py  1  %s\n" % ("0" * 64, KIND)
+    elif change == "the base changed":
+        files["engine/BASE.sha256"] = "another base\n"
+    elif change == "the allowance absent":
+        del files["engine/ALLOWED"]
+    else:
+        files["engine/ALLOWED"] = files["engine/ALLOWED"].replace("  1  ", "  2  ")
+    result = names(make_tree, files, fixed)
+    assert not result.ok and any("fixed at the engine's bringing" in o for o in result.offences), result.offences
+
+
+def test_the_engine_s_two_documents_are_read_as_documents_while_the_base_holds_them_and_no_other(make_tree):
+    text = "# a document\nwith a letter not ASCII: " + chr(0x0639) + "\n"
+    held = "%s  engine/README.md\n" % hashlib.sha256(text.encode("utf-8")).hexdigest()
+    files = {"engine/BASE.sha256": held, "engine/README.md": text, "engine/docs/GUIDE.md": text,
+             "engine/raqib/notes.md": text}
+    result = gate.check_ascii(make_tree(files), sorted(files))
+    assert sorted(o.split(":")[0] for o in result.offences) == ["engine/docs/GUIDE.md", "engine/raqib/notes.md"]
+    files["engine/README.md"] = text + "changed\n"
+    result = gate.check_ascii(make_tree(files), sorted(files))
+    assert "engine/README.md" in [o.split(":")[0] for o in result.offences]
+
+
+def test_the_tests_left_are_named_with_a_reason_and_those_not_brought_are_not_in_the_tree():
+    left = gate.read_left(ROOT)
+    assert all(why.startswith(("not brought: ", "not run: ")) for _name, why in left)
+    for name, why in left:
+        path = os.path.join(ENGINE, *name.partition("::")[0].split("/"))
+        assert os.path.exists(path) == why.startswith("not run: "), name
+        assert ("::" in name) == why.startswith("not run: "), name
+    brought_not = {name for name, why in left if why.startswith("not brought: ")}
+    assert {"tests/test_gate.py", "tests/test_packaging.py", "tests/test_siem_content.py"} <= brought_not
+    assert "tests/test_event.py" not in brought_not and "tests/test_eventlog.py" not in brought_not   # B-4
+
+
+def test_b4_the_version_s_suffix_of_this_repository_s_own_form_is_read_and_no_other():
+    assert event.version_of(engine.VERSION) == (0, 19, 0) and event.version_of("0.19.0") == (0, 19, 0)
+    assert event.version_of("0.19.0+r2.12") == (0, 19, 0)
+    for other in ("0.19.0+r3.1", "0.19.0+local", "0.19.0+r2.", "0.19.0+r2.1.2", "0.19.0-r2.1", "0.19.0+r2.x",
+                  "0.19+r2.1", " 0.19.0+r2.1"):
+        assert event.version_of(other) is None, other
+
+
+def test_b7_the_count_in_the_version_moves_with_the_digests_of_the_changed_files():
+    assert engine.CHANGES == len(HISTORY) and engine.VERSION == "%s+r2.%d" % (engine.BASE, engine.CHANGES)
+    assert set(HISTORY[-1]) == set(CHANGED)
+    for path, was in HISTORY[-1].items():
+        assert digest(path) == was, "%s changed: the count of changes, raqib2/engine.py and HISTORY move with it" % path
+
+
+def test_the_engine_imported_is_the_tree_s_and_its_version_says_the_base_and_the_count():
+    assert os.path.dirname(os.path.abspath(raqib.__file__)) == os.path.join(ENGINE, "raqib")
+    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.1"
+    assert engine.COMMIT == "5ed39bd2a619bf5585da7fc131891926ed43b02a" and engine.REPOSITORY.endswith("/raqib")
+    assert gate.read_words(ROOT) == (engine.REPOSITORY, engine.COMMIT, engine.VERSION)
+
+
+def test_pyproject_names_no_engine_and_the_tests_find_the_tree_s():
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
+        data = tomllib.load(handle)
+    assert data["project"]["dependencies"] == [] and "git+" not in str(data)
+    assert data["tool"]["pytest"]["ini_options"]["pythonpath"] == [".", "tools", "engine"]
+    assert data["tool"]["setuptools"]["packages"] == ["raqib2", "raqib2.server"]
+    assert raqib2.__version__ == data["project"]["version"] == "0.6.0" and data["project"]["requires-python"] == ">=3.11"
+
+
+def test_a_console_command_with_no_engine_to_import_names_the_engine(tmp_path):
+    done = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                           "from raqib2 import cli; print(cli._server_modules('server init'))", ROOT],
+                          capture_output=True, text=True, cwd=str(tmp_path), timeout=60)
+    assert done.stdout.strip() == "None"
+    assert "raqib2 server init: the engine (raqib) cannot be imported" in done.stderr and "PYTHONPATH=engine" in (
+        done.stderr)

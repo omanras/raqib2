@@ -17,7 +17,7 @@ A_10 = [
     "a user and a host written with no dot, a share's path, an account's name inside a public site's URL",
     "an IPv4 address not written as four numbers, and an IPv6 address of short groups around one double colon",
     "a file not yet added (the gate reads what git tracks: it is run after `git add`)",
-    "the engine's files against its commit",
+    "the engine's files against its base",
 ]
 
 
@@ -38,7 +38,7 @@ def test_a_clean_tree_is_green_with_one_ok_line_per_check_in_order(make_tree, gr
     assert len(checks) == 7
     for line, title in zip(checks, TITLES):
         assert line.startswith("ok   " + title + ": "), line
-    assert "(e) the engine: THE PINNED ENGINE: " in checks[4]
+    assert "(e) the engine: THE TREE'S ENGINE: " in checks[4]
     assert checks[5].endswith(": 3 passed in 0.01s")
 
 
@@ -49,8 +49,7 @@ def test_the_lines_before_the_verdict_say_what_is_not_seen_word_for_word_one_eac
         assert unseen == list(gate.UNSEEN_LINES)
         for line, words in zip(unseen, A_10):
             assert line.startswith("not seen: " + words), line
-        assert unseen[-1].endswith("the record is pip's word, written at install, and a later hand in the folder "
-                                   "is not seen by it")
+        assert unseen[-1].endswith("the engine's files against BASE.sha256 by a test of the tests' run")
 
 
 def test_an_offence_is_red_with_its_file_and_line(make_tree, green_kwargs):
@@ -66,13 +65,13 @@ def test_an_engine_not_known_is_red(make_tree, green_kwargs, standin):
     green_kwargs["reader"] = standin(version=None)
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
     assert code == 1 and lines[-1] == "GATE: RED"
-    assert "FAIL (e) the engine: NOT KNOWN: no engine is installed (a stand-in)" in lines
+    assert "FAIL (e) the engine: NOT KNOWN: the tree holds no engine at engine/raqib/ (a stand-in)" in lines
 
 
-def test_not_the_pinned_engine_is_red(make_tree, green_kwargs, standin):
+def test_not_the_tree_s_engine_is_red(make_tree, green_kwargs, standin):
     green_kwargs["reader"] = standin(version="0.16.0")
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
-    assert code == 1 and any(line.startswith("FAIL (e) the engine: NOT THE PINNED ENGINE: ") for line in lines)
+    assert code == 1 and any(line.startswith("FAIL (e) the engine: NOT THE TREE'S ENGINE: ") for line in lines)
 
 
 def test_failing_tests_are_red(make_tree, green_kwargs):
@@ -140,14 +139,14 @@ def test_a_tree_that_is_not_a_git_checkout_is_red_and_every_check_says_so(make_t
 
 
 def test_a_pin_that_cannot_be_read_from_the_tree_is_red(make_tree, green_kwargs):
-    del green_kwargs["pin"]
+    del green_kwargs["words"]
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
     assert code == 1
-    assert "FAIL (e) the engine: the pin cannot be read from raqib2/engine.py (FileNotFoundError)" in lines
+    assert "FAIL (e) the engine: the engine's words cannot be read from raqib2/engine.py (FileNotFoundError)" in lines
 
 
 def test_the_pin_is_read_from_the_tree_given(make_tree, green_kwargs):
-    del green_kwargs["pin"]
+    del green_kwargs["words"]
     files = dict(CLEAN)
     files["raqib2/engine.py"] = engine_file()
     code, lines = gate.gate(make_tree(files), **green_kwargs)
@@ -158,6 +157,11 @@ def test_the_pin_is_read_from_the_tree_given(make_tree, green_kwargs):
 def green_tree(make_tree):
     files = dict(CLEAN)
     files["raqib2/engine.py"] = engine_file()
+    with open(os.path.join(ROOT, "engine", "raqib", "__init__.py"), encoding="ascii") as handle:
+        files["engine/raqib/__init__.py"] = handle.read()   # the tree's engine says its version; no engine/tests/
+    for name in ("ALLOWED", "BASE.sha256"):   # B-2: a tree that holds engine/ holds the lists the gate fixes
+        with open(os.path.join(ROOT, "engine", name), encoding="ascii") as handle:
+            files["engine/" + name] = handle.read()
     files["tests/test_one.py"] = "def test_one():\n    assert True\n"
     return make_tree(files)
 

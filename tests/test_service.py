@@ -15,7 +15,7 @@ from raqib import eventlog, host
 import pytest
 
 from raqib2 import agent, cli, service
-from raqib2 import engine as pin
+from raqib2 import engine as carried
 from raqib2.server import api
 
 CHILD = """
@@ -112,7 +112,7 @@ def supervisor(tmp_path, mode, transport=None, home=None):
     clock, out = CLOCK, io.StringIO()
     s = service.Supervisor(home or str(tmp_path / "agent"), command=[sys.executable, str(child), mode, log],
                            now=clock.now, mono=clock.now, sleep=clock.sleep, out=out, output=subprocess.DEVNULL,
-                           transport=transport)
+                           transport=transport, version=lambda: carried.VERSION)   # what its bundle carried
     return s, clock, out, log
 
 
@@ -255,13 +255,15 @@ def test_the_loop_runs_its_child_and_its_sender_and_ends_with_its_stop(tmp_path)
 def test_the_child_is_the_engine_s_own_host_watch_its_home_inside_the_agent_s(tmp_path):
     home = str(tmp_path / "agent")
     s = service.Supervisor(home)
-    assert s.command == [sys.executable, "-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify"]
+    assert s.command == [sys.executable, "-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify",
+                         "--record-most", str(32 * 1024 * 1024)]
     assert s.environ == {"HOME": os.path.join(home, "engine"), "PATH": service.ENGINE_PATH, "LANG": "C.UTF-8"}
     assert service.engine_events(home) == os.path.join(host.host_dir(os.path.join(home, "engine")), eventlog.NAME)
-    done = subprocess.run([sys.executable, "-I", "-m", "raqib", "watch", "--help"], capture_output=True, text=True,
-                          timeout=60)
+    engine_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine")
+    done = subprocess.run([sys.executable, "-m", "raqib", "watch", "--help"], capture_output=True, text=True,
+                          timeout=60, cwd=engine_dir)   # ADR-0006 A-4: the engine of engine/ and no other
     assert done.stdout.startswith("usage: raqib watch ")
-    for word in ("[--host]", "[--no-page]", "[--no-notify]"):
+    for word in ("[--host]", "[--no-page]", "[--no-notify]", "[--record-most BYTES]"):
         assert word in done.stdout, word
 
 
@@ -405,7 +407,7 @@ def test_an_engine_that_is_not_the_pin_is_a_gap_at_each_start_and_in_every_beat_
     s.send(force=True)
     last = wire.beats()[-1]
     assert last["gaps"][0]["kind"] == service.VERSION and "0.16.0" in last["gaps"][0]["detail"]
-    assert any("not the pin %s" % pin.VERSION in b for b in last["blind"])
+    assert any("not the one this endpoint's bundle carried (%s)" % carried.VERSION in b for b in last["blind"])
     s.stop()
 
 
@@ -422,3 +424,26 @@ def test_status_says_the_age_of_the_service_s_word_and_an_old_word_of_running_is
     code, lines = agent.Agent(s.home).status()
     assert code == agent.ENGINE_NOT_KNOWN and any("is NOT known" in line for line in lines)
     s.stop()
+
+
+class _Started:
+    pid = 4242
+
+    def poll(self):
+        return None
+
+
+def test_b6_the_bound_s_flag_goes_only_to_the_engine_its_bundle_carried_and_a8_says_the_other_watches_unbound(
+        tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(service.subprocess, "Popen", lambda command, **kwargs: started.append(list(command)) or _Started())
+    head = [sys.executable] + list(service.ENGINE_COMMAND)
+    for version, flagged in ((carried.VERSION, True), ("0.17.0", False)):
+        s = service.Supervisor(str(tmp_path / ("agent-" + version)), version=lambda v=version: v, out=io.StringIO())
+        s.start()
+        assert started[-1][:len(head)] == head
+        assert (started[-1][len(head):] == list(service.RECORD_FLAG)) is flagged and len(started[-1]) in (
+            len(head), len(head) + 2)
+        assert s.command[-2:] == list(service.RECORD_FLAG)   # the command kept is the carried engine's
+    assert s.not_pin.startswith("the engine installed is 0.17.0, not the one this endpoint's bundle carried")
+    assert s.not_pin.endswith("its record of rounds without a bound")

@@ -1,8 +1,8 @@
 """The bundles (ADR-0005 decision 3, Amendment A-7), made by tools/build.sh: the standard library alone, no network.
 
 Two bundles, apart:
-- raqib2-<version>-linux-agent/: the endpoint's. The wheel of raqib2, built here from the tree, and the engine's
-  at its pin: pure wheels alone, for any Python from 3.11. install-agent.sh, uninstall.sh, README.
+- raqib2-<version>-linux-agent/: the endpoint's. The wheel of raqib2, built here from the tree, and the engine's,
+  built here from engine/: pure wheels alone, for any Python from 3.11. install-agent.sh, uninstall.sh, README.
 - raqib2-<version>-linux-server-cp3XY-<machine>/: a server's, for one CPython version and one machine, both named
   in the folder's name (--python X.Y; the build's own Python where it is not given). raqib2, the engine, and the
   server's dependencies at their exact versions with what they need. install-server.sh, uninstall.sh, README.
@@ -18,8 +18,8 @@ a wheel whose bytes differ from it is not taken. A wheel is then taken where its
 the build's Python (the files the tests ran on), or where its digest is its line in the lock file
 (packaging/linux/wheels.lock). A wheel that differs from its line stops the build. A wheel of the fetched folder
 that has no line yet is given one, written to the lock file once both bundles are whole. The engine is never
-taken from the index (no index holds the pinned commit): only where it was installed from the pinned commit and
-its wheel's files are those installed. Where a wheel cannot be had, the build stops and names it, and leaves no
+taken from the index nor from a Python: its wheel is built here from engine/, as raqib2's is from the tree
+(ADR-0006 A-4). Where a wheel cannot be had, the build stops and names it, and leaves no
 bundle half made.
 """
 
@@ -78,9 +78,8 @@ def version_of(tree):
     return word_of(read_text(tree, "raqib2", "__init__.py"), "__version__")
 
 
-def pin_of(tree):
-    text = read_text(tree, "raqib2", "engine.py")
-    return word_of(text, "COMMIT"), word_of(text, "VERSION")
+def engine_version_of(tree):
+    return word_of(read_text(tree, "engine", "raqib", "__init__.py"), "__version__")
 
 
 def project_of(tree):
@@ -145,23 +144,65 @@ def record_hash(data):
 def make_wheel(tree, folder):
     """The wheel of raqib2, py3-none-any, built from the tree with no build tool and no network; returns its path."""
     project, version = project_of(tree), version_of(tree)
-    info = "raqib2-%s.dist-info" % version
     entries = []
     for rel in own_files(tree):
         with open(os.path.join(tree, *rel.split("/")), "rb") as handle:
             entries.append(entry(rel, handle.read()))
     scripts = "".join("%s = %s\n" % pair for pair in sorted(project.get("scripts", {}).items()))
-    entries.append(entry(info + "/METADATA", metadata_text(project, version).encode("utf-8")))
+    return pack(folder, "raqib2", version, entries, metadata_text(project, version), "[console_scripts]\n" + scripts)
+
+
+# the engine's wheel (ADR-0006 A-4)
+
+ENGINE_METADATA = ("Metadata-Version: 2.1\nName: raqib\nVersion: %s\nSummary: The engine of Raqib 2, an external watcher "
+                   "for AI agents, brought in from the public Raqib (ADR-0006)\nLicense: CC0-1.0\n"
+                   "Requires-Python: >=3.11\n")
+ENGINE_POINTS = "[console_scripts]\nraqib = raqib.cli:main\n\n[gui_scripts]\nraqib-app = raqib.app:gui_main\n"
+
+
+def engine_files(tree):
+    """What the engine's wheel holds of engine/raqib/: its modules, and the package data its own packaging named
+    (the endpoints' catalog, the rules' catalog, the inventories its threshold measure replays)."""
+    found, top = [], os.path.join(tree, "engine")
+    for base, folders, names in os.walk(os.path.join(top, "raqib")):
+        folders[:] = sorted(f for f in folders if f != "__pycache__")
+        rel = os.path.relpath(base, top).replace(os.sep, "/")
+        for name in sorted(names):
+            path = rel + "/" + name
+            if name.endswith(".py") or path in ("raqib/discover/endpoints.yaml", "raqib/rules/hostdata/inventories.json") \
+                    or (rel == "raqib/rules/catalog" and name.endswith(".yaml")):
+                found.append(path)
+    return found
+
+
+def make_engine_wheel(tree, folder):
+    """ADR-0006 A-4: the engine's wheel, py3-none-any, built from engine/ with no build tool and no network, its
+    licence in its dist-info; returns its path."""
+    version = engine_version_of(tree)
+    entries = []
+    for rel in engine_files(tree):
+        with open(os.path.join(tree, "engine", *rel.split("/")), "rb") as handle:
+            entries.append(entry(rel, handle.read()))
+    with open(os.path.join(tree, "engine", "LICENSE"), "rb") as handle:
+        entries.append(entry("raqib-%s.dist-info/LICENSE" % version, handle.read()))
+    return pack(folder, "raqib", version, entries, ENGINE_METADATA % version, ENGINE_POINTS)
+
+
+def pack(folder, name, version, entries, metadata, points):
+    """A wheel py3-none-any of the entries given and its dist-info, the same bytes from the same entries."""
+    info = "%s-%s.dist-info" % (name, version)
+    entries = list(entries)
+    entries.append(entry(info + "/METADATA", metadata.encode("utf-8")))
     entries.append(entry(info + "/WHEEL", b"Wheel-Version: 1.0\nGenerator: raqib2.bundle\nRoot-Is-Purelib: true\n"
                                           b"Tag: py3-none-any\n"))
-    entries.append(entry(info + "/entry_points.txt", ("[console_scripts]\n" + scripts).encode("ascii")))
+    entries.append(entry(info + "/entry_points.txt", points.encode("ascii")))
     record = io.StringIO()
     writer = csv.writer(record, lineterminator="\n")
     for zinfo, data in entries:
         writer.writerow([zinfo.filename, record_hash(data), len(data)])
     writer.writerow([info + "/RECORD", "", ""])
     entries.append(entry(info + "/RECORD", record.getvalue().encode("utf-8")))
-    path = os.path.join(folder, "raqib2-%s-py3-none-any.whl" % version)
+    path = os.path.join(folder, "%s-%s-py3-none-any.whl" % (name, version))
     with zipfile.ZipFile(path, "w") as archive:
         for zinfo, data in entries:
             archive.writestr(zinfo, data)
@@ -317,11 +358,10 @@ def lock_write(path, lines):
 # what is needed, from the build's Python
 
 def needed(tree, find=importlib.metadata.distribution):
-    """[(name, version, role, the distribution)] in order: the engine at its pin and what it needs (role "agent"),
-    the server's extras and what they need (role "server"); the notes said beside."""
-    commit, engine_version = pin_of(tree)
+    """[(name, version, role, the distribution)] in order: the server's extras and what they need (role "server");
+    the notes said beside. The engine is no root: its wheel is built from engine/ and needs nothing (ADR-0006 A-4)."""
     extras = project_of(tree).get("optional-dependencies", {})
-    roots = [("raqib", engine_version, "agent", True)]
+    roots = []
     for extra, must in (("server", True), ("postgresql", False)):
         for line in extras.get(extra, []):
             match = EXACT.match(line)
@@ -341,10 +381,6 @@ def needed(tree, find=importlib.metadata.distribution):
         if dist.version != version:
             raise Refused("%s %s is installed in the build's Python, not %s, the version named" % (
                 name, dist.version, version))
-        if name == "raqib":
-            direct = json.loads(dist.read_text("direct_url.json") or "{}")
-            if direct.get("vcs_info", {}).get("commit_id") != commit:
-                raise Refused("the engine in the build's Python was not installed from the pinned commit %s" % commit)
         queue.append((dist, role))
     while queue:
         dist, role = queue.pop(0)
@@ -462,11 +498,14 @@ def build(tree, out, folders=(), pip_cache=None, find=importlib.metadata.distrib
         own = os.path.basename(make_wheel(tree, os.path.join(works[0], "wheels")))
         shutil.copyfile(os.path.join(works[0], "wheels", own), os.path.join(works[1], "wheels", own))
         say("raqib2's own wheel, built from the tree: %s" % own)
+        engine = os.path.basename(make_engine_wheel(tree, os.path.join(works[0], "wheels")))
+        shutil.copyfile(os.path.join(works[0], "wheels", engine), os.path.join(works[1], "wheels", engine))
+        say("the engine's wheel, built from engine/: %s" % engine)
         wanted, notes = needed(tree, find)
         for note in notes:
             say("note: %s" % note)
         found = list(candidates(folders, pip_cache, fetched))
-        lists, impure = [[own], [own]], False
+        lists, impure = [[own, engine], [own, engine]], False
         for name, got, role, dist in wanted:
             chosen = pick(name, got, dist, found, target, lock, added, say)
             if chosen is None:

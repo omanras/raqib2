@@ -1,7 +1,6 @@
-"""E2 of P0.1 and E4 of its fixes: check (e) is a function of a reader of the installed engine, with three answers
-and one line of what it does not check (ADR-0001, decision 2; Amendment A, A-5 and A-6)."""
+"""ADR-0006 decision 3 and A-4: check (e) is a function of a reader of the tree's engine, with three answers -
+THE TREE'S ENGINE, NOT THE TREE'S ENGINE, NOT KNOWN - and one line of what it does not check."""
 
-import json
 import os
 
 import pytest
@@ -9,144 +8,80 @@ import pytest
 import gate
 from raqib2 import engine
 
-PIN = gate.Pin(engine.REPOSITORY, engine.COMMIT, engine.VERSION)
-OTHER_COMMIT = "0" * 40
+WORDS = gate.Words(engine.REPOSITORY, engine.COMMIT, engine.VERSION)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ELSEWHERE = "a distribution raqib 0.17.0 in /site"
 
 
-def _record(commit):
-    return json.dumps({"url": engine.REPOSITORY, "vcs_info": {"vcs": "git", "commit_id": commit}})
+def nothing():
+    return []
 
 
-def test_both_equal_the_pin_is_the_pinned_engine(standin):
-    result = gate.check_engine(standin(), PIN)
-    assert result.ok
-    assert result.detail.startswith("THE PINNED ENGINE: ")
-    assert engine.VERSION in result.detail and engine.COMMIT in result.detail
+class Distribution:
+    version = "0.17.0"
+
+    def locate_file(self, path):
+        return "/site"
 
 
-def test_another_version_is_not_the_pinned_engine_with_both_values(standin):
-    result = gate.check_engine(standin(version="0.16.0"), PIN)
-    assert not result.ok
-    assert result.detail.startswith("NOT THE PINNED ENGINE: ")
-    assert "the version differs" in result.detail and "commit" not in result.detail
-    assert "'0.16.0'" in result.detail and "'%s'" % engine.VERSION in result.detail
+def test_the_tree_s_version_and_nothing_beside_it_is_the_tree_s_engine(standin):
+    result = gate.check_engine(standin(), WORDS)
+    assert result.ok and result.detail == ("THE TREE'S ENGINE: version %s at engine/raqib/, and no other installed "
+                                           "beside it" % engine.VERSION)
 
 
-def test_another_commit_is_not_the_pinned_engine_with_both_values(standin):
-    result = gate.check_engine(standin(record=_record(OTHER_COMMIT)), PIN)
-    assert not result.ok
-    assert result.detail.startswith("NOT THE PINNED ENGINE: ")
-    assert "the commit differs" in result.detail and "version differs" not in result.detail
-    assert OTHER_COMMIT in result.detail and engine.COMMIT in result.detail
+def test_a_version_not_the_words_is_not_the_tree_s_engine(standin):
+    result = gate.check_engine(standin(version="0.19.0"), WORDS)
+    assert not result.ok and result.detail.startswith("NOT THE TREE'S ENGINE: ")
+    assert "'0.19.0'" in result.detail and "'%s'" % engine.VERSION in result.detail
 
 
-@pytest.mark.parametrize("commit", [engine.COMMIT.upper(), engine.COMMIT[:7]])
-def test_an_upper_case_or_a_seven_digit_commit_is_not_the_pinned_engine(standin, commit):
-    result = gate.check_engine(standin(record=_record(commit)), PIN)
-    assert not result.ok
-    assert result.detail.startswith("NOT THE PINNED ENGINE: the commit differs: installed '%s'" % commit)
+def test_another_engine_installed_beside_it_is_not_the_tree_s_engine_and_both_are_said(standin):
+    result = gate.check_engine(standin(others=[ELSEWHERE]), WORDS)
+    assert not result.ok and result.detail == "NOT THE TREE'S ENGINE: another engine is installed beside it: " + ELSEWHERE
+    both = gate.check_engine(standin(version="0.1.0", others=[ELSEWHERE]), WORDS)
+    assert "'0.1.0'" in both.detail and ELSEWHERE in both.detail
 
 
-def test_both_differing_says_both(standin):
-    result = gate.check_engine(standin(version="0.18.0", record=_record(OTHER_COMMIT)), PIN)
-    assert result.detail.startswith("NOT THE PINNED ENGINE: ")
-    assert "the version differs" in result.detail and "the commit differs" in result.detail
+@pytest.mark.parametrize("kwargs, words", [({"version": None}, "the tree holds no engine"),
+                                           ({"others": None}, "what this Python has installed cannot be read")])
+def test_what_cannot_be_read_is_not_known(standin, kwargs, words):
+    result = gate.check_engine(standin(**kwargs), WORDS)
+    assert not result.ok and result.detail.startswith("NOT KNOWN: ") and words in result.detail
 
 
-def test_no_engine_installed_is_not_known(standin):
-    result = gate.check_engine(standin(version=None), PIN)
-    assert not result.ok
-    assert result.detail.startswith("NOT KNOWN: no engine is installed")
-
-
-@pytest.mark.parametrize("record, words", [
-    (None, "holds no direct_url.json"),
-    (json.dumps({"url": "file:///src/raqib", "dir_info": {"editable": True}}), "no vcs_info.commit_id"),
-    (json.dumps({"url": engine.REPOSITORY, "vcs_info": {"vcs": "git"}}), "no vcs_info.commit_id"),
-    ("{not json", "is not JSON"),
-    ("[]", "no vcs_info.commit_id"),
-])
-def test_an_engine_with_no_record_of_its_commit_is_not_known(standin, record, words):
-    result = gate.check_engine(standin(record=record), PIN)
-    assert not result.ok
-    assert result.detail.startswith("NOT KNOWN: the installed engine (version '%s') carries no record of its "
-                                    "commit: " % engine.VERSION)
-    assert words in result.detail
-
-
-# --- A-6: one engine, not two ------------------------------------------------------------------------------------
-def test_an_engine_imported_from_outside_the_distribution_read_is_not_known(standin):
-    elsewhere = os.path.join(os.sep, "elsewhere", "raqib", "__init__.py")
-    result = gate.check_engine(standin(location=elsewhere), PIN)
-    assert not result.ok
-    assert result.detail.startswith("NOT KNOWN: the engine imported is not the one installed: it was imported "
-                                    "from %s, which is not a file of the distribution" % elsewhere)
-
-
-def test_an_engine_whose_module_has_no_file_is_not_known(standin):
-    result = gate.check_engine(standin(location=None), PIN)
-    assert result.detail.startswith("NOT KNOWN: the engine imported cannot be matched to the one installed: ")
-
-
-def test_a_distribution_that_lists_no_files_is_not_known(standin):
-    result = gate.check_engine(standin(files=None), PIN)
-    assert result.detail.startswith("NOT KNOWN: the engine imported cannot be matched to the one installed: ")
-    assert "lists no files" in result.detail
-
-
-def test_the_real_reader_says_not_known_for_a_module_that_is_not_of_the_engine_s_distribution():
-    result = gate.check_engine(gate.InstalledEngine(module="json"), PIN)
-    assert result.detail.startswith("NOT KNOWN: the engine imported is not the one installed: it was imported "
-                                    "from "), result.detail
-
-
-# --- A-5: a record that cannot be decoded ------------------------------------------------------------------------
-class _Undecodable:
-    files = []
-
-    def read_text(self, name):
-        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-
-
-class _UndecodableEngine(gate.InstalledEngine):
-    def _distribution(self):
-        return _Undecodable()
-
-
-def test_a_record_that_cannot_be_decoded_is_not_known():
-    result = gate.check_engine(_UndecodableEngine(), PIN)
-    assert result.detail.startswith("NOT KNOWN: the installed engine (version ")
-    assert "cannot be read or decoded (UnicodeDecodeError)" in result.detail
-
-
-# --- every answer, and the real reader ---------------------------------------------------------------------------
-@pytest.mark.parametrize("kwargs", [{}, {"version": "0.1.0"}, {"version": None}, {"record": None},
-                                    {"location": "elsewhere.py"}])
+@pytest.mark.parametrize("kwargs", [{}, {"version": "0.1.0"}, {"version": None}, {"others": None},
+                                    {"others": [ELSEWHERE]}])
 def test_every_answer_carries_the_line_of_what_it_does_not_check(standin, kwargs):
-    result = gate.check_engine(standin(**kwargs), PIN)
-    assert result.unseen == gate.ENGINE_NOT_CHECKED
-    assert result.unseen.startswith("not seen: the engine's files against its commit - ")
-    assert "the record is pip's word, written at install, and a later hand in the folder is not seen by it" \
-        in result.unseen
+    assert gate.check_engine(standin(**kwargs), WORDS).unseen == gate.ENGINE_NOT_CHECKED
 
 
-def test_the_real_reader_says_not_known_when_no_engine_can_be_imported():
-    result = gate.check_engine(gate.InstalledEngine(module="raqib_no_such_engine_here"), PIN)
-    assert result.detail.startswith("NOT KNOWN: no engine is installed")
+def test_the_real_reader_reads_the_version_as_text_and_runs_nothing(tmp_path):
+    (tmp_path / "engine" / "raqib").mkdir(parents=True)
+    (tmp_path / "engine" / "raqib" / "__init__.py").write_text('__version__ = "9.9.9"\nraise SystemExit("ran")\n')
+    reader = gate.TreeEngine(str(tmp_path), sites=[], distributions=nothing)
+    assert reader.version() == "9.9.9" and reader.others() == []
 
 
-def test_the_real_reader_says_not_known_for_an_engine_that_says_no_version():
-    result = gate.check_engine(gate.InstalledEngine(module="os"), PIN)
-    assert result.detail == "NOT KNOWN: the installed engine says no version of itself"
+@pytest.mark.parametrize("text, words", [(None, "the tree holds no engine at engine/raqib/ (FileNotFoundError)"),
+                                         ("x = (\n", "engine/raqib/__init__.py cannot be read as Python"),
+                                         ("VERSION = '1'\n", "the tree's engine says no version of itself")])
+def test_the_real_reader_says_not_known_of_an_engine_it_cannot_read(tmp_path, text, words):
+    if text is not None:
+        (tmp_path / "engine" / "raqib").mkdir(parents=True)
+        (tmp_path / "engine" / "raqib" / "__init__.py").write_text(text)
+    result = gate.check_engine(gate.TreeEngine(str(tmp_path), sites=[], distributions=nothing), WORDS)
+    assert result.detail == "NOT KNOWN: " + words
 
 
-def test_the_real_reader_says_not_known_when_no_distribution_records_the_engine():
-    result = gate.check_engine(gate.InstalledEngine(distribution="raqib-no-such-distribution-here"), PIN)
-    assert result.detail.startswith("NOT KNOWN: the installed engine (version ")
-    assert "carries no record of its commit" in result.detail
+def test_the_real_reader_names_an_engine_in_a_folder_this_python_installs_into_and_a_distribution(tmp_path):
+    (tmp_path / "raqib").mkdir()
+    reader = gate.TreeEngine(ROOT, sites=[str(tmp_path)], distributions=lambda: [Distribution()])
+    assert reader.others() == [ELSEWHERE, "a module raqib in %s" % tmp_path]
+    assert gate.site_folders() and all(os.path.isabs(folder) for folder in gate.site_folders())
 
 
-def test_the_real_installed_engine_is_the_pinned_engine():
-    result = gate.check_engine(gate.InstalledEngine(), PIN)
-    assert result.detail.startswith("THE PINNED ENGINE: "), result.detail
-    assert result.ok
+def test_this_tree_and_this_python_are_the_tree_s_engine_and_no_other():
+    result = gate._engine(ROOT, None, None)
+    assert result.ok, result.detail
+    assert gate.read_words(ROOT) == (engine.REPOSITORY, engine.COMMIT, engine.VERSION)

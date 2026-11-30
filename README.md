@@ -7,6 +7,15 @@ It is built on the engine of [Raqib](https://github.com/omanras/raqib) (public):
 the same event contract, the same rule that what could not be seen is said. Raqib watches one machine for the
 person who owns it; Raqib 2 does it for many machines and the people answerable for them.
 
+By hand, from a checkout - the engine is this tree's, under engine/, and is installed nowhere (ADR-0006); the
+Python is one with the `server` and `test` extras of pyproject.toml installed:
+
+    PYTHONPATH=engine python -m raqib2.cli server init --db sqlite:///console.db --organisation "Example organisation"
+    PYTHONPATH=engine python tests/seed_console.py --db sqlite:///console.db --code=CODE
+    PYTHONPATH=engine python -m raqib2.cli server run --db sqlite:///console.db
+    PYTHON=python tools/gate.sh
+    PYTHON=python tools/build.sh [--python 3.14 --fetch]
+
 Status: design. Nothing here runs yet. Start with:
 
 - [docs/DECISIONS.md](docs/DECISIONS.md) - what the commander decided, in his order, and what is still open

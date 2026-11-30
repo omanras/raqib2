@@ -64,7 +64,7 @@ def test_raqib2_s_own_wheel_is_built_from_the_tree_alike_each_time(tmp_path):
         assert not [n for n in names if "__pycache__" in n or n.endswith(".pyc")]
         info = "raqib2-%s.dist-info/" % bundle.version_of(ROOT)
         meta = archive.read(info + "METADATA").decode("ascii")
-        assert "Requires-Dist: raqib @ git+%s@%s" % (engine.REPOSITORY, engine.COMMIT) in meta.splitlines()
+        assert not [n for n in meta.splitlines() if n.startswith("Requires-Dist: raqib")]   # the engine is the tree's
         assert 'Requires-Dist: SQLAlchemy==2.1.9; extra == "server"' in meta.splitlines()
         assert archive.read(info + "entry_points.txt") == b"[console_scripts]\nraqib2 = raqib2.cli:main\n"
         facts = bundle.facts_of(first)
@@ -93,16 +93,16 @@ TARGET = ((3, sys.version_info[1]), __import__("platform").machine())
 
 
 def test_a_wheel_whose_files_are_not_those_installed_or_whose_bytes_differ_from_its_own_record_is_not_taken(tmp_path):
-    dist = importlib.metadata.distribution("raqib")
+    dist = importlib.metadata.distribution("Jinja2")
     good = repack(dist, str(tmp_path))
-    assert bundle.pick("raqib", dist.version, dist, found_of(good), TARGET, {}, {})[0] == good
+    assert bundle.pick("Jinja2", dist.version, dist, found_of(good), TARGET, {}, {})[0] == good
     facts = bundle.facts_of(good)
     # ADR-0005 C-8: a named pair is dropped - the first of the package's own files, sorted, outside its dist-info -
     # never the first a set gives, whose order follows the hash seed
     dropped = sorted(pair for pair in facts[3] if ".dist-info/" not in str(pair[0]))[0]
     changed = (facts[0], facts[1], facts[2], set(facts[3]) - {dropped}, facts[4])
-    assert bundle.pick("raqib", dist.version, dist, [(good, "the folder given", changed)], TARGET, {}, {}) is None
-    assert bundle.pick("raqib", "0.0.1", dist, found_of(good), TARGET, {}, {}) is None
+    assert bundle.pick("Jinja2", dist.version, dist, [(good, "the folder given", changed)], TARGET, {}, {}) is None
+    assert bundle.pick("Jinja2", "0.0.1", dist, found_of(good), TARGET, {}, {}) is None
     # A-7: a member whose bytes differ, its RECORD left as it was: not taken
     other = tmp_path / "other"
     other.mkdir()
@@ -110,12 +110,12 @@ def test_a_wheel_whose_files_are_not_those_installed_or_whose_bytes_differ_from_
     with zipfile.ZipFile(good) as source, zipfile.ZipFile(bad, "w") as target:
         for member in source.infolist():
             data = source.read(member.filename)
-            if member.filename == "raqib/__init__.py":
+            if member.filename == "jinja2/__init__.py":
                 data += b"# changed\n"
             target.writestr(member, data)
     assert bundle.facts_of(bad)[3] == facts[3] and bundle.facts_of(bad)[4] is False
     said = []
-    assert bundle.pick("raqib", dist.version, dist, found_of(bad), TARGET, {}, {}, say=said.append) is None
+    assert bundle.pick("Jinja2", dist.version, dist, found_of(bad), TARGET, {}, {}, say=said.append) is None
     assert said and "not those its own RECORD names" in said[0]
 
 
@@ -128,7 +128,7 @@ def test_a_wheel_is_taken_by_its_lock_line_and_one_that_differs_from_its_line_is
     assert bundle.pick("starlette", dist.version, dist, found_of(good), elsewhere, {}, {})[0] == good
     with pytest.raises(bundle.Refused, match="differs from its line in the lock file"):
         bundle.pick("starlette", dist.version, dist, found_of(good), TARGET, {key: "0" * 64}, {})
-    lying = importlib.metadata.distribution("raqib")   # a distribution whose installed files are not the wheel's
+    lying = importlib.metadata.distribution("Jinja2")   # a distribution whose installed files are not the wheel's
     assert bundle.pick("starlette", dist.version, lying, found_of(good), TARGET, {}, {}) is None
     digest = bundle.digest_of(good)
     assert bundle.pick("starlette", dist.version, lying, found_of(good), TARGET, {key: digest}, {})[0] == good
@@ -149,7 +149,7 @@ def test_the_build_stops_and_names_a_wheel_it_cannot_have_with_no_network(tmp_pa
     empty.mkdir()
     done = build_sh(tmp_path, "--out", str(out), "--pip-cache", str(empty), "--wheels", str(empty))
     assert done.returncode == 2, done.stderr
-    assert "no wheel of raqib %s for CPython 3.%d" % (engine.VERSION, sys.version_info[1]) in done.stderr
+    assert "no wheel of SQLAlchemy 2.1.9 for CPython 3.%d" % sys.version_info[1] in done.stderr
     assert os.listdir(str(out)) == []   # no bundle half made
 
 
@@ -193,7 +193,7 @@ def test_the_build_makes_the_two_bundles_whole_from_wheels_given_with_sums_of_al
                                capture_output=True, text=True)   # not conditional (A-10): the installs need it
         assert check.returncode == 0, check.stdout
     with open(str(out / server_folder / bundle.WHEELS)) as handle:
-        assert len(handle.read().splitlines()) == len(wanted) + 1
+        assert len(handle.read().splitlines()) == len(wanted) + 2   # raqib2's and the engine's, built here
     assert "no signature" in done.stdout
 
 
@@ -223,3 +223,28 @@ def test_the_index_is_asked_for_every_wheel_a_server_needs_but_raqib2_s_and_the_
     assert asked and not [line for line in asked if line.split("==")[0].lower() in ("raqib", "raqib2")]
     assert all(bundle.EXACT.match(line) for line in asked)
     assert "SQLAlchemy==2.1.9" in asked
+
+
+def test_the_engine_s_wheel_is_built_from_engine_alike_each_time_with_its_data_its_licence_and_its_commands(tmp_path):
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    first, second = bundle.make_engine_wheel(ROOT, str(one)), bundle.make_engine_wheel(ROOT, str(two))
+    with open(first, "rb") as a, open(second, "rb") as b:
+        assert a.read() == b.read()
+    assert os.path.basename(first) == "raqib-%s-py3-none-any.whl" % engine.VERSION
+    info = "raqib-%s.dist-info/" % engine.VERSION
+    with zipfile.ZipFile(first) as archive:
+        names = archive.namelist()
+        for name in ("raqib/__init__.py", "raqib/host.py", "raqib/hooks/capture.py", "raqib/discover/endpoints.yaml",
+                     "raqib/rules/catalog/NEW-AGENT.yaml", "raqib/rules/hostdata/inventories.json", info + "LICENSE"):
+            assert name in names, name
+        assert not [n for n in names if "__pycache__" in n or n.startswith(("tests/", "engine/"))]
+        with open(os.path.join(ROOT, "engine", "raqib", "host.py"), "rb") as handle:
+            assert archive.read("raqib/host.py") == handle.read()
+        meta = archive.read(info + "METADATA").decode("ascii").splitlines()
+        assert "Name: raqib" in meta and "Version: %s" % engine.VERSION in meta and "License: CC0-1.0" in meta
+        points = archive.read(info + "entry_points.txt").decode("ascii")
+        assert "raqib = raqib.cli:main" in points and "raqib-app = raqib.app:gui_main" in points
+    facts = bundle.facts_of(first)
+    assert facts[:3] == ("raqib", engine.VERSION, ["py3-none-any"]) and facts[4] is True

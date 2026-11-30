@@ -49,7 +49,7 @@ if [ "$3" = raqib2.cli ] && [ "$4" = server ]; then
     printf '%%s\\n' "$url" > '%(given)s'
     case "$url" in sqlite:*) ;; *) echo "raqib2 server init: made (a stand-in, for a database of its own)"; exit 0 ;; esac
     shift 3
-    printf '%%s\\n' "$url" | '%(real)s' -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from raqib2.cli import main; sys.exit(main(sys.argv[1:]))' '%(tree)s' "$@"
+    printf '%%s\\n' "$url" | '%(real)s' -I -c 'import os, sys; t = sys.argv.pop(1); sys.path[:0] = [t, os.path.join(t, "engine")]; from raqib2.cli import main; sys.exit(main(sys.argv[1:]))' '%(tree)s' "$@"
     exit $?
 fi
 if [ "$3" = raqib2.cli ] && [ "$4" = agent ] && [ "$5" = enrol ]; then echo "raqib2 agent enrol: enrolled (a stand-in)"; exit 0; fi

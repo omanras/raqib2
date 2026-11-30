@@ -3,6 +3,34 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.6.0 - 2026-11-30
+
+What is new (ADR-0006 with its Amendments A to D; decisions D-9 and D-15):
+- The engine is in this repository, under engine/: the public Raqib at 0.19.0, byte for byte, with the digest of
+  every file brought (441) and a test that holds each one unchanged but the four this number changes. The pin is
+  gone; the engine says its version as 0.19.0+r2.1, and the endpoint's bundle carries a wheel built from
+  engine/. The first Raqib's repository was read and not touched.
+- The gate holds the engine's lists itself: the allowance D-15 ruled (595 lines of the engine's own files, by
+  digest - addresses of outside services, ranges it judges by, placeholders; read by the Table) and the list of
+  the base's digests are constants of the gate, which fails where either differs. It runs the engine's own tests
+  where anything of the engine differs from main, and says when it did not.
+- The engine's first change: its record of rounds is bounded (32 MiB unless said) and turned over once, so that
+  at most twice the bound lies on the disk; each turning is said in its notes and events, and a turning whose
+  saying a crash lost is said at the next start. On the first real machine that record grew some 40 MB a day
+  with no bound.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 569 tests of ours and 4687 of the engine's on SQLite, 605 of ours with PostgreSQL 16. The Table computed the base's digests from the
+  public commit apart from the builder: all 441 equal (docs/measurements/2026-11-30-engine-base.md).
+- Of the engine's 6,452 tests at its commit, 4,687 run here; 110 are skipped by the engine itself as tests of
+  other systems; 146 are deselected and 19 files not brought, each named with its need in engine/LEFT - they
+  need the public repository's own papers, tools or rig. Four of those files are unit tests of the engine's
+  rules (tree, cross, demands, and its documents' test): ADR-0006 Amendment D keeps those parts of the engine
+  unchanged until their tests run here.
+- Not read on a real machine: this bundle installed, the engine's version in the Fleet's column, a turning at
+  the real bound. Windows and macOS not read; the three systems' workflow was not changed for the engine and
+  will fail if GitHub starts its jobs - a task of its own. One review; its fixes not reviewed again.
+
 ## 0.5.0 - 2026-11-28
 
 What is new (ADR-0005 Amendments B and C, from the first read on a real machine):
