@@ -120,7 +120,8 @@ def test_one_open_file_a_pass_and_a_count_beyond_what_was_sent_is_a_gap_and_a_ne
     assert one.run(once=True) == 0
     clock.t += 1
     assert one.run(once=True) == 0   # the gap found is said first
-    assert one.state["cursor"]["run"] != run and [r["line"] for r in s.events(tenant)] == [x for x in lines + more if agent.digest_entry(x) is None]
+    assert one.state["cursor"]["run"] != run and [r["line"] for r in s.events(tenant) if r["broken"] != "again"] == [
+        x for x in lines + more if agent.digest_entry(x) is None]
     (ahead,) = [g for g in kinds(s, tenant, store.GAP) if g["detail"].startswith("ahead: ")]
     assert "more than this agent sent" in ahead["detail"]
 

@@ -1249,25 +1249,44 @@ def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server
 
 
 def test_the_server_s_key_lies_apart_from_the_state_an_older_one_is_moved_and_purge_removes_it(fx):
-    """ADR-0008 B-1: /etc/raqib2/factor.key, 0600, in no copy of the state; an install that finds the key in the state
-    (an older install's) moves it, the same bytes; uninstall leaves it with the state, and --purge removes it."""
+    """ADR-0008 B-1, C-6: /etc/raqib2/factor.key, 0600, in no copy of the state; an install that finds the key in the
+    state (an older install's) copies it, the same bytes, and removes the state's copy last; a key in /etc/raqib2 is
+    checked; a key in the state that is no regular file, or another key than the one in /etc, is refused and no key
+    is made; uninstall leaves it with the state, and --purge removes it."""
     state = fx.at("var", "lib", "raqib2")
     state.mkdir(parents=True)
     os.chmod(str(state), 0o700)
     older = state / "factor.key"
-    older.write_bytes(b"an-older-install-s-key-of-44-characters-xx=\n")
-    os.chmod(str(older), 0o600)
+    older.mkdir()   # no regular file: refused, and no new key made over the factors it sealed
     mark = fx.at("etc", "raqib2", "install-server")
     mark.parent.mkdir(parents=True)
     mark.write_text("# raqib2-install/1 server: written by install-server.sh, removed by uninstall.sh server.\n"
                     "wrote /var/lib/raqib2\n")
     os.chmod(str(mark), 0o644)
+    key = fx.at("etc", "raqib2", "factor.key")
+    refused = server(fx)
+    assert refused.returncode == 2 and "is not a regular file: no new key is made" in refused.stderr
+    assert not key.exists() and not fx.at("opt", "raqib2").exists()
+    older.rmdir()
+    older.write_bytes(b"an-older-install-s-key-of-44-characters-xx=\n")
+    os.chmod(str(older), 0o600)
     done = server(fx)
     assert done.returncode == 0, done.stderr
-    key = fx.at("etc", "raqib2", "factor.key")
     assert key.read_bytes() == b"an-older-install-s-key-of-44-characters-xx=\n" and not older.exists()
-    assert mode(key) == 0o600 and "moved: the server's key that seals second factors" in done.stdout
+    assert mode(key) == 0o600 and "copied: the server's key that seals second factors" in done.stdout
+    assert done.stdout.index("copied: the server's key") < done.stdout.index("removed: the state's copy")
     assert "--factor-key /etc/raqib2/factor.key" in fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
+    older.write_bytes(key.read_bytes())   # the same key left in the state: said, and removed
+    again = server(fx)
+    assert again.returncode == 0 and "removed: the state's copy" in again.stdout and not older.exists()
+    older.write_bytes(b"another-key-of-the-same-length-of-44-chars=\n")
+    two = server(fx)
+    assert two.returncode == 2 and "two keys" in two.stderr and older.exists()
+    older.unlink()
+    os.chmod(str(key), 0o644)
+    opened = server(fx)
+    assert opened.returncode == 2 and "can be read by others than the service's user" in opened.stderr
+    os.chmod(str(key), 0o600)
     left = fx.run("uninstall.sh", "server")
     assert left.returncode == 0 and key.exists() and "left: the server's key that seals second factors" in left.stdout
     purged = fx.run("uninstall.sh", "server", "--purge")

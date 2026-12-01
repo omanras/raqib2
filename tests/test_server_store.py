@@ -555,11 +555,11 @@ def writers(r, tenant, filled, other):
         "operator_session_used": lambda: r.operator_session_used(fx.SECRET, fx.at(0)),
         "operator_session_end": lambda: r.operator_session_end(fx.SECRET),
         "operator_enter": lambda: r.operator_enter(fx.SECRET, None, tenant, "auditor"),
-        "operator_factor_begin": lambda: r.operator_factor_begin("op", "A" * 60, fx.at(0)),
+        "operator_factor_begin": lambda: r.operator_factor_begin("op", fx.SEALED_KEY, fx.at(0)),
         "operator_factor_confirm": lambda: r.operator_factor_confirm("op", 1, ["66" * 32] * 10, fx.at(0)),
         "operator_factor_use": lambda: r.operator_factor_use("op", step=1),
         "tenant_factor": lambda: r.tenant_factor(tenant, True, fx.at(0), ("admin", "an act")),
-        "factor_begin": lambda: r.factor_begin(tenant, "admin", "A" * 60, fx.at(0)),
+        "factor_begin": lambda: r.factor_begin(tenant, "admin", fx.SEALED_KEY, fx.at(0)),
         "factor_confirm": lambda: r.factor_confirm(tenant, "admin", 1, ["66" * 32] * 10, fx.at(0), ("admin", "act")),
         "factor_use": lambda: r.factor_use(tenant, "admin", step=1),
         "copy_own_put": lambda: r.copy_own_put("provider", []),
@@ -574,6 +574,9 @@ def writers(r, tenant, filled, other):
         "operator_code_add": lambda: r.operator_code_add("55" * 32, fx.at(0), fx.at(1), "op"),
         "operator_code_take": lambda: r.operator_code_take("55" * 32, "op", fx.KDF, fx.SALT, fx.SECRET, fx.at(0)),
         "installation_record_add": lambda: r.installation_record_add("op", "act", fx.at(0)),
+        "operator_leave": lambda: r.operator_leave("55" * 32, fx.at(0), "op", {}),
+        "operator_enter_one": lambda: r.operator_enter_one("55" * 32, "op", store.new_tenant_id(), "auditor", None,
+                                                           fx.at(0), "op", "act", {}),
     }
 
 
@@ -817,6 +820,8 @@ WALK = {
     "runs": "the second's own runs (ADR-0009): none of the first's, by its name or another",
     "operator_codes": "the installation's (ADR-0008 B-5): the new operators' codes, of no tenant",
     "operator_code_withdraw": "the installation's (ADR-0008 B-5)",
+    "operator_leave": "the installation's (ADR-0008 C-2): a leaving, one write, in the customer the session is in",
+    "operator_enter_one": "the installation's (ADR-0008 C-2): an entry, one write",
     "passed": "the second's own timer's pass",
     "findings_count": "the second's own counts",
     "token_good": "the first's token, judged under the second, is not good; then the second's own is",
@@ -838,6 +843,7 @@ WALK = {
     "factor_begin": "the second's account of the first's name is its own", "factor_confirm": "the second's own",
     "factor_use": "the second's own: a yes or a no",
     "copy_own_rows": "the copy's: the installation's own rows", "copy_own_put": "the copy's",
+    "copy_entered": "the copy's (ADR-0008 C-4): who is entered where, of no tenant",
     # ADR-0008 Amendment A
     "customer_code": "the second's own code", "customer_code_make": "the second's own code, made anew",
     "customer_code_withdraw": "the second's own code withdrawn", "factor_off": "the second's own account",
@@ -866,10 +872,12 @@ def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_bes
                                   "operator_remove", "operator_factor_off", "operator_factor_pending_clear",
                                   "operator_code_add", "operator_code_open", "operator_code_take",
                                   "installation_record_add", "installation_record", "installation_record_check",
-                                  "operator_codes", "operator_code_withdraw")
+                                  "operator_codes", "operator_code_withdraw", "operator_leave",
+                                  "operator_enter_one")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
-    assert untenanted - {"copy_own_rows", "copy_own_put"} == set(store.INSTALLATION) - {"tenant_add", "customer_add"}
+    assert untenanted - {"copy_own_rows", "copy_own_put", "copy_entered"} == set(store.INSTALLATION) - {
+        "tenant_add", "customer_add"}
 
 
 def test_every_public_method_and_function_of_the_store_is_named():
@@ -883,7 +891,7 @@ def test_every_public_method_and_function_of_the_store_is_named():
 def test_every_method_but_the_installation_s_takes_the_tenant_first_and_has_no_form_without_it():
     for name in WALK:
         params = inspect.signature(getattr(store.Store, name)).parameters
-        if name in store.INSTALLATION or name in ("copy_own_rows", "copy_own_put"):   # ADR-0008: the copy's, of OWN
+        if name in store.INSTALLATION or name in ("copy_own_rows", "copy_own_put", "copy_entered"):   # the copy's
             continue
         assert list(params)[:2] == ["self", "tenant"], name
         assert params["tenant"].default is inspect.Parameter.empty, name
@@ -1075,12 +1083,16 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert s.operator_session_end("55" * 32) == 0   # A-1: a session in a customer is left first
         assert s.operator_enter("55" * 32, b, None) is True
         assert walk("operator_session_end", lambda: s.operator_session_end("55" * 32)) == 1
-        walk("operator_factor_begin", lambda: s.operator_factor_begin("op-one", "A" * 60, fx.at(55)))
+        assert walk("operator_leave", lambda: s.operator_leave("57" * 32, fx.at(1, 5), "op", {})) is None   # C-2
+        assert walk("operator_enter_one", lambda: s.operator_enter_one("57" * 32, "op-one", b, "auditor", None,
+                                                                       fx.at(1, 5), "op", "act", {})) is False
+        assert walk("copy_entered", lambda: s.copy_entered()) == []   # C-4: no session entered now
+        walk("operator_factor_begin", lambda: s.operator_factor_begin("op-one", fx.SEALED_KEY, fx.at(55)))
         walk("operator_factor_confirm", lambda: s.operator_factor_confirm("op-one", 5, ["66" * 32] * 10, fx.at(55)))
         assert walk("operator_factor_use", lambda: s.operator_factor_use("op-one", step=5)) is False   # never twice
         assert s.operator_factor_use("op-one", step=6) is True and s.operator_factor_use("op-one", spare="66" * 32)
         s.account_add(b, "beta-factor", "analyst", fx.KDF, fx.SALT, fx.SECRET, fx.at(54), ("beta-admin", "made"))
-        walk("factor_begin", lambda: s.factor_begin(b, "beta-factor", "B" * 60, fx.at(54)))
+        walk("factor_begin", lambda: s.factor_begin(b, "beta-factor", fx.SEALED_KEY, fx.at(54)))
         walk("factor_confirm", lambda: s.factor_confirm(b, "beta-factor", 7, ["77" * 32] * 10, fx.at(54),
                                                         ("beta-admin", "factor on")))
         assert walk("factor_use", lambda: s.factor_use(b, "beta-factor", step=8)) is True
@@ -1088,7 +1100,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert s.account(first, who)["factor_key"] is None and s.factor_use(first, who, step=9) is False
         assert walk("factor_off", lambda: s.factor_off(b, "beta-factor", fx.at(56), ("beta-admin", "off"))) is True
         assert s.account(b, "beta-factor")["factor_key"] is None and s.factor_use(b, "beta-factor", step=99) is False
-        s.factor_begin(b, "beta-factor", "C" * 60, fx.at(56))
+        s.factor_begin(b, "beta-factor", fx.SEALED_KEY, fx.at(56))
         assert walk("factor_pending_clear", lambda: s.factor_pending_clear(b, fx.at(57))) == 1
         assert walk("operator_factor_off", lambda: s.operator_factor_off("op-one")) is True
         assert walk("operator_factor_pending_clear", lambda: s.operator_factor_pending_clear(fx.at(57))) == 0

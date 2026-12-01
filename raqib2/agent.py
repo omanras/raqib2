@@ -97,6 +97,12 @@ NOT_ENROLLED = "not enrolled any more"
 # ADR-0009 decision 1 and ADR-0003 B-5, one list in one place: the kinds of the engine's lines that carry an alarm
 # (its findings and its holes) - those the console's Findings page holds (web.ALARM_KINDS is this list).
 ALARM_KINDS = ("finding", "source-finding", "hole")
+# ADR-0009 A-3, one list in one place: the kinds of the engine's lines known to carry no alarm (decision 2's: a tree,
+# a note, the watch's own lines, the engine's heartbeat). A line of any other kind - an alarm's, or one this list does
+# not know - travels whole and is kept: a kind the engine adds is whole until it is listed here.
+QUIET_KINDS = ("tree", "note", "watch", "heartbeat")
+N_MOST = 2 ** 63 - 2          # A-6: the one bound of a line's n, the agent's and the server's
+REFUSED_MOST = 200            # A-6: the bytes of the server's reason for a line it refused, passed as a gap
 FIRST = "first"                # the engine's prev of a run's first line (its H-1)
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 NOT_MEASURED = ("on Windows the protection of the agent's folder and files is not measured (ADR-0004 decision 2, "
@@ -458,7 +464,7 @@ def bare(raw):
 def digest_entry(raw):
     """ADR-0009 decisions 1 and 2: None where the line (its bytes without its newline) travels whole - it is no
     event of a run (not ASCII, not one JSON object, no watch.host and watch.run of 1 to NAME bytes), its kind is not
-    a text or is one of ALARM_KINDS, it says alarm: true, or its prev is not of the chain's shape; else what travels
+    one of QUIET_KINDS (A-3), it says alarm: true, or its prev is not of the chain's shape; else what travels
     in its place: {sha256: the engine's digest of it, prev, host, run, n}. The server judges a whole line by it."""
     raw = bare(raw)
     try:
@@ -477,12 +483,12 @@ def digest_entry(raw):
                 return None
         except UnicodeEncodeError:
             return None
-    if not isinstance(kind, str) or kind in ALARM_KINDS or obj.get("alarm") is True:
+    if not isinstance(kind, str) or kind not in QUIET_KINDS or obj.get("alarm") is True:   # A-3
         return None
     if not isinstance(prev, str) or not (prev == FIRST or SHA256.match(prev)):
         return None
     entry = {"sha256": hashlib.sha256(raw).hexdigest(), "prev": prev, "host": host, "run": run}
-    if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 2 ** 63:
+    if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= N_MOST:
         entry["n"] = n
     return entry
 
@@ -824,6 +830,16 @@ class Agent:
         cursor = self.state["cursor"]
         start, run = cursor["count"], cursor["run"]
         status, got = self.send("lines", {"run": run, "from": start, "lines": entries}, credential)
+        if status == 400:   # A-6: a batch refused is sent line by line; a line refused alone is passed as a gap
+            if len(entries) > 1:
+                self.most_lines = 1
+                return True
+            entry = entries[0]
+            digest = entry["sha256"] if isinstance(entry, dict) else hashlib.sha256(
+                bare(base64.b64decode(entry))).hexdigest()
+            why = bounded(got.get("why") if isinstance(got.get("why"), str) else "no reason was said", REFUSED_MOST)
+            status, got = self.send("lines", {"run": run, "from": start, "lines": [
+                {"refused": why, "sha256": digest}]}, credential)
         if status == 413:
             self.most_lines = max(1, min(int(got.get("most_lines") or LINES_MOST), len(entries) // 2 or 1))
             self.most_bytes = max(ENVELOPE + 1024, min(int(got.get("most_bytes") or BODY_MOST), self.most_bytes))

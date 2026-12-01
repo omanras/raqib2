@@ -65,6 +65,8 @@ another schema, views and sequences are not seen. Times are passed in; no method
 this module holds a value of any tenant: a database's own error text (which holds values) is never passed on.
 """
 
+import base64
+import binascii
 import functools
 import hashlib
 import hmac
@@ -113,9 +115,12 @@ INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_ope
                 "operator_factor_pending_clear", "operator_code_add", "operator_code_open", "operator_code_take",
                 "installation_record_add", "installation_record", "installation_record_check",
                 # ADR-0008 Amendment B (B-5), added by name: the new operators' codes listed and withdrawn
-                "operator_codes", "operator_code_withdraw")
+                "operator_codes", "operator_code_withdraw",
+                # ADR-0008 Amendment C (C-2), added by name: a leaving and an entry, each one write
+                "operator_leave", "operator_enter_one")
 COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads",   # A-5: the methods the copy alone uses
-        "copy_own_rows", "copy_own_put")   # ADR-0008: the installation's own tables the copy follows (OWN)
+        "copy_own_rows", "copy_own_put",   # ADR-0008: the installation's own tables the copy follows (OWN)
+        "copy_entered")   # ADR-0008 C-4: the sessions entered when the copy was taken   # ADR-0008: the installation's own tables the copy follows (OWN)
 OWN = ("provider", "operators", "installation_record")   # ADR-0008: the installation's own tables a copy carries'
 SUFFIX = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")   # ADR-0008 decision 1: an organisation's suffix
 PROVIDER_SUFFIX = "provider"   # decision 3: the operators' suffix, which no organisation can take
@@ -133,6 +138,7 @@ TENANT_ID = re.compile(r"[0-9a-f]{32}\Z")   # a tenant's id: random, so it says 
 NO_TENANT = "0" * 32  # an id no tenant is given: what a sign-in reads under where its organisation is not known
 NAME, WORD, TIME, DIGEST, REASON = 200, 64, 24, 64, 1000   # bounds, in bytes of UTF-8
 BIGGEST = 2 ** 63 - 1
+BEGUN_AGAIN = "(a run begun again)"   # A-1: the run of a head whose agent's run began again: no run's own now
 CHAIN_FIRST = "first"   # ADR-0009 decision 3: a run's chain value before its first line
 DIGEST_ONLY = "only its digest came: the line is on the endpoint"   # ADR-0009 decision 2: a break not sent whole
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -419,14 +425,14 @@ RUN_VALUES = Table(
     PrimaryKeyConstraint("tenant", "endpoint_key", "run", name="raqib2_run_values_pk"))
 
 CHAINS = Table(
-    "raqib2_chains", metadata,                           # ADR-0009 decision 2: a run's chain at a run of the engine
+    "raqib2_chains", metadata,                           # ADR-0009 A-1: the head of a run of the engine
     Column("tenant", Unicode(32), nullable=False),
     Column("endpoint_key", Unicode(DIGEST), nullable=False),
-    Column("run", Unicode(WORD), nullable=False),        # the agent's run
-    Column("run_key", Unicode(DIGEST), nullable=False),  # run_key() of the engine's run
-    Column("last", Unicode(DIGEST), nullable=False),     # the digest of the last line of it counted in the run
-    PrimaryKeyConstraint("tenant", "endpoint_key", "run", "run_key", name="raqib2_chains_pk"),
-    Index("raqib2_chains_engine", "tenant", "run_key", "endpoint_key"))
+    Column("run_key", Unicode(DIGEST), nullable=False),  # run_key() of the engine's run: one head for the endpoint
+    Column("last", Unicode(DIGEST), nullable=False),     # A-1: the digest of the last line of it counted
+    Column("run", Unicode(NAME), nullable=False),        # the agent's run that counted it (BEGUN_AGAIN: none now)
+    PrimaryKeyConstraint("tenant", "endpoint_key", "run_key", name="raqib2_chains_pk"),
+    Index("raqib2_chains_engine", "tenant", "run_key"))
 
 FINDINGS = Table(
     "raqib2_findings", metadata,                         # ADR-0004 decision 5: the server's own findings
@@ -751,7 +757,15 @@ def _step(step):
 
 
 def _sealed(key):
+    """C-7: only what has the sealing's own form and length - a Fernet token: version 0x80, its time, its IV, a
+    ciphertext of whole blocks and its HMAC (57 bytes and 16 for each block, one block at least)."""
     if not isinstance(key, str) or not SEALED.match(key):
+        raise StoreError("key: a sealed key, as the console seals it (A-5: never a key in plain)")
+    try:
+        raw = base64.urlsafe_b64decode(key.encode("ascii"))
+    except (ValueError, binascii.Error):
+        raw = b""
+    if len(raw) < 57 + 16 or raw[0] != 0x80 or (len(raw) - 57) % 16:
         raise StoreError("key: a sealed key, as the console seals it (A-5: never a key in plain)")
     return key
 
@@ -872,7 +886,7 @@ def _counted(counted, gap):
         raise StoreError("counted: its prev, the chain's own")
     for part in ("host", "run"):
         _text(counted.get(part), NAME, part)
-    if n is not None and (isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= BIGGEST):
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= wire.N_MOST):
         raise StoreError("counted: its n, a number")
     return {"sha256": counted["sha256"], "prev": prev, "host": counted["host"], "run": counted["run"], "n": n}
 
@@ -910,7 +924,7 @@ def _read_line(raw):
         return None, None, None, None, obj, _reason("; ".join(problems) if problems else
                                                   "no watch.host and watch.run of 1 to %d bytes" % NAME)
     n = obj.get("n")
-    n = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= BIGGEST else None
+    n = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= wire.N_MOST else None   # A-6
     prev = obj.get(event.PREV)
     prev = prev if isinstance(prev, str) and 0 < len(prev) <= DIGEST else None
     return host, run, n, prev, obj, None
@@ -1402,6 +1416,55 @@ class Store:
                                                              OPERATOR_SESSIONS.c.pending == 0).values(**values))
             return done.rowcount == 1
 
+    @_written
+    def operator_leave(self, digest, at, who, whats, end=False):
+        """ADR-0008 C-2: the session of that digest leaves the customer it is in, as the binding is read in this one
+        write - the leaving's line (whats[role]) in that customer's record, written by who, and the binding taken
+        away - and, end, the session ended. Returns {tenant, role} of the customer it left, or None: in none."""
+        _hex(digest, "digest"), _time(at, "at"), _text(who, NAME, "who")
+        s = OPERATOR_SESSIONS
+        with self._write() as c:
+            self._lock_installation(c)
+            row = c.execute(select(s.c.tenant, s.c.role).where(s.c.digest == digest)).first()
+            left = None
+            if row is not None and row.tenant is not None:
+                self._lock(c, row.tenant)
+                self._record_entry(c, row.tenant, who, whats[row.role], at)
+                left = {"tenant": row.tenant, "role": row.role}
+            if end:
+                c.execute(delete(s).where(s.c.digest == digest))
+            elif left is not None:
+                c.execute(update(s).where(s.c.digest == digest).values(tenant=None, role=None, reason=None))
+        return left
+
+    @_written
+    def operator_enter_one(self, digest, operator, tenant, role, reason, at, who, entered, whats):
+        """ADR-0008 C-2: entering is one write - every session of the operator in a customer (this one too) left,
+        each leaving's line (whats[role]) in its customer's record; then the entry's line (entered) in tenant's
+        record and the session bound to it by role and reason. False where the session is not the operator's
+        confirmed one (nothing written)."""
+        _hex(digest, "digest"), _text(operator, NAME, "operator"), _tenant(tenant), _time(at, "at")
+        _text(who, NAME, "who")
+        if role not in ("auditor", "administrator"):
+            raise StoreError("role: auditor or administrator")
+        if reason is not None:
+            _text(reason, REASON, "reason")
+        s = OPERATOR_SESSIONS
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(s.c.digest).where(s.c.digest == digest, s.c.operator_key == name_key(operator),
+                                                  s.c.pending == 0)).first() is None:
+                return False
+            for row in c.execute(select(s.c.digest, s.c.tenant, s.c.role).where(
+                    s.c.operator_key == name_key(operator), s.c.tenant.is_not(None)).order_by(s.c.digest)).fetchall():
+                self._lock(c, row.tenant)
+                self._record_entry(c, row.tenant, who, whats[row.role], at)
+                c.execute(update(s).where(s.c.digest == row.digest).values(tenant=None, role=None, reason=None))
+            self._lock(c, tenant)
+            self._record_entry(c, tenant, who, entered, at)
+            c.execute(update(s).where(s.c.digest == digest).values(tenant=tenant, role=role, reason=reason))
+        return True
+
     @_guarded
     def operator_entries(self, operator):
         """A-1: the operator's sessions bound to a customer now - [{digest, tenant, role}] - so that entering one
@@ -1423,6 +1486,17 @@ class Store:
             rows = c.execute(select(s.c.digest, s.c.operator, s.c.tenant, s.c.role).where(
                 s.c.tenant.is_not(None), or_(s.c.used < used_before, s.c.made < made_before))
                 .order_by(s.c.digest).limit(limit))
+            return [dict(row._mapping) for row in rows]
+
+    @_guarded
+    def copy_entered(self, limit=BATCH_MOST):
+        """ADR-0008 C-4, the copy's: who is entered in which customer now - [{operator, tenant, role}] - so that the
+        copy writes each one's leaving where it arrives (the sessions themselves are not copied)."""
+        _limit(limit)
+        s = OPERATOR_SESSIONS
+        with self._read() as c:
+            rows = c.execute(select(s.c.operator, s.c.tenant, s.c.role).where(s.c.tenant.is_not(None))
+                             .order_by(s.c.digest).limit(limit))
             return [dict(row._mapping) for row in rows]
 
     @_written
@@ -1504,15 +1578,18 @@ class Store:
         return row.maker
 
     @_guarded
-    def operator_codes(self, limit=BATCH):
+    def operator_codes(self, limit=BATCH, skip=0):
         """ADR-0008 B-5: the new operators' codes, newest first, at most limit - each {digest, made, ends, maker,
-        used, taker}: taken where used and taker are said, withdrawn where used is said and taker is not."""
+        used, taker}: taken where used and taker are said, withdrawn where used is said and taker is not; the first
+        skip passed (C-7: the master page's paging)."""
         _limit(limit)
+        if isinstance(skip, bool) or not isinstance(skip, int) or not 0 <= skip <= BIGGEST:
+            raise StoreError("skip: a count of codes")
         with self._read() as c:
             return [dict(row._mapping) for row in c.execute(select(
                 OPERATOR_CODES.c.digest, OPERATOR_CODES.c.made, OPERATOR_CODES.c.ends, OPERATOR_CODES.c.maker,
                 OPERATOR_CODES.c.used, OPERATOR_CODES.c.taker).order_by(OPERATOR_CODES.c.made.desc(),
-                                                                         OPERATOR_CODES.c.digest).limit(limit))]
+                                                                         OPERATOR_CODES.c.digest).offset(skip).limit(limit))]
 
     @_guarded
     def operator_code_withdraw(self, code, at):
@@ -2311,8 +2388,8 @@ class Store:
                 return {"answer": "bounded", "count": count}
             if held is None:   # a run begins with its count: no value nor chain of a run of that id stays before it
                 c.execute(delete(RUN_VALUES).where(values))
-                c.execute(delete(CHAINS).where(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == name_key(endpoint),
-                                               CHAINS.c.run == run))
+                c.execute(update(CHAINS).where(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == name_key(endpoint),
+                                               CHAINS.c.run == run).values(run=BEGUN_AGAIN))
             if raw is None and gap is not None:
                 self._hear(c, tenant, endpoint, received)
                 self._endpoint_finding(c, tenant, GAP, endpoint, received, gap)
@@ -2339,18 +2416,21 @@ class Store:
         return got
 
     @_guarded
-    def runs(self, tenant, endpoint, limit=BATCH):
+    def runs(self, tenant, endpoint, limit=BATCH, skip=0):
         """ADR-0009 decisions 3 and 4: the tenant's endpoint's runs, newest first, at most limit - each {run, count,
         made (its millisecond), whole (the lines of it held whole), chain (its chain value)}; whole and chain None
-        where the run was begun before version 2 (not kept), chain None where a gap of it came with no digest."""
+        where the run was begun before version 2 (not kept), chain None where a gap of it came with no digest; the
+        first skip passed (A-7: the page's paging)."""
         _tenant(tenant), _text(endpoint, NAME, "endpoint"), _limit(limit)
+        if isinstance(skip, bool) or not isinstance(skip, int) or not 0 <= skip <= BIGGEST:
+            raise StoreError("skip: a count of runs")
         ekey = name_key(endpoint)
         joined = RUNS.outerjoin(RUN_VALUES, and_(RUN_VALUES.c.tenant == RUNS.c.tenant,
                                                  RUN_VALUES.c.endpoint_key == RUNS.c.endpoint_key,
                                                  RUN_VALUES.c.run == RUNS.c.run))
         query = (select(RUNS.c.run, RUNS.c.count, RUNS.c.made, RUN_VALUES.c.whole, RUN_VALUES.c.chain)
                  .select_from(joined).where(RUNS.c.tenant == tenant, RUNS.c.endpoint_key == ekey)
-                 .order_by(RUNS.c.made.desc(), RUNS.c.run).limit(limit))
+                 .order_by(RUNS.c.made.desc(), RUNS.c.run).offset(skip).limit(limit))
         with self._read() as c:
             return [dict(row._mapping) for row in c.execute(query)]
 
@@ -2372,19 +2452,20 @@ class Store:
         host, erun, n, prev, obj, why = _read_line(raw)
         kind_ = obj.get("kind") if obj is not None and why is None else None
         kind_ = kind_ if isinstance(kind_, str) and 0 < len(kind_) <= WORD else None
-        alarm = (1 if obj.get("alarm") is True else 0) if obj is not None and why is None else None
+        alarm = (1 if obj.get("alarm") is True and kind_ in event.KINDS else 0) if (   # A-3: a kind not known is a
+            obj is not None and why is None) else None                                  # line, not a finding
         ekey = name_key(endpoint)
         rkey = run_key(host, erun) if why is None else None
         if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant,
                                                    ENDPOINTS.c.key == ekey)).first() is None:
             raise Unknown("no endpoint of that name in this tenant")
-        held = c.execute(select(EVENTS.c.seq, EVENTS.c.broken, EVENTS.c.after).where(
+        held = c.execute(select(EVENTS.c.seq, EVENTS.c.broken, EVENTS.c.after, EVENTS.c.line).where(
             EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.digest == digest)).first()
         if held is not None:
             if run is not None and rkey is not None:
-                self._move(c, tenant, ekey, run, rkey, digest)
+                self._follow(c, tenant, endpoint, run, rkey, host, erun, prev, event.PREV in obj, received, digest)
             return {"answer": "held", "seq": held.seq, "broken": held.broken, "after": held.after, "digest": digest,
-                    "whole": True}
+                    "whole": event.digest(bytes(held.line)) == digest}
         after = None
         if why is not None:
             broken, reason = NOT_AN_EVENT, why
@@ -2431,7 +2512,7 @@ class Store:
         held = c.execute(select(EVENTS.c.seq, EVENTS.c.broken, EVENTS.c.after, EVENTS.c.line).where(
             EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.digest == digest)).first()
         if held is not None:
-            self._move(c, tenant, ekey, run, rkey, digest)
+            self._follow(c, tenant, endpoint, run, rkey, host, erun, prev, True, received, digest)
             return {"answer": "held", "seq": held.seq, "broken": held.broken, "after": held.after, "digest": digest,
                     "whole": event.digest(bytes(held.line)) == digest}
         after, broken, reason = self._linked(c, tenant, endpoint, run, rkey, host, erun, prev, True, received)
@@ -2444,11 +2525,15 @@ class Store:
 
     @staticmethod
     def _move(c, tenant, ekey, run, rkey, digest):
-        """The agent's run's chain at the engine's run moves to the line of that digest."""
-        where = and_(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == ekey, CHAINS.c.run == run,
-                     CHAINS.c.run_key == rkey)
-        if c.execute(update(CHAINS).where(where).values(last=digest)).rowcount != 1:
+        """A-1: the head of the engine's run moves to the line of that digest, counted by the agent's run."""
+        where = and_(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == ekey, CHAINS.c.run_key == rkey)
+        if c.execute(update(CHAINS).where(where).values(last=digest, run=run)).rowcount != 1:
             c.execute(insert(CHAINS).values(tenant=tenant, endpoint_key=ekey, run=run, run_key=rkey, last=digest))
+
+    def _follow(self, c, tenant, endpoint, run, rkey, host, erun, prev, has_prev, received, digest):
+        """A-5: a line held and come again moves its run's head only where it follows that head."""
+        if self._linked(c, tenant, endpoint, run, rkey, host, erun, prev, has_prev, received)[1] is None:
+            self._move(c, tenant, name_key(endpoint), run, rkey, digest)
 
     def _elsewhere(self, c, tenant, endpoint, rkey, host, erun, received):
         """A-7: the sign ADR-0002 A-7 left to the ingest - a run of the engine first held here and held or counted
@@ -2464,45 +2549,41 @@ class Store:
             "organisation" % (erun, host)))
 
     def _linked(self, c, tenant, endpoint, run, rkey, host, erun, prev, has_prev, received, raw=None, obj=None):
-        """ADR-0009 decision 2: (after, the break's word or None, its reason) of a line of the engine's run rkey in
-        the agent's run - as _link() judges a whole line, on the chain's digests: it follows the last line of rkey
-        this run counted; the first such line follows the run's start (FIRST), the last line another run of the
-        agent counted of rkey, or the last line held of it (lines held before version 2)."""
+        """ADR-0009 decision 2 and A-1: (after, the break's word or None, its reason) of a line of the engine's run
+        rkey that the agent's run counts. The engine's run has one head for the endpoint (CHAINS): the last line of
+        it counted, whichever run of the agent counted it; the last row held of it serves only where no head is kept
+        (lines held before version 2). Where the head is that run's own, the line follows it or breaks ("names").
+        Else the line is the first of it in this run of the agent: it continues where it names the head; begins
+        where it names the start and nothing of it was ever counted or held; and is otherwise a break - "again"
+        (it names the start of a run counted already: sent again) or "heads" (another place: two heads). The head
+        then moves to the line, so that one fork is one break."""
         ekey = name_key(endpoint)
-        head = c.execute(select(CHAINS.c.last).where(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == ekey,
-                                                     CHAINS.c.run == run, CHAINS.c.run_key == rkey)).scalar()
-        if head is None:
-            if c.execute(select(CHAINS.c.run).where(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == ekey,
-                                                    CHAINS.c.run_key == rkey).limit(1)).first() is None and (
-                    c.execute(select(EVENTS.c.seq).where(EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey,
-                                                         EVENTS.c.run_key == rkey).limit(1)).first() is None):
-                self._elsewhere(c, tenant, endpoint, rkey, host, erun, received)
-            if has_prev and prev == event.FIRST:
-                return None, None, None
-            if has_prev and isinstance(prev, str) and SHA256.match(prev) and c.execute(select(CHAINS.c.run).where(
-                    CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == ekey, CHAINS.c.run_key == rkey,
-                    CHAINS.c.last == prev).limit(1)).first() is not None:
-                return prev, None, None
-            head = c.execute(select(EVENTS.c.digest).where(
+        row = c.execute(select(CHAINS.c.last, CHAINS.c.run).where(
+            CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == ekey, CHAINS.c.run_key == rkey)).first()
+        if row is not None:
+            head, own = row.last, row.run == run
+        else:
+            head, own = c.execute(select(EVENTS.c.digest).where(
                 EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.run_key == rkey)
-                .order_by(EVENTS.c.seq.desc()).limit(1)).scalar()
-        if has_prev and head is not None and prev == head:
-            return head, None, None
-        if raw is not None:   # a whole line: _link's own words, where the line it is set after is held whole
-            line = c.execute(select(EVENTS.c.line).where(EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey,
-                                                         EVENTS.c.digest == head)).scalar() if head else None
-            if head is None or (line is not None and event.digest(bytes(line)) == head):
-                broken, reason = _link(bytes(line) if line is not None else None, raw, obj)
-                return head, broken, reason
-            if not has_prev:
-                state = (event.chains([raw]) or [{}])[0].get("state")
-                return head, "none", state if state in (event.UNCHAINED, event.TAKEN) else "no prev"
-        shaped = isinstance(prev, str) and (prev == event.FIRST or SHA256.match(prev) is not None)
-        if not shaped:
+                .order_by(EVENTS.c.seq.desc()).limit(1)).scalar(), False
+            if head is None:
+                self._elsewhere(c, tenant, endpoint, rkey, host, erun, received)
+        if not has_prev:
+            state = (event.chains([raw]) or [{}])[0].get("state") if raw is not None else None
+            return head, "none", state if state in (event.UNCHAINED, event.TAKEN) else "no prev"
+        if not (isinstance(prev, str) and (prev == event.FIRST or SHA256.match(prev))):
             return head, "prev", "prev"
         if head is None:
-            return None, "names", "the run's first line held names a line before it"
-        return head, "names", "names"
+            if prev == event.FIRST:
+                return None, None, None
+            return None, "names", "the run's first line counted names a line before it"
+        if prev == head:
+            return head, None, None
+        if own:
+            return head, "names", "names a line again" if prev == event.FIRST else "names"
+        if prev == event.FIRST:
+            return head, "again", "it names its run's start, and the run was counted already: the run was sent again"
+        return head, "heads", "it names a line that is not the last counted of its run: its chain has two heads"
 
     @staticmethod
     def _event_row(row):

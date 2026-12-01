@@ -45,10 +45,11 @@ def against(handle, runs):
             answer, why = NOT_KEPT, ("the server kept no chain value of this run: it was begun before the server "
                                      "kept them, or a gap of it came with no digest")
         elif count not in values:
-            answer, why = DOES_NOT, "the file holds %d whole lines, fewer than the %d this run counted" % (read, count)
+            answer, why = DOES_NOT, ("the file holds %d whole lines, fewer than the %d this run counted: it is not the "
+                                     "one this run read, or was changed since" % (read, count))
         elif values[count] != chain:
-            answer, why = DOES_NOT, ("the file's first %d lines are not the lines this run counted: one of them was "
-                                     "changed, added or removed since" % count)
+            answer, why = DOES_NOT, ("the file's first %d lines are not the lines this run counted: the file is not "
+                                     "the one this run read, or was changed since" % count)
         else:
             answer, why = AGREES, "the file's first %d lines are the lines this run counted" % count
         out.append({"run": r["run"], "count": count, "answer": answer, "why": why})

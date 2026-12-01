@@ -718,17 +718,17 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "attempt_passed": {"first_run_page", "sign_in", "sign_in_code", "guarded"},
         "provider": {"first_run_page", "plain"}, "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
-        "operator": {"sign_in", "own", "provider_page"}, "operators": {"provider_page"},
-        "directory": {"provider_page"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
+        "operator": {"sign_in", "own", "provider_page", "keys_unopened"},
+        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
         "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
-        "operator_entries": {"provider_page"}, "operator_enter": {"leave", "provider_page"},
+        "operator_entries": {"provider_page"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
         "operator_session_add": {"sign_in"}, "operator_session": {"bind"},
-        "operator_session_used": {"bind", "sign_in_code"}, "operator_session_end": {"bind", "end", "lapse"},
+        "operator_session_used": {"bind", "sign_in_code"}, "operator_session_end": set(),
         "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
         "installation_record_add": {"first_run_page", "sign_in", "sign_in_code", "sign_out", "second_factor",
-                                    "provider_page"},
+                                    "provider_page", "say_unopened"},
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
     }
     assert set(may) <= set(store.INSTALLATION)
@@ -742,6 +742,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         elif function == "sign_in":
             assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant")}, (
                 method, first)
+        elif function == "keys_unopened":   # C-1: at the start, each customer through its own calls
+            assert first == "customer", (function, method, first)
         elif function == "provider_page" and first == "customer":   # ADR-0008 decision 4: each customer's own calls
             assert method in {"tenant", "record_add", "alarms", "open_alarms", "customer_code", "customer_code_make",
                               "customer_code_withdraw"}, (function, method)

@@ -457,7 +457,8 @@ def test_the_api_s_bounds_and_its_answers_each_a_word_of_its_own(alpha, clock, m
     for wrong in ({"run": "r" * 65, "from": 0, "lines": []}, {"run": "r", "from": -1, "lines": []},
                   {"run": "r", "from": True, "lines": []}, {"run": "r", "from": 0, "lines": ["not base64!"]},
                   {"run": "r", "from": 0, "lines": [{"too long": 5}]}, {"run": "r", "from": 0, "lines": "x"}):
-        assert answer("lines", wrong) == (400, {"word": "not understood"}), wrong
+        got = answer("lines", wrong)
+        assert got[0] == 400 and got[1]["word"] == "not understood", wrong
     clock.t += 1
     for wrong in ({"beat": 9}, {"beat": 3601}, {"beat": "60"}, {"blind": ["x"] * 65}, {"blind": [""]},
                   {"gaps": [{"kind": "lost", "detail": "x"}]}, {"gaps": [{"kind": "gone", "detail": "x" * 1000}]},
@@ -511,7 +512,9 @@ def test_the_agent_s_cursor_follows_the_server_s_count_and_sends_less_when_told(
     sent = [(given, status) for path, given, status, _t in one.transport.said if path == "lines"][2:]
     assert [(g["from"], st) for g, st in sent[:3]] == [(len(lines), 413), (len(lines), 200), (0, 200)]
     assert max(len(g["lines"]) for g, _st in sent[1:]) <= 2   # told, it sends less; moved, it goes back
-    assert [r["line"] for r in s.events(tenant)] == alarms(lines + more)   # nothing twice, nothing lost
+    kept = s.events(tenant)
+    assert [r["line"] for r in kept if r["broken"] != "again"] == alarms(lines + more)   # nothing twice, nothing lost
+    assert [r["broken"] for r in kept].count("again") == 1   # ADR-0009 A-1: the run sent again, once
     assert one.state["cursor"]["count"] == len(lines + more) == s.run_count(tenant, "alpha-laptop.example",
                                                                              one.state["cursor"]["run"])
 

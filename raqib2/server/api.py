@@ -58,6 +58,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from raqib2 import agent as wire
 from raqib2.server import machine, store, web, words
 
 LOG = logging.getLogger("raqib2.server.web")
@@ -136,7 +137,7 @@ def digest_of_line(entry):
         return None
     if text_of(entry["host"], store.NAME) is None or text_of(entry["run"], store.NAME) is None:
         return None
-    if "n" in entry and count_of(n) is None:
+    if "n" in entry and count_of(n, 0, wire.N_MOST) is None:   # A-6: the one bound
         return None
     return entry
 
@@ -422,8 +423,13 @@ class Api:
                               {"sha256": entry["sha256"]}))
             elif digest_of_line(entry) is not None:
                 lines.append((None, None, entry))
+            elif (isinstance(entry, dict) and set(entry) == {"refused", "sha256"}
+                  and text_of(entry["refused"], wire.REFUSED_MOST) is not None
+                  and isinstance(entry["sha256"], str) and SHA256.match(entry["sha256"])):   # A-6: passed as a gap
+                lines.append((None, words.gap_refused(entry["refused"], entry["sha256"]), {"sha256": entry["sha256"]}))
             else:
-                return answer(400)
+                return answer(400, why="line %d of the request is neither a line, a digest of one, nor a gap" % (
+                    len(lines) + 1))
         at = web.now()
         answers, count = [], None
         for i, (line, gap, counted) in enumerate(lines):
@@ -607,7 +613,10 @@ class Timer:
         before = web.written(web.seconds(at) - store.PENDING_MOST)   # ADR-0008 A-5: keys made, not confirmed
         after, written = None, 0
         if self.console is not None:
-            self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+            try:   # C-3: a fault of the lapses is logged by its kind; the silences are judged all the same
+                self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+            except Exception as exc:
+                LOG.error("the timer: the entered sessions' lapses: a fault of the kind %s", type(exc).__name__)
         self.store.operator_factor_pending_clear(before)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)

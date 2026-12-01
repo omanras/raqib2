@@ -68,6 +68,7 @@
 {% else %}
 <p class="notice calm">{{ w.OPERATOR_CODES_NONE }}</p>
 {% endif %}
+{% if codes_more %}<p class="pager"><a href="{{ codes_more }}">{{ w.OLDER }}</a></p>{% endif %}
 <section class="card narrow">
 <h2>{{ w.OPERATOR_CODE }}</h2>
 <form method="post" action="/provider" class="stack">

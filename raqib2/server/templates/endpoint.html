@@ -107,13 +107,14 @@
 <tbody>
 {% for r in runs %}
 <tr><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun }}</td><td class="num">{{ r.count }}</td>
-{% if r.whole is none %}<td colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>{% else %}<td class="num">{{ r.whole }}</td><td class="num">{{ r.counted }}</td><td class="mono">{{ r.chain or w.NOT_KEPT }}</td>{% endif %}</tr>
+{% if r.whole is none %}<td colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>{% else %}<td class="num">{{ r.whole }}</td><td class="num">{{ r.counted }}</td><td class="mono">{{ r.chain or r.unproven }}</td>{% endif %}</tr>
 {% endfor %}
 </tbody>
 </table>
 {% else %}
 <p class="notice calm">{{ w.RUNS_NONE }}</p>
 {% endif %}
+{% if runs_more %}<p class="pager"><a href="{{ runs_more }}">{{ w.OLDER }}</a></p>{% endif %}
 <h2>{{ w.EVENTS }}</h2>
 <p class="notice calm on-endpoint">{{ w.ON_THE_ENDPOINT }}</p>
 {% if about.breaks %}

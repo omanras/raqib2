@@ -17,7 +17,7 @@ It serves the provider, not a tenant: what it says is counts and words, never a 
 never a URL (which may hold a password): only the kinds of the two databases.
 """
 
-from raqib2.server import store
+from raqib2.server import store, web, words
 
 AGREE, DIFFER, REFUSED = 0, 1, 2
 
@@ -52,7 +52,8 @@ def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
             say("copy: REFUSED: the target: %s" % exc)
             return REFUSED
         try:
-            return _copy(source, target, say, batch)
+            entered = source.copy_entered()   # C-4: who was in which customer when the copy was taken
+            got = _copy(source, target, say, batch)
         except Exception as exc:
             words = str(exc) if isinstance(exc, store.StoreError) else "a fault of the kind %s" % type(exc).__name__
             say("copy: FAILED: %s; the target holds what was put before it and stays marked as being copied: no "
@@ -60,8 +61,23 @@ def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
             return REFUSED
         finally:
             target.close()
+        if got == AGREE and entered:
+            _leavings(target_url, entered, say)
+        return got
     finally:
         source.close()
+
+
+def _leavings(target_url, entered, say):
+    """ADR-0008 C-4: arriving, the copy writes the leaving of each session entered when it was taken in that
+    customer's own record, saying that the store was copied while the operator was entered."""
+    at = web.now()
+    with store.open(target_url) as arrived:
+        for e in entered:
+            arrived.record_add(e["tenant"], words.operator_who(e["operator"]),
+                               words.record_left_copied(e["operator"], e["role"]), at)
+    say("copy: %d sessions of the provider's operators were entered in a customer when the copy was taken; each one's "
+        "leaving is written in that customer's record on the target (ADR-0008 C-4)" % len(entered))
 
 
 def _copy(source, target, say, batch):

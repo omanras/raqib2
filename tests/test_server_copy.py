@@ -31,7 +31,8 @@ def source(tmp_path, name="source.db"):
 
 def held(at, tenants):
     with store.open_source(at) as s:
-        return {t: fx.everything(s, t) for t in tenants}, s.provider_tenants(), s.version
+        return ({t: {k: v for k, v in fx.everything(s, t).items() if k != "runs"} for t in tenants},   # not copied
+                s.provider_tenants(), s.version)
 
 
 def run(source_url, target_url, **kwargs):

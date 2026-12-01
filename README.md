@@ -60,7 +60,9 @@ The seed, for a look at the pages: `server init --provider ...`, then `tests/see
 - The second factors' keys are sealed with a key of the server's own, outside the database:
   `raqib2 server factor-key --make FILE` makes it (0600; never written again), `server run --factor-key FILE` is
   given it, and `install-server.sh` makes it at `/etc/raqib2/factor.key` (0600, the service's user's alone),
-  apart from the state, and names it in the unit; an older install's key found in the state is moved there.
+  apart from the state, and names it in the unit; an older install's key found in the state is copied there
+  first, checked, and the state's copy removed last, once the unit names the new place. A key that is not a regular
+  file, not the service's user's, or two keys that differ, are refused: no key is made over factors already sealed.
   `uninstall.sh server` leaves it with the state, and `--purge` removes it. It
   is in no copy of the store: keep it with the organisation's backups of the database, or every second factor is lost
   with it. A console given none says that no second factor can be turned on.
@@ -78,9 +80,12 @@ The seed, for a look at the pages: `server init --provider ...`, then `tests/see
 
 ## What the server keeps (ADR-0009, D-12)
 
-The agent sends whole only the lines that carry an alarm - the engine's findings and holes, a line that says alarm:
-true, a line that is no event of a run - and a line whose chain link is not of its shape. Every other line (a tree,
-a note, the watch's own lines, the engine's heartbeat) travels as its digest, in its place in the run. The server
+The agent sends as its digest only a line of a kind known to carry no alarm - a tree, a note, the watch's own
+lines, the engine's heartbeat (one list, `agent.QUIET_KINDS`) - in its place in the run. Every other line travels
+whole and is kept: the engine's findings, holes and knocks, a kind the list does not know, a line that says alarm:
+true, a line that is no event of a run, and a line whose chain link is missing or not of its shape. A line the
+server refuses is passed as a gap with its reason, never sent for ever. A run of the engine has one head for its
+endpoint across the agent's runs: a run sent again, or a chain with two heads, is one break, shown. The server
 checks each against the run's chain as it checks a whole line, keeps per run its count, the lines it holds whole and
 a chain value of every line counted, and stores nothing else of it; a line dropped, added, doubled or changed on the
 way is a break, shown on the Endpoint's page. An older agent that sends every line whole is answered the same way:

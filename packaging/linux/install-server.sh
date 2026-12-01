@@ -318,6 +318,21 @@ main() {
     if [ -e "$state" ] && ! listed /var/lib/raqib2; then refuse "$state is there and was not made by an install of ours: not touched"; fi
     if [ -e "$envfile" ] && ! listed /etc/raqib2/server.env; then refuse "$envfile is there and is not ours: not touched"; fi
     if { [ -e "$etc/factor.key" ] || [ -L "$etc/factor.key" ]; } && ! listed /etc/raqib2/factor.key; then refuse "$etc/factor.key is there and is not ours: not touched"; fi
+    # ADR-0008 C-6: the server's key, judged before anything is written - in /etc/raqib2 a regular file, the
+    # service's user's, read by no other; in the state, a regular file (else no new key is made over factors already
+    # sealed); in both, the same key (else which seals the factors is not known).
+    key_owner=$runner
+    if [ -n "$real" ]; then key_owner=$(id -u raqib2 2>/dev/null || echo none); fi
+    if [ -e "$etc/factor.key" ] || [ -L "$etc/factor.key" ]; then
+        if [ -L "$etc/factor.key" ] || [ ! -f "$etc/factor.key" ]; then refuse "$etc/factor.key is not a regular file: not touched"; fi
+        key_info=$(stat -c '%u %a' -- "$etc/factor.key") || refuse "$etc/factor.key cannot be read"
+        [ "${key_info%% *}" = "$key_owner" ] || refuse "$etc/factor.key is not the service's user's (raqib2's): not touched"
+        case "${key_info#* }" in 600|400) ;; *) refuse "$etc/factor.key can be read by others than the service's user (mode ${key_info#* }): not touched" ;; esac
+    fi
+    if [ -e "$state/factor.key" ] || [ -L "$state/factor.key" ]; then
+        if [ -L "$state/factor.key" ] || [ ! -f "$state/factor.key" ]; then refuse "$state/factor.key, the server's key in the state, is not a regular file: no new key is made over the second factors already sealed; nothing was written"; fi
+        if [ -e "$etc/factor.key" ] && ! cmp -s -- "$state/factor.key" "$etc/factor.key"; then refuse "two keys: $state/factor.key and $etc/factor.key are not the same key, and which seals the second factors is not known; nothing was written"; fi
+    fi
     if [ -e "$unit" ]; then
         first=""
         IFS= read -r first < "$unit" || true
@@ -551,19 +566,22 @@ main() {
     # /etc/raqib2/factor.key (0600, the service's user's alone), so that a copy of the state's folder holds no key
     # beside what it seals. Made once - a run again keeps it; one an older install made in the state is moved here.
     key="$etc/factor.key"
+    key_left=""   # C-6: the state's copy of the key, removed at the end, once the unit names the one in /etc/raqib2
     if [ -e "$key" ]; then
-        say "the server's key that seals second factors: /etc/raqib2/factor.key, kept as it is"
-    elif [ -f "$state/factor.key" ] && [ ! -L "$state/factor.key" ]; then
-        mark_add "wrote /etc/raqib2/factor.key"
-        mv -- "$state/factor.key" "$key" || fail "the server's key could not be moved from $state/factor.key to $key"
-        chmod 600 "$key"
+        say "the server's key that seals second factors: /etc/raqib2/factor.key, checked and kept as it is"
+        if [ -e "$state/factor.key" ]; then key_left="$state/factor.key"; fi   # the same key: judged above
+    elif [ -e "$state/factor.key" ]; then
+        cp -- "$state/factor.key" "$key.new" && chmod 600 "$key.new" && mv -f -- "$key.new" "$key" \
+            || fail "the server's key could not be copied from $state/factor.key to $key; the state's copy is as it was"
         if [ -n "$real" ]; then system chown raqib2:raqib2 "$key"; fi
-        say "moved: the server's key that seals second factors, from the state ($state/factor.key) to /etc/raqib2/factor.key - the second factors sealed under it are read as before"
-    else
         mark_add "wrote /etc/raqib2/factor.key"
+        key_left="$state/factor.key"
+        say "copied: the server's key that seals second factors, from the state to /etc/raqib2/factor.key - the second factors sealed under it are read as before; the state's copy is removed at the end"
+    else
         clean "$venv/bin/python" -I -m raqib2.cli server factor-key --make "$key" \
             || fail "raqib2 server factor-key did not make the key (its words are above); no unit is written"
         if [ -n "$real" ]; then system chown raqib2:raqib2 "$key"; fi
+        mark_add "wrote /etc/raqib2/factor.key"
     fi
     say "the server's key that seals second factors: /etc/raqib2/factor.key (0600, the service's alone) - in no copy of the store nor of the state: keep it with the organisation's backups of the database"
     args="$args --factor-key /etc/raqib2/factor.key"
@@ -629,6 +647,10 @@ WantedBy=multi-user.target
 EOF
     chmod 644 "$unit.new"
     mv -f -- "$unit.new" "$unit"
+    if [ -n "$key_left" ]; then   # C-6: last, once the unit names the key in /etc/raqib2 - the same key, checked
+        rm -f -- "$key_left"
+        say "removed: the state's copy of the server's key ($key_left), the same as /etc/raqib2/factor.key"
+    fi
     say "the unit: $unit (0644)"
 
     grep -v '^config ' "$markfile" > "$markfile.new" || true

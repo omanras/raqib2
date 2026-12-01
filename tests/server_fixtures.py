@@ -8,6 +8,7 @@ written by the engine's own writer (raqib.eventlog.EventLog), as an endpoint wri
 run time.
 """
 
+import base64
 import os
 
 from raqib import event, eventlog
@@ -23,6 +24,10 @@ KDF, SALT, SECRET = "scrypt:16:8:1:32", "ab" * 16, "cd" * 32   # an account's ma
 
 class GivenNotEmpty(Exception):
     """A database given to the tests holds a table: refused, untouched (A-6)."""
+
+
+# ADR-0008 C-7: a value of a sealed key's own form and length (a Fernet token: 0x80, 88 bytes more)
+SEALED_KEY = base64.urlsafe_b64encode(b"\x80" + bytes(88)).decode("ascii")
 
 
 def at(second=0, minute=0):
@@ -116,6 +121,8 @@ def fill(s, tmp_path, word="alpha", minute=0):
     s.enrol(tenant, token, endpoint, "linux", ENGINE_VERSION, store.digest_of("%s id" % word)[:32],
             store.digest_of("%s secret" % word), at(33, minute), ("enrolment", "%s act enrolled" % word))
     s.gap_add(tenant, endpoint, "%s gap detail" % word, at(34, minute))
+    sent = written_run(tmp_path / ("%s-sent.jsonl" % word), run + "-sent", host, 1)   # ADR-0009 A-8: a run of its own
+    s.take_run(tenant, endpoint, "%s-sending" % word, 0, sent[0], at(35, minute))
     return {"tenant": tenant, "name": name, "endpoint": endpoint, "host": host, "run": run, "lines": lines,
             "who": who, "word": word, "token": token, "id": store.digest_of("%s id" % word)[:32]}
 
@@ -134,7 +141,8 @@ def everything(s, tenant):
     return {"tenant": s.tenant(tenant), "endpoints": s.endpoints(tenant), "events": s.events(tenant),
             "heads": s.copy_heads(tenant), "record": s.record(tenant), "record_check": s.record_check(tenant),
             "accounts": s.accounts(tenant), "alarms": s.alarms(tenant, at(0, 30)),
-            "findings": s.findings(tenant), "credential": s.credential_of(tenant, s.endpoints(tenant)[0]["name"])
+            "findings": s.findings(tenant), "runs": [s.runs(tenant, e["name"]) for e in s.endpoints(tenant)],
+            "credential": s.credential_of(tenant, s.endpoints(tenant)[0]["name"])
             if s.endpoints(tenant) else None,
             "counts": [s.copy_count(tenant, t) for t in store.ORDER],
             "rows": [s.copy_rows(tenant, t) for t in store.ORDER]}

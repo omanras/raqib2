@@ -4,15 +4,18 @@ changed, dropped, added or doubled on the way is a break; an older agent's whole
 agent would have sent them; lines held before version 2 stay; a file collected later agrees or does not; a second
 tenant sees nothing; a beat is not a row."""
 
+import ast
 import io
 import json
+import os
 
 import pytest
 import server_fixtures as fx
 from raqib import event
 from raqib2 import agent
 from raqib2.server import proof, store, web, words
-from test_ingest import alarms, alpha, clock, enrolled, make_token, url, write   # noqa: F401 - fixtures, helpers
+from test_ingest import (ROOT, alarms, alpha, clock, console_of, enrolled, make_token, url,  # noqa: F401
+                         write)
 
 KINDS = ["watch", "tree", "finding", "note", "heartbeat", "hole", "note"]
 
@@ -52,17 +55,22 @@ def file_of(lines):
     return io.BytesIO(b"".join(line + b"\n" for line in lines))
 
 
-def test_the_list_of_what_travels_whole_is_one_and_the_engine_s_own_and_the_agent_judges_by_it():
+def test_whole_unless_of_a_kind_known_quiet_held_against_the_engine_s_own_kinds():
+    """A-3: one short list of the kinds known quiet; every other kind - an alarm's, one the engine adds later, one
+    nobody knows - travels whole; held here against the engine's own kinds."""
+    assert set(agent.QUIET_KINDS) <= set(event.KINDS)
+    assert set(event.KINDS) - set(agent.QUIET_KINDS) == {"finding", "source-finding", "hole", "knock"}
     assert agent.ALARM_KINDS == tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, ()))
-    assert web.ALARM_KINDS is agent.ALARM_KINDS
-    lines = chained("r", KINDS)
-    for line, kind in zip(lines, KINDS):
+    assert web.ALARM_KINDS is agent.ALARM_KINDS and not set(agent.ALARM_KINDS) & set(agent.QUIET_KINDS)
+    kinds = list(event.KINDS) + ["a-kind-nobody-knows"]
+    lines = chained("r", kinds)
+    for line, kind in zip(lines, kinds):
         entry = agent.digest_entry(line)
-        assert (entry is None) == (kind in agent.ALARM_KINDS), kind
+        assert (entry is None) == (kind not in agent.QUIET_KINDS), kind
         if entry is not None:
             assert entry["sha256"] == event.digest(line) and entry["host"] == "h.example" and entry["run"] == "r"
             assert agent.digest_entry(line + b"\r") == entry   # a carriage return before the end is a line end too
-    note = json.loads(lines[1])
+    note = json.loads(lines[kinds.index("note")])
     for changed in ({"alarm": True}, {"prev": None}, {"prev": "not of its shape"}, {"kind": 7},
                     {"watch": {"host": "h.example"}}, {"watch": {"host": "a\tb", "run": "r"}},
                     {"watch": {"host": "h" * 201, "run": "r"}}):
@@ -71,6 +79,9 @@ def test_the_list_of_what_travels_whole_is_one_and_the_engine_s_own_and_the_agen
     del no_prev["prev"]
     for line in (b"", b"not json", b"[1]", "\u00e9".encode("utf-8"), json.dumps(no_prev).encode("ascii")):
         assert agent.digest_entry(line) is None
+    # A-6: one bound for n, the agent's and the server's
+    assert agent.digest_entry(json.dumps(dict(note, n=agent.N_MOST)).encode("ascii"))["n"] == agent.N_MOST
+    assert "n" not in agent.digest_entry(json.dumps(dict(note, n=agent.N_MOST + 1)).encode("ascii"))
 
 
 def test_a_run_of_both_kinds_keeps_the_alarms_alone_and_the_count_and_chain_value_of_the_whole(url, tmp_path):
@@ -87,12 +98,13 @@ def test_a_run_of_both_kinds_keeps_the_alarms_alone_and_the_count_and_chain_valu
         assert s.endpoint(tenant, name)["breaks"] == breaks
         (run,) = [r for r in s.runs(tenant, name) if r["run"] == "agent-run-1"]
         assert (run["count"], run["whole"], run["chain"]) == (7, 2, fold(lines))
-        # an older agent sends every line whole: the same lines kept, the same count and value
-        again = send(s, tenant, name, "agent-run-2", lines, whole=True)
-        assert [g["answer"] for g in again] == ["counted", "counted", "held", "counted", "counted", "held", "counted"]
-        assert len(s.events(tenant, endpoint=name)) == before + 2
+        # an older agent sends every line whole: its alarms kept, the rest counted, the same count and value
+        others = chained("run-older", KINDS)
+        again = send(s, tenant, name, "agent-run-2", others, whole=True)
+        assert [g["answer"] for g in again] == ["counted", "counted", "taken", "counted", "counted", "taken", "counted"]
+        assert len(s.events(tenant, endpoint=name)) == before + 4
         (old,) = [r for r in s.runs(tenant, name) if r["run"] == "agent-run-2"]
-        assert (old["count"], old["whole"], old["chain"]) == (7, 2, fold(lines))
+        assert (old["count"], old["whole"], old["chain"]) == (7, 2, fold(others))
         # a whole line that carries no alarm and breaks its run's chain is kept, with its bytes
         more = chained("run-b", ["watch", "note", "note"])
         changed = more[1].replace(b'"n":2', b'"n":9')
@@ -123,7 +135,7 @@ def test_a_digest_changed_dropped_added_or_doubled_on_the_way_is_a_break(url, tm
             assert len(broken) == 1 and broken[0]["broken"] == "names", how
             row = s.events(tenant, endpoint=name, newest=True, limit=1)[0]
             assert row["line"] == b"" and store.DIGEST_ONLY in row["reason"] and row["run"] == "run-%s" % how
-            assert web.shown(row)["line"] == words.digest_only(row["digest"])
+            assert web.shown(row)["line"] == words.digest_only(row["digest"], row["n"])
             assert s.endpoint(tenant, name)["breaks"] == breaks + i + 1
             (run,) = [r for r in s.runs(tenant, name) if r["run"] == "sent-%s" % how]
             assert run["count"] == len(entries) and run["whole"] == 0
@@ -176,7 +188,16 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
         assert proof.against(file_of(lines), [run])[0]["answer"] == proof.NOT_KEPT
 
 
-def test_the_endpoint_s_page_lists_alarms_and_says_run_by_run_what_is_held_and_a_beat_is_not_a_row(alpha, clock):
+@pytest.fixture
+def every(url, tmp_path, clock):
+    """A console on each database the tests are given (A-8), signed in as its administrator."""
+    s, tenant, application, c = console_of(url)
+    yield {"store": s, "tenant": tenant, "app": application, "client": c, "tmp": tmp_path, "clock": clock}
+    s.close()
+
+
+def test_the_endpoint_s_page_lists_alarms_and_says_run_by_run_what_is_held_and_a_beat_is_not_a_row(every, clock):
+    alpha = every
     s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
     _g, token = make_token(c)
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
@@ -198,3 +219,118 @@ def test_the_endpoint_s_page_lists_alarms_and_says_run_by_run_what_is_held_and_a
     assert (run["count"], run["whole"]) == (len(lines), len(lines) - 1) and run["run"] in page
     with open(str(events), "rb") as handle:
         assert proof.against(handle, [run])[0]["answer"] == proof.AGREES
+
+
+def test_a_first_line_in_a_new_run_continues_at_the_one_head_begins_or_is_one_break(url, tmp_path):
+    """A-1: one head for the endpoint's run of the engine, whichever run of the agent counted it."""
+    with store.open_empty(url) as s:
+        a = fx.fill(s, tmp_path)
+        tenant, name = a["tenant"], a["endpoint"]
+        lines = chained("run-one", ["watch", "note", "tree", "note", "note"])
+        # continues: the first line of it in a new run of the agent names the head
+        assert [g["answer"] for g in send(s, tenant, name, "agent-1", lines[:3])] == ["counted"] * 3
+        assert [g["answer"] for g in send(s, tenant, name, "agent-2", lines[3:])] == ["counted"] * 2
+        breaks = s.endpoint(tenant, name)["breaks"]
+        # sent again: it names the start of a run counted already - one break, then the run counts on
+        got = send(s, tenant, name, "agent-3", lines)
+        assert [g.get("broken") for g in got] == ["again", None, None, None, None]
+        assert s.endpoint(tenant, name)["breaks"] == breaks + 1
+        # two heads: a line naming another place than the head - one break each way, then each counts on
+        fork = json.dumps({"kind": "note", "n": 3, "prev": event.digest(lines[1]), "fork": 1,
+                           "watch": {"host": "h.example", "run": "run-one"}}, sort_keys=True).encode("ascii")
+        after = json.dumps({"kind": "note", "n": 4, "prev": event.digest(fork),
+                            "watch": {"host": "h.example", "run": "run-one"}}, sort_keys=True).encode("ascii")
+        got = send(s, tenant, name, "agent-4", [fork, after])
+        assert [g.get("broken") for g in got] == ["heads", None]
+        more = json.dumps({"kind": "note", "n": 6, "prev": event.digest(lines[4]),
+                           "watch": {"host": "h.example", "run": "run-one"}}, sort_keys=True).encode("ascii")
+        assert send(s, tenant, name, "agent-3", [more], start=5)[0]["broken"] == "heads"
+        assert s.endpoint(tenant, name)["breaks"] == breaks + 3
+        # begins: a run nothing of which was counted or held, naming its start, in any run of the agent
+        assert [g["answer"] for g in send(s, tenant, name, "agent-4", chained("run-new", ["watch"]), start=2)] == [
+            "counted"]
+        # the last row held serves as the head only where no head is kept (lines held before version 2)
+        held = s.events(tenant, endpoint=name)
+        old = [r for r in held if r["run"] == a["run"]][-1]
+        follows = json.dumps({"kind": "note", "n": 9, "prev": old["digest"],
+                              "watch": {"host": a["host"], "run": a["run"]}}, sort_keys=True).encode("ascii")
+        assert send(s, tenant, name, "agent-5", [follows])[0]["answer"] == "counted"
+        start = json.dumps({"kind": "note", "n": 1, "prev": "first",
+                            "watch": {"host": a["host"], "run": a["run"] + "-x"}}, sort_keys=True).encode("ascii")
+        s.take(tenant, name, start, fx.at(3))   # held as version 1 held it, no head kept
+        assert send(s, tenant, name, "agent-6", [start.replace(b"\"n\": 1", b"\"n\": 2")])[0]["broken"] == "again"
+
+
+def test_a_line_held_and_come_again_moves_the_head_only_where_it_follows_and_is_whole_only_with_bytes(url, tmp_path):
+    """A-5."""
+    with store.open_empty(url) as s:
+        a = fx.fill(s, tmp_path)
+        tenant, name = a["tenant"], a["endpoint"]
+        lines = chained("run-held", ["watch", "finding", "note", "note"])
+        send(s, tenant, name, "agent-1", lines[:3])
+        # the finding again, out of its place: held, whole, and the head stays - the line naming it breaks
+        got = send(s, tenant, name, "agent-2", [lines[1], lines[3].replace(event.digest(lines[2]).encode(),
+                                                                            event.digest(lines[1]).encode())])
+        assert got[0]["answer"] == "held" and got[1]["broken"] == "heads"
+        assert [r["whole"] for r in s.runs(tenant, name) if r["run"] == "agent-2"] == [1]
+        # a break kept as its digest alone, come again whole: held, and not counted as held whole
+        quiet = chained("run-digest", ["watch", "note"])
+        send(s, tenant, name, "agent-3", [dict(agent.digest_entry(quiet[0]), sha256="ab" * 32), quiet[1]])
+        row = s.events(tenant, endpoint=name, newest=True, limit=1)[0]
+        assert row["line"] == b"" and row["digest"] == event.digest(quiet[1])
+        assert send(s, tenant, name, "agent-4", [quiet[1]], whole=True)[0]["answer"] == "held"
+        assert [r["whole"] for r in s.runs(tenant, name) if r["run"] == "agent-4"] == [0]
+
+
+def test_two_tenants_with_one_endpoint_name_and_one_run_neither_sees_nor_moves_the_other_s(url, tmp_path):
+    """A-8: runs, values and chains are each tenant's own, an endpoint's name and a run's id shared."""
+    with store.open_empty(url) as s:
+        one, two = fx.fill(s, tmp_path, "alpha"), fx.fill(s, tmp_path, "beta", minute=1)
+        lines = chained("shared-run", ["watch", "note", "finding", "note"])
+        for t in (one["tenant"], two["tenant"]):
+            s.endpoint_heard(t, "shared.example", fx.ENGINE_VERSION, "p", [], fx.at(1, 2))
+        first = send(s, one["tenant"], "shared.example", "agent-run", lines)
+        assert [g.get("broken") for g in first] == [None] * 4
+        second = send(s, two["tenant"], "shared.example", "agent-run", lines)   # begins: nothing of it in this tenant
+        assert [g["answer"] for g in second] == [g["answer"] for g in first] and [g.get("broken") for g in second] == [
+            None] * 4
+        for t in (one["tenant"], two["tenant"]):
+            (run,) = s.runs(t, "shared.example")
+            assert (run["count"], run["whole"], run["chain"]) == (4, 1, fold(lines))
+            assert s.endpoint(t, "shared.example")["breaks"] == 0
+            assert [f for f in s.findings(t) if f["kind"] == store.ELSEWHERE] == []
+
+
+def test_a_line_the_server_refuses_is_passed_as_a_gap_with_its_reason_and_never_sent_for_ever(every, clock,
+                                                                                            monkeypatch):
+    """A-6, A-8: a batch refused is sent line by line; the line refused alone is passed as a gap, its own finding."""
+    s, tenant = every["store"], every["tenant"]
+    _g, token = make_token(every["client"])
+    one, events = enrolled(every["tmp"], every["app"], token)
+    lines = write(events, clock, "alpha-run")
+    real = agent.digest_entry
+    monkeypatch.setattr(agent, "digest_entry", lambda raw: dict(real(raw), n=-1) if real(raw) else None)
+    assert one.run(once=True) == 0
+    said = [(given, status) for path, given, status, _t in one.transport.said if path == "lines"]
+    assert [st for _g, st in said][:2] == [400, 400] and len(said[1][0]["lines"]) == 1
+    assert list(said[2][0]["lines"][0]) == ["refused", "sha256"] and said[2][1] == 200
+    (gap,) = [f for f in s.findings(tenant) if f["kind"] == store.GAP and "refused" in f["detail"]]
+    assert "neither a line, a digest of one, nor a gap" in gap["detail"]
+    assert s.run_count(tenant, "alpha-laptop.example", one.state["cursor"]["run"]) == len(lines)
+    assert [r["line"] for r in s.events(tenant)] == alarms(lines)
+    from test_ingest import wire
+    status = wire(every["app"])("POST", "https://console.example/api/v1/lines", {
+        "Authorization": "Bearer " + one.credential(), "Content-Type": "application/json"},
+        json.dumps({"run": "r", "from": 0, "lines": [{"made": "up"}]}).encode("ascii"))
+    assert status[0] == 400 and "line 1 of the request" in json.loads(status[1])["why"]
+
+
+def test_nothing_of_the_server_calls_take():
+    """A-9: Store.take() stays for the tests alone."""
+    for base, _dirs, names in os.walk(os.path.join(ROOT, "raqib2")):
+        for n in names:
+            if n.endswith(".py"):
+                with open(os.path.join(base, n), encoding="ascii") as handle:
+                    tree = ast.parse(handle.read())
+                assert not [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                            and c.func.attr == "take"], n
