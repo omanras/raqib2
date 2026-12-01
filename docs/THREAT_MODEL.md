@@ -165,6 +165,10 @@ ones twice.
   with the reason.
 - **Left.** The chain shows order and wholeness since the lines were written. It does not show that what a line
   says happened: an endpoint holding its own certificate can write a false line that chains rightly (T-5).
+- **As built (2026-12-01; ADR-0004, ADR-0009 Amendment A-2).** Calls are not mutual TLS: an endpoint's requests
+  are bound by a credential sent with them, over the console's TLS. The chain has no key. Whatever ends TLS
+  before the console can therefore read and change what passes, and can pass a line as its digest alone: the
+  server then counts it and keeps nothing, and no break shows. Open decision O-11 (each request signed).
 - **Measured.** Nothing. The engine's chain and its check are the engine's, held by its own tests; the server's
   side is not built.
 - **Not measured.** Ingest under load; a run continued after a crash in the middle of a line; a break after a

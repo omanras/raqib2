@@ -1,30 +1,28 @@
-# HANDOFF - P1.9  the server stores alarms and proves the rest  (ADR-0009; D-12; 2026-12-01)
+# HANDOFF - P1.9b  the review of P1.9, fixed  (ADR-0009 Amendment A; ADR-0008 Amendment C; 2026-12-01)
 
-Task: build what docs/specs/ADR-0009-the-server-stores-alarms.md rules - its six decisions, as its words
-say - and the four items ADR-0008 Amendment B carried here (B-1, B-5, B-6, B-7). Read both whole first,
-then docs/DECISIONS.md D-2 and D-12, ADR-0004 (decisions 3, 4; Amendment A), ADR-0003 B-5, CLAUDE.md
-rules 4, 5 and 11. Change nothing under engine/.
+Task: fix what the review found, as the two amendments rule. Read first, whole: the packet
+docs/review/2026-12-01-P1.9.md, ADR-0009 Amendment A (A-1 to A-9), ADR-0008 Amendment C (C-1 to C-7).
+Every finding has its ruling. Change nothing under engine/. Request signing (O-11) is NOT this task.
 
 Scope:
   raqib2/   tests/   packaging/linux/   README.md
 
 Expect:
-  E1 Decisions 1, 2: the agent sends whole only the lines that carry an alarm (one list, in one place,
-     with ADR-0003 B-5's) and every other line as its digest in its place in the run; the agent still
-     imports nothing of the engine or the server.
-  E2 Decisions 2, 3: the server checks each digest against the run's chain as it checks a whole line,
-     moves the run's count and last chain value, stores nothing of it. A line dropped, added, doubled
-     or changed on the way is a break, shown as today. A beat is not a row.
-  E3 An older agent that still sends every line whole: the server keeps its alarms alone and counts the
-     rest. Lines stored before this number stay as they are; nothing removes them.
-  E4 Decisions 4, 5: the Endpoint's page lists alarms and says, run by run, how many lines the server
-     holds whole and how many it only counted, and that the others are on the endpoint; a function
-     that sets an events file's runs against the count and chain value kept (agrees, or does not).
-  E5 Decision 6's tests, on every database the tests are given. No test skips.
-  E6 Amendment B: the server's key at /etc/raqib2/factor.key (B-1; an install that finds it in the
-     state moves it); a new operator's code shown and withdrawn on the master page (B-5); a page of
-     refusal says "entered" (B-6); install-server.sh refuses, in words, a glibc older than 2.34 (B-7).
+  F1 A-1: one head for an endpoint's run of the engine across the agent's runs; a first line continues
+     at the head, begins where nothing was counted, else is a break (sent again; two heads), one fork
+     one break; the row held serves as head only for a run with no head kept. Three tests.
+  F2 A-3: the list turned over - whole unless of a kind known quiet; held against the engine's kinds.
+  F3 A-5, A-6: a line held and come again moves the head only where it follows it, whole only where
+     its row has bytes; one bound for n; a line the server refuses becomes a gap, never sent for ever.
+  F4 A-7, A-8, A-9: the page's words and paging, the proof's word; two tenants with one endpoint name
+     and one run id; the whole way on every database; the API's refusal tested; nothing calls take().
+  F5 C-1: a key that does not open is said as that - to the person, in the record, at the console's
+     start and on the pages; no attempt counted.
+  F6 C-2, C-3, C-4: a leaving is one write that reads the binding then; entering is one write; each
+     lapse its own guarded step; a copy taken while entered writes that leaving where it arrives.
+  F7 C-5, C-6, C-7: a page of refusal has the way out and writes nothing; the install's key copied
+     first and removed last, checked, never made over sealed factors; the smaller things.
 
 ASCII. No real name, address or path of this machine in any file. No file of docs/ but your questions.
 Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green, with and without RAQIB2_TEST_DATABASES. Install nothing.
-Questions: docs/review/2026-12-01-P1.9-questions.md. ONE commit at the end: `landed: P1.9 ...` or `STOP: ...`.
+Questions: docs/review/2026-12-01-P1.9b-questions.md. ONE commit at the end: `landed: P1.9b ...` or `STOP: ...`.

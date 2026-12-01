@@ -204,3 +204,9 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   machine, a command to run on it. The other way - the console logs in to machines of the network and installs
   by itself - needs an administrator's credentials of those machines kept on the server, which makes the console
   the key to every machine. Not built. His to rule, with which systems and by what login.
+- **O-11 Signing each request with the endpoint's credential.** The engine's chain has no key, and an endpoint's
+  requests are bound by a credential sent with them: whatever ends TLS before the console (an organisation's own
+  proxy) can read what passes and change it, and since ADR-0009 can pass a line as its digest alone, so that an
+  alarm is counted and not kept, with no break. Said in the threat model (T-4). The more careful way, taken
+  under D-17 and his to overrule: each request signed with the credential, which is then never sent; built with
+  Phase 4's API work. It changes what an older agent must send, so it is his to stop.

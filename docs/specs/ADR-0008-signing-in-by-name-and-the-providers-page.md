@@ -129,3 +129,35 @@ to overrule.
   The server therefore asks glibc 2.34 or later: said in the changelog, not yet in the install's own check.
 - B-8 (the fixes are read once more). P1.8b was not reviewed again by itself. The reviewer of the next task
   reads its sealing (A-5) and its leaving (A-1) with that task's commit.
+
+## Amendment C (the Table, 2026-12-01) - P1.8b's sealing and leaving read with P1.9's review
+
+Findings 15 to 22 of docs/review/2026-12-01-P1.9.md, as Amendment B-8 asked. Ruled under D-17.
+
+- C-1 (a key that does not open; finding 15). Where the server's key does not open a factor's key, that is said
+  as what it is: the person is told that the second factor cannot be checked here and to tell the administrator;
+  no attempt is counted and no "code not right" is written; a line of its own is written in the record (the
+  organisation's, or the installation's). A console whose key opens none of the keys it holds says so when it
+  starts and on the operators' and the administrator's pages (rule 4).
+- C-2 (a leaving is one write; findings 16, 17, 18). The leaving's line and the taking away of the binding are
+  one write of the store, which reads the binding as it is at that moment: it writes the leaving of the customer
+  the session is in then, and ends or unbinds it. Signing out, a lapse, a removal and an entry elsewhere all go
+  through it; none acts on a binding read earlier. Entering is one write that finds no other session of the
+  operator entered, or leaves each in the same write. What is left, and said: a request begun while entered may
+  be written a moment after the leaving; its line names the operator.
+- C-3 (the timer; finding 19). Each lapse is its own guarded step: a fault in one is logged by its kind and the
+  tick goes on to the others and to the silences.
+- C-4 (a copy while entered; finding 20). A copy carries, for each session entered when it was taken, who was in
+  which customer; arriving, it writes that leaving in the customer's record, saying that the store was copied
+  while the operator was entered.
+- C-5 (pages of refusal; finding 10). A page of refusal has the way out, as every page has. Showing it reads the
+  binding and writes nothing: no session marked used, no lapse written by a page of refusal.
+- C-6 (the install's key; finding 9). The key is copied to /etc/raqib2 and the unit written before the state's
+  copy is removed, at the end, so that a failure between leaves a service that starts. A key already in
+  /etc/raqib2 is checked - a regular file, the service's user's, read by no other - and refused in words
+  otherwise; a second key left in the state is said and removed only when it is the same key, refused otherwise.
+  A key in the state that is no regular file stops the install: no new key is made over factors already sealed.
+  The mark is written after the move.
+- C-7 (smaller; findings 11, 22). The master page's codes are paged; a code's state ended is tested on the page;
+  the test that could not fail is made to assert what it says. The store takes as sealed only what has the
+  sealing's own form and length; the key's file is read only where it is the service's user's.
