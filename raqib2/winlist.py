@@ -478,6 +478,10 @@ def make_closed(path, accounts, system=None):
 ERROR_INSUFFICIENT_BUFFER = 122
 
 
+TOKEN_QUERY = 0x0008            # the right to ask a token what it is
+TOKEN_USER = 1                  # GetTokenInformation's class TokenUser
+
+
 def own_account(system=None):
     """B-2: (the SID of the process's own token's user, None), or (None, the fault): never raises. Never a thread's
     token, never a group."""

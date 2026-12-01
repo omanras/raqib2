@@ -329,3 +329,29 @@ def test_a_folder_of_ours_is_made_with_its_list_closed_in_the_one_call_and_the_k
     beneath = USERS_MODIFY.replace("(A;OICI;0x1301bf;;;BU)", "(A;OICIIO;0x1301bf;;;BU)")
     assert winlist.judge_path(str(there), reader=lambda p: (beneath, None, None, 0x10))[0] is not None   # a folder
     assert winlist.judge_path(str(there), reader=lambda p: (beneath, None, None, 0x20))[0] is None       # a file
+
+
+def test_no_name_is_used_and_never_defined_in_the_modules_whose_windows_roads_linux_cannot_run():
+    # read on GitHub's Windows (2026-12-01): two constants lost in a rewrite were a NameError there alone, in a road
+    # that never raises - so every account "could not be read" and 37 tests and the install were red
+    import ast
+    import builtins
+    folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "raqib2")
+    for name in ("winlist.py", "winnet.py", "winsvc.py", "wininstall.py", "service.py", "agent.py"):
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        known = set(dir(builtins)) | {"__file__"}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                known.add(node.name)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                known.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                known.add(node.id)
+            elif isinstance(node, ast.arg):
+                known.add(node.arg)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                known.add(node.name)
+        used = {(node.id, node.lineno) for node in ast.walk(tree)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+        assert sorted(pair for pair in used if pair[0] not in known) == [], name
