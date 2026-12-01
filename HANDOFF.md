@@ -1,29 +1,28 @@
-# HANDOFF - P2.2  Windows: the service, the install and the uninstall, the rig's second part  (ADR-0010 C)
+# HANDOFF - P2.2b  the review of P2.2, fixed  (ADR-0010 Amendment D; 2026-12-01)
 
-Task: build ADR-0010 Amendment C (C-2 to C-6), on decisions 1, 2 and 5 as amended. Read the ADR whole with
-its three amendments, docs/measurements/2026-12-01-windows-runner.md, then raqib2/service.py (the
-supervisor), raqib2/agent.py and raqib2/winlist.py (the judging), raqib2/bundle.py and packaging/windows/,
-tests/windows_rig.py; and, read only, engine/raqib/winservice.py (its System's calls) and winmanager.py
-(its reading). Change NOTHING under engine/. The console's command for Windows is P2.3, not this task.
+Task: fix what the review found, as ADR-0010 Amendment D rules (D-1 to D-11). Read first, whole: the
+packet docs/review/2026-12-01-P2.2.md and the amendment. Every finding has its ruling. The road the rig
+walks is green on GitHub's Windows: keep it so. Change nothing under engine/. P2.3 is not this task.
 Scope:
   raqib2/   tests/   packaging/windows/   tools/build.sh   .github/workflows/   README.md
 
 Expect:
-  E1 C-2: the service's process - a runner of ours over the engine's measured calls, in its measured
-     shape; starting said, the code judged whole and the homes made and judged, then running said and
-     the supervisor run; Stop and Shutdown its ordinary stop; a refusal said as stopped with a number
-     of its own and in words in a text file in the home; a start not made by the service manager said.
-  E2 C-3: made and removed by the system's own tool by its whole path; description with our mark first;
-     the failure actions; read back by the engine's reading; the command refused where a path holds a
-     quote, a percent sign or a character not printable; a service of the name without the mark untouched.
-  E3 C-4: `install-agent` and `uninstall` in Python, by the bundle's own interpreter: the state's folder
-     made closed in the one call that makes it, never taken; the code copied, held to the list, judged
-     whole; the service; enrolment or --later; the start read as running; undone and said at a failure.
-     uninstall leaves the state; --purge removes it.
-  E4 C-5: the child ended hard at a Stop, said in the words and the README.
-  E5 C-6: the rig's second part after the first, each line said and names masked; the job red where an
-     answer is not the one expected. Tests of every part by seams on every system.
+  F1 D-1: the certificate file given to the install copied into the state's folder, the enrolment made
+     with the copy by its whole path, and judged at every load as written by ours alone.
+  F2 D-2: the child inside a job of the system's that ends it when the service's process ends; a start
+     that looks first whether a watch holds the home; the start inside what ends the child; a hard end
+     not seen said, with a number of failure. The rig: the service's process ended from outside.
+  F3 D-3, D-6: `agent service status` says the number with its words; a failed start's number, words
+     and text said before the undo; the text's own number; a Stop sets the stop itself; the stop looked
+     at before a child is started; still-starting said while judging; the stop's wait told truly.
+  F4 D-4, D-9: the undo for every way out; the uninstall's order, its refusal from the installed copy,
+     the code's folder removed only with the install's mark; true words.
+  F5 D-7, D-8: a state's folder already there judged whole and by kind; the service told its home in
+     its command; the path's parts refused as ruled; the arguments' forms.
+  F6 D-10, D-11: the child's words kept and its environment; one handle for kind, owner and list; a
+     folder not listed refused; a home made closed in one call; the enrolment's true words.
+  F7 D-5: the rig - a failed reading never read as none, every line said, the cut run's reading.
 
 ASCII. No real name, address or path of this machine, or of a runner, in any file. No file of docs/ but
 your questions. No exploit code. Gate green with and without RAQIB2_TEST_DATABASES. Install nothing.
-Questions: docs/review/2026-12-01-P2.2-questions.md. ONE commit: `landed: P2.2 ...` or `STOP: ...`.
+Questions: docs/review/2026-12-01-P2.2b-questions.md. ONE commit: `landed: P2.2b ...` or `STOP: ...`.
