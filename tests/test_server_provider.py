@@ -5,6 +5,7 @@ here from the key the page showed, by RFC 6238; the server's key is made at the 
 vector's runs on SQLite and on each database RAQIB2_TEST_DATABASES names; none skips."""
 
 import base64
+import os
 import re
 
 from raqib2 import cli
@@ -515,6 +516,21 @@ def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(ur
         monkeypatch.setattr(store.Store, "operator_leave", real)
         assert p["app"].console.lapse(web.now()) == 1 and s.operator_session(old) is None
         assert [r["what"] for r in s.record(alpha)][-1] == web.Console.left_words("op-one", True)["auditor"]
+        # ADR-0008 D-1: a lapse is judged in the write that ends it - a session used since it was read lapsed is
+        # left as it is, bound, with no leaving written (one, idle past SESSION_IDLE, then used); the timer then
+        # ends nothing
+        idle, t_ = "d4" * 32, web.seconds(web.now())
+        s.operator_session_add(idle, "op-one", "a-form-value-of-the-test", web.written(t_ - web.SESSION_IDLE - 60),
+                               "2025-12-01T00:00:00.000Z", "2025-12-01T00:00:00.000Z")   # made and used then
+        s.operator_enter_one(idle, "op-one", alpha, "auditor", None, web.now(), who, "entered alpha", whats)
+        bounds = (web.written(t_ - web.SESSION_IDLE), web.written(t_ - web.SESSION_MOST))
+        assert [r["digest"] for r in s.operator_sessions_lapsed(*bounds)] == [idle]
+        record = [r["what"] for r in s.record(alpha)]
+        s.operator_session_used(idle, web.now())
+        assert s.operator_leave(idle, web.now(), who, web.Console.left_words("op-one", True), end=True,
+                                lapsed=bounds) is False
+        assert s.operator_session(idle)["tenant"] == alpha and [r["what"] for r in s.record(alpha)] == record
+        assert p["app"].console.lapse(web.now()) == 0 and s.operator_session(idle)["tenant"] == alpha
         # C-4: a copy taken while entered writes that leaving where it arrives
         s.operator_enter_one(one if s.operator_session(one) else two, "op-one", beta, "auditor", None, web.now(), who,
                              "entered beta", whats)
@@ -529,3 +545,23 @@ def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(ur
             assert "1 sessions of the provider's operators were entered" in said[-1]
     finally:
         s.close()
+
+
+def test_nothing_of_the_server_calls_the_store_s_older_way_of_binding_a_session():
+    """ADR-0008 D-2: store.operator_enter binds a session with no line in a record, outside C-2's one write; it is
+    kept for the tests alone, and nothing in raqib2/ calls it (entering is operator_enter_one, leaving
+    operator_leave)."""
+    import ast
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "raqib2")
+    calls, read = [], 0
+    for base, _dirs, names in os.walk(root):
+        for name in names:
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(base, name), encoding="ascii") as handle:
+                tree = ast.parse(handle.read())
+            read += 1
+            calls += [(name, node.lineno) for node in ast.walk(tree)
+                      if isinstance(node, ast.Attribute) and node.attr == "operator_enter"]
+    assert read > 10 and calls == []
+    assert callable(store.Store.operator_enter)   # what this test speaks of is there

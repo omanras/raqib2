@@ -232,6 +232,32 @@ def test_the_program_exits_one_and_ends_red_on_a_folder_that_is_not_a_checkout(m
     assert len(check_lines(out)) == 7
 
 
+def test_the_program_s_own_file_exits_one_and_ends_red_on_a_folder_that_is_not_a_checkout_on_this_system(
+        make_tree):
+    # ADR-0001 E-5 (finding 8): a red result read by running tools/gate.py itself, its __main__ and its exit, on the
+    # real system; the lines said last are this system's own
+    root = make_tree({}, track=False)
+    done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gate.py"), root], capture_output=True)
+    out = done.stdout.decode("ascii").splitlines()
+    assert done.returncode == 1, (out, done.stderr)
+    assert out[-1] == "GATE: RED"
+    assert unseen_of(out, sys.platform) == list(gate.UNSEEN_LINES)
+    assert len(check_lines(out)) == 7 and all(line.startswith("FAIL ") for line in check_lines(out)[:4])
+
+
+def test_the_line_of_openssl_word_for_word_where_there_is_none_and_none_where_there_is_one(tmp_path):
+    # ADR-0001 E-5 (finding 9): its words held on every system, not by the function that makes them
+    missing = str(tmp_path / "no-openssl")
+    assert gate.openssl_line(missing) == (
+        "not seen: a certificate made by install-server.sh --self-signed, and the agent's check of it - this system "
+        "has no %s, and those tests read the install's refusal in words alone (ADR-0005 C-8)" % missing)
+    there = tmp_path / "openssl"
+    there.write_text("#!/bin/sh\nexit 0\n")
+    os.chmod(str(there), 0o755)
+    assert gate.openssl_line(str(there)) is None
+    assert gate.OPENSSL == "/usr/bin/openssl"
+
+
 @pytest.mark.parametrize("system", SYSTEMS + ["darwin"])
 def test_the_line_of_linux_alone_names_each_file_of_its_list_and_the_system_and_none_on_linux(system):
     # ADR-0005 A-9, ADR-0001 D-6: the tests collected on Linux alone, each a file of this tree, said elsewhere
@@ -242,7 +268,7 @@ def test_the_line_of_linux_alone_names_each_file_of_its_list_and_the_system_and_
         assert line is None
         return
     assert line == ("not seen: the tests that need a POSIX shell and its signals, the server's tests of a fact of "
-                    "POSIX (a file's mode, an open input read as a file) and the agent's judging of its files by "
-                    "their POSIX owner and modes (tests/test_service.py, tests/test_install_linux.py, "
+                    "POSIX (a file's mode) and the agent's judging of its files by their POSIX owner and modes "
+                    "(tests/test_service.py, tests/test_install_linux.py, "
                     "tests/test_bundle.py, tests/test_server_posix.py, tests/test_agent_posix.py) - collected on "
                     "Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run on %s" % system)

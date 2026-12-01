@@ -113,6 +113,10 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 SYSTEM = os.name
 PROTECTION_NOT_JUDGED = ("the protection of its folder and files: not judged on Windows - who may write them and who "
                          "may read its credential is not read there yet (ADR-0001 D-6)")
+# ADR-0001 E-2: what `agent enrol` says of the credential's file, true on each system - write_private() gives it the
+# mode 0600 where the system has modes, and no mode on Windows, where who may read it is the access lists
+KEPT_MODE = "(mode 0600)"
+KEPT_NO_MODE = "(no mode is given to it on Windows: who may read it is not judged)"
 NAME_ENROLLED = ("the server refused the enrolment: an endpoint of this name is enrolled in the organisation already "
                  "- perhaps by an earlier try of this enrolment whose answer was lost. An administrator withdraws "
                  "that endpoint's credential on its page in the console; then enrol again, with a token")
@@ -1032,13 +1036,14 @@ class Agent:
     def status(self):
         if self.state is None:
             service = self.service()
+            said = [] if protection_judged() else [PROTECTION_NOT_JUDGED]   # E-2: with no state too
             if not service["there"]:
-                return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home]
+                return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home] + said
             how = (": the service stopped, and waited to be enrolled" if service["engine"] == "stopped" else
                    ": the service runs and waits to be enrolled" if service.get("fresh") else
                    ": the service's last word is old, and whether it runs is not known")
             return 2, ["raqib2 agent status: not enrolled (no state file in %s)%s" % (self.home, how)] + service[
-                "lines"]
+                "lines"] + said
         lines = []
         if self.state.get("enrolled"):
             moved = self.state.get("moved") if isinstance(self.state.get("moved"), dict) else None
@@ -1074,8 +1079,8 @@ def main(args):
         if args.agent_command == "enrol":
             token = token_of(args.token, args.token_file)
             name = agent.enrol(args.server, token, name=args.name, ca=args.ca, events=args.events)
-            print("raqib2 agent enrol: enrolled as %s; the credential is kept in %s (mode 0600)" % (
-                name, agent.path(CREDENTIAL)))
+            print("raqib2 agent enrol: enrolled as %s; the credential is kept in %s %s" % (
+                name, agent.path(CREDENTIAL), KEPT_MODE if protection_judged() else KEPT_NO_MODE))
             if not protection_judged():
                 print("raqib2 agent enrol: %s" % PROTECTION_NOT_JUDGED)
             return 0

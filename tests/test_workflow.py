@@ -146,6 +146,25 @@ def test_the_install_line_installs_from_the_tree_s_pyproject_toml_with_no_pin(na
     assert "['dependencies']" not in install and "pin" not in install.lower()
 
 
+VENV = "run: sudo apt-get install --yes python3-venv"
+VENV_SAYS = 'run: /usr/bin/python3 -I -c "import ensurepip, sys, venv; print(sys.version, ensurepip.version())"'
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+def test_the_linux_job_alone_sees_the_system_s_own_python_has_its_venv_before_the_gate(name):
+    # ADR-0001 E-1: the test of the whole install takes the system's own Python, and is red where none fits
+    lines = jobs()[name]
+    steps = [i for i, line in enumerate(lines) if "apt-get" in line or "/usr/bin/python3" in line]
+    if name != "linux":
+        assert steps == []
+        return
+    assert steps == [lines.index(VENV), lines.index(VENV_SAYS)] and steps[0] < steps[1] < lines.index(GATE)
+    assert lines.index('python-version: "3.12"') < lines.index(VENV)
+    head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
+    assert "has its venv (the package python3-venv, by apt-get as root)" in head
+    assert "the test of the endpoint's whole install takes that Python, and is red where none fits" in head
+
+
 def test_pytest_s_version_is_typed_nowhere_in_the_workflow():
     assert not re.search(r"pytest\s*[=<>~!]", TEXT)
     assert "'pytest'" not in TEXT

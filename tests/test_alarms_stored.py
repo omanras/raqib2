@@ -13,7 +13,7 @@ import pytest
 import server_fixtures as fx
 from raqib import event
 from raqib2 import agent
-from raqib2.server import proof, store, web, words
+from raqib2.server import copy, proof, store, web, words
 from test_ingest import (ROOT, alarms, alpha, clock, console_of, enrolled, make_token, url,  # noqa: F401
                          write)
 
@@ -140,6 +140,41 @@ def test_a_line_that_says_alarm_true_is_an_alarm_of_its_endpoint_whatever_its_ki
             seen = web.shown(row)
             assert seen["alarm"] is True and seen["line"] == line.decode("ascii")   # a line of a kind not known
         assert web.shown(now[alarmed])["kind"] == "a-kind-nobody-knows"
+        assert "any line that says it is an alarm, of whatever kind" in words.findings_intro(agent.ALARM_KINDS)
+
+
+def test_a_run_with_nothing_held_whole_copied_then_sent_on_counts_no_line_twice_and_breaks_nothing(tmp_path):
+    """ADR-0009 C-1 (finding 11 of P1.10's review): a copy carries the runs' counts, their values and the heads of
+    the engine's runs. A run none of whose lines was held whole, copied, is answered its true count on the target:
+    an agent that asks from an earlier line is told the count and nothing is taken again; the lines after it are
+    counted on, once each, with no break, to the count and the chain value of the whole."""
+    at, to = fx.sqlite_url(tmp_path, "source.db"), fx.sqlite_url(tmp_path, "target.db")
+    lines = chained("run-q", ["watch", "note", "note", "note", "note", "note"])
+    with store.open(at) as s:   # made as `raqib2 server init` makes it
+        a = fx.fill(s, tmp_path)
+        tenant, name = a["tenant"], a["endpoint"]
+        got = send(s, tenant, name, "agent-run-q", lines[:4])
+        assert [g["answer"] for g in got] == ["counted"] * 4
+        events, breaks = s.copy_count(tenant, "events"), s.endpoint(tenant, name)["breaks"]
+        findings = s.copy_count(tenant, "findings")
+    said = []
+    assert copy.copy(at, to, say=said.append) == copy.AGREE, said
+    with store.open(to) as t:
+        (run,) = [r for r in t.runs(tenant, name) if r["run"] == "agent-run-q"]
+        assert (run["count"], run["whole"], run["chain"]) == (4, 0, fold(lines[:4]))
+        for start in (0, 2, 3):   # an agent that rewound is answered the count held, and nothing is taken
+            moved = t.take_run(tenant, name, "agent-run-q", start, None, fx.at(2, 1),
+                               counted=agent.digest_entry(lines[start]))
+            assert moved == {"answer": "moved", "count": 4}
+        on = send(t, tenant, name, "agent-run-q", lines[4:], start=4)
+        assert [g["answer"] for g in on] == ["counted", "counted"] and [g["count"] for g in on] == [5, 6]
+        (run,) = [r for r in t.runs(tenant, name) if r["run"] == "agent-run-q"]
+        assert (run["count"], run["whole"], run["chain"]) == (6, 0, fold(lines))
+        assert t.copy_count(tenant, "events") == events and t.endpoint(tenant, name)["breaks"] == breaks
+        assert t.copy_count(tenant, "findings") == findings
+        # C-2: every head's agent run has its count held, on the target as on the source
+        heads = [row["run"] for row in t.copy_rows(tenant, "chains")]
+        assert heads and set(heads) <= {row["run"] for row in t.copy_rows(tenant, "runs")}
 
 
 def test_a_digest_changed_dropped_added_or_doubled_on_the_way_is_a_break(url, tmp_path):
@@ -362,3 +397,20 @@ def test_nothing_of_the_server_calls_take():
                     tree = ast.parse(handle.read())
                 assert not [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                             and c.func.attr == "take"], n
+
+
+def test_the_findings_page_shows_an_alarm_of_a_kind_not_known_and_its_words_say_it_holds_such(alpha, clock):
+    """ADR-0001 E-3 (ADR-0009 B-1): the Findings page holds a line of a kind not known that says alarm: true, whole,
+    and its own words say that it holds any line that says it is an alarm, of whatever kind; a line of that kind
+    that says no alarm is not there."""
+    _g, token = make_token(alpha["client"])
+    enrolled(alpha["tmp"], alpha["app"], token)
+    s, tenant = alpha["store"], alpha["tenant"]
+    lines = chained("run-p", ["watch", "a-kind-nobody-knows", "a-kind-nobody-knows"],
+                    said={1: {"alarm": True, "summary": "zz-said-an-alarm"}, 2: {"summary": "zz-said-none"}})
+    assert [g["answer"] for g in send(s, tenant, "alpha-laptop.example", "agent-run-p", lines)] == [
+        "counted", "taken", "taken"]
+    page = alpha["client"].get("/findings").text
+    assert ("and any line that says it is an alarm, of whatever kind, shown whole as a line of a kind not known"
+            in page)
+    assert "zz-said-an-alarm" in page and "a-kind-nobody-knows" in page and "zz-said-none" not in page

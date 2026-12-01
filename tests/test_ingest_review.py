@@ -211,6 +211,42 @@ def test_the_agent_judges_the_server_s_address_at_every_load_and_takes_its_token
                      "--home", home2]) == 2 and not os.path.exists(home2)
 
 
+def test_the_agent_s_system_is_the_real_one_s():
+    # ADR-0001 E-2 (finding 7): the tests that set agent.SYSTEM speak of a system; this holds the one bound
+    assert agent.SYSTEM == os.name and agent.protection_judged() is (os.name != "nt")
+
+
+@pytest.mark.parametrize("system", ["posix", "nt"])
+def test_agent_enrol_says_what_is_true_of_the_credential_s_file_and_status_with_no_state_says_it_too(
+        alpha, clock, monkeypatch, capsys, tmp_path, system):
+    """ADR-0001 E-2 (findings 2 and 3): `agent enrol` says of the credential's file what is true on the system it
+    runs on - its mode where modes are judged, on Windows that no mode is given and protection is not judged; and
+    `agent status` of a home with no state file says on Windows that protection was not judged."""
+    monkeypatch.setattr(agent, "SYSTEM", system)
+    if system == "posix" and os.name == "nt":   # the real system's own judging cannot be set on Windows
+        monkeypatch.setattr(agent, "SYSTEM", os.name)
+    judged = agent.protection_judged()
+    home = str(tmp_path / "no-state-yet")
+    capsys.readouterr()
+    assert cli.main(["agent", "status", "--home", home]) == 2
+    said = capsys.readouterr().out.splitlines()
+    assert said[0] == "raqib2 agent status: not enrolled (no state file in %s)" % home
+    assert said[1:] == ([] if judged else [agent.PROTECTION_NOT_JUDGED])
+    _g, token = make_token(alpha["client"])
+    monkeypatch.setattr(agent, "transport_for", lambda server, ca=None: wire(alpha["app"]))
+    enrolled_home = str(tmp_path / "enrolled")
+    assert cli.main(["agent", "enrol", "--server", SERVER, "--token", token, "--name", NAME,
+                     "--home", enrolled_home]) == 0
+    said = capsys.readouterr().out.splitlines()
+    kept = "raqib2 agent enrol: enrolled as %s; the credential is kept in %s " % (
+        NAME, os.path.join(enrolled_home, agent.CREDENTIAL))
+    if judged:
+        assert said == [kept + agent.KEPT_MODE]
+    else:
+        assert said == [kept + agent.KEPT_NO_MODE, "raqib2 agent enrol: " + agent.PROTECTION_NOT_JUDGED]
+    assert "0600" not in agent.KEPT_NO_MODE
+
+
 def test_on_windows_the_agent_does_not_judge_its_files_and_says_so_in_its_status_and_to_the_console(
         alpha, clock, monkeypatch, capsys):
     """ADR-0001 D-6: on Windows the protection of the agent's folder and files is not judged (its access lists are

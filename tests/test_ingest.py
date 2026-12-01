@@ -508,7 +508,10 @@ def test_the_agent_s_cursor_follows_the_server_s_count_and_sends_less_when_told(
     assert [a["from"] for a in answers] == [0, 3] and one.state["cursor"]["count"] == len(lines)
     first = [json.loads(text) for path, _g, _s, text in one.transport.said if path == "lines"][0]
     assert first["answers"][-1] == {"answer": "again"} and first["count"] == 3
-    fx.tamper(fx.sqlite_url(alpha["tmp"]), lambda st: st.delete(st.RUNS))   # the server holds less than the agent
+    # the server holds less than the agent: its RUNS rows lost, its heads kept - ADR-0009 C-2: the one way to the
+    # marking of a head whose agent run began again (store.BEGUN_AGAIN), held by the one "again" below
+    fx.tamper(fx.sqlite_url(alpha["tmp"]), lambda st: st.delete(st.RUNS))
+    assert {row["run"] for row in s.copy_rows(tenant, "chains")} == {one.state["cursor"]["run"]}
     more = write(events, clock, "alpha-run-2")
     monkeypatch.setattr(api, "LINES_MOST", 2)
     assert one.run(once=True) == 0

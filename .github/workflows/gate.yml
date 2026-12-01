@@ -7,9 +7,10 @@
 # decision 7) are read from the tree's pyproject.toml, not written here. The engine's own run is made on Linux alone
 # (ADR-0006 D-3: its count of skips is measured there) by the gate's own rule (ADR-0007 A-8), which says so in its
 # own line on Windows, as it says the tests collected on Linux alone (ADR-0005 A-9, ADR-0001 D-6); the workflow
-# injects nothing. The Linux job has twenty minutes, and the history it needs to find main. Its test of the
-# endpoint's install with the real Python takes the system's own /usr/bin/python3 where one fits, and else holds
-# the install's refusal of the Python it has, in the install's words (D-5).
+# injects nothing. The Linux job has twenty minutes, and the history it needs to find main. Before the gate it sees
+# that the system's own Python, /usr/bin/python3, has its venv (the package python3-venv, by apt-get as root):
+# the test of the endpoint's whole install takes that Python, and is red where none fits; another test holds the
+# install's refusal of a Python that others can write, in the install's words (D-5, E-1).
 name: gate
 
 on:
@@ -51,6 +52,10 @@ jobs:
       - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
           python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
+      - name: The system's own Python with its venv, for the test of the whole install (ADR-0001 E-1)
+        run: sudo apt-get install --yes python3-venv
+      - name: The system's own Python says its venv answers
+        run: /usr/bin/python3 -I -c "import ensurepip, sys, venv; print(sys.version, ensurepip.version())"
       - name: The gate
         run: python tools/gate.py
 

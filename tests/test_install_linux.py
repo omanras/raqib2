@@ -753,16 +753,22 @@ def protection_of(path):
         p = os.path.dirname(p)
 
 
-def real_python():
-    """ADR-0001 D-5: the Python given to the install as the root's /usr/bin/python3 - the system's own where one
-    fits (root's and written by no other, 3.11 or later, with venv and the pip it installs: the endpoint's bundle is
-    for any Python from 3.11), else this Python, whatever its path says."""
-    if os.path.isfile(SYSTEM_PYTHON) and protection_of(SYSTEM_PYTHON) is None:
-        probe = subprocess.run([SYSTEM_PYTHON, "-I", "-c", "import ensurepip, sys, venv; ensurepip.version(); "
-                                "sys.exit(0 if sys.version_info >= (3, 11) else 1)"], capture_output=True, timeout=60)
-        if probe.returncode == 0:
-            return SYSTEM_PYTHON
-    return sys.executable
+def system_python_unfit():
+    """ADR-0001 E-1: why the system's own Python does not fit the whole install here - None where it fits: it is
+    there, it and every folder above it are root's (or the runner's) and written by no other, as the install judges
+    it, it is 3.11 or later, and it has its venv and the pip venv installs (ensurepip; on Debian and Ubuntu the
+    package python3-venv). The endpoint's bundle is for any Python from 3.11."""
+    if not os.path.isfile(SYSTEM_PYTHON):
+        return "%s is not there" % SYSTEM_PYTHON
+    fault = protection_of(SYSTEM_PYTHON)
+    if fault is not None:
+        return fault
+    probe = subprocess.run([SYSTEM_PYTHON, "-I", "-c", "import ensurepip, sys, venv; ensurepip.version(); "
+                            "sys.exit(0 if sys.version_info >= (3, 11) else 1)"], capture_output=True, timeout=60)
+    if probe.returncode != 0:
+        return "%s is older than 3.11, or has no venv and ensurepip (exit %d): %s" % (
+            SYSTEM_PYTHON, probe.returncode, probe.stderr.decode("ascii", "replace").strip()[-300:])
+    return None
 
 
 def built_agent_bundle(tmp_path):
@@ -796,29 +802,25 @@ def ours_left(root):
             for n in dirs + names if "raqib2" in n]
 
 
-def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_bundle_built_here(tmp_path):
-    """The bundles made by the build from wheels of the tests' own (no network); install-agent.sh run whole on the
-    endpoint's with the real Python (real_python(): the system's own where one fits) as the root's
-    /usr/bin/python3, its venv and its pip (--no-index); then the engine at its pin answers from the venv made, the
-    status says the endpoint waits unenrolled, and uninstall --purge leaves nothing of ours. ADR-0001 D-5: where
-    that Python's path is not root's or can be written by others than root, the install's refusal is the right
-    answer, held in its own words, and nothing of ours is written."""
+def test_the_whole_install_with_a_python_of_the_system_s_own_that_is_root_s_its_venv_and_pip(tmp_path):
+    """ADR-0001 E-1: the bundles made by the build from wheels of the tests' own (no network); install-agent.sh run
+    whole on the endpoint's with the system's own Python, root's, as the root's /usr/bin/python3, its venv and its
+    pip (--no-index); then the engine at its pin answers from the venv made, the status says the endpoint waits
+    unenrolled, and uninstall --purge leaves nothing of ours. Where no Python of the system's own fits, this test
+    fails and says so: a test that did not run is not a test that passed (the Linux job installs python3-venv
+    before the gate)."""
     from raqib2 import engine
+    unfit = system_python_unfit()
+    if unfit is not None:
+        pytest.fail("the whole install cannot be read on this machine: no Python of the system's own fits (%s)"
+                    % unfit, pytrace=False)
     root = tmp_path / "root"
     (root / "usr" / "bin").mkdir(parents=True)
     folder = built_agent_bundle(tmp_path)
-    python3 = real_python()
-    os.symlink(python3, str(root / "usr" / "bin" / "python3"))
+    os.symlink(SYSTEM_PYTHON, str(root / "usr" / "bin" / "python3"))
     outputs = []
     run = runs_in(tmp_path, folder, root, outputs)
     done = run("install-agent.sh", "--server", "https://console.example", "--later")
-    refusal = protection_of(python3)
-    if refusal is not None:
-        assert done.returncode == 2 and done.stderr.splitlines()[-1] == (
-            "raqib2 install-agent: refused: the system's Python, %s: %s" % (root / "usr" / "bin" / "python3",
-                                                                          refusal)), done.stderr
-        assert not ours_left(root) and not [text for text in outputs if FAULT in text]
-        return
     assert done.returncode == 0, done.stderr
     python = str(root / "opt" / "raqib2" / "agent" / "bin" / "python")
     said = subprocess.run([python, "-I", "-m", "raqib", "--version"], capture_output=True, text=True, timeout=60)
@@ -835,7 +837,26 @@ def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_
     assert not [text for text in outputs if FAULT in text]
 
 
-def test_a_python_outside_the_root_whose_path_others_can_write_is_refused_in_the_install_s_words(tmp_path):
+def test_where_no_python_of_the_system_s_own_fits_the_reason_is_said(tmp_path, monkeypatch):
+    # ADR-0001 E-1: the words the whole install's test fails with, where it cannot be read on a machine
+    monkeypatch.setitem(globals(), "SYSTEM_PYTHON", str(tmp_path / "no-python"))
+    assert system_python_unfit() == "%s is not there" % (tmp_path / "no-python")
+    (tmp_path / "open").mkdir()
+    planted = tmp_path / "open" / "python3"
+    planted.write_text("#!/bin/sh\nexit 1\n")
+    os.chmod(str(planted), 0o755)
+    os.chmod(str(tmp_path / "open"), 0o777)
+    monkeypatch.setitem(globals(), "SYSTEM_PYTHON", str(planted))
+    assert system_python_unfit() == "%s can be written by others than root" % os.path.realpath(
+        str(tmp_path / "open"))
+    os.chmod(str(tmp_path / "open"), 0o755)
+    assert protection_of(str(planted)) is None or not system_python_unfit().startswith(str(planted) + " is older")
+    if protection_of(str(planted)) is None:   # a folder of the test's own whose path is judged clean
+        assert system_python_unfit().startswith("%s is older than 3.11, or has no venv and ensurepip (exit 1)"
+                                                % planted)
+
+
+def test_the_refusal_of_a_python_that_others_can_write_in_the_install_s_own_words(tmp_path):
     """ADR-0001 D-5, as GitHub's runner showed it: the root's /usr/bin/python3 a link to a Python outside the root
     whose path can be written by others than root - here a file of the test's own in a folder open to all - is
     refused before it is run, in the install's own words, and nothing of ours is written."""
@@ -848,7 +869,7 @@ def test_a_python_outside_the_root_whose_path_others_can_write_is_refused_in_the
     os.chmod(str(elsewhere), 0o777)
     os.symlink(str(python3), str(root / "usr" / "bin" / "python3"))
     refusal = protection_of(str(python3))
-    assert refusal is not None and refusal.endswith(" can be written by others than root")
+    assert refusal == "%s can be written by others than root" % os.path.realpath(str(elsewhere))
     outputs = []
     done = runs_in(tmp_path, built_agent_bundle(tmp_path), root, outputs)(
         "install-agent.sh", "--server", "https://console.example", "--later")

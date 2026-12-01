@@ -39,10 +39,22 @@ def test_the_agent_judges_its_home_and_files_by_owner_mode_and_link_at_every_loa
     with pytest.raises(agent.Fault, match="not this user's own"):
         agent.Agent(home)
     monkeypatch.setattr(os, "getuid", lambda: real_uid)
+    # a temporary file is made new and alone (ADR-0001 E-5): its name made known for this test, a link planted
+    # there to a file elsewhere - an open that followed it, or took a file there, would write elsewhere
     elsewhere = tmp_path / "elsewhere"
-    os.symlink(str(elsewhere), one.path(agent.STATE) + ".new")   # a temporary file is made new and alone
+    with open(one.path(agent.STATE), "rb") as handle:
+        before = handle.read()
+    monkeypatch.setattr(agent.secrets, "token_hex", lambda size: "ab" * size)
+    planted = "%s.%s.new" % (one.path(agent.STATE), "ab" * 8)
+    os.symlink(str(elsewhere), planted)
+    with pytest.raises(FileExistsError):
+        agent.Agent(home).save()
+    assert not elsewhere.exists() and os.path.islink(planted)
+    with open(one.path(agent.STATE), "rb") as handle:
+        assert handle.read() == before   # the state file is whole, as it was
+    os.unlink(planted)
     agent.Agent(home).save()
-    assert not elsewhere.exists() and stat_mode(one.path(agent.STATE)) == 0o600
+    assert not os.path.lexists(planted) and stat_mode(one.path(agent.STATE)) == 0o600
     for name in (agent.CREDENTIAL, agent.STATE):
         assert stat_mode(one.path(name)) == 0o600, name
     _code, said = agent.Agent(home).status()   # judged: nothing is said of a protection not judged
