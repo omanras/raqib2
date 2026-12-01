@@ -56,7 +56,20 @@ the rig says so in its first line.
    `uninstall --purge` (always, at the end), the console ended on every way out, the rig's folder removed.
 Where the console cannot be started, the reason is said in a line that is NOT a pass, and a stand of the rig's own
 (HTTPS on loopback with the same certificate, serving the bundle alone to the token) serves a script made for it
-that installs with --later: the script's own steps are still read."""
+that installs with --later: the script's own steps are still read.
+
+The rig's fourth part (ADR-0012 decisions 7 and 8, P3.3), where the console ran and the endpoint was read in the
+third: the policy taken by the installed service, read from the console's store.
+16. a policy made by the console's own code (its Console.policy_made: the engine judges it in a child of the
+   console's Python before it is kept) for the group `all`: the catalog rule NET-TOOL switched off, a form rule added
+   that names a made-up program, the beat 10 s; then, within POLICY_BOUND seconds, the endpoint read as having said
+   that it takes policies, the word it holds as that policy's, and NET-TOOL off by it (its own engine's report); and
+   the endpoint's own record (policy-record.jsonl in its state's folder) read for a line of it taken;
+17. a policy its engine refuses (an overlay entry for a rule no catalog holds) put in the store by hand, as one who
+   holds the database would: within POLICY_BOUND seconds the endpoint read as having said it refused, with its
+   engine's reason, and still holding the first; its own record of refusals (policy-refused.jsonl, apart from the
+   one of policies taken: ADR-0012 C-6) read for a line of it refused. (C-6: it is judged no sooner than a minute
+   after the first was taken, inside the same bound.)"""
 
 import hashlib
 import http.server
@@ -98,6 +111,15 @@ CONSOLE_BOUND, SCRIPT_BOUND, HEARD_BOUND = 60, 360, 150         # seconds each i
 LINES_MOST = 5000                                               # the bound the endpoint's lines are counted within
 ORGANISATION = "Rig organisation"
 SCRIPT_SAID = "raqib2 add-machine: "
+
+# the fourth part (ADR-0012, P3.3): a catalog rule switched off, and a form rule naming a made-up program - harmless
+POLICY_BOUND = 240                                              # seconds each saying is waited for at most
+SWITCHED = "NET-TOOL"
+MADE_UP = {"fires": "raqib2-made-up-tool", "id": "MADE-UP-TOOL", "quiet": "ls", "severity": "low", "title": "",
+           "values": ["raqib2-made-up-tool"], "when": "program"}
+NOT_A_RULE = '{"added":[],"agent":{},"format":1,"overlay":{"NO-SUCH-RULE":{"status":"off"}}}'
+RECORD = "policy-record.jsonl"                                  # the endpoint's own record, in its state's folder,
+REFUSED_RECORD = "policy-refused.jsonl"                         # of the policies taken, and apart of those refused
 
 
 def reading(out):
@@ -684,6 +706,10 @@ def third_part(top, place, say, run, version):
                 time.sleep(3)
             for what, answer, good in said:
                 say("%s, within %d s" % (what, HEARD_BOUND), mask(answer), good)
+            if len(rows) == 1:
+                fourth_part(s, tenant, rows[0]["name"], say)
+            else:
+                say("the rig's fourth part (the policy)", "not run: no one endpoint was read", False)
     finally:
         done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
         say("at the end, always: uninstall --purge from the unpacked bundle", "exit %d: %s" % (
@@ -699,6 +725,88 @@ def third_part(top, place, say, run, version):
             say("the console ended", words_, words_.startswith("ended by its stop"))
         if s is not None:
             s.close()
+
+
+# --- the fourth part (ADR-0012 decisions 7 and 8, P3.3) --------------------------------------------------------------
+
+def policy_read(said, word, refused=None):
+    """The console's word, from its store, on what the endpoint said of its policy (store.policy_states' "said"):
+    [(what, answer, good)] - it takes policies, it holds word, it said SWITCHED off by it; where refused is given,
+    it said that policy refused with its engine's reason, and still holds word."""
+    if not isinstance(said, dict):
+        return [("the endpoint said it takes policies", "it said nothing of policies", False)]
+    off = said.get("off") if isinstance(said.get("off"), list) else None
+    found = [("the endpoint said it takes policies", "takes: %s" % said.get("takes"), said.get("takes") is True),
+             ("the endpoint said the word it holds", "%s" % said.get("word"), said.get("word") == word),
+             ("the endpoint said %s off, by that policy (its own engine's report)" % SWITCHED,
+              "not said" if off is None else "; ".join("%s: %s" % (o.get("rule"), o.get("why")) for o in off) or
+              "none", off is not None and any(o.get("rule") == SWITCHED and o.get("why") == "off by the policy %s" %
+                                              word for o in off))]
+    if refused is not None:
+        found.append(("the endpoint said the policy %s refused, with its engine's reason" % refused, "%s: %s" % (
+            said.get("refused_word"), said.get("refused")), said.get("refused_word") == refused and
+            "NO-SUCH-RULE" in str(said.get("refused"))))
+    return found
+
+
+def record_read(path, word, taken):
+    """The endpoint's own record (decision 8): (its lines' words and whether each was taken, and whether a line of
+    word is there, taken or not as asked); None where it could not be read."""
+    try:
+        with open(path, "rb") as handle:
+            lines = [json.loads(raw) for raw in handle.read(1 << 20).splitlines() if raw.strip()]
+    except (OSError, ValueError):
+        return None
+    said = "; ".join("%s %s" % (line.get("word"), "taken" if line.get("taken") else "refused") for line in lines
+                     if isinstance(line, dict))
+    return said or "no line", any(isinstance(line, dict) and line.get("word") == word and line.get("taken") is taken
+                                  for line in lines)
+
+
+def fourth_part(s, tenant, name, say):
+    """ADR-0012 decisions 7, 8: a policy made by the console's own code taken by the installed service and said;
+    one its engine refuses, put in the store by hand, kept out and said. Read from the console's store."""
+    from raqib2.server import policy, store, web
+    state = os.path.join(os.environ.get("ProgramData", ""), "Raqib2")
+
+    def waited(word, refused=None):
+        end = time.monotonic() + POLICY_BOUND
+        while True:
+            got = policy_read(s.policy_states(tenant, [name]).get(name, {}).get("said"), word, refused)
+            if all(good for _what, _answer, good in got) or time.monotonic() >= end:
+                return got
+            time.sleep(3)
+    try:
+        console = web.app(s).console   # the console's own code: the engine judges it in a child, then it is kept
+        doc = policy.beat(policy.added(policy.switched(policy.empty(), SWITCHED, "off"), MADE_UP), 10)
+        seat = web.Seat(tenant, ORGANISATION, "rig-admin", "administrator", None, None)
+        console.policy_made(seat, {"id": store.ALL, "name": "all"}, s.policy(tenant, store.ALL), doc,
+                            "the rig: a catalog rule switched off, a rule of a made-up program", "change")
+        held = s.policy(tenant, store.ALL)
+        word = held["word"]
+        say("a policy made by the console's own code for the group all: %s off, a rule of a made-up program, the "
+            "beat 10 s" % SWITCHED, "kept as %s" % word, True)
+    except Exception as exc:   # said, never passed
+        say("a policy made by the console's own code", "NOT made: %s (%s)" % (str(exc)[:300], type(exc).__name__),
+            False)
+        return
+    for what, answer, good in waited(word):
+        say("%s, within %d s" % (what, POLICY_BOUND), mask(answer), good)
+    got = record_read(os.path.join(state, RECORD), word, True)
+    say("the endpoint's own record: a line of %s taken" % word, "NOT read" if got is None else got[0],
+        got is not None and got[1])
+    try:
+        refused = s.policy_add(tenant, store.ALL, held["number"] + 1, NOT_A_RULE, web.now(), (
+            "rig-admin", "a policy put in the store by hand, as one who holds the database (the rig)"))["word"]
+        say("a policy its engine refuses (NO-SUCH-RULE off), put in the store by hand", "kept as %s" % refused, True)
+    except Exception as exc:
+        say("a policy put in the store by hand", "NOT put: %s (%s)" % (str(exc)[:300], type(exc).__name__), False)
+        return
+    for what, answer, good in waited(word, refused):
+        say("%s, within %d s" % (what, POLICY_BOUND), mask(answer), good)
+    got = record_read(os.path.join(state, REFUSED_RECORD), refused, False)   # C-6: refusals in a record apart
+    say("the endpoint's own record: a line of %s refused" % refused, "NOT read" if got is None else got[0],
+        got is not None and got[1])
 
 
 def run_bounded(args, cwd, bound, taskkill):

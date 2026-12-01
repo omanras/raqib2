@@ -252,7 +252,9 @@ class Busy(Refused):
 
 
 class Ended(Refused):
-    """A-1: the judging passed its bound and was ended by the server; its folder removed."""
+    """A-1: the judging passed its bound and was ended by the server. removed (ADR-0012 C-13): whether its folder
+    was then removed - the finding says so only where it was."""
+    removed = False
 
 
 def code_folders():
@@ -311,12 +313,16 @@ class Judge:
     document on its standard input and answering in a fixed form; one at a time - a change that finds one running is
     refused at once (Busy) - inside a bound: at the bound the child is ended (killed, then waited for, bounded) and
     Ended raised. The act's folder is made here (0700) and removed here after, whatever ended it; one that could not
-    be removed is told to left(path, words), the server's log. command(folders): the child's command (the tests')."""
+    be removed is told to left(path, words), the server's log; a child not seen ended after it was ended is told to
+    unended(seconds), the server's log too (C-13). command(folders): the child's command (the tests'). C-13: the
+    child's output is read inside a bound (ANSWER_MOST kept, the rest read and dropped), and an answer that lacks
+    what it must hold is a fault, never an error of the page."""
 
-    def __init__(self, seconds=JUDGE_SECONDS, base=None, command=None, left=None):
+    def __init__(self, seconds=JUDGE_SECONDS, base=None, command=None, left=None, unended=None):
         self.seconds, self.base = seconds, base
         self.command = command or child_command
         self.left = left or (lambda path, said: None)
+        self.unended = unended or (lambda seconds: None)
         self.lock = threading.Lock()
 
     def __call__(self, doc):
@@ -328,13 +334,19 @@ class Judge:
             raise Busy([words.POLICY_BUSY])
         try:
             home = tempfile.mkdtemp(prefix="raqib2-policy-", dir=self.base)
+            ended = None
             try:
                 os.chmod(home, 0o700)
                 return self.run(doc, home)
+            except Ended as exc:
+                ended = exc
+                raise
             finally:
                 said = removed_folder(home)
                 if said:
                     self.left(home, said)
+                if ended is not None:   # C-13: the finding says its folder removed only where it was
+                    ended.removed = said is None
         finally:
             self.lock.release()
 
@@ -345,24 +357,58 @@ class Judge:
                                        stderr=subprocess.DEVNULL, cwd=home, env=child_environment(home))
         except OSError as exc:   # the child could not be started: said by its kind, nothing kept
             raise Refused([words.policy_fault(type(exc).__name__)]) from None
+        kept = []
+
+        def write():
+            try:
+                process.stdin.write(given)
+            except (OSError, ValueError):
+                pass
+            finally:
+                try:
+                    process.stdin.close()
+                except (OSError, ValueError):
+                    pass
+
+        def read():   # C-13: ANSWER_MOST bytes kept at most; the rest read and dropped, never held
+            size = 0
+            try:
+                while True:
+                    part = process.stdout.read(65536)
+                    if not part:
+                        break
+                    if size <= ANSWER_MOST:
+                        kept.append(part[:ANSWER_MOST + 1 - size])
+                        size += len(kept[-1])
+            except (OSError, ValueError):
+                pass
+        threads = [threading.Thread(target=write, daemon=True), threading.Thread(target=read, daemon=True)]
+        for thread in threads:
+            thread.start()
         try:
-            out, _err = process.communicate(given, timeout=self.seconds)
+            process.wait(timeout=self.seconds)
         except subprocess.TimeoutExpired:
             process.kill()
             try:
-                process.communicate(timeout=KILL_SECONDS)
+                process.wait(timeout=KILL_SECONDS)
             except subprocess.TimeoutExpired:
-                pass
+                self.unended(self.seconds)   # C-13: not seen ended after it was ended, said in the log
             raise Ended([words.policy_bound(self.seconds)]) from None
+        for thread in threads:
+            thread.join(KILL_SECONDS)
+        out = b"".join(kept)
         try:
             answer = json.loads(out[:ANSWER_MOST].decode("ascii").strip().splitlines()[-1])
-        except (ValueError, IndexError, UnicodeDecodeError):
+        except (ValueError, IndexError, UnicodeDecodeError, RecursionError):
             raise Refused([words.policy_no_answer(process.returncode)]) from None
         if not isinstance(answer, dict):
             raise Refused([words.policy_no_answer(process.returncode)])
         if answer.get("answer") == "judged":
-            return form(answer["document"]), {"applied": list(answer.get("applied") or []),
-                                              "off": list(answer.get("off") or [])}
+            try:   # C-13: an answer that lacks what it must hold is a fault, not an error of the page
+                return form(answer["document"]), {"applied": [str(a) for a in answer.get("applied") or []],
+                                                  "off": [str(o) for o in answer.get("off") or []]}
+            except (KeyError, TypeError, AttributeError):
+                raise Refused([words.POLICY_ANSWER_LACKING]) from None
         if answer.get("answer") == "refused" and isinstance(answer.get("lines"), list):
             raise Refused([str(line) for line in answer["lines"]])
         raise Refused([words.policy_fault(str(answer.get("kind", "not known"))[:64])])

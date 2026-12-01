@@ -3,6 +3,42 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.16.0 - 2026-12-02
+
+What is new (ADR-0012 decisions 7 and 8, with its Amendments C and D; decisions D-1, D-20):
+- The policy reaches the endpoints. An endpoint's service says in each beat that it takes policies, the word it
+  holds, the rules its own engine reports off, and a refusal that stands. When its group's word is another, it
+  asks for the document on the road its lines go, holds the bytes to the word, and gives all of it to its own
+  engine in a process of its own, bounded: the switches and thresholds, each added rule made again from its
+  answers and judged by the engine's loader and fixture runner.
+- Whole or not at all. All accepted: the engine's rules are made equal to the policy and the watch is started
+  again - a stop said as the policy's own, with its word, never counted as a death. Anything refused: nothing of
+  it is taken, the policy held stays, and the refusal is said with the engine's reason. Where a placing cannot
+  be completed or believed, or the engine's rules are found changed by another, the endpoint goes back to the
+  catalog as it comes, says so, and takes its group's policy anew.
+- Offline, an endpoint judges with the policy it holds for as long as it takes; the capture path makes no call.
+  A fault of the road or of the endpoint itself is tried again and is never a refusal that stands.
+- The endpoint's own record: each policy taken and each refused is written in the agent's home, taken and
+  refused apart, so that what was taken cannot be pushed out. `agent status` says the policy held.
+- One bound of time now holds a whole request of the agent's - connecting, handshake, headers, body - for a beat
+  as for a document; an answer the agent cannot read is no answer and ends nothing.
+- The server (the review's part two): the judging's finding says its folder removed only when it was; two more
+  forms of an IPv4 address carried in IPv6 are judged; what an endpoint said of its policy is written again only
+  when it changed.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1157 tests with SQLite alone and 1249 with PostgreSQL
+  beside it, on the branch.
+- On GitHub's runners, on the branch before the merge: green on Linux (1157 tests) and on Windows (1003 tests,
+  and the rig's four parts).
+- Read on GitHub's Windows by the rig, on a real installed service running as the system: a policy made on a
+  console is taken; the endpoint says its word and the rule off by its own engine's report; a policy its engine
+  refuses is kept out and said. On Linux the same is held by a test with a real console on loopback.
+- Not measured: any machine of the field; how long an endpoint is unwatched while a policy is taken (on Windows
+  up to about thirty seconds, said in its beat); a Windows machine where another program holds the rules folder;
+  a fleet taking one policy at once. A policy is not signed (O-12). One review, of P3.3; its fixes are read with
+  the next task's review.
+
 ## 0.15.0 - 2026-12-01
 
 What is new (ADR-0012 with its Amendments A and B; ADR-0011 Amendment C; decisions D-1, D-2, D-20):

@@ -114,7 +114,7 @@ def wire(application, source="192.0.2.10", change=None, offline=None):
     c = TestClient(application, base_url=SERVER, client=(source, 50000))
     said = []
 
-    def send(method, address, headers, body):
+    def send(method, address, headers, body, **bound):   # bound: ADR-0012's most and seconds, a request's own
         if offline is not None and offline[0]:
             raise ConnectionRefusedError("offline (a test)")
         given = json.loads(body)
@@ -667,7 +667,7 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
         tree = ast.parse(handle.read())
     reads = [(f.name, n.attr) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
              if isinstance(n, ast.Attribute) and n.attr in ("time", "monotonic", "sleep", "perf_counter")]
-    assert reads == [("now", "time"), ("sleep", "sleep")]
+    assert reads == [("now", "time"), ("sleep", "sleep"), ("mono", "monotonic")]   # ADR-0012: a request's bound
     # ADR-0010 decision 3: of ours it imports the judge of lists alone (raqib2/winlist.py), which imports nothing of
     # ours: nothing of the engine or of the server
     ours = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)

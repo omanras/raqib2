@@ -106,7 +106,10 @@ server.key, where a certificate is given or made (a key made by --self-signed is
 the install wrote; uninstall.sh removes that alone); /etc/systemd/system/raqib2-server.service.
 
 The endpoint: /opt/raqib2/agent (a virtual environment: raqib2 and the engine); /var/lib/raqib2-agent (0700, root's:
-the agent's state and credential, and the engine's home, engine/); /etc/raqib2/install-agent;
+the agent's state and credential, the policy it holds and its own record of each policy taken or refused,
+policy.json, policy-record.jsonl and policy-refused.jsonl, 0600 - and the engine's home, engine/, whose
+.raqib/rules.yaml and
+.raqib/rules.d the service makes equal to the policy it takes); /etc/raqib2/install-agent;
 /etc/systemd/system/raqib2-agent.service. The endpoint's service runs as root: the engine must see every user's
 processes. Root keeps two capabilities in its unit, said for what they truly give: CAP_DAC_READ_SEARCH lets the
 service read every file on the system, whatever its mode; CAP_SYS_PTRACE lets it reach other processes (their

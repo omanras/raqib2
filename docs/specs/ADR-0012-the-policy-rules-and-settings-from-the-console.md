@@ -230,3 +230,21 @@ what follows before the merge.
   IPv4 address gain NAT64's local one and ISATAP's form. A pass's finding of what it set aside is written before
   its marks move. What an endpoint said of its policy is written again only when it changed. Not measured: the
   reading of the server's own address for an address that is not loopback.
+
+## Amendment D (the Table, 2026-12-02) - P3.3b landed
+
+- D-0 (P3.3b's questions). Confirmed as built: a pass forced by a death or a silence goes as it went before; one
+  bound of sixty seconds for every request of the agent's; the form of the refusal said after a return to the
+  catalog; the engine's home looked at before each start of a watch, which is when a watch reads its rules; the
+  count of refusals and the minute between policies kept in memory alone, lost at a restart; bytes that do not
+  make the word as a fault of the road; the order of the beat's cuts; the engine's rules judged as the agent's
+  private files; a 0.14.0 console's reading held by its fields; the forms of an IPv4 address carried that are
+  read; the marks held back from the first event set aside, so that an event may arrive twice, as the page says;
+  the time of the last saying written at every beat. Not measured: whether ending a request at its bound wakes a
+  waiting read on Windows.
+- D-1 (the fixes are read once more). P3.3b was not reviewed again by itself. The reviewer of the next task
+  reads the bringing of an engine's home to the catalog, the one bound over a request, the two files of the
+  record, and what a fault of the road is.
+- D-2 (measured). On GitHub's Windows, by the rig, on a real installed service: a policy made on a console
+  taken, its word and the rule off said back by the endpoint's own engine, a policy the engine refuses kept out
+  and said. On Linux the same by a test with a real console on loopback. Not on a machine of the field.

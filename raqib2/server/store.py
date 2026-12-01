@@ -2234,22 +2234,30 @@ class Store:
         return self.output(tenant)
 
     @_written
-    def output_sent(self, tenant, marks, to, at, settings):
+    def output_sent(self, tenant, marks, to, at, settings, aside=None):
         """Decision 4: the collector said success for the whole batch read past marks ((events, findings), as
         output() gave them) under the settings counted (A-7): the marks move to `to`, where they and the settings
         are those still and the output is on (else nothing moves: False). Its failures in a row end; where its
         failing was written, a finding says it is well again. An event the collector refused for what it is passes
-        the mark the same way (A-1); it stays in the store, and the pass says it in one finding (output_aside)."""
+        the mark the same way (A-1); it stays in the store, and the pass says it in one finding - aside: (its count,
+        its words), written in this same write before the marks move (ADR-0012 C-13)."""
         _tenant(tenant), _time(at, "at"), _seq(settings, "settings")
         marks, to = _marks(marks, "marks"), _marks(to, "to")
         if to[0] < marks[0] or to[1] < marks[1]:
             raise StoreError("to: marks at or past the marks the batch was read from")
+        if aside is not None:
+            count, detail = aside
+            _text(detail, REASON, "detail")
+            if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+                raise StoreError("aside: the events set aside, one or more, and their words")
         with self._write() as c:
             self._lock(c, tenant)
             held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
             if held is None or not held.enabled or (held.events_mark, held.findings_mark) != marks or (
                     held.settings != settings):
                 return False
+            if aside is not None:   # C-13: the finding first, in the write that moves the marks past them
+                self._finding(c, tenant, OUTPUT_ASIDE, None, at, detail=aside[1])
             if held.said:
                 self._finding(c, tenant, OUTPUT_WELL, None, at, alarm=0, detail=_cut(
                     "the output to the collector is well again at %s; it was failing since %s" % (
@@ -2764,6 +2772,10 @@ class Store:
                   "refused_cut": 1 if refused and refused["cut"] else 0}
         if held is None:
             c.execute(insert(POLICY_SAID).values(tenant=tenant, endpoint_key=name_key(name), **values))
+            return
+        whole = c.execute(select(POLICY_SAID).where(where)).first()._mapping   # ADR-0012 C-13: what it said is
+        if all(whole[key] == value for key, value in values.items() if key != "at"):   # written again only where it
+            c.execute(update(POLICY_SAID).where(where).values(at=at))                # changed; the moment alone else
         else:
             c.execute(update(POLICY_SAID).where(where).values(**values))
 

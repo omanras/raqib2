@@ -489,7 +489,8 @@ class Console:
                                       private_ok=self.output_private_ok)
         # ADR-0012 decision 4, A-1: the engine's judging of a policy - a child process, one at a time, bounded; a
         # folder of its act not removed is said in the log (A-5)
-        self.judge = policy.Judge(left=lambda path, said: LOG.error(words.LOG_POLICY_FOLDER_LEFT, path, said))
+        self.judge = policy.Judge(left=lambda path, said: LOG.error(words.LOG_POLICY_FOLDER_LEFT, path, said),
+                                  unended=lambda seconds: LOG.error(words.LOG_JUDGING_UNENDED, seconds))   # C-13
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         with open(STYLESHEET, "rb") as handle:
@@ -1806,9 +1807,10 @@ class Console:
                 try:
                     message, lines = self.group_act(seat, group, act, form)
                 except policy.Ended as exc:   # A-1: a finding of the tenant's, a line of the server's log
-                    LOG.error(words.LOG_JUDGING_ENDED, self.judge.seconds)
-                    self.store.judging_ended(seat.tenant, words.judging_ended_said(self.judge.seconds, seat.account),
-                                             now())
+                    removed = getattr(exc, "removed", False)   # C-13: said removed only where it was
+                    LOG.error(words.LOG_JUDGING_ENDED if removed else words.LOG_JUDGING_ENDED_LEFT, self.judge.seconds)
+                    self.store.judging_ended(seat.tenant, words.judging_ended_said(self.judge.seconds, seat.account,
+                                                                                   removed), now())
                     message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
                 except policy.Refused as exc:
                     message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines

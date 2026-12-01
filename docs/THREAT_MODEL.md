@@ -261,12 +261,13 @@ machine of an organisation, received by a service with the system's rights.
   that switches rules off, shows a user no notice, or lets the names of protected paths leave the machine. It
   also rules the outputs, so the change need not reach the SIEM; what it cannot reach is each endpoint's own
   record of the change, which is read only when somebody looks.
-- **As built (2026-12-01; ADR-0012, its decision 9; O-12).** A policy is not signed. It is data of a fixed form
-  - the engine's switches and thresholds, rules made from checked answers, the beat - judged by the engine on
-  the server before it is kept, and to be judged again by each endpoint's own engine; it comes on the road the
-  endpoint's lines go and no further. A server that is taken can therefore turn rules off; each act that turns a
-  rule off or removes one leaves for the organisation's own watch with an alarm, and each endpoint is to keep
-  its own record of what it took. No package, update or task travels this road yet.
+- **As built (2026-12-02; ADR-0012, its decision 9; O-12).** A policy is not signed. It is data of a fixed form
+  (the engine's switches and thresholds, rules made from checked answers, the beat), judged by the engine on the
+  server before it is kept and again by each endpoint's own engine before it is taken, whole or not at all; it
+  comes on the road the endpoint's lines go and no further. A server that is taken can therefore turn rules off;
+  each act that turns a rule off or removes one leaves for the organisation's own watch with an alarm, and each
+  endpoint keeps its own record of what it took and what it refused. Read on GitHub's Windows and Linux runners,
+  not in the field. No package, update or task travels this road yet.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
 

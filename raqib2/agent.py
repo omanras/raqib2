@@ -48,10 +48,17 @@ beat and by status for as long as it lasts (A-2); a gap found is said before the
 agent holds no more than a batch in memory and asks again after a wait that grows to WAIT_MOST, with a random
 part; a wait the server asks is kept. What the server bounds is checked before anything is sent (A-11).
 
+ADR-0012 decision 7: a beat may carry what the endpoint's service says of its policy (step's said: takes, off,
+refused) - `agent run` alone says none of it, as before; the word its answer names is kept in Agent.answered (None
+where it names none: keep what is held). A request may be bounded in its answer's bytes and in its whole time (send's
+most and seconds: the policy's document). The policy held and the endpoint's own record (POLICY_HELD, POLICY_RECORD)
+are private files of the home, judged at every load as its others; raqib2/policy.py and raqib2/service.py take it.
+
 `raqib2 agent status` says, from the state file alone: enrolled to which server and as what name, last sent, the
 server's last answer, lines waiting, the engine's file, the last fault. A credential withdrawn is "not enrolled
 any more". now() is the one function that reads a clock, and sleep() the one that waits: tests replace both, and
-give the agent a transport that calls the app in process.
+give the agent a transport that calls the app in process; mono() alone reads the clock that only goes forward, for
+a request's bound (ADR-0012).
 """
 
 import base64
@@ -71,6 +78,7 @@ import ssl
 import stat
 import struct
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -80,6 +88,13 @@ from raqib2 import winlist, winnet
 
 API = "/api/v1/"
 STATE, CREDENTIAL, SERVICE = "state.json", "credential", "service.json"   # SERVICE: the endpoint's service's
+# ADR-0012 decisions 7, 8: the policy held, and the endpoint's own record of each policy taken, and (C-6) apart of
+# each refused (each with the one older file kept at its turning over): private files of the agent's home, judged
+# at every load as its others
+POLICY_HELD, POLICY_RECORD, POLICY_RECORD_OLDER = "policy.json", "policy-record.jsonl", "policy-record.older.jsonl"
+POLICY_REFUSED, POLICY_REFUSED_OLDER = "policy-refused.jsonl", "policy-refused.older.jsonl"
+PRIVATE = (STATE, CREDENTIAL, SERVICE, POLICY_HELD, POLICY_RECORD, POLICY_RECORD_OLDER, POLICY_REFUSED,
+           POLICY_REFUSED_OLDER)
 SERVICE_FRESH = 15   # ADR-0005 A-4: seconds past which the service's word that the engine runs is said as not known
 ENGINE_NOT_KNOWN = 4   # ADR-0005 A-4: what `agent status` ends with, enrolled, where the engine is not known to run
 NO_SERVICE = "no service of this endpoint has written in its home: whether the engine's watch runs is not known"
@@ -99,7 +114,8 @@ WAIT_FIRST, WAIT_MOST = 5, 300   # decision 6: the wait after a failure grows to
 HEAD = 4096                    # the first bytes of the file a cursor keeps a digest of
 GAPS_MOST = 64                 # the gaps kept to be said; past them one more says how many were dropped
 WAITING_BYTES = 64 * 1024 * 1024   # A-7: the backlog read to count the lines waiting; past it, "more than"
-TIMEOUT = 30
+TIMEOUT = 30                   # seconds one wait of a request's socket takes at most
+REQUEST_SECONDS = 60           # ADR-0012 C-3: the whole of a request, at most, on every road
 ANSWER_MOST = 1024 * 1024
 NOT_ENROLLED = "not enrolled any more"
 # ADR-0009 decision 1 and ADR-0003 B-5, one list in one place: the kinds of the engine's lines that carry an alarm
@@ -166,6 +182,11 @@ def now():
 def sleep(seconds):
     """The agent's wait: the one function of the agent that waits."""
     time.sleep(seconds)
+
+
+def mono():
+    """ADR-0012 decision 7: the agent's clock that only goes forward - the one it reads, a request's bound alone."""
+    return time.monotonic()
 
 
 def written(t):
@@ -327,12 +348,26 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def transport_for(server, ca=None):
     """The wire: a function (method, url, headers, body) -> (status, body). https verifies the certificate and the
     server's name by the system's own store, or by the file ca; no proxy for plain http (a loopback address); no
-    redirect is followed."""
+    redirect is followed. ADR-0012 C-3: one bound of time over the whole of every request (REQUEST_SECONDS unless
+    given) - the connecting, the handshake, the answer's first line and headers, its body - each wait of the socket
+    within what is left, and a watchdog that shuts the request's socket at the bound whatever the far side does (as
+    the console's output holds its one bound): it is held from the moment it is made, before any handshake."""
     seen = {}
 
     def recording(base):
         class Recording(base):
-            """ADR-0007 A-5: the connection's own local address, by its socket's word."""
+            """ADR-0007 A-5: the connection's own local address, by its socket's word; C-3: its socket held by the
+            request's watchdog from the moment it is made."""
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                made = self._create_connection
+
+                def held(*given, **more):
+                    sock = made(*given, **more)
+                    seen.setdefault("held", []).append(sock.fileno())
+                    return sock
+                self._create_connection = held
 
             def connect(self):
                 super().connect()
@@ -359,18 +394,75 @@ def transport_for(server, ca=None):
         handlers += [urllib.request.ProxyHandler({}), Http()]
     opener = urllib.request.build_opener(*handlers)
 
-    def send(method, url, headers, body):
-        seen["local"] = None
+    def send(method, url, headers, body, most=ANSWER_MOST, seconds=None):
+        """most: the bytes of the answer read at most (past them, read as no answer); seconds: the bound of the whole
+        request (REQUEST_SECONDS where it is not given) - past it a TimeoutError, whatever stage it was in."""
+        seconds = REQUEST_SECONDS if seconds is None else seconds
+        seen["local"], seen["held"] = None, []
+        deadline, ended = mono() + seconds, threading.Event()
+
+        def shut():
+            ended.set()
+            for fd in list(seen.get("held") or []):
+                shut_socket(fd)
+        watchdog = threading.Timer(seconds, shut)
+        watchdog.daemon = True
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        watchdog.start()
         try:
-            with opener.open(request, timeout=TIMEOUT) as got:
-                return got.status, got.read(ANSWER_MOST + 1)
-        except urllib.error.HTTPError as exc:
-            return exc.code, exc.read(ANSWER_MOST + 1)
+            try:
+                got = opener.open(request, timeout=max(0.5, min(TIMEOUT, seconds)))
+                status = got.status
+            except urllib.error.HTTPError as exc:
+                got, status = exc, exc.code
+            try:
+                data = read_bounded(got, most, deadline)
+            finally:
+                watchdog.cancel()   # before its socket is closed: a number shut is never another's
+                got.close()
+        except (OSError, http.client.HTTPException, ValueError):
+            if ended.is_set() or mono() >= deadline:
+                raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds) from None
+            raise
         finally:
+            watchdog.cancel()
             send.local = seen.get("local")
+        if ended.is_set():
+            raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds)
+        return status, data
     send.local = None
     return send
+
+
+def shut_socket(fd):
+    """C-3: a request's socket shut by its number, both ways, from the watchdog's thread: whatever waits on it ends.
+    It is not closed here (its own request closes it)."""
+    try:
+        sock = socket.socket(fileno=fd)
+    except (OSError, ValueError):
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    finally:
+        sock.detach()
+
+
+def read_bounded(stream, most, deadline=None):
+    """An answer's bytes, most + 1 at most; with a deadline (mono()'s), read in parts and given up as a TimeoutError
+    once it passes."""
+    if deadline is None:
+        return stream.read(most + 1)
+    data, read = b"", getattr(stream, "read1", None) or stream.read   # read1: what one wait of the socket gives
+    while len(data) <= most:
+        if mono() > deadline:
+            raise TimeoutError("the answer was not read whole within its bound")
+        part = read(min(65536, most + 1 - len(data)))
+        if not part:
+            break
+        data += part
+    return data
 
 
 def refused_words(exc):
@@ -720,6 +812,51 @@ def token_of(token=None, token_file=None, environ=None):
     raise Fault("the token: give it by --token, --token-file or %s" % TOKEN_VARIABLE)
 
 
+BEAT_BODY_MOST = 64 * 1024 + 32 * 1024   # ADR-0012 C-9: the server's bound on a beat's body (ADR-0004 A-11)
+POLICY_CUT = ("what this endpoint says of its policy was cut to the beat's bound: %d of the rules its engine reports "
+              "off left out of this beat")
+
+
+def size_of(body):
+    return len(json.dumps(body, ensure_ascii=True, separators=(",", ":")))
+
+
+def fitted(body, digest):
+    """ADR-0012 C-9: a beat held to the server's bound before it is sent - what it says of its policy cut first (the
+    rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes), and the
+    cut said in what the endpoint cannot see; then the identity said by its digest; then the gaps, from the last
+    (those not sent wait for the next beat)."""
+    if size_of(body) <= BEAT_BODY_MOST:
+        return body
+    body = dict(body)
+    off, cut = list(body.get("off") or []), 0
+    while off and size_of(dict(body, off=off)) > BEAT_BODY_MOST:
+        off.pop()
+        cut += 1
+    if cut:
+        if off:
+            body["off"] = off
+        else:
+            body.pop("off", None)   # a list emptied by its bound is not "none off": it is not said
+        blind = list(body.get("blind") or [])
+        blind = blind[:LIST_MOST - 1] + [POLICY_CUT % cut]
+        body["blind"] = blind
+    if size_of(body) > BEAT_BODY_MOST and isinstance(body.get("refused"), dict):
+        body["refused"] = dict(body["refused"], why=str(body["refused"].get("why"))[:200])
+    if size_of(body) > BEAT_BODY_MOST and "identity" in body:
+        body.pop("identity")
+        body["identity_digest"] = digest
+    gaps = list(body.get("gaps") or [])
+    while gaps and size_of(dict(body, gaps=gaps)) > BEAT_BODY_MOST:
+        gaps.pop()
+    body["gaps"] = gaps
+    return body
+
+
+UNSAID = object()   # Agent.answered: no beat was answered in this pass
+POLICY_WORD = re.compile(r"(none|p[1-9][0-9]{0,17}-[0-9a-f]{12})\Z")   # ADR-0012 decision 3: a word a beat names
+
+
 class Agent:
     """The agent over its home folder (its state file and its credential's file)."""
 
@@ -728,6 +865,9 @@ class Agent:
         self.transport = transport
         self.state = self.load()
         self.most_lines, self.most_bytes = LINES_MOST, BODY_MOST
+        # ADR-0012 decision 7: what the beat of this pass was answered of the group's policy - UNSAID where no beat
+        # was answered, None where its answer named no word (keep what is held), else the word
+        self.answered = UNSAID
 
     # the state file (A-4: judged at every load)
 
@@ -738,7 +878,7 @@ class Agent:
         if not os.path.lexists(self.home):
             return None
         judged(self.home, 0o700, cut=True)
-        for name in (STATE, CREDENTIAL, SERVICE):
+        for name in PRIVATE:
             if os.path.lexists(self.path(name)):
                 judged(self.path(name), 0o600)
         self.ca_judged = False
@@ -774,20 +914,27 @@ class Agent:
 
     # the wire
 
-    def send(self, path, given, credential):
+    def send(self, path, given, credential, most=ANSWER_MOST, seconds=None):
+        """One request; most and seconds (ADR-0012 decision 7, the policy's document): its answer's bound in bytes,
+        and the whole request's in seconds - given to the transport where they are not the wire's own."""
         if self.transport is None:
             self.transport = transport_for(self.state["server"], self.state.get("ca"))
         body = json.dumps(given, ensure_ascii=True, separators=(",", ":")).encode("ascii")
         headers = {"content-type": "application/json"}
         if credential:
             headers["authorization"] = "Bearer " + credential
+        url = self.state["server"] + API + path
         try:
-            status, data = self.transport("POST", self.state["server"] + API + path, headers, body)
+            if most == ANSWER_MOST and seconds is None:
+                status, data = self.transport("POST", url, headers, body)
+            else:
+                status, data = self.transport("POST", url, headers, body, most=most, seconds=seconds)
         except (OSError, http.client.HTTPException) as exc:
-            raise Unreachable(refused_words(exc) or type(exc).__name__) from None
-        try:
-            got = json.loads(data) if len(data) <= ANSWER_MOST else None
-        except ValueError:
+            raise Unreachable(refused_words(exc) or (str(exc) if isinstance(exc, TimeoutError) and str(exc) else
+                                                     type(exc).__name__)) from None
+        try:   # ADR-0012 C-2: an answer not read - nested past the reader, or not of the shape expected - is none
+            got = json.loads(data) if len(data) <= most else None
+        except (ValueError, RecursionError):
             got = None
         got = got if isinstance(got, dict) else {}
         self.state["answer"] = {"at": written(now()), "status": status, "word": str(got.get("word", ""))[:64]}
@@ -1057,13 +1204,18 @@ class Agent:
         self.state["sent"] = written(now())
         return count != start or self.state["cursor"]["run"] != run
 
-    def send_beat(self, handle, credential, beat, policy, blind):
+    def send_beat(self, handle, credential, beat, policy, blind, said=None):
+        """said (ADR-0012 decisions 6, 7; the endpoint's service alone): what it says of its policy beside the word -
+        takes, the rules its engine reports off (off, where its report was read) and a refusal that stands; the
+        answer's word kept in self.answered (None where it named none: keep what is held)."""
         gaps = list(self.state.get("gaps", []))
         if self.state.get("dropped"):
             gaps.append({"kind": "dropped", "detail": "%d gaps more were found and not kept" % self.state["dropped"]})
         waiting, more = self.waiting(handle)
         body = {"beat": beat, "engine": engine_version(), "policy": policy, "blind": list(blind), "waiting": waiting,
                 "more": more, "gaps": gaps[:GAPS_MOST]}
+        if said:
+            body.update(said)
         said = identity()
         digest = identity_digest(said)
         if digest == self.state.get("identity_kept"):   # A-4: whole at a change, else its digest
@@ -1074,28 +1226,31 @@ class Agent:
             body["local"] = self.state["local"]
         if self.state.get("file"):
             body["file"] = self.state["file"][:900]
+        body = fitted(body, digest)
         status, got = self.send("beat", body, credential)
         if status != 200 or got.get("word") != "heard":
             raise Fault("the server answered the beat %d %s" % (status, got.get("word", "with no word")))
+        named = got.get("policy")
+        self.answered = named if isinstance(named, str) and POLICY_WORD.match(named) else None
         self.state["identity_kept"] = digest if got.get("identity") == "kept" else None
-        kept, sent = len(self.state.get("gaps", [])), min(len(gaps), GAPS_MOST)
+        kept, sent = len(self.state.get("gaps", [])), len(body["gaps"])   # C-9: what was not sent waits
         self.state["gaps"] = self.state.get("gaps", [])[min(kept, sent):]
         if sent > kept:
             self.state["dropped"] = 0
         self.state["waiting"], self.state["more"], self.state["beat_at"] = waiting, more, now()
         self.state["file_said"] = self.state.get("file")
 
-    def step(self, beat=BEAT, policy="none", blind=(), batches=10000, before=None):
+    def step(self, beat=BEAT, policy="none", blind=(), batches=10000, before=None, said=None):
         """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch (at
         most batches of them, each after before() where it is given, which ends the pass by False), a beat where one
-        is due. Returns ("sent", 0), ("wait", seconds the server asked, or
-        0) or ("offline", 0)."""
+        is due (said: what the endpoint's service says of its policy, in each beat). Returns ("sent", 0), ("wait",
+        seconds the server asked, or 0) or ("offline", 0)."""
         handle = None
         try:
             credential = self.credential()
             handle = self.open()
             if self.state.get("gaps") or self.state.get("dropped"):   # A-7: a gap is said before the backlog
-                self.send_beat(handle, credential, beat, policy, blind)
+                self.send_beat(handle, credential, beat, policy, blind, said)
             if handle is not None:
                 for _ in range(batches):
                     if before is not None and not before():   # ADR-0005 A-3: the service looks at its child first
@@ -1106,7 +1261,7 @@ class Agent:
             # else the console shows "not there" for a file that is being read (seen by hand).
             if (now() >= self.state.get("beat_at", 0) + beat
                     or self.state.get("file") != self.state.get("file_said")):
-                self.send_beat(handle, credential, beat, policy, blind)
+                self.send_beat(handle, credential, beat, policy, blind, said)
             self.state["fault"] = self.state.get("file")
             return "sent", 0
         except Unreachable as exc:
@@ -1220,6 +1375,29 @@ class Agent:
         got["lines"] = lines
         return got
 
+    def policy_lines(self):
+        """ADR-0012 decision 7: the policy this endpoint holds and a refusal that stands, as its service wrote them in
+        POLICY_HELD (judged at the load) - said from the file alone."""
+        path = self.path(POLICY_HELD)
+        if not os.path.lexists(path):
+            return ["the policy held: none (none taken: the engine's catalog as it comes)"]
+        try:
+            with open(path, "rb") as handle:
+                held = json.loads(handle.read(4 * 1024 * 1024))
+        except (OSError, ValueError) as exc:
+            return ["the policy held: its file could not be read (%s)" % type(exc).__name__]
+        if not isinstance(held, dict):
+            return ["the policy held: its file holds nothing of its form"]
+        lines = ["the policy held: %s%s%s%s" % (
+            held.get("word"), ", taken at %s" % held["taken"] if held.get("taken") else "",
+            ", its beat %s s" % held["beat"] if held.get("beat") else "",
+            "; NOT yet whole in the engine's home (its placing is to be completed)" if held.get("placing") else "")]
+        refused = held.get("refused")
+        if isinstance(refused, dict):
+            lines.append("a policy refused: %s at %s: %s" % (refused.get("policy"), refused.get("at"),
+                                                             refused.get("why")))
+        return lines
+
     def status(self):
         interpreter = []   # D-11: where the interpreter is not the bundle's own, said as the last line
         code_judged(say=interpreter.append)   # ADR-0010 B-3: on Windows our code and the interpreter, whole
@@ -1256,6 +1434,7 @@ class Agent:
         lines.append("the engine's file: %s" % (self.state.get("file") or "read"))
         lines.append("gaps found and not yet said: %d" % len(self.state.get("gaps", [])))
         lines.append("last fault: %s" % (self.state.get("fault") or "none"))
+        lines.extend(self.policy_lines())
         service = self.service()
         lines.extend(service["lines"])
         if not self.state.get("enrolled"):

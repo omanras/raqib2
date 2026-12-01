@@ -71,6 +71,13 @@ PRIVATE = [ipaddress.ip_network((ipaddress.IPv4Address(first << 24 | second << 1
            for first, second, bits in ((10, 0, 8), (172, 16, 12), (192, 168, 16))] + [   # by their numbers, and
     ipaddress.ip_network((ipaddress.IPv6Address(0xFC << 120), 7))]   # the unique-local range (RFC 4193)
 NAT64 = ipaddress.IPv6Network((0x64FF9B << 96, 96))   # C-2: the well-known prefix of NAT64 (RFC 6052), by its number
+# ADR-0012 C-13: NAT64's prefix for local use (RFC 8215), a /48 beside the well-known one, by its number; a network
+# takes from it a prefix of 48 to 96 bits, so the IPv4 address it carries is read at each place RFC 6052 gives
+NAT64_LOCAL = ipaddress.IPv6Network(((0x64FF9B << 16 | 1) << 80, 48))
+# RFC 6052's places, by bytes: (its parts, where its suffix begins) for /48, /56, /64 - each a place only where its
+# u octet (byte 8) and its suffix are nought - and /96, a place always
+NAT64_PLACES = ((((6, 8), (9, 11)), 11), (((7, 8), (9, 12)), 12), (((9, 13),), 13), (((12, 16),), None))
+ISATAP_ID, ISATAP_MASK = 0x00005EFE, 0xFDFFFFFF   # C-13: ISATAP's interface identifier (RFC 5214), its u bit aside
 COMPATIBLE = ipaddress.IPv6Network((0, 96))           # an IPv4-compatible address's prefix (RFC 4291, deprecated)
 DISCARD_PORT = 9   # C-2: the port a datagram socket is connected to, to ask the system its own source: nothing is sent
 
@@ -90,13 +97,21 @@ def own_address(address):
 
 def carried(ip):
     """C-2: the IPv4 addresses an IPv6 address carries - mapped, compatible, 6to4, Teredo (its server and its
-    client), and NAT64's well-known prefix; none for an IPv4 address or another IPv6 one."""
+    client), and NAT64's well-known prefix; ADR-0012 C-13: NAT64's prefix for local use (each place a prefix of its
+    lengths puts one) and ISATAP's form. None for an IPv4 address or another IPv6 one."""
     if ip.version != 6:
         return []
     found = [ip.ipv4_mapped, ip.sixtofour] + list(ip.teredo or ())
     if ip in COMPATIBLE and int(ip) > 1:
         found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
     if ip in NAT64:
+        found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    if ip in NAT64_LOCAL:
+        packed = ip.packed
+        for parts, suffix in NAT64_PLACES:
+            if suffix is None or (packed[8] == 0 and not any(packed[suffix:])):
+                found.append(ipaddress.IPv4Address(b"".join(packed[a:b] for a, b in parts)))
+    if (int(ip) >> 32) & ISATAP_MASK == ISATAP_ID:
         found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
     return [one for one in found if one is not None]
 
@@ -535,17 +550,11 @@ class Outputs:
 
     def step(self, tenant):
         """One tenant's pass: a trial asked (A-2), then its batches past its marks, one after another, until none
-        waits, one failed, the server stops, or PASS_BATCHES or PASS_SECONDS are reached. The events set aside in the
-        pass are said in one finding at its end, whatever ended it (C-1). Returns the events the collector took or
-        that were set aside."""
-        asides = []
-        try:
-            return self.batches(tenant, asides)
-        finally:
-            if asides:
-                what, seq, told = asides[0]
-                self.store.output_aside(tenant, len(asides), words.output_aside_said(len(asides), what, seq, told),
-                                        self.clock())
+        waits, one failed, one set an event aside, the server stops, or PASS_BATCHES or PASS_SECONDS are reached. The
+        events set aside in the pass are said in one finding (C-1), written in the same write as the marks that pass
+        them, before they move (ADR-0012 C-13): the pass ends with that batch. Returns the events the collector took
+        or that were set aside."""
+        return self.batches(tenant, [])
 
     def batches(self, tenant, asides):
         row = self.store.output(tenant)
@@ -578,6 +587,8 @@ class Outputs:
                 if done is None:
                     break
                 sent += done
+                if asides:   # C-13: its finding written with its marks; the next pass reads on
+                    break
             else:
                 self.store.output_failed(tenant, said, self.clock())
                 break
@@ -586,23 +597,36 @@ class Outputs:
     def one_by_one(self, tenant, sender, batch, marks, settings, said=None, asides=None):
         """A-1, C-1: a batch answered as an event's fault, sent one by one; the one the collector refuses for what it
         is, alone, is set aside - kept in asides (what, its seq, the collector's words) for the pass's one finding;
-        the mark passes it; it stays in the store. The count done, or None where the pass ends (a failure of the
+        the mark passes it; it stays in the store. ADR-0012 C-13: until the first is set aside each mark moves as its
+        event is taken; from it on, the marks move once, at the batch's end (or before a failure), in the same write
+        as the finding that says them, written first. The count done, or None where the pass ends (a failure of the
         output, or set anew)."""
-        done, marks = 0, list(marks)
+        done, marks, start = 0, list(marks), None
         asides = asides if asides is not None else []
         for which, seq, made in batch:
             kind, told = ("event", said) if said is not None else sender.send([made])
             to = list(marks)
             to[which] = seq
             if kind not in ("event", "ok"):
+                if start is not None and not self.passed(tenant, start, marks, settings, asides):
+                    return None
                 self.store.output_failed(tenant, told, self.clock())
-                return None
-            if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings):
                 return None
             if kind == "event":
                 asides.append(("alarm line" if which == 0 else "finding", seq, told))
+                start = tuple(marks) if start is None else start
+            if start is None and not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings):
+                return None
             marks, done = to, done + 1
+        if start is not None and not self.passed(tenant, start, marks, settings, asides):
+            return None
         return done
+
+    def passed(self, tenant, start, marks, settings, asides):
+        """C-13: the marks moved past the events set aside, in one write with the finding that says them."""
+        what, seq, told = asides[0]
+        return self.store.output_sent(tenant, start, tuple(marks), self.clock(), settings, aside=(
+            len(asides), words.output_aside_said(len(asides), what, seq, told)))
 
     def batch(self, tenant, row):
         """Decision 4 and A-3: what lies past the marks - the events the output sends and the findings, merged by
