@@ -127,7 +127,9 @@ never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from
 The connection is made from the console's server. At each sending the collector's name is found once, every address
 it answers with is judged, and the connection is made to an address judged, TLS checking the name: the machine's
 own (loopback, and an address the server's own system answers for), unspecified and all of 0.0.0.0/8, the link's
-alone and multicast are refused always, and an IPv6 address that carries an IPv4 one is judged as both (C-2); a
+alone and multicast are refused always, and an IPv6 address that carries an IPv4 one is judged as both (C-2) -
+mapped, compatible, 6to4, Teredo, NAT64's well-known prefix and its prefix for local use (each place a prefix of its
+lengths may put one), and ISATAP's form (ADR-0012 C-13); a
 private network's address is taken in an installation of one organisation, and in a provider's only for a customer
 its operator allowed it for on the master page (off until then; a line in both records) - no default takes one.
 TLS is checked always - no setting turns it off; a redirect is not followed; a whole call - the name, the
@@ -143,7 +145,9 @@ collector's own word of success (HTTP 200 with code 0) and only under the settin
 failure the same batch is sent again, so an event may arrive twice. An event the collector refuses for what it is (a
 400 for its data, its form, its event field, a blank event or its indexed fields, or one event too large sent alone)
 is sent alone to be sure, then set aside: the mark passes it, it stays in the console's store, and the events set
-aside in one pass are said in one finding of the output's own, their count and the first named (C-1, C-4). Every other failure - the
+aside in one pass are said in one finding of the output's own, their count and the first named (C-1, C-4), written in
+the same write as the marks that pass them, before they move - the pass ends with that batch (ADR-0012 C-13). Every
+other failure - the
 collector's status and its own words, bounded and plain, or a fault's kind, whatever ended the pass - is on the page
 with its time, the failures in a row and what waits; the waits between tries grow (1, 2, 5, 15 minutes, then every
 15) and end on success; when it has been failing for fifteen minutes the timer's tick writes a finding of the server's
@@ -153,7 +157,9 @@ its answer when it has come. A copy of the store carries the output's settings a
 it off, its marks at the copy's now: two consoles never send the same events.
 
 Not measured against a real Splunk (open decision O-4): the collector's side in the tests is a stand of their own,
-written from Splunk's published protocol, in process and over real TLS on loopback.
+written from Splunk's published protocol, in process and over real TLS on loopback. Not measured either (ADR-0012
+C-13): the reading of the server's own address - the address its system would send from to reach one - for an
+address that is not loopback; the tests read it on loopback alone.
 
 ## Groups and policies (ADR-0012, the server's side)
 
@@ -201,41 +207,59 @@ rules off, the reasons of the policy whose word it holds; on a group's page, whe
 is silent. An agent of 0.14.0 says nothing of policies, is answered as
 before, and is shown as taking none.
 
-## The policy on the endpoint (ADR-0012 decisions 7 and 8)
+## The policy on the endpoint (ADR-0012 decisions 7 and 8, Amendment C)
 
 The endpoint's service - its sender, never the engine's watch - says in every beat that it takes policies, the word
 of the policy it holds (from its first beat after a start, read from its own home), the rules its engine reports off
 with why (read from the engine's own state of the watch that runs: off by the policy, by its YAML, refused at its
 load, or an entry of the overlay its engine refused; where that report cannot be read no list is said), and a
-refusal while one stands. Where the answer names a word that is not the one it holds, it asks for the document by
-`POST /api/v1/policy` with its credential, on the road its lines go, bounded (60 seconds in all, about two
-mebibytes), and takes the bytes only where they make the word as the store makes it; the word `none` is the
-engine's catalog as it comes, taken with no request. An answer that names no word keeps what is held. A document not
-had now (the console not reached, a wait asked) is asked again when a later beat names it, never at every pass.
+refusal while one stands. `raqib2 agent run`, the sender alone, says none of it. Every request the agent makes - a
+beat, its lines, the policy's document - has one bound of time over the whole of it (60 seconds: the connecting,
+the handshake, the answer's first line and headers, its body), held by a watchdog that shuts its socket at the bound
+whatever the far side does; an answer that cannot be read (nested past what the reader takes, or not of the shape
+expected) is no answer, and ends nothing. A beat is held to the console's bound before it is sent: what it says of
+its policy is cut first, and the cut said in what the endpoint cannot see. Where the answer names a word that is not
+the one it holds, it asks for the document by `POST /api/v1/policy` with its credential, on the road its lines go
+(about two mebibytes at most), and takes the bytes only where they make the word as the store makes it; the word
+`none` is the engine's catalog as it comes, taken with no request. An answer that names no word keeps what is held.
 
 The document is judged again on the endpoint, by the endpoint's own engine: in a child process of the agent's own
-interpreter (isolated, no shell; on Windows with no console window, held in the service's job), in a closed folder
-made for it inside the engine's home and removed after it, each added rule is made again from its answers by the
-engine's form and judged by its loader and fixture runner, and the overlay's entries are loaded with those rules as
-a watch loads them; a key the form does not know, a format not known, a place beginning with `~`, or anything the
-engine refuses refuses the whole. The judging is looked at, never waited for: the engine's watch is watched as
-before while it runs, and at its bound of 120 seconds its child is ended. Where everything is accepted, the engine's
-watch is stopped - the policy's own stop, said with both words in the next beat and not counted as a death - the
-engine's overlay file and its rules folder inside the engine's home are made equal to the policy (the folder is the
-agent's alone), the word is written, the policy's beat is taken, and the watch is started again once its heartbeat
-is no longer fresh. The held file names the folder being placed before anything is moved, so that a placing broken
-off is completed before any watch starts: a watch never starts on half a policy. Where anything is refused, nothing
-of that policy is taken, the one held stays, and the refusal is said in every beat while it stands; it is not
-judged again by the same engine. A change made to the engine's rules by another is said, and the policy held judged
-and put again. Offline, the policy held is judged with for as long as it takes; nothing waits for the console.
+interpreter (isolated, no shell; on Windows with no console window, held in the service's job - one that cannot be
+held and is not seen ended ends the service with a failure, as the watch's does), in a closed folder made for it
+inside the engine's home and removed after it, each added rule is made again from its answers by the engine's form
+and judged by its loader and fixture runner, and the overlay's entries are loaded with those rules as a watch loads
+them; a key the form does not know, a format not known, a place beginning with `~`, or anything the engine refuses
+refuses the whole, and that refusal stands for its word while the same engine runs. The judging is looked at, never
+waited for. A fault of the endpoint's own or of the road - the document not had, bytes that do not make the word, an
+answer not of the console's form, the judging's bound of 120 seconds, a file that could not be written - is said as
+what it is and tried again at growing waits (30 seconds, doubled, at most an hour), never a refusal that stands.
 
-Each policy taken or refused is a line of the endpoint's own record, policy-record.jsonl in the agent's home - the
-time, the word held before, the word, and the reason - private as the agent's other files (0600; on Windows born in
-its closed home), judged at every load, turned over at 4 MiB with one older kept: what a taken console cannot
-rewrite. `raqib2 agent status` says the policy held and a refusal that stands.
+Where everything is accepted, the folder staged is held to what the engine judged and judged as the agent's own
+files are; the watch is looked at - an end found there is a death, counted and said - and stopped: the policy's own
+stop, said with both words in the next beat and not counted as a death. The held file names the folder being placed
+before anything is moved; the engine's overlay file and its rules folder inside the engine's home are then made
+equal to the policy (the folder is the agent's alone), the word is written, the policy's beat is taken, and the
+watch is started again once its heartbeat is no longer fresh. Before every start of the watch the held file is read
+again, a placing broken off is completed, and the engine's home is held to what was placed; where a placing cannot
+be completed, where the held file cannot be believed, or where the engine's home is found other than what was placed
+(changed by another), each time it is found, the engine's home is brought to the catalog as it comes - no overlay,
+no added rule, the folders of a placing removed - `none` is held and the watch is started: every rule of the catalog
+judging, never half a policy and never no watch. That is said in what the endpoint cannot see, in its record, and
+as a refusal that does not stand, and the group's policy is then taken anew as any other. A policy is taken no sooner
+than a minute after the one before, and that wait is said. Offline, the policy held is judged with for as long as it
+takes; nothing waits for the console.
+
+The endpoint's own record, in the agent's home, private as its other files (0600; on Windows born in its closed
+home), judged at every load: policy-record.jsonl, a line for each placing completed - written whatever died between,
+at the next chance where it could not be written - and apart from it policy-refused.jsonl, a line for each refusal,
+at most one a minute, those within it counted into the next; each turned over by itself at 4 MiB with one older
+kept, so that refusals never push out what was taken: what a taken console cannot rewrite. `raqib2 agent status`
+says the policy held and a refusal that stands.
 
 Not measured: the taking of a policy by an installed service is read on GitHub's Windows machine by the rig's fourth
 part and on Linux by a test against a console on loopback with the engine's own watch; not on a machine of the field.
+That the watchdog's shutting of a socket wakes a read blocked on it on Windows is not measured. That the engine's
+rules were changed by another is said by the endpoint; an alarm of the console's own for it is a later server task.
 
 The Settings page says every setting of the organisation and where it is set: on the console, or still the server's
 shell until P3.4 brings it to the console (the console's certificate and key, its address and port, its proxy), or

@@ -728,3 +728,94 @@ def test_the_api_s_new_route_and_the_new_pages_are_named_for_the_log():
     for path in ("/groups", "/group", "/settings", "/api/v1/policy"):
         assert path in web.PATHS
     assert [r.path for r in api.Api(None, None).routes()].count("/api/v1/policy") == 1
+
+
+# --- ADR-0012 C-13 (P3.3b): the judging's child and its folder said truly; what was said written when it changed ---
+
+def test_a_judging_ended_whose_folder_could_not_be_removed_says_so_and_a_child_not_seen_ended_is_logged(
+        alpha, caplog, monkeypatch):
+    """C-13 (G-1, G-2): the finding says the folder removed only where it was; a child not seen ended after it was
+    ended is a line of the server's log."""
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    console_ = c.app.console
+    original = policy.removed_folder
+    monkeypatch.setattr(policy, "removed_folder", lambda home: (original(home), "PermissionError")[1])
+    console_.judge = policy.Judge(seconds=1, base=str(alpha["tmp"]), command=lambda folders: [
+        sys.executable, "-I", "-c", SLOW], left=lambda path, said_: None)
+    with caplog.at_level("ERROR", logger="raqib2.server.web"):
+        got = act(c, group_page(), act="switch", rule="NET-TOOL", status="off", reason="loud")
+    assert got.status_code == 400
+    (ended,) = [f for f in s.findings(tenant) if f["kind"] == store.JUDGING]
+    assert ended["detail"] == words.judging_ended_said(1, "alpha-admin", False) and "could NOT be removed" in (
+        ended["detail"])
+    assert words.LOG_JUDGING_ENDED_LEFT % 1 in caplog.text
+    monkeypatch.setattr(policy, "removed_folder", original)
+    told, killed = [], []
+    monkeypatch.setattr(policy, "KILL_SECONDS", 0.5)
+    monkeypatch.setattr(policy.subprocess.Popen, "kill", lambda self: killed.append(self))   # a kill not seen
+    judge = policy.Judge(seconds=1, base=str(alpha["tmp"]), command=lambda folders: [sys.executable, "-I", "-c", SLOW],
+                         unended=told.append)
+    try:
+        with pytest.raises(policy.Ended):
+            judge(policy.switched(policy.empty(), "NET-TOOL", "off"))
+    finally:
+        monkeypatch.undo()
+        for process in killed:
+            process.kill()
+            process.wait(30)
+    assert told == [1]
+
+
+def test_an_answer_lacking_what_it_must_hold_is_a_fault_and_the_child_s_output_is_read_inside_a_bound(tmp_path):
+    """C-13 (G-3)."""
+    base = tmp_path / "judging"
+    base.mkdir()
+    lacking = policy.Judge(base=str(base), command=lambda folders: [
+        sys.executable, "-I", "-c", "import json, sys; sys.stdin.read(); print(json.dumps({'answer': 'judged'}))"])
+    with pytest.raises(policy.Refused) as told:
+        lacking(policy.empty())
+    assert told.value.lines == [words.POLICY_ANSWER_LACKING]
+    flood = policy.Judge(base=str(base), command=lambda folders: [
+        sys.executable, "-I", "-c", "import sys; sys.stdin.read(); w = sys.stdout.write\n"
+        "for _ in range(160): w('x' * 65536)\n"])   # ten mebibytes, past its bound: read and dropped
+    with pytest.raises(policy.Refused) as told:
+        flood(policy.empty())
+    assert told.value.lines == [words.policy_no_answer(0)] and os.listdir(str(base)) == []
+
+
+def test_what_an_endpoint_said_of_its_policy_is_written_again_only_where_it_changed(url, tmp_path, clock,
+                                                                                   monkeypatch):
+    """C-13 (G-7): a beat that says what the last said moves its moment alone."""
+    s, tenant, application, c = console_of(url)
+    try:
+        s.endpoint_heard(tenant, "ep1.example", fx.ENGINE_VERSION, "none", [], web.now())
+        said_ = {"off": [{"rule": "NET-TOOL", "why": "off by the policy p1-0123456789ab", "cut": False}], "more": 0,
+                 "refused": None}
+        written, real = [], store.update
+
+        class Seen:   # the store's own update of the said row, its columns seen
+            def __init__(self, made):
+                self.made = made
+
+            def where(self, *given):
+                return Seen(self.made.where(*given))
+
+            def values(self, **given):
+                written.append(sorted(given))
+                return self.made.values(**given)
+        monkeypatch.setattr(store, "update", lambda table: Seen(real(table)) if table is store.POLICY_SAID else
+                            real(table))
+        for n in range(3):
+            clock.t += 60
+            s.endpoint_heard(tenant, "ep1.example", fx.ENGINE_VERSION, "p1-0123456789ab", [], web.now(),
+                             said=said_)
+        held = s.policy_states(tenant, ["ep1.example"])["ep1.example"]["said"]
+        assert held["at"] == web.now() and held["off"] == said_["off"]
+        assert written == [["at"], ["at"]]   # the first beat writes it whole; the two after, the moment alone
+        clock.t += 60
+        s.endpoint_heard(tenant, "ep1.example", fx.ENGINE_VERSION, "p1-0123456789ab", [], web.now(),
+                         said=dict(said_, off=[]))
+        assert s.policy_states(tenant, ["ep1.example"])["ep1.example"]["said"]["off"] == []   # changed: written
+        assert len(written[-1]) > 1
+    finally:
+        s.close()

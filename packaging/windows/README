@@ -66,8 +66,8 @@ The engine's watch runs inside a job of the system's that ends it when the servi
 ends (D-2); its error stream is kept in engine-errors.txt in the engine's home, bounded, the one before kept (D-10).
 The policy the service takes from its console (ADR-0012) is judged again by a child of the bundle's own Python, with
 no console window, held in the same job, in a closed folder of the engine's home; the policy held and the endpoint's
-own record of each policy taken or refused are policy.json and policy-record.jsonl in the state's folder, closed as
-its other files.
+own record of each policy taken and, apart, of each refused are policy.json, policy-record.jsonl and
+policy-refused.jsonl in the state's folder, closed as its other files.
 Its environment holds the system's own names for its folders and a temporary folder of its own inside the engine's
 home. What the watch sees differently when it runs as the system's account, and not as a person, is not measured.
 

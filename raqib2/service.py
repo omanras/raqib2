@@ -54,10 +54,15 @@ engine stands) the document is asked with the credential, bounded (fetched), hel
 judged by a child of the agent's own interpreter in a closed folder of the engine's home (judge_begin), looked at at
 every tick and never waited for (policy_look). Accepted (policy_taken): the policy's own stop - the watch ended as at the
 service's stop, never counted as a death, said as a gap of the kind "service stopped" with both words - the held file
-written naming the folder being placed, the placing completed (complete_placing; a watch is never started while one
-is not whole: may_start), the record's line, the watch started again once its heartbeat is no longer fresh, its beat
+written naming the folder being placed, the placing completed (complete_placing; completed, or the home brought
+to the catalog, before any start: may_start), the record's line, the watch started again once its heartbeat is no longer fresh, its beat
 the policy's. Refused (refuse): nothing taken, the held one stays, the refusal written, recorded and said. The
 service is given no policy's word (--policy is refused). It stops nothing but its own child and its own judging's.
+Amendment C: a policy's forced beat waits for the pass's own time (C-1); before every start the held file is read
+again and believed, a placing completed, and the engine's home held to what was placed - else it is brought to the
+catalog as it comes and the watch started (to_catalog, C-4); a fault of the endpoint's or the road's is tried again
+at growing waits and never stands (policy_fault, C-8); the record of refusals is written at most once a minute and a
+minute parts two policies taken (C-6); a death found at the policy's stop is a death (C-7).
 
 The service writes its word to its file SERVICE at least every KEEP_EVERY seconds, so that `raqib2 agent status`
 can say its age and hold an old word as not known. At its own stop (SIGTERM, SIGINT or SIGHUP) the supervisor
@@ -177,6 +182,9 @@ WAITING = "not enrolled: the service runs the engine's watch and waits to be enr
 # ADR-0012 decision 7: the service says the word of the policy it holds, taken from its console; none is given to it
 POLICY_GIVEN = ("--policy: the service says the word of the policy this endpoint holds, taken from its console "
                 "(ADR-0012); a word is not given to it (--policy is the sender's alone, `raqib2 agent run`)")
+FAULT_FIRST, FAULT_MOST = 30, 3600   # ADR-0012 C-8: the waits before a policy not taken for a fault is tried again
+REFUSAL_EVERY = 60                 # C-6: seconds between two lines of the record of refusals, at least
+TAKEN_EVERY = 60                   # C-6: seconds between two policies taken, at least
 POLICY_STOP = ("the policy's own stop: the engine's watch was stopped at %s to take the policy %s (it held %s), and "
                "is started again with it - not a death: %s")
 
@@ -534,10 +542,10 @@ class Supervisor:
         # word the console last named, the policy's own stop, a placing not yet whole, what was last said of it
         self.judge_command, self.judge_seconds = judge_command, judge_seconds or policies.JUDGE_SECONDS
         self.fetch_seconds = fetch_seconds or policies.FETCH_SECONDS
-        self.held, self.held_fault, self.judging, self.answered = policies.held_default(), None, None, None
-        self.policy_down, self.placing_fault, self.mismatch, self.record_fault = None, None, None, None
-        self.retake, self.retaken, self.force_beat, self.policy_said_last = False, False, False, None
-        self.off_read = (None, [])
+        self.held, self.unbelieved, self.judging, self.answered = policies.held_default(), None, None, None
+        self.policy_down, self.catalog_said, self.record_fault, self.fault = None, None, None, None
+        self.force_beat, self.policy_said_last, self.off_read, self.taken_mono = False, None, (None, []), None
+        self.refusal_line_at, self.refusals_unwritten, self.refusal_pending = None, 0, None   # C-6
         self.load_policy()
 
     # what it says
@@ -584,25 +592,22 @@ class Supervisor:
         for folder in (self.home, engine_home(self.home)):
             agent.home_made(folder)
         self.load_policy()
-        for folder in policies.leftovers(engine_home(self.home), keep=self.held["placing"]):
-            left = policies.removed_folder(folder)   # a judging a service that ended left: ours, removed
-            self.say("a judging's folder an earlier run left, %s: %s" % (folder, "removed" if left is None else
-                                                                          "NOT removed (%s)" % left))
+        if self.unbelieved is None:   # C-4: a held file not believed names no folder to keep: its home is brought
+            for folder in policies.leftovers(engine_home(self.home), keep=self.held["placing"]):   # to the catalog
+                left = policies.removed_folder(folder)   # a judging a service that ended left: ours, removed
+                self.say("a judging's folder an earlier run left, %s: %s" % (folder, "removed" if left is None else
+                                                                              "NOT removed (%s)" % left))
+            self.record_pending()
 
-    # ADR-0012 decisions 7, 8: the policy
+    # ADR-0012 decisions 7, 8, Amendment C: the policy
 
     def load_policy(self):
-        """The policy held, read from the agent's home; one that cannot be read is said (and the word said is none
-        until a policy is taken, which writes it anew)."""
+        """The policy held, read from the agent's home and judged; where it cannot be believed (C-4), that is kept in
+        self.unbelieved and the word said is none - the engine's home is brought to the catalog before any start."""
         try:
-            self.held, fault = policies.read_held(self.home), None
+            self.held, self.unbelieved = policies.read_held(self.home), None
         except (agent.Fault, OSError) as exc:
-            self.held, fault = policies.held_default(), policies.cut(
-                "the policy held could not be read (%s): the word said is none until a policy is taken" % exc,
-                agent.NAME)
-        if fault != self.held_fault and fault is not None:
-            self.say(fault)
-        self.held_fault = fault
+            self.held, self.unbelieved = policies.held_default(), policies.cut(str(exc), agent.NAME)
 
     def beat_now(self):
         """The beat: the policy's setting where it holds one (inside the agent's bounds, its form's), else the
@@ -619,68 +624,146 @@ class Supervisor:
         except (OSError, ValueError, agent.Fault) as exc:
             self.say("the policy held could not be written (%s)" % exc)
             return False
-        self.held, self.held_fault = held, None
+        self.held, self.unbelieved = held, None
         return True
 
-    def recorded(self, was, word, taken, why):
-        """Decision 8: one line of the endpoint's own record; a record that cannot be written is said, in what the
-        endpoint cannot see, until one is."""
+    def record_pending(self):
+        """C-6: the line of the endpoint's record a placing completed is to have, written where it was not yet -
+        whatever died between; a line that could not be written is written at the next chance (every look)."""
+        held = self.held
+        if held["recorded"] or held["placing"] is not None or held["why"] is None:
+            return
         try:
-            policies.record(self.home, agent.written(self.now()), was, word, taken, why)
-            self.record_fault = None
+            policies.record(self.home, held["taken"] or agent.written(self.now()), held["was"] or policies.NONE,
+                            held["word"], True, held["why"])
         except (OSError, agent.Fault) as exc:
-            self.record_fault = policies.cut("the endpoint's own record of its policies could not be written (%s)" %
-                                             exc, agent.NAME)
-            self.say(self.record_fault)
+            self.record_fault = policies.cut("the endpoint's own record of its policies could not be written (%s): "
+                                             "it is written at the next chance" % exc, agent.NAME)
+            return
+        if self.held_written(dict(held, recorded=True)):
+            self.record_fault = None
 
-    def check_placed(self):
-        """The engine's home held to what was put there of the policy held (its digest): another's change is said,
-        and the policy held is judged and put again, once a run."""
-        if self.held["digest"] is None or self.held["placing"] is not None:
-            self.mismatch = None
+    def recorded_refusal(self, was, word, why):
+        """C-6: a refusal's line in the record of refusals - at most one a minute; those within it counted into the
+        next line (or, where none comes, the latest written once the minute is past: refusals_flush)."""
+        if self.refusal_line_at is not None and self.mono() - self.refusal_line_at < REFUSAL_EVERY:
+            self.refusals_unwritten += 1
+            self.refusal_pending = (was, word, why, agent.written(self.now()))
             return
+        self.refusal_written(was, word, why, agent.written(self.now()), self.refusals_unwritten)
+
+    def refusal_written(self, was, word, why, at, more):
+        if more:
+            why = "%s; and %d refusals more since the line before, counted here and not written one by one" % (
+                why, more)
         try:
-            found = policies.digest_of(os.path.join(engine_home(self.home), policies.RAQIB_DIR))
-        except OSError as exc:
-            found = "not read (%s)" % exc
-        if found == self.held["digest"]:
-            self.mismatch = None
+            policies.record(self.home, at, was, word, False, why)
+        except (OSError, agent.Fault) as exc:
+            self.record_fault = policies.cut("the endpoint's own record of its policies could not be written (%s): "
+                                             "it is written at the next chance" % exc, agent.NAME)
+            self.refusal_pending, self.refusals_unwritten = (was, word, why, at), max(more, 1)
             return
-        words = policies.cut("the engine's rules in its home are not those of the policy held (%s): another changed "
-                             "them; they are judged and put again" % self.held["word"], agent.NAME)
-        if self.mismatch is None:
-            self.say(words)
-            if not self.retaken:
-                self.retake = True
-        self.mismatch = words
+        self.refusal_line_at, self.refusals_unwritten, self.refusal_pending = self.mono(), 0, None
+        self.record_fault = None
+
+    def refusals_flush(self):
+        """C-6: the latest refusal not yet written, written once a minute is past since the line before."""
+        if self.refusal_pending is not None and (self.refusal_line_at is None or
+                                                 self.mono() - self.refusal_line_at >= REFUSAL_EVERY):
+            was, word, why, at = self.refusal_pending
+            self.refusal_written(was, word, why, at, self.refusals_unwritten - 1)
+
+    def policy_fault(self, word, words):
+        """C-8: a fault of the endpoint's own or of the road - said as what it is, never as its engine's refusal, and
+        tried again at growing waits (FAULT_FIRST doubled, at most FAULT_MOST)."""
+        count = self.fault["count"] + 1 if self.fault is not None else 1
+        wait = min(FAULT_MOST, FAULT_FIRST * 2 ** min(count - 1, 12))
+        self.fault = {"word": word, "count": count, "next": self.mono() + wait, "words": policies.cut(
+            "the policy %s could not be taken now: %s; it is tried again in %d s" % (word, words, wait), agent.NAME)}
+        self.say(self.fault["words"])
+
+    def to_catalog(self, word, why):
+        """C-4: never half, and the agent's alone - the engine's home brought to the catalog as it comes (no overlay,
+        no added rule, the folders of a placing removed), none held, and the watch then started: said in what the
+        endpoint cannot see, in its record and as a refusal (one that does not stand), and the group's policy is
+        taken anew as any other, after the wait of a fault (C-8). Each time it is found."""
+        left = policies.catalog_home(engine_home(self.home))
+        if left is not None:
+            why = "%s; NOT removed from the engine's home: %s" % (why, left)
+        try:
+            digest = policies.digest_of(os.path.join(engine_home(self.home), policies.RAQIB_DIR))
+        except OSError:
+            digest = None
+        was = self.word_held()
+        refused = {"policy": word, "why": policies.cut("brought to the catalog as it comes: %s" % why,
+                                                       policies.WHY_MOST),
+                   "at": agent.written(self.now()), "engine": str(self.version_of()), "stands": False}
+        held = dict(policies.held_default(), digest=digest, refused=refused)
+        if not self.held_written(held):
+            self.held, self.unbelieved = held, None
+        self.policy_down = None
+        self.catalog_said = policies.cut("the engine's home was brought to the catalog as it comes (%s): its group's "
+                                         "policy is taken anew" % why, agent.NAME)
+        self.say(self.catalog_said)
+        self.recorded_refusal(was, word, refused["why"])
+        self.force_beat = True
+        self.policy_fault(word, "its engine's home was brought to the catalog as it comes")
 
     def complete_placing(self):
-        """Decision 7: a placing begun (the held file names its folder) completed - every step not yet done, then the
-        held file written with it done and the folder removed. False where it cannot be yet: said, and no watch is
-        started on half a policy."""
+        """Decision 7, C-4, C-10: a placing begun (the held file names its folder) completed - the staged folder and
+        the engine's own judged as the agent's files are, every step not yet done made, what the engine's home then
+        holds held to what was judged, the held file written with it done, the folder removed, and the record's line
+        written (C-6). Where any of it fails the home is brought to the catalog as it comes (to_catalog): False."""
         folder = os.path.join(engine_home(self.home), self.held["placing"])
+        target = os.path.join(engine_home(self.home), policies.RAQIB_DIR)
         try:
+            policies.judged_tree(os.path.join(folder, policies.RAQIB_DIR))
+            policies.judged_tree(target)
             policies.place(engine_home(self.home), folder, self.held["overlay"])
+            if policies.digest_of(target) != self.held["digest"]:
+                raise OSError("what the engine's home holds once placed is not what its engine judged")
             policies.write_held(self.home, dict(self.held, placing=None))
         except (OSError, ValueError, agent.Fault) as exc:
-            words = policies.cut("the policy %s is not yet whole in the engine's home (%s): no watch is started until "
-                                 "it is" % (self.held["word"], exc), agent.NAME)
-            if words != self.placing_fault:
-                self.say(words)
-            self.placing_fault = words
+            self.to_catalog(self.word_held(), "the policy %s could not be put whole in the engine's home (%s)" % (
+                self.word_held(), exc))
             return False
-        self.held, self.placing_fault = dict(self.held, placing=None), None
+        self.held, self.catalog_said, self.fault, self.taken_mono = dict(self.held, placing=None), None, None, (
+            self.mono())
         left = policies.removed_folder(folder)
         if left is not None:
             self.say("the judging's folder %s could NOT be removed (%s)" % (folder, left))
-        self.check_placed()
+        self.record_pending()
         return True
 
+    def check_placed(self):
+        """C-4, C-10: the engine's home held to what was put there (its digest), its files judged as the agent's
+        are: found other - changed by another - its home is brought to the catalog as it comes, each time. (That it
+        is an alarm of the console's own is a later server task's; until then it is said.)"""
+        if self.held["digest"] is None or self.held["placing"] is not None:
+            return
+        target = os.path.join(engine_home(self.home), policies.RAQIB_DIR)
+        try:
+            policies.judged_tree(target)
+            found = policies.digest_of(target)
+        except (OSError, agent.Fault) as exc:
+            found = "not read: %s" % exc
+        if found != self.held["digest"]:
+            self.to_catalog(self.word_held(), "the engine's rules in its home were found other than what was placed "
+                                              "of the policy %s: changed by another (%s)" % (
+                                                  self.word_held(), "its files differ" if len(found) == 64 else found))
+
     def may_start(self):
-        """Decision 7: a watch never starts on half a policy - a placing begun is completed first."""
-        if self.held["placing"] is not None and not self.complete_placing():
-            return False
-        self.check_placed()
+        """Decision 7, C-4: before every start of the watch - the held file read again and believed, a placing begun
+        completed, the engine's home held to what was placed; where any is not, the home is brought to the catalog
+        as it comes. The watch then starts, always: every rule of the catalog judging is not half a policy."""
+        self.load_policy()
+        if self.unbelieved is not None:
+            self.to_catalog(policies.word_in(self.home), "the file of the policy held could not be believed: %s" %
+                            self.unbelieved)
+        elif self.held["placing"] is not None:
+            self.complete_placing()
+        else:
+            self.check_placed()
         return True
 
     def off_now(self):
@@ -695,7 +778,8 @@ class Supervisor:
 
     def policy_said(self):
         """Decision 7, A-3: what a beat says of its policy beside the word: it takes policies, the rules its engine
-        reports off (where read: else not said, never none), and a refusal that stands."""
+        reports off (where read: else not said, never none), and a refusal - its engine's or its form's, which
+        stands, or (C-4) its home brought to the catalog."""
         said = {"takes": True}
         if self.off_read[0] is not None:
             said["off"] = self.off_read[0]
@@ -704,11 +788,19 @@ class Supervisor:
             said["refused"] = {"policy": refused["policy"], "why": refused["why"]}
         return said
 
+    def floor(self):
+        """C-6: the policy the console names, kept waiting for a minute after the one taken before - words, or None."""
+        word = self.answered
+        if word is None or word == self.word_held() or self.taken_mono is None or (
+                self.mono() - self.taken_mono >= TAKEN_EVERY):
+            return None
+        return policies.cut("the policy %s is taken no sooner than %d s after the one taken before: it waits" % (
+            word, TAKEN_EVERY), agent.NAME)
+
     def fetched(self, a, word):
-        """Decision 7: the document of word asked on the road the lines go, with the credential, bounded in time and
-        size; None where it cannot be had now (said; asked again when a later beat names it - never at every pass),
-        else its text - a refusal said where the console's answer is not of its form."""
-        self.answered = None
+        """Decision 7: the document of word asked on the road the lines go, with the credential, within one bound of
+        time and size (C-3); None where it is not had now (a fault, C-8, or the word no longer the group's), else its
+        text."""
         try:
             credential = a.credential()
             if self.look():   # ADR-0005 A-3: the child looked at before the request; a death is said first
@@ -720,7 +812,7 @@ class Supervisor:
             self.note(agent.NOT_ENROLLED)
             return None
         except (agent.Unreachable, agent.Wait, agent.Fault) as exc:
-            self.note("the policy %s: its document could not be had now (%s)" % (word, exc))
+            self.policy_fault(word, "its document could not be had (%s)" % exc)
             return None
         finally:
             try:
@@ -732,69 +824,79 @@ class Supervisor:
             self.answered = named if named != word else None
             self.note("the policy %s is no longer its group's (the console names %s)" % (word, named))
             return None
-        if status != 200:
-            self.note("the policy %s: the console answered its document %d" % (word, status))
-            return None
-        if got.get("word") != "policy" or got.get("policy") != word or not isinstance(got.get("document"), str):
-            self.refuse(word, ["the console's answer holding its document is not of its form, or is past its bound "
-                               "of %d bytes" % policies.ANSWER_MOST])
+        if status != 200 or got.get("word") != "policy" or got.get("policy") != word or not isinstance(
+                got.get("document"), str):
+            self.policy_fault(word, "the console's answer holding its document is not of its form (%d), or is past "
+                                    "its bound of %d bytes" % (status, policies.ANSWER_MOST))
             return None
         return got["document"]
 
     def policy_begin(self, a):
-        """Decision 7: where the console named a word that is not the one held - and no refusal of it by this engine
-        stands - its document had (none: the empty one, with no request), held to the word and its form, and its
-        judging begun."""
+        """Decision 7: where the console named a word that is not the one held - no refusal of it by this engine or
+        its form standing (C-8), no fault's wait running, a minute past the policy taken before (C-6) - its document
+        had (none: the empty one, with no request), held to the word (else a fault of the road's) and to its form
+        (else its form's refusal, which stands), and its judging begun."""
         word = self.answered
         if word is None or self.judging is not None or self.stopping or self.held["placing"] is not None:
             return
-        if word == self.word_held() and self.held_fault is None:
+        if word == self.word_held() and self.unbelieved is None:
             if self.held["refused"] is not None and self.held_written(dict(self.held, refused=None)):
-                self.force_beat = True   # its group holds what it holds again: the refusal no longer stands
+                self.force_beat = True   # its group holds what it holds again: no refusal stands
+            self.catalog_said, self.fault = None, None
             return
         refused = self.held["refused"]
-        if refused is not None and refused["policy"] == word and refused["engine"] == self.version_of():
+        if refused is not None and refused["stands"] and refused["policy"] == word and (
+                refused["engine"] == str(self.version_of())):
+            return
+        if self.fault is not None and self.mono() < self.fault["next"]:
+            return
+        if self.floor() is not None:
             return
         text = policies.EMPTY if word == policies.NONE else self.fetched(a, word)
         if text is None:
             return
         why = policies.made(word, text)
-        doc, lines = policies.document_of(text) if why is None else (None, [why])
+        if why is not None:
+            self.policy_fault(word, why)
+            return
+        doc, lines = policies.document_of(text)
         if doc is None:
             self.refuse(word, lines)
             return
         self.judge_begin(word, text)
 
-    def judge_begin(self, word, text, again=False):
+    def judge_begin(self, word, text):
         """Decision 7: the judging begun in a closed folder of its own inside the engine's home, by a child of the
-        agent's own interpreter (on Windows held in the service's job); a fault said, nothing begun."""
+        agent's own interpreter (on Windows held in the service's job: C-10, one not held and not seen ended ends
+        the service with a failure, as the watch's); a fault said and tried again (C-8)."""
         folder = policies.folder_new(engine_home(self.home))
         try:
             agent.home_made(folder)
             command = (self.judge_command(folder) if self.judge_command is not None else
                        policies.child_command(folder, policies.code_folders()))
             self.judging = policies.Judging(word, text, folder, command, judging_environment(folder),
-                                            self.judge_seconds, self.mono, hold=self.job.hold if self.job else None,
-                                            again=again).start()
-        except (agent.Fault, OSError, ValueError) as exc:
-            self.judging, self.answered = None, None   # tried again when a later beat names it
-            left = policies.removed_folder(folder)
-            self.note("the policy %s could not be judged now: %s%s" % (word, exc, "" if left is None else
-                                                                        "; its folder NOT removed (%s)" % left))
+                                            self.judge_seconds, self.mono, hold=self.job.hold if self.job else None
+                                            ).start()
+        except policies.Unended as exc:
+            self.judging, self.unended = None, True
+            self.say("%s: the service stops, with a failure" % exc)
+            self.stop()
             return
-        if self.held["refused"] is not None and self.held["refused"]["policy"] != word:
-            self.held_written(dict(self.held, refused=None))
+        except (agent.Fault, OSError, ValueError) as exc:
+            self.judging = None
+            left = policies.removed_folder(folder)
+            self.policy_fault(word, "it could not be judged (%s%s)" % (exc, "" if left is None else
+                                                                       "; its folder NOT removed: %s" % left))
+            return
         self.say("the policy %s: its document is judged by this endpoint's engine, in a closed folder of its home "
                  "(%s; its bound %d s)" % (word, os.path.basename(folder), self.judge_seconds))
 
     def policy_look(self):
-        """Decision 7: the judging looked at (never waited for); its end taken or refused. A re-take of the policy
-        held is begun where the engine's home was found not to hold it."""
+        """Decision 7: the judging looked at (never waited for); its end taken, refused (its engine's: it stands) or
+        a fault (tried again, C-8). C-6: the record's lines owed are written."""
+        self.record_pending()
+        self.refusals_flush()
         if self.judging is None:
-            if self.retake and not self.stopping and self.held["document"] is not None and (
-                    self.held["placing"] is None):
-                self.retake, self.retaken = False, True
-                self.judge_begin(self.word_held(), self.held["document"], again=True)
             return
         got = self.judging.poll()
         if got is None:
@@ -802,25 +904,42 @@ class Supervisor:
         judging, self.judging = self.judging, None
         if got["answer"] == "judged":
             self.policy_taken(judging, got)
+            return
+        left = policies.removed_folder(judging.folder)
+        if left is not None:
+            self.say("the judging's folder %s could NOT be removed (%s)" % (judging.folder, left))
+        if got["answer"] == "refused":
+            self.refuse(judging.word, got["lines"])
         else:
-            self.refuse(judging.word, got["lines"], judging.folder)
+            self.policy_fault(judging.word, "; ".join(got["lines"]))
 
     def policy_taken(self, judging, got):
-        """Decision 7: everything accepted - the policy's own stop (the watch keeps the rules it started with; not a
-        death, never counted), the held file written naming the folder placed, the placing completed, the record's
-        line, the watch started again once its heartbeat is no longer fresh, a beat forced to say it."""
+        """Decision 7: everything accepted - the staged folder held to what was judged (C-4, C-10); the held file
+        checked to be one that can be held (C-5); the watch looked at (C-7: one found ended is a death) and the
+        policy's own stop (not a death, never counted); the held file written naming the folder placed; the placing
+        completed with its record's line (C-6); the watch started again once its heartbeat is no longer fresh."""
         word, text, folder = judging.word, judging.text, judging.folder
         doc = json.loads(text)
-        try:
-            staged = policies.digest_of(os.path.join(folder, policies.RAQIB_DIR))
-        except OSError as exc:
-            self.refuse(word, ["what its engine judged could not be read in the judging's folder (%s)" % exc], folder)
-            return
+        staged = os.path.join(folder, policies.RAQIB_DIR)
         was = self.word_held()
+        why = "taken: judged by this endpoint's engine - %d applied (%s); rules off: %s; rules added: %s" % (
+            len(got["applied"]), "; ".join(got["applied"]) or "none", ", ".join(got["off"]) or "none",
+            ", ".join(got["added"]) or "none")
         held = {"word": word, "document": text, "beat": doc["agent"].get("beat"), "taken": agent.written(self.now()),
-                "placing": os.path.basename(folder), "digest": staged, "overlay": bool(doc["overlay"]),
-                "refused": None, "was": was}
-        stopped = "it was not running"
+                "placing": os.path.basename(folder), "digest": got["digest"], "overlay": bool(doc["overlay"]),
+                "refused": None, "was": was, "why": policies.cut(why, policies.WHY_MOST), "recorded": False}
+        try:
+            policies.judged_tree(staged)
+            if policies.digest_of(staged) != got["digest"]:
+                raise OSError("its folder no longer holds what its engine judged")
+            policies.held_bytes(held)   # C-5: a document that could not be held is not taken
+        except (OSError, ValueError, agent.Fault) as exc:
+            policies.removed_folder(folder)
+            self.policy_fault(word, str(exc))
+            return
+        if self.child is not None and self.child.poll() is not None:   # C-7: an end found here is a death
+            self.died(self.child.returncode, max(0, int(self.mono() - self.started)))
+        stopped = None
         if self.child is not None:
             self.policy_down = word
             stopped = self.end_child()
@@ -833,37 +952,30 @@ class Supervisor:
             self.policy_down = None
             if self.restart_at is None:
                 self.restart_at = self.mono()
-            self.refuse(word, ["the policy held could not be written in the agent's home: nothing of it is taken"],
-                        folder)
+            policies.removed_folder(folder)
+            self.policy_fault(word, "the policy held could not be written in the agent's home")
             return
-        self.complete_placing()
-        added = ", ".join(got["added"]) or "none"
-        self.recorded(was, word, True, "taken: judged by this endpoint's engine - %d applied (%s); rules off: %s; "
-                                       "rules added: %s%s" % (
-                                           len(got["applied"]), "; ".join(got["applied"]) or "none",
-                                           ", ".join(got["off"]) or "none", added,
-                                           "; taken again: its engine's home did not hold it" if judging.again else ""))
-        detail = POLICY_STOP % (agent.written(self.now()), word, was, stopped)
-        if self.policy_down is not None:
+        if stopped is not None:
+            detail = POLICY_STOP % (agent.written(self.now()), word, was, stopped)
             self.queue(STOPPED, policies.cut(detail, agent.NAME * 4))
-        self.say(detail)
+            self.say(detail)
+        self.complete_placing()
         if self.restart_at is None:
             self.restart_at = self.mono()
         self.waiting_said, self.force_beat = False, True
         self.keep()
 
-    def refuse(self, word, lines, folder=None):
-        """Decision 7, 8: anything refused - nothing of that policy taken, the one held stays; the refusal said in
-        every beat while it stands, and a line of the endpoint's own record."""
+    def refuse(self, word, lines):
+        """Decision 7, 8, C-8: refused by its engine or its form - nothing of that policy taken, the one held stays;
+        the refusal stands for its word while this engine runs, is said in every beat, and has its line in the
+        record of refusals (C-6)."""
         why = policies.cut("; ".join(lines), policies.WHY_MOST)
-        refused = {"policy": word, "why": why, "at": agent.written(self.now()), "engine": str(self.version_of())}
+        refused = {"policy": word, "why": why, "at": agent.written(self.now()), "engine": str(self.version_of()),
+                   "stands": True}
         if not self.held_written(dict(self.held, refused=refused)):
             self.held = dict(self.held, refused=refused)
-        self.recorded(self.word_held(), word, False, "refused: %s" % why)
-        if folder is not None:
-            left = policies.removed_folder(folder)
-            if left is not None:
-                self.say("the judging's folder %s could NOT be removed (%s)" % (folder, left))
+        self.fault = None
+        self.recorded_refusal(self.word_held(), word, "refused: %s" % why)
         self.force_beat = True
         self.say("the policy %s is refused by this endpoint, which holds %s: %s" % (word, self.word_held(), why))
 
@@ -934,8 +1046,10 @@ class Supervisor:
         self.keep("running")
 
     def died(self, code, lived, more=""):
-        """Rule 4: a death is a gap, said at once."""
+        """Rule 4: a death is a gap, said at once. ADR-0012 C-7: what stands after it is the death, not a policy's
+        stop."""
         self.deaths += 1
+        self.policy_down = None
         if lived >= STEADY:
             self.wait = WAIT_FIRST
         wait = self.wait
@@ -1031,7 +1145,6 @@ class Supervisor:
         blind = []
         if self.child is None:
             why = "the service stopped" if self.stopping else (
-                self.placing_fault if self.placing_fault else
                 "the policy's own stop, to take %s: started again with it once its heartbeat is no longer fresh" %
                 self.policy_down if self.policy_down else (self.last_end or "not started"))
             blind.append(("%s since %s: %s" % (NOT_RUNNING, agent.written(self.down_since or self.now()),
@@ -1041,8 +1154,8 @@ class Supervisor:
                 :agent.NAME])
         if self.not_pin:
             blind.append(self.not_pin[:agent.NAME])
-        for words in (self.held_fault, self.mismatch, self.record_fault):   # ADR-0012: the policy's own words
-            if words:
+        for words in (self.catalog_said, self.fault and self.fault["words"], self.record_fault, self.floor()):
+            if words:   # ADR-0012 C-4, C-6, C-8: the policy's own words
                 blind.append(words[:agent.NAME])
         return blind
 
@@ -1157,7 +1270,7 @@ class Supervisor:
             while not self.stopping and (ticks is None or done < ticks):
                 found = self.look()
                 self.policy_look()   # ADR-0012 decision 7: a judging looked at, never waited for
-                force, self.cut = found or self.cut or self.force_beat, False
+                force, self.cut = found or self.cut, False   # C-1: a policy's beat waits for the pass's own time
                 self.send(force=force)
                 done += 1
                 if not self.stopping:

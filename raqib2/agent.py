@@ -78,6 +78,7 @@ import ssl
 import stat
 import struct
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -87,10 +88,13 @@ from raqib2 import winlist, winnet
 
 API = "/api/v1/"
 STATE, CREDENTIAL, SERVICE = "state.json", "credential", "service.json"   # SERVICE: the endpoint's service's
-# ADR-0012 decisions 7, 8: the policy held, and the endpoint's own record of each policy taken or refused (and the
-# one older record kept at its turning over): private files of the agent's home, judged at every load as its others
+# ADR-0012 decisions 7, 8: the policy held, and the endpoint's own record of each policy taken, and (C-6) apart of
+# each refused (each with the one older file kept at its turning over): private files of the agent's home, judged
+# at every load as its others
 POLICY_HELD, POLICY_RECORD, POLICY_RECORD_OLDER = "policy.json", "policy-record.jsonl", "policy-record.older.jsonl"
-PRIVATE = (STATE, CREDENTIAL, SERVICE, POLICY_HELD, POLICY_RECORD, POLICY_RECORD_OLDER)
+POLICY_REFUSED, POLICY_REFUSED_OLDER = "policy-refused.jsonl", "policy-refused.older.jsonl"
+PRIVATE = (STATE, CREDENTIAL, SERVICE, POLICY_HELD, POLICY_RECORD, POLICY_RECORD_OLDER, POLICY_REFUSED,
+           POLICY_REFUSED_OLDER)
 SERVICE_FRESH = 15   # ADR-0005 A-4: seconds past which the service's word that the engine runs is said as not known
 ENGINE_NOT_KNOWN = 4   # ADR-0005 A-4: what `agent status` ends with, enrolled, where the engine is not known to run
 NO_SERVICE = "no service of this endpoint has written in its home: whether the engine's watch runs is not known"
@@ -110,7 +114,8 @@ WAIT_FIRST, WAIT_MOST = 5, 300   # decision 6: the wait after a failure grows to
 HEAD = 4096                    # the first bytes of the file a cursor keeps a digest of
 GAPS_MOST = 64                 # the gaps kept to be said; past them one more says how many were dropped
 WAITING_BYTES = 64 * 1024 * 1024   # A-7: the backlog read to count the lines waiting; past it, "more than"
-TIMEOUT = 30
+TIMEOUT = 30                   # seconds one wait of a request's socket takes at most
+REQUEST_SECONDS = 60           # ADR-0012 C-3: the whole of a request, at most, on every road
 ANSWER_MOST = 1024 * 1024
 NOT_ENROLLED = "not enrolled any more"
 # ADR-0009 decision 1 and ADR-0003 B-5, one list in one place: the kinds of the engine's lines that carry an alarm
@@ -343,12 +348,26 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def transport_for(server, ca=None):
     """The wire: a function (method, url, headers, body) -> (status, body). https verifies the certificate and the
     server's name by the system's own store, or by the file ca; no proxy for plain http (a loopback address); no
-    redirect is followed."""
+    redirect is followed. ADR-0012 C-3: one bound of time over the whole of every request (REQUEST_SECONDS unless
+    given) - the connecting, the handshake, the answer's first line and headers, its body - each wait of the socket
+    within what is left, and a watchdog that shuts the request's socket at the bound whatever the far side does (as
+    the console's output holds its one bound): it is held from the moment it is made, before any handshake."""
     seen = {}
 
     def recording(base):
         class Recording(base):
-            """ADR-0007 A-5: the connection's own local address, by its socket's word."""
+            """ADR-0007 A-5: the connection's own local address, by its socket's word; C-3: its socket held by the
+            request's watchdog from the moment it is made."""
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                made = self._create_connection
+
+                def held(*given, **more):
+                    sock = made(*given, **more)
+                    seen.setdefault("held", []).append(sock.fileno())
+                    return sock
+                self._create_connection = held
 
             def connect(self):
                 super().connect()
@@ -376,21 +395,58 @@ def transport_for(server, ca=None):
     opener = urllib.request.build_opener(*handlers)
 
     def send(method, url, headers, body, most=ANSWER_MOST, seconds=None):
-        """most: the bytes of the answer read at most (past them, read as no answer); seconds: ADR-0012 decision 7, a
-        bound on the whole request - each wait of the socket within it, the answer read in parts and given up
-        (TimeoutError) once it passes."""
-        seen["local"] = None
-        deadline = None if seconds is None else mono() + seconds
+        """most: the bytes of the answer read at most (past them, read as no answer); seconds: the bound of the whole
+        request (REQUEST_SECONDS where it is not given) - past it a TimeoutError, whatever stage it was in."""
+        seconds = REQUEST_SECONDS if seconds is None else seconds
+        seen["local"], seen["held"] = None, []
+        deadline, ended = mono() + seconds, threading.Event()
+
+        def shut():
+            ended.set()
+            for fd in list(seen.get("held") or []):
+                shut_socket(fd)
+        watchdog = threading.Timer(seconds, shut)
+        watchdog.daemon = True
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        watchdog.start()
         try:
-            with opener.open(request, timeout=TIMEOUT if seconds is None else max(1, min(TIMEOUT, seconds))) as got:
-                return got.status, read_bounded(got, most, deadline)
-        except urllib.error.HTTPError as exc:
-            return exc.code, read_bounded(exc, most, deadline)
+            try:
+                got = opener.open(request, timeout=max(0.5, min(TIMEOUT, seconds)))
+                status = got.status
+            except urllib.error.HTTPError as exc:
+                got, status = exc, exc.code
+            try:
+                data = read_bounded(got, most, deadline)
+            finally:
+                watchdog.cancel()   # before its socket is closed: a number shut is never another's
+                got.close()
+        except (OSError, http.client.HTTPException, ValueError):
+            if ended.is_set() or mono() >= deadline:
+                raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds) from None
+            raise
         finally:
+            watchdog.cancel()
             send.local = seen.get("local")
+        if ended.is_set():
+            raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds)
+        return status, data
     send.local = None
     return send
+
+
+def shut_socket(fd):
+    """C-3: a request's socket shut by its number, both ways, from the watchdog's thread: whatever waits on it ends.
+    It is not closed here (its own request closes it)."""
+    try:
+        sock = socket.socket(fileno=fd)
+    except (OSError, ValueError):
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    finally:
+        sock.detach()
 
 
 def read_bounded(stream, most, deadline=None):
@@ -756,6 +812,47 @@ def token_of(token=None, token_file=None, environ=None):
     raise Fault("the token: give it by --token, --token-file or %s" % TOKEN_VARIABLE)
 
 
+BEAT_BODY_MOST = 64 * 1024 + 32 * 1024   # ADR-0012 C-9: the server's bound on a beat's body (ADR-0004 A-11)
+POLICY_CUT = ("what this endpoint says of its policy was cut to the beat's bound: %d of the rules its engine reports "
+              "off left out of this beat")
+
+
+def size_of(body):
+    return len(json.dumps(body, ensure_ascii=True, separators=(",", ":")))
+
+
+def fitted(body, digest):
+    """ADR-0012 C-9: a beat held to the server's bound before it is sent - what it says of its policy cut first (the
+    rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes), and the
+    cut said in what the endpoint cannot see; then the identity said by its digest; then the gaps, from the last
+    (those not sent wait for the next beat)."""
+    if size_of(body) <= BEAT_BODY_MOST:
+        return body
+    body = dict(body)
+    off, cut = list(body.get("off") or []), 0
+    while off and size_of(dict(body, off=off)) > BEAT_BODY_MOST:
+        off.pop()
+        cut += 1
+    if cut:
+        if off:
+            body["off"] = off
+        else:
+            body.pop("off", None)   # a list emptied by its bound is not "none off": it is not said
+        blind = list(body.get("blind") or [])
+        blind = blind[:LIST_MOST - 1] + [POLICY_CUT % cut]
+        body["blind"] = blind
+    if size_of(body) > BEAT_BODY_MOST and isinstance(body.get("refused"), dict):
+        body["refused"] = dict(body["refused"], why=str(body["refused"].get("why"))[:200])
+    if size_of(body) > BEAT_BODY_MOST and "identity" in body:
+        body.pop("identity")
+        body["identity_digest"] = digest
+    gaps = list(body.get("gaps") or [])
+    while gaps and size_of(dict(body, gaps=gaps)) > BEAT_BODY_MOST:
+        gaps.pop()
+    body["gaps"] = gaps
+    return body
+
+
 UNSAID = object()   # Agent.answered: no beat was answered in this pass
 POLICY_WORD = re.compile(r"(none|p[1-9][0-9]{0,17}-[0-9a-f]{12})\Z")   # ADR-0012 decision 3: a word a beat names
 
@@ -833,10 +930,11 @@ class Agent:
             else:
                 status, data = self.transport("POST", url, headers, body, most=most, seconds=seconds)
         except (OSError, http.client.HTTPException) as exc:
-            raise Unreachable(refused_words(exc) or type(exc).__name__) from None
-        try:
+            raise Unreachable(refused_words(exc) or (str(exc) if isinstance(exc, TimeoutError) and str(exc) else
+                                                     type(exc).__name__)) from None
+        try:   # ADR-0012 C-2: an answer not read - nested past the reader, or not of the shape expected - is none
             got = json.loads(data) if len(data) <= most else None
-        except ValueError:
+        except (ValueError, RecursionError):
             got = None
         got = got if isinstance(got, dict) else {}
         self.state["answer"] = {"at": written(now()), "status": status, "word": str(got.get("word", ""))[:64]}
@@ -1128,13 +1226,14 @@ class Agent:
             body["local"] = self.state["local"]
         if self.state.get("file"):
             body["file"] = self.state["file"][:900]
+        body = fitted(body, digest)
         status, got = self.send("beat", body, credential)
         if status != 200 or got.get("word") != "heard":
             raise Fault("the server answered the beat %d %s" % (status, got.get("word", "with no word")))
         named = got.get("policy")
         self.answered = named if isinstance(named, str) and POLICY_WORD.match(named) else None
         self.state["identity_kept"] = digest if got.get("identity") == "kept" else None
-        kept, sent = len(self.state.get("gaps", [])), min(len(gaps), GAPS_MOST)
+        kept, sent = len(self.state.get("gaps", [])), len(body["gaps"])   # C-9: what was not sent waits
         self.state["gaps"] = self.state.get("gaps", [])[min(kept, sent):]
         if sent > kept:
             self.state["dropped"] = 0

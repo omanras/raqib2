@@ -490,10 +490,20 @@ def made(doc, number=1):
     return policy.word_of(number, text), text
 
 
-def judged_by_now(s):
-    """A real judging's child (the engine of engine/) ended, then looked at by the service: ten seconds at most."""
-    assert until(lambda: s.judging.child.poll() is not None)
+def judged_by_now(s, bound=60):
+    """A real judging's child (the engine of engine/) ended, then looked at by the service: a minute at most."""
+    end = time.monotonic() + bound
+    while s.judging.child.poll() is None and time.monotonic() < end:
+        time.sleep(0.02)
+    assert s.judging.child.poll() is not None, "the judging did not end within %d s" % bound
     s.policy_look()
+
+
+def broken_off(s, monkeypatch):
+    """As a service that died between writing the held file and placing it: the placing is not made in this run."""
+    monkeypatch.setattr(s, "complete_placing", lambda: False)
+    judged_by_now(s)
+    monkeypatch.undo()
 
 
 def engine_said(s, clock, off=(), refused=()):
@@ -568,7 +578,8 @@ def test_a_policy_refused_here_is_kept_out_said_in_every_beat_and_in_the_record_
     judged_by_now(s)
     assert s.child is not None and s.child.pid == pid and s.held["word"] == "none"   # nothing taken, never stopped
     assert not os.path.lexists(os.path.join(service.engine_home(s.home), ".raqib", "rules.yaml"))
-    (line,) = policy.record_lines(s.home)
+    assert policy.record_lines(s.home) == [] and s.held["refused"]["stands"] is True   # its engine's: it stands
+    (line,) = policy.record_lines(s.home, taken=False)   # C-6: the record of refusals, apart
     assert (line["held"], line["word"], line["taken"]) == ("none", word, False) and "NO-SUCH-RULE" in line["why"]
     clock.t += agent.POLL
     s.send()   # the refusal said at once, not a beat later
@@ -586,22 +597,53 @@ def test_a_policy_refused_here_is_kept_out_said_in_every_beat_and_in_the_record_
 
 
 @pytest.mark.parametrize("change, said", [
-    (lambda word, text: ("p2-000000000000", text), "do not make the word"),
-    (lambda word, text: (word, text + " "), "fixed order"),
     (lambda word, text: made(dict(TAKEN, extra=1)), "a key its form does not know"),
     (lambda word, text: made(dict(TAKEN, format=2)), "its format"),
 ])
-def test_a_document_whose_bytes_do_not_make_its_word_or_whose_form_is_not_known_is_refused_whole(
-        tmp_path, change, said):
+def test_a_document_whose_form_is_not_known_is_refused_whole_and_its_refusal_stands(tmp_path, change, said):
     word, text = change(*made(TAKEN))
     console = Console(word, text)
     s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
     s.prepare()
     s.send(force=True)
     assert s.judging is None and s.held["word"] == "none" and s.held["refused"]["policy"] == word
-    assert said in s.held["refused"]["why"]
-    (line,) = policy.record_lines(s.home)
+    assert said in s.held["refused"]["why"] and s.held["refused"]["stands"] is True and s.fault is None
+    (line,) = policy.record_lines(s.home, taken=False)
     assert line["taken"] is False and said in line["why"]
+    s.stop()
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda word, text: ("p2-000000000000", text), "do not make the word"),
+    (lambda word, text: (word, text + " "), "fixed order"),
+])
+def test_bytes_that_do_not_make_the_word_are_the_road_s_fault_tried_again_at_growing_waits_never_a_refusal(
+        tmp_path, change, said):
+    """C-8: what is not the engine's or the form's is said as what it is - a fault - and tried again, the waits
+    growing to an hour; never a refusal that stands."""
+    word, text = change(*made(TAKEN))
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    s.send(force=True)
+    assert s.judging is None and s.held["word"] == "none" and s.held["refused"] is None
+    assert s.fault["count"] == 1 and said in s.fault["words"] and "tried again in 30 s" in s.fault["words"]
+    assert policy.record_lines(s.home, taken=False) == [] and any(said in b for b in s.blind_now())
+    waits = []
+    for _ in range(9):   # each try at its time, and none between
+        asked = len(console.asked)
+        clock.t += agent.POLL
+        engine_beats(s, clock)
+        s.send()
+        assert len(console.asked) == asked
+        clock.t = max(clock.t, s.fault["next"])
+        engine_beats(s, clock)
+        s.send(force=True)
+        assert len(console.asked) == asked + 1
+        waits.append(s.fault["next"] - clock.t)
+    assert waits[:3] == [60, 120, 240] and waits[-1] == service.FAULT_MOST
     s.stop()
 
 
@@ -634,7 +676,7 @@ def test_an_answer_with_no_word_keeps_what_is_held_and_offline_the_policy_held_i
     again.stop()
 
 
-def test_a_document_not_had_now_is_asked_again_at_a_later_beat_and_never_at_every_pass(tmp_path):
+def test_a_document_not_had_now_is_asked_again_after_its_wait_and_never_at_every_pass(tmp_path):
     word, text = made(TAKEN, 2)
     console = Console(word, text)
     fail = [True]
@@ -650,13 +692,13 @@ def test_a_document_not_had_now_is_asked_again_at_a_later_beat_and_never_at_ever
     assert until(lambda: "ready" in lines_of(log))
     s.send(force=True)
     assert console.asked == ["failed"] and s.judging is None and s.held["refused"] is None   # not a refusal
-    for _ in range(3):   # passes before the next beat: not asked
+    for _ in range(3):   # passes before its wait is out (C-8): not asked
         clock.t += agent.POLL
         engine_beats(s, clock)
         s.send()
     assert console.asked == ["failed"]
     fail[0] = False
-    clock.t += 10 + agent.BEAT   # the next beat names it again
+    clock.t += service.FAULT_FIRST   # its wait out: asked again
     engine_beats(s, clock)
     s.send()
     assert len(console.asked) == 2 and s.judging is not None
@@ -705,8 +747,16 @@ def test_the_word_none_takes_the_catalog_as_it_comes_with_no_request(tmp_path):
     s.stop()
 
 
-def test_a_placing_broken_off_is_completed_before_any_watch_starts_and_one_that_cannot_be_keeps_it_down(
+def catalog_as_it_comes(home):
+    engine = os.path.join(service.engine_home(home), ".raqib")
+    return (not os.path.lexists(os.path.join(engine, "rules.yaml")) and not os.path.lexists(
+        os.path.join(engine, "rules.d")) and policy.leftovers(service.engine_home(home)) == [])
+
+
+def test_a_placing_that_cannot_be_completed_brings_the_home_to_the_catalog_starts_the_watch_and_says_it_three_ways(
         tmp_path, monkeypatch):
+    """C-4: never half - every rule of the catalog judging, and a watch, rather than none; said in what the endpoint
+    cannot see, in its record and as a refusal; the group's policy taken anew after a fault's wait."""
     word, text = made(TAKEN)
     console = Console(word, text)
     home = enrolled_home(tmp_path)
@@ -715,26 +765,89 @@ def test_a_placing_broken_off_is_completed_before_any_watch_starts_and_one_that_
     s.start()
     assert until(lambda: "ready" in lines_of(log))
     s.send(force=True)
-    real = policy.place
 
-    def broken(engine_home, folder, kept):   # as a power cut between two of its steps
-        raise OSError("broken off (a test)")
+    def broken(engine_home, folder, kept):
+        raise OSError("a step that could not be made (a test)")
     monkeypatch.setattr(policy, "place", broken)
     judged_by_now(s)
-    assert s.held["placing"] is not None and policy.read_held(home)["placing"] == s.held["placing"]
-    assert s.look() is False and s.child is None   # never started on half a policy
-    assert any("is not yet whole in the engine's home" in b for b in s.blind_now())
+    monkeypatch.undo()
+    assert s.held["word"] == "none" and s.held["placing"] is None and catalog_as_it_comes(home)
+    assert s.held["refused"]["policy"] == word and s.held["refused"]["stands"] is False
+    assert "brought to the catalog as it comes" in s.held["refused"]["why"]
+    assert any("brought to the catalog as it comes" in b for b in s.blind_now())
+    (line,) = policy.record_lines(home, taken=False)
+    assert line["word"] == word and "could not be put whole" in line["why"] and policy.record_lines(home) == []
+    s.look()   # the watch is started: the catalog, not no watch
+    assert s.child is not None and s.deaths == 0
+    clock.t += agent.POLL
+    s.send()
+    assert console.beats()[-1]["policy"] == "none" and console.beats()[-1]["refused"]["policy"] == word
+    clock.t = s.fault["next"]   # after a fault's wait, the group's policy taken anew as any other
+    engine_beats(s, clock)
+    s.send(force=True)
+    judged_by_now(s)
+    assert s.held["word"] == word and s.held["refused"] is None and s.catalog_said is None
+    assert [line["word"] for line in policy.record_lines(home)] == [word]
     s.stop()
-    monkeypatch.setattr(policy, "place", real)
+
+
+def test_a_placing_broken_off_is_completed_before_any_watch_starts_with_its_record_s_line(tmp_path, monkeypatch):
+    """C-6: a placing completed has its line whatever died between - here the service, before its placing, then
+    (again) before the line."""
+    word, text = made(TAKEN)
+    console = Console(word, text)
+    home = enrolled_home(tmp_path)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+    s.prepare()
+    s.send(force=True)
+    broken_off(s, monkeypatch)
+    assert policy.read_held(home)["placing"] is not None and policy.record_lines(home) == []
+    s.stop()
     again, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
     assert again.run(ticks=1) == 0   # its start completes the placing first, then starts the watch
-    assert policy.read_held(home)["placing"] is None and policy.leftovers(service.engine_home(home)) == []
+    held = policy.read_held(home)
+    assert held["placing"] is None and held["recorded"] is True and policy.leftovers(service.engine_home(home)) == []
     words = out.getvalue()
     assert words.index("the engine's watch started") > words.index("begins over")
     assert os.listdir(os.path.join(service.engine_home(home), ".raqib", "rules.d")) == ["MADE-UP-TOOL"]
+    (line,) = policy.record_lines(home)
+    assert (line["word"], line["taken"]) == (word, True)
+    policy.write_held(home, dict(held, recorded=False))   # as a death after the placing, before its line
+    os.remove(os.path.join(home, agent.POLICY_RECORD))
+    third, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+    third.prepare()
+    assert [(line["word"], line["taken"]) for line in policy.record_lines(home)] == [(word, True)]
+    assert policy.read_held(home)["recorded"] is True
 
 
-def test_the_engine_s_rules_changed_by_another_are_said_and_the_policy_held_put_again(tmp_path):
+def test_a_held_file_not_believed_in_the_middle_of_a_placing_brings_the_home_to_the_catalog(tmp_path, monkeypatch):
+    """C-4: a journal that cannot be believed neither keeps the folders it may name nor lets a watch start on what
+    they left: the home is brought to the catalog as it comes, none held, the watch started, said."""
+    word, text = made(TAKEN)
+    console = Console(word, text)
+    home = enrolled_home(tmp_path)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+    s.prepare()
+    s.send(force=True)
+    broken_off(s, monkeypatch)
+    folder = policy.read_held(home)["placing"]
+    s.stop()
+    rules = os.path.join(service.engine_home(home), ".raqib", "rules.d")
+    os.makedirs(os.path.join(rules, "HALF-RULE"))   # as half of a placing
+    os.chmod(os.path.join(home, agent.POLICY_HELD), 0o644)   # its held file no longer its own alone
+    again, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+    assert again.held["word"] == "none" and again.unbelieved is not None   # the word said none, from the first beat
+    assert again.run(ticks=1) == 0
+    assert catalog_as_it_comes(home) and folder not in os.listdir(service.engine_home(home))
+    held = policy.read_held(home)
+    assert held["word"] == "none" and held["refused"]["policy"] == word and held["refused"]["stands"] is False
+    assert "could not be believed" in held["refused"]["why"]
+    words = out.getvalue()
+    assert words.index("the engine's watch started") > words.index("brought to the catalog as it comes")
+    assert "could not be believed" in policy.record_lines(home, taken=False)[-1]["why"]
+
+
+def test_the_engine_s_rules_changed_by_another_are_found_each_time_and_the_home_brought_to_the_catalog(tmp_path):
     word, text = made(TAKEN)
     console = Console(word, text)
     s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
@@ -742,13 +855,17 @@ def test_the_engine_s_rules_changed_by_another_are_said_and_the_policy_held_put_
     s.send(force=True)
     judged_by_now(s)
     rules = os.path.join(service.engine_home(s.home), ".raqib", "rules.d")
-    os.makedirs(os.path.join(rules, "ANOTHER-RULE"))
-    assert s.may_start() and s.mismatch is not None and s.retake
-    assert any("are not those of the policy held" in b for b in s.blind_now())
-    s.policy_look()
-    judged_by_now(s)
-    assert os.listdir(rules) == ["MADE-UP-TOOL"] and s.mismatch is None and s.retake is False
-    assert "taken again" in policy.record_lines(s.home)[-1]["why"]
+    for n in range(2):   # each time it is found, not once a run
+        os.makedirs(os.path.join(rules, "ANOTHER-RULE"), exist_ok=True)
+        assert s.may_start() and catalog_as_it_comes(s.home) and s.held["word"] == "none"
+        assert "changed by another" in s.held["refused"]["why"] and s.held["refused"]["stands"] is False
+        assert any("brought to the catalog as it comes" in b for b in s.blind_now())
+        clock.t = s.fault["next"] + agent.TIMEOUT
+        s.send(force=True)
+        judged_by_now(s)
+        assert os.listdir(rules) == ["MADE-UP-TOOL"] and s.held["word"] == word, n
+        clock.t += service.TAKEN_EVERY
+    assert len(policy.record_lines(s.home, taken=False)) == 2 and len(policy.record_lines(s.home)) == 3
     s.stop()
 
 
@@ -766,6 +883,165 @@ def test_the_service_is_given_no_policy_s_word_and_a_judging_at_its_stop_is_ende
     s.stop()
     assert child.poll() is not None and s.judging is None and policy.leftovers(service.engine_home(s.home)) == []
     assert "nothing of it is taken" in out.getvalue() and policy.record_lines(s.home) == []
+
+
+def test_a_beat_forced_by_a_policy_honours_the_wait_after_a_pass_that_failed_and_a_wait_the_console_asked(tmp_path):
+    """C-1: offline, and asked to wait, a policy taken or refused forces no pass at every tick."""
+    for answer in ("offline", "wait"):
+        asked = []
+
+        def wire(method, url, headers, body, **bound):
+            asked.append(url.rsplit("/", 1)[1])
+            if answer == "offline":
+                raise ConnectionRefusedError("offline (a test)")
+            return 429, b'{"word": "wait", "seconds": 30}'
+        home = enrolled_home(tmp_path / answer)
+        s, clock, out, log = supervisor(tmp_path / answer, "well", transport=wire, home=home)
+        s.force_beat = True   # as after a policy taken or refused
+        assert s.run(ticks=12) == 0   # twelve looks, a second apart
+        passes = [p for p in asked if p == "beat"]
+        assert 1 <= len(passes) <= (4 if answer == "offline" else 2), (answer, asked)
+        assert s.force_beat is True   # still owed: said at the pass the waits allow
+
+
+def test_a_death_found_at_the_policy_s_stop_is_a_death_counted_and_said_not_the_policy_s_stop(tmp_path):
+    """C-7: the watch looked at before the policy's stop."""
+    word, text = made(TAKEN)
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    s.send(force=True)
+    s.child.terminate()   # the test's own child, ended by the test while the policy is judged
+    assert until(lambda: s.child.poll() is not None)
+    judged_by_now(s)
+    assert s.deaths == 1 and [kind for kind, _ in s.unsaid] == [service.ENDED] and s.policy_down is None
+    assert s.held["word"] == word and s.child is None
+    assert not any("the policy's own stop" in b for b in s.own_blind())   # what stands is the death
+    assert "its end 1 under this service" in out.getvalue() and "the policy's own stop" not in out.getvalue()
+    s.stop()
+
+
+def test_a_judging_past_its_bound_is_a_fault_tried_again_never_a_refusal_that_stands(tmp_path):
+    """C-8."""
+    word, text = made(TAKEN)
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.judge_command = lambda folder: [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
+    s.prepare()
+    s.send(force=True)
+    child = s.judging.child
+    clock.t += s.judge_seconds + 1
+    s.policy_look()
+    assert child.poll() is not None and s.judging is None and s.held["refused"] is None
+    assert "passed its bound" in s.fault["words"] and policy.record_lines(s.home, taken=False) == []
+    assert policy.leftovers(service.engine_home(s.home)) == []
+    s.stop()
+
+
+def test_refusals_are_written_once_a_minute_the_rest_counted_and_a_minute_parts_two_policies_taken(tmp_path):
+    """C-6: what a console can use up is bounded: refusals at most a line a minute; policies taken a minute apart,
+    the wait said."""
+    words_ = [made(dict(NOT_A_RULE, overlay={"NO-SUCH-RULE-%d" % n: {"status": "off"}}), n + 1) for n in range(4)]
+    console = Console(*words_[0])
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.prepare()
+    for word, text in words_:   # four refused, a few seconds apart
+        console.word, console.document = word, text
+        s.send(force=True)
+        judged_by_now(s)
+        clock.t += 5
+    lines = policy.record_lines(s.home, taken=False)
+    assert [line["word"] for line in lines] == [words_[0][0]]
+    clock.t += service.REFUSAL_EVERY
+    s.policy_look()   # the latest, written once the minute is past, with the count of the others
+    lines = policy.record_lines(s.home, taken=False)
+    assert [line["word"] for line in lines] == [words_[0][0], words_[3][0]]
+    assert "and 2 refusals more since the line before" in lines[1]["why"]
+    first, second = made(TAKEN, 5), made(dict(TAKEN, agent={}), 6)
+    console.word, console.document = first
+    clock.t += 60
+    s.send(force=True)
+    judged_by_now(s)
+    assert s.held["word"] == first[0]
+    console.word, console.document = second
+    clock.t += 5
+    s.send(force=True)
+    assert s.judging is None and s.held["word"] == first[0]   # within the minute: it waits, and says so
+    assert any("is taken no sooner than %d s after the one taken before" % service.TAKEN_EVERY in b
+               for b in s.blind_now())
+    clock.t += service.TAKEN_EVERY
+    s.send(force=True)
+    judged_by_now(s)
+    assert s.held["word"] == second[0] and not any("no sooner than" in b for b in s.blind_now())
+    s.stop()
+
+
+def test_a_judging_s_child_not_held_in_the_job_and_not_seen_ended_ends_the_service_with_a_failure(
+        tmp_path, monkeypatch):
+    """C-10: as the watch's (ADR-0010 G-8)."""
+    word, text = made(TAKEN)
+
+    class Job:
+        def hold(self, child):
+            return "AssignProcessToJobObject answered 5 (a test)"
+    s, clock, out, log = supervisor(tmp_path, "well", transport=Console(word, text), home=enrolled_home(tmp_path))
+    s.job = Job()
+    s.judge_command = lambda folder: [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
+    started = []
+    real = policy.Judging.end
+    monkeypatch.setattr(policy.Judging, "end", lambda self: started.append(self.child))   # a kill not seen
+    s.prepare()
+    s.send(force=True)
+    monkeypatch.setattr(policy.Judging, "end", real)
+    assert s.unended is True and s.stopping is True and "NOT seen ended" in out.getvalue()
+    for child in started:
+        child.kill()
+        child.wait(30)
+
+
+# what the beat of a console of 0.14.0 reads (raqib2/server/api.py's beat, as that console holds it): it refuses no
+# field it does not read
+BEAT_READ_0_14_0 = {"beat", "engine", "policy", "waiting", "more", "file", "blind", "gaps", "identity",
+                    "identity_digest", "local"}
+
+
+def test_this_agent_s_beat_is_taken_by_a_console_that_knows_nothing_of_policies(tmp_path):
+    """C-11: the fields it adds are ones such a console does not read; what it reads is of the form it takes."""
+    word, text = made(TAKEN)
+    sent = []
+    console = Console(word, text)
+
+    def wire(method, url, headers, body, **bound):
+        sent.append((url.rsplit("/", 1)[1], json.loads(body)))
+        return console(method, url, headers, body, **bound)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=wire, home=enrolled_home(tmp_path))
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    s.send(force=True)
+    judged_by_now(s)
+    s.look()
+    engine_said(s, clock, off=["NET-TOOL"])
+    clock.t += agent.POLL
+    s.send()
+    beat = [given for path, given in sent if path == "beat"][-1]
+    assert set(beat) - BEAT_READ_0_14_0 == {"takes", "off"} and beat["off"]
+    import test_ingest
+    import server_fixtures as fx
+    from raqib2.server import store, web
+    url = fx.sqlite_url(tmp_path)
+    s_, tenant, application, c = test_ingest.console_of(url)
+    try:
+        _got, token = test_ingest.make_token(c)
+        one, _events = test_ingest.enrolled(tmp_path, application, token, name="older-console.example")
+        read = {key: value for key, value in beat.items() if key in BEAT_READ_0_14_0 - {"identity_digest"}}
+        got = test_ingest.raw(application, "beat", read, credential=one.credential())
+        assert got.status_code == 200 and got.json()["word"] == "heard" and "policy" not in got.json()
+    finally:
+        s_.close()
+    s.stop()
 
 
 def test_a_link_in_the_engine_s_rules_is_never_followed(tmp_path):
@@ -820,7 +1096,7 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
                                     "127.0.0.1:%d" % port], stdout=console_log, stderr=subprocess.STDOUT, env=env,
                                    cwd=str(tmp_path))
     s = None
-    shift = [0.0]
+    shift = [0.0, 0.0]   # the wall's clock of the agent, and the service's forward clock, moved on by the test
     monkeypatch.setattr(agent, "now", lambda: time.time() + shift[0])
     try:
         end = time.monotonic() + 60
@@ -838,7 +1114,8 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
         word = s_.policy(tenant, store.ALL)["word"]
         s = service.Supervisor(home, command=[sys.executable, "-I", "-c", ENGINE_WATCH, os.path.join(ROOT, "engine"),
                                               "watch", "--host", "--no-page", "--no-notify"],
-                               output=subprocess.DEVNULL, out=io.StringIO(), version=lambda: carried.VERSION)
+                               output=subprocess.DEVNULL, out=io.StringIO(), version=lambda: carried.VERSION,
+                               mono=lambda: time.monotonic() + shift[1])
         s.prepare()
         s.start()
 
@@ -869,11 +1146,13 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
         refused = s_.policy_add(tenant, store.ALL, held["number"] + 1, bad, web.now(),
                                 ("alpha-admin", "a policy put in the store by hand (a test)"))["word"]
         shift[0] += 11   # its beat of 10 s, come
+        shift[1] += service.TAKEN_EVERY + 1   # C-6: and the minute after the policy taken before
         said = said_until(lambda got: got["refused_word"] == refused)
         assert said["word"] == word and "NO-SUCH-RULE: no such rule" in said["refused"]
         assert s.held["word"] == word and os.listdir(os.path.join(engine, "rules.d")) == ["MADE-UP-TOOL"]
-        assert [(line["word"], line["taken"]) for line in policy.record_lines(home)] == [(word, True),
-                                                                                       (refused, False)]
+        assert [(line["word"], line["taken"]) for line in policy.record_lines(home)] == [(word, True)]
+        assert [(line["word"], line["taken"]) for line in policy.record_lines(home, taken=False)] == [
+            (refused, False)]   # C-6: the refusals in a record of their own
     finally:
         if s is not None:
             s.stop()

@@ -291,6 +291,8 @@ def test_two_tenants_two_collectors_neither_s_events_at_the_other_s_and_a_failin
         while s.output(b["tenant"])["waiting"] != {"events": 0, "findings": 0} and time.monotonic() < deadline:
             time.sleep(0.05)
         assert s.output(b["tenant"])["waiting"] == {"events": 0, "findings": 0}   # alpha's is still held
+        while not alpha.calls and time.monotonic() < deadline:   # read on GitHub's Windows: its thread may begin
+            time.sleep(0.05)                                       # after the other's pass ended - awaited, bounded
         assert len(alpha.calls) == 1 and s.output(a["tenant"])["events_mark"] == 0
         timer.tick()   # alpha's pass runs still: none begun beside it
         assert len(alpha.calls) == 1
@@ -909,3 +911,56 @@ def test_the_one_bound_holds_through_the_tls_handshake_of_a_peer_slow_within_it(
         done.set()
         listener.close()
         peer.join(10)
+
+
+# --- ADR-0012 C-13 (P3.3b): the prefixes that carry an IPv4 address; the aside finding before its marks ------------
+
+def test_nat64_s_prefix_for_local_use_and_isatap_s_form_carry_an_ipv4_address_judged_as_any(monkeypatch):
+    """C-13 (G-5): RFC 8215's prefix, read at each place RFC 6052 gives where that place may be (its u octet and its
+    suffix nought), and ISATAP's interface identifier (RFC 5214, its u bit either way). Built from their numbers."""
+    reader = lambda address: False
+    v4 = lambda text: int(ipaddress.IPv4Address(text))
+    v6 = lambda number: str(ipaddress.IPv6Address(number))
+    local = int(output.NAT64_LOCAL.network_address)
+    loop = ".".join(["127", "0", "0", "1"])
+    at96 = v6(local | v4(loop))   # a /96 taken from it: the address in its last 32 bits
+    assert "loopback" in output.address_refused(at96, True, reader)
+    packed = ipaddress.IPv4Address(PRIVATE_V4).packed   # a /48: two bytes, the u octet, two bytes, a suffix nought
+    at48 = v6(local | int.from_bytes(packed[:2], "big") << 64 | int.from_bytes(packed[2:], "big") << 40)
+    assert words.OUTPUT_PRIVATE_NOT_ALLOWED in output.address_refused(at48, False, reader)
+    public = v6(local | v4("192.0.2.1"))
+    assert output.address_refused(public, True, reader) is None   # the /96's own reading alone: taken
+    for u in (0x00005EFE, 0x02005EFE):
+        isatap = v6(0x20010DB8 << 96 | u << 32 | v4(PRIVATE_V4))
+        assert words.OUTPUT_PRIVATE_NOT_ALLOWED in output.address_refused(isatap, False, reader), hex(u)
+    assert output.address_refused(v6(0x20010DB8 << 96 | 0x00005EFE << 32 | v4("192.0.2.1")), True, reader) is None
+
+
+def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_never_after_them(url, tmp_path,
+                                                                                          monkeypatch):
+    """C-13 (G-6): where the finding of the events set aside cannot be written, the marks do not move past them: the
+    pass is the output's failure, and the next pass sends them again."""
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        refused = (400, {"text": "Event field is blank", "code": 13})
+        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        stand = Stand(*[refused] * (total + 1))
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        real = s._finding
+
+        def no_aside(c, tenant_, kind, *args, **kwargs):
+            if kind == store.OUTPUT_ASIDE:
+                raise store.StoreError("the finding could not be written (a test)")
+            return real(c, tenant_, kind, *args, **kwargs)
+        monkeypatch.setattr(s, "_finding", no_aside)
+        marks = (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"])
+        assert sender.offer(tenant, fx.at(51)) is True
+        assert (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"]) == marks   # nothing moved
+        assert [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE] == []
+        monkeypatch.setattr(s, "_finding", real)
+        stand.answers = [refused] * (total + 1)
+        sender.run(tenant)   # the next pass (its wait aside: the pass itself, as the timer begins it)
+        (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
+        assert aside["detail"].startswith("the collector refused %d event" % total)
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}

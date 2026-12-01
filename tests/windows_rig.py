@@ -67,7 +67,9 @@ third: the policy taken by the installed service, read from the console's store.
    the endpoint's own record (policy-record.jsonl in its state's folder) read for a line of it taken;
 17. a policy its engine refuses (an overlay entry for a rule no catalog holds) put in the store by hand, as one who
    holds the database would: within POLICY_BOUND seconds the endpoint read as having said it refused, with its
-   engine's reason, and still holding the first; its own record read for a line of it refused."""
+   engine's reason, and still holding the first; its own record of refusals (policy-refused.jsonl, apart from the
+   one of policies taken: ADR-0012 C-6) read for a line of it refused. (C-6: it is judged no sooner than a minute
+   after the first was taken, inside the same bound.)"""
 
 import hashlib
 import http.server
@@ -116,7 +118,8 @@ SWITCHED = "NET-TOOL"
 MADE_UP = {"fires": "raqib2-made-up-tool", "id": "MADE-UP-TOOL", "quiet": "ls", "severity": "low", "title": "",
            "values": ["raqib2-made-up-tool"], "when": "program"}
 NOT_A_RULE = '{"added":[],"agent":{},"format":1,"overlay":{"NO-SUCH-RULE":{"status":"off"}}}'
-RECORD = "policy-record.jsonl"                                  # the endpoint's own record, in its state's folder
+RECORD = "policy-record.jsonl"                                  # the endpoint's own record, in its state's folder,
+REFUSED_RECORD = "policy-refused.jsonl"                         # of the policies taken, and apart of those refused
 
 
 def reading(out):
@@ -801,7 +804,7 @@ def fourth_part(s, tenant, name, say):
         return
     for what, answer, good in waited(word, refused):
         say("%s, within %d s" % (what, POLICY_BOUND), mask(answer), good)
-    got = record_read(os.path.join(state, RECORD), refused, False)
+    got = record_read(os.path.join(state, REFUSED_RECORD), refused, False)   # C-6: refusals in a record apart
     say("the endpoint's own record: a line of %s refused" % refused, "NOT read" if got is None else got[0],
         got is not None and got[1])
 

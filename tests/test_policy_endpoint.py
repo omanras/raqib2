@@ -128,9 +128,12 @@ def test_a_policy_is_judged_by_the_endpoint_s_own_engine_in_a_child_of_its_own_i
         assert oct(os.stat(folder).st_mode & 0o777) == "0o700"
     assert judge.command[:3] == [sys.executable, "-I", "-c"] and judge.command[4] == folder
     got = ended(judge)
-    assert got == {"answer": "judged", "applied": ["NET-TOOL off (since -)"], "off": ["NET-TOOL"],
-                   "added": ["MADE-UP-TOOL"], "overlay": True}
     staged = os.path.join(folder, policy.RAQIB_DIR)
+    assert got == {"answer": "judged", "applied": ["NET-TOOL off (since -)"], "off": ["NET-TOOL"],
+                   "added": ["MADE-UP-TOOL"], "overlay": True, "digest": policy.digest_of(staged)}   # C-4
+    policy.judged_tree(staged)   # C-10: what the child wrote is the agent's own, nobody else's to write
+    if os.name != "nt":   # its mask: nobody else may read it either
+        assert oct(os.stat(os.path.join(staged, policy.OVERLAY_NAME)).st_mode & 0o777) == "0o600"
     assert os.path.isfile(os.path.join(staged, policy.OVERLAY_NAME))
     assert sorted(os.listdir(os.path.join(staged, policy.RULES_NAME))) == ["MADE-UP-TOOL"]
     rule = os.path.join(staged, policy.RULES_NAME, "MADE-UP-TOOL")
@@ -160,11 +163,11 @@ def test_a_judging_past_its_bound_is_ended_and_refused_and_its_child_alone_ended
     judge = judging(home, "p1-000000000000", policy.EMPTY, command=slow, seconds=1)
     began = time.monotonic()
     got = ended(judge, 30)
-    assert got["answer"] == "refused" and got["ended"] is True and "passed its bound of 1 s" in got["lines"][0]
+    assert got["answer"] == "fault" and got["ended"] is True and "passed its bound of 1 s" in got["lines"][0]
     assert judge.child.poll() is not None and time.monotonic() - began < 1 + policy.KILL_SECONDS + 10
     quiet = [sys.executable, "-I", "-c", "pass"]   # a child that ends with no answer
     got = ended(judging(home, "p1-000000000000", policy.EMPTY, command=quiet))
-    assert got == {"answer": "refused", "lines": ["the judging gave no answer (its child ended with 0)"]}
+    assert got == {"answer": "fault", "lines": ["the judging gave no answer of its form (its child ended with 0)"]}
 
 
 def test_the_judging_s_child_has_no_shell_and_on_windows_no_console_window(tmp_path, monkeypatch):
@@ -283,25 +286,30 @@ def test_the_held_policy_is_private_judged_and_of_its_form(tmp_path):
             agent.Agent(home)   # judged at every load, as the agent's other private files
 
 
-def test_each_policy_taken_or_refused_is_a_line_of_the_endpoint_s_own_record_turned_over_at_its_bound(
+def test_each_policy_taken_or_refused_is_a_line_of_the_endpoint_s_own_record_each_kind_in_a_file_of_its_own(
         tmp_path, monkeypatch):
+    """Decision 8, C-6: taken and refused in two files, each turned over by itself - refusals never push out what was
+    taken."""
     home = home_of(tmp_path)
     policy.record(home, "2026-12-02T10:00:00.000Z", "none", "p1-aaaaaaaaaaaa", True, "taken: judged")
     policy.record(home, "2026-12-02T10:01:00.000Z", "p1-aaaaaaaaaaaa", "p2-bbbbbbbbbbbb", False,
                   "refused: its engine says: NO-SUCH-RULE: no such rule\nin its catalog")
-    lines = policy.record_lines(home)
-    assert lines == [{"at": "2026-12-02T10:00:00.000Z", "held": "none", "word": "p1-aaaaaaaaaaaa", "taken": True,
-                      "why": "taken: judged"},
-                     {"at": "2026-12-02T10:01:00.000Z", "held": "p1-aaaaaaaaaaaa", "word": "p2-bbbbbbbbbbbb",
-                      "taken": False, "why": "refused: its engine says: NO-SUCH-RULE: no such rule in its catalog"}]
-    path = os.path.join(home, agent.POLICY_RECORD)
-    if os.name != "nt":
-        assert oct(os.stat(path).st_mode & 0o777) == "0o600"
-    monkeypatch.setattr(policy, "RECORD_MOST", os.path.getsize(path) + 10)
-    policy.record(home, "2026-12-02T10:02:00.000Z", "p1-aaaaaaaaaaaa", "p3-cccccccccccc", True, "taken")
-    assert [line["word"] for line in policy.record_lines(home)] == ["p3-cccccccccccc"]
-    assert os.path.isfile(os.path.join(home, agent.POLICY_RECORD_OLDER))
-    agent.Agent(home)   # both judged at the load, and accepted
+    assert policy.record_lines(home) == [{"at": "2026-12-02T10:00:00.000Z", "held": "none", "word": "p1-aaaaaaaaaaaa",
+                                          "taken": True, "why": "taken: judged"}]
+    assert policy.record_lines(home, taken=False) == [
+        {"at": "2026-12-02T10:01:00.000Z", "held": "p1-aaaaaaaaaaaa", "word": "p2-bbbbbbbbbbbb", "taken": False,
+         "why": "refused: its engine says: NO-SUCH-RULE: no such rule in its catalog"}]
+    for name in (agent.POLICY_RECORD, agent.POLICY_REFUSED):
+        if os.name != "nt":
+            assert oct(os.stat(os.path.join(home, name)).st_mode & 0o777) == "0o600"
+    monkeypatch.setattr(policy, "RECORD_MOST", 400)
+    for n in range(20):   # refusals past the bound: their own file turned over, the taken one untouched
+        policy.record(home, "2026-12-02T10:02:00.000Z", "p1-aaaaaaaaaaaa", "p%d-cccccccccccc" % (n + 3), False,
+                      "refused")
+    assert [line["word"] for line in policy.record_lines(home)] == ["p1-aaaaaaaaaaaa"]
+    assert os.path.isfile(os.path.join(home, agent.POLICY_REFUSED_OLDER))
+    assert not os.path.lexists(os.path.join(home, agent.POLICY_RECORD_OLDER))
+    agent.Agent(home)   # every one judged at the load, and accepted
 
 
 # --- E1: what the engine reports off, from its own state ------------------------------------------------------------
@@ -412,10 +420,191 @@ def test_status_says_the_policy_held_and_a_refusal_that_stands(tmp_path):
     assert one.policy_lines() == ["the policy held: none (none taken: the engine's catalog as it comes)"]
     text = policy.canonical(TAKEN)
     word = store.policy_word(2, text)
-    refused = {"policy": "p3-cccccccccccc", "why": "its engine says: no", "at": "t", "engine": "e"}
+    refused = {"policy": "p3-cccccccccccc", "why": "its engine says: no", "at": "t", "engine": "e", "stands": True}
     policy.write_held(home, dict(policy.held_default(), word=word, document=text, beat=10, taken="t1",
                                  digest="0" * 64, overlay=True, refused=refused))
     lines = one.policy_lines()
     assert lines == ["the policy held: %s, taken at t1, its beat 10 s" % word,
                      "a policy refused: p3-cccccccccccc at t: its engine says: no"]
     assert hashlib.sha256(text.encode("ascii")).hexdigest()[:12] in lines[0]
+
+
+# --- ADR-0012 Amendment C (P3.3b) -------------------------------------------------------------------------------
+
+def silent_peer(trickle=False):
+    """A peer of the test's own on loopback that takes a connection and is slow with its first line: it says
+    nothing, or (trickle) gives its status line one byte at a time. Ended by the test."""
+    import socket
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(4)
+    stop = threading.Event()
+
+    def serve():
+        server.settimeout(0.2)
+        held = []
+        while not stop.is_set():
+            try:
+                conn, _ = server.accept()
+                held.append(conn)
+            except OSError:
+                continue
+            if trickle:
+                for ch in b"HTTP/1.1 200 OK\r\n":
+                    if stop.is_set():
+                        break
+                    try:
+                        conn.sendall(bytes([ch]))
+                    except OSError:
+                        break
+                    time.sleep(0.3)
+        for conn in held:
+            conn.close()
+    threading.Thread(target=serve, daemon=True).start()
+    return server, stop
+
+
+@pytest.mark.parametrize("trickle", [False, True])
+def test_one_bound_holds_the_whole_request_against_a_peer_slow_with_its_first_line(monkeypatch, trickle):
+    """C-3: the connecting, the answer's first line and headers, the body - one bound over all, on the document's
+    road (seconds given) and on the beat's (the wire's own, REQUEST_SECONDS)."""
+    server, stop = silent_peer(trickle)
+    try:
+        base = "http://127.0.0.1:%d" % server.getsockname()[1]
+        send = agent.transport_for(base)
+        for given in ({"seconds": 1}, {}):
+            if not given:
+                monkeypatch.setattr(agent, "REQUEST_SECONDS", 1)   # the beat's road: the wire's own bound
+            began = time.monotonic()
+            with pytest.raises(TimeoutError, match="within its bound of 1 s"):
+                send("POST", base + "/api/v1/beat", {"content-type": "application/json"}, b"{}", **given)
+            assert time.monotonic() - began < 6, given
+        one = agent.Agent(home_of_none(), transport=send)
+        one.state = {"server": base}
+        with pytest.raises(agent.Unreachable, match="within its bound"):
+            one.send("beat", {"beat": 60}, "a-credential")
+    finally:
+        stop.set()
+        server.close()
+
+
+def home_of_none():
+    return os.path.join(os.sep, "nowhere-a-test")
+
+
+def test_an_answer_nested_past_the_reader_or_a_state_not_of_its_shape_is_no_answer_and_ends_nothing():
+    """C-2."""
+    def nested(method, url, headers, body, **bound):
+        return 200, b"[" * 100000 + b"]" * 100000
+    one = agent.Agent(home_of_none(), transport=nested)
+    one.state = {"server": "https://console.example"}
+    assert one.send("policy", {"policy": "p1-0123456789ab"}, "a-credential", most=policy.ANSWER_MOST) == (200, {})
+    assert one.send("beat", {}, "a-credential") == (200, {})
+    for odd in ({"off": [], "refused": "not a list"}, {"off": [], "refused": [], "hole": 7}, {"off": {}}):
+        assert policy.rules_said({"rules_overlay": odd}, "none") == (None, [])
+
+
+def test_the_beat_is_held_to_the_server_s_bound_its_policy_s_part_cut_first_and_the_cut_said():
+    """C-9: the server takes a beat of at most BEAT_BODY_MOST bytes."""
+    off = [{"rule": "R-%d" % n, "why": "w" * 200} for n in range(128)]
+    blind = ["b" * 200] * 64
+    gaps = [{"kind": "dropped", "detail": "d" * 900} for _ in range(64)]
+    body = {"beat": 60, "engine": "e", "policy": "none", "blind": blind, "waiting": 0, "more": False, "gaps": gaps,
+            "takes": True, "off": off, "refused": {"policy": "p1-0123456789ab", "why": "r" * 1000}}
+    fitted = agent.fitted(body, "0" * 64)
+    assert agent.size_of(fitted) <= agent.BEAT_BODY_MOST
+    assert 0 < len(fitted["off"]) < len(off) and fitted["gaps"] == gaps   # its policy's part cut first
+    assert fitted["blind"][-1] == agent.POLICY_CUT % (len(off) - len(fitted["off"]))
+    assert len(fitted["blind"]) == agent.LIST_MOST and fitted["refused"] == body["refused"]
+    identity = {"host": "h" * 200, "not read": ["n" * 200] * 33, "interfaces": [
+        {"name": "eth%d" % n, "ipv6": ["2001:db8::%x" % m for m in range(8)]} for n in range(16)]}
+    worst = dict(body, identity=dict(identity, filler="f" * 40000))   # still past it: all of it, then the rest
+    fitted = agent.fitted(worst, "0" * 64)
+    assert agent.size_of(fitted) <= agent.BEAT_BODY_MOST and "off" not in fitted   # none left: not said
+    assert len(fitted["refused"]["why"]) == 200 and fitted["identity_digest"] == "0" * 64 and (
+        "identity" not in fitted)
+    assert fitted["blind"][-1] == agent.POLICY_CUT % len(off)
+    small = dict(body, blind=[], gaps=[], off=off[:3])
+    assert agent.fitted(small, "0" * 64) == small   # within its bound: as it was
+    half = dict(body, gaps=[], blind=[], off=off * 5)   # only the rules off past it: cut, the rest kept and said
+    got = agent.fitted(half, "0" * 64)
+    assert 0 < len(got["off"]) < len(half["off"]) and agent.size_of(got) <= agent.BEAT_BODY_MOST
+    assert got["blind"] == [agent.POLICY_CUT % (len(half["off"]) - len(got["off"]))]
+
+
+def test_agent_run_says_nothing_of_policies(tmp_path):
+    """C-11: the sender alone (`raqib2 agent run`) takes none, and says none of takes, off or refused."""
+    said = []
+
+    def wire(method, url, headers, body, **bound):
+        given = json.loads(body)
+        said.append((url.rsplit("/", 1)[1], given))
+        if url.endswith("/beat"):
+            return 200, b'{"word": "heard", "policy": "p1-0123456789ab"}'
+        return 200, json.dumps({"word": "lines", "count": given["from"] + len(given["lines"])}).encode("ascii")
+    home = home_of(tmp_path)
+    agent.write_private(os.path.join(home, agent.CREDENTIAL), b"a-credential\n")
+    agent.write_private(os.path.join(home, agent.STATE), json.dumps({
+        "server": "https://console.example", "name": "alpha-laptop.example", "ca": None, "events": "elsewhere",
+        "enrolled": True, "gaps": [], "cursor": None}).encode("ascii"))
+    assert agent.Agent(home, transport=wire).run(once=True) == 0
+    beats = [given for path, given in said if path == "beat"]
+    assert beats and not set(beats[0]) & {"takes", "off", "refused"} and beats[0]["policy"] == "none"
+    assert [path for path, _ in said if path == "policy"] == [] and not os.path.lexists(
+        os.path.join(home, agent.POLICY_HELD))
+
+
+def test_the_held_file_s_bound_is_on_what_is_written(tmp_path, monkeypatch):
+    """C-5: a document near its bound, escaped as the held file writes it, is held and read back; past the bound
+    the file is not written - it is never written to be refused at its reading."""
+    home = home_of(tmp_path)
+    values = ['"\\\\"' * 50] * 20
+    doc = dict(TAKEN, added=[dict(MADE_UP, id="R-%d" % n, values=values) for n in range(policy.ADDED_MOST)])
+    text = policy.canonical(doc)
+    held = dict(policy.held_default(), word=store.policy_word(1, text), document=text, digest="0" * 64, overlay=True)
+    assert len(json.dumps(text)) > len(text) * 1.3   # escaped, it grows
+    policy.write_held(home, held)
+    assert policy.read_held(home) == held
+    monkeypatch.setattr(policy, "HELD_MOST", len(text))
+    with pytest.raises(ValueError, match="past the bound"):
+        policy.write_held(home, dict(held, beat=10))
+    monkeypatch.undo()
+    assert policy.read_held(home) == held   # the one written before stays
+
+
+def test_the_engine_s_policy_files_are_judged_as_the_agent_s_own_before_they_are_read_or_placed(tmp_path):
+    """C-10: whose they are and who may write them."""
+    home = home_of(tmp_path)
+    target = os.path.join(service.engine_home(home), policy.RAQIB_DIR)
+    os.makedirs(os.path.join(target, policy.RULES_NAME, "A-RULE"))
+    with open(os.path.join(target, policy.RULES_NAME, "A-RULE", "A-RULE.yaml"), "w") as handle:
+        handle.write("id: A-RULE\n")
+    policy.judged_tree(target)   # its own, written by nobody else: accepted
+    if os.name != "nt":   # a fact of POSIX: a file others may write is refused
+        os.chmod(os.path.join(target, policy.RULES_NAME, "A-RULE", "A-RULE.yaml"), 0o666)
+        with pytest.raises(agent.Fault, match="open wider than 755"):
+            policy.judged_tree(target)
+
+
+def test_a_judging_s_child_not_held_in_the_job_and_not_seen_ended_is_said_so(tmp_path, monkeypatch):
+    """C-10: as the watch's (ADR-0010 G-8): Unended, which ends the service with a failure."""
+    home = home_of(tmp_path)
+    slow = [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
+    folder = policy.folder_new(service.engine_home(home))
+    agent.home_made(folder)
+    judge = policy.Judging("none", policy.EMPTY, folder, slow, service.judging_environment(folder),
+                           hold=lambda child: "AssignProcessToJobObject answered 5 (a test)")
+    monkeypatch.setattr(judge, "end", lambda: None)   # as a kill not seen within its wait
+    try:
+        with pytest.raises(policy.Unended, match="NOT seen ended"):
+            judge.start()
+    finally:
+        monkeypatch.undo()
+        judge.end()
+    assert judge.child.poll() is not None
+    folder = policy.folder_new(service.engine_home(home))
+    agent.home_made(folder)
+    with pytest.raises(agent.Fault, match="it was ended") as told:   # seen ended: a fault, tried again
+        policy.Judging("none", policy.EMPTY, folder, slow, service.judging_environment(folder),
+                       hold=lambda child: "a test").start()
+    assert not isinstance(told.value, policy.Unended)

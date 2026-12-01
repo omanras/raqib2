@@ -34,9 +34,17 @@ is not yet done, so that a placing broken off is completed by the same call befo
 names what a home holds, so that what was placed is held to what was judged.
 
 The held policy (HELD in the agent's home, private as its other files): the word held, its document, its beat, when it
-was taken, the folder being placed, the digest of what was placed, and a refusal that stands. The endpoint's own
-record (decision 8): RECORD, appended, private as the agent's other files, one line for each policy taken or refused
-- the time, the word held before, the word, taken or not, and the reason; turned over at RECORD_MOST.
+was taken, the folder being placed, the digest of what was placed, a refusal (one that stands - its engine's or its
+form's - or one said alone, C-4), and the line a placing completed is to have and whether it was written (C-6); its
+bound is on the file as written, checked at the writing (C-5). The endpoint's own record (decision 8, C-6): one file
+of the policies taken and one apart of those refused, appended, private as the agent's other files - the time, the
+word held before, the word, taken or not, and the reason - each turned over by itself at RECORD_MOST.
+
+Amendment C: a judging's end is judged (an answer of its form), refused (its engine's or its form's: Refused) or a
+fault (Fault: the endpoint's own - no answer, the bound, a file not read or written); judged_tree() judges the
+engine's overlay, its rules folder and a staged folder as the agent's other files are before they are read or
+placed (C-10); catalog_home() brings the engine's home to the catalog as it comes (C-4); a child not held in the
+service's job and not seen ended is Unended (C-10).
 
 What the engine reports off (decision 6): rules_said() reads, from the engine's own state (its rules_overlay, written
 by the watch that runs), each rule it reports off and each entry of the overlay it refused, with why; None where that
@@ -72,8 +80,8 @@ ANSWER_MOST = 2 * DOCUMENT_MOST + 4096   # the console's answer holding it, as a
 FETCH_SECONDS = 60             # the whole of the document's request, at most
 JUDGE_SECONDS = 120            # decision 7: a judging's bound
 KILL_SECONDS = 5               # the wait for a judging's child ended at its bound, bounded
-HELD_MOST = DOCUMENT_MOST + 64 * 1024
-RECORD_MOST = 4 << 20          # decision 8: the record's bytes, past which it is turned over (one older kept)
+HELD_MOST = 2 * DOCUMENT_MOST + 64 * 1024   # C-5: the held file as written - its document escaped, each byte two
+RECORD_MOST = 4 << 20          # decision 8: each record's bytes, past which it is turned over (one older kept)
 WHY_MOST = 1000                # the bytes of a refusal's reason said and recorded (the console keeps as many)
 SAID_OFF_MOST, SAID_WHY_MOST = 128, 200   # A-3: the rules off a beat says, and the bytes of each one's reason
 FOLDER_PREFIX = "policy-judging-"   # the judging's folder inside the engine's home
@@ -97,6 +105,15 @@ class Refused(Exception):
     def __init__(self, lines):
         self.lines = [str(line) for line in lines]
         super().__init__("; ".join(self.lines))
+
+
+class Fault(Refused):
+    """C-8: a judging that could not be made here - a fault of the endpoint's own, never its engine's refusal."""
+
+
+class Unended(agent.Fault):
+    """C-10: a judging's child that could not be held in the service's job and was not seen ended: as the watch's
+    (ADR-0010 G-8), the service ends with a failure."""
 
 
 # --- the form (decision 2) ---------------------------------------------------------------------------------------
@@ -289,14 +306,15 @@ def homes(doc, split):
 def judged(folder):
     """The child's own (decision 7): the document in folder judged whole by this endpoint's engine, in folder - its
     .raqib/rules.d and .raqib/rules.yaml written there as a watch would read them in a home. Returns the answer
-    {answer: judged, applied, off, added, overlay}; Refused with the engine's words where it refuses anything."""
+    {answer: judged, applied, off, added, overlay, digest (C-4: of what it judged, digest_of)}; Refused with the
+    engine's words where it refuses anything; Fault (C-8) where the judging could not be made here."""
     from raqib import overlay, ruleform
     from raqib.rules import engine
     try:
         with open(os.path.join(folder, DOCUMENT), "rb") as handle:
             text = handle.read(DOCUMENT_MOST + 1).decode("ascii")
     except (OSError, UnicodeDecodeError) as exc:
-        raise Refused(["the document could not be read in the judging's folder (%s)" % type(exc).__name__]) from None
+        raise Fault(["the document could not be read in the judging's folder (%s)" % type(exc).__name__]) from None
     doc, lines = document_of(text)
     if doc is None:
         raise Refused(lines)
@@ -345,26 +363,33 @@ def judged(folder):
             raise Refused(["its engine says: %s" % _said(line, folder) for line in said])
         return {"answer": "judged", "applied": [_said(a, folder) for a in info.get("applied") or []],
                 "off": sorted(str(o["rule_id"]) for o in info.get("off") or []), "added": added,
-                "overlay": bool(doc["overlay"])}
-    except (engine.RuleError, overlay.OverlayError, OSError) as exc:
+                "overlay": bool(doc["overlay"]), "digest": digest_of(os.path.join(folder, RAQIB_DIR))}
+    except (engine.RuleError, overlay.OverlayError) as exc:
         raise Refused(["its engine says: %s" % _said(exc, folder)]) from None
+    except OSError as exc:   # C-8: the endpoint's own, not its engine's refusal
+        raise Fault(["the judging could not write or read in its folder: %s" % _said(exc, folder)]) from None
 
 
 def child(folder):
     """The judging's child: the document in folder judged, and its one answer written in folder (ANSWER):
-    {answer: judged, ...}, {answer: refused, lines}, or {answer: fault, kind}."""
+    {answer: judged, ...}, {answer: refused, lines} (its engine's or its form's), or {answer: fault, lines} (C-8).
+    C-10: what it writes is its own alone (its mask 077: no other may read or write it, on POSIX)."""
+    os.umask(0o077)
     try:
         answer = judged(folder)
+    except Fault as exc:
+        answer = {"answer": "fault", "lines": exc.lines}
     except Refused as exc:
         answer = {"answer": "refused", "lines": exc.lines}
     except Exception as exc:   # the engine's fault: said by its kind alone
-        answer = {"answer": "fault", "kind": type(exc).__name__}
+        answer = {"answer": "fault", "lines": ["its engine failed while it judged (%s)" % type(exc).__name__]}
     agent.write_private(os.path.join(folder, ANSWER), json.dumps(answer, ensure_ascii=True).encode("ascii"))
 
 
 def answer_of(folder, code):
     """The child's answer, read from its folder and judged of its form: {answer: judged, applied, off, added,
-    overlay} or {answer: refused, lines}."""
+    overlay, digest}, {answer: refused, lines} (its engine's or its form's) or {answer: fault, lines} (C-8: no
+    answer, or one of no form, is a fault of the endpoint's own)."""
     try:
         with open(os.path.join(folder, ANSWER), "rb") as handle:
             got = json.loads(handle.read(DOCUMENT_MOST + 1).decode("ascii"))
@@ -372,13 +397,13 @@ def answer_of(folder, code):
         got = None
     texts = lambda value: isinstance(value, list) and all(isinstance(v, str) for v in value)   # noqa: E731
     if isinstance(got, dict) and got.get("answer") == "judged" and texts(got.get("applied")) and texts(
-            got.get("off")) and texts(got.get("added")) and isinstance(got.get("overlay"), bool):
+            got.get("off")) and texts(got.get("added")) and isinstance(got.get("overlay"), bool) and isinstance(
+            got.get("digest"), str) and agent.SHA256.match(got["digest"]):
         return got
-    if isinstance(got, dict) and got.get("answer") == "refused" and texts(got.get("lines")) and got["lines"]:
-        return {"answer": "refused", "lines": got["lines"]}
-    if isinstance(got, dict) and got.get("answer") == "fault":
-        return {"answer": "refused", "lines": ["its engine failed while it judged (%s)" % str(got.get("kind"))[:64]]}
-    return {"answer": "refused", "lines": ["the judging gave no answer (its child ended with %s)" % code]}
+    if isinstance(got, dict) and got.get("answer") in ("refused", "fault") and texts(got.get("lines")) and (
+            got["lines"]):
+        return {"answer": got["answer"], "lines": got["lines"]}
+    return {"answer": "fault", "lines": ["the judging gave no answer of its form (its child ended with %s)" % code]}
 
 
 class Judging:
@@ -407,6 +432,9 @@ class Judging:
             fault = self.hold(self.child)
             if fault is not None:
                 self.end()
+                if self.child.poll() is None:   # C-10: as the watch's (G-8)
+                    raise Unended("the judging's child could not be held in the service's job (%s) and was NOT seen "
+                                  "ended in %d s" % (fault, KILL_SECONDS))
                 raise agent.Fault("the judging's child could not be held in the service's job (%s): it was ended"
                                   % fault)
         return self
@@ -430,7 +458,7 @@ class Judging:
             if self.mono() < self.deadline:
                 return None
             self.end()
-            return {"answer": "refused", "ended": True, "lines": [
+            return {"answer": "fault", "ended": True, "lines": [
                 "the judging passed its bound of %d s and was ended: nothing of the policy is taken" % self.seconds]}
         return answer_of(self.folder, code)
 
@@ -524,6 +552,61 @@ def place(engine_home, folder, overlay_kept):
         os.replace(new, old)
 
 
+def judged_tree(base):
+    """C-10: what a home's .raqib holds of a policy - the folder itself, its overlay file and its rules folder with
+    everything beneath - judged as the agent's other files are: no link, whose it is, and nobody else may write it
+    (agent.judged: on POSIX its user's own, open no wider than 755; on Windows by its list). agent.Fault where any is
+    refused; what is not there is not judged."""
+    if not os.path.lexists(base):
+        return
+    agent.judged(base, 0o755, secret=False)
+    overlay_ = os.path.join(base, OVERLAY_NAME)
+    if os.path.lexists(overlay_):
+        agent.judged(overlay_, 0o755, secret=False)
+    rules = os.path.join(base, RULES_NAME)
+    if not os.path.lexists(rules):
+        return
+    agent.judged(rules, 0o755, secret=False)
+    count = 0
+
+    def unlisted(exc):
+        raise agent.Fault("%s could not be listed (%s): refused" % (getattr(exc, "filename", rules),
+                                                                    type(exc).__name__))
+    for top, folders, names in os.walk(rules, onerror=unlisted):
+        folders.sort()
+        for name in sorted(folders) + sorted(names):
+            count += 1
+            if count > FILES_MOST:
+                raise agent.Fault("%s holds more than %d things: refused" % (rules, FILES_MOST))
+            agent.judged(os.path.join(top, name), 0o755, secret=False)
+
+
+def catalog_home(engine_home):
+    """C-4: the engine's home brought to the catalog as it comes - no overlay file, no rules folder, no measurement
+    of one, and the folders of a placing (every judging's folder) removed. The words of what could not be removed,
+    or None."""
+    left = []
+    target = os.path.join(engine_home, RAQIB_DIR)
+    for name in (OVERLAY_NAME, MEASURED_NAME, RULES_NAME):
+        path = os.path.join(target, name)
+        if not os.path.lexists(path):
+            continue
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                said = removed_folder(path)
+                if said is not None:
+                    left.append("%s (%s)" % (name, said))
+            else:
+                os.unlink(path)
+        except OSError as exc:
+            left.append("%s (%s)" % (name, type(exc).__name__))
+    for folder in leftovers(engine_home):
+        said = removed_folder(folder)
+        if said is not None:
+            left.append("%s (%s)" % (os.path.basename(folder), said))
+    return "; ".join(left) or None
+
+
 def removed_folder(folder):
     """The judging's folder removed; the words of what could not be removed, or None."""
     failed = []
@@ -553,9 +636,10 @@ def leftovers(engine_home, keep=None):
 # --- the held policy -----------------------------------------------------------------------------------------------
 
 def held_default():
-    """No policy taken: the word none, the engine's home as it is (nothing placed by the agent)."""
+    """No policy taken: the word none, the engine's home as it is (nothing placed by the agent). why and recorded
+    (C-6): the line of the endpoint's record a placing completed is to have, and whether it was written."""
     return {"word": NONE, "document": None, "beat": None, "taken": None, "placing": None, "digest": None,
-            "overlay": False, "refused": None, "was": None}
+            "overlay": False, "refused": None, "was": None, "why": None, "recorded": True}
 
 
 def held_problem(held):
@@ -565,8 +649,8 @@ def held_problem(held):
     word = held["word"]
     if not (word == NONE or (isinstance(word, str) and WORD.match(word))):
         return "its word is not a policy's"
-    if held["document"] is None:
-        if word != NONE or held["digest"] is not None or held["placing"] is not None:
+    if held["document"] is None:   # none held, with no document: the digest of a home brought to the catalog (C-4)
+        if word != NONE or held["placing"] is not None:
             return "a word with no document"
     elif made(word, held["document"]) is not None or document_of(held["document"])[0] is None:
         return "its document does not make its word"
@@ -578,15 +662,19 @@ def held_problem(held):
         return "the folder it places"
     if held["digest"] is not None and not (isinstance(held["digest"], str) and agent.SHA256.match(held["digest"])):
         return "its digest"
-    if not isinstance(held["overlay"], bool):
+    if not isinstance(held["overlay"], bool) or not isinstance(held["recorded"], bool):
         return "its overlay"
+    if held["why"] is not None and (not isinstance(held["why"], str) or len(held["why"]) > WHY_MOST * 2):
+        return "its line"
     for key in ("taken", "was"):
         if held[key] is not None and (not isinstance(held[key], str) or len(held[key]) > 64):
             return key
     refused = held["refused"]
-    if refused is not None and not (isinstance(refused, dict) and set(refused) == {"policy", "why", "at", "engine"}
+    if refused is not None and not (isinstance(refused, dict) and set(refused) == {"policy", "why", "at", "engine",
+                                                                                   "stands"}
                                     and word_said(refused["policy"]) and all(isinstance(refused[k], str) for k in (
-                                        "why", "at", "engine")) and 0 < len(refused["why"]) <= WHY_MOST * 2):
+                                        "why", "at", "engine")) and 0 < len(refused["why"]) <= WHY_MOST * 2
+                                    and isinstance(refused["stands"], bool)):
         return "its refusal"
     return None
 
@@ -610,13 +698,32 @@ def read_held(home):
     return held
 
 
-def write_held(home, held):
-    """The policy held written whole or not at all, private (agent.write_private)."""
+def held_bytes(held):
+    """The held file's bytes; ValueError where held is not of its form or (C-5) they pass the bound its reading
+    takes - checked at the writing, so that what is written is always read back."""
     problem = held_problem(held)
     if problem is not None:
         raise ValueError("the policy held: %s" % problem)
-    agent.write_private(os.path.join(home, agent.POLICY_HELD), json.dumps(
-        held, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii"))
+    data = json.dumps(held, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    if len(data) > HELD_MOST:
+        raise ValueError("the policy held: %d bytes, past the bound of %d its reading takes" % (len(data), HELD_MOST))
+    return data
+
+
+def write_held(home, held):
+    """The policy held written whole or not at all, private (agent.write_private); ValueError where it cannot be
+    held (held_bytes)."""
+    agent.write_private(os.path.join(home, agent.POLICY_HELD), held_bytes(held))
+
+
+def word_in(home):
+    """C-4: the word a held file that cannot be believed names, where it names one of a word's form; else none."""
+    try:
+        with open(os.path.join(home, agent.POLICY_HELD), "rb") as handle:
+            got = json.loads(handle.read(HELD_MOST + 1).decode("ascii"))
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        return NONE
+    return (word_said(got.get("word")) or NONE) if isinstance(got, dict) else NONE
 
 
 def cut(text, most):
@@ -628,17 +735,26 @@ def cut(text, most):
 
 # --- the endpoint's own record (decision 8) -------------------------------------------------------------------------
 
+def record_names(taken):
+    """C-6: the record of policies taken, and apart the record of policies refused: (its name, its older one's)."""
+    return (agent.POLICY_RECORD, agent.POLICY_RECORD_OLDER) if taken else (agent.POLICY_REFUSED,
+                                                                           agent.POLICY_REFUSED_OLDER)
+
+
 def record(home, at, held, word, taken, why):
-    """Decision 8: one line appended to the record in the agent's home - the time, the word held before, the word,
-    taken or not, the reason - private as the agent's other files (0600, judged; on Windows born in its closed
-    home). Past RECORD_MOST it is turned over first, one older kept. OSError or Fault where it cannot be."""
-    path = os.path.join(home, agent.POLICY_RECORD)
+    """Decision 8: one line appended to the endpoint's own record in the agent's home - the time, the word held
+    before, the word, taken or not, the reason - private as the agent's other files (0600, judged; on Windows born
+    in its closed home). C-6: a policy taken in one file, a policy refused in another, each turned over by itself
+    past RECORD_MOST (one older kept), so that refusals never push out what was taken. OSError or Fault where it
+    cannot be."""
+    name, older_name = record_names(taken)
+    path = os.path.join(home, name)
     line = json.dumps({"at": at, "held": held, "word": word, "taken": bool(taken), "why": cut(why, WHY_MOST)},
                       sort_keys=True, ensure_ascii=True).encode("ascii") + b"\n"
     if os.path.lexists(path):
         agent.judged(path, 0o600)
         if os.lstat(path).st_size + len(line) > RECORD_MOST:
-            older = os.path.join(home, agent.POLICY_RECORD_OLDER)
+            older = os.path.join(home, older_name)
             if os.path.lexists(older):
                 agent.judged(older, 0o600)
             os.replace(path, older)
@@ -652,10 +768,11 @@ def record(home, at, held, word, taken, why):
     agent.judged(path, 0o600)
 
 
-def record_lines(home, most=RECORD_MOST):
-    """The record's lines, as written (for status and the tests): [dict]; a line not read is left out."""
+def record_lines(home, most=RECORD_MOST, taken=True):
+    """A record's lines, as written (for the tests and the rig): [dict] of the policies taken, or (taken False) of
+    those refused; a line not read is left out."""
     try:
-        with open(os.path.join(home, agent.POLICY_RECORD), "rb") as handle:
+        with open(os.path.join(home, record_names(taken)[0]), "rb") as handle:
             data = handle.read(most)
     except OSError:
         return []
@@ -678,8 +795,9 @@ def rules_said(state, word):
     report cannot be read; lines: what it says that is no rule's (an overlay it took for a hole), for what the
     endpoint cannot see."""
     info = state.get("rules_overlay") if isinstance(state, dict) else None
-    if not isinstance(info, dict) or not isinstance(info.get("off"), list):
-        return None, []
+    if not isinstance(info, dict) or not isinstance(info.get("off"), list) or not isinstance(
+            info.get("refused") or [], list) or not isinstance(info.get("hole") or "", str):
+        return None, []   # C-2: a report not of the shape read is no report, and ends nothing
     off, lines = [], []
 
     def add(rule, why):

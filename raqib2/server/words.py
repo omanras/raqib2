@@ -977,13 +977,20 @@ def policy_no_answer(code):
     return ("The engine's judging ended with no answer of its form (its exit %s): nothing was kept." % code)
 
 
-def judging_ended_said(seconds, who):
-    """A-1: the finding of the tenant whose act it was."""
+def judging_ended_said(seconds, who, removed=True):
+    """A-1: the finding of the tenant whose act it was; C-13: its folder said removed only where it was."""
     return ("a judging of a policy, asked by %s, passed its bound of %g s and was ended by the server; its folder "
-            "removed; nothing was kept" % (who, seconds))
+            "%s; nothing was kept" % (who, seconds, "removed" if removed else
+                                      "could NOT be removed (said in the server's log)"))
 
 
 LOG_JUDGING_ENDED = "a policy's judging passed its bound of %g s and was ended; its folder removed"   # A-1
+LOG_JUDGING_ENDED_LEFT = ("a policy's judging passed its bound of %g s and was ended; its folder could NOT be "
+                          "removed")   # C-13
+LOG_JUDGING_UNENDED = ("a policy's judging passed its bound of %g s and was ended, and was NOT seen ended after "
+                       "it")   # C-13
+POLICY_ANSWER_LACKING = ("The engine's judging answered without what its answer must hold (a fault of the server's "
+                         "own child): nothing was kept.")   # C-13
 LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s (%s)"            # A-5
 
 

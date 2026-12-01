@@ -588,7 +588,10 @@ def test_the_rig_s_fourth_part_reads_what_the_endpoint_said_of_its_policy_and_it
                                                    windows_rig.MADE_UP), 10)
     assert console_policy.form(doc) == endpoint_policy.form(doc)
     assert windows_rig.NOT_A_RULE == endpoint_policy.canonical(endpoint_policy.form(json.loads(windows_rig.NOT_A_RULE)))
-    assert windows_rig.RECORD == "policy-record.jsonl" and windows_rig.POLICY_BOUND * 2 <= 600
+    from raqib2 import agent as endpoint_agent
+    assert (windows_rig.RECORD, windows_rig.REFUSED_RECORD) == (endpoint_agent.POLICY_RECORD,
+                                                                endpoint_agent.POLICY_REFUSED)
+    assert windows_rig.POLICY_BOUND * 2 <= 600
 
 
 def test_the_rig_bounds_the_script_and_ends_its_console_in_words(tmp_path):
