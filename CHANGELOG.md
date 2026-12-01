@@ -3,6 +3,43 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.14.0 - 2026-12-01
+
+What is new (ADR-0011 with its Amendments A and B; ADR-0010 Amendment I; decisions D-2, D-12, D-20):
+- The output to Splunk. An organisation's administrator sets, on the console's Output page, a collector of the
+  organisation's own: its address (https alone), its token, an index, a source and a source type where wanted,
+  and what the console trusts - the system's store or certificates pasted there. Nothing is sent until it is
+  turned on, and the page says before that what leaves: every line that carries an alarm, whole - which may hold
+  a command line - each break of a chain, and each finding of the server's own. Lines the server only counted
+  are not sent: it does not have them.
+- Sent by the server's timer, never by the request that brought a line; once each and at least once - an event
+  may arrive twice, and the page says so. A mark per organisation moves on the collector's own word of success
+  alone. A collector that does not answer is said on the page, counted, tried again at growing waits and, after
+  fifteen minutes, a finding; nothing is dropped. An event the collector refuses for what it is is set aside
+  with a finding of its own and stays in the console's store.
+- The token is sealed by the server's key and never shown again. TLS is checked always; no setting turns it off;
+  no redirect is followed; a whole call has one bound of time. The connection is made from the console's server,
+  to an address judged at each sending: the machine's own and the link's are refused always, and a private
+  network's is taken for one organisation's installation or, in a provider's, for a customer the operator
+  allowed. A trial is asked on the page and sent by the timer.
+- The gate ends a test that waits past five minutes, red, and prints what names it, the test's own thread first;
+  a run has a bound; the tests' database's address is not printed.
+- The console's script for Windows: its check that its new folder is empty fails closed; the script clears names
+  of its own that a prompt could have set. The install fills in the folder for programs' data from the system's
+  own folder, not from the prompt's environment.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1040 tests of ours and 4687 of the engine's on SQLite, 1117
+  of ours with PostgreSQL 16.
+- The gate on GitHub, asked by hand for the branch and its logs read: Linux 1040 tests and the engine's 4689;
+  Windows 908, and the rig's three parts as expected.
+- NOT measured against a real Splunk (open decision O-4): the collector in every test is a stand of the tests'
+  own, written from Splunk's published protocol - in process, and over real TLS on loopback. A proxy between the
+  console and a collector was not tried. The pages were not looked at in a real browser. The one bound of a call
+  was read on loopback alone.
+- One review, of P3.1; its fixes, and the Table's own two fixes of tests after GitHub's reading, are read with
+  the next task's review.
+
 ## 0.13.0 - 2026-12-01
 
 What is new (ADR-0010 with its Amendments F, G and H, the third of its tasks; decision D-13 for Windows):

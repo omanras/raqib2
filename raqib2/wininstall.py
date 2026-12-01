@@ -34,6 +34,7 @@ folder - only where it is a folder, not a link, and holds the install's mark; th
 
 import hashlib
 import base64
+import ntpath
 import os
 import re
 import platform
@@ -84,9 +85,14 @@ class Machine:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as handle:
             return winreg.QueryValueEx(handle, value)
 
-    def expand(self, text):
-        import winreg
-        return winreg.ExpandEnvironmentStrings(text)
+    def system_drive(self):
+        """ADR-0010 I-2: the drive of the system's own folder, read by the system's call (winlist.system_folder),
+        never from the environment. OSError where it cannot be read."""
+        folder, fault = winlist.system_folder()
+        drive = ntpath.splitdrive(folder)[0] if folder else ""
+        if not re.fullmatch(r"[A-Za-z]:", drive):
+            raise OSError(fault or "no drive in the system's folder")
+        return drive
 
     def ours(self, path):
         """G-4: None where the folder's owner and list are ours - the system's and administrators' alone (winlist,
@@ -205,9 +211,29 @@ REGISTRY = (("ProgramFiles", r"SOFTWARE\Microsoft\Windows\CurrentVersion", "Prog
             ("ProgramData", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList", "ProgramData"))
 
 
+def filled(m, name, text):
+    """ADR-0010 I-2: a REG_EXPAND_SZ's references filled in by the install itself, never by the environment: the one
+    taken is %SystemDrive%, the drive of the system's own folder as the system's call reads it; any other is
+    refused in words."""
+    refs = re.findall(r"%[^%]*%", text)
+    other = [ref for ref in refs if ref.lower() != "%systemdrive%"]
+    if other or text.count("%") != 2 * len(refs):
+        raise Fault("the system's registry gives the folder of %s as %r, which refers to %s: only %%SystemDrive%% is "
+                    "filled in (from the system's own folder), and nothing else: refused" % (
+                        name, bounded(text), bounded(", ".join(other) or "a lone %")))
+    if not refs:
+        return text
+    try:
+        drive = m.system_drive()
+    except (OSError, ImportError, ValueError) as exc:
+        raise Fault("the drive of the system's own folder could not be read, to fill in the folder of %s: %s" % (
+            name, type(exc).__name__)) from None
+    return re.sub(r"(?i)%systemdrive%", lambda _m: drive, text)
+
+
 def places(m):
     """(the code's folder, the state's folder), or Fault. G-4: each folder is read from the system's own registry
-    (HKEY_LOCAL_MACHINE, REGISTRY: a REG_SZ taken as it is, a REG_EXPAND_SZ expanded by the system's call, any other
+    (HKEY_LOCAL_MACHINE, REGISTRY: a REG_SZ taken as it is, a REG_EXPAND_SZ filled in by filled() - I-2 - any other
     type refused), and the install refuses where the environment's ProgramFiles or ProgramData names another."""
     got = []
     for name, key, value in REGISTRY:
@@ -217,7 +243,7 @@ def places(m):
             raise Fault("the system's registry could not be read for the folder of %s (HKEY_LOCAL_MACHINE\\%s, %s): "
                         "%s" % (name, key, value, type(exc).__name__)) from None
         if kind == REG_EXPAND_SZ and isinstance(data, str):
-            data = m.expand(data)
+            data = filled(m, name, data)
         elif kind != REG_SZ or not isinstance(data, str):
             raise Fault("the system's registry gives the folder of %s (HKEY_LOCAL_MACHINE\\%s, %s) as a value of "
                         "type %r, not a text: refused" % (name, key, value, kind))

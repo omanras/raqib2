@@ -517,6 +517,10 @@ SYSTEM32 = "%SystemRoot%\\System32\\"
 
 WINDOWS_SCRIPT = r"""@echo off
 setlocal EnableExtensions DisableDelayedExpansion
+set "ERRORLEVEL="
+set "RANDOM="
+set "W="
+set "CODE="
 rem @@SCRIPT_NAME@@ - made by the console at @@SERVER@@ - Raqib 2 @@VERSION@@ - ADR-0010 decision 6 and
 rem Amendments F and G - to give one Windows machine its agent. Save it on that machine and run it there in a
 rem command prompt opened as an administrator. It carries an enrolment token good for one use and one hour.
@@ -527,9 +531,9 @@ rem The Windows bundle: @@BUNDLE@@.zip - @@SIZE@@ bytes - its SHA-256 @@DIGEST@@
 rem Its folder is made new under the folder for programs and closed to the system and administrators before
 rem anything is written in it. A run broken off - an interrupt or a closed window - leaves that folder there with
 rem the token in it for its one use and one hour: an administrator removes it.
-rem No PowerShell is used. The system's own net - icacls - curl - certutil - findstr and tar are called by their
-rem whole paths.
-set "W="
+rem No PowerShell is used. net - icacls - curl - certutil - findstr and tar are called by whole paths found by
+rem the SystemRoot of the prompt it is run in - and its folder is made under that prompt's ProgramFiles: two values
+rem of the prompt - which whatever runs as that administrator can change. Its own names are cleared at its start.
 set "CODE=1"
 echo raqib2 add-machine: the console @@SERVER@@
 echo raqib2 add-machine: 1. an administrator: asked of the system by net session
@@ -545,8 +549,9 @@ if not "%ERRORLEVEL%"=="0" goto :not_closed
 "@@SYSTEM32@@icacls.exe" "%W%" /setowner "*S-1-5-32-544" >nul
 if not "%ERRORLEVEL%"=="0" goto :not_closed
 dir /b /a "%W%" >"%W%\listing.txt" 2>nul
+if not exist "%W%\listing.txt" goto :not_empty
 "@@SYSTEM32@@findstr.exe" /v /x /c:"listing.txt" "%W%\listing.txt" >nul
-if "%ERRORLEVEL%"=="0" goto :not_empty
+if not "%ERRORLEVEL%"=="1" goto :not_empty
 del /q "%W%\listing.txt" >nul 2>nul
 echo raqib2 add-machine: 3. @@FILES_SAID@@ written in that folder and read back
 @@CERTIFICATE_LINES@@

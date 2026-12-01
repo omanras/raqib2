@@ -27,7 +27,7 @@ ROOT = bundle.TREE
 VERSION = "1.2.3"
 TOKEN = "0123456789abcdef0123456789abcdef.Abc-_defghijklmnopqrstuvwxyz0123456789ABCDEFGH"
 DIGEST = "ab" * 32
-FIXED_DIGEST = "2e285efa9f361596e338be67a56846048906bb9357ce48b66e47a160d04d9186"
+FIXED_DIGEST = "7b5741cf3209bc2e0b2a07ac10774a9b346f5c55cdff6ade53903b26379cadf0"
 WINDOWS_ZIP = None   # made once by windows_zip()
 
 
@@ -64,6 +64,8 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
     assert script == fixed(tmp_path)   # pure: the same facts, the same bytes
     assert data.endswith(b"exit /b %CODE%\r\n") and b"\n" not in data.replace(b"\r\n", b"")
     lines = script.split("\r\n")
+    at = lines.index("setlocal EnableExtensions DisableDelayedExpansion")   # ADR-0010 I-3: its own names cleared
+    assert lines[at + 1:at + 5] == ['set "ERRORLEVEL="', 'set "RANDOM="', 'set "W="', 'set "CODE="']
     assert lines[:2] == ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion"] and "" not in lines[:-1]
     for line in (
             '"%SystemRoot%\\System32\\net.exe" session >nul 2>nul',
@@ -77,6 +79,7 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
             # nothing; the folder's own listing is written and read - a line of it that is not the listing's own
             # name is a thing in the folder
             'dir /b /a "%W%" >"%W%\\listing.txt" 2>nul',
+            'if not exist "%W%\\listing.txt" goto :not_empty',   # I-1: the listing's writing judged
             '"%SystemRoot%\\System32\\findstr.exe" /v /x /c:"listing.txt" "%W%\\listing.txt" >nul',
             'del /q "%W%\\listing.txt" >nul 2>nul',
             '>>"%W%\\console.crt" echo -----BEGIN CERTIFICATE-----',
@@ -118,8 +121,8 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
     assert "if errorlevel" not in script.lower() and "call " not in script.lower()
     for at, line in enumerate(lines):
         if line.startswith(('"%SystemRoot%', 'mkdir ')) and "findstr.exe\" /r" not in line or line.startswith('"%W%'):
-            if '/v /x /c:"listing.txt"' in line:   # the one tool whose nought is the refusal: a line that is not
-                assert lines[at + 1] == 'if "%ERRORLEVEL%"=="0" goto :not_empty', line   # the listing's own was found
+            if '/v /x /c:"listing.txt"' in line:   # I-1: one answer alone means empty - 1, no other line found;
+                assert lines[at + 1] == 'if not "%ERRORLEVEL%"=="1" goto :not_empty', line   # nought or a fault refuses
                 continue
             assert lines[at + 1] in ('if not "%ERRORLEVEL%"=="0" goto :' + lines[at + 1].split(":")[-1],
                                      'set "CODE=%ERRORLEVEL%"'), line

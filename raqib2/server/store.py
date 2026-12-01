@@ -13,7 +13,9 @@ and not of a tenant. The methods the copy alone uses are named as the copy's (CO
 Decision 5: one table holds the schema's version, in one row under its own key. open() refuses a schema newer
 than VERSION and moves an older one forward step by step (STEPS). Version 2 (ADR-0009) adds two tables and changes
 nothing held: a run's lines held whole and its chain value (RUN_VALUES), and a run's chain at each run of the
-engine (CHAINS); a run begun before it has neither, and is said as not kept.
+engine (CHAINS); a run begun before it has neither, and is said as not kept. Version 3 (ADR-0011) adds one table
+and changes nothing held: a tenant's one output to a collector (OUTPUTS) - its settings, its token sealed, the marks
+of how far it was sent and the state of its failures.
 
 ADR-0009 (D-12): take_run() keeps whole only a line that carries an alarm - the agent's one list, digest_entry() -
 and a line that breaks its run's chain; every other line, sent whole by an older agent or as its digest, is checked
@@ -87,7 +89,7 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 2           # decision 5: the schema this store makes and works on (2: ADR-0009)
+VERSION = 3           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
@@ -95,12 +97,13 @@ SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole 
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
 # decision 4: a copy's order; ADR-0009 C-1: the runs' counts, their values and the heads of the engine's runs too
 ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", "findings", "runs", "run_values",
-         "chains")
+         "chains", "outputs", "output_private")   # ADR-0011: the output (arrives off, A-7), its address's allowance
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq", "accounts": "key",
         "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
-        "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key")}   # a tuple: paged by its columns
+        "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
+        "output_private": "tenant"}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
-         "chains")   # A-4: row by row; events by count
+         "chains", "outputs", "output_private")   # A-4: row by row; events by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -159,8 +162,10 @@ SILENT, HEARD_AGAIN, GAP = "silent", "heard again", "gap"   # ADR-0004 decisions
 FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED = "file", "absent", "run elsewhere", "not written", "bounded"   # A
 OTHER_MACHINE, IDENTITY_CHANGED = "another machine", "identity changed"   # ADR-0007 decision 3
 IDENTITY_LEFT = "identity left out"   # ADR-0007 A-4: a part of what it said of itself, not of its form, left out
+OUTPUT_FAILING, OUTPUT_WELL = "output failing", "output well"   # ADR-0011 decision 5: the output's own, of no endpoint
+OUTPUT_ASIDE, OUTPUT_OFF = "output set aside", "output off while failing"   # ADR-0011 A-1, A-7
 FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED, OTHER_MACHINE, IDENTITY_CHANGED,
-                 IDENTITY_LEFT)
+                 IDENTITY_LEFT, OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF)
 ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED)
 IDENTITY_KINDS = (OTHER_MACHINE, IDENTITY_CHANGED, IDENTITY_LEFT)   # A-5: a bound of their own, apart from the gaps'
 IDENTITY_AN_HOUR = 10       # A-5: of them, one endpoint's in an hour; and a change at most once an hour
@@ -175,6 +180,18 @@ STALE = 2 * TICK         # A-6: a last whole pass older than this is said, and a
 HOLD = 6 * 60            # A-6: after an absence no silence is judged for this long: past an agent's longest wait
 HOUR, DAY = 3600 * 1000, 24 * 3600 * 1000
 NO_POLICY = "none"    # the policy of an endpoint that never said one
+# ADR-0011 decision 6: a collector's address as the store keeps it - https, a host name or an address, a port; the
+# collector's own path is the sender's, never the caller's
+OUTPUT_ADDRESS = re.compile(r"https://(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?):"
+                            r"([1-9][0-9]{0,4})\Z")
+OUTPUT_FIELD = 64            # decision 1: the bytes of an index, a source or a source type: a short plain text
+OUTPUT_FIELD_TEXT = re.compile(r"[A-Za-z0-9_.:/-]{1,64}\Z")
+TRUST_MOST = 48 * 1024       # decision 1: the bytes of a certificate file's text given as the trust
+TRUST_BEGIN = "-----BEGIN CERTIFICATE-----"
+OUTPUT_WAITS = (60, 120, 300, 900)   # decision 5: seconds before the next try after 1, 2, 3, 4 and more failures
+OUTPUT_FAILING_AFTER = 15 * 60       # decision 5: failing this long, in seconds, is a finding of the server's own
+OUTPUT_ARRIVES = {"enabled": 0, "failures": 0, "failing_since": None, "said": 0, "next_try": 0, "trial_asked": None,
+                  "trial_by": None}   # A-7: how a copy's output arrives (and its marks at the copy's now)
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -457,8 +474,47 @@ FINDINGS = Table(
     PrimaryKeyConstraint("tenant", "seq", name="raqib2_findings_pk"),
     Index("raqib2_findings_endpoint", "tenant", "endpoint_key", "seq"))
 
+OUTPUTS = Table(
+    "raqib2_outputs", metadata,                          # ADR-0011: a tenant's one output to a collector (version 3)
+    Column("tenant", Unicode(32), nullable=False),
+    Column("address", Unicode(NAME), nullable=False),    # decision 6: OUTPUT_ADDRESS, judged when set
+    Column("token", Unicode(SEALED_MOST), nullable=False),   # decision 2: sealed by the server's key, never in plain
+    Column("token_at", Unicode(TIME), nullable=False),   # when the token was set
+    Column("target_index", Unicode(OUTPUT_FIELD)),       # decision 1: the index, the source and the source type
+    Column("source", Unicode(OUTPUT_FIELD)),             # (None: not given)
+    Column("sourcetype", Unicode(OUTPUT_FIELD)),
+    Column("trust", LONG_TEXT),                          # None: the system's store; else PEM CERTIFICATE blocks
+    Column("enabled", Integer, nullable=False),          # 1: on
+    Column("set_at", Unicode(TIME), nullable=False),
+    Column("set_by", Unicode(NAME), nullable=False),
+    Column("events_mark", BigInteger, nullable=False),   # decision 4: the last event's seq sent, by the collector's
+    Column("findings_mark", BigInteger, nullable=False),   # word of success; and the last finding's
+    Column("failures", Integer, nullable=False),         # decision 5: the failures in a row
+    Column("failing_since", Unicode(TIME)),              # the first of them
+    Column("failed_at", Unicode(TIME)),                  # the last failure, and its words (bounded, plain text)
+    Column("failure", Unicode(REASON)),
+    Column("next_try", BigInteger, nullable=False),      # the millisecond before which it is not tried again
+    Column("said", Integer, nullable=False),             # 1: the finding of its failing is written
+    Column("sent_at", Unicode(TIME)),                    # the collector's last word of success
+    Column("settings", Integer, nullable=False),         # A-7: counted up at every setting: a batch read under
+                                                         # older settings moves no mark
+    Column("trial_asked", Unicode(TIME)),                # A-2: a trial asked on the page, for the timer to send
+    Column("trial_by", Unicode(NAME)),                   # who asked it
+    Column("trial_at", Unicode(TIME)),                   # the last trial's answer, and when it came
+    Column("trial_answer", Unicode(REASON)),
+    PrimaryKeyConstraint("tenant", name="raqib2_outputs_pk"))
+
+OUTPUT_PRIVATE = Table(
+    "raqib2_output_private", metadata,                   # ADR-0011 A-4: in a provider's installation, whether a
+    Column("tenant", Unicode(32), nullable=False),       # private network's address is taken for this customer
+    Column("allowed", Integer, nullable=False),          # 1: taken (set by the provider's operator; off until set)
+    Column("at", Unicode(TIME), nullable=False),
+    Column("by", Unicode(NAME), nullable=False),
+    PrimaryKeyConstraint("tenant", name="raqib2_output_private_pk"))
+
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
-          "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS}
+          "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
+          "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
@@ -647,6 +703,15 @@ def _step_1(c):
 STEPS[1] = _step_1
 
 
+def _step_2(c):
+    """Version 2 to 3 (ADR-0011): the table of the tenants' outputs to a collector, made; nothing held is changed."""
+    OUTPUTS.create(c, checkfirst=True)
+    OUTPUT_PRIVATE.create(c, checkfirst=True)
+
+
+STEPS[2] = _step_2
+
+
 def chain_value(before, digest):
     """ADR-0009 decisions 3 and 4: a run's chain value after one line more (before: its value, CHAIN_FIRST at its
     start; digest: the engine's digest of the line). The value after a count names every line of it, in order."""
@@ -747,6 +812,46 @@ def _suffix(suffix):
         raise StoreError("suffix: 1 to 32 small letters, digits and hyphens, not beginning or ending with one, and not "
                          "the word %s" % PROVIDER_SUFFIX)
     return suffix
+
+
+def _output_settings(settings):
+    """ADR-0011 decisions 1, 6: an output's settings as the store keeps them, each judged; anything else refused."""
+    names = {"address", "token", "index", "source", "sourcetype", "trust", "enabled", "beginning"}
+    if not isinstance(settings, dict) or set(settings) != names:
+        raise StoreError("settings: %s, and nothing else" % ", ".join(sorted(names)))
+    address = settings["address"]
+    found = OUTPUT_ADDRESS.match(address) if isinstance(address, str) else None
+    if found is None or not 1 <= int(found.group(2)) <= 65535 or len(address) > NAME:
+        raise StoreError("address: https://, a host name or an address, and a port from 1 to 65535; no path")
+    if settings["token"] is not None:
+        _sealed(settings["token"])
+    for name in ("index", "source", "sourcetype"):
+        value = settings[name]
+        if value is not None and (not isinstance(value, str) or not OUTPUT_FIELD_TEXT.match(value)):
+            raise StoreError("%s: None, or 1 to %d letters, digits and _ . : / -" % (name, OUTPUT_FIELD))
+    trust = settings["trust"]
+    if trust is not None and (not isinstance(trust, str) or not trust.startswith(TRUST_BEGIN) or not trust.isascii()
+                              or len(trust) > TRUST_MOST):
+        raise StoreError("trust: None, or the text of PEM certificates, at most %d bytes" % TRUST_MOST)
+    for name in ("enabled", "beginning"):
+        if not isinstance(settings[name], bool):
+            raise StoreError("%s: a yes or a no" % name)
+    return dict(settings)
+
+
+def _sent_events(tenant, after):
+    """A-3: the events the output sends - an alarm's line (the agent's list, alarm: true, or no event) or a break."""
+    return (EVENTS.c.tenant == tenant, EVENTS.c.seq > after,
+            or_(EVENTS.c.alarm == 1, EVENTS.c.broken.is_not(None), EVENTS.c.kind.is_(None),
+                EVENTS.c.kind.in_(wire.ALARM_KINDS)))
+
+
+def _marks(marks, what):
+    if not isinstance(marks, (list, tuple)) or len(marks) != 2:
+        raise StoreError("%s: (the events' mark, the findings' mark)" % what)
+    if any(m is None or isinstance(m, bool) or not isinstance(m, int) or not 0 <= m <= BIGGEST for m in marks):
+        raise StoreError("%s: (the events' mark, the findings' mark), each a seq" % what)
+    return tuple(marks)
 
 
 def _open_code(at):
@@ -1856,6 +1961,210 @@ class Store:
                         EVENTS.c.tenant == tenant, EVENTS.c.alarm == 1)).scalar_one(),
                     "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
                         FINDINGS.c.tenant == tenant, FINDINGS.c.alarm == 1)).scalar_one()}
+
+    # ADR-0011: the output to a collector, the tenant's one
+
+    @_guarded
+    def output(self, tenant):
+        """Decisions 1, 4, 5: the tenant's output to a collector - its row, the token as it is held (sealed, never in
+        plain) - and what waits past its marks ({events, findings}); None where none was ever set."""
+        _tenant(tenant)
+        with self._read() as c:
+            row = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
+            if row is None:
+                return None
+            out = dict(row._mapping)
+            out["waiting"] = None if not row.enabled else {   # A-7: while off, what waits is not counted
+                "events": c.execute(select(func.count()).select_from(EVENTS).where(
+                    *_sent_events(tenant, row.events_mark))).scalar_one(),
+                "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
+                    FINDINGS.c.tenant == tenant, FINDINGS.c.seq > row.findings_mark)).scalar_one()}
+        return out
+
+    @_guarded
+    def output_events(self, tenant, after=0, limit=BATCH):
+        """A-3: the tenant's events the output sends, in order, after the seq given, at most limit: the lines that
+        carry an alarm - of the agent's one list of kinds, saying alarm: true, or no event at all - and the breaks
+        of a chain. A line of another kind that an older store holds whole is not among them."""
+        _tenant(tenant), _limit(limit)
+        if _seq(after, "after") is None:
+            raise StoreError("after: a seq")
+        with self._read() as c:
+            return [self._event_row(row) for row in c.execute(
+                select(EVENTS).where(*_sent_events(tenant, after)).order_by(EVENTS.c.seq).limit(limit))]
+
+    @_written
+    def output_set(self, tenant, settings, at, entry):
+        """Decisions 1, 2, 4: the tenant's output, set by its administrator, with entry in its record (which never
+        holds the token). settings: address (OUTPUT_ADDRESS), token (sealed by the console; None keeps the one held),
+        index, source, sourcetype (None or OUTPUT_FIELD_TEXT), trust (None: the system's store; else certificates'
+        text), enabled, beginning. Turned on from off it sends what lies past the last line held now - or from the
+        first where beginning - and is tried at once. Returns output()."""
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        given = _output_settings(settings)
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
+            if given["token"] is None and held is None:
+                raise StoreError("token: an output is first set with its token")
+            values = {"address": given["address"], "target_index": given["index"], "source": given["source"],
+                      "sourcetype": given["sourcetype"], "trust": given["trust"], "set_at": at, "set_by": who,
+                      "enabled": 1 if given["enabled"] else 0, "next_try": 0,
+                      "settings": (held.settings + 1) if held is not None else 1}
+            if given["token"] is not None:
+                values.update(token=given["token"], token_at=at)
+            was = held is not None and held.enabled
+            if given["enabled"] and not was:
+                top = {table: 0 if given["beginning"] else (
+                    c.execute(select(func.max(table.c.seq)).where(table.c.tenant == tenant)).scalar() or 0)
+                    for table in (EVENTS, FINDINGS)}
+                values.update(events_mark=top[EVENTS], findings_mark=top[FINDINGS], failures=0, failing_since=None,
+                              said=0)
+            elif not given["enabled"] and was:
+                if held.failures:   # A-7: said as what it is, never as well
+                    self._finding(c, tenant, OUTPUT_OFF, None, at, alarm=1, detail=_cut(
+                        "the output to the collector was turned off while failing, at %s; failing since %s, %d "
+                        "tries in a row; the last: %s" % (at, held.failing_since, held.failures, held.failure)))
+                values.update(failures=0, failing_since=None, said=0)
+            if held is None:
+                values.update(tenant=tenant, failed_at=None, failure=None, sent_at=None, trial_asked=None,
+                              trial_by=None, trial_at=None, trial_answer=None)
+                values.setdefault("events_mark", 0), values.setdefault("findings_mark", 0)
+                values.setdefault("failures", 0), values.setdefault("said", 0)
+                c.execute(insert(OUTPUTS).values(**values))
+            else:
+                c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(**values))
+            self._record_entry(c, tenant, who, what, at)
+        return self.output(tenant)
+
+    @_written
+    def output_sent(self, tenant, marks, to, at, settings, aside=None):
+        """Decision 4: the collector said success for the whole batch read past marks ((events, findings), as
+        output() gave them) under the settings counted (A-7): the marks move to `to`, where they and the settings
+        are those still and the output is on (else nothing moves: False). Its failures in a row end; where its
+        failing was written, a finding says it is well again. aside (A-1): the words of a finding of its own for
+        the one event the collector refused for what it is - the mark passes it; it stays in the store."""
+        _tenant(tenant), _time(at, "at"), _seq(settings, "settings")
+        if aside is not None:
+            _text(aside, REASON, "aside")
+        marks, to = _marks(marks, "marks"), _marks(to, "to")
+        if to[0] < marks[0] or to[1] < marks[1]:
+            raise StoreError("to: marks at or past the marks the batch was read from")
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
+            if held is None or not held.enabled or (held.events_mark, held.findings_mark) != marks or (
+                    held.settings != settings):
+                return False
+            if aside is not None:
+                self._finding(c, tenant, OUTPUT_ASIDE, None, at, detail=aside)
+            if held.said:
+                self._finding(c, tenant, OUTPUT_WELL, None, at, alarm=0, detail=_cut(
+                    "the output to the collector is well again at %s; it was failing since %s" % (
+                        at, held.failing_since)))
+            c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(
+                events_mark=to[0], findings_mark=to[1], failures=0, failing_since=None, said=0, next_try=0,
+                sent_at=at))
+            return True
+
+    @_written
+    def output_failed(self, tenant, failure, at):
+        """Decision 5: a try that did not end in the collector's success, said in words of this tenant's own
+        (failure: plain text, bounded): counted in a row, its time and words kept, the next try after a wait that
+        grows (OUTPUT_WAITS); failing OUTPUT_FAILING_AFTER seconds or more, a finding of the server's own, once.
+        The marks do not move: nothing is dropped. Returns {failures, next_try, said}, or None where it is off."""
+        _tenant(tenant), _time(at, "at"), _text(failure, REASON, "failure")
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
+            if held is None or not held.enabled:
+                return None
+            failures = held.failures + 1
+            since = held.failing_since or at
+            moment = millis(at)
+            next_try = moment + 1000 * OUTPUT_WAITS[min(failures, len(OUTPUT_WAITS)) - 1]
+            said = held.said
+            if not said and moment - millis(since) >= 1000 * OUTPUT_FAILING_AFTER:
+                self._finding(c, tenant, OUTPUT_FAILING, None, at, detail=_cut(
+                    "the output to the collector is failing since %s: %d tries in a row; the last: %s" % (
+                        since, failures, failure)))
+                said = 1
+            c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(
+                failures=failures, failing_since=since, failed_at=at, failure=failure, next_try=next_try,
+                said=said))
+            return {"failures": failures, "next_try": next_try, "said": bool(said)}
+
+    @_written
+    def output_failing(self, tenant, at):
+        """A-6, the timer's tick: where the output has been failing OUTPUT_FAILING_AFTER seconds or more at at and
+        its failing is not written, the finding of the server's own, once. Returns whether it was written."""
+        _tenant(tenant), _time(at, "at")
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
+            if (held is None or not held.enabled or held.said or held.failing_since is None
+                    or millis(at) - millis(held.failing_since) < 1000 * OUTPUT_FAILING_AFTER):
+                return False
+            self._finding(c, tenant, OUTPUT_FAILING, None, at, detail=_cut(
+                "the output to the collector is failing since %s: %d tries in a row; the last: %s" % (
+                    held.failing_since, held.failures, held.failure)))
+            c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(said=1))
+            return True
+
+    @_written
+    def output_trial_ask(self, tenant, at, entry):
+        """A-2: a trial asked on the page, for the timer to send - at most one waiting; with entry in the record.
+        Returns False where one waits already, or no output is set."""
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(OUTPUTS.c.trial_asked).where(OUTPUTS.c.tenant == tenant)).first()
+            if held is None or held.trial_asked is not None:
+                return False
+            c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(trial_asked=at, trial_by=who))
+            self._record_entry(c, tenant, who, what, at)
+            return True
+
+    @_written
+    def output_trial_done(self, tenant, asked, answer, at, what):
+        """A-2, A-5: the trial asked at asked was sent (or not) by the timer: its answer kept for the page, and a
+        line in the record by who asked it saying what happened (what). Returns False where that one waits no more."""
+        _tenant(tenant), _time(asked, "asked"), _time(at, "at"), _text(answer, REASON, "answer")
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(OUTPUTS.c.trial_asked, OUTPUTS.c.trial_by).where(
+                OUTPUTS.c.tenant == tenant)).first()
+            if held is None or held.trial_asked != asked:
+                return False
+            c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(
+                trial_asked=None, trial_at=at, trial_answer=answer))
+            self._record_entry(c, tenant, held.trial_by, what, at)
+            return True
+
+    @_guarded
+    def output_private(self, tenant):
+        """A-4: whether the provider's operator allowed a private network's address for this customer's output."""
+        _tenant(tenant)
+        with self._read() as c:
+            row = c.execute(select(OUTPUT_PRIVATE.c.allowed).where(OUTPUT_PRIVATE.c.tenant == tenant)).first()
+        return bool(row and row.allowed)
+
+    @_written
+    def output_private_set(self, tenant, allowed, at, entry):
+        """A-4: the provider's operator's word for this customer - a private network's address taken (allowed) or
+        not - with entry in the customer's record."""
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            values = {"allowed": 1 if allowed else 0, "at": at, "by": who}
+            if c.execute(select(OUTPUT_PRIVATE.c.tenant).where(OUTPUT_PRIVATE.c.tenant == tenant)).first() is None:
+                c.execute(insert(OUTPUT_PRIVATE).values(tenant=tenant, **values))
+            else:
+                c.execute(update(OUTPUT_PRIVATE).where(OUTPUT_PRIVATE.c.tenant == tenant).values(**values))
+            self._record_entry(c, tenant, who, what, at)
 
     # endpoints
 
@@ -2982,6 +3291,10 @@ class Store:
                             or row["digest"] != event.digest(line)):
                         raise StoreError("an entry of the record that does not continue its chain; nothing was put")
                     seq, head = row["seq"], row["digest"]
+            if table == "outputs":   # ADR-0011 A-7: it arrives off, its marks at now - two consoles never send alike
+                tops = [c.execute(select(func.max(x.c.seq)).where(x.c.tenant == tenant)).scalar() or 0
+                        for x in (EVENTS, FINDINGS)]
+                rows = [dict(row, **dict(OUTPUT_ARRIVES, events_mark=tops[0], findings_mark=tops[1])) for row in rows]
             if rows:
                 c.execute(insert(t), rows)
         return len(rows)

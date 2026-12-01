@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="aside">{{ w.OUTPUT_INTRO }}</p>
+<p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
+<p class="aside">{{ w.OUTPUT_FROM_SERVER }}</p>
+<p class="aside">{{ w.OUTPUT_NOT_MEASURED }} {{ w.OUTPUT_TWICE }} {{ w.OUTPUT_DOWN }}</p>
+{% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
+{% if row %}
+<table class="accounts">
+<tbody>
+<tr><th scope="row">{{ w.OUTPUT_STATE }}</th><td>{% if row.enabled %}<span class="state active">{{ w.OUTPUT_ON }}</span>{% else %}<span class="state">{{ w.OUTPUT_OFF }}</span>{% endif %}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_ADDRESS }}</th><td>{{ row.address }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_TOKEN }}</th><td>{{ w.output_token_at(row.token_at) }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_FROM }}</th><td>{{ row["from"] }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_WAITING }}</th><td>{{ row.waiting }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_SENT_AT }}</th><td class="time">{{ row.sent_at or w.OUTPUT_NEVER_SENT }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_FAILURES }}</th><td>{% if row.failures %}<span class="state alarm">{{ row.failures }}</span>{% else %}0{% endif %}</td></tr>
+{% if row.failing_since %}<tr><th scope="row">{{ w.OUTPUT_FAILING_SINCE }}</th><td class="time">{{ row.failing_since }}</td></tr>{% endif %}
+{% if row.failed_at %}<tr><th scope="row">{{ w.OUTPUT_LAST_FAILURE }}</th><td><span class="time">{{ row.failed_at }}</span> {{ row.failure }}</td></tr>{% endif %}
+{% if row.trial_asked %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_WAITING }}</th><td class="time">{{ row.trial_asked }}</td></tr>{% endif %}
+{% if row.trial_at %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_LAST }}</th><td><span class="time">{{ row.trial_at }}</span> {{ row.trial_answer }}</td></tr>{% endif %}
+{% if row.next_try and row.failures %}<tr><th scope="row">{{ w.OUTPUT_NEXT_TRY }}</th><td class="time">{{ row.next_try }}</td></tr>{% endif %}
+</tbody>
+</table>
+{% else %}
+<p class="aside">{{ w.OUTPUT_NONE }}</p>
+{% endif %}
+{% if may and sealed %}
+<section class="card narrow">
+<h2>{{ w.OUTPUT_SAVE }}</h2>
+<form method="post" action="/output" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="set">
+<label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="200" autocomplete="off" spellcheck="false" value="{{ row.address if row else '' }}"></label>
+<label>{% if row %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_TOKEN }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
+<label>{{ w.OUTPUT_INDEX }}<input name="index" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.index if row else '' }}"></label>
+<label>{{ w.OUTPUT_SOURCE }}<input name="source" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.source if row else '' }}"></label>
+<label>{{ w.OUTPUT_SOURCETYPE }}<input name="sourcetype" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.sourcetype if row else '' }}"></label>
+<label>{{ w.OUTPUT_TRUST }}<textarea name="trust" rows="6" spellcheck="false">{{ row.trust if row else '' }}</textarea></label>
+<p class="aside">{{ w.OUTPUT_WHAT_LEAVES }}</p>
+<label><input type="checkbox" name="enabled" value="on"{% if row and row.enabled %} checked{% endif %}> {{ w.OUTPUT_ENABLED }}</label>
+{% if not row or not row.enabled %}<label><input type="checkbox" name="beginning" value="on"> {{ w.OUTPUT_BEGINNING }}</label>{% endif %}
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.OUTPUT_SAVE }}</button>
+</form>
+</section>
+{% endif %}
+{% if may and row %}
+<section class="card narrow">
+<h2>{{ w.OUTPUT_TRIAL }}</h2>
+<form method="post" action="/output" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="trial">
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.OUTPUT_TRIAL }}</button>
+</form>
+</section>
+{% endif %}
+{% endblock %}

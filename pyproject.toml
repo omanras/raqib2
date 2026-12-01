@@ -1,6 +1,6 @@
 [project]
 name = "raqib2"
-version = "0.13.0"
+version = "0.14.0"
 description = "Raqib for an organisation: an agent on each endpoint and a console on a server of its own."
 requires-python = ">=3.11"
 # No dependency: the engine is this tree's, under engine/ (ADR-0006 with its Amendment A). The endpoint's bundle
@@ -36,4 +36,6 @@ packages = ["raqib2", "raqib2.server"]
 testpaths = ["tests"]
 # P2.3b, F6: a test that waits longer than this is named, its threads' stacks written on pytest's error stream
 faulthandler_timeout = 300
+# ADR-0010 H-3: and such a test ends the run, red; the gate keeps and prints the error stream that names it
+faulthandler_exit_on_timeout = true
 pythonpath = [".", "tools", "engine"]

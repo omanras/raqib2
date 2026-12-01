@@ -102,3 +102,13 @@ The packet is docs/review/2026-12-01-P3.1.md. Ruled under D-17; each is the comm
   the thread that ran the test, then the others, within its bound; the engine's own run is kept the same way;
   the run itself has a bound of time. The address of the tests' database is not printed.
 - A-9 (confirmed; Q5, Q8, Q9; findings 12, 13). As built.
+
+## Amendment B (the Table, 2026-12-01) - P3.1b landed
+
+- B-1 (P3.1b's questions). Confirmed as built: one address refused refuses the name; a customer's allowance is
+  carried by a copy as it is; an output turned off while it fails is a finding that carries an alarm; a trial is
+  sent while the output is off, since it is how an output is tried before it is turned on; the one bound's
+  making; the order of passes; what the gate prints first.
+- B-2 (the fixes are read once more). P3.1b and the Table's two fixes of tests were not reviewed again by
+  themselves. The reviewer of the next task reads the sender's one bound, the judging of an address at each
+  sending, the setting aside of an event, and the gate's printing.

@@ -28,6 +28,16 @@ class GivenNotEmpty(Exception):
 
 # ADR-0008 C-7: a value of a sealed key's own form and length (a Fernet token: 0x80, 88 bytes more)
 SEALED_KEY = base64.urlsafe_b64encode(b"\x80" + bytes(88)).decode("ascii")
+SEALED_OTHER = base64.urlsafe_b64encode(b"\x80" + bytes([7]) * 88).decode("ascii")   # another sealed text's form
+
+
+def output_settings(address="https://collector.example:8088", token=SEALED_KEY, enabled=True, beginning=False,
+                    **given):
+    """ADR-0011: an output's settings as the store takes them (the token as the console seals it)."""
+    settings = {"address": address, "token": token, "index": None, "source": None, "sourcetype": None,
+                "trust": None, "enabled": enabled, "beginning": beginning}
+    settings.update(given)
+    return settings
 
 
 def at(second=0, minute=0):

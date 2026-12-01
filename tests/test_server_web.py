@@ -716,7 +716,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "tenant_signing": {"sign_in", "plain"}, "first_run_open": {"first_run_page", "first_run"},
         "first_run_take": {"first_run_page"}, "attempt": {"counted"},
         "attempt_passed": {"first_run_page", "sign_in", "sign_in_code", "guarded"},
-        "provider": {"first_run_page", "plain"}, "provider_take": {"first_run_page"},
+        "provider": {"first_run_page", "plain", "output_private_ok"}, "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
         "operator": {"sign_in", "own", "provider_page", "keys_unopened"},
         "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
@@ -746,7 +746,9 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
             assert first == "customer", (function, method, first)
         elif function == "provider_page" and first == "customer":   # ADR-0008 decision 4: each customer's own calls
             assert method in {"tenant", "record_add", "alarms", "open_alarms", "customer_code", "customer_code_make",
-                              "customer_code_withdraw"}, (function, method)
+                              "customer_code_withdraw", "output_private", "output_private_set"}, (function, method)
+        elif function == "output_private_ok":   # ADR-0011 A-4: the tenant its caller names (the page: seat.tenant;
+            assert (method, first) == ("output_private", "tenant"), (function, method)   # the timer: its own walk's)
         elif function == "provider_page" and first == "new":
             assert method == "record_add", (function, method)
         else:
