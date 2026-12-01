@@ -1,94 +1,23 @@
-# The gate of Raqib 2 on the three systems (ADR-0001, decision 6, and Amendment A, A-11).
-# Linux and Windows at every push to a branch (not to a tag); macOS at pushes to main; all three when asked by hand
-# (workflow_dispatch), which is how a branch is read before its merge. A macOS minute of this private repository is
-# counted as ten. A job's colour is not its claims: the Windows and macOS logs are read, not assumed.
-# ADR-0007 decision 7 (ADR-0006 D-4): each job installs from the tree with no pin - the engine is the tree's own,
-# under engine/, and pytest's version and the server's dependencies (the `server` extra, ADR-0002 decision 7) are
-# read from the tree's pyproject.toml, not written here. The engine's own run is made on Linux alone (ADR-0006 D-3:
-# its count of skips is measured there) by the gate's own rule (ADR-0007 A-8), which says so in its own line on
-# Windows and macOS; the workflow injects nothing. The Linux job has twenty minutes, and the history it needs to
-# find main.
+# A measuring branch, never merged (ADR-0010 decision 8): one job on GitHub's Windows machine that prints what
+# tools/probe_windows.py reads. Asked by hand alone. The Table files what it printed, the runner's names masked.
 name: gate
 
 on:
-  push:
-    branches: ["**"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A run is one of a group named by its event and its ref. Only a push to a branch that is not main ends the run
-# before it; a run asked by hand, and a run on main, are never ended by another.
-concurrency:
-  group: gate-${{ github.event_name }}-${{ github.ref }}-${{ (github.event_name == 'push' && github.ref != 'refs/heads/main') && 'push' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: No line-ending conversion at checkout
-        run: git config --global core.autocrlf false
-      - name: Check out
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: The history it needs to find main (the engine's run is made where the tree differs from it)
-        run: git rev-parse --verify --quiet refs/heads/main > /dev/null || git branch main origin/main
-      - name: Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
-        run: |
-          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate
-        run: python tools/gate.py
-
-  windows:
+  measure-windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: No line-ending conversion at checkout
-        run: git config --global core.autocrlf false
       - name: Check out
         uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - name: Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
-        run: |
-          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate
-        run: python tools/gate.py
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - name: No line-ending conversion at checkout
-        run: git config --global core.autocrlf false
-      - name: Check out
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
-        run: |
-          python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate
-        run: python tools/gate.py
+      - name: The probe
+        run: python tools/probe_windows.py
