@@ -182,7 +182,9 @@ def test_ours_is_started_read_as_running_then_stopped_removed_and_asked_again_no
         services(stuck).start(30)
 
 
-def test_sc_exe_is_not_run_where_the_system_s_folder_cannot_be_read():
+def test_sc_exe_is_not_run_where_the_system_s_folder_cannot_be_read(monkeypatch):
+    # read on GitHub's Windows: there the folder is read, so the case is made on every system
+    monkeypatch.setattr(winsvc.winlist, "system_folder", lambda: (None, "GetSystemDirectoryW answered 5"))
     manager = Manager()
     with pytest.raises(winsvc.Fault, match="the system's folder could not be read"):
         winsvc.Services(run=manager.run, reader=manager).make(COMMAND, print)
@@ -463,7 +465,11 @@ def test_at_a_stop_on_windows_the_child_is_ended_hard_and_the_words_say_so(monke
 
 def test_the_command_line_has_run_and_status_on_windows_alone_and_linux_s_service_as_it_was(capsys):
     assert cli.main(["agent", "service", "run"]) == 2
-    assert "Windows alone" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    if os.name == "nt":   # read on GitHub's Windows: run from a console, the service manager did not start it
+        assert "not started by the service manager (error 1063)" in said and said.rstrip().endswith("nothing runs")
+    else:
+        assert "Windows alone" in said
     args = cli.parser().parse_args(["agent", "service", "--home", "x", "--beat", "60"])
     assert args.action is None and args.home == "x"
     assert cli.parser().parse_args(["agent", "service", "run"]).action == "run"

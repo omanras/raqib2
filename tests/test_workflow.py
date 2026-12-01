@@ -240,6 +240,10 @@ def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured(mo
     home = os.path.join("x", "home")
     assert windows_rig.status_said(2, "raqib2 agent status: not enrolled (no state file in %s)\n" % home, home)
     assert not windows_rig.status_said(0, "enrolled to x\n", home)
+    served = ("raqib2 agent status: not enrolled (no state file in %s): the service runs and waits to be enrolled\n"
+              "the service, as it wrote at a time, 0 s ago: the engine's watch is running (pid 7) since a time\n" % home)
+    assert windows_rig.status_said(2, served, home, True) and not windows_rig.status_said(2, served, home)
+    assert not windows_rig.status_said(2, served.splitlines()[0] + "\n", home, True)   # no word of the watch
 
 
 def test_the_rig_prints_no_user_host_or_machine_part_of_a_sid():

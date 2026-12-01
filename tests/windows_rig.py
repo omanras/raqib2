@@ -118,9 +118,15 @@ def version_said(code, out, version):
     return code == 0 and out.strip() == "raqib2 %s" % version
 
 
-def status_said(code, out, home):
+def status_said(code, out, home, served=False):
+    """`agent status` of a home not enrolled: its first line, word for word. served (read on GitHub's Windows): under
+    the service that line goes on to say that the service runs and waits, and the lines after say the engine's watch."""
     lines = out.splitlines()
-    return code == 2 and bool(lines) and lines[0] == "raqib2 agent status: not enrolled (no state file in %s)" % home
+    first = "raqib2 agent status: not enrolled (no state file in %s)" % home
+    if not served:
+        return code == 2 and bool(lines) and lines[0] == first
+    return (code == 2 and bool(lines) and lines[0] == first + ": the service runs and waits to be enrolled"
+            and any("the engine's watch is running (pid " in line for line in lines[1:]))
 
 
 def cut_judged(place, secret):
@@ -264,7 +270,7 @@ def second_part(top, say, run):
         say("the engine's events file seen to grow, within %d s" % EVENTS_BOUND, "%s bytes, then %s bytes" % (
             first, second if second else size(events)), bool(second))
         done = run(installed + ["agent", "status", "--home", state], top)
-        say("agent status, through the installed code", words(*done), status_said(done[0], done[1], state))
+        say("agent status, through the installed code", words(*done), status_said(done[0], done[1], state, True))
         kids = children(table(), pid) if isinstance(pid, int) and pid else []
         say("the engine's watch found as the service's child (the service's pid %s)" % pid,
             "; ".join("pid %s: %s" % (row.get("ProcessId"), row.get("CommandLine")) for row in kids) or "none",
