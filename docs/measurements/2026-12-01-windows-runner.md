@@ -101,3 +101,33 @@ C |   what it printed | [{"InterfaceIndex":12,"InterfaceAlias":"vEthernet (nat)"
 C | getmac /v | exit 0 in 0.29s: "Ethernet 5","Mellanox ConnectX-4 Lx Virtual Ethernet Adapter","<a hardware address>","N/A" ; "Ethernet 4","Microsoft Hyper-V Network Adapter #4","<a hardware address>","\Device\Tcpip_{<an id>}"
 C | uuid.getnode() | a number of 47 bits; its multicast bit False
 ```
+
+## A second reading, for the console's command (ADR-0010 decision 6)
+
+The same day, the same branch and machine (run 46611871909): the system's own tools with a certificate of the
+test's own that no authority signed, served on the machine's own loopback. What it shows: the system's curl
+(8.21.0, Schannel) refuses such a server where no certificate is named (its exit 60) and fetches the file whole
+where the certificate is named to it, also with https alone, no redirect and TLS 1.2 or later asked; the
+system's certutil prints a file's SHA-256 as the second of three lines; the system's tar unpacks a zip into a
+folder given. Not read: PowerShell's own digest command (the probe's command for it failed); a name the
+certificate does not hold (the test's server did not listen there, so nothing was judged); a key pinned in place
+of a certificate. What it printed, masked as above:
+
+```
+the system's own tool there | curl.exe: True
+the system's own tool there | tar.exe: True
+the system's own tool there | certutil.exe: True
+curl --version | curl 8.21.0 (Windows) libcurl/8.21.0 Schannel zlib/1.3.2 WinIDN WinLDAP ; Release-Date: 2026-06-24 ; Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns ldap ldaps mqtt mqtts pop3 pop3s smtp smtps telnet tftp ws wss ; Features: alt-svc AsynchDNS HSTS HTTPS-proxy IDN IPv6 Kerberos Largefile libz SPNEGO SSL SSPI threadsafe Unicode UnixSockets
+an openssl to make the test's certificate (Git's own) | C:\Program Files\Git\usr\bin\openssl.exe
+a certificate of the test's own, signed by no authority | exit 0 
+curl, no certificate named: the system's store alone | exit 60 in 0.25s; the file fetched whole: False; its error stream:  by an authority that is not trusted.
+curl --cacert the test's certificate | exit 0 in 0.27s; the file fetched whole: True; its error stream: nothing
+curl --cacert, the name not in the certificate (the loopback's other name) | exit 7 in 2.03s; the file fetched whole: False; its error stream: curl: (7) Failed to connect to <the loopback's other address and the port> after 2017 ms: Could not connect to server
+curl --cacert --ssl-no-revoke | exit 0 in 0.26s; the file fetched whole: True; its error stream: nothing
+curl --cacert --proto =https --max-redirs 0 --tlsv1.2 | exit 0 in 0.26s; the file fetched whole: True; its error stream: nothing
+certutil -hashfile FILE SHA256 | exit 0; 3 lines; the second is the digest: True; the lines' shapes: sha256 hash of <the probe's folder>\served\bundle.zip: ; <the digest> ; certutil: -hashfile command completed successfully.
+PowerShell Get-FileHash | exit 1 in 3.45s; the digest: False
+tar -xf a zip -C a folder | exit 0 in 0.06s; ['top/app/b.txt', 'top/python/a.txt']; nothing said
+PowerShell's version | exit 0 in 0.19s: 5.1.26100.33822
+ver | Microsoft Windows [Version 10.0.26100.33828]
+```

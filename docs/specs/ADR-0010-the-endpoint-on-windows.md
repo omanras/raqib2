@@ -278,3 +278,32 @@ The packet is docs/review/2026-12-01-P2.2.md. Ruled under D-17; each is the comm
   it starts a new one.
 - E-5 (the fixes are read once more). P2.2b and the Table's own fixes after the readings were not reviewed again
   by themselves. The reviewer of P2.3 reads them.
+
+## Amendment F (the Table, 2026-12-01) - before P2.3: the console's command for Windows
+
+Ruled under D-17; each is the commander's to overrule.
+
+- F-1 (decision 6, measured). The second reading in docs/measurements/2026-12-01-windows-runner.md. The
+  console's command for Windows is built on the system's own curl, certutil and tar, each by its whole path;
+  nothing of the system's checking is turned off, and no PowerShell is needed.
+- F-2 (what the console gives Windows). "Add a machine" gives Windows a script of the command shell, made for
+  this console as Linux's is and held by its digest on the page, shown there and given as a file to the
+  administrator who is signed in. Run by an administrator on the machine, it: makes a folder of its own, new,
+  under that administrator's temporary folder; writes there the console's certificate, the same one Linux's
+  script is pinned to, and the token for one use and one hour; fetches the Windows bundle from the console with
+  that certificate, https alone and no redirect; holds the bundle's SHA-256 against the digest the script
+  carries before anything of it is unpacked; unpacks it; runs the bundle's own install with the console's
+  address, the token's file and the certificate's file; removes its folder; and says each step, stopping in
+  words at the first that fails. The script is made only where the address and the token hold none of the
+  characters the command shell reads for itself. A one-line command that fetches the script by a pinned key is
+  not given for Windows: that was not measured.
+- F-3 (decision 6's last sentence). The server's bundle carries the Windows endpoint's bundle of the same number
+  beside the Linux one's, whole and with its digest in the list; the server's install places it where root alone
+  writes; the console serves it to the script, as it serves Linux's.
+- F-4 (the rig's third part). On GitHub's Windows machine: a console run on the machine's own loopback with a
+  certificate of the test's own, as a stand for the measurement - the server is not built for Windows, and the
+  rig says so. An administrator made, a machine added, the script as the console made it run by the command
+  shell: the bundle fetched and held, installed, enrolled; then the console asked: the endpoint enrolled, heard,
+  its identity said, its lines counted. Then uninstalled and purged. Where the console cannot be run there, that
+  is said and the rig serves the bundle by a stand of its own and installs to wait.
+- F-5 (the review). The reviewer of P2.3 reads P2.2b's fixes and the Table's own after the readings (E-5).
