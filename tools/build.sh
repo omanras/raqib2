@@ -4,7 +4,12 @@
 #   dist/raqib2-<version>-linux-server-cp3XY-<machine>/ a server's: for one CPython version and one machine
 #
 #   PYTHON=python3 tools/build.sh [--python X.Y] [--fetch] [--out DIR] [--wheels DIR]... [--pip-cache DIR]
-#                                 [--lock FILE]
+#                                 [--lock FILE] [--windows-bundle FILE]
+#
+# ADR-0010 F-3: --windows-bundle FILE carries the Windows endpoint's bundle of the same number, made first by the road
+# below (tools/build.sh --windows, its package by --package DIR or --fetch), whole in the server's bundle beside the
+# Linux endpoint's, under endpoint/ with its .sha256, and so in its SHA256SUMS. A server's bundle built without it
+# says that it carries none, and so do its install and its console's page: Windows cannot be added from that console.
 #
 # PYTHON is the Python the tests ran on (the server's dependencies installed in it; the engine is not, its wheel is built from engine/): what the
 # bundles hold is read from it, at the versions installed there. Without --fetch the build reads no network:

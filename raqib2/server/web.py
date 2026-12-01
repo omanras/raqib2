@@ -147,6 +147,7 @@ SEVERITIES = ("high", "medium", "low", "info", "hole")
 CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
        "credential_withdraw": ("administrator",), "factor_required": ("administrator",),
        "factor_reset": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
 TOKEN_BYTES = 32                 # the random part of a token
@@ -158,7 +159,7 @@ SEQ = re.compile(r"[0-9]{1,18}\Z")
 METHODS = ("GET", "HEAD", "POST")
 PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/provider", "/provider/record",
          "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
-         "/enrolment", "/enrolment/add-machine.sh", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
+         "/enrolment", "/enrolment/add-machine.sh", "/enrolment/add-machine.cmd", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
          "/api/v1/beat", "/api/v1/bundle", "/api/v1/script")
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
@@ -464,6 +465,10 @@ class Console:
             self.bundle, self.bundle_said = machine.endpoint_bundle(bundles), None
         except machine.Refused as exc:
             self.bundle, self.bundle_said = None, exc.args[0]
+        try:   # ADR-0010 F-3: the Windows endpoint's bundle, beside Linux's, read once, at its start
+            self.windows, self.windows_said = machine.windows_bundle(bundles), None
+        except machine.Refused as exc:
+            self.windows, self.windows_said = None, exc.args[0]
         self.closed = False
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
@@ -484,6 +489,7 @@ class Console:
                 Route("/endpoint", self.route(self.endpoint, seated=True), methods=["GET", "POST"]),
                 Route("/enrolment", self.route(self.enrolment, seated=True), methods=["GET", "POST"]),
                 Route("/enrolment/add-machine.sh", self.route(self.machine_download, seated=True), methods=["GET"]),
+                Route("/enrolment/add-machine.cmd", self.route(self.windows_download, seated=True), methods=["POST"]),
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
@@ -1190,30 +1196,40 @@ class Console:
                     made, message = "%s.%s" % (seat.tenant, secret), words.TOKEN_MADE
             elif act == "machine":   # ADR-0007 decision 4 and A-1: an address the served certificate names
                 address = field(form, "address", store.NAME)
+                system = field(form, "system", store.WORD)
+                secret = secrets.token_urlsafe(TOKEN_BYTES)
                 try:
-                    if field(form, "system", store.WORD) != "linux":
+                    if system not in SYSTEMS:
                         raise machine.Refused("MACHINE_SYSTEM_WRONG")
-                    offered = self.machine_offered()
+                    offered = self.machine_offered(system)
                     if address not in offered:
                         raise machine.Refused("ADDRESS_NOT_OFFERED")
-                    script = self.machine_script(address)
+                    if system == machine.WINDOWS_SYSTEM:   # ADR-0010 F-2: the script carries the token
+                        script = self.windows_script(address, "%s.%s" % (seat.tenant, secret))
+                    else:
+                        script = self.machine_script(address)
                 except machine.Refused as exc:
                     message, tone, status = getattr(words, exc.args[0]), "alarm", 400
                 else:
-                    secret, fetch = secrets.token_urlsafe(TOKEN_BYTES), secrets.token_urlsafe(TOKEN_BYTES)
-                    digest = store.digest_of(secret)
+                    digest, fetch = store.digest_of(secret), None
+                    if system == "linux":   # A-6: the address of the script, good for the token's hour
+                        fetch = secrets.token_urlsafe(TOKEN_BYTES)
                     self.store.token_add(seat.tenant, digest, written(t + MACHINE_HOURS * 3600), 1, at,
-                                         (seat.account, words.record_machine_token(digest[:MARK], "linux", address)),
-                                         address=address, fetch=store.digest_of(fetch))
+                                         (seat.account, words.record_machine_token(digest[:MARK], system, address)),
+                                         address=address, fetch=store.digest_of(fetch) if fetch else None)
                     made, message = "%s.%s" % (seat.tenant, secret), words.MACHINE_MADE
-                    key = "%s.%s" % (seat.tenant, fetch)
-                    machine_made = {"script": script, "address": address,
-                                    "command": machine.command(address, self.listen[1], self.facts, script, key),
-                                    "digest": hashlib.sha256(script.encode("ascii")).hexdigest(),
-                                    "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode(
-                                        {"address": address}),
-                                    "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
-                                                                   self.bundle["digest"], self.facts["self_issued"])}
+                    machine_made = {"system": system, "script": script, "address": address,
+                                    "digest": hashlib.sha256(script.encode("ascii")).hexdigest()}
+                    if fetch is None:   # ADR-0010 F-2: Windows - no one-line command (not measured)
+                        machine_made["checks"] = words.windows_checks(machine.colons(self.facts["fingerprint"]),
+                                                                      self.windows["digest"])
+                    else:
+                        machine_made.update({
+                            "command": machine.command(address, self.listen[1], self.facts, script,
+                                                       "%s.%s" % (seat.tenant, fetch)),
+                            "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode({"address": address}),
+                            "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
+                                                           self.bundle["digest"], self.facts["self_issued"])})
             elif act == "withdraw":
                 digest = field(form, "token", store.DIGEST)
                 try:
@@ -1254,16 +1270,22 @@ class Console:
             way = words.machine_way(self.facts["self_issued"])
         except machine.Refused as exc:
             offered, machine_said, fingerprint, way = [], getattr(words, exc.args[0]), None, None
+        try:   # ADR-0010 F-2, F-3: Windows is offered where this console can make its script, else said why
+            self.machine_offered(machine.WINDOWS_SYSTEM)
+            windows_said = None
+        except machine.Refused as exc:
+            windows_said = getattr(words, exc.args[0])
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
                          machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint,
-                         offered=offered, way=way)
+                         offered=offered, way=way, windows_said=windows_said)
 
-    def machine_offered(self):
+    def machine_offered(self, system="linux"):
         """ADR-0007 decisions 4, 5 and A-1: the addresses a script may be made for - the names the served
         certificate holds, of their closed form, no loopback - or machine.Refused with the key of its words. Nothing
-        of a request is read here."""
+        of a request is read here. For Windows (ADR-0010 F-2, F-3): the Windows endpoint's bundle held, and a
+        certificate the console made for itself - the one way measured."""
         if self.origin is not None:
             raise machine.Refused("BEHIND_ORIGIN")
         try:
@@ -1274,7 +1296,12 @@ class Console:
             raise machine.Refused("LOOPBACK_ALONE")
         if self.facts is None:
             raise machine.Refused("CERTIFICATE_NOT_READ")
-        if self.bundle is None:
+        if system == machine.WINDOWS_SYSTEM:
+            if self.windows is None:
+                raise machine.Refused(self.windows_said or "NO_WINDOWS_BUNDLE")
+            if self.facts.get("self_issued") is not True:
+                raise machine.Refused("WINDOWS_BY_AUTHORITY")
+        elif self.bundle is None:
             raise machine.Refused(self.bundle_said or "NO_BUNDLE")
         offered = machine.offered(self.facts)
         if not offered:
@@ -1297,6 +1324,35 @@ class Console:
             raise HTTPException(404) from None
         return Response(script.encode("ascii"), media_type="text/x-shellscript; charset=us-ascii", headers={
             "content-disposition": "attachment; filename=%s" % machine.SCRIPT_NAME})
+
+    def windows_script(self, address, token):
+        """ADR-0010 F-2: the script for a Windows machine to reach this console at an address its certificate names
+        (A-1), carrying the token given."""
+        if address not in self.machine_offered(machine.WINDOWS_SYSTEM):
+            raise machine.Refused("ADDRESS_NOT_OFFERED")
+        return machine.windows_script(address, self.listen[1], self.facts, self.windows, token)
+
+    def windows_download(self, request, form, seat):
+        """ADR-0010 F-2: the script for Windows, given as a file, the same bytes as the page shows: posted with the
+        session's value against forged posts, by an administrator of the tenant whose token for one machine it
+        carries - good, made for Windows (an address and no fetch key) - and of the address it was made for. Any
+        other: 404, the same for a token of another tenant as for none."""
+        self.check_post(request, form, seat.form)
+        if seat.role not in CAN["token_add"]:
+            raise HTTPException(403)
+        tenant, _dot, secret = field(form, "token", 200).partition(".")
+        address = field(form, "address", store.NAME)
+        if tenant != seat.tenant or not TOKEN.match(secret):
+            raise HTTPException(404)
+        held = self.store.windows_token(seat.tenant, store.digest_of(secret), now())
+        if held is None or held["address"] != address:
+            raise HTTPException(404)
+        try:
+            script = self.windows_script(address, "%s.%s" % (seat.tenant, secret))
+        except machine.Refused:
+            raise HTTPException(404) from None
+        return Response(script.encode("ascii"), media_type="application/octet-stream", headers={
+            "content-disposition": 'attachment; filename="%s"' % machine.WINDOWS_SCRIPT_NAME})
 
 
     def record(self, request, form, seat):

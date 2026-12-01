@@ -586,8 +586,10 @@ def test_the_page_says_which_of_the_two_ways_holds(reachable, tmp_path):
 def test_a_wrong_password_a_system_not_built_and_a_role_not_an_administrator_make_nothing(reachable):
     s, tenant, c, app = reachable["store"], reachable["tenant"], reachable["client"], reachable["app"]
     assert ask_machine(c, mine="not the password").status_code == 403
-    got = ask_machine(c, system="windows")
+    got = ask_machine(c, system="macos")
     assert got.status_code == 400 and words.MACHINE_SYSTEM_WRONG in html.unescape(got.text)
+    got = ask_machine(c, system="windows")   # ADR-0010 F-3: this console holds no Windows endpoint's bundle
+    assert got.status_code == 400 and words.NO_WINDOWS_BUNDLE in html.unescape(got.text)
     add_account(s, tenant, "alpha-analyst", "analyst")
     other = TestClient(app, base_url=CONSOLE, follow_redirects=False)
     assert sign_in(other, "Alpha organisation", "alpha-analyst").status_code == 303

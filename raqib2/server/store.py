@@ -2197,6 +2197,17 @@ class Store:
                 self._good(at))).first()
         return dict(row._mapping) if row is not None else None
 
+    @_guarded
+    def windows_token(self, tenant, digest, at):
+        """ADR-0010 F-2: the tenant's token for one Windows machine of that digest - an address and no fetch key -
+        good at at: {digest, address}, or None."""
+        _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
+        with self._read() as c:
+            row = c.execute(select(TOKENS.c.digest, TOKENS.c.address).where(
+                TOKENS.c.tenant == tenant, TOKENS.c.digest == digest, TOKENS.c.address.is_not(None),
+                TOKENS.c.fetch.is_(None), self._good(at))).first()
+        return dict(row._mapping) if row is not None else None
+
     @_written
     def token_fetched(self, tenant, digest, at, entry):
         """ADR-0007 A-7: one fetch more of the tenant's good token of that digest, at most FETCHES_MOST, with entry in

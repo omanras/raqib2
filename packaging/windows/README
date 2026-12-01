@@ -77,6 +77,21 @@ A limit (ADR-0010 C-5): a service has no console, so at a Stop the engine's watc
 person's interrupt asks it. The service ends it by the system's hard end (TerminateProcess): the engine's run is
 cut, not closed, and the service's words say so.
 
+From the console (ADR-0010 decision 6, Amendment F)
+---------------------------------------------------
+
+The console's Enrolment page, "Add a machine", Windows, gives a script of the command shell made for that console,
+raqib2-add-machine.cmd, shown with its SHA-256 and given as a file. Run on the machine in a command prompt opened as
+an administrator, it makes a new folder of its own under that administrator's temporary folder; writes there the
+console's certificate and an enrolment token for one use and one hour, which it carries; fetches this bundle from
+the console with the system's own curl by that certificate alone (https alone, no redirect, TLS 1.2 or later; the
+token sent from a file, never on a command line); holds the bundle's SHA-256, by the system's certutil, against the
+one it carries before anything of it is unpacked; unpacks it with the system's tar; runs install.cmd with the
+console's address, the token's file and the certificate's file; and removes its folder. Each step is said; the
+first that fails stops it in words. It is made only for a console whose certificate the console made for itself,
+and only where its address and the token hold no character the command shell reads for itself. No one-line command
+is given for Windows: one that fetches the script by a pinned key was not measured.
+
 Not measured
 ------------
 

@@ -1030,6 +1030,48 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert gone.returncode == 0 and not placed.parent.exists()
 
 
+def test_install_server_places_the_windows_bundle_beside_the_linux_one_or_says_it_carries_none(fx, tmp_path):
+    # ADR-0010 F-3: placed where root alone writes, held to its digest and to the server's bundle's list
+    from test_windows_console import windows_zip
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.3.0-linux-agent", str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    assert ("this server's bundle carries no Windows endpoint's bundle: Windows cannot be added from this console"
+            in done.stdout)
+    path = tmp_path / "win" / (bundle.windows_name("0.3.0") + ".zip")
+    path.parent.mkdir()
+    path.write_bytes(windows_zip("0.3.0"))
+    digest = bundle.carry_windows(str(path), "0.3.0", str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    placed = fx.at("opt", "raqib2", "bundles", path.name)
+    assert placed.read_bytes() == path.read_bytes() and mode(placed) == 0o644 and mode(placed.parent) == 0o755
+    assert (placed.parent / (path.name + ".sha256")).read_text().split()[0] == digest
+    assert "the Windows endpoint's bundle of this number: placed beside it" in done.stdout and digest in done.stdout
+    gone = fx.run("uninstall.sh", "server")
+    assert gone.returncode == 0 and not placed.parent.exists()
+
+
+def test_install_server_refuses_a_windows_bundle_of_another_number_or_not_its_digest(fx, tmp_path):
+    from test_windows_console import windows_zip
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.3.0-linux-agent", str(fx.bundles["server"]))
+    endpoint = fx.bundles["server"] / "endpoint"
+    data = windows_zip("0.3.0")
+    name = bundle.windows_name("0.3.0") + ".zip"
+    (endpoint / name).write_bytes(data)
+    (endpoint / (name + ".sha256")).write_text("%s  %s\n" % ("00" * 32, name))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "the Windows endpoint's bundle does not match its digest" in done.stderr
+    (endpoint / name).rename(endpoint / "raqib2-0.2.0-windows-agent-x64.zip")
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "raqib2-0.2.0-windows-agent-x64.zip, is not of its number 0.3.0" in done.stderr
+    assert not fx.at("opt", "raqib2", "bundles").exists()
+
+
 def test_install_server_refuses_a_bundle_folder_not_its_own_another_number_or_not_its_digest(fx):
     bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.2.0-linux-agent", str(fx.bundles["server"]))
     fx.sums("server")

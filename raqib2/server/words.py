@@ -386,13 +386,14 @@ ORIGIN_NONE = "The console has not kept the address it heard this endpoint from 
 # ADR-0007 decisions 4 and 5: installing an endpoint from the console
 ADD_MACHINE = "Add a machine"
 ADD_MACHINE_SAYS = ("Give another machine of the network its agent. Name its system: the console makes a token good "
-                    "for one use and for one hour, and a short script made for this console. Run the script as root "
-                    "on that machine; it asks there for the token, which never stands on a command line.")
+                    "for one use and for one hour, and a short script made for this console. On Linux, run the script "
+                    "as root on that machine; it asks there for the token, which never stands on a command line. On "
+                    "Windows, run it in a command prompt opened as an administrator; it carries the token itself.")
 MACHINE_SYSTEM = "Its system"
 MACHINE_LINUX = "Linux"
-MACHINE_WINDOWS = "Windows: not built yet"
+MACHINE_WINDOWS = "Windows"
 MACHINE_MAKE = "Make the token and the script"
-MACHINE_SYSTEM_WRONG = "Only Linux is built; Windows is not built yet. Nothing was made."
+MACHINE_SYSTEM_WRONG = "That is not a system this page offers (Linux, Windows). Nothing was made."
 MACHINE_MADE = ("A token was made for one machine - one use, one hour - and the act is in the record. The token is "
                 "shown this once.")
 MACHINE_TOKEN = "The token: type it on that machine when the script asks for it"
@@ -488,6 +489,57 @@ def machine_way(self_issued):
     return ("The certificate this console serves is of an authority: the script checks the console by that machine's "
             "own store and by its fingerprint, and the agent verifies the console by that store; a certificate an "
             "earlier install kept there is removed.")
+
+
+# ADR-0010 decision 6, Amendment F: Windows from the console
+NO_WINDOWS_BUNDLE = ("Windows cannot be added from this console: it holds no Windows endpoint's bundle of its number - "
+                     "its server's bundle carries none. Build it with tools/build.sh --windows, give it to the "
+                     "server's build by --windows-bundle FILE, and install the server's bundle again; or run the "
+                     "console with --bundles DIR, a folder that also holds raqib2-VERSION-windows-agent-x64.zip and "
+                     "its .sha256.")
+WINDOWS_BUNDLE_DIFFERS = ("The Windows endpoint's bundle this console holds does not match its digest: no script is "
+                          "made for Windows. Install the server's bundle of this number again.")
+WINDOWS_BY_AUTHORITY = ("Windows cannot be added from this console by its script: the certificate it serves is of an "
+                        "authority, and the script for Windows is made only for a certificate the console made for "
+                        "itself, named to the system's curl as the one it trusts. That way alone was measured; a "
+                        "console's certificate checked by Windows' own store was not.")
+WINDOWS_NOT_PLAIN = ("No script for Windows is made: a value it would carry holds a character the command shell reads "
+                     "for itself, or the certificate is not plain lines of base64 between its two markers. Nothing "
+                     "was made.")
+MACHINE_WINDOWS_TOKEN = ("The token is written in the script, which is shown here this once: keep the file as you "
+                         "would keep the token, and let it end with its hour.")
+MACHINE_WINDOWS_SAYS = ("Save the script on that machine as raqib2-add-machine.cmd, open a command prompt as an "
+                        "administrator, and run it there. It makes a new folder of its own under that administrator's "
+                        "temporary folder and writes there the console's certificate and the token; fetches the "
+                        "Windows bundle from this console with the system's own curl, by that certificate alone, "
+                        "https alone and no redirect; holds the bundle's SHA-256, by the system's certutil, against "
+                        "the one written in it before anything of the bundle is unpacked; unpacks it with the "
+                        "system's tar; runs the bundle's own install.cmd with this console's address, the token's "
+                        "file and the certificate's file; and removes its folder. It says each step, and stops in "
+                        "words at the first that fails. No PowerShell is used.")
+MACHINE_WINDOWS_DOWNLOAD = "Download the script (raqib2-add-machine.cmd)"
+MACHINE_WINDOWS_MEASURED = ("No one-line command is given for Windows: a command that fetches the script by a pinned "
+                            "key was not measured. What was measured, on GitHub's Windows machine (Windows Server "
+                            "2025): the system's curl refuses a console whose certificate no authority signed unless "
+                            "that certificate is named to it, and then fetches the file whole; certutil gives a "
+                            "file's SHA-256 as the second of three lines; tar unpacks a zip; the bundle installs the "
+                            "service, which runs as the system's account. Not measured: Windows 10 and 11, a machine "
+                            "that is not GitHub's, and this script against a console over a network.")
+
+
+def windows_checks(fingerprint, digest):
+    return ("The script names this console's certificate to the system's curl as the one certificate it trusts (its "
+            "SHA-256 fingerprint %s), and refuses the Windows bundle unless its SHA-256 is %s." % (fingerprint,
+                                                                                                    digest))
+
+
+def windows_digest(digest):
+    return ("The script's SHA-256 - check the file saved on that machine against it there, by certutil -hashfile "
+            "raqib2-add-machine.cmd SHA256: %s" % digest)
+
+
+def record_windows_bundle_fetched(mark):
+    return "the Windows endpoint's bundle fetched with the token %s..." % mark
 
 
 def machine_digest(digest):

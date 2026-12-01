@@ -32,7 +32,9 @@
 #
 # ADR-0007 decision 5: the server's bundle carries the endpoint's bundle of the same number under endpoint/ (a tar
 # file and its .sha256); it is checked against its digest, placed in /opt/raqib2/bundles (root's), and the
-# console is run with --bundles there, so that its Enrolment page gives other machines their agent. A
+# console is run with --bundles there, so that its Enrolment page gives other machines their agent. ADR-0010 F-3: the
+# Windows endpoint's bundle of the same number (a zip and its .sha256), where it carries one, is checked and placed
+# beside it the same way; where it carries none, that is said, and Windows cannot be added from the console. A
 # bundle that carries none is said, and the console's page says what to give it. A-2: it lies in /opt/raqib2/bundles,
 # root's own, outside the state: the service reads it and root alone writes it.
 #
@@ -497,6 +499,18 @@ main() {
     for file in "$b/endpoint/"*.tar; do
         if [ -f "$file" ]; then agent_tar=$file; fi
     done
+    # ADR-0010 F-3: the Windows endpoint's bundle of the same number, where the server's carries it, beside it
+    win_zip=""
+    for file in "$b/endpoint/"*.zip; do
+        if [ -f "$file" ]; then win_zip=$file; fi
+    done
+    if [ -n "$win_zip" ]; then
+        [ -n "$agent_tar" ] || refuse "the server's bundle carries a Windows endpoint's bundle and no Linux one's"
+        zip_name=${win_zip##*/}
+        [ "$zip_name" = "raqib2-$version-windows-agent-x64.zip" ] || refuse "the Windows endpoint's bundle the server's carries, $zip_name, is not of its number $version"
+        read -r zip_sum _rest < "$win_zip.sha256" || refuse "the Windows endpoint's bundle carries no digest beside it"
+        [ "$(sha256sum -- "$win_zip" | cut -d ' ' -f 1)" = "$zip_sum" ] || refuse "the Windows endpoint's bundle does not match its digest"
+    fi
     if [ -n "$agent_tar" ]; then
         tar_name=${agent_tar##*/}
         [ "$tar_name" = "raqib2-$version-linux-agent.tar" ] || refuse "the endpoint's bundle the server's carries, $tar_name, is not of its number $version"
@@ -506,6 +520,10 @@ main() {
         new=$(mktemp -d "$r/opt/raqib2/.bundles.new.XXXXXX")
         cp -- "$agent_tar" "$agent_tar.sha256" "$new/"
         chmod 644 "$new/$tar_name" "$new/$tar_name.sha256"
+        if [ -n "$win_zip" ]; then
+            cp -- "$win_zip" "$win_zip.sha256" "$new/"
+            chmod 644 "$new/$zip_name" "$new/$zip_name.sha256"
+        fi
         chmod 755 "$new"
         if [ -e "$bundles" ]; then rm -rf -- "$bundles"; fi
         mv -- "$new" "$bundles"
@@ -515,6 +533,11 @@ main() {
             say "the endpoint's bundle of this number: placed in $bundles (root's, 0755, its files 0644: the console reads them, root alone writes them; SHA-256 $tar_sum)"
         else
             say "the endpoint's bundle of this number: placed in $bundles (0755, its files 0644; the runner's here, root's at the real root; SHA-256 $tar_sum)"
+        fi
+        if [ -n "$win_zip" ]; then
+            say "the Windows endpoint's bundle of this number: placed beside it in $bundles (0644; SHA-256 $zip_sum): the console's Enrolment page offers Windows"
+        else
+            say "this server's bundle carries no Windows endpoint's bundle: Windows cannot be added from this console (tools/build.sh --windows-bundle FILE carries one)"
         fi
     else
         say "this server's bundle carries no endpoint's bundle: the console's Enrolment page says what to give it"

@@ -18,10 +18,13 @@ Python is one with the `server` and `test` extras of pyproject.toml installed:
     PYTHON=python tools/gate.sh
     PYTHON=python tools/build.sh [--python 3.14 --fetch]
     PYTHON=python tools/build.sh --windows (--fetch | --package DIR)   # the Windows endpoint's bundle (ADR-0010)
+    PYTHON=python tools/build.sh --windows-bundle dist/raqib2-VERSION-windows-agent-x64.zip   # carried (F-3)
 
 On Windows, from the bundle unpacked, in a shell opened as an administrator (ADR-0010 C-4; its README says each
 step): `install.cmd --server URL --token-file FILE [--ca FILE | --system-store]` or `install.cmd --later`, and
-`uninstall.cmd [--purge]`.
+`uninstall.cmd [--purge]`. Or from the console (ADR-0010 Amendment F): "Add a machine", Windows, gives a script
+of the command shell, raqib2-add-machine.cmd, to run there as an administrator; the server's bundle must carry the
+Windows endpoint's (`--windows-bundle`), and the console's certificate be one it made for itself.
 
 Status: design. Nothing here runs yet. Start with:
 
