@@ -490,7 +490,8 @@ def test_the_folder_for_programs_data_is_filled_in_from_the_system_s_own_folder_
     m.env["SystemDrive"] = "/a-drive-the-prompt-named"
     m.registry_ = {"ProgramData": ("%SystemDrive%/pd", wininstall.REG_EXPAND_SZ)}
     assert wininstall.filled(m, "ProgramData", "%SystemDrive%/pd") == str(tmp_path) + "/pd"
-    assert wininstall.places(m)[1] == os.path.join(str(tmp_path / "pd"), "Raqib2")
+    # the value's own stroke is kept as the registry gave it (read red on GitHub's Windows, where the two differ)
+    assert wininstall.places(m)[1] == os.path.join(str(tmp_path) + "/pd", "Raqib2")
     assert wininstall.filled(m, "ProgramData", "/plain") == "/plain"
 
 

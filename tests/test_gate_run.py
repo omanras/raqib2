@@ -151,7 +151,9 @@ def test_the_thread_that_ran_the_test_is_printed_first_wherever_it_lies_in_the_d
     assert gate.error_lines(current)[2] == "| Current thread 0x00007f0000000002 (most recent call first):"
 
 
-def test_the_engine_s_run_is_kept_as_ours_and_printed_where_it_is_not_green(make_tree, green_kwargs):
+def test_the_engine_s_run_is_kept_as_ours_and_printed_where_it_is_not_green(make_tree, green_kwargs, monkeypatch):
+    # ADR-0001 D-4: this test speaks of Linux, where the engine's own run is made (read red on GitHub's Windows)
+    monkeypatch.setattr(sys, "platform", "linux")
     root = make_tree(dict(CLEAN, **{"engine/tests/test_e.py": "def test_e():\n    pass\n"}))
     green_kwargs["engine_runner"] = lambda root: (1, "..\n", WAITED)
     green_kwargs["differs"] = lambda root: (True, "made-up")
