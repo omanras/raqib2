@@ -445,7 +445,7 @@ def test_writers_at_once_are_one_after_another_and_no_line_is_judged_against_a_s
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(120)
         assert failures == []
         rows = s.events(tenant)
         assert [r["seq"] for r in rows] == list(range(1, 25))
@@ -665,7 +665,7 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(120)
         assert got.count(tenant) == 1 and len(got) == 6
         assert len(s.accounts(tenant)) == 1 and len(s.record(tenant)) == 1
 
@@ -750,7 +750,7 @@ def test_attempts_at_once_cannot_all_pass(url):
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(120)
         assert waits.count(0) == 3 and waits.count(5) == 7
 
 

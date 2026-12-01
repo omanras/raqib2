@@ -32,7 +32,7 @@ def git_env():
 
 
 def git(*args, stdin=None):
-    done = subprocess.run(["git"] + list(args), check=True, capture_output=True, env=git_env(), input=stdin)
+    done = subprocess.run(["git"] + list(args), check=True, capture_output=True, env=git_env(), input=stdin, timeout=300)
     return done.stdout.decode("ascii").strip()
 
 

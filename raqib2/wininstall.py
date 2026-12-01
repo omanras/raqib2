@@ -33,6 +33,7 @@ folder - only where it is a folder, not a link, and holds the install's mark; th
 `--purge` removed too, only where it is judged ours as D-7 judges. Every call of the system is a seam (Machine)."""
 
 import hashlib
+import base64
 import os
 import re
 import platform
@@ -76,6 +77,31 @@ class Machine:
 
     def getenv(self, name):
         return os.environ.get(name)
+
+    def registry(self, key, value):
+        """G-4: (data, type) of a value under HKEY_LOCAL_MACHINE, read by the standard library's winreg."""
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as handle:
+            return winreg.QueryValueEx(handle, value)
+
+    def expand(self, text):
+        import winreg
+        return winreg.ExpandEnvironmentStrings(text)
+
+    def ours(self, path):
+        """G-4: None where the folder's owner and list are ours - the system's and administrators' alone (winlist,
+        own=None, and owner_trusted) - else the words."""
+        answer, text, owner = winlist.judge_path(path, secret=False, own=None, reader=agent.READ_LIST)
+        if answer is not None:
+            return answer
+        try:
+            short = winlist.parse(text)["owner"]
+        except Exception:
+            short = None
+        if not owner_trusted(short, owner):
+            return "is owned by %s, not by the system, administrators or the machine's built-in administrator" % (
+                owner or short)
+        return None
 
     def whole(self, text):
         return winsvc.drive_path(text)
@@ -174,15 +200,46 @@ def listed(top):
     return found
 
 
+REG_SZ, REG_EXPAND_SZ = 1, 2   # the registry's types of a text, and of a text with references to expand
+REGISTRY = (("ProgramFiles", r"SOFTWARE\Microsoft\Windows\CurrentVersion", "ProgramFilesDir"),
+            ("ProgramData", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList", "ProgramData"))
+
+
 def places(m):
-    """(the code's folder, the state's folder) from the environment, or Fault."""
+    """(the code's folder, the state's folder), or Fault. G-4: each folder is read from the system's own registry
+    (HKEY_LOCAL_MACHINE, REGISTRY: a REG_SZ taken as it is, a REG_EXPAND_SZ expanded by the system's call, any other
+    type refused), and the install refuses where the environment's ProgramFiles or ProgramData names another."""
     got = []
-    for name in ("ProgramFiles", "ProgramData"):
-        base = m.whole(m.getenv(name))
+    for name, key, value in REGISTRY:
+        try:
+            data, kind = m.registry(key, value)
+        except (OSError, ImportError, ValueError) as exc:
+            raise Fault("the system's registry could not be read for the folder of %s (HKEY_LOCAL_MACHINE\\%s, %s): "
+                        "%s" % (name, key, value, type(exc).__name__)) from None
+        if kind == REG_EXPAND_SZ and isinstance(data, str):
+            data = m.expand(data)
+        elif kind != REG_SZ or not isinstance(data, str):
+            raise Fault("the system's registry gives the folder of %s (HKEY_LOCAL_MACHINE\\%s, %s) as a value of "
+                        "type %r, not a text: refused" % (name, key, value, kind))
+        base = m.whole(data)
         if base is None:
-            raise Fault("the folder the environment names %s is not there, or is not a whole path of a drive" % name)
+            raise Fault("the folder the system's registry names for %s, %r, is not a whole path of a drive" % (
+                name, bounded(data)))
+        said = m.whole(m.getenv(name))
+        if said is None or os.path.normcase(said) != os.path.normcase(base):
+            raise Fault("the environment names %s %r, not the folder the system's registry names, %r: refused (G-4: "
+                        "the folders are the system's, not the environment's)" % (name, bounded(m.getenv(name) or
+                                                                                              ""), base))
         got.append(os.path.join(base, PLACE))
     return tuple(got)
+
+
+def same_folder(one, other):
+    """G-4: whether two paths are the same folder by what they are (os.path.samefile), not by their spelling."""
+    try:
+        return os.path.samefile(one, other)
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def system_checked(m, say):
@@ -319,8 +376,47 @@ def copied(top, code, say):
             if left else "", MARK_NAME))
 
 
-def ca_copied(given, state):
-    """D-1: the console's certificates copied into the state's folder, judged as written by ours alone: its path."""
+CA_BLOCKS_MOST = 16   # G-8: the certificates a --ca file may hold
+
+
+def ca_text_judged(data):
+    """G-8: None where data is PEM CERTIFICATE blocks alone - each its two marker lines and plain lines of base64
+    that decode, at most CA_BLOCKS_MOST, nothing else but empty lines between them - else the words."""
+    try:
+        lines = data.decode("ascii").replace("\r\n", "\n").split("\n")
+    except UnicodeDecodeError:
+        return "holds bytes that are not ASCII"
+    while lines and not lines[-1].strip():
+        lines.pop()
+    blocks, body = 0, None
+    for line in lines:
+        if body is None:
+            if line == "-----BEGIN CERTIFICATE-----":
+                body = []
+            elif line.strip():
+                return "holds a line that is not of a certificate"
+        elif line == "-----END CERTIFICATE-----":
+            try:
+                if not body or not base64.b64decode("".join(body), validate=True):
+                    return "holds a certificate with no body"
+            except ValueError:
+                return "holds a certificate whose lines are not plain base64"
+            blocks, body = blocks + 1, None
+            if blocks > CA_BLOCKS_MOST:
+                return "holds more than %d certificates" % CA_BLOCKS_MOST
+        elif not re.match(r"[A-Za-z0-9+/]{1,76}={0,2}\Z", line):
+            return "holds a line inside a certificate that is not plain base64"
+        else:
+            body.append(line)
+    if body is not None:
+        return "holds a certificate with no end"
+    return None if blocks else "holds no certificate"
+
+
+def ca_copied(given, state, kept=False):
+    """D-1: the console's certificates copied into the state's folder, judged as written by ours alone: its path.
+    G-8: certificates alone, a bounded number; where the state's folder was there before (kept) and holds a copy that
+    differs, refused before anything is copied: a kept enrolment names it."""
     try:
         st = os.stat(given)
         if not stat.S_ISREG(st.st_mode):
@@ -331,7 +427,22 @@ def ca_copied(given, state):
         raise Fault("--ca %s could not be read (%s)" % (given, type(exc).__name__)) from None
     if len(data) > CA_MOST or b"-----BEGIN CERTIFICATE-----" not in data:
         raise Fault("--ca %s is not a file of certificates (PEM) of at most %d bytes" % (given, CA_MOST))
+    why = ca_text_judged(data)
+    if why is not None:
+        raise Fault("--ca %s %s: only certificates (PEM), at most %d, and nothing else: refused" % (
+            given, why, CA_BLOCKS_MOST))
     copy = os.path.join(state, CA_NAME)
+    if kept and os.path.lexists(copy):
+        try:
+            with open(copy, "rb") as handle:
+                before = handle.read(CA_MOST + 1)
+        except OSError as exc:
+            raise Fault("the kept %s could not be read (%s): nothing is replaced: refused" % (
+                copy, type(exc).__name__)) from None
+        if before != data:
+            raise Fault("the state's folder was there before and holds %s, which differs from --ca %s: a kept "
+                        "enrolment names it, so nothing is replaced: refused (uninstall --purge first, or give the "
+                        "same file)" % (copy, given))
     agent.write_private(copy, data)
     answer, _text, _owner = winlist.judge_path(copy, secret=False, own=None, reader=agent.READ_LIST)
     if answer is not None:
@@ -368,15 +479,21 @@ def install(args, m=None, say=print):
     enrolled, state_made, state = False, False, None
 
     def undo():
+        faults = {}
         for what, how in reversed(made):
             try:
                 fault = how()
             except Exception as exc:
                 fault = type(exc).__name__
+            faults[what] = fault
             say("undone: %s%s" % (what, " removed" if not fault else ": NOT removed (%s)" % fault))
-        if enrolled and state_made:
-            say("the credential the server issued was in the state's folder removed: withdraw it on this endpoint's "
+        state_gone = state_made and not faults.get("the state's folder %s" % state, "not undone")
+        if enrolled and state_gone:
+            say("the credential the server issued was in the state's folder, removed: withdraw it on this endpoint's "
                 "page in the console")
+        elif enrolled and state_made:   # G-8: an undo says what it did, never more
+            say("the credential the server issued is in the state's folder %s, which was NOT removed: remove it, and "
+                "withdraw the credential on this endpoint's page in the console" % state)
         elif enrolled:
             say("the enrolment made here is kept in %s (there before this install, so not removed): its credential "
                 "is there; uninstall --purge removes it, and the console withdraws it" % state)
@@ -420,10 +537,11 @@ def install(args, m=None, say=print):
             say("2. the places: the code %s (made); the state %s, %s" % (code, state, said))
             copied(m.bundle(), code, say)
             try:
-                count = agent.code_judged([os.path.join(code, "app"), os.path.join(code, "python")])
+                count = agent.code_judged([os.path.join(code, "app"), os.path.join(code, "python")], own=None)
             except agent.Fault as exc:
                 raise Fault("the code copied was refused by its judging: %s" % exc)
-            say("4. the code judged whole from its new place: %d things, none that another may write" % count)
+            say("4. the code judged whole from its new place, as the service will - the system and administrators "
+                "alone: %d things, none that another may write" % count)
             services.make(command, lambda words: say("5. " + words))
             made.append(("the service %s" % winsvc.NAME, lambda: removed_service(services)))
             python, app = os.path.join(code, "python", "python.exe"), os.path.join(code, "app")
@@ -435,9 +553,10 @@ def install(args, m=None, say=print):
                 ca = None
                 if args.ca:
                     copy = os.path.join(state, CA_NAME)
-                    if not state_made:
+                    there = os.path.lexists(copy)
+                    ca = ca_copied(args.ca, state, kept=not state_made)
+                    if not state_made and not there:   # G-8: a copy kept before (the same bytes) is never undone
                         made.append(("the certificates' copy %s" % copy, lambda: removed_file(copy)))
-                    ca = ca_copied(args.ca, state)
                     say("6. the console's certificates copied into the state's folder, as %s, judged written by "
                         "ours alone" % ca)
                 elif args.system_store:
@@ -523,7 +642,8 @@ def uninstall(args, m=None, say=print):
     try:
         system_checked(m, say)
         code, state = places(m)
-        if under(m.code(), code) or os.path.normcase(m.code()) == os.path.normcase(code):
+        if (under(m.code(), code) or os.path.normcase(m.code()) == os.path.normcase(code)
+                or same_folder(m.code(), code) or same_folder(os.path.dirname(m.code()), code)):
             raise Fault("this runs from the installed copy (%s): run uninstall from the unpacked bundle" % m.code())
         services = m.services()
         got = services.read()
@@ -553,7 +673,7 @@ def uninstall(args, m=None, say=print):
         else:
             say("4. the service %s: not there (%d)" % (winsvc.NAME, winsvc.NOT_THERE))
         if os.path.lexists(code):
-            fault = marked(code)
+            fault = marked(code) or m.ours(code)   # G-4: its mark, and its owner and list ours too
             if fault is not None:
                 raise Fault("the code's folder %s %s: it is not removed" % (code, fault))
             fault = removed(code)

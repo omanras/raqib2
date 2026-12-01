@@ -502,7 +502,10 @@ main() {
     # ADR-0010 F-3: the Windows endpoint's bundle of the same number, where the server's carries it, beside it
     win_zip=""
     for file in "$b/endpoint/"*.zip; do
-        if [ -f "$file" ]; then win_zip=$file; fi
+        if [ -f "$file" ] || [ -L "$file" ]; then
+            [ -z "$win_zip" ] || refuse "the server's bundle carries more than one Windows endpoint's bundle under endpoint/: $win_zip and $file"
+            win_zip=$file
+        fi
     done
     if [ -n "$win_zip" ]; then
         [ -n "$agent_tar" ] || refuse "the server's bundle carries a Windows endpoint's bundle and no Linux one's"

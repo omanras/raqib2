@@ -9,8 +9,10 @@ Two bundles, apart:
 ADR-0007 decision 5: a server's bundle carries the endpoint's bundle of the same number, whole, as one tar file under
 endpoint/ (its members in a fixed order, owned by root, of fixed modes and time: the same bytes from the same
 tree), with its digest beside it (NAME.tar.sha256); install-server.sh places both in the console's state.
-ADR-0010 F-3: with --windows-bundle FILE it carries the Windows endpoint's bundle of the same number beside it, whole
-(NAME.zip and NAME.zip.sha256, made first by --windows); without it the build says that it carries none.
+ADR-0010 F-3, G-7: with --windows-bundle FILE it carries the Windows endpoint's bundle of the same number beside it,
+whole (NAME.zip, made first by --windows, which writes no digest of it): its digest, NAME.zip.sha256, is made here, at
+the carry, of the bytes read then - nothing holds them to what --windows made but the build that runs both. Without
+it the build says that it carries none.
 Each holds wheels/, WHEELS (the plain names of the wheels its install takes, in order), TARGET (the Python and the
 machine its wheels are for, or "any") and SHA256SUMS of every other file. No signature (open decision O-5).
 
@@ -516,10 +518,12 @@ def carry_endpoint(agent_work, agent_name, server_work):
 
 
 def carry_windows(path, version, server_work):
-    """ADR-0010 F-3: the Windows endpoint's bundle of the same number, built by tools/build.sh --windows and given by
-    --windows-bundle FILE, carried whole into the server's beside the Linux one's, with its digest: read once, of its
-    one name, a zip whose every member lies under its one folder and that holds its install.cmd. Returns the
-    digest; Refused in words for anything else."""
+    """ADR-0010 F-3, G-7: the Windows endpoint's bundle of the same number, built by tools/build.sh --windows and given
+    by --windows-bundle FILE, carried whole into the server's beside the Linux one's, with its digest - made HERE, at
+    the carry, of the bytes read once (--windows writes none): of its one name, a zip whose every member's name is
+    plain whole (name_checked: each part a plain name, no `..`, no root, no drive, no back slash, none twice) and
+    lies under its one folder, and that holds its install.cmd. Returns the digest; Refused in words for anything
+    else."""
     name = windows_name(version) + ".zip"
     if os.path.basename(path) != name:
         raise Refused("--windows-bundle %s: not the Windows endpoint's bundle of this number, %s" % (path, name))
@@ -533,6 +537,9 @@ def carry_windows(path, version, server_work):
             names = archive.namelist()
     except (zipfile.BadZipFile, ValueError):
         raise Refused("--windows-bundle %s: not a zip" % path) from None
+    seen = set()
+    for member in names:
+        name_checked(member.rstrip("/"), seen, "--windows-bundle %s" % path)
     if not names or any(not n.startswith(top) for n in names) or top + "install.cmd" not in names:
         raise Refused("--windows-bundle %s: not the Windows endpoint's bundle: its members do not all lie under %s, "
                       "or it holds no install.cmd" % (path, top))
@@ -828,6 +835,9 @@ def main(argv=None):
                      "--windows, carried in the server's (ADR-0010 F-3)")
     args = top.parse_args(argv)
     try:
+        if args.windows and args.windows_bundle:
+            raise Refused("--windows makes the Windows endpoint's bundle; --windows-bundle FILE carries one in a "
+                          "server's: give one of them, not both")
         if args.windows:
             if args.address:
                 name, version, _digest = python_lock_read(args.python_lock or os.path.join(args.tree, *PYTHON_LOCK))

@@ -67,6 +67,7 @@
 <label><input type="radio" name="system" value="linux" checked> {{ w.MACHINE_LINUX }}</label>
 <label><input type="radio" name="system" value="windows"{% if windows_said %} disabled{% endif %}> {{ w.MACHINE_WINDOWS }}</label>
 {% if windows_said %}<p class="quiet">{{ windows_said }}</p>{% endif %}
+{% if windows_way %}<p class="quiet">{{ windows_way }}</p>{% endif %}
 </fieldset>
 <label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>

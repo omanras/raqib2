@@ -6,6 +6,7 @@ import hashlib
 import html
 import io
 import json
+import os
 import pathlib
 import re
 import threading
@@ -26,7 +27,7 @@ ROOT = bundle.TREE
 VERSION = "1.2.3"
 TOKEN = "0123456789abcdef0123456789abcdef.Abc-_defghijklmnopqrstuvwxyz0123456789ABCDEFGH"
 DIGEST = "ab" * 32
-FIXED_DIGEST = "d0644955c63a10f67190948b53bb50a6cea102dfe738980f65e14fb4aed2d71f"
+FIXED_DIGEST = "dc44ea7bdaafbbd199c533e86cd4802eb8bee3d900e5eebbb808d85e8bd065e1"
 WINDOWS_ZIP = None   # made once by windows_zip()
 
 
@@ -63,66 +64,101 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
     assert script == fixed(tmp_path)   # pure: the same facts, the same bytes
     assert data.endswith(b"exit /b %CODE%\r\n") and b"\n" not in data.replace(b"\r\n", b"")
     lines = script.split("\r\n")
-    assert lines[:2] == ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion"]
+    assert lines[:2] == ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion"] and "" not in lines[:-1]
     for line in (
             '"%SystemRoot%\\System32\\net.exe" session >nul 2>nul',
-            'if not defined TEMP goto :no_folder',
-            'set "W=%TEMP%\\raqib2-add-machine-%RANDOM%%RANDOM%"',
+            'if not defined ProgramFiles goto :no_folder',
+            'set "W=%ProgramFiles%\\Raqib2-add-machine-%RANDOM%%RANDOM%"',
             'mkdir "%W%" 2>nul',
+            '"%SystemRoot%\\System32\\icacls.exe" "%W%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" '
+            '"*S-1-5-32-544:(OI)(CI)F" >nul',
+            '"%SystemRoot%\\System32\\icacls.exe" "%W%" /setowner "*S-1-5-32-544" >nul',
+            'dir /b /a "%W%" >nul 2>nul',
             '>>"%W%\\console.crt" echo -----BEGIN CERTIFICATE-----',
             '>>"%W%\\console.crt" echo MIIBqDCCAU2gAwIBAgIUPOFT3XXUVKd4biGMxH3InyPLrhIwCgYIKoZIzj0EAwIw',
             '>>"%W%\\console.crt" echo -----END CERTIFICATE-----',
             '>>"%W%\\token.txt" echo ' + TOKEN,
             '>>"%W%\\header.txt" echo Authorization: Bearer ' + TOKEN,
-            '"%SystemRoot%\\System32\\curl.exe" --silent --show-error --fail --proto =https --max-redirs 0 --tlsv1.2 '
-            '--cacert "%W%\\console.crt" --header "@%W%\\header.txt" --output "%W%\\bundle.zip" '
+            '"%SystemRoot%\\System32\\findstr.exe" /x /c:"-----END CERTIFICATE-----" "%W%\\console.crt" >nul',
+            '"%SystemRoot%\\System32\\findstr.exe" /r "." "%W%\\token.txt" >nul',
+            '"%SystemRoot%\\System32\\findstr.exe" /r "." "%W%\\header.txt" >nul',
+            '"%SystemRoot%\\System32\\curl.exe" --disable --silent --show-error --fail --proto =https --max-redirs 0 '
+            '--tlsv1.2 --cacert "%W%\\console.crt" --header "@%W%\\header.txt" --output "%W%\\bundle.zip" '
             '"https://console.example:8443/api/v1/bundle?system=windows"',
             '"%SystemRoot%\\System32\\certutil.exe" -hashfile "%W%\\bundle.zip" SHA256 >"%W%\\digest.txt"',
             '"%SystemRoot%\\System32\\findstr.exe" /i /x /c:"' + DIGEST + '" "%W%\\digest.txt" >nul',
             '"%SystemRoot%\\System32\\tar.exe" -xf "%W%\\bundle.zip" -C "%W%\\b"',
-            'call "%W%\\b\\raqib2-1.2.3-windows-agent-x64\\install.cmd" --server "https://console.example:8443" '
-            '--token-file "%W%\\token.txt" --ca "%W%\\console.crt"',
-            'rmdir /s /q "%W%"'):
+            '"%W%\\b\\raqib2-1.2.3-windows-agent-x64\\python\\python.exe" "%W%\\b\\raqib2-1.2.3-windows-agent-x64\\app" '
+            'agent install --server "https://console.example:8443" --token-file "%W%\\token.txt" --ca '
+            '"%W%\\console.crt"',
+            'set "CODE=%ERRORLEVEL%"',
+            'rmdir /s /q "%W%"',
+            'if "%CODE%"=="0" set "CODE=7"'):
         assert line in lines, line
-    # F-2's order: elevated, the folder, the certificate and the token, the fetch, the digest before the unpacking,
-    # the install, the folder removed - each step said in one line before it
+    # G-2: curl's first argument is --disable, the one place curl takes it
+    (curl,) = [line for line in lines if "curl.exe" in line]
+    assert curl.split(" ")[1] == "--disable"
+    # F-2, G-1's order: elevated; the folder made, closed and seen empty before anything is written; each file read
+    # back; the fetch; the digest before the unpacking; the bundle's own interpreter; the folder removed
     order = [lines.index(line) for line in lines if line.startswith((
-        '"%SystemRoot%\\System32\\net.exe"', 'mkdir "%W%" ', '>>"%W%\\console.crt" echo -----BEGIN',
-        '>>"%W%\\token.txt"', '"%SystemRoot%\\System32\\curl.exe"', '"%SystemRoot%\\System32\\certutil.exe"',
-        '"%SystemRoot%\\System32\\findstr.exe"', '"%SystemRoot%\\System32\\tar.exe"', 'call ', 'rmdir '))]
-    assert order == sorted(order) and len(order) == 10
+        '"%SystemRoot%\\System32\\net.exe"', 'mkdir "%W%" ', '"%SystemRoot%\\System32\\icacls.exe" "%W%" /inh',
+        '"%SystemRoot%\\System32\\icacls.exe" "%W%" /setowner', 'dir /b /a', '>>"%W%\\console.crt" echo -----BEGIN',
+        '>>"%W%\\token.txt"', '"%SystemRoot%\\System32\\findstr.exe" /x /c:"-----END',
+        '"%SystemRoot%\\System32\\curl.exe"', '"%SystemRoot%\\System32\\certutil.exe"',
+        '"%SystemRoot%\\System32\\findstr.exe" /i', '"%SystemRoot%\\System32\\tar.exe"', '"%W%\\b\\', 'rmdir '))]
+    assert order == sorted(order) and len(order) == 14
     said = [line for line in lines if line.startswith("echo raqib2 add-machine: ") and line[25:26].isdigit()]
     assert [line[25:27] for line in said] == ["1.", "2.", "3.", "4.", "5.", "6.", "7.", "8."]
+    # G-3: every exit judged by whether it is nought - never `if errorlevel` - and the install's number carried out
+    assert "if errorlevel" not in script.lower() and "call " not in script.lower()
+    for at, line in enumerate(lines):
+        if line.startswith(('"%SystemRoot%', 'mkdir ')) and "findstr.exe\" /r" not in line or line.startswith('"%W%'):
+            assert lines[at + 1] in ('if not "%ERRORLEVEL%"=="0" goto :' + lines[at + 1].split(":")[-1],
+                                     'set "CODE=%ERRORLEVEL%"'), line
+    assert lines[lines.index('set "CODE=%ERRORLEVEL%"') + 1] == 'if not "%CODE%"=="0" goto :not_installed'
     # each failure a stop in words, with a number that is not 0; the folder removed on every way out after it is made
-    for label in ("not_administrator", "no_folder", "not_written", "not_fetched", "not_hashed", "not_the_bundle",
-                  "not_unpacked", "not_installed"):
+    for label in ("not_administrator", "no_folder", "not_closed", "not_empty", "not_written", "not_fetched",
+                  "not_hashed", "not_the_bundle", "not_unpacked", "not_installed", "not_removed"):
         at = lines.index(":" + label)
-        assert lines[at + 1].startswith("echo raqib2 add-machine: refused: ")
-        assert lines[at + 2] in ("exit /b 2", 'set "CODE=2"', 'set "CODE=3"', 'set "CODE=4"', 'set "CODE=5"',
-                                 'set "CODE=6"')
+        assert lines[at + 1].startswith("echo raqib2 add-machine: ")
         assert "goto :%s" % label in script
-    assert script.count("exit /b") == 3 and lines[-2] == "exit /b %CODE%"
+    assert script.count("exit /b") == 4 and lines[-2] == "exit /b %CODE%"
+    assert "rem A run broken off" not in script and "leaves that folder there" in script   # G-3: said
+    assert "Whatever already runs as that administrator" in script                       # G-4: said
+
+
+def test_the_script_for_an_authority_s_certificate_names_none_and_tells_the_install_the_system_s_store(tmp_path):
+    # G-6: no certificate written or named; nothing turned off
+    for facts in (dict(facts_of(tmp_path), self_issued=False), facts_of(tmp_path, LEAF)):
+        script = fixed(tmp_path, facts=facts)
+        assert "console.crt" not in script and "--cacert" not in script and "BEGIN CERTIFICATE" not in script
+        assert script.split("\r\n").count(
+            '"%W%\\b\\raqib2-1.2.3-windows-agent-x64\\python\\python.exe" "%W%\\b\\raqib2-1.2.3-windows-agent-x64\\app" '
+            'agent install --server "https://console.example:8443" --token-file "%W%\\token.txt" --system-store') == 1
+        assert "this machine's own store" in script and "--disable --silent" in script
 
 
 def test_no_line_holds_a_character_outside_the_allowed_sets_and_every_path_is_quoted(tmp_path):
-    for script in (fixed(tmp_path), fixed(tmp_path, address="2001:db8::10"), fixed(tmp_path, later=True)):
+    for script in (fixed(tmp_path), fixed(tmp_path, later=True), fixed(tmp_path, facts=facts_of(tmp_path, LEAF))):
         assert script.isascii()
         for line in script.split("\r\n"):
             assert set(line) <= machine.WINDOWS_LINE, line
-            # the shell's own: no & | < ^ ! ( ) ; , and no percent sign but in a reference of the script's own
-            assert not set(line) & set("&|<^!();,"), line
-            assert "%" not in re.sub(r"%(SystemRoot|TEMP|RANDOM|W|CODE)%", "", line), line
-            # every %W% (a path) and every system tool lies inside double quotes
             parts = line.split('"')
             assert len(parts) % 2 == 1, line
+            bare = "".join(parts[0::2])
+            # the shell's own: no & | < ^ ! ( ) ; , * outside quotes, and no percent sign but in a reference of its own
+            assert not set(bare) & set("&|<^!();,*"), line
+            assert not set(line) & set("&|<^!;,"), line
+            assert "%" not in re.sub(r"%(SystemRoot|ProgramFiles|RANDOM|W|CODE|ERRORLEVEL)%", "", line), line
+            # every %W% (a path) and every system tool lies inside double quotes
             assert not [p for p in parts[0::2] if "%W%" in p or "System32" in p], line
         lowered = script.lower()
         assert not [line for line in lowered.split("\r\n") if "powershell" in line and not line.startswith("rem ")]
-        assert "--insecure" not in lowered and "--ssl-no-revoke" not in lowered
+        assert "--insecure" not in lowered and "--ssl-no-revoke" not in lowered and "temp" not in lowered
         assert " -k " not in lowered and "--globoff" not in lowered
-    assert '"https://[2001:db8::10]:8443/api/v1/bundle?system=windows"' in fixed(tmp_path, address="2001:db8::10")
     later = fixed(tmp_path, later=True).split("\r\n")
-    assert 'call "%W%\\b\\raqib2-1.2.3-windows-agent-x64\\install.cmd" --later' in later
+    assert ('"%W%\\b\\raqib2-1.2.3-windows-agent-x64\\python\\python.exe" "%W%\\b\\raqib2-1.2.3-windows-agent-x64\\app" '
+            'agent install --later') in later
 
 
 @pytest.mark.parametrize("bad", list("%^&|<>\"!();,= ") + ["\t", "a\nb", "a\rb", "\u00e9.example"])
@@ -131,10 +167,17 @@ def test_an_address_or_a_token_holding_a_character_the_shell_reads_is_refused(tm
     assert refused(tmp_path, token=TOKEN[:40] + bad + TOKEN[41:]) == "WINDOWS_NOT_PLAIN"
 
 
-@pytest.mark.parametrize("address", ["2001:db8::1%eth0", "", "-console.example", "console..example", "a" * 254,
-                                     "0.0.0.0", "::", "[2001:db8::10]", "https://console.example", "console.example:1"])
+@pytest.mark.parametrize("address", ["", "-console.example", "console..example", "a" * 254,
+                                     "[2001:db8::10]", "https://console.example", "console.example:1", "10.1",
+                                     "192.0.2"])
 def test_an_address_not_of_its_form_is_refused(tmp_path, address):
     assert refused(tmp_path, address=address) == "WINDOWS_NOT_PLAIN"
+
+
+@pytest.mark.parametrize("address", ["192.0.2.10", "2001:db8::10", "0.0.0.0", "::", "2001:db8::1%eth0"])
+def test_an_address_by_number_is_refused_for_windows(tmp_path, address):
+    # G-5: not measured, not offered
+    assert refused(tmp_path, address=address) == "WINDOWS_BY_NUMBER"
 
 
 @pytest.mark.parametrize("port", [0, 65536, True, "8443", None, -1])
@@ -162,9 +205,8 @@ def test_a_certificate_that_is_not_plain_base64_lines_of_the_fingerprint_is_refu
                 SELF.replace("\n", "\r\n"), "", None, 7):
         assert refused(tmp_path, facts=dict(facts, pem=pem)) == "WINDOWS_NOT_PLAIN", pem
     assert refused(tmp_path, facts=dict(facts, fingerprint="AB" * 32)) == "WINDOWS_NOT_PLAIN"
-    assert refused(tmp_path, facts=dict(facts, self_issued=False)) == "WINDOWS_BY_AUTHORITY"
-    assert refused(tmp_path, facts=facts_of(tmp_path, LEAF)) == "WINDOWS_BY_AUTHORITY"
-    assert refused(tmp_path, facts=None) == "WINDOWS_BY_AUTHORITY"
+    assert refused(tmp_path, facts=dict(facts, self_issued=None)) == "WINDOWS_NOT_PLAIN"
+    assert refused(tmp_path, facts=None) == "WINDOWS_NOT_PLAIN"
 
 
 def test_a_bundle_not_of_this_number_or_its_digest_is_refused(tmp_path):
@@ -240,6 +282,21 @@ def test_the_server_s_build_carries_the_windows_bundle_whole_with_its_digest_or_
         other.write_bytes(data)
         with pytest.raises(bundle.Refused, match=said):
             bundle.carry_windows(str(other), "0.3.0", str(tmp_path / "unused"))
+
+
+def test_a_carried_bundle_s_member_names_are_checked_whole_and_two_roads_at_once_refused(tmp_path):
+    # G-7
+    top = bundle.windows_name("0.3.0")
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(top + "/install.cmd", "x")
+        archive.writestr(top + "/../outside", "x")
+    path = tmp_path / (top + ".zip")
+    path.write_bytes(data.getvalue())
+    (tmp_path / "server" / bundle.ENDPOINT).mkdir(parents=True)
+    with pytest.raises(bundle.Refused, match="not of plain names"):
+        bundle.carry_windows(str(path), "0.3.0", str(tmp_path / "server"))
+    assert bundle.main(["--tree", ROOT, "--windows", "--windows-bundle", str(path)]) == 2
 
 
 def test_the_build_is_given_the_windows_bundle_by_its_own_word(monkeypatch, tmp_path):
@@ -318,6 +375,8 @@ def test_windows_is_offered_its_script_shown_with_its_digest_and_given_as_the_sa
     assert "made to add one machine (windows) by console.example" in s.record(tenant, newest=True, limit=1)[0]["what"]
     given = download(c, got)
     assert given.status_code == 200 and given.content == script.encode("ascii")
+    assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_windows_script_given(held["digest"][:12],
+                                                                                                "console.example")
     assert given.headers["content-disposition"] == 'attachment; filename="raqib2-add-machine.cmd"'
     assert given.headers["cache-control"] == "no-store"
     assert c.get("/enrolment/add-machine.cmd").status_code == 405
@@ -386,19 +445,43 @@ def test_the_bundle_route_serves_the_windows_bundle_by_its_word_to_a_good_token_
     assert api.get("/api/v1/bundle", params={"system": "windows"}, headers=stolen).status_code != 200
 
 
-def test_windows_is_not_offered_where_the_console_cannot_make_its_script_and_the_page_says_why(tmp_path, clock):
+def signed_in_console(tmp_path, pem):
     s, code, _ = made(fx.sqlite_url(tmp_path))
-    authority = made_certificate(["console.example"], ["192.0.2.10"], issuer="authority.example")
-    application = console_with_windows(s, tmp_path, pem=authority)
-    c = TestClient(application, base_url=CONSOLE, follow_redirects=False)
+    c = TestClient(console_with_windows(s, tmp_path, pem=pem), base_url=CONSOLE, follow_redirects=False)
     assert first_run(c, code).status_code == 200
     assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    return s, c
+
+
+def test_an_authority_s_certificate_gives_the_script_that_names_none_and_the_page_says_it_was_not_measured(
+        tmp_path, clock):
+    # G-6
+    authority = made_certificate(["console.example"], ["192.0.2.10"], issuer="authority.example")
+    s, c = signed_in_console(tmp_path, authority)
     page = html.unescape(c.get("/enrolment").text)
-    assert '<input type="radio" name="system" value="windows" disabled>' in page
-    assert words.WINDOWS_BY_AUTHORITY in page
+    assert '<input type="radio" name="system" value="windows">' in page and words.MACHINE_WINDOWS_STORE in page
     got = ask(c)
-    assert got.status_code == 400 and words.WINDOWS_BY_AUTHORITY in html.unescape(got.text)
+    assert got.status_code == 200
+    _page, script, _token = made_on_page(got)
+    assert "--system-store" in script and "--cacert" not in script and "console.crt" not in script
+    assert "names no certificate" in html.unescape(got.text)
+    s.close()
+
+
+def test_for_windows_the_page_offers_names_alone_and_refuses_an_address_by_number(tmp_path, clock):
+    # G-5: an address by number is refused in words, nothing made; a certificate of addresses alone: not offered
+    s, c = signed_in_console(tmp_path, made_certificate(["console.example"], ["192.0.2.10"]))
+    got = ask(c, address="192.0.2.10")
+    assert got.status_code == 400 and words.WINDOWS_BY_NUMBER in html.unescape(got.text)
     assert s.tokens(s.tenant_named("Alpha organisation")) == []
+    assert ask(c, system="linux", address="192.0.2.10").status_code == 200   # Linux's as before
+    s.close()
+    other = tmp_path / "other"
+    other.mkdir()
+    s, c = signed_in_console(other, made_certificate([], ["192.0.2.10"]))
+    page = html.unescape(c.get("/enrolment").text)
+    assert '<input type="radio" name="system" value="windows" disabled>' in page and words.WINDOWS_NO_NAME in page
+    s.close()
 
 
 def test_a_console_whose_windows_bundle_differs_from_its_digest_says_so(tmp_path, clock):
@@ -420,9 +503,22 @@ def test_a_console_whose_windows_bundle_differs_from_its_digest_says_so(tmp_path
 
 def test_the_rig_s_third_part_holds_the_measured_arguments_and_reads_its_answers():
     import windows_rig
-    assert windows_rig.certificate_args("openssl", "k.pem", "c.pem") == [
-        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "k.pem", "-out", "c.pem",
-        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"]
+    assert windows_rig.certificate_args("openssl", "c.cnf", "k.pem", "c.pem") == [
+        "openssl", "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+        "-sha256", "-days", "2", "-config", "c.cnf", "-extensions", "ext", "-keyout", "k.pem", "-out", "c.pem"]
+    # G-5: the shape install-server.sh --self-signed writes, for localhost alone
+    server = open(os.path.join(ROOT, "packaging", "linux", "install-server.sh"), encoding="ascii").read()
+    for line in ("basicConstraints = critical,CA:FALSE", "keyUsage = critical,digitalSignature",
+                 "extendedKeyUsage = serverAuth", "subjectKeyIdentifier = hash", "authorityKeyIdentifier = keyid:always"):
+        assert line + "\n" in windows_rig.CERTIFICATE_CONFIG and '"%s"' % line in server
+    assert "subjectAltName = DNS:localhost\n" in windows_rig.CERTIFICATE_CONFIG
+    assert "-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256" in server
+    assert windows_rig.name_not_held_args("c.pem", "o", 8443)[:1] == ["--disable"]
+    assert windows_rig.name_not_held_args("c.pem", "o", 8443)[-1] == "https://127.0.0.1:8443/"
+    assert windows_rig.folders_left("x", lambda _p: ["Raqib2-add-machine-123", "Raqib2", "other"]) == [
+        "Raqib2-add-machine-123"]
+    assert windows_rig.folders_left("x", lambda _p: []) == []
+    assert windows_rig.folders_left("x", lambda _p: (_ for _ in ()).throw(OSError("no"))) is None
     assert windows_rig.MSYS == {"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"}   # as the second probe
     assert windows_rig.code_of("raqib2 server init: ... digest:\nAbcdefghijklmnopqrstuvwxyz012345\n") == \
         "Abcdefghijklmnopqrstuvwxyz012345"
@@ -445,6 +541,17 @@ def test_the_rig_s_third_part_holds_the_measured_arguments_and_reads_its_answers
     assert windows_rig.endpoint_read([row], 1, since="2026-12-01T00:00:00.000Z")[1][2] is False   # not heard again
     assert windows_rig.endpoint_read([row], 1, since="2026-11-30T23:59:00.000Z")[1][2] is True
     assert windows_rig.CONSOLE_BOUND + windows_rig.SCRIPT_BOUND + windows_rig.HEARD_BOUND <= 600
+
+
+def test_the_rig_bounds_the_script_and_ends_its_console_in_words(tmp_path):
+    import subprocess
+    import sys
+    import windows_rig
+    assert windows_rig.run_bounded([sys.executable, "-c", "print('said')"], str(tmp_path), 60, "unused") == (
+        0, "said\n", "", None)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    assert windows_rig.console_ended(child).startswith("ended by its stop: ")
+    assert windows_rig.console_ended(child).startswith("had ended before its stop: ")
 
 
 def test_the_rig_s_stand_serves_the_bundle_alone_to_the_token_alone():

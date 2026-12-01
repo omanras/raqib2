@@ -135,6 +135,8 @@ WITHDRAW_KEPT = ("the credential the server issued could NOT be removed from %s 
                  "endpoint's page in the console, then enrol again, with a token")
 WITHDRAW = ("the credential the server issued is removed from this endpoint: withdraw it on this endpoint's page in "
             "the console, then enrol again, with a token")
+WITHDRAW_UNWRITTEN = ("the credential the server issued was never written on this endpoint: withdraw it on this "
+                      "endpoint's page in the console, then enrol again, with a token")
 NAME_ENROLLED = ("the server refused the enrolment: an endpoint of this name is enrolled in the organisation already "
                  "- perhaps by an earlier try of this enrolment whose answer was lost. An administrator withdraws "
                  "that endpoint's credential on its page in the console; then enrol again, with a token")
@@ -227,7 +229,10 @@ def own_account():
         return None, type(exc).__name__
 
 
-def judged(path, widest, secret=True, cut=False):
+RUNNING = object()   # judged(): the account this process runs as (B-2); None: the system and administrators alone
+
+
+def judged(path, widest, secret=True, cut=False, own=RUNNING):
     """A-4: a folder or a file of the agent's: no link; on POSIX its user's own, open no wider than widest; on
     Windows (ADR-0010 A-2, B-1 to B-5) by winlist.judge_path - no link or point of reparse, its owner trusted, its
     list letting nobody else write it, nor, where secret, read it; where cut, its list cut from above; a list that
@@ -241,7 +246,8 @@ def judged(path, widest, secret=True, cut=False):
         if st.st_mode & 0o777 & ~widest:
             raise Fault("%s is open wider than %o (it is %o): refused" % (path, widest, st.st_mode & 0o777))
         return
-    own, _fault = own_account()
+    if own is RUNNING:
+        own, _fault = own_account()
     answer, _text, _owner = winlist.judge_path(path, secret=secret, own=own, cut=cut, reader=READ_LIST)
     if answer is not None:
         raise Fault("%s %s: refused" % (path, answer))
@@ -260,8 +266,8 @@ def home_made(folder):
             if own is None:
                 raise Fault("%s: the account this runs as could not be read (%s): not made: refused" % (folder, fault))
             parent = os.path.dirname(folder)
-            if parent and not os.path.isdir(parent):
-                os.makedirs(parent, mode=0o700)
+            if parent and not os.path.isdir(parent):   # G-8: never made here with an inherited list
+                raise Fault("%s: the folder above it, %s, is not there: nothing is made: refused" % (folder, parent))
             fault = (MAKE_HOME or winlist.make_closed)(folder, (winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID, own))
             if fault is not None:
                 raise Fault("%s could not be made with its list closed (%s): nothing is made: refused" % (
@@ -285,11 +291,12 @@ def interpreter_words():
             % (sys.executable or "not known"))[:NAME]
 
 
-def code_judged(folders=None, say=None):
+def code_judged(folders=None, say=None, own=RUNNING):
     """ADR-0010 B-3: on Windows, the code's folder and the interpreter's judged whole - each folder and file beneath,
     by its own list (nobody else may write it; a folder's inherit-only entries judged too); a link refused. folders:
     those of the code this runs (code_folders()), or those the install copied (C-4). Returns the count judged; 0 on
-    another system."""
+    another system. own: G-4 - the install judges the code it copied as the service will, with own=None (the system
+    and administrators alone)."""
     if SYSTEM != "nt":
         return 0
     if folders is None and say is not None and interpreter_words():
@@ -300,7 +307,7 @@ def code_judged(folders=None, say=None):
             getattr(exc, "filename", None) or "a folder of the code", type(exc).__name__))
     count = 0
     for top in (code_folders() if folders is None else folders):
-        judged(top, 0o755, secret=False)
+        judged(top, 0o755, secret=False, own=own)
         count += 1
         for base, folders, names in os.walk(top, onerror=unlisted):
             folders.sort()
@@ -308,7 +315,7 @@ def code_judged(folders=None, say=None):
                 count += 1
                 if count > CODE_MOST:
                     raise Fault("%s holds more than %d things, which are not all judged: refused" % (top, CODE_MOST))
-                judged(os.path.join(base, name), 0o755, secret=False)
+                judged(os.path.join(base, name), 0o755, secret=False, own=own)
     return count
 
 
@@ -838,15 +845,16 @@ class Agent:
             self.state["enrolled"], self.state["fault"] = True, None
             self.state["identity_kept"] = identity_digest(said)
             self.save()
-        except (Fault, OSError) as exc:
+        except BaseException as exc:   # G-8: whatever fails, the words of withdrawal, true of the file
             words = str(exc) if isinstance(exc, Fault) else "the enrolment could not be kept (%s)" % type(
                 exc).__name__
             try:
-                if os.path.lexists(self.path(CREDENTIAL)):
+                written_ = os.path.lexists(self.path(CREDENTIAL))
+                if written_:
                     os.unlink(self.path(CREDENTIAL))
             except OSError as gone:
                 raise Fault("%s; %s" % (words, WITHDRAW_KEPT % (self.path(CREDENTIAL), type(gone).__name__))) from None
-            raise Fault("%s; %s" % (words, WITHDRAW)) from None
+            raise Fault("%s; %s" % (words, WITHDRAW if written_ else WITHDRAW_UNWRITTEN)) from None
         return name
 
     # ADR-0005 C-7: an endpoint follows its console to a new address

@@ -34,4 +34,6 @@ packages = ["raqib2", "raqib2.server"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# P2.3b, F6: a test that waits longer than this is named, its threads' stacks written on pytest's error stream
+faulthandler_timeout = 300
 pythonpath = [".", "tools", "engine"]

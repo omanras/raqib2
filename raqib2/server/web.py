@@ -1202,6 +1202,9 @@ class Console:
                     if system not in SYSTEMS:
                         raise machine.Refused("MACHINE_SYSTEM_WRONG")
                     offered = self.machine_offered(system)
+                    if system == machine.WINDOWS_SYSTEM and address not in offered and address in machine.offered(
+                            self.facts):
+                        raise machine.Refused("WINDOWS_BY_NUMBER")   # G-5
                     if address not in offered:
                         raise machine.Refused("ADDRESS_NOT_OFFERED")
                     if system == machine.WINDOWS_SYSTEM:   # ADR-0010 F-2: the script carries the token
@@ -1222,7 +1225,8 @@ class Console:
                                     "digest": hashlib.sha256(script.encode("ascii")).hexdigest()}
                     if fetch is None:   # ADR-0010 F-2: Windows - no one-line command (not measured)
                         machine_made["checks"] = words.windows_checks(machine.colons(self.facts["fingerprint"]),
-                                                                      self.windows["digest"])
+                                                                      self.windows["digest"],
+                                                                      self.facts["self_issued"])
                     else:
                         machine_made.update({
                             "command": machine.command(address, self.listen[1], self.facts, script,
@@ -1275,17 +1279,20 @@ class Console:
             windows_said = None
         except machine.Refused as exc:
             windows_said = getattr(words, exc.args[0])
+        windows_way = (words.MACHINE_WINDOWS_STORE if windows_said is None and not self.facts["self_issued"] else
+                       None)   # G-6
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
                          machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint,
-                         offered=offered, way=way, windows_said=windows_said)
+                         offered=offered, way=way, windows_said=windows_said,
+                         windows_way=windows_way)
 
     def machine_offered(self, system="linux"):
         """ADR-0007 decisions 4, 5 and A-1: the addresses a script may be made for - the names the served
         certificate holds, of their closed form, no loopback - or machine.Refused with the key of its words. Nothing
-        of a request is read here. For Windows (ADR-0010 F-2, F-3): the Windows endpoint's bundle held, and a
-        certificate the console made for itself - the one way measured."""
+        of a request is read here. For Windows (ADR-0010 F-2, F-3, G-5, G-6): the Windows endpoint's bundle held, and
+        the certificate's names alone, no address by number; an authority's certificate is taken (G-6)."""
         if self.origin is not None:
             raise machine.Refused("BEHIND_ORIGIN")
         try:
@@ -1299,11 +1306,13 @@ class Console:
         if system == machine.WINDOWS_SYSTEM:
             if self.windows is None:
                 raise machine.Refused(self.windows_said or "NO_WINDOWS_BUNDLE")
-            if self.facts.get("self_issued") is not True:
-                raise machine.Refused("WINDOWS_BY_AUTHORITY")
         elif self.bundle is None:
             raise machine.Refused(self.bundle_said or "NO_BUNDLE")
         offered = machine.offered(self.facts)
+        if system == machine.WINDOWS_SYSTEM:   # G-5: names alone
+            if offered and not machine.offered_names(self.facts):
+                raise machine.Refused("WINDOWS_NO_NAME")
+            offered = machine.offered_names(self.facts)
         if not offered:
             raise machine.Refused("NO_ADDRESS")
         return offered
@@ -1351,6 +1360,8 @@ class Console:
             script = self.windows_script(address, "%s.%s" % (seat.tenant, secret))
         except machine.Refused:
             raise HTTPException(404) from None
+        self.store.record_add(seat.tenant, seat.account, words.record_windows_script_given(held["digest"][:MARK],
+                                                                                          address), now())
         return Response(script.encode("ascii"), media_type="application/octet-stream", headers={
             "content-disposition": 'attachment; filename="%s"' % machine.WINDOWS_SCRIPT_NAME})
 

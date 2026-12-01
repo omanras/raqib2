@@ -127,6 +127,9 @@ def say_error(text):
         pass
 
 
+DEVICE = re.compile(r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\s*\Z")   # the system's device names
+
+
 def drive_path(text):
     """A whole path of a drive (X:\\...), as the system writes it: the path without a trailing back slash, or None
     where it is not one - empty, not a drive's, past 240 characters, holding a double quote, a percent sign, a
@@ -138,6 +141,8 @@ def drive_path(text):
         return None
     parts = text[3:].rstrip("\\").split("\\") if len(text) > 3 else []
     if any(part in ("", ".", "..") or part[-1] in " ." for part in parts):
+        return None
+    if any(DEVICE.match(part.split(".")[0]) for part in parts):   # G-8: CON, NUL, COM1 ... with or without an end
         return None
     return text[:3] + "\\".join(parts) if parts else text[:3]
 

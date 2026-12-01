@@ -118,7 +118,7 @@ def test_the_gate_says_the_engine_s_line_before_the_lines_of_what_it_does_not_se
 
 def git(root, *args):
     subprocess.run(["git", "-C", root, "-c", "user.name=tests", "-c", "user.email=tests@example.com"] + list(args),
-                   check=True, capture_output=True)
+                   check=True, capture_output=True, timeout=900)
 
 
 def write(root, path, text):

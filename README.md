@@ -24,7 +24,7 @@ On Windows, from the bundle unpacked, in a shell opened as an administrator (ADR
 step): `install.cmd --server URL --token-file FILE [--ca FILE | --system-store]` or `install.cmd --later`, and
 `uninstall.cmd [--purge]`. Or from the console (ADR-0010 Amendment F): "Add a machine", Windows, gives a script
 of the command shell, raqib2-add-machine.cmd, to run there as an administrator; the server's bundle must carry the
-Windows endpoint's (`--windows-bundle`), and the console's certificate be one it made for itself.
+Windows endpoint's (`--windows-bundle`), and the console's certificate name it by a DNS name (Amendment G).
 
 Status: design. Nothing here runs yet. Start with:
 

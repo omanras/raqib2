@@ -510,7 +510,7 @@ def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(pa
             assert code.count("curl") == 1 and "--windows" in text
             continue
         assert word not in text, word
-    done = subprocess.run(["sh", "-n", path], capture_output=True, text=True)
+    done = subprocess.run(["sh", "-n", path], capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr
     if path.endswith("build.sh"):
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
@@ -1065,6 +1065,12 @@ def test_install_server_refuses_a_windows_bundle_of_another_number_or_not_its_di
     fx.sums("server")
     done = server(fx)
     assert done.returncode == 2 and "the Windows endpoint's bundle does not match its digest" in done.stderr
+    (endpoint / (name + ".sha256")).write_text("%s  %s\n" % (hashlib.sha256(data).hexdigest(), name))
+    (endpoint / "raqib2-0.3.0-windows-agent-x64-another.zip").write_bytes(data)   # G-7: two are refused
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "carries more than one Windows endpoint's bundle" in done.stderr
+    (endpoint / "raqib2-0.3.0-windows-agent-x64-another.zip").unlink()
     (endpoint / name).rename(endpoint / "raqib2-0.2.0-windows-agent-x64.zip")
     fx.sums("server")
     done = server(fx)
@@ -1133,7 +1139,7 @@ class Machine:
         subprocess.run(["/usr/bin/openssl", "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt",
                         "ec_paramgen_curve:prime256v1", "-nodes", "-sha256", "-days", "2", "-subj",
                         "/CN=console.example", "-addext", "subjectAltName=DNS:console.example", "-keyout",
-                        str(self.key), "-out", str(self.cert)], check=True, capture_output=True)
+                        str(self.key), "-out", str(self.cert)], check=True, capture_output=True, timeout=300)
         self.seen = {name: tmp_path / ("seen-" + name) for name in ("args", "token", "token_mode", "ca")}
         self.bundles = self.serve_bundle(install=True)
         self.url = "sqlite:///" + str(tmp_path / "console.db")

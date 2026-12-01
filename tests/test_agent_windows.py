@@ -261,6 +261,23 @@ def test_on_windows_an_enrolment_that_fails_after_the_credential_was_issued_says
         raised.value)
 
 
+def test_any_fault_after_the_credential_was_issued_says_its_withdrawal_true_of_the_file(
+        alpha, clock, monkeypatch, tmp_path):
+    # G-8: not only Fault and OSError; and the words say whether the credential's file was ever written
+    windows_seams(monkeypatch)
+    _g, token = make_token(alpha["client"])
+    real = agent.write_private
+
+    def failing(path, data):
+        if path.endswith(agent.CREDENTIAL):
+            raise ValueError("a value not taken")
+        return real(path, data)
+    monkeypatch.setattr(agent, "write_private", failing)
+    with pytest.raises(agent.Fault) as raised:
+        agent.Agent(str(tmp_path / "c-home"), transport=wire(alpha["app"])).enrol(SERVER, token, name="c.example")
+    assert str(raised.value) == "the enrolment could not be kept (ValueError); %s" % agent.WITHDRAW_UNWRITTEN
+
+
 def test_on_windows_the_certificates_a_state_names_are_judged_at_every_load_and_never_relative(monkeypatch,
                                                                                              tmp_path):
     # D-1: whoever may write that file decides which console is trusted
@@ -302,3 +319,12 @@ def test_on_windows_a_code_folder_not_listed_is_refused_and_another_interpreter_
     monkeypatch.setattr(sys, "executable", str(tmp_path / "elsewhere" / "python.exe"))
     assert agent.interpreter_words().startswith("the interpreter that runs this code (%s) is not the bundle's own"
                                                 % sys.executable)
+
+
+def test_a_home_whose_parent_is_not_there_is_refused_and_nothing_made(monkeypatch, tmp_path):
+    # G-8: never a parent made with an inherited list
+    windows_seams(monkeypatch)
+    home = tmp_path / "missing" / "home"
+    with pytest.raises(agent.Fault, match="the folder above it, .* is not there: nothing is made: refused"):
+        agent.home_made(str(home))
+    assert not (tmp_path / "missing").exists()

@@ -77,20 +77,34 @@ A limit (ADR-0010 C-5): a service has no console, so at a Stop the engine's watc
 person's interrupt asks it. The service ends it by the system's hard end (TerminateProcess): the engine's run is
 cut, not closed, and the service's words say so.
 
-From the console (ADR-0010 decision 6, Amendment F)
----------------------------------------------------
+From the console (ADR-0010 decision 6, Amendments F and G)
+----------------------------------------------------------
 
 The console's Enrolment page, "Add a machine", Windows, gives a script of the command shell made for that console,
-raqib2-add-machine.cmd, shown with its SHA-256 and given as a file. Run on the machine in a command prompt opened as
-an administrator, it makes a new folder of its own under that administrator's temporary folder; writes there the
-console's certificate and an enrolment token for one use and one hour, which it carries; fetches this bundle from
-the console with the system's own curl by that certificate alone (https alone, no redirect, TLS 1.2 or later; the
-token sent from a file, never on a command line); holds the bundle's SHA-256, by the system's certutil, against the
-one it carries before anything of it is unpacked; unpacks it with the system's tar; runs install.cmd with the
-console's address, the token's file and the certificate's file; and removes its folder. Each step is said; the
-first that fails stops it in words. It is made only for a console whose certificate the console made for itself,
-and only where its address and the token hold no character the command shell reads for itself. No one-line command
-is given for Windows: one that fetches the script by a pinned key was not measured.
+raqib2-add-machine.cmd, shown with its SHA-256 and given as a file. It is run by an administrator, in a command
+prompt opened as one. Whatever already runs as that administrator on that machine can change the script before it
+is run, or the prompt it is run in: add a machine before it is in the hands of what it is to watch.
+
+The script makes a new folder of its own under the folder for programs and, before it writes anything there, cuts
+its inheritance and gives it to the system and administrators alone (icacls), and sees it empty. It writes there
+the enrolment token it carries, for one use and one hour, and - where the console's certificate is one the console
+made for itself - that certificate, and reads each file back. It fetches this bundle from the console with the
+system's own curl, told first to read no configuration of its own (--disable), https alone, no redirect, TLS 1.2 or
+later, the token sent from a file and never on a command line: by the certificate written there alone, or, where
+the console's certificate is an authority's, by the machine's own store (that form is held by its text and was not
+measured on a machine whose store knows an organisation's authority). It holds the bundle's SHA-256, by the
+system's certutil, against the one it carries before anything of it is unpacked; unpacks it with the system's tar;
+runs the bundle's own interpreter on its install (python\python.exe app agent install, with --ca or
+--system-store); removes its folder; and ends with the install's own number. Each step is said; the first that
+fails stops it in words. For Windows the page offers the console's names alone, no address by number.
+
+A run broken off - an interrupt, a closed window - leaves its folder under the folder for programs
+(Raqib2-add-machine-NUMBER), closed to the system and administrators, with the token in it for its one use and one
+hour: an administrator removes it.
+
+The install reads the folders for programs and for programs' data from the system's own registry, and refuses where
+the environment's ProgramFiles or ProgramData names another folder. It judges the code it copied as the service will
+- the system and administrators alone - never by the account that installs.
 
 Not measured
 ------------

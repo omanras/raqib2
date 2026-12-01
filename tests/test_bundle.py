@@ -190,7 +190,7 @@ def test_the_build_makes_the_two_bundles_whole_from_wheels_given_with_sums_of_al
             with open(str(folder / path), "rb") as handle:
                 assert hashlib.sha256(handle.read()).hexdigest() == digest, path
         check = subprocess.run(["sha256sum", "--check", "--quiet", "--strict", bundle.SUMS], cwd=str(folder),
-                               capture_output=True, text=True)   # not conditional (A-10): the installs need it
+                               capture_output=True, text=True, timeout=300)   # not conditional (A-10): the installs need it
         assert check.returncode == 0, check.stdout
     with open(str(out / server_folder / bundle.WHEELS)) as handle:
         assert len(handle.read().splitlines()) == len(wanted) + 2   # raqib2's and the engine's, built here

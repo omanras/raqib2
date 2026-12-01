@@ -52,6 +52,17 @@ class Machine:
     def getenv(self, name):
         return self.env.get(name)
 
+    def registry(self, key, value):   # G-4: the system's registry names what the environment names, unless told
+        name = {"ProgramFilesDir": "ProgramFiles", "ProgramData": "ProgramData"}[value]
+        given = getattr(self, "registry_", {}).get(name)
+        return given if given is not None else (self.env.get(name), wininstall.REG_SZ)
+
+    def expand(self, text):
+        return text.replace("%SystemDrive%", str(self.tmp))
+
+    def ours(self, path):
+        return getattr(self, "ours_", None)
+
     def whole(self, text):
         return text if text and os.path.isabs(text) else None
 
@@ -116,7 +127,8 @@ def test_install_later_says_each_step_in_order_and_runs_the_service(monkeypatch,
     assert said[2] == ("3. the code: 4 files of the bundle's python/ and app/ copied under %s, each held to its "
                        "SHA256SUMS before and after; 1 files there that the bundle's list does not name are not "
                        "copied; the install's mark written (raqib2-install.txt)" % program)
-    assert said[3] == "4. the code judged whole from its new place: 7 things, none that another may write"
+    assert said[3] == ("4. the code judged whole from its new place, as the service will - the system and "
+                       "administrators alone: 7 things, none that another may write")
     assert said[9].startswith("6. the enrolment: not made (--later)") and "--events " in said[9]
     assert said[10] == ("7. the service started and read: running (pid 4242), a process of its own, automatic, the "
                         "account LocalSystem, ours yes")
@@ -186,7 +198,11 @@ def test_install_refuses_its_arguments_before_anything(given, words, monkeypatch
 
 @pytest.mark.parametrize("change, words", [
     ({"admin_": False}, "not run by an administrator"), ({"machine_": "ARM64"}, "this bundle is for x64"),
-    ({"system_": "posix"}, "Windows alone"), ({"env": {"ProgramFiles": "/x"}}, "names ProgramData is not there"),
+    ({"system_": "posix"}, "Windows alone"), ({"env": {"ProgramFiles": "/x"}}, "the folder of ProgramData"),
+    # G-4: the folders are the registry's; the environment naming another is refused; a value not a text refused
+    ({"registry_": {"ProgramFiles": ("/elsewhere", 1)}}, "not the folder the system's registry names"),
+    ({"registry_": {"ProgramData": ("/x", 7)}}, "as a value of type 7, not a text"),
+    ({"registry_": {"ProgramData": ("%SystemDrive%/other", 2)}}, "not the folder the system's registry names"),
     ({"shown": "C:\\Program Files%PATH%\\Raqib2"}, "the service's command is refused"),
     ({"shown": "C:\\Program Files \\Raqib2"}, "the service's command is refused")])
 def test_install_refuses_the_system_the_rights_and_the_places_before_anything_is_made(change, words, monkeypatch,
@@ -406,3 +422,55 @@ def test_a_state_s_owner_is_the_system_administrators_or_the_machine_s_built_in_
     assert not wininstall.owner_trusted(OWN_SID, OWN_SID)
     assert not wininstall.owner_trusted("SY", built_in)   # the word and the whole SID must agree
     assert not wininstall.owner_trusted(None, "S-1-5-18")
+
+
+# --- ADR-0010 Amendment G: G-4 and G-8 ---------------------------------------------------------------------------
+
+PEM_ONE = ("-----BEGIN CERTIFICATE-----\nMIIBqDCCAU2gAwIBAgIUPOFT3XXUVKd4biGMxH3InyPLrhIwCgYIKoZIzj0EAwIw\n"
+           "GjEYMBYGA1UEAwwPY29uc29sZS5leGFtcGxl\n-----END CERTIFICATE-----\n")
+
+
+def test_the_certificates_copy_holds_certificates_alone_a_bounded_number():
+    assert wininstall.ca_text_judged(PEM_ONE.encode("ascii")) is None
+    assert wininstall.ca_text_judged((PEM_ONE + "\n" + PEM_ONE).replace("\n", "\r\n").encode("ascii")) is None
+    for data, said in ((PEM_ONE * 17, "more than 16"), ("a word\n" + PEM_ONE, "not of a certificate"),
+                       (PEM_ONE.replace("MIIB", "MI%B"), "not plain base64"),
+                       (PEM_ONE.replace("-----END CERTIFICATE-----\n", ""), "no end"),
+                       ("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n", "no body"),
+                       (PEM_ONE.replace("MIIB", "Proc-Type: 4,ENCRYPTED\nMIIB"), "not plain base64"),
+                       ("", "no certificate"), ("\u00e9", "not ASCII")):
+        assert said in wininstall.ca_text_judged(data.encode("utf-8")), data
+
+
+def test_a_kept_state_s_certificates_copy_that_differs_is_never_replaced(tmp_path):
+    given = tmp_path / "given.pem"
+    given.write_text(PEM_ONE)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / wininstall.CA_NAME).write_text(PEM_ONE.replace("MIIB", "MIIC"))
+    with pytest.raises(wininstall.Fault, match="differs from --ca .*a kept enrolment names it, so nothing is replaced"):
+        wininstall.ca_copied(str(given), str(state), kept=True)
+    assert (state / wininstall.CA_NAME).read_text() == PEM_ONE.replace("MIIB", "MIIC")
+    bad = tmp_path / "bad.pem"
+    bad.write_text(PEM_ONE + "an extra line\n")
+    with pytest.raises(wininstall.Fault, match="only certificates"):
+        wininstall.ca_copied(str(bad), str(state))
+
+
+def test_the_uninstall_knows_its_own_folder_by_what_it_is_and_the_code_s_owner_and_list(tmp_path, monkeypatch):
+    # G-4: another spelling of the same folder (here a link to it) is the same folder
+    real = tmp_path / "real"
+    real.mkdir()
+    os.symlink(str(real), str(tmp_path / "spelled"))
+    assert wininstall.same_folder(str(tmp_path / "spelled"), str(real))
+    assert not wininstall.same_folder(str(real), str(tmp_path / "not-there"))
+    (tmp_path / "u").mkdir()
+    m = Machine(tmp_path / "u")
+    code = os.path.join(m.env["ProgramFiles"], wininstall.PLACE)
+    os.mkdir(code)
+    with open(os.path.join(code, wininstall.MARK_NAME), "w") as handle:
+        handle.write("%s %s made\n" % (wininstall.winsvc.MARK, wininstall.winsvc.NAME))
+    m.ours_ = "is owned by S-1-5-21-1000000001-1000000002-1000000003-1001, not by the system, administrators or the machine's built-in administrator"
+    said = []
+    assert wininstall.uninstall(argparse.Namespace(purge=False), m, said.append) == 2
+    assert os.path.isdir(code) and [line for line in said if "is owned by S-1-5-21-1000000001-1000000002-1000000003-1001" in line]

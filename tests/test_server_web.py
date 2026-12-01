@@ -307,7 +307,7 @@ def test_the_digest_is_scrypt_at_the_ruled_parameters_at_most_two_at_once(monkey
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
+        t.join(120)
     assert most[0] == web.DIGESTS_AT_ONCE == 2
 
 
