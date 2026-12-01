@@ -175,3 +175,58 @@ what follows before the merge.
 - B-3 (the fixes are read once more). P3.2b was not reviewed again by itself. The reviewer of P3.3 reads the
   judging's child and its bound, the one read of a policy in force, what a beat's saying costs, and, of the
   output, whose an address is and a finding of the output's own.
+
+## Amendment C (the Table, 2026-12-02) - P3.3 reviewed: NEXT, sixteen findings, none high; ruled
+
+The packet is docs/review/2026-12-02-P3.3.md; the builder's questions are
+docs/review/2026-12-02-P3.3-questions.md. Ruled under D-17; each is the commander's to overrule. P3.3b fixes
+what follows before the merge.
+
+- C-1 (F-1: a forced pass). A pass forced by a policy taken or refused honours the wait that follows a pass that
+  failed and a wait the console asked, as every other forced pass does.
+- C-2 (F-2, F-14: an answer's shape). An answer the agent cannot read - nested past what its reader takes, or
+  not of the shape expected - is no answer, on every road; and the engine's own state is read the same way.
+  Neither ends the service.
+- C-3 (F-3, Q8: one bound). One bound of time holds a whole request - the connecting, the handshake, the
+  answer's first line and headers, the body - on the document's road and on the beat's. The bounds as built
+  stand: sixty seconds and about two MiB for a document, a hundred and twenty seconds for a judging.
+- C-4 (F-4, F-7, Q6, Q7: never half, and the agent's alone). Where a placing cannot be completed, or the file
+  that says what is held cannot be believed, or the engine's home is found other than what was placed, the agent
+  brings the engine's home to the catalog as it comes - no overlay, no added rule, the folders of a placing
+  removed - holds `none`, and starts the watch: every rule of the catalog judging is not half a policy, and is
+  better than no watch (rule 4). It is said in what the endpoint cannot see, in its record, and as a refusal,
+  and the group's policy is then taken anew as any other. This holds each time it is found, not once a run. A
+  staged folder is held to what was judged before it is moved in. That the engine's rules were changed by
+  another is to be an alarm of the console's own: with the next server task, and said until then.
+- C-5 (F-5: the held file's bound). The bound is on the file as it is written, checked at the writing; a
+  document that could not be held is not taken.
+- C-6 (F-6, F-8, F-15, Q10: the record). Policies taken and policies refused are kept in two files, each turned
+  over by itself, so that refusals cannot push out what was taken. A placing completed has its line whatever
+  died between, and a line is written as taken only for a placing completed; a line that could not be written is
+  written at the next chance. Refusals are written at most once a minute, the rest counted into the next line.
+  After a policy is taken the next is taken no sooner than a minute later, and that wait is said.
+- C-7 (F-9: a death at the policy's stop). The watch is looked at before the policy's stop: one found ended is a
+  death, counted and said as one. What stands after a start that failed says the failure, not the policy's stop.
+- C-8 (F-10, Q3: what is a refusal). A refusal that stands for a word is the engine's, or the form's. A fault of
+  the endpoint's own or of the road - the held file not written, an answer not of the console's form, the
+  judging's bound - is said as what it is and tried again at growing waits, up to an hour apart.
+- C-9 (F-11, Q11: the whole beat). The beat is held to the server's bound before it is sent; what the endpoint
+  says of its policy is cut first, and the cut said.
+- C-10 (F-12, F-13: the child and the folders). A judging's child that could not be held in the service's job is
+  handled as the watch's is. The engine's overlay, its rules folder and a staged folder are judged as the
+  agent's other private files are - whose they are and who may write them - before they are read or placed.
+- C-11 (F-16: tests). Tests hold: the one bound against a slow first line; a held file not believed in the
+  middle of a placing; a placing completed with no line; the forced pass offline and asked to wait; a death at
+  the policy's stop; that `agent run` says nothing of policies; this agent's beat taken by a console that knows
+  nothing of policies (the fields are ones it does not read).
+- C-12 (Q1, Q2, Q4, Q5, Q9, Q12, Q13, Q14, Q15). Confirmed as built: the stop's kind on the wire until a server
+  task gives it its own; the service alone takes policies, and the flag is dropped with that task; what `off`
+  holds; `none` as the empty document; a rule made again is judged, not compared; how the rig and the Linux test
+  make their policies; the time unwatched said, and measured on GitHub's Windows alone; the engine's
+  measurements carried.
+- C-13 (part two, G-1 to G-7: the server). The judging's finding says its folder removed only when it was. A
+  child not seen ended after it was ended is said in the log. An answer of the child's that lacks what it must
+  hold is a fault, not an error of the page, and its output is read inside a bound. The prefixes that carry an
+  IPv4 address gain NAT64's local one and ISATAP's form. A pass's finding of what it set aside is written before
+  its marks move. What an endpoint said of its policy is written again only when it changed. Not measured: the
+  reading of the server's own address for an address that is not loopback.
