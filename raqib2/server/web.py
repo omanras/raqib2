@@ -487,7 +487,9 @@ class Console:
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.outputs = output.Outputs(s, self.output_token, lambda: now(),   # ADR-0011: the timer's sending
                                       private_ok=self.output_private_ok)
-        self.judge = policy.Judge()   # ADR-0012 decision 4: the engine's judging of a policy, one at a time, bounded
+        # ADR-0012 decision 4, A-1: the engine's judging of a policy - a child process, one at a time, bounded; a
+        # folder of its act not removed is said in the log (A-5)
+        self.judge = policy.Judge(left=lambda path, said: LOG.error(words.LOG_POLICY_FOLDER_LEFT, path, said))
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         with open(STYLESHEET, "rb") as handle:
@@ -1190,14 +1192,17 @@ class Console:
                  "address": held["address"]}
         state = self.store.policy_states(seat.tenant, [name]).get(name)   # ADR-0012 decision 6: what it said
         shown_policy = policy_shown(state)
-        if state is not None and state["number"]:
-            in_force = self.store.policy(seat.tenant, state["group"], state["number"])
-            reasons = in_force["offs"] if in_force is not None else {}
+        if shown_policy["off"]:   # A-6: the reasons of the policy whose word it holds, where kept; else none, said
+            worded = None
+            if shown_policy["held"] != store.NO_POLICY:
+                worded = self.store.policy_worded(seat.tenant, shown_policy["held"], group=state["group"])
+                shown_policy["reasons_kept"] = worded is not None
+            reasons = worded["offs"] if worded is not None else {}
             shown_policy["off"] = [dict(o, reason=reasons.get(o["rule"])) for o in shown_policy["off"]]
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
                          enrolled=enrolled, server=server, may=may, message=message, tone=tone, runs=runs,
-                         runs_more=runs_more, policy=shown_policy, movable=movable,
+                         runs_more=runs_more, policy=shown_policy, movable=movable, said_most=store.SAID_OFF_MOST,
                          groups=self.store.group_list(seat.tenant) if movable else [],
                          here="/endpoint?" + urllib.parse.urlencode(base))
 
@@ -1209,17 +1214,20 @@ class Console:
         if refused:
             return refused[0], "alarm", refused[1]
         reason, problem = reason_of(form)
+        try:
+            target = whole(form, "group", 32, words.GROUP)
+        except policy.Refused as exc:
+            problem = problem or exc.lines[0]
         if problem:
             return problem, "alarm", 400
-        target = field(form, "group", 32)
         groups = {g["id"]: g for g in self.store.group_list(seat.tenant)}
-        state = self.store.policy_states(seat.tenant, [name]).get(name)
+        state = self.store.endpoint_policy(seat.tenant, name)
         if target not in groups or state is None:
             return words.GROUP_NOT_HELD, "alarm", 400
-        was = groups.get(state["group"], groups[store.ALL])
-        try:
+        try:   # A-6: from a group not kept, said as such
             self.store.endpoint_move(seat.tenant, name, target, now(), (seat.account, words.record_moved(
-                name, was["name"], was["word"], groups[target]["name"], groups[target]["word"], reason)))
+                name, state["group_name"] or words.GROUP_NOT_KEPT, state["word"] or words.GROUP_NOT_KEPT,
+                groups[target]["name"], groups[target]["word"], reason)))
         except store.StoreError:
             return words.MOVE_REFUSED, "alarm", 400
         return words.moved(groups[target]["name"]), "calm", 200
@@ -1755,7 +1763,10 @@ class Console:
         refused = self.guarded(request, seat, form)
         if refused:
             return refused[0], "alarm", refused[1]
-        name = field(form, "name", store.NAME).strip()
+        try:
+            name = whole(form, "name", store.NAME, words.GROUP_NAME).strip()
+        except policy.Refused as exc:
+            return exc.lines[0], "alarm", 400
         reason, problem = reason_of(form)
         problem = problem or name_problem(name)
         if problem:
@@ -1770,12 +1781,13 @@ class Console:
     GROUP_ACTS = ("rename", "remove", "switch", "threshold", "add", "remove-rule", "beat", "back", "copy")
 
     def group_page(self, request, form, seat):
-        """Decisions 1 to 6: one group - its endpoints and what each said of its policy, its policy in force (the
-        rules it turns off with the reason given, its thresholds, the rules it adds, the agent's beat), the engine's
-        catalog beside it, and its history. Its administrator renames it, removes it while it holds no endpoint,
-        and makes its next policy - a rule switched, a threshold set, a rule added by the engine's form or removed,
-        the beat set, a way back to an earlier one, or its policy copied to another group - each a guarded act,
-        judged by the engine before it is kept (decision 4), with a reason where a rule goes off or away."""
+        """Decisions 1 to 6: one group - its endpoints and what each said of its policy, when, and whether it is
+        silent (A-6), its policy in force (the rules it turns off with the reason given, its thresholds, the rules it
+        adds, the agent's beat), the engine's catalog beside it, and its history. Its administrator renames it,
+        removes it while it holds no endpoint, and makes its next policy - a rule switched, a threshold set, a rule
+        added by the engine's form or removed, the beat set, a way back to an earlier one, or its policy copied to
+        another group - each a guarded act, judged by the engine before it is kept (decision 4, A-1), with a reason
+        where a rule goes off or away."""
         gid = request.query_params.get("id", "")
         group = self.group_of(seat, gid)
         may = seat.role in CAN["policy_set"]
@@ -1793,6 +1805,11 @@ class Console:
             else:
                 try:
                     message, lines = self.group_act(seat, group, act, form)
+                except policy.Ended as exc:   # A-1: a finding of the tenant's, a line of the server's log
+                    LOG.error(words.LOG_JUDGING_ENDED, self.judge.seconds)
+                    self.store.judging_ended(seat.tenant, words.judging_ended_said(self.judge.seconds, seat.account),
+                                             now())
+                    message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
                 except policy.Refused as exc:
                     message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
                 except store.Stale:
@@ -1813,7 +1830,9 @@ class Console:
         after = name_param(request, "after")
         names = self.store.group_endpoints(seat.tenant, group["id"], after=after, limit=PAGE + 1)
         states = self.store.policy_states(seat.tenant, names[:PAGE])
-        members = [dict(policy_shown(states.get(n)), name=n, href="/endpoint?" + urllib.parse.urlencode({"name": n}))
+        t = seconds(now())
+        members = [dict(policy_shown(states.get(n)), name=n, href="/endpoint?" + urllib.parse.urlencode({"name": n}),
+                        heard_state=state_of(states[n]["heard"], states[n]["quiet"], t) if n in states else "never")
                    for n in names[:PAGE]]
         members_more = ("/group?" + urllib.parse.urlencode({"id": group["id"], "after": names[PAGE - 1]})
                         if len(names) > PAGE else None)
@@ -1834,85 +1853,97 @@ class Console:
 
     def group_act(self, seat, group, act, form):
         """One act of a group's page, its guard passed: (the words of success, the engine's lines); else
-        policy.Refused (the engine's words, or the console's), store.Stale or a store.StoreError."""
+        policy.Refused (the engine's words, or the console's), store.Stale or a store.StoreError. A-2: the policy in
+        force is read once, here: it serves the document the change is built on, the number it follows and the
+        record's word before; a field past its bound is refused, never cut (A-5)."""
         reason, problem = reason_of(form)
         if problem:
             raise policy.Refused([problem])
         at = now()
+        in_force = self.store.policy(seat.tenant, group["id"])   # A-2: the one read
+        word = in_force["word"] if in_force is not None else store.NO_POLICY
         if act == "rename":
-            name = field(form, "name", store.NAME).strip()
+            name = whole(form, "name", store.NAME, words.GROUP_NAME).strip()
             if name_problem(name):
                 raise policy.Refused([name_problem(name)])
             self.store.group_rename(seat.tenant, group["id"], name, at, (seat.account, words.record_group_renamed(
-                group["name"], name, group["word"], reason)))
+                group["name"], name, word, reason)))
             return words.group_renamed(name), []
         if act == "remove":
             self.store.group_remove(seat.tenant, group["id"], at, (seat.account, words.record_group_removed(
-                group["name"], group["word"], reason)))
+                group["name"], word, reason)))
             return words.group_removed(group["name"]), []
-        in_force = self.store.policy(seat.tenant, group["id"]) if group["number"] else None
         doc = policy.read(in_force["document"]) if in_force is not None else policy.empty()
         if act == "copy":   # decision 1: the roadmap's rollout in stages - this group's policy, another's next
-            target = next((g for g in self.store.group_list(seat.tenant) if g["id"] == field(form, "group", 32) and
-                           g["id"] != group["id"]), None)
+            target = next((g for g in self.store.group_list(seat.tenant) if g["id"] == whole(
+                form, "group", 32, words.POLICY_COPY_TO) and g["id"] != group["id"]), None)
             if target is None:
                 raise policy.Refused([words.GROUP_NOT_HELD])
             if in_force is None:
                 raise policy.Refused([words.POLICY_NONE_TO_COPY])
-            return self.policy_made(seat, target, doc, reason, "copy", in_force["word"], group["name"])
+            return self.policy_made(seat, target, self.store.policy(seat.tenant, target["id"]), doc, reason, "copy",
+                                    in_force["word"], group["name"])
         if act == "back":   # decision 3: a way back is a new policy holding an old one's document
-            number = field(form, "number", 18)
+            number = whole(form, "number", 18, words.POLICY_WORD)
             old = self.store.policy(seat.tenant, group["id"], int(number)) if SEQ.match(number) else None
             if old is None:
                 raise policy.Refused([words.POLICY_NOT_HELD])
-            return self.policy_made(seat, group, policy.read(old["document"]), reason, "back", old["word"])
+            return self.policy_made(seat, group, in_force, policy.read(old["document"]), reason, "back", old["word"])
         if act == "switch":
-            status = field(form, "status", 8)
+            status = whole(form, "status", 8, words.POLICY_STATUS)
             if status not in policy.STATUSES:
                 raise policy.Refused([words.policy_form_wrong(words.POLICY_OVERLAY)])
-            new = policy.switched(doc, field(form, "rule", store.WORD).strip(), status)
+            new = policy.switched(doc, whole(form, "rule", store.WORD, words.POLICY_RULE).strip(), status)
         elif act == "threshold":
-            value = field(form, "value", 18).strip()
+            value = whole(form, "value", 18, words.POLICY_THRESHOLD_VALUE).strip()
             if value and not SEQ.match(value):
                 raise policy.Refused([words.THRESHOLD_WRONG])
-            new = policy.threshold(doc, field(form, "rule", store.WORD).strip(),
-                                   field(form, "name", store.WORD).strip(), int(value) if value else None)
+            new = policy.threshold(doc, whole(form, "rule", store.WORD, words.POLICY_RULE).strip(),
+                                   whole(form, "name", store.WORD, words.POLICY_THRESHOLD_NAME).strip(),
+                                   int(value) if value else None)
         elif act == "add":   # decision 4: a rule is added by the engine's form alone, never as a file
-            answers = {k: field(form, k, policy.TEXT_MOST).strip() for k in policy.ADDED_KEYS if k != "values"}
-            answers["values"] = policy.split(field(form, "values", policy.VALUES_TEXT_MOST))
+            answers = {k: whole(form, k, policy.TEXT_MOST, words.FORM_FIELDS[k]).strip()
+                       for k in policy.ADDED_KEYS if k != "values"}
+            answers["values"] = policy.split(whole(form, "values", policy.VALUES_TEXT_MOST, words.FORM_VALUES))
             new = policy.added(doc, answers)
         elif act == "remove-rule":
-            rid = field(form, "rule", store.WORD).strip()
+            rid = whole(form, "rule", store.WORD, words.POLICY_RULE).strip()
             if rid not in [a["id"] for a in doc["added"]]:
                 raise policy.Refused([words.RULE_NOT_ADDED])
             new = policy.removed(doc, rid)
         else:
-            value = field(form, "beat", 8).strip()
+            value = whole(form, "beat", 8, words.POLICY_BEAT).strip()
             if value and not SEQ.match(value):
                 raise policy.Refused([words.policy_form_wrong(words.POLICY_AGENT)])
             new = policy.beat(doc, int(value) if value else None)
-        return self.policy_made(seat, group, new, reason, "change")
+        return self.policy_made(seat, group, in_force, new, reason, "change")
 
-    def policy_made(self, seat, group, new, reason, kind, from_word=None, from_group=None):
-        """Decisions 3 to 5: the group's next policy, holding new - a reason required where it turns a rule off or
-        takes an added rule away; judged whole by the engine (self.judge: one at a time, bounded) and kept only where
-        it accepts all of it and it changes something; its line in the record and its finding. (words, lines)."""
-        in_force = self.store.policy(seat.tenant, group["id"]) if group["number"] else None
+    def policy_made(self, seat, group, in_force, new, reason, kind, from_word=None, from_group=None):
+        """Decisions 3 to 5, A-1, A-2, A-4: the group's next policy, holding new, after in_force - the policy in force
+        as read once by the act: a change that changes nothing refused before the engine is asked; a reason required
+        where it turns a rule off or takes an added rule away; judged whole by the engine (self.judge: a child
+        process, one at a time, bounded) and kept only where it accepts all of it, the store refusing (Stale) where
+        in_force is no longer in force; its line in the record and its finding, with an alarm where it turns a rule
+        off or takes one away. (words, lines)."""
         before = policy.read(in_force["document"]) if in_force is not None else policy.empty()
-        holes = policy.holes(before, policy.form(new))
+        formed = policy.form(new)
+        if formed == before:
+            raise policy.Refused([words.POLICY_UNCHANGED])
+        holes = policy.holes(before, formed)
         if holes and not reason:
             raise policy.Refused([words.policy_reason_needed(holes)])
-        judged, said = self.judge(new)
+        judged, said = self.judge(formed)
         if judged == before:
             raise policy.Refused([words.POLICY_UNCHANGED])
         number = (in_force["number"] if in_force is not None else 0) + 1
         text = policy.canonical(judged)
         word = store.policy_word(number, text)
-        what = words.record_policy(group["name"], group["word"], word, policy.changes(before, judged), reason, kind,
-                                   from_word, from_group)
+        was = in_force["word"] if in_force is not None else store.NO_POLICY
+        what = words.record_policy(group["name"], was, word, policy.holes(before, judged),
+                                   policy.changes(before, judged), reason, kind, from_word, from_group)
         self.store.policy_add(seat.tenant, group["id"], number, text, now(), (seat.account, what), reason=reason,
                               offs=policy.offs(in_force["offs"] if in_force else {}, before, judged, reason),
-                              kind=kind, from_word=from_word)
+                              kind=kind, from_word=from_word, alarm=bool(policy.holes(before, judged)))
         return words.policy_made(group["name"], word), said["applied"]
 
     def settings_page(self, request, form, seat):
@@ -1925,6 +1956,17 @@ class Console:
     @staticmethod
     def code_ends(at):
         return written(seconds(at) + store.CODE_DAYS * 86400)
+
+def whole(form, name, bound, said):
+    """ADR-0012 A-5: a field of a form whole - "" where it is not given; refused (policy.Refused, in words naming
+    it) where it is longer than its bound, never cut."""
+    value = form.get(name) if form is not None else None
+    if not isinstance(value, str):
+        return ""
+    if len(value) > bound:
+        raise policy.Refused([words.field_too_long(said, bound)])
+    return value
+
 
 def reason_of(form):
     """ADR-0012 decision 5: the reason given in words - (None, None) where none is given; (the reason, None); or
@@ -1941,18 +1983,25 @@ def reason_of(form):
 def policy_shown(state):
     """ADR-0012 decision 6: what an endpoint is shown to judge with - what it said, never what the server believes
     it sent: held (the word of its group's policy), behind (another word: both, and since when), refused (its
-    engine's reason), or taking none (its agent says nothing of policies)."""
+    engine's reason), taking none (its agent says nothing of policies), or lost (A-6: its group is not kept, and it
+    is given no policy); with the time of the last beat that said it, and whether it said a list of rules off."""
     if state is None:
         return {"state": "none", "group": None, "href": None, "word": store.NO_POLICY, "held": None, "since": None,
-                "refused": None, "off": []}
+                "refused": None, "off": [], "off_said": False, "more": 0, "at": None, "kept": True}
     said = state["said"]
-    out = {"group": state["group_name"], "href": "/group?" + urllib.parse.urlencode({"id": state["group"]}),
-           "word": state["word"], "held": None, "since": None, "refused": None, "off": []}
+    out = {"group": state["group_name"], "kept": state["kept"],
+           "href": "/group?" + urllib.parse.urlencode({"id": state["group"]}) if state["kept"] else None,
+           "word": state["word"], "held": None, "since": None, "refused": None, "off": [], "off_said": False,
+           "more": 0, "at": None}
+    if said is not None and said["takes"]:
+        out.update(held=said["word"], off=said["off"] or [], off_said=said["off"] is not None, more=said["more"],
+                   at=said["at"])
+        if said["refused_word"] is not None:
+            out["refused"] = {"word": said["refused_word"], "why": said["refused"], "cut": said["refused_cut"]}
+    if not state["kept"]:   # A-6: its group is not kept: shown so, and given no policy
+        return dict(out, state="lost")
     if said is None or not said["takes"]:
         return dict(out, state="none")
-    out.update(held=said["word"], off=said["off"])
-    if said["refused_word"] is not None:
-        out["refused"] = {"word": said["refused_word"], "why": said["refused"]}
     if said["refused_word"] is not None and said["refused_word"] == state["word"] and said["word"] != state["word"]:
         return dict(out, state="refused")
     if said["word"] == state["word"]:

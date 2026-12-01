@@ -878,7 +878,8 @@ def test_every_state_is_a_word_beside_its_colour():
         for match in re.finditer(r'class="state state-([^"]+)">([^<]*)<', text):
             assert "w.STATES" in match.group(2), (name, match.group(0))
     assert set(words.STATES.values()) == {"ACTIVE", "SILENT", "NEVER HEARD", "BREAK", "WHOLE", "ALARM",
-                                          "HELD", "BEHIND", "REFUSED", "TAKING NONE"}   # ADR-0012 decision 6
+                                          "HELD", "BEHIND", "REFUSED", "TAKING NONE",   # ADR-0012 decision 6
+                                          "GROUP NOT KEPT"}                             # and A-6
 
 
 def test_every_word_of_a_page_is_of_words_py():

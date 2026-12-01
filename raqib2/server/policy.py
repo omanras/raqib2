@@ -18,15 +18,22 @@ runner (overlay.validate_rule) - as `raqib rules --add` judges one; then the ove
 against its catalog and those rules, loaded as a watch loads them (raqib.overlay.build, which measures a changed
 threshold). What the engine refuses is said in the engine's words - the folder's path said as
 words of its own - and nothing is kept. A place beginning with ~ is refused before the engine is asked: an
-endpoint's engine has a home of its own that is no person's. At most ADDED_MOST rules are added. Judge runs judge()
-off the console's loop, in a thread of its own, one at a time, and a judging that passes its bound refuses the
-change; the thread is not stopped (nothing here stops anything): it ends on its own, and the next waits for it.
+endpoint's engine has a home of its own that is no person's. At most ADDED_MOST rules are added; the count of a
+rule's names or places is the engine's to bound, on what was typed, and the stored answers hold them as typed (A-5).
+
+Amendment A-1: Judge runs judge() in a child process of the server's own Python (isolated, no shell), given the
+document on its standard input and answering one JSON line; one at a time - a change that finds one running is
+refused at once, in words of nobody's - and inside a bound: at the bound the child is ended and the act's folder,
+made and removed by the server, removed. A judging ended at its bound is the caller's to say (a finding of the
+tenant's, a line of the server's log); a folder that could not be removed is told to the server's log.
 """
 
 import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 
@@ -45,7 +52,6 @@ AGENT_KEYS = ("beat",)
 ADDED_MOST = 64                # decision 4: the rules a policy adds, at most
 ENTRIES_MOST = 256             # the overlay's entries (the catalog's rules and the added ones)
 THRESHOLDS_MOST = 16           # the thresholds of one entry
-VALUES_MOST = ruleform.VALUES_MAX   # the names or places of one added rule (the form's own bound)
 TEXT_MOST = 1024               # the bytes of one answer; the engine's form bounds each further, in its own words
 VALUES_TEXT_MOST = 16 * 1024   # the bytes of the names or places as typed on the page, before they are split
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")   # a rule's id or a threshold's name, as the overlay writes it
@@ -135,7 +141,7 @@ def form(doc):
         _keys(answers, ADDED_KEYS, what, all_=True)
         kept = {key: _text(answers[key], what, empty_ok=key == "title") for key in ADDED_KEYS if key != "values"}
         values = answers["values"]
-        if not isinstance(values, list) or not 1 <= len(values) <= VALUES_MOST:
+        if not isinstance(values, list):   # A-5: their count is the engine's to bound, as typed
             raise Refused([words.policy_form_wrong(what)])
         kept["values"] = [_text(v, what) for v in values]
         added.append(kept)
@@ -174,19 +180,17 @@ def homes(doc):
     return found
 
 
-def judge(doc, base=None):
-    """Decision 4: the document judged whole by the engine, in a folder of the server's own made for this act
-    (0700, under base or the system's place for such folders), removed after it. Returns (the document as the
-    engine checked it - each added rule's answers as the engine's form gave them back - and what the engine said:
-    {applied: its lines of what it applied, off: the rules it reported off}); Refused with the engine's words, and
-    nothing kept, where it refuses anything."""
+def judge(doc, home):
+    """Decision 4: the document judged whole by the engine, in home - the folder of the server's own made for this
+    act (0700) by the parent, which removes it after (Judge). Returns (the document as the engine checked it - each
+    added rule's answers as the engine's form checked them, its names or places as they were typed (A-5) - and what
+    the engine said: {applied: its lines of what it applied, off: the rules it reported off}); Refused with the
+    engine's words, and nothing kept, where it refuses anything."""
     doc = form(doc)
     home_refused = [words.policy_home_refused(n, rid) for n, rid in homes(doc)]
     if home_refused:
         raise Refused(home_refused)
-    home = tempfile.mkdtemp(prefix="raqib2-policy-", dir=base)
     try:
-        os.chmod(home, 0o700)
         os.mkdir(overlay.raqib_dir(home), 0o700)
         rules_d = overlay.user_dir(home)
         os.mkdir(rules_d, 0o700)
@@ -212,8 +216,8 @@ def judge(doc, base=None):
             taken.add(built.rid)
             checked = built.answers
             kept.append({"fires": checked["fires"], "id": checked["id"], "quiet": checked["quiet"],
-                         "severity": checked["severity"], "title": checked["title"], "values": list(checked["values"]),
-                         "when": checked["when"]})
+                         "severity": checked["severity"], "title": checked["title"],
+                         "values": list(answers["values"]), "when": checked["when"]})   # A-5: as typed
         if refusals:
             raise Refused(refusals)
         try:
@@ -231,48 +235,137 @@ def judge(doc, base=None):
                                              "off": sorted(o["rule_id"] for o in info.get("off") or [])}
     except (engine.RuleError, overlay.OverlayError, OSError) as exc:
         raise Refused([words.policy_engine_refused(_said(exc, home))]) from None
-    finally:
-        shutil.rmtree(home, ignore_errors=True)
+
+
+# --- A-1: the judging in a child process of the server's own Python ---------------------------------------------
+
+ANSWER_MOST = 8 * 1024 * 1024   # the bytes of the child's one answer, and of what it is given, read at most
+KILL_SECONDS = 5               # A-1: the wait for a child ended at the bound, bounded
+# The child: the server's own interpreter, isolated (-I), given the folders this code and the engine's are imported
+# from (sys.path made of them, and nothing of the environment's), on a module of raqib2.server.
+BOOT = ("import sys; sys.path[:0] = [p for p in sys.argv[1:] if p not in sys.path]; "
+        "from raqib2.server import policy; policy.child()")
+
+
+class Busy(Refused):
+    """A-1: another judging runs now - said in words of nobody's (rule 11)."""
+
+
+class Ended(Refused):
+    """A-1: the judging passed its bound and was ended by the server; its folder removed."""
+
+
+def code_folders():
+    """The folders this code and the engine's are imported from, as the child is given them."""
+    import raqib
+    import raqib2
+    return list(dict.fromkeys(os.path.dirname(os.path.dirname(os.path.abspath(m.__file__))) for m in (raqib2, raqib)))
+
+
+def child_command(folders):
+    """A-1: the child's command - the server's own interpreter, isolated, no shell."""
+    return [sys.executable, "-I", "-c", BOOT] + list(folders)
+
+
+def child_environment(home):
+    """The child's environment: its home and its temporary place the act's folder (removed with it), the system's
+    PATH and, on Windows, its root - nothing else of the server's (the database's address is not given)."""
+    env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": "C.UTF-8", "HOME": home, "USERPROFILE": home,
+           "TMPDIR": home, "TEMP": home, "TMP": home}
+    for name in ("SystemRoot", "SYSTEMROOT", "windir"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return env
+
+
+def child(stdin=None, stdout=None):
+    """A-1, the child's own: one document and the act's folder on its standard input ({document, home}); one answer
+    on its standard output, a JSON line: {answer: judged, document, applied, off}, {answer: refused, lines}, or
+    {answer: fault, kind}."""
+    stdin = stdin if stdin is not None else sys.stdin.buffer
+    stdout = stdout if stdout is not None else sys.stdout
+    try:
+        given = json.loads(stdin.read(ANSWER_MOST).decode("ascii"))
+        judged, said = judge(given["document"], given["home"])
+        answer = {"answer": "judged", "document": judged, "applied": said["applied"], "off": said["off"]}
+    except Refused as exc:
+        answer = {"answer": "refused", "lines": exc.lines}
+    except Exception as exc:   # the engine's fault: said by its kind alone
+        answer = {"answer": "fault", "kind": type(exc).__name__}
+    stdout.write(json.dumps(answer, ensure_ascii=True) + "\n")
+    stdout.flush()
+
+
+def removed_folder(home):
+    """Decision 4, A-5: the act's folder removed by the server; the words of what could not be removed, or None."""
+    failed = []
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(home, onexc=lambda fn, path, exc: failed.append(type(exc).__name__))
+    else:
+        shutil.rmtree(home, onerror=lambda fn, path, exc: failed.append(exc[0].__name__))
+    return (", ".join(sorted(set(failed))) or "not removed") if failed or os.path.exists(home) else None
 
 
 class Judge:
-    """Decision 4: judge() off the console's loop, one at a time, inside a bound: called from a request's thread,
-    it runs judge() in a thread of its own and waits at most seconds for it - and as long for a judging before it
-    to end. Past the bound the change is refused; the judging's thread is not stopped, and ends on its own."""
+    """Decision 4, A-1: the engine's judging of a document in a child process of the server's own Python, given the
+    document on its standard input and answering in a fixed form; one at a time - a change that finds one running is
+    refused at once (Busy) - inside a bound: at the bound the child is ended (killed, then waited for, bounded) and
+    Ended raised. The act's folder is made here (0700) and removed here after, whatever ended it; one that could not
+    be removed is told to left(path, words), the server's log. command(folders): the child's command (the tests')."""
 
-    def __init__(self, seconds=JUDGE_SECONDS, base=None):
+    def __init__(self, seconds=JUDGE_SECONDS, base=None, command=None, left=None):
         self.seconds, self.base = seconds, base
+        self.command = command or child_command
+        self.left = left or (lambda path, said: None)
         self.lock = threading.Lock()
 
     def __call__(self, doc):
-        if not self.lock.acquire(timeout=self.seconds):
-            raise Refused([words.policy_busy(self.seconds)])
-        box = {}
-
-        def run():
-            try:
-                box["got"] = judge(doc, self.base)
-            except Refused as exc:
-                box["refused"] = exc
-            except Exception as exc:   # the engine's fault: said by its kind, and nothing kept
-                box["fault"] = type(exc).__name__
-            finally:
-                self.lock.release()
-
-        thread = threading.Thread(target=run, name="raqib2-policy", daemon=True)
+        doc = form(doc)
+        home_refused = [words.policy_home_refused(n, rid) for n, rid in homes(doc)]
+        if home_refused:
+            raise Refused(home_refused)
+        if not self.lock.acquire(blocking=False):
+            raise Busy([words.POLICY_BUSY])
         try:
-            thread.start()
-        except BaseException:
+            home = tempfile.mkdtemp(prefix="raqib2-policy-", dir=self.base)
+            try:
+                os.chmod(home, 0o700)
+                return self.run(doc, home)
+            finally:
+                said = removed_folder(home)
+                if said:
+                    self.left(home, said)
+        finally:
             self.lock.release()
-            raise
-        thread.join(self.seconds)
-        if thread.is_alive():
-            raise Refused([words.policy_bound(self.seconds)])
-        if "refused" in box:
-            raise box["refused"]
-        if "fault" in box:
-            raise Refused([words.policy_fault(box["fault"])])
-        return box["got"]
+
+    def run(self, doc, home):
+        given = json.dumps({"document": doc, "home": home}, ensure_ascii=True).encode("ascii")
+        try:
+            process = subprocess.Popen(self.command(code_folders()), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, cwd=home, env=child_environment(home))
+        except OSError as exc:   # the child could not be started: said by its kind, nothing kept
+            raise Refused([words.policy_fault(type(exc).__name__)]) from None
+        try:
+            out, _err = process.communicate(given, timeout=self.seconds)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.communicate(timeout=KILL_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass
+            raise Ended([words.policy_bound(self.seconds)]) from None
+        try:
+            answer = json.loads(out[:ANSWER_MOST].decode("ascii").strip().splitlines()[-1])
+        except (ValueError, IndexError, UnicodeDecodeError):
+            raise Refused([words.policy_no_answer(process.returncode)]) from None
+        if not isinstance(answer, dict):
+            raise Refused([words.policy_no_answer(process.returncode)])
+        if answer.get("answer") == "judged":
+            return form(answer["document"]), {"applied": list(answer.get("applied") or []),
+                                              "off": list(answer.get("off") or [])}
+        if answer.get("answer") == "refused" and isinstance(answer.get("lines"), list):
+            raise Refused([str(line) for line in answer["lines"]])
+        raise Refused([words.policy_fault(str(answer.get("kind", "not known"))[:64])])
 
 
 # --- the acts of the page: each makes the group's next document from the one in force --------------------------

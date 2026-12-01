@@ -20,7 +20,10 @@ a tenant's groups (GROUPS: the group `all` is every tenant's from its making, AL
 group (MEMBERS: an endpoint with no row is in `all`), each group's policies, never changed (POLICIES: a change is the
 group's next one; the one of the highest number is in force; none: the word `none`), and what an endpoint last said of
 its policy (POLICY_SAID). Each act on a group, a policy or an endpoint's group is a line in the tenant's record and a
-finding of the server's own (POLICY, of no alarm), so that it leaves by the output where the output is on (decision 5).
+finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
+where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
+read alone (endpoint_policy); a group not kept said by a finding (GROUP_LOST), never `all`'s; a judging ended at its
+bound a finding (JUDGING). ADR-0011 C-1: a finding that speaks of the output is never sent by it (OUTPUT_KINDS).
 
 ADR-0009 (D-12): take_run() keeps whole only a line that carries an alarm - the agent's one list, digest_entry() -
 and a line that breaks its run's chain; every other line, sent whole by an older agent or as its digest, is checked
@@ -172,8 +175,10 @@ OTHER_MACHINE, IDENTITY_CHANGED = "another machine", "identity changed"   # ADR-
 IDENTITY_LEFT = "identity left out"   # ADR-0007 A-4: a part of what it said of itself, not of its form, left out
 OUTPUT_FAILING, OUTPUT_WELL = "output failing", "output well"   # ADR-0011 decision 5: the output's own, of no endpoint
 OUTPUT_ASIDE, OUTPUT_OFF = "output set aside", "output off while failing"   # ADR-0011 A-1, A-7
+OUTPUT_KINDS = (OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF)   # ADR-0011 C-1: of the output: never sent by it
 FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED, OTHER_MACHINE, IDENTITY_CHANGED,
-                 IDENTITY_LEFT, OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF, "policy")   # ADR-0012 decision 5
+                 IDENTITY_LEFT, OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF,
+                 "policy", "judging ended", "group not kept")   # ADR-0012 decision 5, A-1, A-6
 ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED)
 IDENTITY_KINDS = (OTHER_MACHINE, IDENTITY_CHANGED, IDENTITY_LEFT)   # A-5: a bound of their own, apart from the gaps'
 IDENTITY_AN_HOUR = 10       # A-5: of them, one endpoint's in an hour; and a change at most once an hour
@@ -207,8 +212,12 @@ GROUPS_MOST = 200      # the groups of one tenant, `all` among them: one page sh
 POLICY_MOST = 1024 * 1024   # decision 2: the bytes of a policy's document
 POLICY_WORD = re.compile(r"p([1-9][0-9]{0,17})-([0-9a-f]{12})\Z")   # decision 3: p<number>-<12 hex digits>
 POLICY_KINDS = ("change", "back", "copy")   # decision 3: a change; a way back; a policy copied from another group
-SAID_OFF_MOST = 64     # decision 6: the rules an endpoint's engine reported off or refused, as one beat says them
-POLICY = "policy"      # decision 5: a finding of the server's own for each act on a group or a policy (no alarm)
+SAID_OFF_MOST = 128    # A-3: the rules an endpoint's engine reported off or refused, as one beat says them, kept
+SAID_WHY_MOST = NAME   # A-3: the bytes of the reason of one of them, kept; past it cut and marked cut
+POLICY = "policy"      # decision 5, A-4: a finding of the server's own for each act (an alarm where a rule goes off)
+JUDGING = "judging ended"   # A-1: a judging of the tenant's policy ended at its bound (no alarm)
+GROUP_LOST = "group not kept"   # A-6: an endpoint in a group the store does not keep (an alarm)
+CUT = " [cut here: the record holds the whole line]"   # A-4: where an act's finding is cut, it says so
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -533,7 +542,7 @@ GROUPS = Table(
     "raqib2_groups", metadata,                           # ADR-0012 decision 1 (version 4): a tenant's group but `all`
     Column("tenant", Unicode(32), nullable=False),
     Column("id", Unicode(32), nullable=False),           # random, 32 hexadecimal digits; never ALL
-    Column("key", Unicode(DIGEST), nullable=False),      # name_key(name): one group of a name in the tenant
+    Column("key", Unicode(DIGEST), nullable=False),      # group_key(name): one group of a name, whatever its case
     Column("name", Unicode(NAME), nullable=False),
     Column("made", Unicode(TIME), nullable=False),
     Column("maker", Unicode(NAME), nullable=False),
@@ -564,7 +573,8 @@ POLICIES = Table(
     Column("offs", LONG_TEXT, nullable=False),           # decision 6: {rule: the reason it was turned off} (JSON)
     Column("kind", Unicode(WORD), nullable=False),       # one of POLICY_KINDS
     Column("from_word", Unicode(WORD)),                  # a way back's or a copy's: the word of the policy it holds
-    PrimaryKeyConstraint("tenant", "group_id", "number", name="raqib2_policies_pk"))
+    PrimaryKeyConstraint("tenant", "group_id", "number", name="raqib2_policies_pk"),
+    Index("raqib2_policies_word", "tenant", "word"))   # A-6: the policy of the word an endpoint holds
 
 POLICY_SAID = Table(
     "raqib2_policy_said", metadata,                      # decision 6: what an endpoint last said of its policy
@@ -574,9 +584,12 @@ POLICY_SAID = Table(
     Column("word", Unicode(WORD), nullable=False),       # the word of the policy it said it holds
     Column("since", Unicode(TIME), nullable=False),      # since when it says that word, by the server's clock
     Column("at", Unicode(TIME), nullable=False),         # its last beat that said it
-    Column("off", LONG_TEXT, nullable=False),            # the rules its engine reported off or refused (JSON list)
+    Column("off", LONG_TEXT),                            # the rules its engine reported off or refused: a JSON list of
+                                                         # {rule, why, cut} (A-3; None: it said no list)
+    Column("more", Integer, nullable=False, default=0),  # A-3: rules it said past the bound, or not of their form
     Column("refused_word", Unicode(WORD)),               # the word of a policy its engine refused, as it said (None)
     Column("refused", Unicode(REASON)),                  # its engine's reason
+    Column("refused_cut", Integer, nullable=False, default=0),   # A-3: 1 - that reason was cut at REASON bytes
     PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_policy_said_pk"))
 
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
@@ -921,6 +934,12 @@ def _output_settings(settings):
     return dict(settings)
 
 
+def _sent_findings(tenant, after):
+    """ADR-0011 C-1: the findings the output sends - the server's own past the mark, but those that speak of the
+    output itself, which it never sends."""
+    return (FINDINGS.c.tenant == tenant, FINDINGS.c.seq > after, FINDINGS.c.kind.not_in(OUTPUT_KINDS))
+
+
 def _sent_events(tenant, after):
     """A-3: the events the output sends - an alarm's line (the agent's list, alarm: true, or no event) or a break."""
     return (EVENTS.c.tenant == tenant, EVENTS.c.seq > after,
@@ -1239,6 +1258,12 @@ def _document(document):
     return document
 
 
+def group_key(name):
+    """ADR-0012 A-7: the key a group's name is held unique on - the digest of the name with its letters' case
+    folded, so that names that differ in case alone are one."""
+    return digest_of(name.casefold())
+
+
 def policy_word(number, document):
     """Decision 3: a policy's word - its number in its group and the first twelve hexadecimal digits of the SHA-256
     of its document's bytes, as p<number>-<digits>: the word an endpoint says back names the very bytes it holds."""
@@ -1248,25 +1273,35 @@ def policy_word(number, document):
 
 
 def _said(said):
-    """Decision 6: what an endpoint's agent said of its policy beside the word it holds, as the API judged it -
-    None (it says nothing of policies: an agent older than ADR-0012), or {off: [{rule, why}] (at most SAID_OFF_MOST),
-    refused: None or {policy, why}}."""
+    """Decision 6, A-3: what an endpoint's agent said of its policy beside the word it holds, as the API took it -
+    None (it says nothing of policies: an agent older than ADR-0012), or {off: None (it said no list) or [{rule, why,
+    cut}] (at most SAID_OFF_MOST; a reason at most SAID_WHY_MOST bytes, cut: it was cut), more: the rules it said past
+    the bound or not of their form, refused: None or {policy, why, cut}}."""
     if said is None:
         return None
-    if not isinstance(said, dict) or set(said) != {"off", "refused"} or not isinstance(said["off"], (list, tuple)) or (
-            len(said["off"]) > SAID_OFF_MOST):
-        raise StoreError("said: {off, refused}, what an endpoint said of its policy")
-    off = []
-    for entry in said["off"]:
-        if not isinstance(entry, dict) or set(entry) != {"rule", "why"}:
-            raise StoreError("said: a rule off is {rule, why}")
-        off.append({"rule": _text(entry["rule"], WORD, "rule"), "why": _text(entry["why"], NAME, "why")})
+    if not isinstance(said, dict) or set(said) != {"off", "more", "refused"}:
+        raise StoreError("said: {off, more, refused}, what an endpoint said of its policy")
+    off = said["off"]
+    if off is not None:
+        if not isinstance(off, (list, tuple)) or len(off) > SAID_OFF_MOST:
+            raise StoreError("said: at most %d rules off" % SAID_OFF_MOST)
+        off = [{"rule": _text(e.get("rule"), WORD, "rule"), "why": _text(e.get("why"), SAID_WHY_MOST, "why"),
+                "cut": e.get("cut") is True} if isinstance(e, dict) and set(e) == {"rule", "why", "cut"} else
+               _bad_said() for e in off]
+    more = said["more"]
+    if isinstance(more, bool) or not isinstance(more, int) or not 0 <= more <= BIGGEST:
+        raise StoreError("said: more, a count")
     refused = said["refused"]
     if refused is not None:
-        if not isinstance(refused, dict) or set(refused) != {"policy", "why"}:
-            raise StoreError("said: a refusal is {policy, why}")
-        refused = {"policy": _text(refused["policy"], WORD, "policy"), "why": _text(refused["why"], REASON, "why")}
-    return {"off": off, "refused": refused}
+        if not isinstance(refused, dict) or set(refused) != {"policy", "why", "cut"}:
+            raise StoreError("said: a refusal is {policy, why, cut}")
+        refused = {"policy": _text(refused["policy"], WORD, "policy"), "why": _text(refused["why"], REASON, "why"),
+                   "cut": refused["cut"] is True}
+    return {"off": off, "more": more, "refused": refused}
+
+
+def _bad_said():
+    raise StoreError("said: a rule off is {rule, why, cut}")
 
 
 def _guarded(method):
@@ -2116,7 +2151,7 @@ class Store:
                 "events": c.execute(select(func.count()).select_from(EVENTS).where(
                     *_sent_events(tenant, row.events_mark))).scalar_one(),
                 "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
-                    FINDINGS.c.tenant == tenant, FINDINGS.c.seq > row.findings_mark)).scalar_one()}
+                    *_sent_findings(tenant, row.findings_mark))).scalar_one()}
         return out
 
     @_guarded
@@ -2130,6 +2165,28 @@ class Store:
         with self._read() as c:
             return [self._event_row(row) for row in c.execute(
                 select(EVENTS).where(*_sent_events(tenant, after)).order_by(EVENTS.c.seq).limit(limit))]
+
+    @_guarded
+    def output_findings(self, tenant, after=0, limit=BATCH):
+        """ADR-0011 C-1: the tenant's findings of the server's own the output sends, in order, after the seq given, at
+        most limit - every kind but those that speak of the output itself (OUTPUT_KINDS)."""
+        _tenant(tenant), _limit(limit)
+        if _seq(after, "after") is None:
+            raise StoreError("after: a seq")
+        with self._read() as c:
+            return [dict(row._mapping) for row in c.execute(
+                select(FINDINGS).where(*_sent_findings(tenant, after)).order_by(FINDINGS.c.seq).limit(limit))]
+
+    @_written
+    def output_aside(self, tenant, count, detail, at):
+        """ADR-0011 C-1: the events set aside in one pass of the output, said in one finding of its own (detail: their
+        count and the first of them named, in the caller's words) - a finding the output never sends."""
+        _tenant(tenant), _time(at, "at"), _text(detail, REASON, "detail")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            raise StoreError("count: the events set aside, one or more")
+        with self._write() as c:
+            self._lock(c, tenant)
+            return self._finding(c, tenant, OUTPUT_ASIDE, None, at, detail=detail)
 
     @_written
     def output_set(self, tenant, settings, at, entry):
@@ -2177,15 +2234,13 @@ class Store:
         return self.output(tenant)
 
     @_written
-    def output_sent(self, tenant, marks, to, at, settings, aside=None):
+    def output_sent(self, tenant, marks, to, at, settings):
         """Decision 4: the collector said success for the whole batch read past marks ((events, findings), as
         output() gave them) under the settings counted (A-7): the marks move to `to`, where they and the settings
         are those still and the output is on (else nothing moves: False). Its failures in a row end; where its
-        failing was written, a finding says it is well again. aside (A-1): the words of a finding of its own for
-        the one event the collector refused for what it is - the mark passes it; it stays in the store."""
+        failing was written, a finding says it is well again. An event the collector refused for what it is passes
+        the mark the same way (A-1); it stays in the store, and the pass says it in one finding (output_aside)."""
         _tenant(tenant), _time(at, "at"), _seq(settings, "settings")
-        if aside is not None:
-            _text(aside, REASON, "aside")
         marks, to = _marks(marks, "marks"), _marks(to, "to")
         if to[0] < marks[0] or to[1] < marks[1]:
             raise StoreError("to: marks at or past the marks the batch was read from")
@@ -2195,8 +2250,6 @@ class Store:
             if held is None or not held.enabled or (held.events_mark, held.findings_mark) != marks or (
                     held.settings != settings):
                 return False
-            if aside is not None:
-                self._finding(c, tenant, OUTPUT_ASIDE, None, at, detail=aside)
             if held.said:
                 self._finding(c, tenant, OUTPUT_WELL, None, at, alarm=0, detail=_cut(
                     "the output to the collector is well again at %s; it was failing since %s" % (
@@ -2306,11 +2359,15 @@ class Store:
 
     # ADR-0012: groups, an endpoint's group, policies
 
-    def _act(self, c, tenant, who, what, at, endpoint=None):
-        """Decision 5: an act on a group, a policy or an endpoint's group - its line in the tenant's record, and a
-        finding of the server's own of no alarm, which leaves by the output where the output is on."""
+    def _act(self, c, tenant, who, what, at, endpoint=None, alarm=0):
+        """Decision 5, A-4: an act on a group, a policy or an endpoint's group - its line in the tenant's record,
+        whole, and a finding of the server's own, which leaves by the output where the output is on: "by WHO: " and
+        the line, and where that passes REASON bytes, cut with the cut said (CUT); an alarm where alarm is given."""
         self._record_entry(c, tenant, who, what, at)
-        self._finding(c, tenant, POLICY, endpoint, at, detail=_cut("by %s: %s" % (who, what)), alarm=0)
+        detail = "by %s: %s" % (who, what)
+        if len(detail.encode("utf-8")) > REASON:
+            detail = detail.encode("utf-8")[:REASON - len(CUT)].decode("utf-8", "ignore") + CUT
+        self._finding(c, tenant, POLICY, endpoint, at, detail=detail, alarm=1 if alarm else 0)
 
     @staticmethod
     def _in_force(c, tenant):
@@ -2323,9 +2380,9 @@ class Store:
                  .where(POLICIES.c.tenant == tenant))
         return {row.group_id: (row.number, row.word, row.made) for row in c.execute(query)}
 
-    def _groups(self, c, tenant):
-        """Every group of the tenant - `all` first, then by name - with its endpoints' count and its policy in force
-        ({id, name, made, maker, endpoints, number, word, policy_made}; number 0 and the word none: never one)."""
+    def _group_rows(self, c, tenant):
+        """Every group of the tenant - `all` first, then by name - with its policy in force ({id, name, made, maker,
+        number, word, policy_made}; number 0 and the word none: never one)."""
         made = c.execute(select(TENANTS.c.made).where(TENANTS.c.tenant == tenant)).scalar()
         if made is None:
             return []
@@ -2333,15 +2390,21 @@ class Store:
             dict(row._mapping) for row in c.execute(
                 select(GROUPS.c.id, GROUPS.c.name, GROUPS.c.made, GROUPS.c.maker).where(GROUPS.c.tenant == tenant)
                 .order_by(GROUPS.c.name, GROUPS.c.key).limit(GROUPS_MOST))]
+        force = self._in_force(c, tenant)
+        for row in rows:
+            row["number"], row["word"], row["policy_made"] = force.get(row["id"], (0, NO_POLICY, None))
+        return rows
+
+    def _groups(self, c, tenant):
+        """Every group of the tenant (_group_rows) with its endpoints' count (endpoints)."""
+        rows = self._group_rows(c, tenant)
         counts = {row.group_id: row.count for row in c.execute(
             select(MEMBERS.c.group_id, func.count().label("count")).where(MEMBERS.c.tenant == tenant)
             .group_by(MEMBERS.c.group_id))}
         total = c.execute(select(func.count()).select_from(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant)).scalar_one()
-        force = self._in_force(c, tenant)
-        for row in rows:
+        for row in rows:   # an endpoint in a group not kept is counted in none (A-6)
             row["endpoints"] = (total - sum(n for g, n in counts.items() if g != ALL)) if row["id"] == ALL else (
                 counts.get(row["id"], 0))
-            row["number"], row["word"], row["policy_made"] = force.get(row["id"], (0, NO_POLICY, None))
         return rows
 
     @staticmethod
@@ -2351,9 +2414,10 @@ class Store:
 
     @staticmethod
     def _name_held(c, tenant, name, other=None):
-        if name_key(name) == name_key(ALL_NAME):
+        """A-7: a name held whatever its letters' case - `all`, in any case, the first group's alone."""
+        if group_key(name) == group_key(ALL_NAME):
             return True
-        where = [GROUPS.c.tenant == tenant, GROUPS.c.key == name_key(name)]
+        where = [GROUPS.c.tenant == tenant, GROUPS.c.key == group_key(name)]
         if other is not None:
             where.append(GROUPS.c.id != other)
         return c.execute(select(GROUPS.c.id).where(*where)).first() is not None
@@ -2385,7 +2449,8 @@ class Store:
             if self._group_held(c, tenant, group) or c.execute(select(POLICIES.c.number).where(
                     POLICIES.c.tenant == tenant, POLICIES.c.group_id == group).limit(1)).first() is not None:
                 raise Conflict("a group of that id was held; ask again with another")
-            c.execute(insert(GROUPS).values(tenant=tenant, id=group, key=name_key(name), name=name, made=at, maker=who))
+            c.execute(insert(GROUPS).values(tenant=tenant, id=group, key=group_key(name), name=name, made=at,
+                                            maker=who))
             self._act(c, tenant, who, what, at)
 
     @_written
@@ -2403,7 +2468,7 @@ class Store:
             if self._name_held(c, tenant, name, other=group):
                 raise StoreError("a group of that name is held in this tenant already; nothing was changed")
             c.execute(update(GROUPS).where(GROUPS.c.tenant == tenant, GROUPS.c.id == group).values(
-                key=name_key(name), name=name))
+                key=group_key(name), name=name))
             self._act(c, tenant, who, what, at)
 
     @_written
@@ -2463,12 +2528,13 @@ class Store:
 
     @_written
     def policy_add(self, tenant, group, number, document, at, entry, reason=None, offs=None, kind="change",
-                   from_word=None):
+                   from_word=None, alarm=False):
         """Decisions 2, 3, 5: the group's next policy - number, the one after the policy in force the change was
         judged against (Stale where another was made since: nothing kept) - holding document (its fixed bytes,
         judged before), with entry in the record; reason: the words given (None: none); offs: {rule: the reason
         it was turned off} of the rules its document turns off; kind and from_word: a change, a way back or a copy,
-        and the word of the policy whose document it holds. Returns {number, word}."""
+        and the word of the policy whose document it holds; alarm (A-4): its finding carries one - it turns a rule
+        off or removes one. Returns {number, word}."""
         _tenant(tenant), _group(group), _document(document), _time(at, "at")
         word = policy_word(number, document)
         who, what = _entry(entry)
@@ -2494,7 +2560,7 @@ class Store:
                 tenant=tenant, group_id=group, number=number, word=word, document=document,
                 digest=hashlib.sha256(document.encode("ascii")).hexdigest(), made=at, maker=who, reason=reason,
                 offs=json.dumps(offs, sort_keys=True, ensure_ascii=True), kind=kind, from_word=from_word))
-            self._act(c, tenant, who, what, at)
+            self._act(c, tenant, who, what, at, alarm=alarm)
         return {"number": number, "word": word}
 
     @_guarded
@@ -2528,11 +2594,30 @@ class Store:
         out["offs"] = json.loads(out["offs"])
         return out
 
+    @staticmethod
+    def _state(member, group, said, endpoint=None):
+        """Decisions 6, 7, A-6: one endpoint's group and the policy in force there, and what it said of its own. A
+        group not kept is said so (kept False), with no policy: nothing falls back to `all`."""
+        out = {"group": member.group_id if member is not None else ALL, "kept": group is not None,
+               "group_name": group["name"] if group is not None else None,
+               "number": group["number"] if group is not None else 0,
+               "word": group["word"] if group is not None else None,
+               "made": group["policy_made"] if group is not None else None,
+               "moved": member.moved if member is not None else None,
+               "heard": endpoint.heard if endpoint is not None else None,
+               "quiet": endpoint.quiet if endpoint is not None else None,
+               "said": None if said is None else {
+                   "takes": bool(said.takes), "word": said.word, "since": said.since, "at": said.at,
+                   "off": json.loads(said.off) if said.off is not None else None, "more": said.more,
+                   "refused_word": said.refused_word, "refused": said.refused, "refused_cut": bool(said.refused_cut)}}
+        return out
+
     @_guarded
     def policy_states(self, tenant, names):
         """Decisions 6, 7: of each of the tenant's endpoints named (at most BATCH_MOST), its group and the policy in
-        force there, and what it said of its own: {name: {group, group_name, number, word, made, moved, said}} - said
-        None where it never said it takes policies, else {takes, word, since, at, off, refused_word, refused}. A name
+        force there, and what it said of its own: {name: {group, kept, group_name, number, word, made, moved, heard,
+        quiet, said}} - said None where it never said it takes policies, else {takes, word, since, at, off (None: it
+        said no list), more, refused_word, refused, refused_cut}; a group not kept (A-6): kept False, no word. A name
         the tenant holds no endpoint of is not in it."""
         _tenant(tenant)
         names = list(names)
@@ -2542,25 +2627,72 @@ class Store:
         if not keys:
             return {}
         with self._read() as c:
-            held = {row.key: row.name for row in c.execute(select(ENDPOINTS.c.key, ENDPOINTS.c.name).where(
+            held = {row.key: row for row in c.execute(select(ENDPOINTS.c.key, ENDPOINTS.c.name, ENDPOINTS.c.heard,
+                                                             ENDPOINTS.c.quiet).where(
                 ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key.in_(list(keys))))}
             members = {row.endpoint_key: row for row in c.execute(select(MEMBERS).where(
                 MEMBERS.c.tenant == tenant, MEMBERS.c.endpoint_key.in_(list(held))))}
             said = {row.endpoint_key: row for row in c.execute(select(POLICY_SAID).where(
                 POLICY_SAID.c.tenant == tenant, POLICY_SAID.c.endpoint_key.in_(list(held))))}
-            groups = {g["id"]: g for g in self._groups(c, tenant)}
+            groups = {g["id"]: g for g in self._group_rows(c, tenant)}
         out = {}
-        for key, name in held.items():
+        for key, row in held.items():
             member = members.get(key)
-            group = groups.get(member.group_id if member is not None else ALL, groups[ALL])
-            row = said.get(key)
-            out[name] = {"group": group["id"], "group_name": group["name"], "number": group["number"],
-                         "word": group["word"], "made": group["policy_made"],
-                         "moved": member.moved if member is not None else None,
-                         "said": None if row is None else {
-                             "takes": bool(row.takes), "word": row.word, "since": row.since, "at": row.at,
-                             "off": json.loads(row.off), "refused_word": row.refused_word, "refused": row.refused}}
+            out[row.name] = self._state(member, groups.get(member.group_id if member is not None else ALL), said.get(
+                key), row)
         return out
+
+    @_guarded
+    def endpoint_policy(self, tenant, name):
+        """A-6: one endpoint's group and the policy in force there, read for that endpoint alone (its beat, the
+        document's road) - as policy_states gives one, but heard, quiet and said none; None where the tenant holds no
+        endpoint of that name."""
+        _tenant(tenant), _text(name, NAME, "name")
+        key = name_key(name)
+        with self._read() as c:
+            if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == key)
+                         ).first() is None:
+                return None
+            member = c.execute(select(MEMBERS).where(MEMBERS.c.tenant == tenant, MEMBERS.c.endpoint_key == key)).first()
+            gid = member.group_id if member is not None else ALL
+            group = None
+            if self._group_held(c, tenant, gid):
+                name_ = ALL_NAME if gid == ALL else c.execute(select(GROUPS.c.name).where(
+                    GROUPS.c.tenant == tenant, GROUPS.c.id == gid)).scalar()
+                row = c.execute(select(POLICIES.c.number, POLICIES.c.word, POLICIES.c.made).where(
+                    POLICIES.c.tenant == tenant, POLICIES.c.group_id == gid).order_by(POLICIES.c.number.desc())
+                    .limit(1)).first()
+                group = {"id": gid, "name": name_, "number": row.number if row is not None else 0,
+                         "word": row.word if row is not None else NO_POLICY,
+                         "policy_made": row.made if row is not None else None}
+        return self._state(member, group, None)
+
+    @_guarded
+    def policy_worded(self, tenant, word, group=None):
+        """A-6: the tenant's policy of a word (an endpoint's, as it said it) - of the group given where that group
+        holds one of the word, else the latest made of any - {group_id, number, word, offs, made}; None where the
+        tenant keeps none of that word."""
+        _tenant(tenant), _text(word, WORD, "word")
+        if group is not None:
+            _group(group)
+        with self._read() as c:
+            rows = list(c.execute(select(POLICIES.c.group_id, POLICIES.c.number, POLICIES.c.word, POLICIES.c.offs,
+                                         POLICIES.c.made).where(POLICIES.c.tenant == tenant, POLICIES.c.word == word)
+                                  .order_by(POLICIES.c.made.desc(), POLICIES.c.group_id).limit(BATCH)))
+        if not rows:
+            return None
+        row = next((r for r in rows if r.group_id == group), rows[0])
+        return {"group_id": row.group_id, "number": row.number, "word": row.word, "offs": json.loads(row.offs),
+                "made": row.made}
+
+    @_written
+    def judging_ended(self, tenant, detail, at):
+        """A-1: a judging of the tenant's policy ended by the server at its bound - a finding of the tenant's, of no
+        alarm (detail: the server's words). Returns its number."""
+        _tenant(tenant), _text(detail, REASON, "detail"), _time(at, "at")
+        with self._write() as c:
+            self._lock(c, tenant)
+            return self._finding(c, tenant, JUDGING, None, at, detail=detail, alarm=0)
 
     # endpoints
 
@@ -2596,6 +2728,21 @@ class Store:
                        more=1 if more else 0, file=file, identity=identity, origin=origin,
                        identity_digest=identity_digest, local=local, left=_left(left))
             self._said_put(c, tenant, name, policy, at, said)
+            self._group_kept(c, tenant, name, at)
+
+    def _group_kept(self, c, tenant, name, at):
+        """A-6, inside a tenant's write: where the endpoint's group is not one the store keeps, a finding with an
+        alarm, once for each move that put it there - nothing falls back to `all`."""
+        member = c.execute(select(MEMBERS.c.group_id, MEMBERS.c.moved).where(
+            MEMBERS.c.tenant == tenant, MEMBERS.c.endpoint_key == name_key(name))).first()
+        if member is None or self._group_held(c, tenant, member.group_id):
+            return
+        if c.execute(select(FINDINGS.c.seq).where(
+                FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == name_key(name), FINDINGS.c.kind == GROUP_LOST,
+                FINDINGS.c.moment >= millis(member.moved)).limit(1)).first() is None:
+            self._finding(c, tenant, GROUP_LOST, name, at, alarm=1, detail=_cut(
+                "it was moved at %s to a group this store does not keep: it is given no policy, and no group's "
+                "policy is taken for it" % member.moved))
 
     @staticmethod
     def _said_put(c, tenant, name, word, at, said):
@@ -2609,10 +2756,12 @@ class Store:
                 c.execute(update(POLICY_SAID).where(where).values(takes=0, at=at))
             return
         refused = said["refused"]
-        values = {"takes": 1, "word": word, "at": at, "off": json.dumps(said["off"], ensure_ascii=True),
+        values = {"takes": 1, "word": word, "at": at, "more": said["more"],
+                  "off": json.dumps(said["off"], ensure_ascii=True) if said["off"] is not None else None,
                   "since": held.since if held is not None and held.takes and held.word == word else at,
                   "refused_word": refused["policy"] if refused else None,
-                  "refused": refused["why"] if refused else None}
+                  "refused": refused["why"] if refused else None,
+                  "refused_cut": 1 if refused and refused["cut"] else 0}
         if held is None:
             c.execute(insert(POLICY_SAID).values(tenant=tenant, endpoint_key=name_key(name), **values))
         else:

@@ -44,7 +44,7 @@
 </tbody>
 </table>
 {% endmacro %}
-{% macro policy_state(p, w) %}<span class="state state-{{ p.state }}">{{ w.STATES[p.state] }}</span>{% if p.state != "none" %} <span class="mono">{{ p.held }}</span>{% endif %}{% if p.state == "behind" %} <span class="quiet">({{ w.POLICY_GROUP_WORD }} <span class="mono">{{ p.word }}</span>; {{ w.behind_since(p.since) }})</span>{% endif %}{% if p.state == "refused" %} <span class="why">{{ p.refused.why }}</span>{% endif %}{% endmacro %}
+{% macro policy_state(p, w) %}<span class="state state-{{ p.state }}">{{ w.STATES[p.state] }}</span>{% if p.held and p.state != "none" %} <span class="mono">{{ p.held }}</span>{% endif %}{% if p.state == "behind" %} <span class="quiet">({{ w.POLICY_GROUP_WORD }} <span class="mono">{{ p.word }}</span>; {{ w.behind_since(p.since) }})</span>{% endif %}{% if p.held and not p.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}{% if p.state == "refused" %} <span class="why">{{ p.refused.why }}</span>{% endif %}{% endmacro %}
 {% macro guard(w) %}
 <label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off"></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>

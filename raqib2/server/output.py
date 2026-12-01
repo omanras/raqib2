@@ -8,6 +8,11 @@ batch alone; batches bounded by a count and by bytes; after a failure the same b
 The connection (decision 6): TLS, checked always - no setting turns the check off; no redirect followed (http.client
 follows none); a time bound on the connection and on the answer, whose body is read bounded. Observe, do not act
 (decision 8): the output tells, and changes nothing on any endpoint.
+
+Amendment C: a finding that speaks of the output is never sent by it, and the events set aside in one pass make one
+finding (C-1); an address the server's own system answers for and all of 0.0.0.0/8 are refused, an IPv6 address that
+carries an IPv4 one judged as both, and no default takes a private network's address (C-2); a blank event, its
+indexed fields and one event too large are the event's (C-4); the TLS handshake is within the one bound (C-5).
 """
 
 import base64
@@ -38,7 +43,8 @@ PASS_BATCHES = 20          # the batches of one tenant's pass of the timer at mo
 PASS_SECONDS = 60          # and the time after which it begins no other batch
 PASSES_MOST = 8            # A-7: the tenants' passes at once; the rest wait for a tick, the longest waiting first
 STOP_SECONDS = 20          # A-7: what the server's stop waits for the passes running
-REFUSED_CODES = (5, 6, 12)   # A-1: a 400 for what an event is (no data, its form, its event field)
+REFUSED_CODES = (5, 6, 12, 13, 15)   # A-1, C-4: a 400 for what an event is (no data, its form, its event field,
+                                     # a blank event, its indexed fields); and a 413 (TOO_LARGE), sent one by one
 INDEX_CODE = 7             # a 400 for the index: the output's setting, never an event's
 TRUST_CERTIFICATES = 16    # decision 1: the certificates a trust given may hold at most
 SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial"}   # our names
@@ -55,29 +61,74 @@ class Refused(Exception):
 
 # --- decisions 1 and 6: what is set, judged when set ------------------------------------------------------------
 
-# A-4: what an address may be. Refused always: the machine's own, unspecified, the link's alone, multicast; a
-# private network's (RFC 1918, unique-local) taken by the installation's kind and the provider's word (private_ok).
+# A-4, C-2: what an address may be. Refused always: the machine's own (loopback, and an address the server's own
+# system answers for), unspecified and all of 0.0.0.0/8, the link's alone, multicast; a private network's (RFC 1918,
+# unique-local) taken only by the installation's kind and the provider's word (private_ok), never by a default.
 REFUSED_ALWAYS = (("is_loopback", "the machine's own (loopback)"), ("is_unspecified", "unspecified"),
                   ("is_link_local", "of the link alone (link-local)"), ("is_multicast", "multicast"))
+THIS_NETWORK = ipaddress.IPv4Network((0, 8))   # C-2: 0.0.0.0/8, "this network" (RFC 1122), by its number
 PRIVATE = [ipaddress.ip_network((ipaddress.IPv4Address(first << 24 | second << 16), bits))   # RFC 1918's three,
            for first, second, bits in ((10, 0, 8), (172, 16, 12), (192, 168, 16))] + [   # by their numbers, and
     ipaddress.ip_network((ipaddress.IPv6Address(0xFC << 120), 7))]   # the unique-local range (RFC 4193)
+NAT64 = ipaddress.IPv6Network((0x64FF9B << 96, 96))   # C-2: the well-known prefix of NAT64 (RFC 6052), by its number
+COMPATIBLE = ipaddress.IPv6Network((0, 96))           # an IPv4-compatible address's prefix (RFC 4291, deprecated)
+DISCARD_PORT = 9   # C-2: the port a datagram socket is connected to, to ask the system its own source: nothing is sent
 
 
-def address_refused(address, private_ok):
-    """A-4: the rule that refuses an address (words), or None where it is taken."""
+def own_address(address):
+    """C-2: whether the server's own system answers for an address - the address it would send from to reach it is
+    that address itself. Asked of the system by a datagram socket connected to it, which sends nothing; an address
+    the system cannot reach is not its own."""
     ip = ipaddress.ip_address(address)
-    if getattr(ip, "ipv4_mapped", None) is not None:
-        ip = ip.ipv4_mapped
+    try:
+        with socket.socket(socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect((str(ip), DISCARD_PORT))
+            return ipaddress.ip_address(sock.getsockname()[0].split("%")[0]) == ip
+    except (OSError, ValueError):
+        return False
+
+
+def carried(ip):
+    """C-2: the IPv4 addresses an IPv6 address carries - mapped, compatible, 6to4, Teredo (its server and its
+    client), and NAT64's well-known prefix; none for an IPv4 address or another IPv6 one."""
+    if ip.version != 6:
+        return []
+    found = [ip.ipv4_mapped, ip.sixtofour] + list(ip.teredo or ())
+    if ip in COMPATIBLE and int(ip) > 1:
+        found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    if ip in NAT64:
+        found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return [one for one in found if one is not None]
+
+
+def _refused_one(ip, private_ok, own):
     for name, said in REFUSED_ALWAYS:
         if getattr(ip, name):
             return words.output_refused_address(said)
+    if ip.version == 4 and ip in THIS_NETWORK:
+        return words.output_refused_address(words.OUTPUT_THIS_NETWORK)
     if any(ip in net for net in PRIVATE if net.version == ip.version) and not private_ok:
         return words.output_refused_address(words.OUTPUT_PRIVATE_NOT_ALLOWED)
+    if own(str(ip)):
+        return words.output_refused_address(words.OUTPUT_OWN_ADDRESS)
     return None
 
 
-def address_judged(typed, private_ok=True):
+def address_refused(address, private_ok=False, own=None):
+    """A-4, C-2: the rule that refuses an address (words), or None where it is taken. An IPv6 address that carries an
+    IPv4 one is judged as itself and as each it carries, and all must pass. private_ok: a private network's address
+    taken (no default takes one). own: the reader of whether the server's own system answers for an address
+    (own_address, unless the caller gives its own)."""
+    ip = ipaddress.ip_address(address)
+    reader = own if own is not None else own_address
+    for one in [ip] + carried(ip):
+        said = _refused_one(one, private_ok, reader)
+        if said:
+            return said
+    return None
+
+
+def address_judged(typed, private_ok=False):
     """Decision 6: the collector's address as typed - https://collector.example:8088, or collector.example:8088: a
     host name or an address and a port from 1 to 65535; no path, query, user or fragment - in the one form the store keeps; else Refused."""
     text = typed.strip() if isinstance(typed, str) else ""
@@ -286,8 +337,10 @@ def https_post(host, port, context, path, body, headers, address=None, deadline=
         raw = socket.create_connection((address or host, port), timeout=left())
         held["raw"] = raw
         raw.settimeout(left())
-        tls = context.wrap_socket(raw, server_hostname=host)
-        held["tls"] = tls
+        tls = context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False)
+        held["tls"] = tls   # C-5: within the watchdog's reach before the handshake begins
+        tls.settimeout(left())
+        tls.do_handshake()
         connection = http.client.HTTPSConnection(host, port, context=context, timeout=left())
         connection.sock = tls
         tls.settimeout(left())
@@ -340,6 +393,8 @@ def answer_judged(status, data):
         return "failure", words.OUTPUT_INDEX_REFUSED + "; " + told
     if status == 400 and code in REFUSED_CODES:
         return "event", told
+    if status == 413:   # C-4: a batch too large is sent one by one; one event too large alone is set aside
+        return "event", told
     return "failure", told
 
 
@@ -349,7 +404,7 @@ class Sender:
     found once at each sending (resolver), every address it answers with judged (private_ok: a private network's
     taken), and the connection made to an address judged."""
 
-    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=True):
+    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=False):
         found = store.OUTPUT_ADDRESS.match(address)
         if found is None:
             raise ValueError("an address as the store keeps it")
@@ -405,7 +460,7 @@ class Outputs:
     def __init__(self, s, opener, clock, transport=None, threaded=True, resolver=None, private_ok=None):
         self.store, self.opener, self.clock = s, opener, clock
         self.transport, self.resolver = transport, resolver
-        self.private_ok = private_ok or (lambda tenant: True)
+        self.private_ok = private_ok or (lambda tenant: False)   # C-2: a caller that does not say is refused
         self.threaded = threaded
         self.lock = threading.Lock()
         self.running = set()
@@ -480,8 +535,19 @@ class Outputs:
 
     def step(self, tenant):
         """One tenant's pass: a trial asked (A-2), then its batches past its marks, one after another, until none
-        waits, one failed, the server stops, or PASS_BATCHES or PASS_SECONDS are reached. Returns the events the
-        collector took or that were set aside."""
+        waits, one failed, the server stops, or PASS_BATCHES or PASS_SECONDS are reached. The events set aside in the
+        pass are said in one finding at its end, whatever ended it (C-1). Returns the events the collector took or
+        that were set aside."""
+        asides = []
+        try:
+            return self.batches(tenant, asides)
+        finally:
+            if asides:
+                what, seq, told = asides[0]
+                self.store.output_aside(tenant, len(asides), words.output_aside_said(len(asides), what, seq, told),
+                                        self.clock())
+
+    def batches(self, tenant, asides):
         row = self.store.output(tenant)
         if row is not None and row["trial_asked"] is not None:
             self.trial(tenant, row)
@@ -507,7 +573,8 @@ class Outputs:
                     break   # set anew while it was sent: the next pass reads it as it is
                 sent += len(batch)
             elif kind == "event":
-                done = self.one_by_one(tenant, sender, batch, marks, settings, said if len(batch) == 1 else None)
+                done = self.one_by_one(tenant, sender, batch, marks, settings, said if len(batch) == 1 else None,
+                                       asides)
                 if done is None:
                     break
                 sent += done
@@ -516,23 +583,24 @@ class Outputs:
                 break
         return sent
 
-    def one_by_one(self, tenant, sender, batch, marks, settings, said=None):
-        """A-1: a batch answered as an event's fault, sent one by one; the one the collector refuses for what it
-        is, alone, is set aside - a finding names it and the collector's words; the mark passes it; it stays in the
-        store. The count done, or None where the pass ends (a failure of the output, or set anew)."""
+    def one_by_one(self, tenant, sender, batch, marks, settings, said=None, asides=None):
+        """A-1, C-1: a batch answered as an event's fault, sent one by one; the one the collector refuses for what it
+        is, alone, is set aside - kept in asides (what, its seq, the collector's words) for the pass's one finding;
+        the mark passes it; it stays in the store. The count done, or None where the pass ends (a failure of the
+        output, or set anew)."""
         done, marks = 0, list(marks)
+        asides = asides if asides is not None else []
         for which, seq, made in batch:
             kind, told = ("event", said) if said is not None else sender.send([made])
             to = list(marks)
             to[which] = seq
-            aside = None
-            if kind == "event":
-                aside = words.output_aside("alarm line" if which == 0 else "finding", seq, told)
-            elif kind != "ok":
+            if kind not in ("event", "ok"):
                 self.store.output_failed(tenant, told, self.clock())
                 return None
-            if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings, aside=aside):
+            if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings):
                 return None
+            if kind == "event":
+                asides.append(("alarm line" if which == 0 else "finding", seq, told))
             marks, done = to, done + 1
         return done
 
@@ -541,7 +609,7 @@ class Outputs:
         the server's time of each, each in its own order - bounded by BATCH_EVENTS and BATCH_BYTES:
         ([(0 for an event or 1 for a finding, its seq, the event made)], the marks it reaches)."""
         events = self.store.output_events(tenant, after=row["events_mark"], limit=BATCH_EVENTS)
-        findings = self.store.findings(tenant, after=row["findings_mark"], limit=BATCH_EVENTS)
+        findings = self.store.output_findings(tenant, after=row["findings_mark"], limit=BATCH_EVENTS)   # C-1
         merged = heapq.merge([(e["received"], 0, e["seq"], e) for e in events],
                              [(f["at"], 1, f["seq"], f) for f in findings], key=lambda one: one[:3])
         hosts, batch, size = {}, [], 0

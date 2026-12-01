@@ -121,15 +121,18 @@ Nothing is sent until it is turned on, and the page says first what leaves: each
 an alarm (of a kind that does, one that says alarm: true, or a line that is no event), whole - which may hold a
 command line, and a secret in it - each break of a chain as what it is, and each finding of the server's own, to a
 third party of the organisation's choosing. Nothing else: a line of another kind that an older store holds whole is
-not sent. Turned on, it sends from then on, unless "from the beginning" is ticked as it is turned on.
+not sent, and a finding that speaks of the output itself (an event set aside, the output failing or well again) is
+never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from the beginning" is ticked as it is turned on.
 
 The connection is made from the console's server. At each sending the collector's name is found once, every address
 it answers with is judged, and the connection is made to an address judged, TLS checking the name: the machine's
-own, unspecified, the link's alone and multicast are refused always; a private network's address is taken in an
-installation of one organisation, and in a provider's only for a customer its operator allowed it for on the
-master page (off until then; a line in both records). TLS is checked always - no setting turns it off; a redirect
-is not followed; a whole call - the name, the connection, TLS, the sending, the whole answer - has one bound of time,
-held whatever the far side does; the answer is read bounded in bytes.
+own (loopback, and an address the server's own system answers for), unspecified and all of 0.0.0.0/8, the link's
+alone and multicast are refused always, and an IPv6 address that carries an IPv4 one is judged as both (C-2); a
+private network's address is taken in an installation of one organisation, and in a provider's only for a customer
+its operator allowed it for on the master page (off until then; a line in both records) - no default takes one.
+TLS is checked always - no setting turns it off; a redirect is not followed; a whole call - the name, the
+connection, TLS, the sending, the whole answer - has one bound of time, held whatever the far side does, the TLS
+handshake within it (C-5); the answer is read bounded in bytes.
 
 The server's timer sends, never a page or the request that took a line: each line and each finding once, in order,
 one event each (its time the line's own, its host the endpoint's host name, its body the line whole with the
@@ -138,8 +141,9 @@ and by bytes; each organisation's pass in a thread of its own, at most eight at 
 that one collector never delays another; the passes end with the server. A mark per organisation moves only on the
 collector's own word of success (HTTP 200 with code 0) and only under the settings the batch was read under; after a
 failure the same batch is sent again, so an event may arrive twice. An event the collector refuses for what it is (a
-400 for its data, its form or its event field) is sent alone to be sure, then set aside: a finding of its own names
-it and the collector's words, the mark passes it, and it stays in the console's store. Every other failure - the
+400 for its data, its form, its event field, a blank event or its indexed fields, or one event too large sent alone)
+is sent alone to be sure, then set aside: the mark passes it, it stays in the console's store, and the events set
+aside in one pass are said in one finding of the output's own, their count and the first named (C-1, C-4). Every other failure - the
 collector's status and its own words, bounded and plain, or a fault's kind, whatever ended the pass - is on the page
 with its time, the failures in a row and what waits; the waits between tries grow (1, 2, 5, 15 minutes, then every
 15) and end on success; when it has been failing for fifteen minutes the timer's tick writes a finding of the server's
@@ -166,27 +170,38 @@ policy holding an old one's document; a policy copied to another group is the wa
 before many.
 
 Before it is kept, the engine judges it whole - nothing the engine can judge is judged by the console's own code: in
-a folder of the server's own made for that act (0700) and removed after it, each added rule is made by the engine's
-form and judged by its loader and fixture runner, then the overlay entries are given to its overlay against its
-catalog and those rules, which measures a changed threshold. What it refuses is shown in its own words, and nothing
-is kept. A place beginning with `~` is refused (an endpoint's engine has a home of its own); at most 64 rules are
-added. The judging runs off the console's loop, one at a time, within a bound of 60 seconds; past it the change is
-refused.
+a child process of the server's own Python (isolated, no shell), in a folder the server makes for that act (0700)
+and removes after it, each added rule is made by the engine's form and judged by its loader and fixture runner, then
+the overlay entries are given to its overlay against its catalog and those rules, which measures a changed
+threshold. What it refuses is shown in its own words, and nothing is kept. A place beginning with `~` is refused (an
+endpoint's engine has a home of its own); at most 64 rules are added; the count of a rule's names is the engine's to
+bound, on what was typed, and the answers keep them as typed. One judging runs at a time: a change that finds one
+running is refused at once, in words that say nothing of whose it is; a change that changes nothing is refused
+before the engine is asked. At its bound of 60 seconds the child is ended and the folder removed: the change is
+refused, a finding of the organisation's and a line of the server's log say so; a folder that could not be removed
+is said in the log. One read of the policy in force serves a change; one made meanwhile by another administrator
+makes the store refuse it, keeping nothing. A field past its bound is refused, never cut. Group names are one
+whatever their letters' case.
 
 Every act on a group, a policy or an endpoint's group is a guarded act of the organisation's administrator (the
 password again, and the code where a second factor is on; a provider's operator only while entered as the
 administrator), with a reason in words required where a rule is turned off or an added rule removed. Each is a line
-in the organisation's record - who, when, the reason, the words of the policy before and after - and a finding of
-the server's own, of no alarm, which leaves by the output to Splunk where it is on.
+in the organisation's record - who, when, the words of the policy before and after, the rules turned off or removed,
+the reason - and a finding of the server's own, which leaves by the output to Splunk where it is on: with an alarm
+where a rule goes off or away; cut at 1000 bytes with the cut said, the record keeping the whole line.
 
 An agent that says it takes policies (`takes: true` in its beat, with the rules its engine reported off and a
-refusal, bounded) is answered the word of its group's policy, and asks for the document by `POST /api/v1/policy`,
-with its credential: the document of its own group's policy in force alone. The Fleet, an endpoint's page and a
-group's page show what each endpoint said - HELD, BEHIND (both words, and since when), REFUSED (its engine's reason),
-TAKING NONE - never what the server believes it sent. An agent of 0.14.0 says nothing of policies, is answered as
+refusal) is answered the word of its group's policy, and asks for the document by `POST /api/v1/policy`, with its
+credential: the document of its own group's policy in force alone, its group read alone. What it says of its policy
+never costs its beat: up to 128 rules off are kept and the rest counted and said, a reason past its bound is cut and
+marked, a list not said is shown as not said. The Fleet, an endpoint's page and a group's page show what each
+endpoint said - HELD, BEHIND (both words, and since when), REFUSED (its engine's reason), TAKING NONE, GROUP NOT KEPT
+(given no policy, with a finding: nothing falls back to `all`) - never what the server believes it sent; beside its
+rules off, the reasons of the policy whose word it holds; on a group's page, when each last said it and whether it
+is silent. An agent of 0.14.0 says nothing of policies, is answered as
 before, and is shown as taking none. The endpoint's side - taking a policy, judging it again, its own record of it -
 is P3.3's.
 
 The Settings page says every setting of the organisation and where it is set: on the console, or still the server's
-shell (the console's certificate and key, its address and port, its proxy), or the shell's for good (where the
-database is, and the server's own key).
+shell until P3.4 brings it to the console (the console's certificate and key, its address and port, its proxy), or
+the shell's for good (where the database is, and the server's own key).

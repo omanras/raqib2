@@ -38,9 +38,9 @@
 <p class="aside">{{ w.POLICY_STATES_SAID }}</p>
 {% if members %}
 <table class="accounts members">
-<thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.POLICY_STATE }}</th></tr></thead>
+<thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th></tr></thead>
 <tbody>
-{% for m in members %}<tr><td><a href="{{ m.href }}">{{ m.name }}</a></td><td>{{ policy_state(m, w) }}</td></tr>{% endfor %}
+{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at or "" }}</td><td>{{ policy_state(m, w) }}</td></tr>{% endfor %}
 </tbody>
 </table>
 {% else %}

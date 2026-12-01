@@ -23,6 +23,7 @@ import site
 import subprocess
 import sys
 import sysconfig
+import urllib.parse
 from collections import Counter, namedtuple
 
 HANDOFF = "HANDOFF.md"
@@ -642,10 +643,29 @@ def _ran(command, cwd, env):
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
+def database_parts(url):
+    """ADR-0011 C-6: what of one database's address stands alone in a driver's words - its host (with its port, and
+    without), and its database's name; none of a text that is no URL."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return set()
+    if not parts.scheme or not parts.netloc:
+        return set()
+    found = {urllib.parse.unquote(parts.path.lstrip("/"))}
+    if host:
+        found |= {host, "%s:%s" % (host, port) if port else host, "[%s]" % host if ":" in host else host}
+    return {part for part in found if part}
+
+
 def masked(line):
-    """A-8: the tests' databases' address, where it appears, replaced by a word."""
+    """A-8, C-6: the tests' databases' address, where it appears, replaced by a word - the whole string, each of its
+    URLs, and each URL's host and its database's name where they stand alone."""
     value = os.environ.get(DATABASES, "")
-    for part in sorted({value.strip()} | set(re.split(r"[,\s]+", value)), key=len, reverse=True):
+    urls = {part for part in re.split(r"[,\s]+", value) if part}
+    parts = {value.strip()} | urls | {p for url in urls for p in database_parts(url)}
+    for part in sorted(parts, key=len, reverse=True):
         if part:
             line = line.replace(part, DATABASES_WORD)
     return line

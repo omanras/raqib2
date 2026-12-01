@@ -36,7 +36,7 @@ def source(tmp_path, name="source.db"):
         word = s.policy_add(tenant, group, 1, '{"added":[],"agent":{"beat":90},"format":1,"overlay":{}}', fx.at(47),
                             (who, "alpha act policy"))["word"]
         s.endpoint_heard(tenant, filled[0]["endpoint"], fx.ENGINE_VERSION, word, [], fx.at(48),
-                         said={"off": [], "refused": None})
+                         said={"off": [], "more": 0, "refused": None})
     return at, filled
 
 

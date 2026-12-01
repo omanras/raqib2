@@ -27,7 +27,8 @@ NONE = "none"
 STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break": "BREAK", "whole": "WHOLE",
           "alarm": "ALARM",
           # ADR-0012 decision 6: what an endpoint said of its policy
-          "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE"}
+          "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE",
+          "lost": "GROUP NOT KEPT"}   # A-6: its group is not one the store keeps
 
 # --- the fleet ---------------------------------------------------------------------------------------------------
 FLEET_INTRO = ("Every endpoint of the organisation: when the console last heard it, by the server's clock, and "
@@ -169,7 +170,9 @@ FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap
                  "output well": "the output to the collector well again",
                  "output set aside": "an event the collector refused, set aside",   # ADR-0011 A-1
                  "output off while failing": "the output to the collector turned off while failing",   # A-7
-                 "policy": "a group, a policy or an endpoint's group changed"}   # ADR-0012 decision 5
+                 "policy": "a group, a policy or an endpoint's group changed",   # ADR-0012 decision 5
+                 "judging ended": "a policy's judging ended at its bound",       # A-1
+                 "group not kept": "an endpoint in a group the console does not keep"}   # A-6
 TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
                "has been judged.")
 FILE = "Its engine's file, as its agent says"
@@ -767,7 +770,8 @@ OUTPUT_INTRO = ("The organisation's one output to a Splunk HTTP event collector 
 OUTPUT_WHAT_LEAVES = ("What leaves, once it is turned on, sent from the console's server: each line the server keeps "
                       "that carries an alarm (of a kind that does, one that says alarm: true, or a line that is no "
                       "event), whole - which may hold a command line, and a secret in it - each break of a chain as "
-                      "what it is, and each finding of the server's own, with the endpoint's name and host name, to "
+                      "what it is, and each finding of the server's own but those of the output itself, with the "
+                      "endpoint's name and host name, to "
                       "the collector named here: a third party of the organisation's choosing. Nothing else: a line "
                       "of another kind an older store holds whole is not sent, and lines the server only counted are "
                       "not sent: it does not have them.")
@@ -779,6 +783,8 @@ OUTPUT_DOWN = ("A collector that is down is found when something waits to be sen
 OUTPUT_WAITING_OFF = "not counted while the output is off"
 OUTPUT_TOKEN_WORD = "(the token)"
 OUTPUT_INDEX_REFUSED = "the index is not one the collector takes (a setting of this output)"
+OUTPUT_THIS_NETWORK = "of this network (0.0.0.0/8)"   # ADR-0011 C-2
+OUTPUT_OWN_ADDRESS = "the server's own (its system answers for it)"
 OUTPUT_PRIVATE_NOT_ALLOWED = ("a private network's - not allowed for this organisation by the provider's operator "
                               "(ADR-0011 A-4)")
 OUTPUT_TRIAL_ASKED = "A trial is asked; the server's timer sends it, and this page says its answer when it has come."
@@ -884,9 +890,12 @@ def output_refused_address(said):
     return "the collector's address is refused: %s" % said
 
 
-def output_aside(what, seq, told):
-    return ("the collector refused %s %d for what it is (%s); it is set aside - not sent, and kept in the console's "
-            "store" % (what, seq, told))[:1000]
+def output_aside_said(count, what, seq, told):
+    """ADR-0011 C-1: the events set aside in one pass, in one finding: their count, and the first of them named."""
+    return ("the collector refused %d event%s for what %s (the first: %s %d - %s); %s set aside - not sent, and kept "
+            "in the console's store; this finding is not sent by the output" % (
+                count, "" if count == 1 else "s", "it is" if count == 1 else "they are", what, seq, told,
+                "it is" if count == 1 else "they are"))[:1000]
 
 
 def record_trial(sent, said):
@@ -951,18 +960,36 @@ def policy_engine_refused(said):
     return "The engine refuses it: %s" % said
 
 
-def policy_busy(seconds):
-    return ("Another policy is being judged by the engine, and it did not end within %d s: nothing was kept; ask "
-            "again." % seconds)
+POLICY_BUSY = ("The engine is judging a policy on this server now: nothing was kept. Ask again in a moment.")   # A-1:
+# words of nobody's
 
 
 def policy_bound(seconds):
-    return ("The engine's judging of this policy passed its bound of %d s: the change is refused, and nothing was "
-            "kept." % seconds)
+    return ("The engine's judging of this policy passed its bound of %g s and was ended by the server: the change is "
+            "refused, and nothing was kept." % seconds)
 
 
 def policy_fault(kind):
     return "The engine failed while it judged the policy (a fault of the kind %s): nothing was kept." % kind
+
+
+def policy_no_answer(code):
+    return ("The engine's judging ended with no answer of its form (its exit %s): nothing was kept." % code)
+
+
+def judging_ended_said(seconds, who):
+    """A-1: the finding of the tenant whose act it was."""
+    return ("a judging of a policy, asked by %s, passed its bound of %g s and was ended by the server; its folder "
+            "removed; nothing was kept" % (who, seconds))
+
+
+LOG_JUDGING_ENDED = "a policy's judging passed its bound of %g s and was ended; its folder removed"   # A-1
+LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s (%s)"            # A-5
+
+
+def field_too_long(said, bound):
+    """A-5: a field past its bound is refused, never cut."""
+    return "%s is longer than %d characters: refused, not cut. Nothing was kept." % (said, bound)
 
 
 def policy_switched(rule, status):
@@ -1151,11 +1178,13 @@ def record_moved(endpoint, was, was_word, now, now_word, reason):
         endpoint, was, was_word, now, now_word, _reason(reason))
 
 
-def record_policy(group, before, after, changes, reason, kind, from_word=None, from_group=None):
+def record_policy(group, before, after, holes, changes, reason, kind, from_word=None, from_group=None):
+    """A-4: the group, both words, how it was made, the rules turned off or removed, the reason, then the rest."""
     how = {"back": "a way back to the document of %s" % from_word,
            "copy": "copied from the group %s's %s" % (from_group, from_word)}.get(kind, "a change")
-    return "policy of the group %s: %s, then %s (%s): %s%s" % (group, before, after, how,
-                                                               "; ".join(changes) or "the same rules", _reason(reason))
+    return "policy of the group %s: %s, then %s (%s)%s%s; %s" % (
+        group, before, after, how, "; turned off or removed: %s" % ", ".join(holes) if holes else "", _reason(reason),
+        "; ".join(changes) or "the same rules")
 
 
 def _reason(reason):
@@ -1179,8 +1208,8 @@ SETTINGS_CONSOLE = (
     ("Groups, and each group's policy: rules switched, thresholds set, rules added, the agent's beat", "/groups",
      "Groups"),
 )
-SETTINGS_SHELL_SAID = ("Set for the installation, and still the server's shell's (D-19, D-20): a later task brings "
-                       "each to this console; until then, as root on the server:")
+SETTINGS_SHELL_SAID = ("Set for the installation, and still the server's shell's (D-19, D-20): P3.4 brings each to "
+                       "this console; until then, as root on the server:")
 SETTINGS_SHELL = (
     ("The console's certificate and its key (D-19: each organisation's own)",
      "install-server.sh --cert FILE --key FILE, or --self-signed NAME[,NAME...]"),
@@ -1201,3 +1230,24 @@ SETTINGS_REQUIRED = "A second factor required of every account, now"
 SETTINGS_SEALED = "The server's key given to this console, now"
 SETTINGS_OUTPUT = "An output set, now"
 SETTINGS_GROUPS = "Groups, all among them, now"
+
+
+# ADR-0012 Amendment A: what is shown of what an endpoint said, a group not kept, a field's name
+GROUP_NOT_KEPT = "(a group not kept)"
+POLICY_SAID_OFF_NOT_SAID = ("It says it takes policies and said no list of rules off: not said - never read as none "
+                            "off.")
+POLICY_WHY_CUT = "(its reason was longer: cut here)"
+POLICY_OFF_NOT_SAID_SHORT = "(no list of rules off said)"
+POLICY_REASONS_NOT_KEPT = ("The console keeps no policy of the word it holds: no reason given on this console is shown "
+                           "beside its rules off.")
+POLICY_LAST_SAID = "Last said (server's clock)"
+POLICY_LOST = ("Its group is not one this console keeps: it is given no policy, and no group's policy is taken for "
+               "it. Move it to a group.")
+HEARD_STATE = "Heard"
+FORM_FIELDS = {"id": FORM_ID, "title": FORM_TITLE, "when": FORM_WHEN, "severity": FORM_SEVERITY, "fires": FORM_FIRES,
+               "quiet": FORM_QUIET}
+
+
+def said_more(count, bound):
+    """A-3: the rules it said past the bound kept, or not of their form."""
+    return "%d more said, not kept: past the bound of %d, or not of their form" % (count, bound)

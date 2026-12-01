@@ -27,7 +27,7 @@ ROOT = bundle.TREE
 VERSION = "1.2.3"
 TOKEN = "0123456789abcdef0123456789abcdef.Abc-_defghijklmnopqrstuvwxyz0123456789ABCDEFGH"
 DIGEST = "ab" * 32
-FIXED_DIGEST = "7b5741cf3209bc2e0b2a07ac10774a9b346f5c55cdff6ade53903b26379cadf0"
+FIXED_DIGEST = "cea2b98daeff3fa763bf5c9c117f1a39b840c3d687b2b1efc362d17cbdd5443e"   # ADR-0011 C-3: made again
 WINDOWS_ZIP = None   # made once by windows_zip()
 
 
@@ -80,6 +80,8 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
             # name is a thing in the folder
             'dir /b /a "%W%" >"%W%\\listing.txt" 2>nul',
             'if not exist "%W%\\listing.txt" goto :not_empty',   # I-1: the listing's writing judged
+            # ADR-0011 C-3: the listing names its own file, and the listing command's failure ends the script
+            '"%SystemRoot%\\System32\\findstr.exe" /x /c:"listing.txt" "%W%\\listing.txt" >nul',
             '"%SystemRoot%\\System32\\findstr.exe" /v /x /c:"listing.txt" "%W%\\listing.txt" >nul',
             'del /q "%W%\\listing.txt" >nul 2>nul',
             '>>"%W%\\console.crt" echo -----BEGIN CERTIFICATE-----',
@@ -127,6 +129,12 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
             assert lines[at + 1] in ('if not "%ERRORLEVEL%"=="0" goto :' + lines[at + 1].split(":")[-1],
                                      'set "CODE=%ERRORLEVEL%"'), line
     assert lines[lines.index('set "CODE=%ERRORLEVEL%"') + 1] == 'if not "%CODE%"=="0" goto :not_installed'
+    # C-3: a listing that listed nothing refuses - the command's exit read first, then its own name required in it
+    at = lines.index('dir /b /a "%W%" >"%W%\\listing.txt" 2>nul')
+    assert lines[at + 1:at + 5] == ['if not "%ERRORLEVEL%"=="0" goto :not_empty',
+                                    'if not exist "%W%\\listing.txt" goto :not_empty',
+                                    '"%SystemRoot%\\System32\\findstr.exe" /x /c:"listing.txt" "%W%\\listing.txt" >nul',
+                                    'if not "%ERRORLEVEL%"=="0" goto :not_empty']
     # each failure a stop in words, with a number that is not 0; the folder removed on every way out after it is made
     for label in ("not_administrator", "no_folder", "not_closed", "not_empty", "not_written", "not_fetched",
                   "not_hashed", "not_the_bundle", "not_unpacked", "not_installed", "not_removed"):
