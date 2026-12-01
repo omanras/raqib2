@@ -55,9 +55,11 @@ def windows_seams(monkeypatch, given=None, own=OWN_SID, cuts=None):
         value = given.get(path, filled(CUT))
         return value if isinstance(value, tuple) else (value, None, None)
     monkeypatch.setattr(agent, "SYSTEM", "nt")
+    monkeypatch.setattr(agent, "interpreter_words", lambda: None)   # the tests' interpreter stands for the bundle's
     monkeypatch.setattr(agent, "READ_LIST", reader)
     monkeypatch.setattr(agent, "OWN", lambda: (own, None) if own else (None, "OpenProcessToken answered 5"))
-    monkeypatch.setattr(agent, "CUT_HOME", lambda path, accounts: cuts.append((path, tuple(accounts))))
+    monkeypatch.setattr(agent, "MAKE_HOME", lambda path, accounts: (os.mkdir(path), cuts.append((path, tuple(
+        accounts))))[1])
     return given
 
 
@@ -279,7 +281,8 @@ def test_the_system_s_reading_on_windows_and_its_word_elsewhere(tmp_path):
     there.mkdir()
     if os.name != "nt":
         assert winlist.read(str(there)) == (None, None, winlist.NOT_WINDOWS)
-        assert winlist.read("a\0nul", system="nt") == (None, None, "GetNamedSecurityInfoW failed (the path holds a NUL)")
+        assert winlist.read("a\0nul", system="nt") == (None, None, "CreateFileW failed (the path holds a NUL)")
+        assert winlist.make_closed(str(there), [winlist.SYSTEM_SID]) == winlist.NOT_WINDOWS
         assert winlist.own_account() == (None, winlist.NOT_WINDOWS)
         assert winlist.system_folder() == (None, winlist.NOT_WINDOWS)
         assert winlist.cut(str(there), [winlist.SYSTEM_SID]) == "the system's folder: " + winlist.NOT_WINDOWS
@@ -291,8 +294,15 @@ def test_the_system_s_reading_on_windows_and_its_word_elsewhere(tmp_path):
     assert fault is None and text.startswith("O:") and "D:" in text and winlist.SID.match(owner), (fault, text)
     assert winlist.parse(text)["list"] is not None
     assert winlist.judge(text, secret=True, own=own, owner=owner) is None, (text, owner, own)
-    assert winlist.read(str(tmp_path / "not-there")) == (None, None, "GetNamedSecurityInfoW answered 2")
-    assert winlist.read("a\0nul")[2].startswith("GetNamedSecurityInfoW failed")   # never raised
+    assert winlist.read(str(tmp_path / "not-there")) == (None, None, "CreateFileW answered 2")
+    assert winlist.read("a\0nul")[2].startswith("CreateFileW failed")   # never raised
+    assert winlist.read_whole(str(there))[3] & winlist.ATTRIBUTE_FOLDER   # D-11: the kind through the same handle
+    closed = tmp_path / "made-closed"   # D-11: made with its list in the one call that makes it
+    assert winlist.make_closed(str(closed), [winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID, own]) is None
+    text, owner, fault = winlist.read(str(closed))
+    assert fault is None and "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" in text, (fault, text)
+    assert winlist.judge(text, secret=True, own=own, owner=owner, cut=True) is None, (text, owner)
+    assert winlist.make_closed(str(closed), [winlist.SYSTEM_SID]) == "CreateDirectoryW answered 183"
     assert winlist.read(str(there), system="posix") == (None, None, winlist.NOT_WINDOWS)
     folder, fault = winlist.system_folder()
     assert fault is None and os.path.isfile(os.path.join(folder, "icacls.exe")), fault
@@ -303,3 +313,19 @@ def test_the_system_s_reading_on_windows_and_its_word_elsewhere(tmp_path):
     assert answer is None and text.split("D:")[1].startswith("PAI") or text.split("D:")[1].startswith("P("), (
         answer, text, owner)
 
+
+
+def test_a_folder_of_ours_is_made_with_its_list_closed_in_the_one_call_and_the_kind_read_by_the_handle(tmp_path):
+    # ADR-0010 D-11: the text a home is made with, and the kind the one handle gives, judged
+    assert winlist.closed_text(["S-1-5-18", "S-1-5-32-544", "S-1-5-18"]) == (
+        "D:PAI(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)")
+    assert winlist.closed_text(["S-1-5-18", "not a SID"]) is None
+    there = tmp_path / "x"
+    there.mkdir()
+    cut = filled(CUT)
+    assert winlist.judge_path(str(there), reader=lambda p: (cut, None, None, 0x10))[0] is None
+    assert winlist.judge_path(str(there), reader=lambda p: (cut, None, None, 0x410))[0] == (
+        "is a link or a point of reparse")
+    beneath = USERS_MODIFY.replace("(A;OICI;0x1301bf;;;BU)", "(A;OICIIO;0x1301bf;;;BU)")
+    assert winlist.judge_path(str(there), reader=lambda p: (beneath, None, None, 0x10))[0] is not None   # a folder
+    assert winlist.judge_path(str(there), reader=lambda p: (beneath, None, None, 0x20))[0] is None       # a file

@@ -1,30 +1,36 @@
-"""`raqib2 agent install` and `raqib2 agent uninstall [--purge]` on Windows (ADR-0010 decision 5, Amendments A-3 and
-C-4): in Python, run by the bundle's own interpreter from the unpacked bundle - packaging/windows/install.cmd and
+"""`raqib2 agent install` and `raqib2 agent uninstall [--purge]` on Windows (ADR-0010 decision 5, Amendments A-3, C-4
+and D): in Python, run by the bundle's own interpreter from the unpacked bundle - packaging/windows/install.cmd and
 uninstall.cmd only call it with the arguments given - by an administrator.
 
 install takes what Linux's install-agent takes: `--server URL` with `--token-file FILE` or `--later`, `--ca FILE` or
-`--system-store`, `--name NAME`. In order, each said in one line, and at the first that fails what was made is removed
-and that is said:
+`--system-store`, `--name NAME`. In order, each said in one line, and at the first that fails - or whatever ends it
+part way, an interrupt included (D-4) - what was made is removed and that is said, then the fault:
 1. the system: Windows, x64 (AMD64), run by an administrator (shell32's IsUserAnAdmin);
 2. the places: the code's folder PLACE under the folder the environment names ProgramFiles, and the state's folder
    PLACE under the one it names ProgramData - each name read from the environment and refused where absent or not a
-   whole path of a drive; the service's command made and refused where a path holds a double quote, a percent sign
-   or a character not printable (winsvc.command_for); the code's folder must not be there (a second install says to
-   uninstall first), nor a service of the name; the state's folder made with the closed list - the system and
-   administrators alone, the engine's measured text (raqib.winservice.MADE_WITH) - in the one call that makes it
-   (the engine's System.make_closed), and where a thing of that name is there already it is taken only where it is
-   judged ours (winlist.judge_path: a secret's, cut, nothing widened for the account this runs as) and otherwise
-   refused, nothing made (A-3);
+   whole path of a drive (winsvc.drive_path, D-8); the service's command made, naming the state's folder as its home,
+   and refused where a path is not plain (winsvc.command_for); the code's folder must not be there (a second install
+   says to uninstall first), nor a service of the name; the state's folder made with the closed list - the system and
+   administrators alone, the engine's measured text (raqib.winservice.MADE_WITH) - in the one call that makes it (the
+   engine's System.make_closed); where a thing of that name is there already it is taken only where it is a folder
+   (not a file, a link or a point of reparse), owned by the system or administrators alone, its list closed and cut,
+   and everything beneath it judged the same way (D-7); else refused, nothing made;
 3. the bundle's python/ and app/ copied under the code's folder, each file held to the bundle's SHA256SUMS before and
-   after its copy; a file under them that the list does not name (the interpreter's caches) is not copied, and said;
+   after its copy; a file under them that the list does not name is not copied, and said; the install's mark
+   (MARK_NAME) written in the code's folder, without which uninstall removes nothing of it (D-9);
 4. the code judged whole from its new place (agent.code_judged's road, on the folders copied);
 5. the service made, read back and held (winsvc.Services.make);
-6. the enrolment by the installed agent's own code, its home the state's folder - or `--later`, said;
-7. the service started and its state read until running or START_BOUND seconds, said either way.
-uninstall: the service stopped and removed where it is ours (nothing of a service of the name without our mark is
-touched, and nothing more is done); no process of ours left running, said (one running is a refusal: the code is
-not removed under it); the code's folder removed; the state left, and said - with `--purge` removed too, only where
-it is judged ours. Every call of the system is a seam (Machine): a test hands its own."""
+6. the enrolment by the installed agent's own code, its home the state's folder, the engine's events file its own,
+   its name in the one-item form, and the console's certificates - where given - copied into the state's folder and
+   named by the copy's whole path (D-1: whoever may write that file decides which console is trusted); or `--later`;
+   `--system-store` said;
+7. the service started and its state read until running or START_BOUND seconds; where it is not, the number the
+   manager holds with its words and the service's text file, bounded, are said BEFORE anything is undone (D-3).
+uninstall: refused where it runs from the installed copy (D-9); the service, where it is ours, stopped; no process of
+ours left (its own pid excluded; a process it could not read counted and said; one left is a refusal and nothing is
+removed); only then the service removed (nothing of a service of the name without our mark is touched) and the code's
+folder - only where it is a folder, not a link, and holds the install's mark; the state left, and said - with
+`--purge` removed too, only where it is judged ours as D-7 judges. Every call of the system is a seam (Machine)."""
 
 import hashlib
 import os
@@ -35,17 +41,23 @@ import subprocess
 
 from raqib import winservice
 
-from raqib2 import agent, winlist, winsvc
+from raqib2 import __version__, agent, service, winlist, winsvc
 
 PLACE = winsvc.PLACE
 SUMS = "SHA256SUMS"
 PARTS = ("python", "app")       # the bundle's folders copied
+MARK_NAME = "raqib2-install.txt"   # D-9: the install's mark in the code's folder
+MARK_LINE = "%s %s installed by raqib2 %s\n"   # the mark, the service's name, the version
+CA_NAME = "console-ca.pem"      # D-1: the console's certificates, copied into the state's folder
+CA_MOST = 1 << 20               # bytes of that file read at most
+TEXT_SAID = 3000                # D-3: characters of the service's text file said where its start failed
 START_BOUND = 60                # seconds the service is read for, until running
 STOP_BOUND = 60                 # seconds the service is read for, until stopped and until removed
 GONE_BOUND = 30                 # seconds a process of ours is looked for, until none is left
 ALREADY_EXISTS = winservice.ALREADY_EXISTS   # 183
 ENROL_WAIT = 120                # seconds the installed agent's enrolment is given
 SAID_MOST = 2000
+OWNERS = ("SY", "BA", winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID)   # D-7: the state's owners, alone
 
 
 class Machine:
@@ -67,12 +79,18 @@ class Machine:
     def whole(self, text):
         return winsvc.drive_path(text)
 
-    def command(self, code):
-        return winsvc.command_for(code)
+    def command(self, code, state):
+        return winsvc.command_for(code, state)
 
     def bundle(self):
         """The unpacked bundle this runs from: the folder above the folder of our code."""
         return os.path.dirname(agent.CODE)
+
+    def code(self):
+        return agent.CODE
+
+    def pid(self):
+        return os.getpid()
 
     def make_closed(self, path):
         return winservice.System().make_closed(path, winservice.MADE_WITH)
@@ -88,7 +106,8 @@ class Machine:
         time.sleep(seconds)
 
     def processes(self):
-        """[(pid, the whole path of its program)] of the processes this one may ask, by the system's calls."""
+        """([(pid, the whole path of its program)], the count of processes it could not read), by the system's
+        calls; OSError where the processes cannot be listed."""
         import ctypes
         from ctypes import wintypes
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -99,21 +118,31 @@ class Machine:
         k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                    ctypes.POINTER(wintypes.DWORD)]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        pids, used = (wintypes.DWORD * 8192)(), wintypes.DWORD(0)
-        if not k32.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(used)):
-            raise OSError(ctypes.get_last_error(), "the processes were not listed")
-        found = []
+        size = 4096
+        while True:
+            pids, used = (wintypes.DWORD * size)(), wintypes.DWORD(0)
+            if not k32.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(used)):
+                raise OSError(ctypes.get_last_error(), "the processes were not listed")
+            if used.value < ctypes.sizeof(pids) or size >= 1 << 20:
+                break
+            size *= 4
+        found, unread = [], 0
         for pid in list(pids)[:used.value // ctypes.sizeof(wintypes.DWORD)]:
+            if pid in (0, 4):   # the system's idle and its own process: no program of a path
+                continue
             handle = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
             if not handle:
+                unread += 1
                 continue
             try:
-                name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
-                if k32.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+                name, length = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+                if k32.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(length)):
                     found.append((pid, name.value))
+                else:
+                    unread += 1
             finally:
                 k32.CloseHandle(handle)
-        return found
+        return found, unread
 
 
 class Fault(Exception):
@@ -127,8 +156,11 @@ def digest(path):
 
 def listed(top):
     """The bundle's SHA256SUMS: {name relative, with /: its sha256} of the files under PARTS."""
-    with open(os.path.join(top, SUMS), encoding="ascii") as handle:
-        lines = handle.read().splitlines()
+    try:
+        with open(os.path.join(top, SUMS), encoding="ascii") as handle:
+            lines = handle.read().splitlines()
+    except ValueError:   # D-4: a byte not ASCII is a refusal in words
+        raise Fault("the bundle's %s holds a byte that is not ASCII" % SUMS) from None
     found = {}
     for line in lines:
         rel, value = line[66:], line[:64]
@@ -170,11 +202,45 @@ def bounded(value, most=SAID_MOST):
     return winsvc.bounded(value, most)
 
 
-def ours(path, m):
-    """A-3: None where the thing at path is judged ours as the state's folder (a secret's, cut, nothing widened for
-    the account this runs as), else the refusal's words."""
-    answer, _text, _owner = winlist.judge_path(path, secret=True, own=None, cut=True, reader=agent.READ_LIST)
-    return answer
+def link_or_point(st):
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def state_judged(state):
+    """D-7: None where the state's folder there already is ours - a folder, not a file, a link or a point of reparse,
+    owned by the system or administrators alone, its list closed (a secret's) and cut, and everything beneath it
+    judged the same way (cut where it is the folder itself) - else the refusal's words. Nothing is widened for the
+    account this runs as."""
+    try:
+        st = os.lstat(state)
+    except OSError as exc:
+        return "could not be looked at (%s)" % type(exc).__name__
+    if link_or_point(st) or not stat.S_ISDIR(st.st_mode):
+        return "is not a folder (a file, a link or a point of reparse)"
+
+    def unlisted(exc):
+        raise Fault("%s could not be listed (%s)" % (getattr(exc, "filename", None) or state, type(exc).__name__))
+    things = [state]
+    try:
+        for base, folders, names in os.walk(state, onerror=unlisted):
+            folders.sort()
+            things.extend(os.path.join(base, name) for name in sorted(folders) + sorted(names))
+            if len(things) > agent.CODE_MOST:
+                return "holds more than %d things, which are not all judged" % agent.CODE_MOST
+    except Fault as exc:
+        return str(exc)
+    for path in things:
+        answer, text, owner = winlist.judge_path(path, secret=True, own=None, cut=path == state,
+                                                 reader=agent.READ_LIST)
+        if answer is not None:
+            return "%s %s" % (path, answer) if path != state else answer
+        try:
+            short = winlist.parse(text)["owner"]
+        except Exception:
+            short = None
+        if short not in OWNERS or (owner is not None and owner.upper() not in OWNERS):
+            return "%s is owned by %s, not by the system or administrators alone" % (path, owner or short)
+    return None
 
 
 def removed(path):
@@ -183,13 +249,30 @@ def removed(path):
         st = os.lstat(path)
     except FileNotFoundError:
         return None
-    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+    if link_or_point(st):
         return "%s is a link or a point of reparse: not removed" % path
     try:
         shutil.rmtree(path)
     except OSError as exc:
         return "%s was not removed whole (%s)" % (path, type(exc).__name__)
     return None
+
+
+def ours_running(m, code):
+    """([(pid, path)] of processes whose program is under code, but this one), the count it could not read."""
+    found, unread = m.processes()
+    return [(pid, path) for pid, path in found if under(path, code) and pid != m.pid()], unread
+
+
+def removed_code(m, code):
+    """The install's undo of the code's folder: not under a process of ours (D-9, finding 16)."""
+    try:
+        left, _unread = ours_running(m, code)
+    except OSError as exc:
+        return "the processes could not be listed (%s): not removed" % type(exc).__name__
+    if left:
+        return "processes of ours still run (%s): not removed" % ", ".join("pid %d" % pid for pid, _p in left)
+    return removed(code)
 
 
 def copied(top, code, say):
@@ -214,97 +297,180 @@ def copied(top, code, say):
             shutil.copyfileobj(given, made)
         if digest(target) != names[rel]:
             raise Fault("%s, copied, is not the file the bundle's %s names" % (target, SUMS))
+    with open(os.path.join(code, MARK_NAME), "x", encoding="ascii", newline="\n") as handle:
+        handle.write(MARK_LINE % (winsvc.MARK, winsvc.NAME, __version__))
     say("3. the code: %d files of the bundle's python/ and app/ copied under %s, each held to its %s before and "
-        "after%s" % (len(names), code, SUMS, "; %d files there that it does not name (the interpreter's caches) are "
-                     "not copied" % left if left else ""))
+        "after%s; the install's mark written (%s)" % (
+            len(names), code, SUMS, "; %d files there that the bundle's list does not name are not copied" % left
+            if left else "", MARK_NAME))
+
+
+def ca_copied(given, state):
+    """D-1: the console's certificates copied into the state's folder, judged as written by ours alone: its path."""
+    try:
+        st = os.stat(given)
+        if not stat.S_ISREG(st.st_mode):
+            raise Fault("--ca %s is not a file" % given)
+        with open(given, "rb") as handle:
+            data = handle.read(CA_MOST + 1)
+    except OSError as exc:
+        raise Fault("--ca %s could not be read (%s)" % (given, type(exc).__name__)) from None
+    if len(data) > CA_MOST or b"-----BEGIN CERTIFICATE-----" not in data:
+        raise Fault("--ca %s is not a file of certificates (PEM) of at most %d bytes" % (given, CA_MOST))
+    copy = os.path.join(state, CA_NAME)
+    agent.write_private(copy, data)
+    answer, _text, _owner = winlist.judge_path(copy, secret=False, own=None, reader=agent.READ_LIST)
+    if answer is not None:
+        raise Fault("the copy %s %s" % (copy, answer))
+    return copy
+
+
+def start_failed(services, state, exc):
+    """D-3: where the start is not read as running, the number the manager holds, its words and the service's own
+    text, bounded - said before anything is undone."""
+    lines = ["refused: %s" % exc]
+    try:
+        got = services.read()
+        lines.append("the service as the manager holds it: %s" % winsvc.summary(got))
+    except winsvc.Fault as fault:
+        lines.append("the service could not be read again (%s)" % fault)
+    try:
+        with open(os.path.join(state, winsvc.TEXT_NAME), "rb") as handle:
+            data = handle.read()
+        text = data[-TEXT_SAID:].decode("ascii", "replace")
+        lines.append("its text file %s (its last %d characters): %s" % (
+            os.path.join(state, winsvc.TEXT_NAME), TEXT_SAID, " | ".join(
+                bounded(line, 400) for line in text.splitlines() if line.strip())))
+    except OSError as fault:
+        lines.append("its text file %s could not be read (%s)" % (os.path.join(state, winsvc.TEXT_NAME),
+                                                                  type(fault).__name__))
+    return lines
 
 
 def install(args, m=None, say=print):
-    """C-4: 0 where installed and read as running; 2 where refused, what was made removed and said."""
+    """C-4, D: 0 where installed and read as running; 2 where refused, what was made removed and said."""
     m = m or Machine()
     made = []   # (what, how it is undone), in the order made
+    enrolled, state_made, state = False, False, None
 
     def undo():
         for what, how in reversed(made):
             try:
                 fault = how()
             except Exception as exc:
-                fault = "%s" % type(exc).__name__
-            say("undone: %s%s" % (what, "" if not fault else ": NOT removed (%s)" % fault))
+                fault = type(exc).__name__
+            say("undone: %s%s" % (what, " removed" if not fault else ": NOT removed (%s)" % fault))
+        if enrolled and state_made:
+            say("the credential the server issued was in the state's folder removed: withdraw it on this endpoint's "
+                "page in the console")
+        elif enrolled:
+            say("the enrolment made here is kept in %s (there before this install, so not removed): its credential "
+                "is there; uninstall --purge removes it, and the console withdraws it" % state)
     try:
-        if args.server is None and not args.later:
-            raise Fault("--server URL with --token-file FILE, or --later")
-        if args.later and (args.server or args.token_file or args.ca or args.system_store or args.name):
-            raise Fault("--later enrols nothing: no --server, --token-file, --ca, --system-store or --name with it")
-        if args.server is not None and not args.token_file:
-            raise Fault("--server with --token-file FILE (the enrolment token)")
-        if args.ca and args.system_store:
-            raise Fault("--ca FILE or --system-store, not both")
-        system_checked(m, say)
-        code, state = places(m)
-        command, why = m.command(code)
-        if command is None:
-            raise Fault(why)
-        if os.path.lexists(code):
-            raise Fault("%s is there already: uninstall first (`agent uninstall`)" % code)
-        services = m.services()
-        if services.read() is not None:
-            raise Fault("a service named %s is there already: uninstall first, or, where it is not ours, nothing of "
-                        "it is touched" % winsvc.NAME)
-        got = m.make_closed(state)
-        if got == 0:
-            made.append(("the state's folder %s" % state, lambda: removed(state)))
-            said = "made with its list closed (the system and administrators alone) in the one call that made it"
-        elif got == ALREADY_EXISTS:
-            answer = ours(state, m)
-            if answer is not None:
-                raise Fault("%s is there already and is not ours (A-3): it %s; nothing is made" % (state, answer))
-            said = "there already, judged ours (the system's and administrators' alone, cut): taken"
-        else:
-            raise Fault("%s could not be made (the system's error %s)" % (state, got))
-        os.mkdir(code)
-        made.append(("the code's folder %s" % code, lambda: removed(code)))
-        say("2. the places: the code %s (made); the state %s, %s" % (code, state, said))
-        copied(m.bundle(), code, say)
         try:
-            count = agent.code_judged([os.path.join(code, "app"), os.path.join(code, "python")])
-        except agent.Fault as exc:
-            raise Fault("the code copied was refused by its judging: %s" % exc)
-        say("4. the code judged whole from its new place: %d things, none that another may write" % count)
-        try:
-            services.make(command, lambda words: say("5. " + words))
-        except winsvc.Fault as exc:
-            raise Fault(str(exc))
-        made.append(("the service %s" % winsvc.NAME, lambda: removed_service(services)))
-        python, app = os.path.join(code, "python", "python.exe"), os.path.join(code, "app")
-        if args.later:
-            say("6. the enrolment: not made (--later); enrol with `%s %s agent enrol --server URL --token-file FILE "
-                "--home %s` as an administrator" % (python, app, state))
-        else:
-            argv = [python, app, "agent", "enrol", "--server", args.server, "--token-file", args.token_file,
-                    "--home", state] + (["--ca", args.ca] if args.ca else []) + (
-                        ["--name", args.name] if args.name else [])
+            if args.server is None and not args.later:
+                raise Fault("--server URL with --token-file FILE, or --later")
+            if args.later and (args.server or args.token_file or args.ca or args.system_store or args.name):
+                raise Fault("--later enrols nothing: no --server, --token-file, --ca, --system-store or --name with "
+                            "it")
+            if args.server is not None and not args.token_file:
+                raise Fault("--server with --token-file FILE (the enrolment token)")
+            if args.ca and args.system_store:
+                raise Fault("--ca FILE or --system-store, not both")
+            system_checked(m, say)
+            code, state = places(m)
+            command, why = m.command(code, state)
+            if command is None:
+                raise Fault(why)
+            if os.path.lexists(code):
+                raise Fault("%s is there already: uninstall first (`agent uninstall`)" % code)
+            services = m.services()
+            if services.read() is not None:
+                raise Fault("a service named %s is there already: uninstall first, or, where it is not ours, "
+                            "nothing of it is touched" % winsvc.NAME)
+            got = m.make_closed(state)
+            if got == 0:
+                state_made = True
+                made.append(("the state's folder %s" % state, lambda: removed(state)))
+                said = "made with its list closed (the system and administrators alone) in the one call that made it"
+            elif got == ALREADY_EXISTS:
+                answer = state_judged(state)
+                if answer is not None:
+                    raise Fault("%s is there already and is not ours (D-7): it %s; nothing is made" % (state, answer))
+                said = ("there already, judged ours whole (a folder of the system's and administrators' alone, cut, "
+                        "and all beneath it): taken")
+            else:
+                raise Fault("%s could not be made (the system's error %s)" % (state, got))
+            os.mkdir(code)
+            made.append(("the code's folder %s" % code, lambda: removed_code(m, code)))
+            say("2. the places: the code %s (made); the state %s, %s" % (code, state, said))
+            copied(m.bundle(), code, say)
             try:
-                done = m.run(argv, ENROL_WAIT)
-            except Exception as exc:
-                raise Fault("the installed agent's enrolment could not be run (%s)" % type(exc).__name__)
-            words = bounded((done.stdout or b"") + b" " + (done.stderr or b""))
-            if done.returncode != 0:
-                raise Fault("the installed agent's enrolment answered %d: %s" % (done.returncode, words))
-            made.append(("the enrolment (%s)" % agent.WITHDRAW, lambda: None))
-            say("6. the enrolment, by the installed agent's own code: %s" % words)
-        try:
-            got = services.start(START_BOUND)
-        except winsvc.Fault as exc:
-            raise Fault(str(exc))
-        say("7. the service started and read: %s" % winsvc.summary(got))
-    except (Fault, agent.Fault, winsvc.Fault, OSError) as exc:
-        say("refused: %s" % (exc if not isinstance(exc, OSError) else "%s (%s)" % (exc, type(exc).__name__)))
+                count = agent.code_judged([os.path.join(code, "app"), os.path.join(code, "python")])
+            except agent.Fault as exc:
+                raise Fault("the code copied was refused by its judging: %s" % exc)
+            say("4. the code judged whole from its new place: %d things, none that another may write" % count)
+            services.make(command, lambda words: say("5. " + words))
+            made.append(("the service %s" % winsvc.NAME, lambda: removed_service(services)))
+            python, app = os.path.join(code, "python", "python.exe"), os.path.join(code, "app")
+            if args.later:
+                say("6. the enrolment: not made (--later); enrol with `%s %s agent enrol --server URL --token-file "
+                    "FILE --home %s --events %s` as an administrator" % (python, app, state,
+                                                                       service.engine_events(state)))
+            else:
+                ca = None
+                if args.ca:
+                    copy = os.path.join(state, CA_NAME)
+                    if not state_made:
+                        made.append(("the certificates' copy %s" % copy, lambda: removed_file(copy)))
+                    ca = ca_copied(args.ca, state)
+                    say("6. the console's certificates copied into the state's folder, as %s, judged written by "
+                        "ours alone" % ca)
+                elif args.system_store:
+                    say("6. --system-store: the console is verified by this machine's own store alone; no file of "
+                        "certificates is given to the enrolment")
+                argv = [python, app, "agent", "enrol", "--server", args.server, "--token-file", args.token_file,
+                        "--home", state, "--events", service.engine_events(state)] + (
+                            ["--ca", ca] if ca else []) + (["--name=" + args.name] if args.name else [])
+                try:
+                    done = m.run(argv, ENROL_WAIT)
+                except Exception as exc:
+                    raise Fault("the installed agent's enrolment could not be run (%s)" % type(exc).__name__)
+                words = bounded((done.stdout or b"") + b" " + (done.stderr or b""))
+                if done.returncode != 0:
+                    raise Fault("the installed agent's enrolment answered %d: %s" % (done.returncode, words))
+                enrolled = True
+                say("6. the enrolment, by the installed agent's own code: %s" % words)
+            try:
+                got = services.start(START_BOUND)
+            except winsvc.Fault as exc:
+                for line in start_failed(services, state, exc):   # D-3: before anything is undone
+                    say(line)
+                raise Fault("the service was not read as running")
+            say("7. the service started and read: %s" % winsvc.summary(got))
+        except (Fault, agent.Fault, winsvc.Fault, OSError, ValueError) as exc:
+            say("refused: %s" % (exc if isinstance(exc, (Fault, agent.Fault, winsvc.Fault)) else "%s (%s)" % (
+                exc, type(exc).__name__)))
+            undo()
+            say("not installed")
+            return 2
+    except BaseException as exc:   # D-4: an interrupt, or any other end: what was made is removed, then raised
+        say("ended part way by %s: what was made is removed" % type(exc).__name__)
         undo()
         say("not installed")
-        return 2
+        raise
     say("installed: the service %s runs the agent from %s; its state is %s" % (winsvc.NAME, code, state))
     return 0
+
+
+def removed_file(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return type(exc).__name__
+    return None
 
 
 def removed_service(services):
@@ -319,55 +485,88 @@ def under(path, folder):
     return os.path.normcase(path).startswith(os.path.normcase(folder.rstrip("\\/")) + os.path.normcase(os.sep))
 
 
+def marked(code):
+    """D-9: the code's folder is the install's - a folder, not a link, holding the install's mark: None, or words."""
+    try:
+        st = os.lstat(code)
+    except OSError as exc:
+        return "could not be looked at (%s)" % type(exc).__name__
+    if link_or_point(st) or not stat.S_ISDIR(st.st_mode):
+        return "is not a folder (a file, a link or a point of reparse)"
+    try:
+        with open(os.path.join(code, MARK_NAME), "rb") as handle:
+            mark = handle.read(200)
+    except OSError:
+        return "holds no mark of this install (%s)" % MARK_NAME
+    if not mark.startswith(("%s %s " % (winsvc.MARK, winsvc.NAME)).encode("ascii")):
+        return "holds a mark that is not this install's (%s)" % MARK_NAME
+    return None
+
+
 def uninstall(args, m=None, say=print):
-    """C-4: 0 where the service and the code are removed (and with --purge the state); 2 where refused."""
+    """C-4, D-9: 0 where the service and the code are removed (and with --purge the state); 2 where refused."""
     m = m or Machine()
     try:
         system_checked(m, say)
         code, state = places(m)
+        if under(m.code(), code) or os.path.normcase(m.code()) == os.path.normcase(code):
+            raise Fault("this runs from the installed copy (%s): run uninstall from the unpacked bundle" % m.code())
         services = m.services()
-        try:
-            services.remove(STOP_BOUND, lambda words: say("2. " + words))
-        except winsvc.Fault as exc:
-            raise Fault(str(exc))
-        end = 0
-        left = []
+        got = services.read()
+        if got is not None and not services.ours(got):
+            raise Fault("a service named %s is there and is not ours (its description does not begin with %s): "
+                        "nothing of it is touched" % (winsvc.NAME, winsvc.MARK))
+        if got is not None:
+            services.stop(STOP_BOUND)
+            say("2. the service %s: stopped" % winsvc.NAME)
+        waited, left, unread = 0, [], 0
         while True:
             try:
-                left = [(pid, path) for pid, path in m.processes() if under(path, code)]
+                left, unread = ours_running(m, code)
             except OSError as exc:
-                raise Fault("the processes could not be listed (%s): the code is not removed" % type(exc).__name__)
-            if not left or end >= GONE_BOUND:
+                raise Fault("the processes could not be listed (%s): nothing is removed" % type(exc).__name__)
+            if not left or waited >= GONE_BOUND:
                 break
             m.pause(1)
-            end += 1
+            waited += 1
         if left:
-            raise Fault("processes of ours still run (%s): the code's folder is not removed" % ", ".join(
+            raise Fault("processes of ours still run (%s): nothing more is removed" % ", ".join(
                 "pid %d" % pid for pid, _path in left))
-        say("3. no process of ours is left running")
+        say("3. no process of ours is left running%s" % (
+            " (%d processes could not be read by this one, and are not counted)" % unread if unread else ""))
+        if got is not None:
+            services.remove(STOP_BOUND, lambda words: say("4. " + words))
+        else:
+            say("4. the service %s: not there (%d)" % (winsvc.NAME, winsvc.NOT_THERE))
         if os.path.lexists(code):
+            fault = marked(code)
+            if fault is not None:
+                raise Fault("the code's folder %s %s: it is not removed" % (code, fault))
             fault = removed(code)
             if fault is not None:
                 raise Fault(fault)
-            say("4. the code's folder %s: removed" % code)
+            say("5. the code's folder %s: removed" % code)
         else:
-            say("4. the code's folder %s: not there" % code)
+            say("5. the code's folder %s: not there" % code)
         if not os.path.lexists(state):
-            say("5. the state's folder %s: not there" % state)
+            say("6. the state's folder %s: not there" % state)
         elif not args.purge:
-            say("5. the state's folder %s: left (its credential and the engine's record; --purge removes it)" % state)
+            say("6. the state's folder %s: left (its credential and the engine's record; --purge removes it)" % state)
         else:
-            answer = ours(state, m)
+            answer = state_judged(state)
             if answer is not None:
                 raise Fault("%s is not judged ours: it %s; it is not removed" % (state, answer))
             fault = removed(state)
             if fault is not None:
                 raise Fault(fault)
-            say("5. the state's folder %s: removed (--purge)" % state)
-    except (Fault, winsvc.Fault, OSError) as exc:
+            say("6. the state's folder %s: removed (--purge)" % state)
+    except (Fault, winsvc.Fault, OSError, ValueError) as exc:
         say("refused: %s" % exc)
         say("not uninstalled whole")
         return 2
+    except BaseException as exc:   # D-4: said, then raised
+        say("ended part way by %s: not uninstalled whole; uninstall again" % type(exc).__name__)
+        raise
     say("uninstalled")
     return 0
 

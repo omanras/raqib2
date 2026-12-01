@@ -20,7 +20,9 @@ from raqib2 import agent, cli, service, winsvc
 from test_winlist import OWN_SID, USERS_MODIFY, windows_seams
 
 CODE = "C:\\Program Files\\Raqib2"
-COMMAND = '"C:\\Program Files\\Raqib2\\python\\python.exe" "C:\\Program Files\\Raqib2\\app" agent service run'
+STATE = "C:\\ProgramData\\Raqib2"
+COMMAND = ('"C:\\Program Files\\Raqib2\\python\\python.exe" "C:\\Program Files\\Raqib2\\app" agent service run '
+           '--home "C:\\ProgramData\\Raqib2"')
 SC = "C:\\Windows\\System32\\sc.exe"
 SY = "S-1-5-18"
 CLOSED = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"   # the install's state, made with the engine's text
@@ -104,11 +106,14 @@ def not_ours():
 # --- C-3: the command, made, read back, removed ----------------------------------------------------------------------
 
 def test_the_command_is_the_bundle_s_interpreter_and_our_code_each_quoted_and_refused_where_a_path_is_not_plain():
-    assert winsvc.command_for(CODE) == (COMMAND, None)
+    assert winsvc.command_for(CODE, STATE) == (COMMAND, None)
     for bad in ('C:\\Pro"gram', "C:\\Pro%x%", "C:\\Pro\x07gram", "C:\\Pro\tgram", "relative\\x", "\\\\host\\share",
-                "C:\\a\\..\\b", "C:/a", "C:\\a\\\\b", "C:\\" + "a" * 240):
-        command, why = winsvc.command_for(bad)
-        assert command is None and why.endswith("the service's command is refused")
+                "C:\\a\\..\\b", "C:/a", "C:\\a\\\\b", "C:\\" + "a" * 240,
+                # D-8: a part ending in a space or a dot, a colon past the drive's, the characters the system keeps
+                "C:\\Program Files \\x", "C:\\Program Files.\\x", "C:\\a:b", "C:\\a*", "C:\\a?", "C:\\a<b", "C:\\a>b",
+                "C:\\a|b"):
+        for command, why in (winsvc.command_for(bad, STATE), winsvc.command_for(CODE, bad)):
+            assert command is None and why.endswith("the service's command is refused"), bad
     assert winsvc.drive_path("C:\\ProgramData\\") == "C:\\ProgramData" and winsvc.drive_path(None) is None
     assert winsvc.state_home({"ProgramData": "C:\\ProgramData"}.get) == "C:\\ProgramData\\Raqib2"
     assert winsvc.state_home({}.get) is None and winsvc.state_home({"ProgramData": "%X%"}.get) is None
@@ -196,7 +201,7 @@ def test_status_says_the_reading_and_ends_0_ours_3_not_there_2_not_ours(capsys):
     services(manager).make(COMMAND, print)
     services(manager).start(5)
     out = io.StringIO()
-    env = {"ProgramFiles": "C:\\Program Files"}.get
+    env = {"ProgramFiles": "C:\\Program Files", "ProgramData": "C:\\ProgramData"}.get
     assert winsvc.status_main(services(manager), env, out) == 0
     lines = out.getvalue().splitlines()
     assert lines[0] == ("raqib2 agent service status: Raqib2Agent: running (pid 4242), a process of its own, "
@@ -205,6 +210,13 @@ def test_status_says_the_reading_and_ends_0_ours_3_not_there_2_not_ours(capsys):
     assert lines[3].startswith('raqib2 agent service status: read {"account": "LocalSystem", "actions": [[1, 5000]')
     assert winsvc.status_main(services(Manager()), env, io.StringIO()) == 3
     assert winsvc.status_main(services(Manager(there=not_ours())), env, io.StringIO()) == 2
+    refused = Manager(differ={"exit": 1066, "own": winsvc.EXIT_CODE})   # D-3: the number, with its words
+    services(refused).make(COMMAND, print)
+    out = io.StringIO()
+    assert winsvc.status_main(services(refused), env, out) == 0
+    assert out.getvalue().splitlines()[0].endswith(
+        "ours yes; its exit 1066, its own number %d (0x%08X): the code it runs was refused by its judging at this "
+        "start (ADR-0010 B-3)" % (winsvc.EXIT_CODE, winsvc.EXIT_CODE))
 
 
 # --- C-2: the service's process ---------------------------------------------------------------------------------------
@@ -213,8 +225,9 @@ class System:
     """A made-up Windows for the runner: the dispatcher calls the service's main in a thread of its own, as the
     system does; statuses recorded; the interrupt is the engine's real one."""
 
-    def __init__(self, manager=True, connects=True, register_error=None, env=None):
+    def __init__(self, manager=True, connects=True, register_error=None, env=None, interrupt_error=None):
         self.manager, self.connects, self.register_error = manager, connects, register_error
+        self.interrupt_error, self.points = interrupt_error, []
         self.env, self.log, self.handler, self.release = env or {}, [], None, threading.Event()
 
     def getenv(self, name):
@@ -239,12 +252,17 @@ class System:
         return "handle"
 
     def set_status(self, handle, state, accepted, win32_exit, specific_exit, wait_hint, check_point=0):
-        assert handle == "handle" and check_point == 0
+        assert handle == "handle"
+        self.points.append((state, check_point, wait_hint))
+        if check_point:   # D-6: still starting, said with a moving check-point while it judges
+            return True
         self.log.append(("status", state, accepted, win32_exit, specific_exit))
         return True
 
     def raise_interrupt(self):
         self.log.append("interrupt")
+        if self.interrupt_error:
+            raise self.interrupt_error
         winservice.System().raise_interrupt()   # the real call: signal.raise_signal(signal.SIGINT)
 
     def begin_text(self, path, before):
@@ -286,6 +304,8 @@ def runner(system, home, supervisor=None, **kwargs):
         return supervisor or Supervisor()
     run = winsvc.Runner(system, home=home, build=build, connect_wait=kwargs.pop("connect_wait", 5), end_wait=5,
                         **kwargs)
+    run.raise_every = 60   # no check-point raised here, but where a test asks it
+    run.whole = lambda place: place   # the test's own folders stand for whole paths of a drive
     return run, built
 
 
@@ -309,7 +329,9 @@ def test_the_road_starting_judged_running_then_a_stop_is_the_interrupt_and_the_o
     assert system.statuses() == [(winsvc.START_PENDING, 0, 0, 0), (winsvc.RUNNING, 5, 0, 0),
                                  (winsvc.STOP_PENDING, 0, 0, 0), (winsvc.STOPPED, 0, 0, 0)]
     assert "interrupt" in system.log and run.interrupts >= 1 and run.supervisor.stopping
-    assert cuts == [(home, (SY, "S-1-5-32-544", SY)), (service.engine_home(home), (SY, "S-1-5-32-544", SY))]
+    assert cuts == [(place, (SY, "S-1-5-32-544", SY)) for place in (home, service.engine_home(home),
+                                                                    service.engine_temp(home))]
+    assert (winsvc.STOP_PENDING, 0, 60000) in system.points   # D-6: the stop's wait told truly
     assert built == [(home, run.text, {"beat": agent.BEAT, "policy": "none", "blind": ()})]
     said = text(home)
     assert "raqib2 agent service run: begins: its home %s, judged; the account it runs as %s" % (home, SY) in said
@@ -386,7 +408,7 @@ def test_a_stop_before_running_starts_nothing_and_is_stopped_with_exit_0(monkeyp
     def build(place, out, **given):
         system.handler(1)   # the Stop comes while it is still starting
         return supervisor
-    run = winsvc.Runner(system, home=home, build=build, end_wait=5)
+    run = winsvc.Runner(system, home=home, build=build, end_wait=5, whole=lambda place: place)
     assert run.run() == 0 and not supervisor.ran
     assert system.statuses() == [(winsvc.START_PENDING, 0, 0, 0), (winsvc.STOP_PENDING, 0, 0, 0),
                                  (winsvc.STOPPED, 0, 0, 0)]
@@ -442,10 +464,17 @@ def test_on_windows_the_engine_s_watch_is_the_bundle_s_interpreter_given_our_cod
     assert command == ["C:\\Program Files\\Raqib2\\python\\python.exe", "-I", "C:\\Program Files\\Raqib2\\app",
                        "engine", "watch", "--host", "--no-page", "--no-notify", "--record-most", str(32 << 20)]
     place = os.path.join("C:\\ProgramData\\Raqib2", service.ENGINE_DIR)
+    temp = os.path.join(place, service.TEMP_DIR)
     assert env == {"HOME": place, "USERPROFILE": place, "LANG": "C.UTF-8", "SystemRoot": "C:\\Windows",
-                   "PATH": "C:\\Windows\\System32;C:\\Windows"}
-    _command, env = service.windows_engine("C:\\x", environ={"SystemRoot": "C:\\%PATH%"})
-    assert "SystemRoot" not in env and "PATH" not in env
+                   "PATH": "C:\\Windows\\System32;C:\\Windows", "TEMP": temp, "TMP": temp}
+    _command, env = service.windows_engine("C:\\x", environ={
+        "SystemRoot": "C:\\%PATH%", "SYSTEMDRIVE": "C:", "ProgramData": "C:\\ProgramData", "windir": "C:\\Windows",
+        "ComSpec": "C:\\Windows\\system32\\cmd.exe", "PATHEXT": ".COM;.EXE;.BAT", "TEMP": "C:\\Users\\user\\Temp"})
+    assert "SystemRoot" not in env and "PATH" not in env   # D-10: each only where it is a whole path, a plain value
+    assert (env["SystemDrive"], env["ProgramData"], env["windir"], env["PATHEXT"]) == (
+        "C:", "C:\\ProgramData", "C:\\Windows", ".COM;.EXE;.BAT") and env["TEMP"] == env["TMP"] != "C:\\Users\\user\\Temp"
+    _command, env = service.windows_engine("C:\\x", environ={"ComSpec": "C:\\a|b", "PATHEXT": ".EXE %x%"})
+    assert "ComSpec" not in env and "PATHEXT" not in env
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packaging", "windows",
                            "__main__.py"), encoding="ascii") as handle:
         assert 'if argv[:1] == ["engine"]:' in handle.read()   # the word the bundle's entry dispatches
@@ -473,3 +502,166 @@ def test_the_command_line_has_run_and_status_on_windows_alone_and_linux_s_servic
     args = cli.parser().parse_args(["agent", "service", "--home", "x", "--beat", "60"])
     assert args.action is None and args.home == "x"
     assert cli.parser().parse_args(["agent", "service", "run"]).action == "run"
+
+
+# --- ADR-0010 Amendment D: the stop, the job, the child's words, the numbers ------------------------------------------
+
+def test_a_stop_sets_the_supervisor_s_stop_itself_where_the_interrupt_fails(monkeypatch, tmp_path):
+    # D-6: a failing raise_interrupt must not leave STOP_PENDING for ever
+    windows_seams(monkeypatch, own=SY)
+    home, system = str(tmp_path / "Raqib2"), System(interrupt_error=OSError(5, "no"))
+    system.stop_when_running()
+    run, _built = runner(system, home)
+    assert run.run() == 0 and run.supervisor.stopping and run.interrupts == 0
+    assert system.statuses()[-1] == (winsvc.STOPPED, 0, 0, 0)
+    assert "the control 1 could not be acted on: OSError" in text(home)
+
+
+def test_while_it_judges_it_says_it_is_still_starting_with_a_moving_check_point(monkeypatch, tmp_path):
+    windows_seams(monkeypatch, own=SY)
+    judged = agent.code_judged
+    monkeypatch.setattr(agent, "code_judged", lambda **kw: (time.sleep(0.5), judged(**kw))[1])
+    home, system = str(tmp_path / "Raqib2"), System()
+    system.stop_when_running()
+    run, _built = runner(system, home)
+    run.raise_every = 0.05
+    assert run.run() == 0
+    points = [point for state, point, hint in system.points if state == winsvc.START_PENDING and point]
+    assert len(points) >= 3 and points == list(range(1, len(points) + 1))
+    assert all(hint == winsvc.START_WAIT_HINT for state, point, hint in system.points if point)
+    assert not [p for p in system.points[system.points.index((winsvc.RUNNING, 0, 0)):] if p[1]]   # none after
+
+
+@pytest.mark.parametrize("how, number", [("unended", winsvc.EXIT_NOT_ENDED), ("rejudged", winsvc.EXIT_REJUDGED),
+                                         ("text ended", winsvc.EXIT_TEXT_ENDED)])
+def test_a_hard_end_not_seen_a_judging_refused_after_running_and_a_text_ended_each_have_a_number(how, number,
+                                                                                               monkeypatch, tmp_path):
+    windows_seams(monkeypatch, own=SY)
+    home, system = str(tmp_path / "Raqib2"), System()
+
+    class Ending(Supervisor):
+        def run(self):
+            if how == "rejudged":
+                raise agent.Fault("%s is not protected: its list lets BU write" % agent.CODE)
+            if how == "unended":
+                self.unended = True
+            else:
+                runner_.text.failed = "OSError"
+            return super().run()
+    system.stop_when_running()
+    runner_, _built = runner(system, home, supervisor=Ending())
+    assert runner_.run() == 2
+    assert system.statuses()[-1] == (winsvc.STOPPED, 0, 1066, number)
+    assert number in winsvc.EXIT_WORDS and winsvc.told(number).startswith("STOPPED with 1066 and its own number")
+
+
+class Child:
+    """A stand-in for a child: it lives until it is ended (or never, where it does not end)."""
+
+    def __init__(self, ends=True):
+        self.code, self.ends, self.pid, self._handle, self.stderr = None, ends, 99, 7, None
+
+    def poll(self):
+        return self.code
+
+    def terminate(self):
+        if self.ends:
+            self.code = 1
+
+    kill = terminate
+
+    def wait(self, timeout=None):
+        return self.code
+
+
+class Job:
+    def __init__(self, fault=None):
+        self.fault, self.held = fault, []
+
+    def hold(self, child):
+        self.held.append(child.pid)
+        return self.fault
+
+
+def test_on_windows_the_child_is_held_in_a_job_and_ended_at_once_where_it_cannot_be(monkeypatch, tmp_path):
+    # D-2: no child outside a job of the system's that ends it with the service
+    children = []
+    monkeypatch.setattr(service.subprocess, "Popen", lambda *a, **k: children.append(Child()) or children[-1])
+    out = io.StringIO()
+    held = service.Supervisor(str(tmp_path), out=out, job=Job(), version=lambda: service.carried.VERSION)
+    held.start()
+    assert held.child is children[0] and held.job.held == [99] and children[0].code is None
+    refused = service.Supervisor(str(tmp_path), out=out, job=Job("AssignProcessToJobObject answered 5"),
+                                 version=lambda: service.carried.VERSION)
+    refused.start()
+    assert refused.child is None and children[1].code == 1 and refused.deaths == 1
+    assert ("it could not be held in a job of the system's that ends it with the service: AssignProcessToJobObject "
+            "answered 5; it was ended at once") in out.getvalue()
+    assert service.Supervisor(str(tmp_path)).job is None or service.HARD_END   # Linux: the unit's cgroup ends it
+
+
+def test_at_a_stop_a_hard_end_not_seen_is_said_and_kept(monkeypatch, tmp_path):
+    monkeypatch.setattr(service, "HARD_END", True)
+    ticks = [0.0]
+    supervisor = service.Supervisor(str(tmp_path), out=io.StringIO(), job=Job(), mono=lambda: ticks[0],
+                                    sleep=lambda s: ticks.__setitem__(0, ticks[0] + s))
+    supervisor.child = Child(ends=False)
+    assert supervisor.end_child().endswith("its run was cut, not closed; it was NOT seen ended in %d s"
+                                           % service.STOP_WAIT)
+    assert supervisor.unended
+
+
+def test_the_first_start_looks_whether_a_watch_holds_the_home_and_a_stop_before_starts_nothing(monkeypatch,
+                                                                                              tmp_path):
+    # D-2, D-6: the first start is looked at as later ones are; the stop is looked at before judging and starting
+    started = []
+    monkeypatch.setattr(agent, "code_judged", lambda **kw: 0)   # the checkout's own code is not this test's
+    monkeypatch.setattr(service.Supervisor, "start", lambda self: started.append(1))
+    monkeypatch.setattr(service.Supervisor, "send", lambda self, force=False, last=None: None)
+    monkeypatch.setattr(service, "heartbeat", lambda path, wall: (4242, True, "pid 4242, 3 s ago"))
+    out = io.StringIO()
+    supervisor = service.Supervisor(str(tmp_path / "home"), out=out, job=Job(), sleep=lambda s: None)
+    assert supervisor.run(ticks=1) == 0 and started == []
+    assert "a watch still holds this home (pid 4242, 3 s ago; the engine refuses a second watch" in out.getvalue()
+    monkeypatch.setattr(service, "heartbeat", lambda path, wall: (None, False, "none"))
+    stopped = service.Supervisor(str(tmp_path / "other"), out=io.StringIO(), job=Job(), sleep=lambda s: None)
+    stopped.stopping = True
+    assert stopped.run(ticks=1) == 0 and started == [] and not os.path.exists(str(tmp_path / "other"))
+    fresh = service.Supervisor(str(tmp_path / "third"), out=io.StringIO(), job=Job(), sleep=lambda s: None)
+    assert fresh.run(ticks=1) == 0 and started == [1]
+
+
+def test_the_child_s_error_stream_is_kept_bounded_in_the_engine_s_home(monkeypatch, tmp_path):
+    # D-10: kept, the one before kept once, bounded with its last line
+    monkeypatch.setattr(service, "ERRORS_MOST", 300)
+    home = str(tmp_path)
+    os.makedirs(service.engine_home(home))
+    errors = os.path.join(service.engine_home(home), service.ERRORS_NAME)
+    with open(errors, "w") as handle:
+        handle.write("the run before\n")
+    supervisor = service.Supervisor(home, out=io.StringIO(), job=Job(), version=lambda: service.carried.VERSION,
+                                    command=[sys.executable, "-c", "import sys; sys.stderr.write('x' * 5000)"],
+                                    errors=errors)
+    supervisor.start()
+    supervisor.child.wait(30)
+    end = time.monotonic() + 10
+    while time.monotonic() < end and not open(errors, "rb").read().endswith(b"is not kept\n"):
+        time.sleep(0.05)
+    with open(errors, "rb") as handle:
+        kept = handle.read()
+    assert kept.startswith(b"xxx") and kept.endswith(b"the engine's error stream reached its bound of 300 bytes; "
+                                                     b"the rest is not kept\n") and len(kept) <= 300
+    with open(os.path.join(service.engine_home(home), service.ERRORS_BEFORE)) as handle:
+        assert handle.read() == "the run before\n"
+
+
+def test_the_runner_takes_its_home_from_its_command_alone(monkeypatch, tmp_path, capsys):
+    # D-8: never from an environment; a home not a whole path of a drive refused
+    windows_seams(monkeypatch, own=SY)
+    for home in (None, "relative\\Raqib2", "C:\\ProgramData\\Raqib2 "):
+        run = winsvc.Runner(System(env={"ProgramData": "C:\\ProgramData"}), home=home, build=lambda *a, **k: None,
+                            end_wait=5)
+        assert run.run() == 2 and run.code == winsvc.EXIT_PLACE
+        assert "its home was not given by --home in its command" in capsys.readouterr().err
+    args = cli.parser().parse_args(["agent", "service", "run", "--home", STATE])
+    assert args.action == "run" and args.home == STATE

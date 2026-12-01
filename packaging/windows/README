@@ -59,6 +59,20 @@ leaves the state; --purge removes the state too, where it is judged ours.
 says the service as the system's manager reads it. The service writes what it says in service.txt in its state's
 folder (a service has no console; the one before is kept as service.before.txt).
 
+The service's command names its home (`agent service run --home "<the state's folder>"`); it reads no place from an
+environment (ADR-0010 D-8). A certificate file given by --ca is copied into the state's folder and the enrolment is
+made with that copy; the agent judges it at every load as written by the system and administrators alone (D-1).
+The engine's watch runs inside a job of the system's that ends it when the service's process ends, however that
+ends (D-2); its error stream is kept in engine-errors.txt in the engine's home, bounded, the one before kept (D-10).
+Its environment holds the system's own names for its folders and a temporary folder of its own inside the engine's
+home. What the watch sees differently when it runs as the system's account, and not as a person, is not measured.
+
+If an install or an uninstall is ended part way - a fault, or an interrupt (Ctrl+C) - what it made is removed and
+said, then the fault. If its process is killed outright, what it made stays: a second install then says to
+uninstall first, and uninstall.cmd (run from the unpacked bundle, not from the installed copy) removes the service
+and the code; uninstall.cmd --purge removes the state too. The code's folder is removed only where it holds the
+install's own mark (raqib2-install.txt).
+
 A limit (ADR-0010 C-5): a service has no console, so at a Stop the engine's watch cannot be asked to end as a
 person's interrupt asks it. The service ends it by the system's hard end (TerminateProcess): the engine's run is
 cut, not closed, and the service's words say so.

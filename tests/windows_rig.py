@@ -23,7 +23,12 @@ The rig's second part (ADR-0010 C-6), from the bundle the first part unpacked, t
 7. `agent status --home <the state>` read through the installed code (not enrolled: 2);
 8. the engine's watch found as the service's child (the system's processes read by PowerShell's Get-CimInstance as
    JSON), ended by `taskkill /PID <its pid> /F`, and a new child seen within CHILD_BOUND seconds;
-9. the service stopped by sc.exe and read as stopped, and no process whose program is under the code's folder left;
+   D-5: then the service's text file (its end, masked) and the kinds of the engine's events lines written after the
+   child was ended (kinds and counts alone); D-2: the service's own process ended by `taskkill /PID <its pid> /F`, its
+   child seen gone with it (the job of the system's), the service read as running again with another pid (the
+   failure action, 5 s) and a new child of it;
+9. the service stopped by sc.exe and read as stopped, and no process whose program is under the code's folder left
+   (a reading of the processes that failed is never read as none: D-5);
 10. `app agent uninstall`; the name asked again and answered as not there (1060); `app agent uninstall --purge` and
    the state's folder gone. Where anything before failed, an uninstall with --purge is still attempted at the end, so
    that the machine is left clean. Each bound is said; the whole is within about four minutes."""
@@ -51,6 +56,8 @@ NAMES = ("USERNAME", "COMPUTERNAME", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE")
 SERVICE_READ = "raqib2 agent service status: read "
 EVENTS = ("engine", ".raqib", "host", "events.jsonl")   # the engine's events file under the state's home
 EVENTS_BOUND, CHILD_BOUND, STOP_BOUND = 60, 120, 60     # seconds each is waited for at most
+GONE_BOUND, AGAIN_BOUND = 30, 60                        # D-2: the child gone with the service; the service again
+TEXT_SAID = 3000                                        # D-5: characters of the service's text file said
 WATCH = " engine watch "                               # the child's command, as the service gives it
 
 
@@ -66,10 +73,10 @@ def reading(out):
     return None
 
 
-def service_as_made(code, out, program):
-    """Running, a process of its own, automatic, the system's account, our command and our mark, as made."""
+def service_as_made(code, out, program, state):
+    """Running, a process of its own, automatic, the system's account, our command (its home in it) and our mark."""
     got = reading(out) or {}
-    command = '"%s\\python\\python.exe" "%s\\app" agent service run' % (program, program)
+    command = '"%s\\python\\python.exe" "%s\\app" agent service run --home "%s"' % (program, program, state)
     return (code == 0 and got.get("state") == 4 and got.get("type") == 16 and got.get("start") == 2
             and str(got.get("account")).lower() == "localsystem" and got.get("command") == command
             and str(got.get("description") or "").startswith("raqib2-agent/1 ")
@@ -77,25 +84,44 @@ def service_as_made(code, out, program):
 
 
 def processes(text):
-    """The system's processes as PowerShell's ConvertTo-Json gave them: [dict]."""
+    """The system's processes as PowerShell's ConvertTo-Json gave them: [dict], or None where nothing was read
+    (D-5: a reading that failed is never read as none)."""
     try:
         rows = json.loads(text)
-    except ValueError:
-        return []
-    rows = [rows] if isinstance(rows, dict) else rows if isinstance(rows, list) else []
-    return [row for row in rows if isinstance(row, dict)]
+    except (ValueError, TypeError):
+        return None
+    rows = [rows] if isinstance(rows, dict) else rows if isinstance(rows, list) else None
+    found = None if rows is None else [row for row in rows if isinstance(row, dict)]
+    return found or None   # a whole machine with no process is no reading
 
 
 def children(rows, pid):
-    """The engine's watch among the children of the process pid."""
+    """The engine's watch among the children of the process pid; None where the processes were not read."""
+    if rows is None:
+        return None
     return [row for row in rows if row.get("ParentProcessId") == pid and WATCH in " %s " % (
         row.get("CommandLine") or "")]
 
 
 def under(rows, folder):
-    """The processes whose program is under folder."""
+    """The processes whose program is under folder; None where the processes were not read."""
+    if rows is None:
+        return None
     head = folder.rstrip("\\").lower() + "\\"
     return [row for row in rows if str(row.get("ExecutablePath") or "").lower().startswith(head)]
+
+
+def kinds(data):
+    """The kinds of the engine's event lines in data, with their counts: kinds and counts alone (D-5)."""
+    counted = {}
+    for line in data.splitlines():
+        try:
+            kind = json.loads(line).get("kind")
+            kind = kind if isinstance(kind, str) and kind.replace("-", "").isalpha() and len(kind) < 40 else "another"
+        except (ValueError, AttributeError):
+            kind = "a line not read"
+        counted[kind] = counted.get(kind, 0) + 1
+    return ", ".join("%s %d" % (kind, counted[kind]) for kind in sorted(counted)) or "no line"
 
 
 def mask(text, places=(), environ=None):
@@ -221,8 +247,10 @@ def main():
 
 
 def second_part(top, say, run):
-    """ADR-0010 C-6: installed with --later from the unpacked bundle, read, its child ended and started again,
-    stopped, uninstalled, asked again, purged; an uninstall with --purge always attempted at the end."""
+    """ADR-0010 C-6, D-2, D-5: installed with --later from the unpacked bundle, read, its child ended and started
+    again and what its text and the engine's next run say of the cut run, the service's own process ended from
+    outside and the service started again by the system with a new child, stopped, uninstalled, asked again,
+    purged; an uninstall with --purge always attempted at the end. A reading that failed is never read as none."""
     root = os.environ.get("SystemRoot", "")
     system = os.path.join(root, "System32")
     python = os.path.join(top, "python", "python.exe")
@@ -232,13 +260,15 @@ def second_part(top, say, run):
     shell = [os.path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive",
              "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,"
              "CommandLine | ConvertTo-Json -Compress"]
+    taskkill = os.path.join(system, "taskkill.exe")
     purged = False
 
     def words(code, out, err):
         return "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip())
 
     def table():
-        return processes(run(shell, top, 60)[1])
+        code, out, _err = run(shell, top, 60)
+        return processes(out) if code == 0 else None
 
     def waited(ask, bound, every=1.0):
         end = time.monotonic() + bound
@@ -253,15 +283,30 @@ def second_part(top, say, run):
             return os.stat(path).st_size
         except OSError:
             return None
+
+    def status():
+        done = run(installed + ["agent", "service", "status"], top)
+        return done, reading(done[1]) or {}
+
+    def said_rows(rows):
+        if rows is None:
+            return "NOT read: the processes could not be read"
+        return "; ".join("pid %s: %s" % (row.get("ProcessId"), row.get("CommandLine") or row.get("ExecutablePath"))
+                         for row in rows) or "none"
+
+    def one_child(pid):
+        rows = children(table(), pid)
+        return rows[0].get("ProcessId") if rows is not None and len(rows) == 1 else None
+
     try:
         done = run([python, "app", "agent", "install", "--later"], top, 240)
         say("install --later, by the bundle's own Python", words(*done), done[0] == 0)
         if done[0] != 0:
             return
-        done = run(installed + ["agent", "service", "status"], top)
-        say("the service read by the installed code: running, automatic, the system's account, our command and "
-            "mark", words(*done), service_as_made(done[0], done[1], program))
-        pid = (reading(done[1]) or {}).get("pid")
+        done, got = status()
+        say("the service read by the installed code: running, automatic, the system's account, our command (its "
+            "home in it) and mark", words(*done), service_as_made(done[0], done[1], program, state))
+        pid = got.get("pid")
         events = os.path.join(state, *EVENTS)
         first = waited(lambda: size(events), EVENTS_BOUND)
         say("the engine's events file under the state's home, within %d s" % EVENTS_BOUND,
@@ -271,27 +316,64 @@ def second_part(top, say, run):
             first, second if second else size(events)), bool(second))
         done = run(installed + ["agent", "status", "--home", state], top)
         say("agent status, through the installed code", words(*done), status_said(done[0], done[1], state, True))
-        kids = children(table(), pid) if isinstance(pid, int) and pid else []
+        rows = table()
+        kids = children(rows, pid) if isinstance(pid, int) and pid else None
         say("the engine's watch found as the service's child (the service's pid %s)" % pid,
-            "; ".join("pid %s: %s" % (row.get("ProcessId"), row.get("CommandLine")) for row in kids) or "none",
-            len(kids) == 1)
-        if len(kids) == 1:
-            kid = kids[0].get("ProcessId")
-            done = run([os.path.join(system, "taskkill.exe"), "/PID", str(kid), "/F"], top)
+            said_rows(kids), kids is not None and len(kids) == 1)
+        kid = kids[0].get("ProcessId") if kids is not None and len(kids) == 1 else None
+        cut_at = size(events) or 0
+        if kid is None:
+            say("taskkill /PID <its pid> /F", "not run: the child was not found once", False)
+            say("a new child seen, within %d s" % CHILD_BOUND, "not looked for: no child was ended", False)
+        else:
+            done = run([taskkill, "/PID", str(kid), "/F"], top)
             say("taskkill /PID <its pid> /F", words(*done), done[0] == 0)
             began = time.monotonic()
-            again = waited(lambda: [row for row in children(table(), pid) if row.get("ProcessId") != kid],
+            again = waited(lambda: [row for row in (children(table(), pid) or []) if row.get("ProcessId") != kid],
                            CHILD_BOUND, 3.0)
             say("a new child seen, within %d s" % CHILD_BOUND, "pid %s, after %.0f s" % (
                 again[0].get("ProcessId"), time.monotonic() - began) if again else "none", bool(again))
+        try:   # D-5, C-5: what the service's text and the engine's next run say of the run that was cut
+            with open(os.path.join(state, "service.txt"), "rb") as handle:
+                text = handle.read()[-TEXT_SAID:].decode("ascii", "replace")
+            say("the service's text file, its last %d characters" % TEXT_SAID, " | ".join(
+                line for line in text.splitlines() if line.strip()), bool(text.strip()))
+        except OSError as exc:
+            say("the service's text file", "NOT read (%s)" % type(exc).__name__, False)
+        try:
+            with open(events, "rb") as handle:
+                handle.seek(cut_at)
+                after = handle.read(1 << 20).decode("utf-8", "replace")
+            say("the kinds of the engine's events lines written after the child was ended", kinds(after), True)
+        except OSError as exc:
+            say("the engine's events lines after the child was ended", "NOT read (%s)" % type(exc).__name__, False)
+        # D-2: the service's own process ended from outside; its child ends with it; the system starts it again
+        done, got = status()
+        service_pid, child = got.get("pid"), one_child(got.get("pid")) if got.get("pid") else None
+        if not service_pid or child is None:
+            say("the service's own process ended from outside", "not run: the service's pid %s, its child %s" % (
+                service_pid, child), False)
+        else:
+            done = run([taskkill, "/PID", str(service_pid), "/F"], top)
+            say("the service's own process ended from outside: taskkill /PID <its pid> /F", words(*done),
+                done[0] == 0)
+            gone = waited(lambda: (lambda rows: rows is not None and not [
+                row for row in rows if row.get("ProcessId") == child])(table()), GONE_BOUND, 1.0)
+            say("its child seen gone with it (the job), within %d s" % GONE_BOUND, "gone" if gone else
+                "NOT seen gone", bool(gone))
+            again = waited(lambda: (lambda got: got.get("state") == 4 and got.get("pid") not in (None, 0, service_pid)
+                                    and got)(status()[1]), AGAIN_BOUND, 2.0)
+            say("the service started again by the system, within %d s" % AGAIN_BOUND, "running, pid %s" % (
+                again.get("pid") if again else "none"), bool(again))
+            new = waited(lambda: one_child(again.get("pid")) if again else None, CHILD_BOUND, 3.0)
+            say("a new child of the service started again, within %d s" % CHILD_BOUND, "pid %s" % new, bool(new))
         done = run([os.path.join(system, "sc.exe"), "stop", "Raqib2Agent"], top)
         say("the service's stop asked by sc.exe", words(*done), done[0] == 0)
-        stopped = waited(lambda: (reading(run(installed + ["agent", "service", "status"], top)[1]) or {}).get(
-            "state") == 1, STOP_BOUND)
+        stopped = waited(lambda: status()[1].get("state") == 1, STOP_BOUND)
         say("the service read as stopped, within %d s" % STOP_BOUND, "stopped" if stopped else "not stopped", stopped)
-        left = waited(lambda: not under(table(), program), 30, 2.0)
-        say("no process whose program is under the code's folder", "none" if left else "; ".join(
-            "pid %s: %s" % (row.get("ProcessId"), row.get("ExecutablePath")) for row in under(table(), program)), left)
+        left = waited(lambda: under(table(), program) == [], 30, 2.0)
+        say("no process whose program is under the code's folder", "none" if left else said_rows(
+            under(table(), program)), left)
         done = run([python, "app", "agent", "uninstall"], top, 240)
         say("uninstall, by the bundle's own Python", words(*done), done[0] == 0 and os.path.isdir(state))
         done = run([python, "app", "agent", "service", "status"], top)

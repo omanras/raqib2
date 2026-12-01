@@ -270,18 +270,18 @@ def test_the_rig_reads_the_bundle_s_files_against_its_own_list(tmp_path):
 def test_the_rig_s_second_part_reads_the_service_the_processes_and_its_child_as_said(tmp_path):
     # ADR-0010 C-6: the service as `agent service status` says it, the processes as PowerShell gives them as JSON
     import windows_rig
-    program = "C:\\Program Files\\Raqib2"
+    program, state = "C:\\Program Files\\Raqib2", "C:\\ProgramData\\Raqib2"
     got = {"state": 4, "type": 16, "start": 2, "account": "LocalSystem", "pid": 4242, "description":
-           "raqib2-agent/1 - words", "command": '"%s\\python\\python.exe" "%s\\app" agent service run' % (
-               program, program)}
+           "raqib2-agent/1 - words", "command": '"%s\\python\\python.exe" "%s\\app" agent service run --home "%s"' % (
+               program, program, state)}
     out = ("raqib2 agent service status: Raqib2Agent: running\nraqib2 agent service status: as made by the install: "
            "yes\n" + windows_rig.SERVICE_READ + json.dumps(got) + "\n")
-    assert windows_rig.reading(out) == got and windows_rig.service_as_made(0, out, program)
+    assert windows_rig.reading(out) == got and windows_rig.service_as_made(0, out, program, state)
     for key, value in (("state", 1), ("account", "NT AUTHORITY\\LocalService"), ("start", 3),
                        ("description", "another's"), ("command", "x")):
         assert not windows_rig.service_as_made(0, out.replace(json.dumps(got), json.dumps(dict(got, **{key: value}))),
-                                               program)
-    assert not windows_rig.service_as_made(2, out, program) and windows_rig.reading("no line") is None
+                                               program, state)
+    assert not windows_rig.service_as_made(2, out, program, state) and windows_rig.reading("no line") is None
     rows = windows_rig.processes(json.dumps([
         {"ProcessId": 4242, "ParentProcessId": 600, "ExecutablePath": program + "\\python\\python.exe",
          "CommandLine": "x"},
@@ -291,5 +291,11 @@ def test_the_rig_s_second_part_reads_the_service_the_processes_and_its_child_as_
          "CommandLine": None}, "not a row"]))
     assert [row["ProcessId"] for row in windows_rig.children(rows, 4242)] == [4300]
     assert [row["ProcessId"] for row in windows_rig.under(rows, program)] == [4242, 4300]
-    assert windows_rig.under(rows, program + "2") == [] and windows_rig.processes("not json") == []
+    assert windows_rig.under(rows, program + "2") == [] and windows_rig.processes("not json") is None
+    # D-5: a reading that failed is never read as none
+    assert windows_rig.processes("[]") is None and windows_rig.processes("") is None
+    assert windows_rig.under(None, program) is None and windows_rig.children(None, 4242) is None
+    assert windows_rig.kinds('{"kind": "watch"}\n{"kind": "heartbeat"}\n{"kind": "heartbeat"}\nnot json\n') == (
+        "a line not read 1, heartbeat 2, watch 1")
+    assert windows_rig.kinds("") == "no line"
     assert windows_rig.processes(json.dumps(rows[0])) == [rows[0]]

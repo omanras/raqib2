@@ -65,7 +65,9 @@ CONTROLS = (winservice.CONTROL_STOP, winservice.CONTROL_SHUTDOWN)
 NOT_BY_THE_MANAGER = winservice.NOT_BY_THE_MANAGER     # 1063
 SERVICE_SPECIFIC = winservice.SERVICE_SPECIFIC         # 1066
 CONNECT_WAIT, END_WAIT = winservice.CONNECT_WAIT, winservice.END_WAIT
-START_WAIT_HINT, STOP_WAIT_HINT = winservice.CHECK_WAIT_HINT, winservice.STOP_WAIT_HINT   # the code judged whole
+START_WAIT_HINT = winservice.CHECK_WAIT_HINT   # the code judged whole
+STOP_WAIT_HINT = 60000          # D-6: the child's wait (service.STOP_WAIT) and a last pass of the sender, and room
+BEAT, BEATS_MOST = 2.0, 300.0   # D-6: seconds between two raisings of the check-point while judging; seconds at most
 NOT_THERE = winmanager.NOT_THERE                       # 1060
 OWN_PROCESS, AUTO_START, RESTART = winmanager.OWN_PROCESS, winmanager.AUTO_START, winmanager.RESTART
 DELAYS, RESET_PERIOD = winmanager.DELAYS, winmanager.RESET_PERIOD
@@ -83,8 +85,11 @@ EXIT_ENGINE_HOME = EXIT_BASE + 5
 EXIT_BUILT = EXIT_BASE + 6
 EXIT_ENDED = EXIT_BASE + 7
 EXIT_RUNNER = EXIT_BASE + 8
+EXIT_TEXT_ENDED = EXIT_BASE + 9
+EXIT_NOT_ENDED = EXIT_BASE + 10
+EXIT_REJUDGED = EXIT_BASE + 11
 EXIT_WORDS = {
-    EXIT_PLACE: "the folder the environment names ProgramData is not there, or is not a whole path of a drive",
+    EXIT_PLACE: "its home was not given by --home in its command, or is not a whole path of a drive",
     EXIT_HOME: "its home could not be made, or was refused by its judging (its owner or its list)",
     EXIT_TEXT: "its text file could not be begun in its home",
     EXIT_CODE: "the code it runs was refused by its judging at this start (ADR-0010 B-3)",
@@ -92,6 +97,9 @@ EXIT_WORDS = {
     EXIT_BUILT: "its supervisor could not be built (its arguments refused)",
     EXIT_ENDED: "its supervisor ended with no Stop or Shutdown asked, or by an exception",
     EXIT_RUNNER: "an exception of the runner's own",
+    EXIT_TEXT_ENDED: "a write to its text file failed and ended it (the supervisor went on)",
+    EXIT_NOT_ENDED: "at its stop the engine's watch was not seen ended by the system's hard end",
+    EXIT_REJUDGED: "its supervisor's own judging of its code or its homes, after RUNNING, refused them",
 }
 SAID_MOST = 400                 # characters of sc.exe's words said
 SC_WAIT = 60                    # seconds sc.exe is given
@@ -122,26 +130,29 @@ def say_error(text):
 def drive_path(text):
     """A whole path of a drive (X:\\...), as the system writes it: the path without a trailing back slash, or None
     where it is not one - empty, not a drive's, past 240 characters, holding a double quote, a percent sign, a
-    forward slash or a character that is not printable, or a part `.` or `..`."""
+    forward slash or a character that is not printable, or a part `.` or `..`. D-8: nor a part that ends in a space
+    or a dot, a colon past the drive's, or any of the characters the system keeps for itself (* ? < > |)."""
     if not isinstance(text, str) or not re.match(r"[A-Za-z]:\\", text) or len(text) > 240:
         return None
-    if any(c in '"%/' or not c.isprintable() for c in text):
+    if any(c in '"%/:*?<>|' or not c.isprintable() for c in text[2:]):
         return None
     parts = text[3:].rstrip("\\").split("\\") if len(text) > 3 else []
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in ("", ".", "..") or part[-1] in " ." for part in parts):
         return None
     return text[:3] + "\\".join(parts) if parts else text[:3]
 
 
-def command_for(code):
-    """C-3: (the service's command, None) - the bundle's interpreter and the folder of our code under the code's
-    folder `code`, each quoted, then `agent service run` - or (None, the refusal's words)."""
+def command_for(code, state):
+    """C-3, D-8: (the service's command, None) - the bundle's interpreter and the folder of our code under the code's
+    folder `code`, each quoted, then `agent service run --home` and the state's folder, quoted: the service is told
+    its home by the install, never reads it from an environment - or (None, the refusal's words)."""
     python, app = ntpath.join(code, "python", "python.exe"), ntpath.join(code, "app")
-    for path in (python, app):
+    for path in (python, app, state):
         if drive_path(path) != path:
-            return None, ("%r is not a whole path of a drive free of a double quote, a percent sign and any "
-                          "character that is not printable: the service's command is refused" % path[:300])
-    return '"%s" "%s" agent service run' % (python, app), None
+            return None, ("%r is not a whole path of a drive free of a double quote, a percent sign, the characters "
+                          "the system keeps, a part ending in a space or a dot, and any character that is not "
+                          "printable: the service's command is refused" % path[:300])
+    return '"%s" "%s" agent service run --home "%s"' % (python, app, state), None
 
 
 def bounded(data, most=SAID_MOST):
@@ -325,6 +336,16 @@ class Services:
         return True
 
 
+def exit_said(got):
+    """D-3: the exit the manager holds for it, with the service's own number's words: '' where none."""
+    if not got or got.get("exit") in (None, 0, winmanager.NEVER_STARTED) or got.get("state") != STOPPED:
+        return ""
+    if got.get("exit") == SERVICE_SPECIFIC and got.get("own"):
+        return "; its exit %d, its own number %d (0x%08X): %s" % (SERVICE_SPECIFIC, got["own"], got["own"], EXIT_WORDS.get(
+            got["own"], "a number not of this version's table"))
+    return "; its exit %s" % got.get("exit")
+
+
 def summary(got):
     """The reading in one line."""
     if got is None:
@@ -333,7 +354,7 @@ def summary(got):
         STATE_WORDS.get(got.get("state"), got.get("state")), " (pid %s)" % got.get("pid") if got.get("pid") else "",
         "a process of its own" if got.get("type") == OWN_PROCESS else "type %r" % got.get("type"),
         "automatic" if got.get("start") == AUTO_START else "start %r" % got.get("start"), got.get("account"),
-        "yes" if Services.ours(got) else "NO")
+        "yes" if Services.ours(got) else "NO") + exit_said(got)
 
 
 # --- the service's process (C-2) ------------------------------------------------------------------------------------
@@ -368,27 +389,32 @@ class Text:
 
 
 def state_home(getenv):
-    """The agent's home on Windows: PLACE under the folder the environment names ProgramData, or None."""
+    """The agent's home as the install names it: PLACE under the folder the environment names ProgramData, or None.
+    The install's alone: the service is told its home in its command (D-8)."""
     base = drive_path(getenv("ProgramData"))
     return None if base is None else ntpath.join(base, PLACE)
 
 
 def build_supervisor(home, out, beat=agent.BEAT, policy="none", blind=()):
-    """The supervisor as Linux's entry builds it (raqib2/service.py main), its child Windows' own."""
+    """The supervisor as Linux's entry builds it (raqib2/service.py main), its child Windows' own: in a job of the
+    system's (D-2), its error stream kept in the engine's home (D-10)."""
     agent.Agent.check(beat, policy, blind)
     command, environ = service.windows_engine(home)
     return service.Supervisor(home, command=command, environ=environ, output=subprocess.DEVNULL, out=out,
-                              beat=beat, policy=policy, blind=blind)
+                              beat=beat, policy=policy, blind=blind,
+                              errors=os.path.join(service.engine_home(home), service.ERRORS_NAME))
 
 
 class Runner:
     """C-2: the dispatcher in a second thread; the home, the text, the judging, the supervisor in this one."""
 
     def __init__(self, system, home=None, build=None, beat=agent.BEAT, policy="none", blind=(),
-                 connect_wait=CONNECT_WAIT, end_wait=END_WAIT):
+                 connect_wait=CONNECT_WAIT, end_wait=END_WAIT, whole=None):
         self.system, self.home, self.build = system, home, build or build_supervisor
+        self.whole = whole or drive_path   # D-8: its home a whole path of a drive (a test's own folders)
         self.beat, self.policy, self.blind = beat, policy, tuple(blind or ())
         self.connect_wait, self.end_wait = connect_wait, end_wait
+        self.raise_every, self.judged, self.points = BEAT, threading.Event(), 0   # D-6: still starting, said while judging
         self.handle, self.failed, self.why = None, None, None
         self.code = EXIT_RUNNER         # what STOPPED carries until the road decides it
         self.text, self.early, self.supervisor, self.stopped, self.interrupts = None, [], None, False, 0
@@ -418,7 +444,7 @@ class Runner:
         self.done.wait()
         self._status(STOPPED)
 
-    def _status(self, state, hint=None):
+    def _status(self, state, hint=None, point=0):
         if hint is None:
             hint = {START_PENDING: START_WAIT_HINT, STOP_PENDING: STOP_WAIT_HINT}.get(state, 0)
         with self.status_lock:
@@ -428,7 +454,7 @@ class Runner:
             self.stopped = state == STOPPED
             try:
                 ok = self.system.set_status(self.handle, state, ACCEPTED if state == RUNNING else 0,
-                                            SERVICE_SPECIFIC if specific else 0, specific, hint, 0)
+                                            SERVICE_SPECIFIC if specific else 0, specific, hint, point)
             except Exception as exc:
                 ok = False
                 self._note("the status %d could not be told: %s" % (state, type(exc).__name__))
@@ -447,6 +473,8 @@ class Runner:
                 self._note("%s asked: STOP_PENDING said, the interrupt raised to the main thread" % (
                     "a Stop" if control == CONTROLS[0] else "a Shutdown"))
                 self._status(STOP_PENDING)
+                if self.supervisor is not None:   # D-6: the stop set here too, whatever the interrupt does
+                    self.supervisor.stopping = True
                 self.system.raise_interrupt()
         except Exception as exc:
             self._note("the control %d could not be acted on: %s" % (control, type(exc).__name__))
@@ -458,6 +486,17 @@ class Runner:
         self.interrupts += 1
         if self.supervisor is not None:
             self.supervisor.stopping = True
+
+    def _beats(self):
+        """D-6: START_PENDING said again with a moving check-point every self.raise_every seconds while it judges, until
+        RUNNING, a Stop, or BEATS_MOST seconds (as the engine's runner beats while its check walks)."""
+        end = time.monotonic() + BEATS_MOST
+        while not self.judged.wait(self.raise_every) and time.monotonic() < end:
+            with self.lock:
+                if self.stop_asked.is_set() or self.judged.is_set():
+                    return
+                self.points += 1
+                self._status(START_PENDING, START_WAIT_HINT, self.points)
 
     def _note(self, words):
         line = "raqib2 agent service run: %s\n" % words
@@ -505,6 +544,7 @@ class Runner:
                     self.text.write(traceback.format_exc())
                 self._refuse(EXIT_RUNNER, "the runner ended by %s" % type(exc).__name__)
             finally:
+                self.judged.set()
                 self.done.set()
                 self.ended.wait(self.end_wait)
             return 0 if self.code == 0 else 2
@@ -513,9 +553,9 @@ class Runner:
                 signal.signal(getattr(signal, name), handler)
 
     def _serve(self):
-        home = self.home if self.home is not None else state_home(self.system.getenv)
-        if home is None:
-            return self._refuse(EXIT_PLACE, EXIT_WORDS[EXIT_PLACE])
+        home = self.home   # D-8: given by --home in its command, never read from an environment
+        if home is None or self.whole(home) != home:
+            return self._refuse(EXIT_PLACE, "%s (%r)" % (EXIT_WORDS[EXIT_PLACE], home))
         try:   # B-4: its home made where it is not and judged before a word is written in it
             agent.home_made(home)
         except (agent.Fault, OSError) as exc:
@@ -532,11 +572,12 @@ class Runner:
         for name in ("stdout", "stderr"):
             if getattr(sys, name) is None:
                 setattr(sys, name, self.text)
+        threading.Thread(target=self._beats, name="raqib2-service-beats", daemon=True).start()
         own, fault = agent.own_account()
         self._note("begins: its home %s, judged; the account it runs as %s; its code is judged whole" % (
             home, own or "not read (%s)" % fault))
         try:
-            count = agent.code_judged()
+            count = agent.code_judged(say=self._note)
         except (agent.Fault, OSError) as exc:
             return self._refuse(EXIT_CODE, "its code: %s" % exc)
         self._note("its code and its interpreter judged whole: %d things" % count)
@@ -544,11 +585,16 @@ class Runner:
             agent.home_made(service.engine_home(home))
         except (agent.Fault, OSError) as exc:
             return self._refuse(EXIT_ENGINE_HOME, "the engine's home: %s" % exc)
+        try:   # D-10: the child's temporary folder, inside the engine's home, made closed
+            agent.home_made(service.engine_temp(home))
+        except (agent.Fault, OSError) as exc:
+            return self._refuse(EXIT_ENGINE_HOME, "the engine's temporary folder: %s" % exc)
         try:
             supervisor = self.build(home, self.text, beat=self.beat, policy=self.policy, blind=self.blind)
         except (agent.Fault, OSError, ValueError) as exc:
             return self._refuse(EXIT_BUILT, "its supervisor: %s" % exc)
         with self.lock:
+            self.judged.set()
             if self.stop_asked.is_set():
                 self.code = 0
                 self._note("a Stop came before it ran: nothing was started; %s" % told(0))
@@ -559,14 +605,21 @@ class Runner:
                    "watch is ended by the system's hard end)")
         try:
             supervisor.run()
+        except agent.Fault as exc:   # D-6: its own judging, after RUNNING, refused
+            self.code = EXIT_REJUDGED
+            self._note("the supervisor's judging refused: %s; %s" % (exc, told(self.code)))
+            return None
         except BaseException as exc:
             self.text.write(traceback.format_exc())
             self.code = EXIT_ENDED
             self._note("the supervisor ended by %s; %s" % (type(exc).__name__, told(self.code)))
             return None
-        if self.stop_asked.is_set():
-            self.code = 0
-            self._note("the supervisor stopped as asked; %s" % told(0))
+        if getattr(supervisor, "unended", False):   # D-2: a hard end not seen is a failure
+            self.code = EXIT_NOT_ENDED
+            self._note("the engine's watch was not seen ended at the stop; %s" % told(self.code))
+        elif self.stop_asked.is_set():
+            self.code = EXIT_TEXT_ENDED if self.text.failed else 0   # D-3: a text ended by a failed write
+            self._note("the supervisor stopped as asked; %s" % told(self.code))
         else:
             self.code = EXIT_ENDED
             self._note("the supervisor ended with no Stop or Shutdown asked (%d interrupts came); %s" % (
@@ -589,10 +642,10 @@ def status_main(services=None, getenv=None, out=None):
         out.write("raqib2 agent service status: %s: not there (%d)\n" % (NAME, NOT_THERE))
         return 3
     getenv = getenv or os.environ.get
-    base = drive_path(getenv("ProgramFiles"))
-    command = command_for(ntpath.join(base, PLACE))[0] if base else None
-    differs = Services.held(got, command) if command else ["the folder the environment names ProgramFiles is not "
-                                                           "a whole path of a drive"]
+    base, data = drive_path(getenv("ProgramFiles")), drive_path(getenv("ProgramData"))
+    command = command_for(ntpath.join(base, PLACE), ntpath.join(data, PLACE))[0] if base and data else None
+    differs = Services.held(got, command) if command else ["the folders the environment names ProgramFiles and "
+                                                           "ProgramData are not whole paths of a drive"]
     out.write("raqib2 agent service status: %s: %s\n" % (NAME, summary(got)))
     out.write("raqib2 agent service status: its command %s\n" % bounded(got.get("command") or "", 600))
     out.write("raqib2 agent service status: as made by the install: %s\n" % ("; ".join(differs) or "yes"))
@@ -609,4 +662,5 @@ def main(args, system=None):
         return 2
     if args.action == "status":
         return status_main()
-    return Runner(system or winservice.System(), beat=args.beat, policy=args.policy, blind=args.blind or ()).run()
+    return Runner(system or winservice.System(), home=args.home, beat=args.beat, policy=args.policy,
+                  blind=args.blind or ()).run()

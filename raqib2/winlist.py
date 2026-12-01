@@ -276,7 +276,7 @@ def judge(text, secret=False, own=None, owner=None, ours=False, cut=False):
 def judge_path(path, secret=False, own=None, ours=None, cut=False, reader=None):
     """B-5: (None where accepted, else the refusal's words to follow the path; the text read; the owner read
     whole). A link or a point of reparse is refused; a reading that fails is refused with its code; no fault of the
-    reading escapes. ours: None, a folder is ours (its inherit-only entries judged). reader: read, or a test's."""
+    reading escapes. ours: None, a folder is ours (its inherit-only entries judged). reader: read_whole, or a test's (three items, or four with the kind)."""
     try:
         st = os.lstat(path)
     except (OSError, ValueError, TypeError) as exc:
@@ -284,13 +284,17 @@ def judge_path(path, secret=False, own=None, ours=None, cut=False, reader=None):
     if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         return "is a link or a point of reparse", None, None
     try:
-        text, owner, fault = (reader or read)(path)
-    except Exception as exc:   # no fault of the reading escapes: it is a refusal
-        text, owner, fault = None, None, "the reading failed (%s)" % type(exc).__name__
+        got = (reader or read_whole)(path)
+        text, owner, fault = got[:3]
+        kind = got[3] if len(got) > 3 else None
+    except Exception as exc:   # no fault of the reading escapes it: it is a refusal
+        text, owner, fault, kind = None, None, "the reading failed (%s)" % type(exc).__name__, None
     if fault is not None:
         return "could not have its owner and list read (%s)" % fault, None, None
-    answer = judge(text, secret=secret, own=own, owner=owner, cut=cut,
-                   ours=stat.S_ISDIR(st.st_mode) if ours is None else ours)
+    if kind is not None and kind & ATTRIBUTE_REPARSE:   # D-11: the kind read through the same handle
+        return "is a link or a point of reparse", None, None
+    folder = stat.S_ISDIR(st.st_mode) if kind is None else bool(kind & ATTRIBUTE_FOLDER)
+    answer = judge(text, secret=secret, own=own, owner=owner, cut=cut, ours=folder if ours is None else ours)
     return (None if answer is None else "is not protected: %s" % answer), text, owner
 
 
@@ -334,6 +338,14 @@ def calls():
         "close": fn(kernel, "CloseHandle", wintypes.BOOL, wintypes.HANDLE),
         "free": fn(kernel, "LocalFree", ctypes.c_void_p, ctypes.c_void_p),
         "system_folder": fn(kernel, "GetSystemDirectoryW", wintypes.UINT, wintypes.LPWSTR, wintypes.UINT),
+        "open": fn(kernel, "CreateFileW", wintypes.HANDLE, wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                   ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE),
+        "info": fn(kernel, "GetFileInformationByHandle", wintypes.BOOL, wintypes.HANDLE, ctypes.c_void_p),
+        "get_handle": fn(advapi, "GetSecurityInfo", wintypes.DWORD, wintypes.HANDLE, ctypes.c_int, wintypes.DWORD,
+                         out, out, out, out, out),
+        "descriptor": fn(advapi, "ConvertStringSecurityDescriptorToSecurityDescriptorW", wintypes.BOOL,
+                         wintypes.LPCWSTR, wintypes.DWORD, out, ctypes.POINTER(wintypes.ULONG)),
+        "make": fn(kernel, "CreateDirectoryW", wintypes.BOOL, wintypes.LPCWSTR, ctypes.c_void_p),
     }
 
 
@@ -352,48 +364,117 @@ def sid_text(c, sid):
     return (text, None) if SID.match(text) else (None, "ConvertSidToStringSidW gave no SID")
 
 
+READ_ASKED = READ_CONTROL | FILE_READ_ATTRIBUTES          # the handle's rights: its list and its kind
+SHARED = 0x7                                             # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+OPEN_EXISTING = 3
+NOT_FOLLOWED = 0x02000000 | 0x00200000                   # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+ATTRIBUTE_FOLDER, ATTRIBUTE_REPARSE = 0x10, 0x400
+INVALID = (1 << 64) - 1
+
+
 def read(path, system=None):
     """(the path's owner, group and list as the system writes them, its owner's whole SID, None), or (None, None,
-    the fault in words): never raises. system: os.name, as a test gives it."""
+    the fault in words): never raises. system: os.name, as a test gives it. read_whole's first three."""
+    return read_whole(path, system)[:3]
+
+
+def read_whole(path, system=None):
+    """ADR-0010 D-11: (text, owner, None, attributes) read through ONE handle on the name itself, a link not
+    followed - CreateFileW with READ_CONTROL and the attributes' right, for a folder and for the name itself (backup
+    semantics, the point of reparse opened as such); GetFileInformationByHandle for its kind; GetSecurityInfo on the
+    handle for its owner, group and list; the same text as before. A point of reparse is a fault. (None, None, the
+    fault, None) otherwise: never raises."""
     if not windows(system):
-        return None, None, NOT_WINDOWS
+        return None, None, NOT_WINDOWS, None
     if "\0" in str(path):   # read on GitHub's Windows: the system's call reads such a path up to it - another path
-        return None, None, "GetNamedSecurityInfoW failed (the path holds a NUL)"
+        return None, None, "CreateFileW failed (the path holds a NUL)", None
     try:
         c = calls()
     except Exception as exc:   # the calls could not be had: said, never raised
-        return None, None, "the system's calls could not be had (%s)" % type(exc).__name__
+        return None, None, "the system's calls could not be had (%s)" % type(exc).__name__, None
     ctypes, wintypes = c["ctypes"], c["wintypes"]
     try:
-        owner, group, dacl, sacl, descriptor = (ctypes.c_void_p() for _ in range(5))
-        code = c["get"](str(path), SE_FILE_OBJECT, ASKED, ctypes.byref(owner), ctypes.byref(group),
-                        ctypes.byref(dacl), ctypes.byref(sacl), ctypes.byref(descriptor))
+        handle = c["open"](str(path), READ_ASKED, SHARED, None, OPEN_EXISTING, NOT_FOLLOWED, None)
     except Exception as exc:   # ctypes.ArgumentError among them: a path the conversion refuses
-        return None, None, "GetNamedSecurityInfoW failed (%s)" % type(exc).__name__
-    if code != 0:
-        return None, None, "GetNamedSecurityInfoW answered %d" % code
+        return None, None, "CreateFileW failed (%s)" % type(exc).__name__, None
+    if not handle or handle in (INVALID, INVALID >> 32):
+        return None, None, "CreateFileW answered %d" % ctypes.get_last_error(), None
     try:
-        text, size = ctypes.c_void_p(), wintypes.ULONG()
-        if not c["text"](descriptor, SDDL_REVISION_1, ASKED, ctypes.byref(text), ctypes.byref(size)):
-            return None, None, ("ConvertSecurityDescriptorToStringSecurityDescriptorW answered %d"
-                                % ctypes.get_last_error())
+        info = (wintypes.DWORD * 13)()
+        if not c["info"](handle, ctypes.byref(info)):
+            return None, None, "GetFileInformationByHandle answered %d" % ctypes.get_last_error(), None
+        attributes = int(info[0])
+        if attributes & ATTRIBUTE_REPARSE:
+            return None, None, "it is a link or a point of reparse (read through its own handle)", attributes
+        owner, group, dacl, sacl, descriptor = (ctypes.c_void_p() for _ in range(5))
+        code = c["get_handle"](handle, SE_FILE_OBJECT, ASKED, ctypes.byref(owner), ctypes.byref(group),
+                               ctypes.byref(dacl), ctypes.byref(sacl), ctypes.byref(descriptor))
+        if code != 0:
+            return None, None, "GetSecurityInfo answered %d" % code, None
         try:
-            if not text.value:
-                return None, None, "ConvertSecurityDescriptorToStringSecurityDescriptorW gave no text"
-            written = ctypes.wstring_at(text.value)[:TEXT_MOST + 1]
+            text, size = ctypes.c_void_p(), wintypes.ULONG()
+            if not c["text"](descriptor, SDDL_REVISION_1, ASKED, ctypes.byref(text), ctypes.byref(size)):
+                return None, None, ("ConvertSecurityDescriptorToStringSecurityDescriptorW answered %d"
+                                    % ctypes.get_last_error()), None
+            try:
+                if not text.value:
+                    return None, None, "ConvertSecurityDescriptorToStringSecurityDescriptorW gave no text", None
+                written = ctypes.wstring_at(text.value)[:TEXT_MOST + 1]
+            finally:
+                c["free"](text)
+            whole, fault = sid_text(c, owner.value)   # the owner points into the descriptor: freed with it alone
+            if fault is not None:
+                return None, None, "the owner's SID: %s" % fault, None
+            return written, whole, None, attributes
         finally:
-            c["free"](text)
-        whole, fault = sid_text(c, owner.value)   # the owner points into the descriptor: freed with it alone
-        if fault is not None:
-            return None, None, "the owner's SID: %s" % fault
-        return written, whole, None
+            c["free"](descriptor)
     except Exception as exc:
-        return None, None, "the text of the list could not be had (%s)" % type(exc).__name__
+        return None, None, "the text of the list could not be had (%s)" % type(exc).__name__, None
     finally:
-        c["free"](descriptor)
+        c["close"](handle)
 
 
-TOKEN_QUERY, TOKEN_USER = 0x8, 1
+def closed_text(accounts):
+    """The list a folder of ours is made with (D-11): protected, full control for each account given, inherited by
+    what is made beneath; None where an account is not a SID."""
+    entries = []
+    for sid in accounts:
+        if not isinstance(sid, str) or not SID.match(sid):
+            return None
+        if "(A;OICI;FA;;;%s)" % sid not in entries:
+            entries.append("(A;OICI;FA;;;%s)" % sid)
+    return "D:PAI" + "".join(entries)
+
+
+def make_closed(path, accounts, system=None):
+    """ADR-0010 D-11: a folder made with its list closed to the accounts given in the ONE call that makes it (the
+    list's text made a descriptor by ConvertStringSecurityDescriptorToSecurityDescriptorW, then CreateDirectoryW
+    with it); where it fails nothing is made. None, or the fault in words: never raises."""
+    if not windows(system):
+        return NOT_WINDOWS
+    text = closed_text(accounts)
+    if text is None:
+        return "an account given is not a SID"
+    try:
+        c = calls()
+        ctypes, wintypes = c["ctypes"], c["wintypes"]
+        descriptor, size = ctypes.c_void_p(), wintypes.ULONG()
+        if not c["descriptor"](text, SDDL_REVISION_1, ctypes.byref(descriptor), ctypes.byref(size)):
+            return "the list's text was not taken (%d)" % ctypes.get_last_error()
+        try:
+            class Attributes(ctypes.Structure):
+                _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
+                            ("bInheritHandle", wintypes.BOOL)]
+            given = Attributes(ctypes.sizeof(Attributes), descriptor, False)
+            if not c["make"](str(path), ctypes.byref(given)):
+                return "CreateDirectoryW answered %d" % ctypes.get_last_error()
+            return None
+        finally:
+            c["free"](descriptor)
+    except Exception as exc:
+        return "the folder could not be made closed (%s)" % type(exc).__name__
+
+
 ERROR_INSUFFICIENT_BUFFER = 122
 
 

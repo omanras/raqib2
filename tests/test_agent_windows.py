@@ -130,10 +130,11 @@ def test_on_windows_the_home_is_made_cut_and_judged_before_the_server_is_asked(a
         agent.Agent(other, transport=checking).enrol(SERVER, token, name="beta.example")
     assert not os.path.lexists(other)
     windows_seams(monkeypatch)
-    monkeypatch.setattr(agent, "CUT_HOME", lambda path, accounts: "icacls answered 5")
-    with pytest.raises(agent.Fault, match="its list could not be cut \\(icacls answered 5\\): refused"):
+    monkeypatch.setattr(agent, "MAKE_HOME", lambda path, accounts: "CreateDirectoryW answered 5")
+    with pytest.raises(agent.Fault, match="could not be made with its list closed \\(CreateDirectoryW answered 5\\): "
+                                          "nothing is made: refused"):
         agent.Agent(other, transport=checking).enrol(SERVER, token, name="beta.example")
-    assert os.listdir(other) == []
+    assert not os.path.lexists(other)   # D-11: made in the one call, or not at all
 
 
 def test_on_windows_a_credential_refused_once_written_is_removed_and_its_withdrawal_said(alpha, clock, monkeypatch,
@@ -231,3 +232,73 @@ def test_the_code_s_folder_is_the_folder_the_agent_is_imported_from_with_no_seam
     code, init = done.stdout.splitlines()
     assert code == os.path.dirname(os.path.dirname(os.path.abspath(init)))
     assert os.path.isfile(os.path.join(code, "raqib2", "agent.py"))
+
+
+# --- ADR-0010 Amendment D (D-1, D-11) ---------------------------------------------------------------------------------
+
+def test_on_windows_an_enrolment_that_fails_after_the_credential_was_issued_says_its_withdrawal_truly(
+        alpha, clock, monkeypatch, tmp_path):
+    # D-11: an OSError after the server issued the credential ends with the words of its withdrawal, never a traceback
+    windows_seams(monkeypatch)
+    _g, token = make_token(alpha["client"])
+    home = str(tmp_path / "a-home")
+    real = agent.write_private
+
+    def failing(path, data):
+        if path.endswith(agent.STATE):
+            raise OSError(28, "no room")
+        return real(path, data)
+    monkeypatch.setattr(agent, "write_private", failing)
+    with pytest.raises(agent.Fault) as raised:
+        agent.Agent(home, transport=wire(alpha["app"])).enrol(SERVER, token, name="alpha-laptop.example")
+    assert str(raised.value) == "the enrolment could not be kept (OSError); %s" % agent.WITHDRAW
+    assert not os.path.lexists(os.path.join(home, agent.CREDENTIAL))
+    monkeypatch.setattr(agent.os, "unlink", lambda path: (_ for _ in ()).throw(PermissionError(5, "no")))
+    _g, token = make_token(alpha["client"])
+    with pytest.raises(agent.Fault) as raised:
+        agent.Agent(str(tmp_path / "b-home"), transport=wire(alpha["app"])).enrol(SERVER, token, name="b.example")
+    assert agent.WITHDRAW_KEPT % (os.path.join(str(tmp_path / "b-home"), agent.CREDENTIAL), "PermissionError") in str(
+        raised.value)
+
+
+def test_on_windows_the_certificates_a_state_names_are_judged_at_every_load_and_never_relative(monkeypatch,
+                                                                                             tmp_path):
+    # D-1: whoever may write that file decides which console is trusted
+    lists = windows_seams(monkeypatch)
+    home, ca = str(tmp_path / "home"), str(tmp_path / "home" / "console-ca.pem")
+    agent.home_made(home)
+    with open(ca, "w") as handle:
+        handle.write("-----BEGIN CERTIFICATE-----\n")
+    state = {"server": SERVER, "name": "x.example", "ca": ca, "enrolled": True, "gaps": [], "cursor": None}
+    agent.write_private(os.path.join(home, agent.STATE), __import__("json").dumps(state).encode("ascii"))
+    assert agent.Agent(home).state["ca"] == ca
+    lists[ca] = USERS_MODIFY
+    with pytest.raises(agent.Fault, match="console-ca.pem is not protected: its list lets BU"):
+        agent.Agent(home)
+    lists.pop(ca)
+    state["ca"] = "console-ca.pem"
+    agent.write_private(os.path.join(home, agent.STATE), __import__("json").dumps(state).encode("ascii"))
+    monkeypatch.chdir(home)
+    with pytest.raises(agent.Fault, match="named by a path that is not whole"):
+        agent.Agent(home)
+
+
+def test_on_windows_a_code_folder_not_listed_is_refused_and_another_interpreter_said(monkeypatch, tmp_path):
+    windows_seams(monkeypatch)
+    folder = tmp_path / "app"
+    folder.mkdir()
+
+    def walk(top, onerror=None):
+        onerror(PermissionError(5, "denied", str(folder / "beneath")))
+        return iter(())
+    monkeypatch.setattr(agent.os, "walk", walk)
+    with pytest.raises(agent.Fault, match="beneath could not be listed \\(PermissionError\\): what is beneath it is "
+                                          "not judged: refused"):
+        agent.code_judged([str(folder)])
+    monkeypatch.undo()
+    monkeypatch.setattr(agent, "CODE", str(folder))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python" / "python.exe"))
+    assert agent.interpreter_words() is None
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "elsewhere" / "python.exe"))
+    assert agent.interpreter_words().startswith("the interpreter that runs this code (%s) is not the bundle's own"
+                                                % sys.executable)
