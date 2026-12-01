@@ -26,6 +26,8 @@ def source(tmp_path, name="source.db"):
         extra = fx.written_run(tmp_path / "second.jsonl", "alpha-second-run", filled[0]["host"], 4)
         for i, line in enumerate(extra):
             s.take(filled[0]["tenant"], filled[0]["endpoint"], line, fx.at(40 + i))
+        s.output_set(filled[0]["tenant"], fx.output_settings("https://alpha-collector.example:8088"), fx.at(45),
+                     (filled[0]["who"], "alpha act output"))   # ADR-0011: carried, its token sealed, its marks
     return at, filled
 
 
@@ -56,13 +58,14 @@ AGREED = [
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 9 rows copied; the source holds 9, the target 9; every row compared whole: the same",
+    "record: 10 rows copied; the source holds 10, the target 10; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "runs: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "run_values: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "chains: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "outputs: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -90,7 +93,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[0] == STILL
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
-                        "chains; batches of at most %d rows" % store.BATCH)
+                        "chains, outputs; batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
 

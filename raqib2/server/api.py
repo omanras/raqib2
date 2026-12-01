@@ -610,6 +610,7 @@ class Timer:
     def __init__(self, s, console=None):
         self.store = s
         self.console = console   # ADR-0008 A-1: the console whose entered sessions that lapsed are left
+        self.outputs = console.outputs if console is not None else None   # ADR-0011: the console's sending
         self.stop = threading.Event()
         self.thread = None
         self.faults = 0
@@ -644,6 +645,12 @@ class Timer:
                     written += done
                     if done < store.BATCH:
                         break
+                if self.outputs is not None:
+                    try:   # ADR-0011 decision 4: the output's pass begins in a thread of its own; the tick goes on
+                        self.outputs.offer(tenant, at)
+                    except Exception as exc:
+                        self.faults += 1
+                        LOG.error(words.LOG_TIMER, type(exc).__name__)
             if len(tenants) < store.BATCH:
                 return written
             after = tenants[-1]

@@ -110,7 +110,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 2
+        assert s.version == store.VERSION == 3
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -127,20 +127,20 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
     steps = []
-    monkeypatch.setattr(store, "VERSION", 4)
-    monkeypatch.setattr(store, "STEPS", {3: lambda c: steps.append(3)})
-    with pytest.raises(store.StoreError, match="no step moves a schema of version 2"):
+    monkeypatch.setattr(store, "VERSION", 5)
+    monkeypatch.setattr(store, "STEPS", {4: lambda c: steps.append(4)})
+    with pytest.raises(store.StoreError, match="no step moves a schema of version 3"):
         store.open(url)
-    monkeypatch.setattr(store, "STEPS", {2: lambda c: steps.append(2), 3: lambda c: steps.append(3)})
+    monkeypatch.setattr(store, "STEPS", {3: lambda c: steps.append(3), 4: lambda c: steps.append(4)})
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     assert steps == []
     with store.open(url) as s:
-        assert s.version == 4
-    assert steps == [2, 3]
+        assert s.version == 5
+    assert steps == [3, 4]
     with store.open(url) as s:
-        assert s.version == 4
-    assert steps == [2, 3]
+        assert s.version == 5
+    assert steps == [3, 4]
 
 
 # --- A-2: a database the store cannot use ------------------------------------------------------------------------
@@ -559,6 +559,9 @@ def writers(r, tenant, filled, other):
         "operator_factor_confirm": lambda: r.operator_factor_confirm("op", 1, ["66" * 32] * 10, fx.at(0)),
         "operator_factor_use": lambda: r.operator_factor_use("op", step=1),
         "tenant_factor": lambda: r.tenant_factor(tenant, True, fx.at(0), ("admin", "an act")),
+        "output_set": lambda: r.output_set(tenant, fx.output_settings(), fx.at(0), ("admin", "an act")),   # ADR-0011
+        "output_sent": lambda: r.output_sent(tenant, (0, 0), (1, 1), fx.at(0)),
+        "output_failed": lambda: r.output_failed(tenant, "refused", fx.at(0)),
         "factor_begin": lambda: r.factor_begin(tenant, "admin", fx.SEALED_KEY, fx.at(0)),
         "factor_confirm": lambda: r.factor_confirm(tenant, "admin", 1, ["66" * 32] * 10, fx.at(0), ("admin", "act")),
         "factor_use": lambda: r.factor_use(tenant, "admin", step=1),
@@ -855,6 +858,9 @@ WALK = {
     "operator_code_take": "the installation's: the maker's name", "installation_record_add": "the installation's",
     "installation_record": "the installation's own record, never a tenant's",
     "installation_record_check": "the installation's own record",
+    # ADR-0011
+    "output": "the second's own output, or none: never the first's", "output_set": "the second's own output",
+    "output_sent": "the second's own marks", "output_failed": "the second's own state of failures",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -904,6 +910,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         first, line, who, digest = a["tenant"], a["lines"][0], a["who"], "11" * 32
         s.account_add(first, who, "administrator", fx.KDF, fx.SALT, fx.SECRET, fx.at(40), (who, "alpha act account"))
         s.session_add(first, digest, who, "alpha-form-value", fx.at(41), fx.at(0), fx.at(0))
+        s.output_set(first, fx.output_settings("https://alpha-collector.example:8088", token=fx.SEALED_OTHER,
+                                               index="alpha_index"), fx.at(42), (who, "alpha act output"))
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -914,7 +922,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                     s.endpoint(tenant, a["endpoint"]))
 
         before = mine(first)
-        marks = fx.marks(a) + ["alpha-form-value", digest]
+        marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER]
         walked = set()
 
         def walk(name, call):
@@ -1041,7 +1049,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0] and full["run_count"] == 1   # runs, values, heads
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0] and full["run_count"] == 1   # runs, values, heads
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
         assert all(f["tenant"] == b for f in full["findings"]) and len(full["tokens"]) == 1
         assert full["credential_of"]["withdrawn"] == fx.at(2, 59)
@@ -1119,5 +1127,18 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("installation_record_check", lambda: s.installation_record_check()) == []
         assert walk("copy_own_rows", lambda: len(s.copy_own_rows("operators"))) == 2
         assert walk("copy_own_put", lambda: s.copy_own_put("provider", [])) == 0
+        # ADR-0011: the output, each method walked under the second; the first's untouched
+        assert walk("output", lambda: s.output(b)) is None
+        assert isinstance(walk("output_failed", lambda: s.output_failed(b, "beta refused", fx.at(58))) or
+                          store.StoreError(), store.StoreError)   # none set: nothing counted
+        got = walk("output_set", lambda: s.output_set(b, fx.output_settings("https://beta-collector.example:8088"),
+                                                      fx.at(58), ("beta-admin", "beta output set")))
+        held = (got["events_mark"], got["findings_mark"])
+        assert got["tenant"] == b and held == (s.events(b, newest=True, limit=1)[0]["seq"],
+                                               s.findings(b, newest=True, limit=1)[0]["seq"])   # from now
+        assert walk("output_failed", lambda: s.output_failed(b, "beta refused", fx.at(59)))["failures"] == 1
+        assert walk("output_sent", lambda: s.output_sent(b, held, held, fx.at(59))) is True
+        assert walk("output", lambda: s.output(b))["waiting"] == {"events": 0, "findings": 0}
+        assert s.output(first)["address"] == "https://alpha-collector.example:8088"
         assert walked == set(WALK)
         assert mine(first) == before

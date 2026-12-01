@@ -113,7 +113,7 @@ from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
 from raqib2 import agent
-from raqib2.server import machine, store, words
+from raqib2.server import machine, output, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -146,7 +146,8 @@ ALARM_KINDS = agent.ALARM_KINDS
 SEVERITIES = ("high", "medium", "low", "info", "hole")
 CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
        "credential_withdraw": ("administrator",), "factor_required": ("administrator",),
-       "factor_reset": ("administrator",)}   # the acts that change anything, and the roles that may: one list
+       "factor_reset": ("administrator",),
+       "output_set": ("administrator",)}   # the acts that change anything, and the roles that may: one list
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -158,7 +159,7 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
 SEQ = re.compile(r"[0-9]{1,18}\Z")
 METHODS = ("GET", "HEAD", "POST")
 PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/provider", "/provider/record",
-         "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts",
+         "/sign-out", "/fleet", "/endpoint", "/findings", "/record", "/accounts", "/output",
          "/enrolment", "/enrolment/add-machine.sh", "/enrolment/add-machine.cmd", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
          "/api/v1/beat", "/api/v1/bundle", "/api/v1/script")
 HEADERS = (
@@ -471,6 +472,7 @@ class Console:
             self.windows, self.windows_said = None, exc.args[0]
         self.closed = False
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
+        self.outputs = output.Outputs(s, self.output_token, lambda: now())   # ADR-0011: the timer's, and the trial
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         with open(STYLESHEET, "rb") as handle:
@@ -493,6 +495,7 @@ class Console:
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
+                Route("/output", self.route(self.output_page, seated=True), methods=["GET", "POST"]),
                 Route(STYLESHEET_PATH, self.stylesheet, methods=["GET"])]
 
     def route(self, handler, seated=False):
@@ -649,8 +652,16 @@ class Console:
     def seal(self, seat, key):
         """The key sealed by Fernet (the cryptography library's authenticated encryption: AES-128-CBC and
         HMAC-SHA256, its key the server's own), with whose it is."""
-        said = json.dumps([self.sealed_for(seat), key], ensure_ascii=False).encode("utf-8")
+        return self.seal_as(self.sealed_for(seat), key)
+
+    def seal_as(self, owner, key):
+        said = json.dumps([owner, key], ensure_ascii=False).encode("utf-8")
         return self.sealer.encrypt(said).decode("ascii")
+
+    def output_token(self, tenant, sealed):
+        """ADR-0011 decision 2: an output's token, sealed as a second factor's key is, bound to its tenant: the
+        token in plain where the server's key opens it and it is that tenant's; else None."""
+        return self.unseal_as([tenant, output.OWNER], sealed)
 
     def unseal(self, seat, sealed):
         """The key a sealed text holds, where it is the seat's and the server's key opens it; else None."""
@@ -1444,6 +1455,61 @@ class Console:
                          message=message, tone=tone, more=after, plain=self.plain(),
                          required=bool(self.store.tenant(seat.tenant)["factor"]))
 
+    def output_page(self, request, form, seat):
+        """ADR-0011 decisions 1, 2, 7: the organisation's output to a collector. Every role sees whether it is on and
+        its state, never the token; its administrator alone (its own entry of CAN - a provider's operator only while
+        entered as the customer's administrator) sets it, a guarded act whose line in the record never holds the
+        token, and sends a trial. A console without the server's key says that it cannot be set, and why."""
+        may = seat.role in CAN["output_set"]
+        message, tone, status = None, "calm", 200
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if not may:
+                raise HTTPException(403)
+            act = field(form, "act", store.WORD)
+            held = self.store.output(seat.tenant)
+            if act == "trial":
+                if held is None:
+                    message, tone, status = words.OUTPUT_TRIAL_NONE, "alarm", 400
+                else:
+                    ok, said = self.outputs.trial(seat.tenant, held, now())
+                    message, tone = (words.OUTPUT_TRIAL_OK, "calm") if ok else (words.output_trial_failed(said), "alarm")
+                    self.store.record_add(seat.tenant, seat.account, words.record_output(
+                        ["a trial event sent: %s" % ("the collector said success" if ok else said)]), now())
+            elif act != "set":
+                raise HTTPException(400)
+            elif self.sealer is None:
+                message, tone, status = words.OUTPUT_NO_KEY, "alarm", 403
+            else:
+                refused = self.guarded(request, seat, form)
+                if refused:
+                    message, tone, status = refused[0], "alarm", refused[1]
+                else:
+                    try:
+                        settings = self.output_settings(form, held, seat.tenant)
+                    except output.Refused as exc:
+                        message, tone, status = exc.args[0], "alarm", 400
+                    else:
+                        self.store.output_set(seat.tenant, settings, now(), (seat.account, words.record_output(
+                            output_changes(held, settings))))
+                        message = words.OUTPUT_SET
+        row = self.store.output(seat.tenant)
+        return self.page("output.html", seat, "output", status, row=output_shown(row), may=may,
+                         sealed=self.sealer is not None, message=message, tone=tone)
+
+    def output_settings(self, form, held, tenant):
+        """Decisions 1, 2, 6: the page's settings, each judged; the token sealed at once, bound to its tenant."""
+        typed = field(form, "token", 128)
+        token = self.seal_as([tenant, output.OWNER], output.token_judged(typed)) if typed else None
+        if token is None and held is None:
+            raise output.Refused(words.OUTPUT_TOKEN_NEEDED)
+        return {"address": output.address_judged(field(form, "address", store.NAME)), "token": token,
+                "index": output.field_judged(field(form, "index", store.OUTPUT_FIELD)),
+                "source": output.field_judged(field(form, "source", store.OUTPUT_FIELD)),
+                "sourcetype": output.field_judged(field(form, "sourcetype", store.OUTPUT_FIELD)),
+                "trust": output.trust_judged(field(form, "trust", store.TRUST_MOST)),
+                "enabled": field(form, "enabled", 8) == "on", "beginning": field(form, "beginning", 8) == "on"}
+
     def provider_page(self, request, form, seat):
         """ADR-0008 decisions 4 and 5, the operators' alone: every customer - its name, its suffix, its endpoints,
         how many are silent, how many alarms it holds, its first administrator's code - read customer by customer
@@ -1595,6 +1661,39 @@ class Console:
     @staticmethod
     def code_ends(at):
         return written(seconds(at) + store.CODE_DAYS * 86400)
+
+def output_changes(held, settings):
+    """ADR-0011 decision 1: what a setting of the output changed, in the record's words - never the token."""
+    held = held or {}
+    changes = []
+    for word, name, column in (("address", "address", "address"), ("index", "index", "target_index"),
+                               ("source", "source", "source"), ("source type", "sourcetype", "sourcetype")):
+        if settings[name] != held.get(column):
+            changes.append("%s %s" % (word, settings[name] if settings[name] is not None else "none"))
+    if settings["token"] is not None:
+        changes.append("the token set anew")
+    if settings["trust"] != held.get("trust"):
+        changes.append("trust: %s" % (words.OUTPUT_TRUST_GIVEN if settings["trust"] else words.OUTPUT_TRUST_SYSTEM))
+    if settings["enabled"] and not held.get("enabled"):
+        changes.append("turned on, from %s" % ("the beginning" if settings["beginning"] else "now"))
+    elif not settings["enabled"] and held.get("enabled"):
+        changes.append("turned off")
+    return changes or ["set again, unchanged"]
+
+
+def output_shown(row):
+    """What the output's page shows of it (ADR-0011): never the token, only when one was set."""
+    if row is None:
+        return None
+    return {"enabled": bool(row["enabled"]), "address": row["address"], "token_at": row["token_at"],
+            "index": row["target_index"] or "", "source": row["source"] or "", "sourcetype": row["sourcetype"] or "",
+            "trust": row["trust"] or "", "set_at": row["set_at"], "set_by": row["set_by"],
+            "sent_at": row["sent_at"], "failures": row["failures"], "failure": row["failure"] or "",
+            "failed_at": row["failed_at"], "failing_since": row["failing_since"],
+            "next_try": written(row["next_try"] / 1000.0) if row["next_try"] else None,
+            "waiting": words.output_waiting(row["waiting"]["events"], row["waiting"]["findings"]),
+            "from": words.output_from(row["events_mark"], row["findings_mark"])}
+
 
 def finding_shown(row):
     """What a page shows of one of the server's own findings (ADR-0004 decision 5): the page escapes it."""

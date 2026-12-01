@@ -102,3 +102,33 @@ engine's own file; a file collected later is set against each run's count and ch
 
 The server asks glibc 2.34 or later (its `cryptography` wheels); `install-server.sh` refuses an older one, or
 another C library, in words, before it writes anything.
+
+## The output to Splunk (ADR-0011)
+
+An organisation's administrator sets, on the console's Output page, one output to a Splunk HTTP event collector of
+the organisation's own: its address (as `https://collector.example:8088` - a host name or an address and a port; no path: the
+collector's own path, `/services/collector/event`, is the sender's), its token, and where wanted an index, a source
+and a source type (`raqib2:alarm` and `raqib2:finding` where none is given), and the trust: the system's store, or
+the text of a certificate file pasted on the page (PEM CERTIFICATE blocks alone, at most 16). The token is sealed
+with the server's key, as a second factor's key is, bound to its organisation, and never shown again; a console
+started without the server's key (`raqib2 server run --factor-key FILE`) says that the output cannot be set. Each
+change is a line in the organisation's record, which never holds the token. An analyst and an auditor see that an
+output is on and its state, never the token; a provider's operator sets it only while entered as that customer's
+administrator.
+
+Nothing is sent until it is turned on, and the page says first what leaves: every alarm line the server keeps,
+whole - which may hold a command line, and a secret in it - and each finding of the server's own, to a third party
+of the organisation's choosing. Turned on, it sends from then on, unless "from the beginning" is ticked. The
+server's timer sends, never the request that took a line: each line and each finding once, in order, one event
+each (its time the line's own, its host the endpoint's host name, its body the line whole with the endpoint's
+enrolled name and the kind), in batches bounded by a count and by bytes, each tenant in a thread of its own so that
+one collector never delays another. A mark per organisation moves only on the collector's own word of success
+(HTTP 200 with code 0); after a failure the same batch is sent again, so an event may arrive twice, and nothing is
+dropped. Every failure - the collector's status and its own words, bounded and plain, or the fault's kind - is on
+the page with its time, the failures in a row and what waits; the waits between tries grow (1, 2, 5, 15 minutes,
+then every 15) and end on success; failing for fifteen minutes is a finding of the server's own, once, and another
+when it is well. TLS is checked always - no setting turns it off; a redirect is not followed; every call is bounded
+in time and its answer in bytes. A trial button sends one event marked as a trial and says the collector's answer.
+
+Not measured against a real Splunk (open decision O-4): the collector's side in the tests is a stand of their own,
+written from Splunk's published protocol, in process and over real TLS on loopback.

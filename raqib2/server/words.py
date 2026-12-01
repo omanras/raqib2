@@ -8,10 +8,11 @@ LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
 NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("enrolment", "Enrolment"), ("record", "Record"),
-       ("accounts", "Accounts"))
+       ("accounts", "Accounts"), ("output", "Output"))
 TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
-          "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record"}
+          "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record",
+          "output": "Output to Splunk"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server's clock"
@@ -160,7 +161,9 @@ FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap
                  "run elsewhere": "a run under a second endpoint", "not written": "findings not written",
                  "bounded": "a bound reached", "another machine": "another machine under its credential",
                  "identity changed": "its host name or addresses changed",
-                 "identity left out": "a part of what it says of itself, left out"}
+                 "identity left out": "a part of what it says of itself, left out",
+                 "output failing": "the output to the collector failing",   # ADR-0011 decision 5
+                 "output well": "the output to the collector well again"}
 TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
                "has been judged.")
 FILE = "Its engine's file, as its agent says"
@@ -747,3 +750,101 @@ def customer_code_made(suffix):
 
 def record_server_command(what):
     return "%s, by the server's own command" % what
+
+
+# ADR-0011: the output to Splunk's HTTP event collector - the page, the sender's words, the record's lines
+OUTPUT_INTRO = ("The organisation's one output to a Splunk HTTP event collector of its own choosing. The server's timer "
+                "sends; taking a line from an endpoint waits for nothing.")
+OUTPUT_WHAT_LEAVES = ("What leaves, once it is turned on: every alarm line the server keeps, whole - which may hold "
+                      "a command line, and a secret in it - and each finding of the server's own, with the endpoint's "
+                      "name and host name, to the collector named here: a third party of the organisation's choosing. "
+                      "Lines the server only counted are not sent: it does not have them.")
+OUTPUT_NOT_MEASURED = ("Not measured against a real Splunk (open decision O-4): the collector's side was a stand of the "
+                       "tests' own, written from Splunk's published protocol.")
+OUTPUT_TWICE = ("An event may arrive twice: what was sent and not answered with success is sent again; nothing is "
+                "dropped.")
+OUTPUT_NO_KEY = ("The console was started without the server's key (raqib2 server run --factor-key FILE): the "
+                 "output's token cannot be sealed, so the output cannot be set, until it is given.")
+OUTPUT_NONE = "No output is set."
+OUTPUT_ON = "On"
+OUTPUT_OFF = "Off"
+OUTPUT_STATE = "State"
+OUTPUT_ADDRESS = "Collector's address (https, a host name or an address, and its port)"
+OUTPUT_TOKEN = "Token"
+OUTPUT_TOKEN_KEEP = "Token (left empty: the one set is kept)"
+OUTPUT_INDEX = "Index (optional)"
+OUTPUT_SOURCE = "Source (optional)"
+OUTPUT_SOURCETYPE = "Source type (optional; raqib2:alarm and raqib2:finding where not given)"
+OUTPUT_TRUST = ("Trust: a certificate file's text (PEM, CERTIFICATE blocks alone, at most 16); left empty: the "
+                "system's store")
+OUTPUT_TRUST_SYSTEM = "the system's store"
+OUTPUT_TRUST_GIVEN = "the certificates given here"
+OUTPUT_ENABLED = "On: I have read what leaves, above"
+OUTPUT_BEGINNING = ("From the beginning: send what the server kept before it is turned on, too (where not ticked it "
+                    "starts from now, and what was kept before is not sent)")
+OUTPUT_SAVE = "Set the output"
+OUTPUT_SET = "The output is set, and the act is in the record."
+OUTPUT_TOKEN_NEEDED = "An output is first set with its token."
+OUTPUT_ADDRESS_WRONG = ("The address is not one the output takes: https, a host name or an address, and a port from 1 "
+                        "to 65535 - no path, query, user or fragment.")
+OUTPUT_TOKEN_WRONG = "The token is not one the output takes: 8 to 128 printable characters, no space."
+OUTPUT_FIELD_WRONG = ("An index, a source or a source type is not one the output takes: at most 64 letters, digits "
+                      "and _ . : / -.")
+OUTPUT_TRUST_WRONG = ("The trust is not one the output takes: the text of PEM CERTIFICATE blocks alone, 1 to 16 of "
+                      "them, that the TLS library takes as a trust.")
+OUTPUT_TRIAL = "Send a trial event"
+OUTPUT_TRIAL_EVENT = "a trial event of Raqib 2's output, sent from its console; it holds no line of any endpoint"
+OUTPUT_TRIAL_OK = "The trial event was sent; the collector said success."
+OUTPUT_TRIAL_NONE = "There is no output to try: set one first."
+OUTPUT_TIMED_OUT = "the collector did not answer within the time bound"
+OUTPUT_KEY_UNOPENED = ("the server's key does not open the output's token (a console started without its key, or with "
+                       "another): set the token again")
+OUTPUT_SENT_AT = "Last sent with success"
+OUTPUT_NEVER_SENT = "never"
+OUTPUT_FAILURES = "Failures in a row"
+OUTPUT_LAST_FAILURE = "Last failure"
+OUTPUT_FAILING_SINCE = "Failing since"
+OUTPUT_NEXT_TRY = "Next try not before"
+OUTPUT_WAITING = "Waiting to be sent"
+OUTPUT_FROM = "Sends from"
+LOG_OUTPUT = "the output to a collector: a fault of the kind %s; its detail is not logged; it is tried again"
+
+
+def output_token_at(at):
+    return "A token is set (%s); it is never shown again." % at
+
+
+def output_waiting(events, findings):
+    return "%d alarm lines and %d findings of the server's own" % (events, findings)
+
+
+def output_from(events, findings):
+    return "after alarm line %d and finding %d" % (events, findings)
+
+
+def output_answered(status, text, code):
+    said = "the collector answered %d" % status
+    if code is not None:
+        said += ", code %s" % code
+    if text is not None:
+        said += ": %s" % text
+    if status in (301, 302, 303, 307, 308):
+        said += " (a redirect: not followed)"
+    return said
+
+
+def output_untrusted(message):
+    return "the collector's certificate was not trusted%s" % (": " + message if message else "")
+
+
+def output_fault(where, kind):
+    return "the %s failed (%s)" % (where, kind)
+
+
+def output_trial_failed(said):
+    return "The trial event was not taken: %s." % said
+
+
+def record_output(changes):
+    """ADR-0011 decision 1: a change of the output, in the record - never the token, only that it was set."""
+    return "the output to the collector: %s" % "; ".join(changes)

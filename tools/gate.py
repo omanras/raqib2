@@ -622,14 +622,33 @@ def _engine(root, reader, words):
 
 
 # --- (f) ---------------------------------------------------------------------------------------------------------
+ERRORS_LINES, ERRORS_WIDTH = 120, 240   # ADR-0010 H-3: the lines of pytest's error stream the gate prints at most
+TIMEOUT_MARK = "Timeout ("   # the first words of what faulthandler writes when a test waits past its bound
+
+
 def run_pytest(root):
-    """The tests' run (A-4): no PYTEST_ADDOPTS or PYTEST_PLUGINS, no bytecode written; standard output alone."""
+    """The tests' run (A-4): no PYTEST_ADDOPTS or PYTEST_PLUGINS, no bytecode written; its standard output, and
+    its error stream kept beside it (ADR-0010 H-3)."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=root,
                           capture_output=True, env=env)
-    return done.returncode, done.stdout.decode("utf-8", "replace")
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def error_lines(errors):
+    """ADR-0010 H-3: pytest's error stream, bounded, as the gate prints it where the run did not end green - from
+    the line where a test waited past its bound (faulthandler names it and every thread's stack) where there is
+    one, else its last lines; each line made ASCII and cut to its width."""
+    lines = [line for line in (errors or "").splitlines() if line.strip()]
+    if not lines:
+        return ()
+    marked = [n for n, line in enumerate(lines) if line.startswith(TIMEOUT_MARK)]
+    lines = lines[marked[0]:][:ERRORS_LINES] if marked else lines[-ERRORS_LINES:]
+    plain = ["".join(ch if " " <= ch <= "~" else "?" for ch in line)[:ERRORS_WIDTH] for line in lines]
+    return ("pytest's error stream (ADR-0010 H-3), %d lines of it:" % len(plain),) + tuple("| " + line
+                                                                                          for line in plain)
 
 
 def read_left(root):
@@ -700,11 +719,14 @@ def _our_tests(root, runner, pytest_found):
         pytest_found = importlib.util.find_spec("pytest") is not None
     if not pytest_found:
         return Result(False, TITLE_F, "pytest is not installed for this Python: the tests cannot run here")
-    code, output = (runner or run_pytest)(root)
+    ran = (runner or run_pytest)(root)
+    code, output = ran[0], ran[1]
     lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
     others = ["%s %s" % (number, word) for number, word in counts if word not in NOT_OUTCOMES]
     offences = tuple(line for line in lines if line.startswith(("FAILED ", "ERROR ")))
+    if not (code == 0 and passed > 0 and not others):   # H-3: what names a test that waited reaches the log
+        offences += error_lines(ran[2] if len(ran) > 2 else "")
     if code == 0 and passed > 0 and not others:
         return Result(True, TITLE_F, summary)
     if others:

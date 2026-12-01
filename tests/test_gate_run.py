@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -111,6 +112,57 @@ def test_failing_tests_are_red(make_tree, green_kwargs):
     green_kwargs["runner"] = lambda root: (1, "FAILED tests/test_x.py::test_y\n1 failed in 0.1s\n")
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
     assert code == 1 and "       FAILED tests/test_x.py::test_y" in lines
+
+
+WAITED = ("Timeout (0:05:00)!\nThread 0x00007f0000000001 (most recent call first):\n"
+          "  File \"/tmp/tree/tests/test_x.py\", line 3 in test_waits\n  File \"/tmp/py/_pytest/python.py\", line 166 "
+          "in pytest_pyfunc_call\n")
+
+
+def test_a_run_ended_by_a_wait_is_red_and_the_gate_prints_the_error_stream_that_names_the_test(make_tree,
+                                                                                              green_kwargs):
+    green_kwargs["runner"] = lambda root: (1, "..\n", "made-up noise before\n" + WAITED)   # ADR-0010 H-3
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 1 and lines[-1] == "GATE: RED"
+    assert check_lines(lines)[5].startswith("FAIL " + gate.TITLE_F + ": the tests do not pass (pytest exit 1)")
+    at = lines.index("       pytest's error stream (ADR-0010 H-3), 4 lines of it:")
+    assert lines[at + 1:at + 3] == ["       | Timeout (0:05:00)!",
+                                    "       | Thread 0x00007f0000000001 (most recent call first):"]
+    assert '       |   File "/tmp/tree/tests/test_x.py", line 3 in test_waits' in lines
+    assert not any("made-up noise" in line for line in lines)   # from the wait's own line where there is one
+    green_kwargs["runner"] = lambda root: (0, "...\n3 passed in 0.01s\n", "a warning on the error stream\n")
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 0 and not any("error stream" in line for line in lines)   # green: not printed
+
+
+def test_the_error_stream_printed_is_bounded_and_ascii():
+    lines = gate.error_lines("".join("line %d \u00e9 %s\n" % (n, "x" * 400) for n in range(500)))
+    assert len(lines) == 1 + gate.ERRORS_LINES and lines[1].startswith("| line 380 ? xxx")
+    assert all(len(line) <= 2 + gate.ERRORS_WIDTH and line.isascii() for line in lines)
+    assert gate.error_lines("") == () and gate.error_lines(None) == ()
+
+
+def test_a_test_that_waits_past_its_bound_ends_the_run_and_the_gate_names_it(make_tree, green_kwargs):
+    files = dict(CLEAN)
+    files["pyproject.toml"] = ("[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\nfaulthandler_timeout = 1\n"
+                               "faulthandler_exit_on_timeout = true\n")
+    files["tests/test_waits.py"] = ("import time\n\n\ndef test_one_that_passes():\n    assert True\n\n\n"
+                                    "def test_one_that_waits_with_no_end():\n    time.sleep(120)\n")
+    root = make_tree(files)
+    begun = time.monotonic()
+    green_kwargs["runner"] = gate.run_pytest   # the real run, as the gate makes it, of pytest's own settings
+    code, lines = gate.gate(root, **green_kwargs)
+    assert time.monotonic() - begun < 60   # ended by its bound, not by the job's
+    assert code == 1 and lines[-1] == "GATE: RED"
+    assert any("in test_one_that_waits_with_no_end" in line and line.startswith("       | ") for line in lines)
+    assert any(line.startswith("       | Timeout (0:00:01)!") for line in lines)
+
+
+def test_this_repository_s_own_settings_end_a_run_whose_test_waits_past_its_bound():
+    import tomllib
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
+        settings = tomllib.load(handle)["tool"]["pytest"]["ini_options"]
+    assert settings["faulthandler_timeout"] == 300 and settings["faulthandler_exit_on_timeout"] is True
 
 
 def test_a_skipped_run_is_red(make_tree, green_kwargs):
