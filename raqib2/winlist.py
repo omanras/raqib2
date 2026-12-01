@@ -357,6 +357,8 @@ def read(path, system=None):
     the fault in words): never raises. system: os.name, as a test gives it."""
     if not windows(system):
         return None, None, NOT_WINDOWS
+    if "\0" in str(path):   # read on GitHub's Windows: the system's call reads such a path up to it - another path
+        return None, None, "GetNamedSecurityInfoW failed (the path holds a NUL)"
     try:
         c = calls()
     except Exception as exc:   # the calls could not be had: said, never raised

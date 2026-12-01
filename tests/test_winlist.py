@@ -279,6 +279,7 @@ def test_the_system_s_reading_on_windows_and_its_word_elsewhere(tmp_path):
     there.mkdir()
     if os.name != "nt":
         assert winlist.read(str(there)) == (None, None, winlist.NOT_WINDOWS)
+        assert winlist.read("a\0nul", system="nt") == (None, None, "GetNamedSecurityInfoW failed (the path holds a NUL)")
         assert winlist.own_account() == (None, winlist.NOT_WINDOWS)
         assert winlist.system_folder() == (None, winlist.NOT_WINDOWS)
         assert winlist.cut(str(there), [winlist.SYSTEM_SID]) == "the system's folder: " + winlist.NOT_WINDOWS
