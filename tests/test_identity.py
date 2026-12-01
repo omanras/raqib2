@@ -183,9 +183,8 @@ def test_what_cannot_be_read_is_said_as_not_read_never_left_out(tmp_path, monkey
     got = agent.identity(str(net), str(tmp_path / "none"), str(tmp_path / "none"), ipv4=broken, system_name="linux")
     assert got["interfaces"] == [{"name": "eth0", "mac": "00:00:5e:00:53:01", "device": False, "ipv4": [], "ipv6": []}]
     assert [line.split(":")[0] for line in got["not read"]] == ["its IPv4 addresses", "its IPv6 addresses"]
-    other = agent.identity(system_name="windows")
-    assert other["interfaces"] == [] and "its interfaces: not read on windows (a later task reads them)" in other[
-        "not read"]
+    other = agent.identity(system_name="darwin")   # a system with no reading of its own (Windows': test_winnet.py)
+    assert other["interfaces"] == [] and "its interfaces: not read on darwin" in other["not read"]
 
 
 def test_on_this_machine_it_is_read_by_the_standard_library_running_no_command(monkeypatch):

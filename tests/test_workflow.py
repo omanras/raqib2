@@ -1,6 +1,7 @@
 """The workflow of decision 6, A-11 and Amendment D (D-2, D-3), read by its lines (the standard library has no YAML reader), and
 pyproject.toml's `test` extra; the install line reads the `server` extra too (ADR-0002, decision 7)."""
 
+import hashlib
 import importlib.metadata
 import os
 import re
@@ -79,8 +80,9 @@ def test_one_job_per_system_linux_and_windows_and_none_for_macos():
 
 
 def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
-    for name in SYSTEMS:
-        assert not [line for line in jobs()[name] if line.startswith("if:")]
+    # a job's own key stands four spaces in; a step's condition (ADR-0010 B-8) eight
+    assert not [line for line in LINES if line.startswith("    if:")]
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 2
 
 
 def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_job():
@@ -91,9 +93,10 @@ def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_j
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
-def test_the_linux_job_ends_after_twenty_minutes_and_the_others_after_ten(name):
-    # ADR-0007 decision 7: the Linux job makes the engine's own run too
-    want = "timeout-minutes: 20" if name == "linux" else "timeout-minutes: 10"
+def test_each_job_ends_after_twenty_minutes(name):
+    # ADR-0007 decision 7: the Linux job makes the engine's own run too. Windows: its tests alone took eight
+    # minutes on GitHub and the job was ended at ten, before the rig (read 2026-12-01)
+    want = "timeout-minutes: 20"
     assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == [want]
 
 
@@ -185,3 +188,75 @@ def test_pyproject_names_pytest_at_one_exact_version_the_one_running():
     assert match.group(1) == pytest.__version__
     assert others == ["httpx==0.29.0"]   # the test client's own (ADR-0003); the only other line
     assert importlib.metadata.version("httpx") == "0.29.0"   # the one installed (ADR-0003 B-12)
+
+
+# --- ADR-0010 A-5: the rig's first part, in the Windows job after the gate ----------------------------------------
+
+BUILD_WINDOWS = "run: PYTHON=python sh tools/build.sh --windows --fetch"
+RIG = "run: python tests/windows_rig.py"
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate_as_it_is(name):
+    lines = jobs()[name]
+    if name != "windows":
+        assert BUILD_WINDOWS not in lines and RIG not in lines and "windows_rig" not in " ".join(lines)
+        return
+    gate_run = lines.index(GATE)
+    always = "if: success() || failure()"   # ADR-0010 B-8: whether the gate's step was green or red
+    assert lines[gate_run + 1:] == [
+        "- name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)",
+        always, BUILD_WINDOWS,
+        "- name: The rig's first part - the bundle unpacked and run by its own Python, two folders cut and judged "
+        "(ADR-0010 A-5)",
+        always, RIG]
+    assert "continue-on-error" not in TEXT   # the job is red where any step is
+    assert lines[gate_run - 1] == "- name: The gate"   # the gate's step as it was
+    assert not [line for line in lines if line.startswith("shell:")] and block("defaults") == [
+        "  run:", "    shell: bash"]
+
+
+def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured(monkeypatch, capsys, tmp_path):
+    # the words of `agent judge` (ADR-0010 B-5), on the texts measured, as the rig reads them
+    import windows_rig
+    from raqib2 import cli
+    from test_winlist import USERS_MODIFY, windows_seams
+    lists = windows_seams(monkeypatch)
+    answers = []
+    for words in ([], ["--secret"]):
+        code = cli.main(["agent", "judge", str(tmp_path)] + words)
+        answers.append((code, capsys.readouterr().out))
+    assert windows_rig.cut_judged(*answers) and not windows_rig.users_judged(*answers)
+    lists[str(tmp_path)] = USERS_MODIFY
+    users = (cli.main(["agent", "judge", str(tmp_path)]), capsys.readouterr().out)
+    assert windows_rig.users_judged(users) and not windows_rig.cut_judged(users, users)
+    assert not windows_rig.cut_judged((2, "x: could not have its owner and list read (5): refused\n"), answers[1])
+    assert not windows_rig.users_judged((2, ""))
+    assert windows_rig.CUT == ["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]
+    assert windows_rig.SET_OWNER == ["/setowner", "*S-1-5-32-544"]   # as the probe did
+    assert windows_rig.USERS_MODIFY == ["/grant", "*S-1-5-32-545:(OI)(CI)M"]
+    assert windows_rig.version_said(0, "raqib2 1.2.3\n", "1.2.3") and not windows_rig.version_said(1, "", "1.2.3")
+    home = os.path.join("x", "home")
+    assert windows_rig.status_said(2, "raqib2 agent status: not enrolled (no state file in %s)\n" % home, home)
+    assert not windows_rig.status_said(0, "enrolled to x\n", home)
+
+
+def test_the_rig_prints_no_user_host_or_machine_part_of_a_sid():
+    import windows_rig
+    place = "C:\\Users\\user\\AppData\\Local\\Temp\\raqib2-rig-abc"
+    text = ("processed file: %s\\cut ; O:BAG:S-1-5-21-%s-513D:P ; D:/Users/Public/x ; at ONE-MACHINE for "
+            "Someone" % (place, "-".join(["1000000001", "1000000002", "1000000003"])))
+    said = windows_rig.mask(text, (place,), {"COMPUTERNAME": "ONE-MACHINE", "USERNAME": "someone", "USERDOMAIN": "x"})
+    assert said == ("processed file: <the rig's folder>\\cut ; O:BAG:S-1-5-21-<a machine>-513D:P ; "
+                    "D:/Users/<a user>/x ; at <a name> for <a name>")
+
+
+def test_the_rig_reads_the_bundle_s_files_against_its_own_list(tmp_path):
+    import windows_rig
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "a.py").write_bytes(b"a\n")
+    (tmp_path / "SHA256SUMS").write_text("%s  app/a.py\n" % hashlib.sha256(b"a\n").hexdigest())
+    assert windows_rig.sums_held(str(tmp_path)) == []
+    (tmp_path / "planted.pth").write_bytes(b"")
+    (tmp_path / "app" / "a.py").write_bytes(b"b\n")
+    assert windows_rig.sums_held(str(tmp_path)) == ["not listed: planted.pth", "differs: app/a.py"]

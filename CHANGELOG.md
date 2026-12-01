@@ -3,6 +3,41 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.11.0 - 2026-12-01
+
+What is new (ADR-0010 with its Amendments A and B, the first of its two tasks):
+- On Windows the agent judges its place by the system's own lists. It reads the owner and the access list of its
+  home, its files, its code and its interpreter by the system's calls, and refuses to load where anyone but the
+  system, administrators, the system's installer service or the account it runs as may write them - or, for its
+  home and its credential, read them. A list that cannot be read is a refusal, never a warning. The code's and
+  the interpreter's folders are judged whole, every file by its own list, when the service starts and at
+  `status`. `agent judge PATH [--secret]` says the answer for any path.
+- A home the agent makes on Windows gets a list of its own, cut from what is above it, before the server is
+  asked for anything; the credential is made inside it, judged, and removed and said where refused.
+- The machine's identity on Windows: its system and version, its interfaces with their hardware and IP addresses
+  by the system's call. Whether a device is behind an interface is said as not told.
+- The Windows bundle: `tools/build.sh --windows` makes raqib2-<version>-windows-agent-x64.zip, which carries
+  python.org's own package for embedding (3.13.17, x64) held to its digest in a lock file, unchanged, with the
+  agent's and the engine's code unpacked beside it and every file's digest listed. No Python need be installed
+  on the machine. Nothing in it is signed by us (D-19).
+- A copy of the store pages its rows by plain comparisons.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 837 tests of ours and 4687 of the engine's on SQLite, 893
+  of ours with PostgreSQL 16.
+- The gate on GitHub, asked by hand for the branch and its logs read: Linux 837 tests; Windows 708, and the
+  rig's first part as expected.
+- The rig's first part, on GitHub's Windows machine (Server 2025, x64), read: the bundle built with its package
+  fetched and held to its digest; unpacked, every file against the list; its own Python saying the version and
+  `agent status`; a folder cut to the system and administrators judged and accepted, for a secret too; a folder
+  that lets ordinary users modify refused, naming them and the right. The facts the design rests on were
+  measured first (docs/measurements/2026-12-01-windows-runner.md).
+- Not measured: the reading of interfaces on a real machine's own cards beyond the tests' run there; a Windows
+  for people's machines (10, 11); ARM64; anything as LocalSystem. No service and no install exist for Windows
+  yet (P2.2), so nothing here watches a Windows machine. Whoever holds the system's privilege to back up reads
+  any file whatever its list: not judged, and said. One review, of P2.1; its fixes are read with the next task's
+  review.
+
 ## 0.10.0 - 2026-12-01
 
 What is new (ADR-0001 Amendments D and E; ADR-0009 Amendment C; ADR-0008 Amendment D):

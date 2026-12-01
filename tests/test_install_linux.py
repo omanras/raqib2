@@ -504,6 +504,11 @@ def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(pa
     assert text.startswith("#!/bin/sh\n") and "\nset -eu\n" in text
     for word in ("[[", "function ", "source ", "$'", "<<<", "${!", "pushd", "declare ", "local ", "curl", "wget",
                  "--index-url", "--extra-index-url", "--find-links"):
+        # ADR-0010 A-1: build.sh --windows --fetch takes python.org's package by curl, once (its place: test_bundle.py)
+        if word == "curl" and path.endswith("build.sh"):
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+            assert code.count("curl") == 1 and "--windows" in text
+            continue
         assert word not in text, word
     done = subprocess.run(["sh", "-n", path], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr

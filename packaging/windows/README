@@ -1,0 +1,40 @@
+Raqib 2 on Windows - the endpoint's bundle (ADR-0010, Amendment A)
+
+THIS BUNDLE CARRIES NO SIGNATURE (D-19). Its SHA256SUMS proves only that its files are the ones it names; it does
+not prove who made the bundle. Take it from a place you trust, by a way you trust, or make it yourself with
+`tools/build.sh --windows`.
+
+What it holds
+-------------
+
+raqib2-<version>-windows-agent-x64.zip holds one folder of the same name:
+- python/   python.org's own package for embedding, for x64, unpacked exactly as it comes: no file of it is
+            changed and none is added. Its file name, version and sha256 are in packaging/windows/python.lock;
+            the build refuses a package whose digest differs.
+- app/      raqib2's agent-side code and the engine's package (raqib), unpacked, with a __main__.py of ours.
+- TARGET    the system, the machine and the Python the bundle is for.
+- SHA256SUMS  the sha256 of every other file.
+- README    this.
+
+How it is run
+-------------
+
+From the bundle's folder, python.org's interpreter is given the folder app to run:
+
+    python\python.exe app --version
+    python\python.exe app agent status --home FOLDER
+
+`app engine ...` runs the engine's own command line. The agent judges its home and its files by their owner and
+access list (ADR-0010 decision 3, A-2, Amendment B): the system, administrators and the account it runs as may write
+them and nobody else, and nobody else may read its home, its state or its credential; a home it makes is given a
+list of its own, cut from above; a list that cannot be read is a refusal, with the system's code. At `status` and at
+the service's start it judges app and python whole, each thing by its own list. An administrator may ask the same
+judge of any file or folder:
+
+    python\python.exe app agent judge PATH [--secret]
+
+Not in this bundle yet
+----------------------
+
+The service, the install and the uninstall are the next task's (ADR-0010 A-5, P2.2). ARM64, a Windows older than
+10 and Windows Server other than GitHub's are not measured.

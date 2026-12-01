@@ -17,6 +17,7 @@ Python is one with the `server` and `test` extras of pyproject.toml installed:
         --cert server.crt --key server.key --bundles dist/raqib2-VERSION-linux-server-cp3XY-MACHINE/endpoint
     PYTHON=python tools/gate.sh
     PYTHON=python tools/build.sh [--python 3.14 --fetch]
+    PYTHON=python tools/build.sh --windows (--fetch | --package DIR)   # the Windows endpoint's bundle (ADR-0010)
 
 Status: design. Nothing here runs yet. Start with:
 

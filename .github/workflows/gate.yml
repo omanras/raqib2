@@ -10,7 +10,11 @@
 # injects nothing. The Linux job has twenty minutes, and the history it needs to find main. Before the gate it sees
 # that the system's own Python, /usr/bin/python3, has its venv (the package python3-venv, by apt-get as root):
 # the test of the endpoint's whole install takes that Python, and is red where none fits; another test holds the
-# install's refusal of a Python that others can write, in the install's words (D-5, E-1).
+# install's refusal of a Python that others can write, in the install's words (D-5, E-1). ADR-0010 A-5: after the
+# gate, the Windows job builds the Windows bundle (its package fetched from python.org and held to its digest) and
+# runs the rig's first part, tests/windows_rig.py, whose logic is Python: the bundle unpacked, its own Python saying
+# the agent's version and status, two folders cut by icacls and judged; it ends 1 where an answer is not expected.
+# ADR-0010 B-8: those two steps run whether the gate's step was green or red, and the job is red where any is.
 name: gate
 
 on:
@@ -61,7 +65,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    # read on GitHub (run 46586390156): the tests alone took eight minutes there and the job was ended at ten
+    timeout-minutes: 20
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false
@@ -78,3 +83,9 @@ jobs:
           python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
       - name: The gate
         run: python tools/gate.py
+      - name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)
+        if: success() || failure()
+        run: PYTHON=python sh tools/build.sh --windows --fetch
+      - name: The rig's first part - the bundle unpacked and run by its own Python, two folders cut and judged (ADR-0010 A-5)
+        if: success() || failure()
+        run: python tests/windows_rig.py

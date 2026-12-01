@@ -1,16 +1,17 @@
-# HANDOFF - none open  (0.10.0 on main: the gate green on GitHub's Linux and Windows; 2026-12-01)
+# HANDOFF - none open  (0.11.0 on main: Windows - the judge of lists, identity, the bundle; 2026-12-01)
 
 Task: none on main. Do not build here.
 
 Where things stand (docs/DECISIONS.md D-9 to D-20, O-11; CHANGELOG.md says what each number measured, and not):
-  - main is 0.10.0: the store, the console, enrolment and the ingest, the endpoint's service and the Linux
-    installs, the engine under engine/, a machine's identity, installing from the console, signing in by
-    name with the provider's master page and the second factor, alarms alone stored (D-12).
-  - the gate is read on GitHub's Linux and Windows at every push to main, and by hand for a branch.
-  - read on a real machine through 0.5.0 alone (docs/measurements/2026-11-28-field-linux.md).
+  - main is 0.11.0. Linux: the server, the console, the endpoint's service and its installs, whole.
+    Windows: the agent's code judges its place by the system's lists, reads its identity, and is built
+    into a bundle that carries its own Python; no service and no install yet.
+  - the gate is read on GitHub's Linux and Windows at every push to main, with the Windows rig.
+  - read on a machine that is not GitHub's through 0.5.0 alone (docs/measurements/).
 
 Next, under D-17, in this order:
-  1. ADR-0010: the endpoint on Windows - measured first on GitHub's Windows, then built, then its rig.
+  1. ADR-0010 P2.2: the service of Windows by the engine's measured code, the install and the uninstall,
+     the rest of the rig, the console's command for Windows.
   2. The status app; the output to Splunk; packages.
   3. Phase 2 (D-20: every setting and the rules from the console), then Phases 3 to 5 of docs/ROADMAP.md.
 

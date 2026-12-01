@@ -211,9 +211,18 @@ def test_the_build_reads_no_network_but_by_fetch():
     with open(BUILD, encoding="ascii") as handle:
         code = [line for line in handle.read().splitlines() if not line.lstrip().startswith("#")]
     text = "\n".join(code)
-    for word in ("curl", "wget", "pip install", "--index-url"):
+    for word in ("wget", "pip install", "--index-url"):
         assert word not in text
-    fetch = text.index('if [ -n "$fetch" ]; then')
+    # ADR-0010 A-1: --windows --fetch takes python.org's package by curl, https alone - inside the Windows part,
+    # inside its fetch, ended (exec) before the Linux build's words; the Linux fetch is pip download alone
+    windows = text.index('if [ -n "$windows" ]; then')
+    windows_fetch = text.index('    if [ -n "$fetch" ]; then', windows)
+    assert text.count("curl ") == 1 and windows < windows_fetch < text.index("curl ") < text.index("\n    fi\n",
+                                                                                                   windows_fetch)
+    assert "--proto =https" in text and "--location" not in text and "-L " not in text   # B-6: no redirect
+    windows_end = text.index("\nfi\n", windows)
+    assert 'exec "$python" -I "$tree/raqib2/bundle.py" --tree "$tree" "$@"\nfi' in text[windows:windows_end + 4]
+    fetch = text.index('if [ -n "$fetch" ]; then', windows_end)
     assert text.count("pip download") == 1 and fetch < text.index("pip download") < text.index("\nfi\n", fetch)
     assert "--only-binary=:all:" in text and "--no-deps" in text
 
@@ -248,3 +257,53 @@ def test_the_engine_s_wheel_is_built_from_engine_alike_each_time_with_its_data_i
         assert "raqib = raqib.cli:main" in points and "raqib-app = raqib.app:gui_main" in points
     facts = bundle.facts_of(first)
     assert facts[:3] == ("raqib", engine.VERSION, ["py3-none-any"]) and facts[4] is True
+
+
+# --- ADR-0010 A-1: tools/build.sh --windows, by a folder given and by --fetch (curl stood in for: no network) -------
+
+FAKE_CURL = """#!/bin/sh
+out=""
+while [ "$#" -gt 1 ]; do
+    case "$1" in --output) out=$2; shift ;; esac
+    shift
+done
+printf '%s\\n' "$1" > "$SAID"
+[ -n "$GIVEN" ] || exit 22
+cp "$GIVEN" "$out"
+"""
+
+
+def test_build_sh_windows_takes_the_package_from_a_folder_or_by_fetch_and_refuses_one_that_differs(tmp_path):
+    from test_bundle_windows import NAME, lock, package
+    given = str(tmp_path / "given")
+    digest = package(given)
+    plock = lock(tmp_path / "python.lock", digest)
+    out = str(tmp_path / "out")
+    top = bundle.windows_name(bundle.version_of(ROOT))
+    done = build_sh(tmp_path, "--windows", "--package", given, "--python-lock", plock, "--out", out)
+    assert done.returncode == 0, done.stderr
+    assert sorted(os.listdir(out)) == [top + ".zip"] and "the bundle: " in done.stdout
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "curl").write_text(FAKE_CURL)
+    (bin_ / "curl").chmod(0o755)
+    said = tmp_path / "said"
+    env = {"PATH": "%s:%s" % (bin_, os.environ.get("PATH", "")), "PYTHON": sys.executable, "HOME": str(tmp_path),
+           "LANG": "C", "SAID": str(said), "GIVEN": os.path.join(given, NAME)}
+    os.unlink(os.path.join(out, top + ".zip"))
+    fetch = ["sh", BUILD, "--windows", "--fetch", "--python-lock", plock, "--out", out]
+    done = subprocess.run(fetch, capture_output=True, text=True, env=env, timeout=600)
+    assert done.returncode == 0, done.stderr
+    assert said.read_text() == bundle.package_address(NAME, "3.99.1") + "\n"
+    assert os.path.isfile(os.path.join(out, ".fetched-windows", NAME)) and os.path.isfile(os.path.join(out, top + ".zip"))
+    assert "from the folder tools/build.sh --fetch filled" in done.stdout
+    package(str(tmp_path / "other"), {"python.exe": b"another"})
+    env["GIVEN"] = str(tmp_path / "other" / NAME)
+    done = subprocess.run(fetch, capture_output=True, text=True, env=env, timeout=600)
+    assert done.returncode == 2 and "differs from its line in the lock file" in done.stderr
+    assert not os.path.exists(os.path.join(out, ".fetched-windows", NAME))   # B-6: what was refused, removed
+    env["GIVEN"] = ""
+    done = subprocess.run(fetch, capture_output=True, text=True, env=env, timeout=600)
+    assert done.returncode == 2 and "%s could not be fetched from https://" % NAME in done.stderr
+    # the Linux bundles are not made by --windows
+    assert sorted(n for n in os.listdir(out) if not n.startswith(".")) == [top + ".zip"]

@@ -77,6 +77,13 @@ def adopt(s):
     s.child, s.started, s.started_wall = Child(), s.mono(), s.now()
 
 
+def last(wire_, s):
+    """The last beat sent; where none was, what the service said instead (ADR-0010 B-8: the next reading tells)."""
+    beats = wire_.beats()
+    assert beats, "no beat was sent; the service said: %s" % s.out.getvalue()[-3000:]
+    return beats[-1]
+
+
 def files(home):
     with open(service.engine_state(home), encoding="ascii") as handle:
         state = json.load(handle)
@@ -111,11 +118,11 @@ def test_every_beat_sends_the_engine_s_holes_and_the_flag_s_names_added_never_in
     adopt(s)
     s.send(force=True)
     lines, _more, _kept = service.engine_holes(home, os.getpid())
-    assert wire_.beats()[-1]["blind"] == [FLAG] + lines   # C-6: the flag's names before the engine's
+    assert last(wire_, s)["blind"] == [FLAG] + lines   # C-6: the flag's names before the engine's
     s.child.returncode = 0
     s.look()   # the child ended: the service's own word first, and the engine's holes no more
     s.send(force=True)
-    blind = wire_.beats()[-1]["blind"]
+    blind = last(wire_, s)["blind"]
     assert blind[0].startswith(service.NOT_RUNNING) and blind[1:] == [FLAG]
 
 
@@ -127,7 +134,7 @@ def test_the_list_is_bounded_as_the_beat_bounds_it_and_the_count_left_out_is_sai
     adopt(s)
     s.send(force=True)
     lines, more, _kept = service.engine_holes(home, os.getpid())
-    blind = wire_.beats()[-1]["blind"]
+    blind = last(wire_, s)["blind"]
     total = len(lines) + more + 1
     assert total > agent.LIST_MOST and len(blind) == agent.LIST_MOST
     assert blind[:-1] == ([FLAG] + lines)[:agent.LIST_MOST - 1]
@@ -286,7 +293,7 @@ def test_the_engine_s_writer_run_as_linux_names_its_start_holes_and_they_reach_t
     s = service.Supervisor(home, transport=wire_, out=io.StringIO())
     adopt(s)
     s.send(force=True)
-    blind = wire_.beats()[-1]["blind"]
+    blind = last(wire_, s)["blind"]
     for note in start:
         assert service.one_line(note) in blind, note
 
@@ -311,6 +318,7 @@ def test_holes_that_cease_to_be_readable_or_are_read_again_force_a_beat(tmp_path
     with open(service.engine_state(home), "w", encoding="ascii") as handle:
         handle.write("{")
     unread = step()
+    assert len(unread) == 1, s.out.getvalue()[-3000:]
     assert len(unread) == 1 and unread[0]["blind"][-1].startswith(service.HOLES_UNREAD)
     with open(service.engine_state(home), "wb") as handle:
         handle.write(good)

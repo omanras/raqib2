@@ -1,7 +1,7 @@
 """The agent's judging of its folder and files by their POSIX owner, modes and links (ADR-0004 A-4) - a fact of
 POSIX, collected on Linux alone by the gate's list (tools/gate.py, LINUX_ALONE; ADR-0001 D-6), which says so in its
-own line on any other system. On Windows the agent does not judge them and says so: tests/test_ingest_review.py
-holds that, on every system, with the system set as the agent reads it (agent.SYSTEM)."""
+own line on any other system. On Windows the agent judges them by their lists (ADR-0010 decision 3):
+tests/test_agent_windows.py holds that, on every system, with the system set as the agent reads it (agent.SYSTEM)."""
 
 import os
 
