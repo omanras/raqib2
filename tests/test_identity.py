@@ -202,11 +202,29 @@ def test_the_agent_says_the_address_of_its_own_connection_by_the_socket_s_word(m
         def setsockopt(self, *args):
             return None
 
+    asked = []
+
     def answer(end):
+        # The request is read whole - its head and the body its Content-Length says - before the answer, and the
+        # answer's end is said before the close: on Windows socketpair() is a TCP pair on the loopback, and a
+        # socket closed with bytes unread is reset (WinError 10054), not closed.
         data = b""
         while b"\r\n\r\n" not in data:
-            data += end.recv(65536)
+            more = end.recv(65536)
+            if not more:
+                break
+            data += more
+        head, _, body = data.partition(b"\r\n\r\n")
+        length = [int(value) for name, _, value in (line.partition(b":") for line in head.split(b"\r\n")[1:])
+                  if name.strip().lower() == b"content-length"]
+        while length and len(body) < length[0]:
+            more = end.recv(65536)
+            if not more:
+                break
+            body += more
+        asked.append(body)
         end.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        end.shutdown(socket.SHUT_WR)
         end.close()
 
     def connection(address, *args, **kwargs):
@@ -217,7 +235,7 @@ def test_the_agent_says_the_address_of_its_own_connection_by_the_socket_s_word(m
     monkeypatch.setattr(socket, "create_connection", connection)
     send = agent.transport_for("http://127.0.0.1:8443")
     assert send("POST", "http://127.0.0.1:8443/api/v1/beat", {}, b"{}") == (200, b"{}")
-    assert send.local == "192.0.2.33"
+    assert send.local == "192.0.2.33" and asked == [b"{}"]
 
 
 # --- E1, E2, A-4: the API takes it part by part, the store keeps it, the pages show it ----------------------------

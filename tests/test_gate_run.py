@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 import gate
 from conftest import CLEAN, ROOT, track_link
 
@@ -21,8 +23,35 @@ A_10 = [
 ]
 
 
+# ADR-0001 D-4: a test of the gate says which system it speaks of - the platform the gate reads (sys.platform, read
+# when it runs) set for it - with a case for Linux and a case for another system; none holds Linux's line elsewhere.
+SYSTEMS = ["linux", "win32"]
+TOOLS = os.path.join(ROOT, "tools")
+
+
 def check_lines(lines):
     return [line for line in lines if line.startswith(("ok ", "FAIL "))]
+
+
+def said_last(system):
+    """The lines the gate prints after A-10's and before its verdict on `system`: the line of openssl where this
+    machine has none, then the line of the tests collected on Linux alone where the system is not Linux."""
+    return [line for line in (gate.openssl_line(), gate.linux_alone_line(system)) if line is not None]
+
+
+def unseen_of(lines, system):
+    """A-10's lines, read before the lines said last on `system`, which are held here word for word."""
+    last = said_last(system)
+    assert lines[len(lines) - 1 - len(last):-1] == last
+    return lines[len(lines) - 1 - len(last) - len(A_10):len(lines) - 1 - len(last)]
+
+
+def program(root, system):
+    """tools/gate.py's main run as the program runs it, on `root`, the platform it reads set to `system` once its
+    modules are imported."""
+    code = ("import sys; sys.path.insert(0, %r); import gate; sys.platform = %r; sys.exit(gate.main([%r]))"
+            % (TOOLS, system, root))
+    return subprocess.run([sys.executable, "-c", code], capture_output=True)
 
 
 def engine_file():
@@ -42,10 +71,14 @@ def test_a_clean_tree_is_green_with_one_ok_line_per_check_in_order(make_tree, gr
     assert checks[5].endswith(": 3 passed in 0.01s")
 
 
-def test_the_lines_before_the_verdict_say_what_is_not_seen_word_for_word_one_each(make_tree, green_kwargs):
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_the_lines_before_the_verdict_say_what_is_not_seen_word_for_word_one_each(make_tree, green_kwargs,
+                                                                                  monkeypatch, system):
     for root in (make_tree(CLEAN), make_tree(CLEAN, track=False)):
-        code, lines = gate.gate(root, **green_kwargs)
-        unseen = lines[-1 - len(A_10):-1]
+        with monkeypatch.context() as patch:
+            patch.setattr(sys, "platform", system)
+            code, lines = gate.gate(root, **green_kwargs)
+        unseen = unseen_of(lines, system)
         assert unseen == list(gate.UNSEEN_LINES)
         for line, words in zip(unseen, A_10):
             assert line.startswith("not seen: " + words), line
@@ -96,9 +129,14 @@ def _raising_runner(root):
     raise OSError("a runner that breaks")
 
 
-def test_a_check_that_raises_is_that_check_failed_and_every_other_line_is_printed(make_tree, green_kwargs):
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_a_check_that_raises_is_that_check_failed_and_every_other_line_is_printed(make_tree, green_kwargs,
+                                                                                  monkeypatch, system):
     green_kwargs.update(reader=_RaisingReader(), runner=_raising_runner)
-    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    root = make_tree(CLEAN)
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", system)
+        code, lines = gate.gate(root, **green_kwargs)
     assert code == 1 and lines[-1] == "GATE: RED"
     checks = check_lines(lines)
     assert len(checks) == 7
@@ -106,7 +144,7 @@ def test_a_check_that_raises_is_that_check_failed_and_every_other_line_is_printe
     assert checks[5] == "FAIL " + gate.TITLE_F + ": the check raised OSError: a runner that breaks"
     for line in checks[:4] + checks[6:]:
         assert line.startswith("ok   "), line
-    assert lines[-1 - len(A_10):-1] == list(gate.UNSEEN_LINES)
+    assert unseen_of(lines, system) == list(gate.UNSEEN_LINES)
 
 
 def test_a_content_check_that_raises_is_that_check_failed(make_tree, green_kwargs, monkeypatch):
@@ -183,11 +221,28 @@ def test_gate_sh_runs_the_program_with_the_python_it_is_given(make_tree):
     assert out[-1] == "GATE: GREEN"
 
 
-def test_the_program_exits_one_and_ends_red_on_a_folder_that_is_not_a_checkout(make_tree):
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_the_program_exits_one_and_ends_red_on_a_folder_that_is_not_a_checkout(make_tree, system):
     root = make_tree({}, track=False)
-    done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gate.py"), root], capture_output=True)
+    done = program(root, system)
     out = done.stdout.decode("ascii").splitlines()
-    assert done.returncode == 1
+    assert done.returncode == 1, (out, done.stderr)
     assert out[-1] == "GATE: RED"
-    assert out[-1 - len(A_10):-1] == list(gate.UNSEEN_LINES)
+    assert unseen_of(out, system) == list(gate.UNSEEN_LINES)
     assert len(check_lines(out)) == 7
+
+
+@pytest.mark.parametrize("system", SYSTEMS + ["darwin"])
+def test_the_line_of_linux_alone_names_each_file_of_its_list_and_the_system_and_none_on_linux(system):
+    # ADR-0005 A-9, ADR-0001 D-6: the tests collected on Linux alone, each a file of this tree, said elsewhere
+    line = gate.linux_alone_line(system)
+    for path in gate.LINUX_ALONE:
+        assert os.path.isfile(os.path.join(ROOT, *path.split("/"))), path
+    if system == "linux":
+        assert line is None
+        return
+    assert line == ("not seen: the tests that need a POSIX shell and its signals, the server's tests of a fact of "
+                    "POSIX (a file's mode, an open input read as a file) and the agent's judging of its files by "
+                    "their POSIX owner and modes (tests/test_service.py, tests/test_install_linux.py, "
+                    "tests/test_bundle.py, tests/test_server_posix.py, tests/test_agent_posix.py) - collected on "
+                    "Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run on %s" % system)

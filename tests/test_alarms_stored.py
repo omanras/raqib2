@@ -20,13 +20,15 @@ from test_ingest import (ROOT, alarms, alpha, clock, console_of, enrolled, make_
 KINDS = ["watch", "tree", "finding", "note", "heartbeat", "hole", "note"]
 
 
-def chained(run, kinds, host="h.example"):
-    """Lines of one run of the engine, chained as its writer chains them: prev the digest of the line before."""
+def chained(run, kinds, host="h.example", said=None):
+    """Lines of one run of the engine, chained as its writer chains them: prev the digest of the line before;
+    said, by the place of a line (from 0), what that line says more."""
     lines, prev = [], event.FIRST
     for n, kind in enumerate(kinds, 1):
         obj = {"kind": kind, "n": n, "prev": prev, "watch": {"host": host, "run": run}}
         if kind in agent.ALARM_KINDS:
             obj["alarm"] = True
+        obj.update((said or {}).get(n - 1, {}))
         line = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("ascii")
         lines.append(line)
         prev = event.digest(line)
@@ -112,6 +114,32 @@ def test_a_run_of_both_kinds_keeps_the_alarms_alone_and_the_count_and_chain_valu
         assert [g["answer"] for g in broke] == ["counted", "counted", "taken"] and broke[2]["broken"] == "names"
         assert s.events(tenant, endpoint=name)[-1]["line"] == more[2]
         assert s.endpoint(tenant, name)["breaks"] == breaks + 1
+
+
+def test_a_line_that_says_alarm_true_is_an_alarm_of_its_endpoint_whatever_its_kind(url, tmp_path):
+    """ADR-0009 B-1 (ADR-0001 D-7): a line of a kind not known - a name the engine does not hold, or no name - that
+    says alarm: true is kept with its alarm set, counted among the tenant's alarms and shown with them, as a line of
+    a kind not known (its text whole); one of such a kind that says no alarm, or an alarm that is not true, is kept
+    whole (A-3) and is no alarm."""
+    with store.open_empty(url) as s:
+        a = fx.fill(s, tmp_path)
+        tenant, name = a["tenant"], a["endpoint"]
+        before = s.open_alarms(tenant)["events"]
+        alarmed = len(s.events(tenant, alarmed=True, limit=1000))
+        kinds = ["watch", "a-kind-nobody-knows", "a-kind-nobody-knows", "a-kind-nobody-knows", 7,
+                 "a-kind-nobody-knows"]
+        lines = chained("run-k", kinds, said={1: {"alarm": True}, 2: {"alarm": "true"}, 3: {"alarm": False},
+                                              4: {"alarm": True}})
+        got = send(s, tenant, name, "agent-run-k", lines)
+        assert [g["answer"] for g in got] == ["counted"] + ["taken"] * 5
+        assert [r["line"] for r in s.events(tenant, endpoint=name)[-5:]] == lines[1:]
+        now = s.events(tenant, alarmed=True, limit=1000)
+        assert [r["line"] for r in now[alarmed:]] == [lines[1], lines[4]]
+        assert s.open_alarms(tenant)["events"] == before + 2
+        for row, line in zip(now[alarmed:], (lines[1], lines[4])):
+            seen = web.shown(row)
+            assert seen["alarm"] is True and seen["line"] == line.decode("ascii")   # a line of a kind not known
+        assert web.shown(now[alarmed])["kind"] == "a-kind-nobody-knows"
 
 
 def test_a_digest_changed_dropped_added_or_doubled_on_the_way_is_a_break(url, tmp_path):

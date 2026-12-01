@@ -734,33 +734,91 @@ def test_an_agent_given_that_certificate_by_ca_is_taken_and_one_without_it_or_fo
         s.close()
 
 
-def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_bundle_built_here(tmp_path):
-    """The bundles made by the build from wheels of the tests' own (no network); install-agent.sh run whole on the
-    endpoint's with this Python as the root's /usr/bin/python3, its venv and its pip (--no-index); then the engine
-    at its pin answers from the venv made, the status says the endpoint waits unenrolled, and uninstall --purge
-    leaves nothing of ours."""
+# ADR-0001 D-5: the system's own Python, the one the install takes at the real root.
+SYSTEM_PYTHON = "/usr/bin/python3"
+
+
+def protection_of(path):
+    """What install-agent.sh's judged() says of a file outside a root of a test: None where the file, resolved, and
+    every folder above it are root's or the runner's and can be written by no other; else its words."""
+    p, runner = os.path.realpath(path), os.getuid()
+    while True:
+        st = os.stat(p)
+        if st.st_uid not in (0, runner):
+            return "%s is not root's" % p
+        if st.st_mode & 0o022:
+            return "%s can be written by others than root" % p
+        if p == os.sep:
+            return None
+        p = os.path.dirname(p)
+
+
+def real_python():
+    """ADR-0001 D-5: the Python given to the install as the root's /usr/bin/python3 - the system's own where one
+    fits (root's and written by no other, 3.11 or later, with venv and the pip it installs: the endpoint's bundle is
+    for any Python from 3.11), else this Python, whatever its path says."""
+    if os.path.isfile(SYSTEM_PYTHON) and protection_of(SYSTEM_PYTHON) is None:
+        probe = subprocess.run([SYSTEM_PYTHON, "-I", "-c", "import ensurepip, sys, venv; ensurepip.version(); "
+                                "sys.exit(0 if sys.version_info >= (3, 11) else 1)"], capture_output=True, timeout=60)
+        if probe.returncode == 0:
+            return SYSTEM_PYTHON
+    return sys.executable
+
+
+def built_agent_bundle(tmp_path):
     from test_bundle import repack
-    from raqib2 import engine
-    given, out, root = tmp_path / "wheels", tmp_path / "out", tmp_path / "root"
-    for folder in (given, out, root / "usr" / "bin"):
+    given, out = tmp_path / "wheels", tmp_path / "out"
+    for folder in (given, out):
         folder.mkdir(parents=True)
     for _name, _version, _role, dist in bundle.needed(ROOT)[0]:
         repack(dist, str(given))
-    folder = bundle.build(ROOT, str(out), [str(given)], None, say=lambda text: None,
-                          lock_path=str(tmp_path / "wheels.lock"))[0]
-    os.symlink(sys.executable, str(root / "usr" / "bin" / "python3"))
+    return bundle.build(ROOT, str(out), [str(given)], None, say=lambda text: None,
+                        lock_path=str(tmp_path / "wheels.lock"))[0]
+
+
+def runs_in(tmp_path, folder, root, outputs):
+    """The bundle's scripts, run as root says (a stand-in id), under the test's root, with no systemd."""
     uid = tmp_path / "uid"
     uid.write_text("0\n")
     Fx.write(root / "usr" / "bin" / "id", ID % {"uid": uid})
     env = {"PATH": "/usr/bin:/bin", "LANG": "C", "HOME": str(tmp_path)}
-    outputs = []
 
     def run(script, *args):
         done = subprocess.run(["sh", os.path.join(folder, script)] + list(args) + ["--root", str(root),
                               "--no-systemd"], capture_output=True, text=True, env=env, timeout=300)
         outputs.append(done.stdout + done.stderr)
         return done
+    return run
+
+
+def ours_left(root):
+    return [os.path.relpath(os.path.join(base, n), str(root)) for base, dirs, names in os.walk(str(root))
+            for n in dirs + names if "raqib2" in n]
+
+
+def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_bundle_built_here(tmp_path):
+    """The bundles made by the build from wheels of the tests' own (no network); install-agent.sh run whole on the
+    endpoint's with the real Python (real_python(): the system's own where one fits) as the root's
+    /usr/bin/python3, its venv and its pip (--no-index); then the engine at its pin answers from the venv made, the
+    status says the endpoint waits unenrolled, and uninstall --purge leaves nothing of ours. ADR-0001 D-5: where
+    that Python's path is not root's or can be written by others than root, the install's refusal is the right
+    answer, held in its own words, and nothing of ours is written."""
+    from raqib2 import engine
+    root = tmp_path / "root"
+    (root / "usr" / "bin").mkdir(parents=True)
+    folder = built_agent_bundle(tmp_path)
+    python3 = real_python()
+    os.symlink(python3, str(root / "usr" / "bin" / "python3"))
+    outputs = []
+    run = runs_in(tmp_path, folder, root, outputs)
     done = run("install-agent.sh", "--server", "https://console.example", "--later")
+    refusal = protection_of(python3)
+    if refusal is not None:
+        assert done.returncode == 2 and done.stderr.splitlines()[-1] == (
+            "raqib2 install-agent: refused: the system's Python, %s: %s" % (root / "usr" / "bin" / "python3",
+                                                                          refusal)), done.stderr
+        assert not ours_left(root) and not [text for text in outputs if FAULT in text]
+        return
     assert done.returncode == 0, done.stderr
     python = str(root / "opt" / "raqib2" / "agent" / "bin" / "python")
     said = subprocess.run([python, "-I", "-m", "raqib", "--version"], capture_output=True, text=True, timeout=60)
@@ -775,6 +833,28 @@ def test_an_endpoint_install_whole_with_the_real_python_its_venv_and_pip_from_a_
                   for n in dirs + names)
     assert not [path for path in left if "raqib2" in path], left
     assert not [text for text in outputs if FAULT in text]
+
+
+def test_a_python_outside_the_root_whose_path_others_can_write_is_refused_in_the_install_s_words(tmp_path):
+    """ADR-0001 D-5, as GitHub's runner showed it: the root's /usr/bin/python3 a link to a Python outside the root
+    whose path can be written by others than root - here a file of the test's own in a folder open to all - is
+    refused before it is run, in the install's own words, and nothing of ours is written."""
+    root, elsewhere = tmp_path / "root", tmp_path / "tool-cache"
+    for made in (root / "usr" / "bin", elsewhere):
+        made.mkdir(parents=True)
+    python3 = elsewhere / "python3"
+    python3.write_text("#!/bin/sh\nexit 9\n")
+    os.chmod(str(python3), 0o755)
+    os.chmod(str(elsewhere), 0o777)
+    os.symlink(str(python3), str(root / "usr" / "bin" / "python3"))
+    refusal = protection_of(str(python3))
+    assert refusal is not None and refusal.endswith(" can be written by others than root")
+    outputs = []
+    done = runs_in(tmp_path, built_agent_bundle(tmp_path), root, outputs)(
+        "install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 2 and done.stderr.splitlines()[-1] == (
+        "raqib2 install-agent: refused: the system's Python, %s: %s" % (root / "usr" / "bin" / "python3", refusal))
+    assert not ours_left(root) and not [text for text in outputs if FAULT in text]
 
 
 def test_a_run_whose_openssl_fails_leaves_no_key_and_a_folder_of_the_configuration_open_to_others_is_refused(fx):

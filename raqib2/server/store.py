@@ -2452,8 +2452,9 @@ class Store:
         host, erun, n, prev, obj, why = _read_line(raw)
         kind_ = obj.get("kind") if obj is not None and why is None else None
         kind_ = kind_ if isinstance(kind_, str) and 0 < len(kind_) <= WORD else None
-        alarm = (1 if obj.get("alarm") is True and kind_ in event.KINDS else 0) if (   # A-3: a kind not known is a
-            obj is not None and why is None) else None                                  # line, not a finding
+        # B-1 (ADR-0001 D-7): a line that says alarm: true is an alarm of its endpoint whatever its kind - a kind
+        # not known among them, shown as a line of a kind not known (web.shown(); A-3)
+        alarm = (1 if obj.get("alarm") is True else 0) if obj is not None and why is None else None
         ekey = name_key(endpoint)
         rkey = run_key(host, erun) if why is None else None
         if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant,

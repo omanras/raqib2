@@ -72,9 +72,12 @@ ENGINE_NOT_CHECKED = (
     "engine/ALLOWED are held by check (c); the engine's files against BASE.sha256 by a test of the tests' run"
 )
 UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
-# ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; elsewhere the gate
-# says so in a line of its own (tests/conftest.py reads LINUX_ALONE).
-LINUX_ALONE = ("tests/test_service.py", "tests/test_install_linux.py", "tests/test_bundle.py")
+# ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; ADR-0001 D-6: so are
+# the server's tests of a fact of POSIX (a file's mode, an open input read as a file) and the agent's judging of its
+# files by their POSIX owner and modes. Elsewhere the gate says so in a line of its own (tests/conftest.py reads
+# LINUX_ALONE).
+LINUX_ALONE = ("tests/test_service.py", "tests/test_install_linux.py", "tests/test_bundle.py",
+               "tests/test_server_posix.py", "tests/test_agent_posix.py")
 
 
 def linux_alone_line(system=None):
@@ -82,8 +85,10 @@ def linux_alone_line(system=None):
     system = sys.platform if system is None else system
     if system.startswith("linux"):
         return None
-    return ("not seen: the tests that need a POSIX shell and its signals (%s) - collected on Linux alone (ADR-0005 "
-            "A-9), not run on %s" % (", ".join(LINUX_ALONE), system))
+    return ("not seen: the tests that need a POSIX shell and its signals, the server's tests of a fact of POSIX (a "
+            "file's mode, an open input read as a file) and the agent's judging of its files by their POSIX owner "
+            "and modes (%s) - collected on Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run on %s"
+            % (", ".join(LINUX_ALONE), system))
 
 OPENSSL = "/usr/bin/openssl"   # ADR-0005 C-8: the system's own, which install-server.sh --self-signed takes
 

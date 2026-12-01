@@ -5,9 +5,7 @@ here from the key the page showed, by RFC 6238; the server's key is made at the 
 vector's runs on SQLite and on each database RAQIB2_TEST_DATABASES names; none skips."""
 
 import base64
-import os
 import re
-import stat
 
 from raqib2 import cli
 from raqib2.server import api, copy, store, web, words
@@ -366,12 +364,8 @@ def test_the_server_s_own_command_and_the_server_s_key_a_file_of_its_own(url, tm
         path = tmp_path / "factor.key"
         assert cli.main(["server", "factor-key", "--make", str(path)]) == 0
         held = path.read_bytes()
-        assert stat.S_IMODE(os.stat(str(path)).st_mode) == 0o600 and web.factor_key_read(str(path)) == held.strip()
+        assert web.factor_key_read(str(path)) == held.strip()   # its mode, 0600: tests/test_server_posix.py
         assert cli.main(["server", "factor-key", "--make", str(path)]) == 0 and path.read_bytes() == held
-        os.chmod(str(path), 0o644)
-        capsys.readouterr()
-        assert cli.main(["server", "run", "--db", url, "--factor-key", str(path)]) == 2
-        assert "0600 at most" in capsys.readouterr().err
         bare = client(web.app(s))   # a console given no key
         assert typed(bare, "alpha-admin").status_code == 303
         page = bare.get("/second-factor")
