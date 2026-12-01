@@ -468,7 +468,7 @@ def at_once(calls):
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
+        t.join(120)
     return out
 
 

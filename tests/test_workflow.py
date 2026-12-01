@@ -209,7 +209,8 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
         "- name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)",
         always, BUILD_WINDOWS,
         "- name: The rig - the bundle unpacked and run by its own Python, two folders cut and judged; installed as "
-        "the service, read, its child ended and started again, stopped, uninstalled and purged (ADR-0010 A-5, C-6)",
+        "the service, read, its child ended and started again, stopped, uninstalled and purged; the console's script "
+        "for Windows run against a console on loopback (ADR-0010 A-5, C-6, F-4)",
         always, RIG]
     assert "continue-on-error" not in TEXT   # the job is red where any step is
     assert lines[gate_run - 1] == "- name: The gate"   # the gate's step as it was

@@ -596,8 +596,16 @@ def test_on_windows_the_child_is_held_in_a_job_and_ended_at_once_where_it_cannot
     refused.start()
     assert refused.child is None and children[1].code == 1 and refused.deaths == 1
     assert ("it could not be held in a job of the system's that ends it with the service: AssignProcessToJobObject "
-            "answered 5; it was ended at once") in out.getvalue()
+            "answered 5; it was seen ended") in out.getvalue()
+    assert not refused.unended and not refused.stopping
     assert service.Supervisor(str(tmp_path)).job is None or service.HARD_END   # Linux: the unit's cgroup ends it
+    # G-8: a child not seen ended is said as that, and the service stops with a failure (EXIT_NOT_ENDED)
+    monkeypatch.setattr(service.subprocess, "Popen", lambda *a, **k: children.append(Child(ends=False)) or children[-1])
+    stubborn = service.Supervisor(str(tmp_path), out=out, job=Job("AssignProcessToJobObject answered 5"),
+                                  version=lambda: service.carried.VERSION)
+    stubborn.start()
+    assert stubborn.child is None and stubborn.unended and stubborn.stopping and children[2].code is None
+    assert "it was NOT seen ended in %d s: the service stops, with a failure" % service.STOP_WAIT in out.getvalue()
 
 
 def test_at_a_stop_a_hard_end_not_seen_is_said_and_kept(monkeypatch, tmp_path):
@@ -665,3 +673,15 @@ def test_the_runner_takes_its_home_from_its_command_alone(monkeypatch, tmp_path,
         assert "its home was not given by --home in its command" in capsys.readouterr().err
     args = cli.parser().parse_args(["agent", "service", "run", "--home", STATE])
     assert args.action == "run" and args.home == STATE
+
+
+
+@pytest.mark.parametrize("path", ["C:\\NUL", "C:\\a\\con.txt", "C:\\COM1", "C:\\x\\lpt9.log", "C:\\Aux", "C:\\prn.a.b"])
+def test_a_part_that_is_one_of_the_system_s_device_names_is_refused(path):
+    # G-8
+    assert winsvc.drive_path(path) is None
+
+
+@pytest.mark.parametrize("path", ["C:\\console", "C:\\COM10", "C:\\nully", "C:\\Program Files\\Raqib2"])
+def test_a_name_that_only_begins_as_a_device_s_is_taken(path):
+    assert winsvc.drive_path(path) == path

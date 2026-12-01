@@ -84,7 +84,7 @@ def test_nothing_outside_the_server_imports_it_but_the_command_s_own_entry():
             if server:
                 assert os.path.basename(path) == "cli.py" and node not in top, (path, server)
     done = subprocess.run([sys.executable, "-I", "-S", "-c", "import sys; sys.path.insert(0, %r); "
-                           "from raqib2 import cli; cli.main(['--version'])" % ROOT], capture_output=True, text=True)
+                           "from raqib2 import cli; cli.main(['--version'])" % ROOT], capture_output=True, text=True, timeout=300)
     assert done.stdout.startswith("raqib2 "), done.stderr
 
 
@@ -136,5 +136,5 @@ def test_gate_sh_is_one_line_to_gate_py():
 
 
 def test_gate_sh_is_executable_in_the_tree():
-    done = subprocess.run(["git", "-C", ROOT, "ls-files", "-s", "tools/gate.sh"], capture_output=True, text=True)
+    done = subprocess.run(["git", "-C", ROOT, "ls-files", "-s", "tools/gate.sh"], capture_output=True, text=True, timeout=300)
     assert done.stdout.startswith("100755 "), done.stdout

@@ -18,6 +18,11 @@
 # service, read as running under LocalSystem with our command and mark, the engine's events file seen to grow,
 # `agent status` read, the child ended and seen started again, the service stopped, uninstalled, its name asked
 # again and answered as not there, and purged; an uninstall is attempted at the end whatever failed before.
+# ADR-0010 F-4: the rig's third part follows in the same step - a console run on the machine's own loopback by the
+# server's own commands with a certificate of the rig's own (made by Git's openssl), a token made in its store, the
+# script for Windows as the console's maker makes it run by cmd /c (the system's curl, certutil and tar), the
+# endpoint read from the store as enrolled, heard, its system said and its lines counted, then purged; where the
+# console cannot be run there, that is said as not a pass and a stand of the rig's own serves the bundle.
 # ADR-0010 B-8: those two steps run whether the gate's step was green or red, and the job is red where any is.
 name: gate
 
@@ -90,6 +95,6 @@ jobs:
       - name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)
         if: success() || failure()
         run: PYTHON=python sh tools/build.sh --windows --fetch
-      - name: The rig - the bundle unpacked and run by its own Python, two folders cut and judged; installed as the service, read, its child ended and started again, stopped, uninstalled and purged (ADR-0010 A-5, C-6)
+      - name: The rig - the bundle unpacked and run by its own Python, two folders cut and judged; installed as the service, read, its child ended and started again, stopped, uninstalled and purged; the console's script for Windows run against a console on loopback (ADR-0010 A-5, C-6, F-4)
         if: success() || failure()
         run: python tests/windows_rig.py

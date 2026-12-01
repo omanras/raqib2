@@ -445,7 +445,7 @@ def test_writers_at_once_are_one_after_another_and_no_line_is_judged_against_a_s
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(120)
         assert failures == []
         rows = s.events(tenant)
         assert [r["seq"] for r in rows] == list(range(1, 25))
@@ -665,7 +665,7 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(120)
         assert got.count(tenant) == 1 and len(got) == 6
         assert len(s.accounts(tenant)) == 1 and len(s.record(tenant)) == 1
 
@@ -750,7 +750,7 @@ def test_attempts_at_once_cannot_all_pass(url):
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(120)
         assert waits.count(0) == 3 and waits.count(5) == 7
 
 
@@ -826,6 +826,7 @@ WALK = {
     "findings_count": "the second's own counts",
     "token_good": "the first's token, judged under the second, is not good; then the second's own is",
     "machine_token": "the first's token for a machine, asked under the second by its script's digest, is not found",
+    "windows_token": "the first's token for a Windows machine, asked under the second by its digest, is not found",
     "token_fetched": "the first's token, fetched under the second, is refused; the first's count is unchanged",
     # ADR-0008
     "tenant_signing": "the installation's: a suffix finds its own tenant's id, and nothing else of any",
@@ -1019,6 +1020,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("token_good", lambda: s.token_good(b, "66" * 32, fx.at(0, 50))) is False   # used once: spent
         # ADR-0007 A-6, A-7: the first's token, asked or fetched under the second, is not found and not counted
         assert walk("machine_token", lambda: s.machine_token(b, a["token"], at9)) is None
+        assert walk("windows_token", lambda: s.windows_token(b, a["token"], at9)) is None   # ADR-0010 F-2
         assert isinstance(walk("token_fetched", lambda: s.token_fetched(b, a["token"], at9, ("x", "a fetch"))),
                           store.Refused)
         assert walk("passed", lambda: s.passed(b)) is None

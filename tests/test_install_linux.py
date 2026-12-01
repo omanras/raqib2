@@ -510,7 +510,7 @@ def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(pa
             assert code.count("curl") == 1 and "--windows" in text
             continue
         assert word not in text, word
-    done = subprocess.run(["sh", "-n", path], capture_output=True, text=True)
+    done = subprocess.run(["sh", "-n", path], capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr
     if path.endswith("build.sh"):
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
@@ -1030,6 +1030,54 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert gone.returncode == 0 and not placed.parent.exists()
 
 
+def test_install_server_places_the_windows_bundle_beside_the_linux_one_or_says_it_carries_none(fx, tmp_path):
+    # ADR-0010 F-3: placed where root alone writes, held to its digest and to the server's bundle's list
+    from test_windows_console import windows_zip
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.3.0-linux-agent", str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    assert ("this server's bundle carries no Windows endpoint's bundle: Windows cannot be added from this console"
+            in done.stdout)
+    path = tmp_path / "win" / (bundle.windows_name("0.3.0") + ".zip")
+    path.parent.mkdir()
+    path.write_bytes(windows_zip("0.3.0"))
+    digest = bundle.carry_windows(str(path), "0.3.0", str(fx.bundles["server"]))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 0, done.stderr
+    placed = fx.at("opt", "raqib2", "bundles", path.name)
+    assert placed.read_bytes() == path.read_bytes() and mode(placed) == 0o644 and mode(placed.parent) == 0o755
+    assert (placed.parent / (path.name + ".sha256")).read_text().split()[0] == digest
+    assert "the Windows endpoint's bundle of this number: placed beside it" in done.stdout and digest in done.stdout
+    gone = fx.run("uninstall.sh", "server")
+    assert gone.returncode == 0 and not placed.parent.exists()
+
+
+def test_install_server_refuses_a_windows_bundle_of_another_number_or_not_its_digest(fx, tmp_path):
+    from test_windows_console import windows_zip
+    bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.3.0-linux-agent", str(fx.bundles["server"]))
+    endpoint = fx.bundles["server"] / "endpoint"
+    data = windows_zip("0.3.0")
+    name = bundle.windows_name("0.3.0") + ".zip"
+    (endpoint / name).write_bytes(data)
+    (endpoint / (name + ".sha256")).write_text("%s  %s\n" % ("00" * 32, name))
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "the Windows endpoint's bundle does not match its digest" in done.stderr
+    (endpoint / (name + ".sha256")).write_text("%s  %s\n" % (hashlib.sha256(data).hexdigest(), name))
+    (endpoint / "raqib2-0.3.0-windows-agent-x64-another.zip").write_bytes(data)   # G-7: two are refused
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "carries more than one Windows endpoint's bundle" in done.stderr
+    (endpoint / "raqib2-0.3.0-windows-agent-x64-another.zip").unlink()
+    (endpoint / name).rename(endpoint / "raqib2-0.2.0-windows-agent-x64.zip")
+    fx.sums("server")
+    done = server(fx)
+    assert done.returncode == 2 and "raqib2-0.2.0-windows-agent-x64.zip, is not of its number 0.3.0" in done.stderr
+    assert not fx.at("opt", "raqib2", "bundles").exists()
+
+
 def test_install_server_refuses_a_bundle_folder_not_its_own_another_number_or_not_its_digest(fx):
     bundle.carry_endpoint(str(fx.bundles["agent"]), "raqib2-0.2.0-linux-agent", str(fx.bundles["server"]))
     fx.sums("server")
@@ -1091,7 +1139,7 @@ class Machine:
         subprocess.run(["/usr/bin/openssl", "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt",
                         "ec_paramgen_curve:prime256v1", "-nodes", "-sha256", "-days", "2", "-subj",
                         "/CN=console.example", "-addext", "subjectAltName=DNS:console.example", "-keyout",
-                        str(self.key), "-out", str(self.cert)], check=True, capture_output=True)
+                        str(self.key), "-out", str(self.cert)], check=True, capture_output=True, timeout=300)
         self.seen = {name: tmp_path / ("seen-" + name) for name in ("args", "token", "token_mode", "ca")}
         self.bundles = self.serve_bundle(install=True)
         self.url = "sqlite:///" + str(tmp_path / "console.db")

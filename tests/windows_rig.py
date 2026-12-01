@@ -31,15 +31,46 @@ The rig's second part (ADR-0010 C-6), from the bundle the first part unpacked, t
    (a reading of the processes that failed is never read as none: D-5);
 10. `app agent uninstall`; the name asked again and answered as not there (1060); `app agent uninstall --purge` and
    the state's folder gone. Where anything before failed, an uninstall with --purge is still attempted at the end, so
-   that the machine is left clean. Each bound is said; the whole is within about four minutes."""
+   that the machine is left clean. Each bound is said; the whole is within about four minutes.
+
+The rig's third part (ADR-0010 F-4), after the second, in the same step: the console's command for Windows read on
+the machine's own loopback, a stand for the measurement - the server is not built or supported for Windows, and
+the rig says so in its first line.
+11. a certificate of the rig's own in the shape packaging/linux/install-server.sh --self-signed makes (EC P-256, not
+   an authority, serverAuth; G-5), made by Git's openssl for the name localhost alone; the Windows bundle and its
+   .sha256 put in a folder of bundles; the system's curl, by that certificate, asked for the same server as
+   https://127.0.0.1:<port>/ - a name the certificate does not hold - read as refused;
+12. a store (SQLite, in the rig's folder) made by the server's own `server init`, and a console run by `server run`
+   on 127.0.0.1 at a free port with that certificate and that folder, each a child of this Python; the console
+   read as answering within CONSOLE_BOUND seconds;
+13. by the store's own methods, tenant first (said as the way taken - plainer than the pages over TLS with a session
+   and the value against forged posts, and it writes what the page writes): the first administrator, from the code
+   init printed, and a token for one machine, one use, one hour, made for Windows;
+14. the script made by the console's own maker (machine.windows_script) from the certificate and the bundle as the
+   console reads them, for the address localhost - which the page does not offer (ADR-0007 A-1: no loopback) -
+   written to a file and run by `cmd /c`, at most SCRIPT_BOUND seconds (past it its whole tree of processes ended by
+   taskkill /T /F): each of its lines said, and no folder of its name left under the folder for programs, read from
+   the disk (G-7);
+15. from the store, by its own tenant-first methods: the endpoint enrolled, heard with a beat, its identity's system
+   said (windows), its run's lines counted within LINES_MOST, each within HEARD_BOUND seconds; then the bundle's
+   `uninstall --purge` (always, at the end), the console ended on every way out, the rig's folder removed.
+Where the console cannot be started, the reason is said in a line that is NOT a pass, and a stand of the rig's own
+(HTTPS on loopback with the same certificate, serving the bundle alone to the token) serves a script made for it
+that installs with --later: the script's own steps are still read."""
 
 import hashlib
+import http.server
 import json
 import os
 import re
+import secrets
+import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -59,6 +90,14 @@ EVENTS_BOUND, CHILD_BOUND, STOP_BOUND = 60, 120, 60     # seconds each is waited
 GONE_BOUND, AGAIN_BOUND = 30, 60                        # D-2: the child gone with the service; the service again
 TEXT_SAID = 3000                                        # D-5: characters of the service's text file said
 WATCH = " engine watch "                               # the child's command, as the service gives it
+
+# the third part (ADR-0010 F-4)
+OPENSSL = (r"C:\Program Files\Git\usr\bin\openssl.exe", r"C:\Program Files\Git\mingw64\bin\openssl.exe")
+MSYS = {"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"}   # as the second probe: no conversion of /CN=...
+CONSOLE_BOUND, SCRIPT_BOUND, HEARD_BOUND = 60, 360, 150         # seconds each is waited for at most
+LINES_MOST = 5000                                               # the bound the endpoint's lines are counted within
+ORGANISATION = "Rig organisation"
+SCRIPT_SAID = "raqib2 add-machine: "
 
 
 def reading(out):
@@ -243,6 +282,15 @@ def main():
     second_part(top, say, run)
     print("the rig's second part: %s" % ("as expected" if len(failed) == first else "NOT as expected: " + "; ".join(
         failed[first:])))
+    second = len(failed)
+    try:
+        third_part(top, place, say, run, version)
+    finally:
+        print("the rig's third part: %s" % ("as expected" if len(failed) == second else "NOT as expected: " +
+                                            "; ".join(failed[second:])))
+        shutil.rmtree(place, ignore_errors=True)
+        say("the rig's folder removed", "gone" if not os.path.lexists(place) else "NOT gone",
+            not os.path.lexists(place))
     return 1 if failed else 0
 
 
@@ -386,6 +434,317 @@ def second_part(top, say, run):
             done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
             say("at the end, after a failure: uninstall --purge, so that the machine is left clean", words(*done),
                 done[0] == 0)
+
+
+
+# --- the third part (ADR-0010 F-4) ------------------------------------------------------------------------------
+
+CERTIFICATE_CONFIG = ("[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = localhost\n[ext]\n"
+                      "basicConstraints = critical,CA:FALSE\nkeyUsage = critical,digitalSignature\n"
+                      "extendedKeyUsage = serverAuth\nsubjectAltName = DNS:localhost\nsubjectKeyIdentifier = hash\n"
+                      "authorityKeyIdentifier = keyid:always\n")   # G-5: as install-server.sh --self-signed writes it
+
+
+def certificate_args(openssl, config, key, cert):
+    """G-5: Git's openssl, as packaging/linux/install-server.sh --self-signed runs the system's: an EC P-256 key and a
+    certificate made for itself, not an authority, for serving, by the configuration above (for two days here)."""
+    return [openssl, "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+            "-sha256", "-days", "2", "-config", config, "-extensions", "ext", "-keyout", key, "-out", cert]
+
+
+def code_of(out):
+    """The one-time code `server init` printed: its last line, of its form; None where there is none."""
+    lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
+    return lines[-1] if lines and re.match(r"[A-Za-z0-9_-]{20,64}\Z", lines[-1]) else None
+
+
+def sqlite_url(path):
+    return "sqlite:///" + path.replace("\\", "/")
+
+
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def script_lines(out):
+    """The script's own lines among what `cmd /c` printed: (its steps said, whether it ended installed, whether its
+    folder was removed)."""
+    lines = [line.strip() for line in (out or "").splitlines()]
+    own = [line[len(SCRIPT_SAID):] for line in lines if line.startswith(SCRIPT_SAID)]
+    removed = any(line.startswith("8. its folder removed") for line in own) and not any(
+        "could NOT be removed" in line for line in own)
+    return own, "installed" in own, removed
+
+
+def endpoint_read(rows, count, since=None):
+    """The console's word, from its store, on the one endpoint the script installed: [(what, answer, good)]. since:
+    when the console first had it heard (its enrolment, or what came soon after): heard again after it - a beat or
+    its lines, sent by the service - not the enrolment alone."""
+    rows = rows if isinstance(rows, list) else None
+    one = rows[0] if rows is not None and len(rows) == 1 else None
+    said = [("the endpoint enrolled", "%s endpoint(s)" % ("NOT read" if rows is None else len(rows)), one is not None)]
+    if one is None:
+        return said
+    beat = one.get("beat")
+    heard = one.get("heard")
+    said.append(("the endpoint heard again by the service, with its beat", "heard at %s (first at %s), a beat of %s s"
+                 % (heard, since, beat), bool(heard) and isinstance(beat, int) and beat > 0 and (
+                     since is None or str(heard) > str(since))))
+    said.append(("its identity said: its system", "%s" % one.get("os"), one.get("os") == "windows"))
+    said.append(("its run's lines counted, within %d" % LINES_MOST, "%s" % count,
+                 isinstance(count, int) and 0 < count <= LINES_MOST))
+    return said
+
+
+class Stand(http.server.BaseHTTPRequestHandler):
+    """F-4's fallback: the bundle alone, to the token alone, on loopback over TLS; nothing else of the disk."""
+    data, token = b"", ""
+
+    def do_GET(self):
+        good = (self.path == "/api/v1/bundle?system=windows" and
+                self.headers.get("Authorization", "") == "Bearer " + self.token)
+        body = self.data if good else b'{"error": "no bundle"}'
+        self.send_response(200 if good else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def stand_started(cert, key, data, token):
+    Stand.data, Stand.token = data, token
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def answering(port, cert, process=None):
+    """The console answers over TLS, verified by its own certificate for localhost; False where its process ended."""
+    if process is not None and process.poll() is not None:
+        return False
+    try:
+        context = ssl.create_default_context(cafile=cert)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname="localhost"):
+                return True
+    except (OSError, ssl.SSLError):
+        return False
+
+
+def third_part(top, place, say, run, version):
+    """ADR-0010 F-4, G-5, G-7: the console's command for Windows read on the machine's own loopback; an uninstall
+    with --purge always at the end, the console ended on every way out, the script's folder looked for on the disk."""
+    sys.path[:0] = [p for p in (ROOT, os.path.join(ROOT, "engine")) if p not in sys.path]
+    from raqib2.server import machine, store, web, words
+    say("the console on Windows", "run here as a stand for the measurement: the server is not built or supported for "
+        "Windows (ADR-0010 F-4)", True)
+    python = os.path.join(top, "python", "python.exe")
+    system = os.path.join(os.environ.get("SystemRoot", ""), "System32")
+    programs = os.environ.get("ProgramFiles", "")
+    work = os.path.join(place, "console")
+    bundles = os.path.join(work, "bundles")
+    os.makedirs(bundles)
+    openssl = next((path for path in OPENSSL if os.path.isfile(path)), None)
+    if openssl is None:
+        say("Git's openssl, to make the rig's certificate", "none found: the third part cannot be run", False)
+        return
+    key, cert, config = (os.path.join(work, name) for name in ("key.pem", "cert.pem", "certificate.cnf"))
+    with open(config, "w", encoding="ascii", newline="\n") as handle:
+        handle.write(CERTIFICATE_CONFIG)
+    done = subprocess.run(certificate_args(openssl, config, key, cert), capture_output=True, text=True, timeout=60,
+                          env=dict(os.environ, **MSYS))
+    say("a certificate of the rig's own in the shape install-server.sh --self-signed makes (EC P-256, not an "
+        "authority, serverAuth) for localhost alone, by Git's openssl", "exit %d %s" % (
+            done.returncode, done.stderr.strip()[-200:] if done.returncode else ""), done.returncode == 0)
+    if done.returncode != 0:
+        return
+    name = machine.windows_name(version) + machine.WINDOWS_END
+    shutil.copyfile(os.path.join(ROOT, "dist", name), os.path.join(bundles, name))
+    with open(os.path.join(bundles, name), "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()
+    with open(os.path.join(bundles, name + ".sha256"), "w", encoding="ascii", newline="\n") as handle:
+        handle.write("%s  %s\n" % (digest, name))
+    facts = machine.certificate_facts(cert)
+    found = machine.windows_bundle(bundles)   # the reading the console makes at its start
+    say("the Windows bundle and its digest in the folder of bundles, read as the console reads it",
+        "SHA-256 %s, %d bytes" % (found["digest"], len(found["data"])), found["digest"] == digest)
+    say("the certificate read as the console reads it: made for itself, its names", "%s, %s" % (
+        facts and facts.get("self_issued"), facts and facts.get("names")),
+        bool(facts) and facts.get("self_issued") is True and facts.get("names") == ["localhost"])
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([ROOT, os.path.join(ROOT, "engine")]))
+    url = sqlite_url(os.path.join(work, "store.db"))
+    console, s, token, port, log = None, None, None, free_port(), os.path.join(work, "console.log")
+    reason, stand = None, None
+    try:
+        try:
+            done = subprocess.run([sys.executable, "-m", "raqib2.cli", "server", "init", "--db", url,
+                                   "--organisation", ORGANISATION], capture_output=True, text=True, timeout=120,
+                                  env=env, cwd=work)
+            code = code_of(done.stdout)
+            say("the store made by `server init` (SQLite, in the rig's folder)", "exit %d, a one-time code: %s" % (
+                done.returncode, "printed" if code else "NOT printed: " + done.stderr.strip()[-300:]),
+                done.returncode == 0 and bool(code))
+            if done.returncode != 0 or not code:
+                reason = "the store could not be made"
+            else:
+                s = store.open(url)
+                t = web.seconds(web.now())
+                password, salt = secrets.token_urlsafe(16), secrets.token_hex(web.SALT_BYTES)
+                made = s.first_run_take(store.digest_of(code), "rig-admin", web.kdf(), salt,
+                                        web.password_digest(password, salt), web.written(t),
+                                        ("rig-admin", "first run: the first administrator made"))
+                tenant, secret = made["tenant"], secrets.token_urlsafe(32)
+                s.token_add(tenant, store.digest_of(secret), web.written(t + 3600), 1, web.written(t),
+                            ("rig-admin", words.record_machine_token(store.digest_of(secret)[:web.MARK], "windows",
+                                                                      "localhost")), address="localhost")
+                token = "%s.%s" % (tenant, secret)
+                held = s.windows_token(tenant, store.digest_of(secret), web.written(t))
+                say("by the store's own methods, tenant first: the first administrator and a token for one Windows "
+                    "machine, one use, one hour", "made; the token held: %s" % bool(held), bool(held))
+                with open(log, "wb") as out:
+                    console = subprocess.Popen([sys.executable, "-m", "raqib2.cli", "server", "run", "--db", url,
+                                                "--listen", "127.0.0.1:%d" % port, "--cert", cert, "--key", key,
+                                                "--bundles", bundles], stdout=out, stderr=subprocess.STDOUT,
+                                               env=env, cwd=work)
+                began = time.monotonic()
+                while not answering(port, cert, console) and time.monotonic() - began < CONSOLE_BOUND:
+                    if console.poll() is not None:
+                        break
+                    time.sleep(1)
+                if answering(port, cert, console):
+                    say("the console run by `server run` on 127.0.0.1 with the rig's certificate, within %d s" %
+                        CONSOLE_BOUND, "answering after %.0f s" % (time.monotonic() - began), True)
+                else:
+                    with open(log, "rb") as handle:
+                        said = handle.read()[-600:].decode("ascii", "replace")
+                    reason = "the console did not answer within %d s (%s): %s" % (CONSOLE_BOUND, "ended %s" % (
+                        console.poll()) if console.poll() is not None else "still running",
+                        " ; ".join(said.splitlines()))
+        except Exception as exc:   # said, never passed: the stand is used
+            reason = "the console could not be started: %s (%s)" % (str(exc)[:300], type(exc).__name__)
+        if reason is None:
+            script = machine.windows_script("localhost", port, facts, found, token)
+        else:
+            say("the console on Windows", "NOT started: %s; the rig's own stand serves the bundle instead, and the "
+                "script installs with --later" % reason, False)
+            token = token or "%s.%s" % ("0" * 32, secrets.token_urlsafe(32))
+            stand = stand_started(cert, key, found["data"], token)
+            port = stand.server_address[1]
+            script = machine.windows_script("localhost", port, facts, found, token, later=True)
+        # G-5: the system's curl, by that certificate, asked for the same server by a name it does not hold: refused
+        refused = os.path.join(work, "refused.out")
+        done = run([os.path.join(system, "curl.exe")] + name_not_held_args(cert, refused, port), work, 60)
+        say("the system's curl by the certificate, asked for https://127.0.0.1:<port>/ - a name the certificate does "
+            "not hold", "exit %d: %s" % (done[0], " ; ".join(done[2].splitlines())[-300:]), done[0] not in (0, -1))
+        path = os.path.join(place, machine.WINDOWS_SCRIPT_NAME)
+        with open(path, "wb") as handle:
+            handle.write(script.encode("ascii"))
+        say("the script made by the console's maker for localhost%s, written to a file" % (
+            "" if stand is None else " and the stand"), "%d bytes, SHA-256 %s" % (
+            len(script), hashlib.sha256(script.encode("ascii")).hexdigest()), True)
+        code, out, err, ended = run_bounded([os.path.join(system, "cmd.exe"), "/c", path], place, SCRIPT_BOUND,
+                                            os.path.join(system, "taskkill.exe"))
+        own, installed, removed = script_lines(out)
+        for line in out.splitlines():
+            if line.strip():
+                say("  the script said", line.strip(), True)
+        if err.strip():
+            say("  its error stream", " ; ".join(err.splitlines())[-1500:], True)
+        if ended:
+            say("the script ended at its bound of %d s" % SCRIPT_BOUND, ended, False)
+        left = folders_left(programs)
+        say("the script run by cmd /c: installed, its folder removed, and none of its name left under the folder for "
+            "programs", "exit %d; %d step(s) said; left: %s" % (code, len(own), left if left is not None else
+                                                              "NOT read"),
+            code == 0 and installed and removed and left == [])
+        if stand is None and s is not None and code == 0:
+            def read():
+                rows = s.endpoints(tenant, limit=10)
+                # read on GitHub's Windows: the server keeps alarms alone (ADR-0009), so the lines it holds are not
+                # the lines it counted - a quiet machine's are all counted and none held. The runs' counts are read.
+                count = (sum(int(row.get("count") or 0) for row in s.runs(tenant, rows[0]["name"]))
+                         if len(rows) == 1 else 0)
+                return rows, count
+            end, since = time.monotonic() + HEARD_BOUND, None
+            while True:
+                rows, count = read()
+                if since is None and len(rows) == 1:
+                    since = rows[0].get("heard")   # the first reading: heard again must come after it
+                    rows, count = read()
+                said = endpoint_read(rows, count, since)
+                if all(good for _what, _answer, good in said) and len(said) == 4 or time.monotonic() >= end:
+                    break
+                time.sleep(3)
+            for what, answer, good in said:
+                say("%s, within %d s" % (what, HEARD_BOUND), mask(answer), good)
+    finally:
+        done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
+        say("at the end, always: uninstall --purge from the unpacked bundle", "exit %d: %s" % (
+            done[0], " ; ".join(done[1].splitlines()[-4:])), done[0] == 0)
+        for folder in folders_left(programs) or []:   # an administrator removes what a broken run left (G-3)
+            shutil.rmtree(os.path.join(programs, folder), ignore_errors=True)
+            say("a folder of the script's name left under the folder for programs, removed by the rig", folder, False)
+        if stand is not None:
+            stand.shutdown()
+            stand.server_close()
+        if console is not None:
+            words_ = console_ended(console)
+            say("the console ended", words_, words_.startswith("ended by its stop"))
+        if s is not None:
+            s.close()
+
+
+def run_bounded(args, cwd, bound, taskkill):
+    """G-7: (exit, out, err, None) of a command waited for at most bound seconds; past it its whole tree of processes
+    is ended by taskkill /T /F and the fourth part says so."""
+    process = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        out, err = process.communicate(timeout=bound)
+        return process.returncode, out, err, None
+    except subprocess.TimeoutExpired:
+        killed = subprocess.run([taskkill, "/PID", str(process.pid), "/T", "/F"], capture_output=True, text=True,
+                                timeout=60)
+        try:
+            out, err = process.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            out, err = process.communicate(timeout=30)
+        return -1, out or "", err or "", "its tree of processes ended by taskkill /T /F (exit %d)" % killed.returncode
+
+
+def console_ended(console, wait=30):
+    """G-7: the console's child ended - by its stop, or, where that was not seen, killed - in words."""
+    if console.poll() is not None:
+        return "had ended before its stop: %s" % console.returncode
+    console.terminate()
+    try:
+        console.wait(wait)
+        return "ended by its stop: %s" % console.returncode
+    except subprocess.TimeoutExpired:
+        console.kill()
+        console.wait(wait)
+        return "NOT ended by its stop within %d s: killed, %s" % (wait, console.returncode)
+
+
+def folders_left(programs, listing=os.listdir):
+    """G-7: the folders of the script's name under the folder for programs, read from the disk; None where not read."""
+    try:
+        return sorted(name for name in listing(programs) if name.lower().startswith("raqib2-add-machine-"))
+    except OSError:
+        return None
+
+
+def name_not_held_args(cert, out, port):
+    """G-5: the script's own curl arguments, by the certificate, for a name the certificate does not hold."""
+    return ["--disable", "--silent", "--show-error", "--fail", "--proto", "=https", "--max-redirs", "0", "--tlsv1.2",
+            "--cacert", cert, "--output", out, "https://127.0.0.1:%d/" % port]
 
 
 if __name__ == "__main__":

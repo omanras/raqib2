@@ -3,6 +3,48 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.13.0 - 2026-12-01
+
+What is new (ADR-0010 with its Amendments F, G and H, the third of its tasks; decision D-13 for Windows):
+- A Windows machine is added from the console. "Add a machine" offers Windows beside Linux: a token for one use
+  and one hour and a script of the command shell made for this console, shown with its SHA-256 and given as a
+  file. Run by an administrator on the machine, it makes a folder of its own under the folder for programs and
+  closes it to the system and administrators before anything is written there; writes the console's certificate
+  and the token; fetches the Windows bundle from the console with the system's own curl by that certificate
+  alone; holds the bundle's SHA-256 before anything of it is unpacked; installs by the bundle's own Python;
+  removes its folder. Each step is said, each failure stops it in words, and its exit is the install's.
+- Nothing of the system's checking is turned off. A console whose certificate is an authority's gets a script
+  that names no certificate: the machine's own store judges the console. Windows is offered by the names a
+  certificate holds, not by an address in numbers.
+- The server's bundle carries the Windows endpoint's bundle beside Linux's, placed where root alone writes; the
+  console serves it to a good token alone.
+- The install reads the folders for programs and for programs' data from the system's own registry and refuses
+  an environment that names others; judges the copied code as the service will; the uninstall removes the code's
+  folder only where its mark, its owner and its list are ours. The copy of the console's certificates holds
+  certificates alone.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 999 tests of ours and 4687 of the engine's on SQLite, 1055
+  of ours with PostgreSQL 16.
+- The gate on GitHub, asked by hand for the branch and its logs read: Linux 999 tests and the engine's 4689;
+  Windows 867, and the rig's three parts as expected.
+- The rig's third part, on GitHub's Windows machine (Server 2025, x64), read at every run: a console run on the
+  machine's own loopback with a certificate in the shape the server's install makes - a stand for the
+  measurement, the server is not built for Windows; the system's curl refusing a name the certificate does not
+  hold; the script as the console's maker makes it, run by the command shell, every step said; an endpoint
+  installed and enrolled; from the console's store, the endpoint heard again from its service, its system read
+  as windows, its lines counted; then removed and the script's folder gone.
+- Said, not solved: the script is run by an administrator, and whatever already runs as that administrator on
+  that machine can change the script before it is run or the prompt it runs in. Adding a machine is done before
+  it is in the hands of what it is to watch. A run broken off leaves the closed folder with the token, good for
+  its one use and one hour.
+- Not measured: the page's own road on a real browser to a real Windows machine - the rig makes the script by
+  the console's maker and the token by the store; a console whose certificate is an authority's; a Windows for
+  people's machines (10, 11) and its prompt under the system's consent for administrators; a start at boot;
+  anything on a machine that is not GitHub's. GitHub's Linux job hung once in the gate on this branch, at a
+  commit that passed here, and was not seen again: its cause is not known. One review, of P2.3; its fixes, and
+  the Table's own after the readings, are read with the next task's review.
+
 ## 0.12.0 - 2026-12-01
 
 What is new (ADR-0010 with its Amendments C, D and E, the second of its tasks):

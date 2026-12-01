@@ -51,7 +51,7 @@ def program(root, system):
     modules are imported."""
     code = ("import sys; sys.path.insert(0, %r); import gate; sys.platform = %r; sys.exit(gate.main([%r]))"
             % (TOOLS, system, root))
-    return subprocess.run([sys.executable, "-c", code], capture_output=True)
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=900)
 
 
 def engine_file():
@@ -206,7 +206,7 @@ def green_tree(make_tree):
 
 def test_the_program_ends_green_and_exits_zero_on_a_clean_tree(make_tree):
     done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gate.py"), green_tree(make_tree)],
-                          capture_output=True)
+                          capture_output=True, timeout=900)
     out = done.stdout.decode("ascii").splitlines()
     assert done.returncode == 0, out
     assert out[-1] == "GATE: GREEN"
@@ -215,7 +215,7 @@ def test_the_program_ends_green_and_exits_zero_on_a_clean_tree(make_tree):
 
 def test_gate_sh_runs_the_program_with_the_python_it_is_given(make_tree):
     env = dict(os.environ, PYTHON=sys.executable.replace("\\", "/"))
-    done = subprocess.run(["sh", "tools/gate.sh", green_tree(make_tree)], cwd=ROOT, capture_output=True, env=env)
+    done = subprocess.run(["sh", "tools/gate.sh", green_tree(make_tree)], cwd=ROOT, capture_output=True, env=env, timeout=900)
     out = done.stdout.decode("ascii").splitlines()
     assert done.returncode == 0, (out, done.stderr)
     assert out[-1] == "GATE: GREEN"
@@ -237,7 +237,7 @@ def test_the_program_s_own_file_exits_one_and_ends_red_on_a_folder_that_is_not_a
     # ADR-0001 E-5 (finding 8): a red result read by running tools/gate.py itself, its __main__ and its exit, on the
     # real system; the lines said last are this system's own
     root = make_tree({}, track=False)
-    done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gate.py"), root], capture_output=True)
+    done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gate.py"), root], capture_output=True, timeout=900)
     out = done.stdout.decode("ascii").splitlines()
     assert done.returncode == 1, (out, done.stderr)
     assert out[-1] == "GATE: RED"

@@ -30,7 +30,9 @@ ADR-0007 decisions 1 to 4: an enrolment and a beat may carry what the endpoint s
 it whole, and bounds it, before anything is written); the address the console heard it from is the console's
 source() of the request - the proxy's word behind an --origin - kept apart from it. GET /api/v1/bundle answers the
 endpoint's bundle to a request bearing a good enrolment token alone: a request without one, or with one not good,
-gets the one answer and the slowing of A-1, and is not told whether a bundle is there.
+gets the one answer and the slowing of A-1, and is not told whether a bundle is there. ADR-0010 F-3: with
+?system=windows the same route, by the same rule, answers the Windows endpoint's bundle the console read at its start
+(a word chosen from two, never a path); a word it does not know is answered as no bundle.
 
 Decision 5 and A-6: Timer. The app starts it at its own start (a first pass at once, then every TICK seconds).
 Each pass walks the tenants (the store's timer_tenants, the installation's, called here and nowhere else) and gives
@@ -547,13 +549,19 @@ class Api:
         digest = store.digest_of(secret)
         if not self.store.token_good(tenant, digest, at):
             return self.refused(self.console.source(request), tenant, "token", at, t)
-        if self.console.bundle is None:
+        system = request.query_params.get("system", "linux")   # ADR-0010 F-3: a word, never a path
+        if system == machine.WINDOWS_SYSTEM:
+            found, said, kind = self.console.windows, words.record_windows_bundle_fetched, "application/zip"
+        elif system == "linux":
+            found, said, kind = self.console.bundle, words.record_bundle_fetched, "application/x-tar"
+        else:
+            found = None
+        if found is None:
             return answer(404, "no bundle")
-        stop = self.fetch(request, tenant, digest, at, t, words.record_bundle_fetched(digest[:MARK]))
+        stop = self.fetch(request, tenant, digest, at, t, said(digest[:MARK]))
         if stop is not None:
             return stop
-        found = self.console.bundle
-        return Response(found["data"], media_type="application/x-tar", headers={
+        return Response(found["data"], media_type=kind, headers={
             "content-disposition": "attachment; filename=%s" % found["file"]})
 
     def script_of(self, request):

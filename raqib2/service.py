@@ -587,8 +587,15 @@ class Supervisor:
                     child.wait(STOP_WAIT)
                 except (OSError, subprocess.SubprocessError):
                     pass
+                if child.poll() is None:   # G-8: not seen ended - said so, and the service ends with a failure
+                    self.unended = True
+                    self.died(None, 0, "(it could not be held in a job of the system's that ends it with the service: "
+                                       "%s; it was NOT seen ended in %d s: the service stops, with a failure)" % (
+                                           fault, STOP_WAIT))
+                    self.stop()
+                    return
                 self.died(None, 0, "(it could not be held in a job of the system's that ends it with the service: "
-                                   "%s; it was ended at once)" % fault)
+                                   "%s; it was seen ended)" % fault)
                 return
         self.started, self.started_wall, self.down_since = self.mono(), self.now(), None
         self.say("the engine's watch started (pid %d): %s" % (self.child.pid, " ".join(command[1:])))

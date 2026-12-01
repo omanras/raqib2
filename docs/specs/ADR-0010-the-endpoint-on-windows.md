@@ -355,3 +355,21 @@ the commander's to overrule.
   path's part that is one of the system's device names is refused.
 - G-9 (confirmed; Q1 to Q3, Q6 to Q12, Q14; findings 23, 24, 26). As built; `net session` refuses an
   administrator where the system's Server service is off: a refusal, said.
+
+## Amendment H (the Table, 2026-12-01) - P2.3b landed and read on GitHub's Windows
+
+- H-1 (read on GitHub's Windows, and now held). The script's folder made under the folder for programs and cut
+  by the system's tool; a certificate in the shape the server's own install makes, taken by the system's curl
+  and by the bundle's own Python; a name the certificate does not hold refused by the system's curl (its exit
+  60) - the second reading's gap. `dir` of a folder that holds nothing ends with nought: the script reads the
+  folder's own listing to know it empty.
+- H-2 (P2.3b's questions). Confirmed as built: the registry's two values and their types; the copied code judged
+  with no account of the installer's; the uninstall's own folder; names alone for Windows; the certificates'
+  copy.
+- H-3 (a wait that has no end). GitHub's Linux job hung once in the gate on this branch and was ended at its
+  twenty minutes; it was not seen again and its cause is not known. Every wait in the tests now has a bound, and
+  a test that waits past five minutes is named - on a stream the gate does not keep. With the next task: such a
+  test ends the run, red, and the gate keeps what names it.
+- H-4 (the fixes are read once more). P2.3b and the Table's own fixes after the readings were not reviewed again
+  by themselves. The reviewer of the next task reads the script as it now stands, the registry's reading, and
+  the uninstall's guards.

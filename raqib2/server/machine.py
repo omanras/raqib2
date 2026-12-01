@@ -24,6 +24,7 @@ against the digest the page shows, and runs it.
 The standard library alone; nothing here reads a tenant's data.
 """
 
+import base64
 import hashlib
 import ipaddress
 import os
@@ -368,7 +369,8 @@ def certificate_facts(path):
             if tag == 0xA3:
                 names = _names(der, b)
         return {"fingerprint": hashlib.sha256(der).hexdigest(),
-                "self_issued": der[parts[2][1]:parts[2][2]] == der[parts[4][1]:parts[4][2]], "names": names}
+                "self_issued": der[parts[2][1]:parts[2][2]] == der[parts[4][1]:parts[4][2]], "names": names,
+                "pem": ssl.DER_cert_to_PEM_cert(der)}   # ADR-0010 F-2: what the script for Windows writes, line by line
     except (OSError, ValueError, IndexError):
         return None
 
@@ -395,6 +397,11 @@ def address_form(text):
     return name
 
 
+def offered_names(facts):
+    """G-5: the names the page offers for Windows - the certificate's names of the closed form, no address by number."""
+    return [name for name in offered(facts) if windows_address(name) == name]
+
+
 def offered(facts):
     """The addresses the page offers: the certificate's names of the closed form, each once, in its order."""
     found = []
@@ -409,21 +416,26 @@ def endpoint_bundle(folder, version=__version__):
     """ADR-0007 decision 5 and A-7, read once when the console starts: the endpoint's bundle of this number in folder
     - {name, file, digest, data} - or Refused with the key of its words: none given, none of this number there
     (A-9), or one that does not match its digest file."""
+    return _bundle_read(folder, bundle_name(version), ".tar", "NO_BUNDLE", "BUNDLE_DIFFERS")
+
+
+def _bundle_read(folder, name, end, none, differs):
+    """A bundle of the name given, NAME + end, beside its digest file, in folder: read once, whole; only that named
+    file of that folder, never a path a caller gave."""
     if not folder:
-        raise Refused("NO_BUNDLE")
-    name = bundle_name(version)
-    path = os.path.join(folder, name + ".tar")
+        raise Refused(none)
+    path = os.path.join(folder, name + end)
     try:
         with open(path + ".sha256", "rb") as handle:
             said = handle.read(4096).decode("ascii", "replace").split()
         with open(path, "rb") as handle:
             data = handle.read(BUNDLE_MOST + 1)
     except OSError:
-        raise Refused("NO_BUNDLE") from None
+        raise Refused(none) from None
     digest = hashlib.sha256(data).hexdigest()
     if len(data) > BUNDLE_MOST or not data or not said or said[0] != digest:
-        raise Refused("BUNDLE_DIFFERS")
-    return {"name": name, "file": name + ".tar", "digest": digest, "data": data}
+        raise Refused(differs)
+    return {"name": name, "file": name + end, "digest": digest, "data": data}
 
 
 def make(address, port, facts, bundle, version=__version__):
@@ -473,3 +485,278 @@ def command(address, port, facts, script, key):
                         ("TARGET", TARGET)):
         text = text.replace("@@%s@@" % name, value)
     return text
+
+
+# --- ADR-0010 decision 6, Amendment F (F-2, F-3): Windows from the console -----------------------------------------
+#
+# The Windows endpoint's bundle is read once when the console starts, as Linux's is, from the same folder, by its
+# one name. The script is one of the command shell (cmd.exe), made for this console from the facts Linux's takes and
+# the token, which it carries (F-2). Run by an administrator, it: is refused where it is not elevated (`net
+# session`, read by its errorlevel); makes a folder of its own, new, under %TEMP%; writes there the console's
+# certificate and the token, line by line; fetches the Windows bundle with the system's own curl by that certificate
+# alone (https alone, no redirect, TLS 1.2 or later), the token sent from a file (curl's --header @FILE), never on a
+# command line; holds the bundle's SHA-256, as the system's certutil gives it, against the digest it carries before
+# anything of it is unpacked (findstr /i /x); unpacks it with the system's tar; runs the bundle's own install.cmd
+# with the console's address, the token's file and the certificate's file; and removes its folder whether the
+# install succeeded or not. Each step is said in one line; the first that fails stops it in words with a number
+# that is not 0. The system's tools are named by their whole paths, every path is quoted, no block of parentheses
+# is used, and every value written is held first to a set of characters the command shell reads nothing in.
+
+WINDOWS_BUNDLE_NAME = "raqib2-%s-windows-agent-x64"   # raqib2/bundle.py windows_name; the console serves NAME.zip
+WINDOWS_END = ".zip"
+WINDOWS_SCRIPT_NAME = "raqib2-add-machine.cmd"
+WINDOWS_SYSTEM = "windows"                            # the bundle route's word for it: /api/v1/bundle?system=windows
+WINDOWS_TOKEN = re.compile(r"[0-9a-f]{32}\.[A-Za-z0-9_-]{32,128}\Z")   # TENANT.SECRET, as api.TOKEN reads it
+PLAIN = re.compile(r"[A-Za-z0-9._-]{1,253}\Z")        # a name: letters, digits and . - _ alone
+PEM_BEGIN, PEM_END = "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----"
+BASE64_LINE = re.compile(r"[A-Za-z0-9+/]{1,76}={0,2}\Z")
+SHELL_READS = "%^&|<>\"!();,= \t"                     # never in a value written (F-2), said in the refusal's words
+# every character a line of the script may hold: the script's own words, and the values held above
+WINDOWS_LINE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .:-_/\\=%\"@>?+'()*")
+SYSTEM32 = "%SystemRoot%\\System32\\"
+
+WINDOWS_SCRIPT = r"""@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+rem @@SCRIPT_NAME@@ - made by the console at @@SERVER@@ - Raqib 2 @@VERSION@@ - ADR-0010 decision 6 and
+rem Amendments F and G - to give one Windows machine its agent. Save it on that machine and run it there in a
+rem command prompt opened as an administrator. It carries an enrolment token good for one use and one hour.
+rem Whatever already runs as that administrator on that machine can change this script before it is run - or the
+rem prompt it is run in: add a machine before it is in the hands of what it is to watch.
+rem @@WAY_SAID@@
+rem The Windows bundle: @@BUNDLE@@.zip - @@SIZE@@ bytes - its SHA-256 @@DIGEST@@.
+rem Its folder is made new under the folder for programs and closed to the system and administrators before
+rem anything is written in it. A run broken off - an interrupt or a closed window - leaves that folder there with
+rem the token in it for its one use and one hour: an administrator removes it.
+rem No PowerShell is used. The system's own net - icacls - curl - certutil - findstr and tar are called by their
+rem whole paths.
+set "W="
+set "CODE=1"
+echo raqib2 add-machine: the console @@SERVER@@
+echo raqib2 add-machine: 1. an administrator: asked of the system by net session
+"@@SYSTEM32@@net.exe" session >nul 2>nul
+if not "%ERRORLEVEL%"=="0" goto :not_administrator
+echo raqib2 add-machine: 2. a folder of its own - new - under the folder for programs - closed to the system and administrators before anything is written in it
+if not defined ProgramFiles goto :no_folder
+set "W=%ProgramFiles%\Raqib2-add-machine-%RANDOM%%RANDOM%"
+mkdir "%W%" 2>nul
+if not "%ERRORLEVEL%"=="0" goto :no_folder
+"@@SYSTEM32@@icacls.exe" "%W%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul
+if not "%ERRORLEVEL%"=="0" goto :not_closed
+"@@SYSTEM32@@icacls.exe" "%W%" /setowner "*S-1-5-32-544" >nul
+if not "%ERRORLEVEL%"=="0" goto :not_closed
+dir /b /a "%W%" >"%W%\listing.txt" 2>nul
+"@@SYSTEM32@@findstr.exe" /v /x /c:"listing.txt" "%W%\listing.txt" >nul
+if "%ERRORLEVEL%"=="0" goto :not_empty
+del /q "%W%\listing.txt" >nul 2>nul
+echo raqib2 add-machine: 3. @@FILES_SAID@@ written in that folder and read back
+@@CERTIFICATE_LINES@@
+>>"%W%\token.txt" echo @@TOKEN@@
+>>"%W%\header.txt" echo Authorization: Bearer @@TOKEN@@
+@@CERTIFICATE_READ@@
+"@@SYSTEM32@@findstr.exe" /r "." "%W%\token.txt" >nul
+if not "%ERRORLEVEL%"=="0" goto :not_written
+"@@SYSTEM32@@findstr.exe" /r "." "%W%\header.txt" >nul
+if not "%ERRORLEVEL%"=="0" goto :not_written
+echo raqib2 add-machine: 4. the Windows bundle fetched from the console by the system's curl: @@FETCH_SAID@@ - https alone - no redirect - no configuration of curl's own read
+"@@SYSTEM32@@curl.exe" --disable --silent --show-error --fail --proto =https --max-redirs 0 --tlsv1.2 @@CACERT@@--header "@%W%\header.txt" --output "%W%\bundle.zip" "@@SERVER@@/api/v1/bundle?system=@@SYSTEM@@"
+if not "%ERRORLEVEL%"=="0" goto :not_fetched
+echo raqib2 add-machine: 5. its SHA-256 by the system's certutil held against @@DIGEST@@ - before anything of it is unpacked
+"@@SYSTEM32@@certutil.exe" -hashfile "%W%\bundle.zip" SHA256 >"%W%\digest.txt"
+if not "%ERRORLEVEL%"=="0" goto :not_hashed
+"@@SYSTEM32@@findstr.exe" /i /x /c:"@@DIGEST@@" "%W%\digest.txt" >nul
+if not "%ERRORLEVEL%"=="0" goto :not_the_bundle
+echo raqib2 add-machine: 6. the bundle unpacked by the system's tar
+mkdir "%W%\b"
+if not "%ERRORLEVEL%"=="0" goto :not_unpacked
+"@@SYSTEM32@@tar.exe" -xf "%W%\bundle.zip" -C "%W%\b"
+if not "%ERRORLEVEL%"=="0" goto :not_unpacked
+if not exist "%W%\b\@@BUNDLE@@\python\python.exe" goto :not_unpacked
+echo raqib2 add-machine: 7. the bundle's own interpreter runs its install@@INSTALL_SAID@@
+"%W%\b\@@BUNDLE@@\python\python.exe" "%W%\b\@@BUNDLE@@\app" agent install @@INSTALL@@
+set "CODE=%ERRORLEVEL%"
+if not "%CODE%"=="0" goto :not_installed
+echo raqib2 add-machine: installed
+goto :end
+:not_administrator
+echo raqib2 add-machine: refused: this command prompt is not an administrator's - or the system's Server service is off: open one as an administrator and run it there - nothing was made
+exit /b 2
+:no_folder
+echo raqib2 add-machine: refused: a new folder could not be made under the folder for programs - or one of its name was there already - nothing was made
+exit /b 2
+:not_closed
+echo raqib2 add-machine: refused: its folder could not be closed to the system and administrators by icacls - nothing was written in it
+set "CODE=2"
+goto :end
+:not_empty
+echo raqib2 add-machine: refused: its new folder held something before the token or the certificate was written in it - neither was written
+set "CODE=2"
+goto :end
+:not_written
+echo raqib2 add-machine: refused: the files could not be written in its folder and read back - nothing was installed
+set "CODE=2"
+goto :end
+:not_fetched
+echo raqib2 add-machine: refused: the bundle was not fetched - curl said why above: a console that is not the one this script names - a token not good: used or ended or withdrawn - or the console not reached - nothing was installed
+set "CODE=3"
+goto :end
+:not_hashed
+echo raqib2 add-machine: refused: certutil could not take the bundle's SHA-256 - nothing was unpacked and nothing was installed
+set "CODE=4"
+goto :end
+:not_the_bundle
+echo raqib2 add-machine: refused: the bundle's SHA-256 is not @@DIGEST@@ - the one written in this script - nothing was unpacked and nothing was installed
+set "CODE=4"
+goto :end
+:not_unpacked
+echo raqib2 add-machine: refused: the bundle could not be unpacked - or holds no @@BUNDLE@@\python\python.exe - nothing was installed
+set "CODE=5"
+goto :end
+:not_installed
+echo raqib2 add-machine: refused: the bundle's install ended with the number below - it said why above and undid what it made
+echo raqib2 add-machine: the install's number: %CODE%
+goto :end
+:end
+echo raqib2 add-machine: 8. its folder removed with the token in it
+rmdir /s /q "%W%"
+if exist "%W%" goto :not_removed
+exit /b %CODE%
+:not_removed
+echo raqib2 add-machine: its folder could NOT be removed: an administrator removes it - it holds the token for its one use and one hour
+if "%CODE%"=="0" set "CODE=7"
+exit /b %CODE%
+"""
+
+
+def windows_name(version=__version__):
+    if not isinstance(version, str) or not VERSION.match(version):
+        raise Refused("NO_WINDOWS_BUNDLE", "the version is not of its form")
+    return WINDOWS_BUNDLE_NAME % version
+
+
+def windows_bundle(folder, version=__version__):
+    """F-3, read once when the console starts, from the folder Linux's is read from: the Windows endpoint's bundle
+    of this number - {name, file, digest, data} - or Refused with the key of its words."""
+    return _bundle_read(folder, windows_name(version), WINDOWS_END, "NO_WINDOWS_BUNDLE", "WINDOWS_BUNDLE_DIFFERS")
+
+
+def windows_address(text):
+    """G-5: the address a script for Windows may hold: a DNS name (lower case) of characters the command shell reads
+    nothing in; None for anything else - an address by number (IPv4 or IPv6) above all, which was not measured with
+    the system's curl. Which names are offered is the page's (offered(): no loopback, A-1); localhost is taken here,
+    for the rig (F-4)."""
+    if not isinstance(text, str) or not text.isascii() or not 0 < len(text) <= 253:
+        return None
+    if any(c in SHELL_READS for c in text):
+        return None
+    try:
+        ipaddress.ip_address(text)
+        return None
+    except ValueError:
+        pass
+    name = text.lower()
+    if re.match(r"[0-9.]+\Z", name):   # a number in a form the parser above does not take: not a name either
+        return None
+    return name if DNS.match(name) and PLAIN.match(name) else None
+
+
+def pem_lines(pem, fingerprint):
+    """F-2: the certificate's lines as the script writes them - its two marker lines and plain lines of base64
+    between them, nothing else - and the certificate they make is the one of the fingerprint; else None."""
+    if not isinstance(pem, str) or not pem.isascii() or not isinstance(fingerprint, str):
+        return None
+    lines = pem.strip("\n").split("\n")
+    body = lines[1:-1]
+    if len(lines) < 3 or lines[0] != PEM_BEGIN or lines[-1] != PEM_END or len(body) > 200:
+        return None
+    if not all(BASE64_LINE.match(line) for line in body) or any("=" in line for line in body[:-1]):
+        return None
+    try:
+        der = base64.b64decode("".join(body), validate=True)
+    except ValueError:
+        return None
+    return lines if hashlib.sha256(der).hexdigest() == fingerprint else None
+
+
+def windows_script(address, port, facts, bundle, token, version=__version__, later=False):
+    """F-2, G-1 to G-6: the script of the command shell for one Windows machine, CRLF and ASCII, made for this console:
+    its address (a DNS name its certificate holds, chosen on the page - no address by number, G-5; the rig's stand
+    takes localhost), its port, the token for one use and one hour, and the Windows bundle's name and SHA-256 as the
+    console read them. Where the certificate is the console's own (made for itself), the script writes its lines and
+    names it to curl and to the install (--cacert, --ca); where it is an authority's, the script names none: the
+    machine's own store judges the console, and the install is told --system-store (G-6). Refused, in words, where
+    a value holds a character the command shell reads for itself or is not of its form. later: the bundle's install
+    is asked for --later (the rig's stand, F-4); never on the page."""
+    try:
+        ipaddress.ip_address(address)
+        raise Refused("WINDOWS_BY_NUMBER", "an address by number is not taken for Windows (G-5): not measured")
+    except (ValueError, TypeError):
+        pass
+    host = windows_address(address)
+    if host is None:
+        raise Refused("WINDOWS_NOT_PLAIN", "the address %r is not a DNS name of letters, digits and . - _ alone" %
+                      str(address)[:80])
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+        raise Refused("WINDOWS_NOT_PLAIN", "the port is not a number from 1 to 65535")
+    if not isinstance(token, str) or not WINDOWS_TOKEN.match(token):
+        raise Refused("WINDOWS_NOT_PLAIN", "the token is not TENANT.SECRET of letters, digits and . - _ alone")
+    facts = facts if isinstance(facts, dict) else {}
+    fingerprint = facts.get("fingerprint")
+    if not isinstance(fingerprint, str) or not HEX64.match(fingerprint) or not isinstance(facts.get("self_issued"),
+                                                                                          bool):
+        raise Refused("WINDOWS_NOT_PLAIN", "the console's certificate was not read")
+    own = facts["self_issued"]
+    lines = pem_lines(facts.get("pem"), fingerprint) if own else []
+    if lines is None:
+        raise Refused("WINDOWS_NOT_PLAIN", "the certificate is not two marker lines with plain lines of base64 "
+                      "between them, of the fingerprint the console serves")
+    bundle = bundle if isinstance(bundle, dict) else {}
+    size = len(bundle.get("data", b"") or b"")
+    if not (isinstance(bundle.get("digest"), str) and HEX64.match(bundle["digest"]) and 0 < size <= BUNDLE_MOST
+            and bundle.get("name") == windows_name(version)):
+        raise Refused("WINDOWS_BUNDLE_DIFFERS", "the Windows bundle is not of this number, or its digest not read")
+    server = "https" + "://" + host + ":%d" % port
+    if later:
+        install = "--later"
+    else:
+        install = '--server "%s" --token-file "%%W%%\\token.txt" %s' % (
+            server, '--ca "%W%\\console.crt"' if own else "--system-store")
+    read = ('"%sfindstr.exe" /x /c:"%s" "%%W%%\\console.crt" >nul\nif not "%%ERRORLEVEL%%"=="0" goto :not_written'
+            % (SYSTEM32, PEM_END)) if own else ""
+    text = WINDOWS_SCRIPT
+    for key, value in (("CERTIFICATE_LINES", "\n".join('>>"%%W%%\\console.crt" echo %s' % line for line in lines)),
+                       ("CERTIFICATE_READ", read),
+                       ("CACERT", '--cacert "%W%\\console.crt" ' if own else ""),
+                       ("FILES_SAID", "the console's certificate and the token" if own else
+                        "the token - no certificate: the console's is an authority's"),
+                       ("FETCH_SAID", "by the certificate written here alone" if own else
+                        "by this machine's own store of authorities"),
+                       ("WAY_SAID", ("The console's certificate - made for itself - is written below and named to curl "
+                                     "and to the install as the one they trust: SHA-256 %s." % colons(fingerprint))
+                        if own else ("The console's certificate is an authority's: no certificate is named - this "
+                                     "machine's own store judges the console - and the install is told "
+                                     "--system-store.")),
+                       ("INSTALL_SAID", " with --later: nothing enrolled - a stand of the rig's" if later else
+                        " with the console's address and the token's file" + (" and the certificate's file" if own
+                                                                              else " - by the system's store")),
+                       ("INSTALL", install), ("SERVER", server), ("DIGEST", bundle["digest"]), ("SIZE", str(size)),
+                       ("BUNDLE", bundle["name"]), ("TOKEN", token), ("SYSTEM32", SYSTEM32),
+                       ("SYSTEM", WINDOWS_SYSTEM), ("SCRIPT_NAME", WINDOWS_SCRIPT_NAME), ("VERSION", version)):
+        text = text.replace("@@%s@@" % key, value)
+    text = "\n".join(line for line in text.split("\n") if line != "") + "\n"
+    text = text.replace("\n", "\r\n")
+    for line in text.split("\r\n"):   # held, not hoped: no line holds a character outside the set
+        outside = set(line) - WINDOWS_LINE
+        bare = "".join(line.split('"')[0::2])   # what lies outside double quotes
+        if outside or set(bare) & set("()*|&<^!"):
+            raise Refused("WINDOWS_NOT_PLAIN", "a line of the script would hold %r" % sorted(
+                outside | (set(bare) & set("()*|&<^!"))))
+    return text
+
+
+def certutil_holds(text, digest):
+    """F-2: the script's digest step, as findstr /i /x /c:"DIGEST" judges certutil -hashfile's words: a line, whole,
+    that is the digest, whatever its case. certutil was read giving three lines, the second the digest in
+    lower-case hexadecimal with no space (docs/measurements/2026-12-01-windows-runner.md)."""
+    if not isinstance(digest, str) or not HEX64.match(digest.lower()) or not isinstance(text, str):
+        return False
+    return any(line.lower() == digest.lower() for line in text.replace("\r\n", "\n").split("\n"))

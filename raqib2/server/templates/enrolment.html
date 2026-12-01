@@ -34,7 +34,20 @@
 <section class="card">
 <h2>{{ w.ADD_MACHINE }}</h2>
 <p>{{ w.ADD_MACHINE_SAYS }}</p>
-{% if machine_made %}
+{% if machine_made and machine_made.system == "windows" %}
+<p>{{ w.MACHINE_WINDOWS_TOKEN }}</p>
+<p>{{ machine_made.checks }}</p>
+<p>{{ w.MACHINE_WINDOWS_SAYS }}</p>
+<form method="post" action="/enrolment/add-machine.cmd">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="token" value="{{ made }}">
+<input type="hidden" name="address" value="{{ machine_made.address }}">
+<button type="submit">{{ w.MACHINE_WINDOWS_DOWNLOAD }}</button>
+</form>
+<pre class="mono script windows">{{ machine_made.script }}</pre>
+<p>{{ w.windows_digest(machine_made.digest) }}</p>
+<p>{{ w.MACHINE_WINDOWS_MEASURED }}</p>
+{% elif machine_made %}
 <p>{{ w.MACHINE_TOKEN }}</p>
 <p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
 <p>{{ machine_made.checks }}</p>
@@ -52,7 +65,9 @@
 <input type="hidden" name="act" value="machine">
 <fieldset><legend>{{ w.MACHINE_SYSTEM }}</legend>
 <label><input type="radio" name="system" value="linux" checked> {{ w.MACHINE_LINUX }}</label>
-<label><input type="radio" name="system" value="windows" disabled> {{ w.MACHINE_WINDOWS }}</label>
+<label><input type="radio" name="system" value="windows"{% if windows_said %} disabled{% endif %}> {{ w.MACHINE_WINDOWS }}</label>
+{% if windows_said %}<p class="quiet">{{ windows_said }}</p>{% endif %}
+{% if windows_way %}<p class="quiet">{{ windows_way }}</p>{% endif %}
 </fieldset>
 <label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>

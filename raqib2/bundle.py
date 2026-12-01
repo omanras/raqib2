@@ -9,6 +9,10 @@ Two bundles, apart:
 ADR-0007 decision 5: a server's bundle carries the endpoint's bundle of the same number, whole, as one tar file under
 endpoint/ (its members in a fixed order, owned by root, of fixed modes and time: the same bytes from the same
 tree), with its digest beside it (NAME.tar.sha256); install-server.sh places both in the console's state.
+ADR-0010 F-3, G-7: with --windows-bundle FILE it carries the Windows endpoint's bundle of the same number beside it,
+whole (NAME.zip, made first by --windows, which writes no digest of it): its digest, NAME.zip.sha256, is made here, at
+the carry, of the bytes read then - nothing holds them to what --windows made but the build that runs both. Without
+it the build says that it carries none.
 Each holds wheels/, WHEELS (the plain names of the wheels its install takes, in order), TARGET (the Python and the
 machine its wheels are for, or "any") and SHA256SUMS of every other file. No signature (open decision O-5).
 
@@ -513,6 +517,41 @@ def carry_endpoint(agent_work, agent_name, server_work):
     return digest
 
 
+def carry_windows(path, version, server_work):
+    """ADR-0010 F-3, G-7: the Windows endpoint's bundle of the same number, built by tools/build.sh --windows and given
+    by --windows-bundle FILE, carried whole into the server's beside the Linux one's, with its digest - made HERE, at
+    the carry, of the bytes read once (--windows writes none): of its one name, a zip whose every member's name is
+    plain whole (name_checked: each part a plain name, no `..`, no root, no drive, no back slash, none twice) and
+    lies under its one folder, and that holds its install.cmd. Returns the digest; Refused in words for anything
+    else."""
+    name = windows_name(version) + ".zip"
+    if os.path.basename(path) != name:
+        raise Refused("--windows-bundle %s: not the Windows endpoint's bundle of this number, %s" % (path, name))
+    with open(path, "rb") as handle:
+        data = handle.read(WINDOWS_MOST + 1)
+    if len(data) > WINDOWS_MOST:
+        raise Refused("--windows-bundle %s: larger than %d bytes" % (path, WINDOWS_MOST))
+    top = windows_name(version) + "/"
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+    except (zipfile.BadZipFile, ValueError):
+        raise Refused("--windows-bundle %s: not a zip" % path) from None
+    seen = set()
+    for member in names:
+        name_checked(member.rstrip("/"), seen, "--windows-bundle %s" % path)
+    if not names or any(not n.startswith(top) for n in names) or top + "install.cmd" not in names:
+        raise Refused("--windows-bundle %s: not the Windows endpoint's bundle: its members do not all lie under %s, "
+                      "or it holds no install.cmd" % (path, top))
+    target = os.path.join(server_work, ENDPOINT, name)
+    with open(target, "xb") as handle:
+        handle.write(data)
+    digest = hashlib.sha256(data).hexdigest()
+    with open(target + ".sha256", "w", encoding="ascii", newline="\n") as handle:
+        handle.write("%s  %s\n" % (digest, name))
+    return digest
+
+
 def fill(tree, work, wheels, scripts, target_line):
     for name in scripts + (README,):
         shutil.copyfile(os.path.join(tree, *PACKAGING, name), os.path.join(work, name))
@@ -532,8 +571,10 @@ def needed_from_index(tree, find=importlib.metadata.distribution):
 
 
 def build(tree, out, folders=(), pip_cache=None, find=importlib.metadata.distribution, say=print, python=None,
-          fetched=None, lock_path=None):
-    """The two bundles under out, both whole or neither; returns (the endpoint's folder, the server's folder)."""
+          fetched=None, lock_path=None, windows=None):
+    """The two bundles under out, both whole or neither; returns (the endpoint's folder, the server's folder).
+    windows: the Windows endpoint's bundle of this number (ADR-0010 F-3), carried in the server's; without it the
+    build says that the server's bundle carries none."""
     version = version_of(tree)
     target = target_of(python, fetched is not None)
     (_major, minor), machine = target
@@ -579,6 +620,13 @@ def build(tree, out, folders=(), pip_cache=None, find=importlib.metadata.distrib
         carried = carry_endpoint(works[0], os.path.basename(finals[0]), works[1])
         say("the endpoint's bundle, carried whole in the server's: %s/%s.tar (SHA-256 %s)" % (
             ENDPOINT, os.path.basename(finals[0]), carried))
+        if windows:
+            carried = carry_windows(windows, version, works[1])
+            say("the Windows endpoint's bundle, carried whole in the server's: %s/%s.zip (SHA-256 %s)" % (
+                ENDPOINT, windows_name(version), carried))
+        else:
+            say("the server's bundle carries no Windows endpoint's bundle: Windows cannot be added from its console "
+                "(build it by tools/build.sh --windows, and give it here by --windows-bundle FILE)")
         fill(tree, works[1], lists[1], SERVER_SCRIPTS, "server 3.%d %s" % (minor, machine) if impure else
              "server any")
         if added:
@@ -609,6 +657,7 @@ PYTHON_LOCK_LINE = re.compile(r"(python-([0-9]+\.[0-9]+\.[0-9]+)-embed-amd64\.zi
                               r"([0-9a-f]{64})\Z")
 PYTHON_ORG = ("www", "python", "org")   # python.org's own host, said in parts (the address is made, not written)
 PACKAGE_MOST = 64 * 1024 * 1024         # the bytes of the package, and of all it unpacks to, at most
+WINDOWS_MOST = 256 * 1024 * 1024        # F-3: the Windows endpoint's bundle carried, at most (the console's bound)
 MEMBER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*\Z")
 
 
@@ -782,8 +831,13 @@ def main(argv=None):
     top.add_argument("--fetched", metavar="DIR", help="the folder tools/build.sh --fetch filled from the index")
     top.add_argument("--lock", metavar="FILE", help="the lock file (default: packaging/linux/wheels.lock)")
     top.add_argument("--needed", action="store_true", help="say name==version of what --fetch asks, and end")
+    top.add_argument("--windows-bundle", metavar="FILE", help="the Windows endpoint's bundle of this number, made by "
+                     "--windows, carried in the server's (ADR-0010 F-3)")
     args = top.parse_args(argv)
     try:
+        if args.windows and args.windows_bundle:
+            raise Refused("--windows makes the Windows endpoint's bundle; --windows-bundle FILE carries one in a "
+                          "server's: give one of them, not both")
         if args.windows:
             if args.address:
                 name, version, _digest = python_lock_read(args.python_lock or os.path.join(args.tree, *PYTHON_LOCK))
@@ -796,7 +850,7 @@ def main(argv=None):
             print("\n".join(needed_from_index(args.tree)))
             return 0
         build(args.tree, args.out or os.path.join(args.tree, "dist"), args.wheels, args.pip_cache,
-              python=args.python, fetched=args.fetched, lock_path=args.lock)
+              python=args.python, fetched=args.fetched, lock_path=args.lock, windows=args.windows_bundle)
     except (Refused, OSError) as exc:
         print("tools/build.sh: refused: %s" % exc, file=sys.stderr)
         return 2
