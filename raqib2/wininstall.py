@@ -34,6 +34,7 @@ folder - only where it is a folder, not a link, and holds the install's mark; th
 
 import hashlib
 import os
+import re
 import platform
 import shutil
 import stat
@@ -206,6 +207,18 @@ def link_or_point(st):
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+BUILT_IN = re.compile(r"S-1-5-21-\d+-\d+-\d+-500\Z")   # the machine's built-in administrator, by its whole SID
+
+
+def owner_trusted(short, owner):
+    """D-7 as amended (ADR-0010 E-1; read on GitHub's Windows, where that account owns what it makes): the system,
+    administrators, or the machine's built-in administrator - an administrator by definition - named by the text's
+    short word AND by its whole SID. Never the account this runs as, never the installer service."""
+    if short in OWNERS and (owner is None or owner.upper() in OWNERS):
+        return True
+    return short == winlist.ADMINISTRATOR and owner is not None and BUILT_IN.match(owner.upper()) is not None
+
+
 def state_judged(state):
     """D-7: None where the state's folder there already is ours - a folder, not a file, a link or a point of reparse,
     owned by the system or administrators alone, its list closed (a secret's) and cut, and everything beneath it
@@ -238,8 +251,9 @@ def state_judged(state):
             short = winlist.parse(text)["owner"]
         except Exception:
             short = None
-        if short not in OWNERS or (owner is not None and owner.upper() not in OWNERS):
-            return "%s is owned by %s, not by the system or administrators alone" % (path, owner or short)
+        if not owner_trusted(short, owner):
+            return "%s is owned by %s, not by the system, administrators or the machine's built-in administrator" % (
+                path, owner or short)
     return None
 
 

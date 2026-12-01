@@ -675,7 +675,9 @@ def write_private(path, data):
     """A file others cannot read (0600 where the system has modes), written whole or not at all, by way of a
     temporary file made new and alone (A-4)."""
     temp = "%s.%s.new" % (path, secrets.token_hex(8))
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    # O_BINARY: read on GitHub's Windows - without it the system writes every line's end as two bytes
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_BINARY", 0), 0o600)
     try:
         try:
             os.write(fd, data)

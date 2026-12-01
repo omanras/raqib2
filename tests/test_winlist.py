@@ -5,6 +5,7 @@ before the text is judged (the group, where it stands, is parsed and not judged)
 is Windows' alone: on Windows it is read here on a folder of the test's own, elsewhere it says so."""
 
 import os
+import re
 
 import pytest
 
@@ -300,7 +301,9 @@ def test_the_system_s_reading_on_windows_and_its_word_elsewhere(tmp_path):
     closed = tmp_path / "made-closed"   # D-11: made with its list in the one call that makes it
     assert winlist.make_closed(str(closed), [winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID, own]) is None
     text, owner, fault = winlist.read(str(closed))
-    assert fault is None and "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" in text, (fault, text)
+    # read on GitHub's Windows: made so, its list is written D:P(...) - PAI is how icacls leaves one (the engine
+    # measured both forms)
+    assert fault is None and re.search(r"D:P(AI)?\(A;OICI;FA;;;SY\)\(A;OICI;FA;;;BA\)", text), (fault, text)
     assert winlist.judge(text, secret=True, own=own, owner=owner, cut=True) is None, (text, owner)
     assert winlist.make_closed(str(closed), [winlist.SYSTEM_SID]) == "CreateDirectoryW answered 183"
     assert winlist.read(str(there), system="posix") == (None, None, winlist.NOT_WINDOWS)
@@ -355,3 +358,13 @@ def test_no_name_is_used_and_never_defined_in_the_modules_whose_windows_roads_li
         used = {(node.id, node.lineno) for node in ast.walk(tree)
                 if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
         assert sorted(pair for pair in used if pair[0] not in known) == [], name
+
+
+def test_a_private_file_is_written_byte_for_byte_on_every_system(tmp_path):
+    # read on GitHub's Windows: opened without O_BINARY, every line's end was written there as two bytes
+    from raqib2 import agent
+    path = str(tmp_path / "a-file")
+    agent.write_private(path, b"one\ntwo\n\x00three")
+    with open(path, "rb") as handle:
+        assert handle.read() == b"one\ntwo\n\x00three"
+    assert sorted(os.listdir(str(tmp_path))) == ["a-file"]

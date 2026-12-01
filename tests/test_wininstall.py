@@ -394,3 +394,15 @@ def test_the_bundle_s_two_commands_call_its_own_interpreter_and_hold_no_logic():
     assert bundle.WINDOWS_COMMANDS == ("install.cmd", "uninstall.cmd")
     parsed = cli.parser().parse_args(["agent", "uninstall", "--purge"])
     assert isinstance(parsed, argparse.Namespace) and parsed.purge
+
+
+def test_a_state_s_owner_is_the_system_administrators_or_the_machine_s_built_in_administrator_alone():
+    # D-7 as amended (E-1), read on GitHub's Windows: there the built-in administrator owns what it makes
+    built_in = OWN_SID.rsplit("-", 1)[0] + "-500"   # the made-up machine's own
+    assert wininstall.owner_trusted("SY", "S-1-5-18") and wininstall.owner_trusted("BA", "S-1-5-32-544")
+    assert wininstall.owner_trusted("BA", None)
+    assert wininstall.owner_trusted("LA", built_in)
+    assert not wininstall.owner_trusted("LA", None) and not wininstall.owner_trusted("LA", OWN_SID)
+    assert not wininstall.owner_trusted(OWN_SID, OWN_SID)
+    assert not wininstall.owner_trusted("SY", built_in)   # the word and the whole SID must agree
+    assert not wininstall.owner_trusted(None, "S-1-5-18")
