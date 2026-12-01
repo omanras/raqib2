@@ -354,13 +354,14 @@ def test_the_engine_judges_in_a_child_of_the_server_s_own_python_in_a_folder_clo
     with pytest.raises(policy.Refused) as told:
         policy.Judge(base=str(base), command=lambda folders: seen)(doc)
     mode, where, names = told.value.lines
-    assert os.path.dirname(where) == os.path.realpath(str(base)) and os.listdir(str(base)) == []
+    # the folder as the system names it whole: a child on Windows may say a short name of the same folder
+    assert os.path.realpath(os.path.dirname(where)) == os.path.realpath(str(base)) and os.listdir(str(base)) == []
     assert "RAQIB2_TEST_DATABASES" not in names and "RAQIB2_DB" not in names   # nothing of the server's given
     if os.name != "nt":   # a fact of POSIX: the folder is closed to every other user
         assert mode == "0o700"
     with pytest.raises(policy.Refused) as told:   # no place given: the system's place for temporary folders
         policy.Judge(command=lambda folders: seen)(doc)
-    assert os.path.dirname(told.value.lines[1]) == os.path.realpath(policy.tempfile.gettempdir())
+    assert os.path.realpath(os.path.dirname(told.value.lines[1])) == os.path.realpath(policy.tempfile.gettempdir())
     assert not os.path.exists(told.value.lines[1])
 
 
