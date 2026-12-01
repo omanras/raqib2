@@ -1,4 +1,4 @@
-# HANDOFF - none open  (0.16.0 on main: the policy on the endpoint; 2026-12-02)
+# HANDOFF - none open on main  (0.16.0; ADR-0013 written: the installation's settings; 2026-12-02)
 
 Task: none on main. Do not build here.
 
@@ -10,8 +10,7 @@ Where things stand (docs/DECISIONS.md D-9 to D-20, O-11, O-12; CHANGELOG.md says
   - read on a machine that is not GitHub's through 0.5.0 alone (docs/measurements/).
 
 Next, under D-17, in this order:
-  1. P3.4: the installation's settings on the console (D-19: the certificate, the address); an alarm
-     for an engine's rules changed by another; the policy's stop a kind of its own.
+  1. P3.4 (docs/specs/ADR-0013-the-installations-settings-on-the-console.md), on claude/P3.4.
   2. Protected paths (asked, watched); the status app and the notice (D-6); packages.
   3. Phases 3 to 5 of docs/ROADMAP.md.
 
