@@ -1,28 +1,30 @@
-# HANDOFF - P1.10  the gate green on GitHub's Linux and Windows  (ADR-0001 Amendment D; 2026-12-01)
+# HANDOFF - P1.10b  the review of P1.10, fixed  (ADR-0001 Amendment E; ADR-0009 C; ADR-0008 D; 2026-12-01)
 
-Task: make the gate's run on GitHub true and green on Linux and Windows, as ADR-0001 Amendment D rules
-(D-2 to D-7). Read it whole first, then ADR-0001 (decision 6, A-11), ADR-0007 (decision 7, A-8),
-.github/workflows/, tools/gate.py (LINUX_ALONE and its line), tests/conftest.py. Nothing under engine/.
+Task: fix what the review found, as the three amendments rule. Read first, whole: the packet
+docs/review/2026-12-01-P1.10.md, ADR-0001 Amendment E (E-1 to E-6), ADR-0009 Amendment C (C-1, C-2),
+ADR-0008 Amendment D (D-1, D-2). Every finding has its ruling. Nothing under engine/.
 
 Scope:
   tests/   raqib2/   .github/workflows/   README.md   tools/gate.py (the list of Linux alone and its
   line, nothing else)
 
 Expect:
-  E1 D-2, D-3: the workflow has no macOS job; it runs at a push to main and when asked by hand; its
-     own words at its head say so.
-  E2 D-4: each test of the gate that failed on another system says which system it speaks of, with a
-     case for Linux and a case for another system. No test is loosened.
-  E3 D-5: the real-Python install test holds the refusal where that Python is not root's and the whole
-     install where it is; the Linux job gives it the system's own Python where one fits.
-  E4 D-6: the server's tests of POSIX facts in the list of Linux alone, said in the gate's line; the
-     agent's tests of what it says on Windows; on Windows the agent says in its status and to the
-     console that its files' protection was not judged. The sixteen failures are named in the Table's
-     brief; each is fixed by its ruling, none by removing what it asserts on Linux.
-  E5 D-7: a line that says `alarm: true` is an alarm of its endpoint whatever its kind, counted and
-     shown with them as a line of a kind not known.
+  F1 E-1: two tests - the whole install with a Python of the system's own that is root's, red in words
+     where none fits; the refusal of a Python others can write. The Linux job sees that such a Python
+     is there before the gate; the workflow's head says what is true.
+  F2 E-2: on Windows `status` says the line with no state too; `agent enrol` says what is true of the
+     credential's file on its system; tests with the system set; one test that the agent's system is
+     the real one's.
+  F3 E-3, E-4: the Findings page's words; the two tests of `--db-file -` back on every system, their
+     child given what a system needs to start a program.
+  F4 E-5: a red result read by running the program's file on the real system; the openssl line's words
+     held on every system; the test of a temporary file made able to fail.
+  F5 ADR-0009 C-1, C-2: a copy carries the runs' counts, their values and the heads; the test named;
+     the marking nothing reaches taken out or held.
+  F6 ADR-0008 D-1, D-2: a lapse judged in the write that ends it; the older way of binding taken out,
+     or held by a test that nothing of the server calls it.
 
 ASCII. No real name, address or path of this machine, or of a runner, in any file. No file of docs/ but
 your questions. Gate: `PYTHON=$VENV/bin/python tools/gate.sh` green, with and without
 RAQIB2_TEST_DATABASES. Install nothing. You cannot run Windows: write what you could not run.
-Questions: docs/review/2026-12-01-P1.10-questions.md. ONE commit: `landed: P1.10 ...` or `STOP: ...`.
+Questions: docs/review/2026-12-01-P1.10b-questions.md. ONE commit: `landed: P1.10b ...` or `STOP: ...`.

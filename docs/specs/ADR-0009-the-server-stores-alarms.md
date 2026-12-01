@@ -100,3 +100,12 @@ The builder's questions are docs/review/2026-12-01-P1.9b-questions.md. Ruled und
   leaving and the entry in one write.
 - B-3 (the fixes are read once more). P1.9b was not reviewed again by itself. The reviewer of the next task
   reads its one head (A-1) and its one write (ADR-0008 C-2) with that task's commit.
+
+## Amendment C (the Table, 2026-12-01) - P1.9b's one head, read with P1.10's review
+
+- C-1 (a copy carries what the runs came to; finding 11). A copy carries, for each endpoint, its runs' counts,
+  their values and the heads of the engine's runs, so that an agent is answered its true count after a copy and
+  nothing counted is counted again in silence. This amends B-2's first clause and ADR-0002's list of what a copy
+  carries. A test: a run with nothing held whole, copied, sent on - no line counted twice, no break.
+- C-2 (a way nothing reaches; finding 12). The marking of heads when a run of the agent begins again is reached
+  by nothing: it is taken out, or held by a test that reaches it, and which is said.

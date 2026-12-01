@@ -226,3 +226,29 @@ measured on Python 3.13 only while CI uses 3.12.
   kind.
 - D-8 (the field's word for this task). The gate's run on GitHub, asked by hand for the branch, read green on
   Linux and on Windows by the Table, its logs read and not assumed.
+
+## Amendment E (the Table, 2026-12-01) - P1.10 reviewed (STOP: a ruling first; fifteen findings, one high)
+
+Read first: GitHub ran the branch by hand at d81195d and both systems are green - Linux 701 tests and the
+engine's 4689, Windows 572. The packet is docs/review/2026-12-01-P1.10.md. Ruled under D-17.
+
+- E-1 (the whole install is read, or the test is red; finding 1). Two tests, each named for what it holds: the
+  whole install with a Python of the system's own that is root's, and the refusal of a Python that others can
+  write. Where no Python of the system's own fits, the first fails and says in words that the whole install
+  cannot be read on this machine: a test that did not run is not a test that passed. The Linux job sees to it
+  that such a Python is there (the system's own, with its venv) before the gate, and the workflow's head says
+  what is true of both.
+- E-2 (Windows says it always; findings 2, 3, 7). `status` says that protection was not judged where there is no
+  state yet too. `agent enrol` says of the credential's file what is true on the system it runs on. Tests hold
+  both with the system set, and one test holds that the agent's system is the real one's.
+- E-3 (an alarm of any kind; findings 4, 5). The Findings page's words say that it also holds any line that says
+  it is an alarm, of whatever kind. Rows kept by 0.9.0 are not marked again: 0.9.0 was installed nowhere, and
+  the changelog says so.
+- E-4 (the open input; finding 6). The two tests of `--db-file -` hold no fact of POSIX. They come back to every
+  system, their child given what a system needs to start a program; where GitHub's Windows still reads them red,
+  they go to Linux alone under D-6's first sentence and the gate's line says that, not a fact of POSIX.
+- E-5 (the gate's own tests; findings 8, 9, and the one noted apart). A red result is read once more by running
+  the program's file itself, on the real system. The words of the line about openssl are held word for word on
+  every system. The test of a temporary file made new and alone is made able to fail.
+- E-6 (confirmed; Q1, Q2, Q4, Q6, Q7). As built. The line of protection not judged is on the Endpoint's page
+  alone until ADR-0010 decision 3 replaces it with a judgement.
