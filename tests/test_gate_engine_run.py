@@ -24,13 +24,27 @@ def tree(tmp_path, engine=True, left=LEFT):
     return str(tmp_path)
 
 
+# ADR-0001 D-4: a test of the gate says which system it speaks of - the platform the gate reads, given as check_tests
+# takes it - with a case for Linux and a case for another system; none holds Linux's line elsewhere.
+SYSTEMS = ["linux", "win32"]
+
+
 def never(root):
     raise AssertionError("the engine's run was made")
 
 
-def run(tmp_path, summary, code=0, changed=True, skips_most=5, ours=OURS):
+def run(tmp_path, summary, code=0, changed=True, skips_most=5, ours=OURS, system="linux"):
     return gate.check_tests(tree(tmp_path), lambda root: ours, True, lambda root: (code, summary),
-                            lambda root: (changed, "why"), skips_most)
+                            lambda root: (changed, "why"), skips_most, system=system)
+
+
+def not_made_elsewhere(tmp_path, system, changed=True, ours=OURS):
+    """On a system that is not Linux the engine's run is not made, whatever the tree differs by (ADR-0007 A-8):
+    this repository's own run alone, and the gate's line that says so, naming the system."""
+    result = gate.check_tests(tree(tmp_path), lambda root: ours, True, never, lambda root: (changed, "why"), 5,
+                              system=system)
+    assert result.unseen == gate.ENGINE_RUN_LINUX_ALONE % (system, 1)
+    return result
 
 
 def test_with_no_engine_tests_in_the_tree_nothing_is_run_and_that_is_said(tmp_path):
@@ -38,16 +52,25 @@ def test_with_no_engine_tests_in_the_tree_nothing_is_run_and_that_is_said(tmp_pa
     assert result.ok and result.unseen == gate.ENGINE_RUN_NONE
 
 
-def test_where_the_tree_does_not_differ_it_is_not_run_and_why_and_the_files_not_brought_are_said(tmp_path):
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_where_the_tree_does_not_differ_it_is_not_run_and_why_and_the_files_not_brought_are_said(tmp_path, system):
     result = gate.check_tests(tree(tmp_path), lambda root: OURS, True, never,
-                              lambda root: (False, "the working tree does not differ"))
+                              lambda root: (False, "the working tree does not differ"), system=system)
     assert result.ok and result.detail == "3 passed in 0.01s"
-    assert result.unseen == gate.ENGINE_RUN_NOT % ("the working tree does not differ", 1)
+    if system == "linux":
+        assert result.unseen == gate.ENGINE_RUN_NOT % ("the working tree does not differ", 1)
+    else:   # the gate's own rule first: not run because the system is not Linux, whatever the tree
+        assert result.unseen == gate.ENGINE_RUN_LINUX_ALONE % (system, 1)
 
 
+@pytest.mark.parametrize("system", SYSTEMS)
 @pytest.mark.parametrize("changed", [True, None])
-def test_where_it_differs_or_cannot_be_told_it_is_run_and_its_counts_are_said(tmp_path, changed):
-    result = run(tmp_path, "..s\n10 passed, 3 skipped, 2 deselected in 1.00s\n", changed=changed)
+def test_where_it_differs_or_cannot_be_told_it_is_run_and_its_counts_are_said(tmp_path, changed, system):
+    if system != "linux":
+        result = not_made_elsewhere(tmp_path, system, changed)
+        assert result.ok and result.detail == "3 passed in 0.01s"
+        return
+    result = run(tmp_path, "..s\n10 passed, 3 skipped, 2 deselected in 1.00s\n", changed=changed, system=system)
     assert result.ok and result.detail == ("3 passed in 0.01s; the engine's own run (engine/; why): 10 passed, "
                                            "3 skipped, 2 deselected in 1.00s")
     assert result.unseen == gate.ENGINE_SKIPPED % (3, 5, 2, 1)
@@ -57,19 +80,33 @@ def test_where_it_differs_or_cannot_be_told_it_is_run_and_its_counts_are_said(tm
     ("10 passed, 1 deselected in 1.00s\n", "1 deselected, not the 2 ids engine/LEFT names"),
     ("10 passed, 9 deselected in 1.00s\n", "9 deselected, not the 2 ids engine/LEFT names"),
     ("10 passed, 6 skipped, 2 deselected in 1.00s\n", "6 skipped by the engine, past the 5 the gate holds")])
-def test_a_count_deselected_not_left_s_or_skips_past_the_gate_s_count_is_red(tmp_path, summary, words):
-    result = run(tmp_path, summary)
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_a_count_deselected_not_left_s_or_skips_past_the_gate_s_count_is_red(tmp_path, summary, words, system):
+    if system != "linux":   # no engine's run elsewhere, so no count of it to hold: this repository's run alone
+        result = not_made_elsewhere(tmp_path, system)
+        assert result.ok and result.detail == "3 passed in 0.01s" and words not in result.detail
+        return
+    result = run(tmp_path, summary, system=system)
     assert not result.ok and result.detail.endswith(words)
 
 
-def test_an_engine_run_that_fails_is_red_and_names_its_failures(tmp_path):
-    result = run(tmp_path, "FAILED tests/test_x.py::test_y\n1 failed, 9 passed, 2 deselected in 1.00s\n", code=1)
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_an_engine_run_that_fails_is_red_and_names_its_failures(tmp_path, system):
+    if system != "linux":
+        result = not_made_elsewhere(tmp_path, system)
+        assert result.ok and result.offences == () and "the engine's run" not in result.detail
+        return
+    result = run(tmp_path, "FAILED tests/test_x.py::test_y\n1 failed, 9 passed, 2 deselected in 1.00s\n", code=1,
+                 system=system)
     assert not result.ok and result.offences == ("engine/tests: FAILED tests/test_x.py::test_y",)
     assert "the engine's run does not pass (pytest exit 1)" in result.detail
 
 
-def test_our_own_skip_is_still_refused_whatever_the_engine_s_run(tmp_path):
-    result = run(tmp_path, "5 passed, 2 deselected in 1.00s\n", ours=(0, ".s\n1 passed, 1 skipped in 0.1s\n"))
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_our_own_skip_is_still_refused_whatever_the_engine_s_run(tmp_path, system):
+    ours = (0, ".s\n1 passed, 1 skipped in 0.1s\n")
+    result = (run(tmp_path, "5 passed, 2 deselected in 1.00s\n", ours=ours, system=system) if system == "linux" else
+              not_made_elsewhere(tmp_path, system, ours=ours))
     assert not result.ok and "1 skipped" in result.detail and "a test that did not run" in result.detail
 
 

@@ -1,8 +1,9 @@
 """raqib2 db copy --from URL --to URL [--untested] (ADR-0002, decision 4, with Amendment A-4).
 
 It copies an installation's store into an empty database: table by table in a fixed order (store.ORDER: accounts
-with their tenant; not sessions, sign-in attempts or a first-run code, and it says so in a line - ADR-0003 A-4),
-in bounded batches. The source must be still, and the copy says so at its start; it never writes to the source
+with their tenant; the counts of the agents' runs, their chain values and the heads of the engine's runs, so that
+an agent is answered its true count and nothing counted is counted again - ADR-0009 C-1; not sessions, sign-in
+attempts or a first-run code, and it says so in a line - ADR-0003 A-4), in bounded batches. The source must be still, and the copy says so at its start; it never writes to the source
 (store.open_source). The target is marked as being copied into from its making (store.open_empty), so that no
 other opening takes it, and the mark is taken away only at an end that agrees (store.copied).
 
@@ -83,15 +84,14 @@ def _leavings(target_url, entered, say):
 def _copy(source, target, say, batch):
     say("copy: from a database of the kind %s to one of the kind %s; tables in this order: %s; batches of at "
         "most %d rows" % (source.kind, target.kind, ", ".join(store.ORDER), batch))
-    say("copy: not copied: %s (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it; "
-        "each agent sends its engine's file again, and each line held whole is answered as held, every other counted "
-        "again (ADR-0004 A-13, ADR-0009)"
+    say("copy: not copied: %s (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it. "
+        "Copied with each endpoint: the counts of its agent's runs, their chain values and the heads of its engine's "
+        "runs (ADR-0009 C-1): each agent is answered its true count, and no line counted is counted again"
         % ", ".join(store.NOT_COPIED))
     tenants = source.provider_tenants()
     copied = {}
     for table in store.ORDER:
         copied[table] = 0
-        key = store.KEYS[table]
         for tenant in tenants:
             after = None
             while True:
@@ -99,7 +99,7 @@ def _copy(source, target, say, batch):
                 if not rows:
                     break
                 copied[table] += target.copy_put(tenant, table, rows)
-                after = rows[-1][key]
+                after = _after(table, rows[-1])
                 if len(rows) < batch:
                     break
     for table in store.OWN:   # ADR-0008: the installation's own tables (its provider, its operators), once
@@ -134,13 +134,19 @@ def _own_rows(s, table, batch):
         after = got[-1][store.OWN_TABLES[table][1]]
 
 
+def _after(table, row):
+    """The key of a row of one of store.ORDER's tables (store.KEYS), as copy_rows() takes it back as after."""
+    key = store.KEYS[table]
+    return tuple(row[k] for k in key) if isinstance(key, tuple) else row[key]
+
+
 def _code_open(code):
     return code is not None and code["used"] is None and code["withdrawn"] is None
 
 
 def _same_rows(source, target, tenant, table, batch):
     """Every row of one small table of one tenant, read in batches from both and compared whole."""
-    key, after = store.KEYS[table], None
+    after = None
     while True:
         mine = source.copy_rows(tenant, table, after=after, limit=batch)
         theirs = target.copy_rows(tenant, table, after=after, limit=batch)
@@ -148,7 +154,7 @@ def _same_rows(source, target, tenant, table, batch):
             return False
         if len(mine) < batch:
             return True
-        after = mine[-1][key]
+        after = _after(table, mine[-1])
 
 
 def _compare(source, target, tenants, copied, say, batch):
@@ -186,7 +192,7 @@ def _compare(source, target, tenants, copied, say, batch):
             alike += (run in mine and run in other and mine[run]["held"] == other[run]["worked"]
                       == other[run]["held"])
     agree = agree and alike == runs
-    say("chains: %d runs; each run's head worked out again from the bytes the target holds is the source's: %d; "
+    say("heads: %d runs; each run's head worked out again from the bytes the target holds is the source's: %d; "
         "not: %d" % (runs, alike, runs - alike))
     held = [r for r in source.copy_own_rows("provider")]
     if held and held[0]["used"] is None:

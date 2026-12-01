@@ -1,4 +1,4 @@
-"""The workflow of decision 6 and A-11, read by its lines (the standard library has no YAML reader), and
+"""The workflow of decision 6, A-11 and Amendment D (D-2, D-3), read by its lines (the standard library has no YAML reader), and
 pyproject.toml's `test` extra; the install line reads the `server` extra too (ADR-0002, decision 7)."""
 
 import importlib.metadata
@@ -12,7 +12,7 @@ from raqib2 import engine
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, ".github", "workflows", "gate.yml")
-SYSTEMS = ["linux", "windows", "macos"]
+SYSTEMS = ["linux", "windows"]   # D-2: no macOS job; it returns with macOS
 
 with open(PATH, encoding="ascii") as _handle:
     TEXT = _handle.read()
@@ -52,9 +52,10 @@ def test_no_commit_and_no_engine_url_is_typed_in_the_workflow():
     assert "omanras" not in TEXT and "git+" not in TEXT and "raqib @" not in TEXT
 
 
-def test_it_runs_at_pushes_to_branches_not_to_tags_and_by_hand():
-    assert block("on") == ["  push:", '    branches: ["**"]', "  workflow_dispatch:"]
-    assert "tags" not in TEXT
+def test_it_runs_at_a_push_to_main_and_when_asked_by_hand_and_at_no_other_push():
+    # D-3: a branch is read before its merge by a run asked by hand; not at every push, for the minutes
+    assert block("on") == ["  push:", '    branches: ["main"]', "  workflow_dispatch:"]
+    assert "tags" not in TEXT and "pull_request" not in TEXT and "schedule" not in TEXT
 
 
 def test_permissions_are_contents_read_and_no_secret_is_used():
@@ -70,19 +71,23 @@ def test_a_run_is_one_of_a_group_named_by_its_event_and_its_ref():
     ]
 
 
-def test_one_job_per_system():
+def test_one_job_per_system_linux_and_windows_and_none_for_macos():
     assert sorted(jobs()) == sorted(SYSTEMS)
     assert "runs-on: ubuntu-latest" in jobs()["linux"]
     assert "runs-on: windows-latest" in jobs()["windows"]
-    assert "runs-on: macos-latest" in jobs()["macos"]
+    assert "macos" not in "".join(CODE).lower()
 
 
-def test_asked_by_hand_it_runs_the_three_systems_and_macos_otherwise_only_at_pushes_to_main():
-    conditions = [line for line in jobs()["macos"] if line.startswith("if:")]
-    assert conditions == ["if: github.event_name == 'workflow_dispatch' || "
-                          "(github.event_name == 'push' && github.ref == 'refs/heads/main')"]
-    for name in ("linux", "windows"):
+def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
+    for name in SYSTEMS:
         assert not [line for line in jobs()[name] if line.startswith("if:")]
+
+
+def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_job():
+    head = " ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")])
+    assert "Linux and Windows (ADR-0001, decision 6, A-11 and Amendment D)" in head
+    assert "at a push to main, and when asked by hand (workflow_dispatch)" in " ".join(head.split())
+    assert "There is no macOS job: it returns with macOS (D-2)" in " ".join(head.split())
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
@@ -139,6 +144,25 @@ def test_the_install_line_installs_from_the_tree_s_pyproject_toml_with_no_pin(na
     assert ("'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']]"
             in install)
     assert "['dependencies']" not in install and "pin" not in install.lower()
+
+
+VENV = "run: sudo apt-get install --yes python3-venv"
+VENV_SAYS = 'run: /usr/bin/python3 -I -c "import ensurepip, sys, venv; print(sys.version, ensurepip.version())"'
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+def test_the_linux_job_alone_sees_the_system_s_own_python_has_its_venv_before_the_gate(name):
+    # ADR-0001 E-1: the test of the whole install takes the system's own Python, and is red where none fits
+    lines = jobs()[name]
+    steps = [i for i, line in enumerate(lines) if "apt-get" in line or "/usr/bin/python3" in line]
+    if name != "linux":
+        assert steps == []
+        return
+    assert steps == [lines.index(VENV), lines.index(VENV_SAYS)] and steps[0] < steps[1] < lines.index(GATE)
+    assert lines.index('python-version: "3.12"') < lines.index(VENV)
+    head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
+    assert "has its venv (the package python3-venv, by apt-get as root)" in head
+    assert "the test of the endpoint's whole install takes that Python, and is red where none fits" in head
 
 
 def test_pytest_s_version_is_typed_nowhere_in_the_workflow():

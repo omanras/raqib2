@@ -31,7 +31,7 @@ def source(tmp_path, name="source.db"):
 
 def held(at, tenants):
     with store.open_source(at) as s:
-        return ({t: {k: v for k, v in fx.everything(s, t).items() if k != "runs"} for t in tenants},   # not copied
+        return ({t: fx.everything(s, t) for t in tenants},   # the runs too (ADR-0009 C-1)
                 s.provider_tenants(), s.version)
 
 
@@ -47,10 +47,10 @@ def digest_of(path):
 
 
 STILL = "copy: the source must be still: nothing may write to it from the copy's start to its end"
-NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code, enrolment tokens, the counts of the "
-              "agents' runs, their chain values and their chains (ADR-0003 A-4): the copy's people sign in anew, and no first run is open in it; each agent "
-              "sends its engine's file again, and each line held whole is answered as held, every other counted again "
-              "(ADR-0004 A-13, ADR-0009)")
+NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code, enrolment tokens (ADR-0003 A-4): the "
+              "copy's people sign in anew, and no first run is open in it. Copied with each endpoint: the counts of "
+              "its agent's runs, their chain values and the heads of its engine's runs (ADR-0009 C-1): each agent is "
+              "answered its true count, and no line counted is counted again")
 AGREED = [
     NOT_COPIED,
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
@@ -60,13 +60,16 @@ AGREED = [
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "runs: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "run_values: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "chains: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "installation_record (the installation's own): 0 rows copied; the source holds 0, the target 0; every row "
     "compared whole: the same",
-    "chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
+    "heads: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
     "customers whose first administrator's code was open in the source arrive without it: 0",
     "the server's own key that seals second factors is in no copy: the target's console is given the same file "
     "(raqib2 server run --factor-key), kept with the organisation's backups",
@@ -86,7 +89,8 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert code == copy.AGREE
     assert lines[0] == STILL
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
-                        "tenants, endpoints, events, record, accounts, credentials, findings; batches of at most %d rows" % store.BATCH)
+                        "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
+                        "chains; batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
 
@@ -237,7 +241,7 @@ def test_a_head_that_is_not_the_one_the_target_s_bytes_give_ends_1(tmp_path, mon
     monkeypatch.setattr(store.Store, "copy_put", changes_a_byte)
     code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     assert code == copy.DIFFER
-    assert ("chains: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 0; "
+    assert ("heads: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 0; "
             "not: 3") in lines
 
 

@@ -573,7 +573,7 @@ class Console:
             return None
         if lapsed:
             if operator:
-                self.leave(digest, row["operator"], at, lapsed=True, end=True)
+                self.leave(digest, row["operator"], at, lapsed=True, end=True, still=not pending)
             else:
                 self.store.session_end(tenant, digest)
             return None
@@ -596,12 +596,16 @@ class Console:
         return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest, factor=row["factor"],
                     required=bool(held["factor"]), suffix=held["suffix"])
 
-    def leave(self, digest, operator, at, lapsed=False, end=False):
+    def leave(self, digest, operator, at, lapsed=False, end=False, still=True):
         """ADR-0008 C-2: an operator's session leaves the customer it is in - read as the binding is in one write of
         the store, which writes that customer's leaving and takes the binding away (end: and ends the session).
-        Returns {tenant, role} of the customer left, or None."""
+        lapsed (and still): D-1, the store reads in that write whether it is lapsed still at at by SESSION_IDLE and
+        SESSION_MOST, and leaves a session used since as it is (False); a pending session, lapsed by CODE_MOST, is
+        ended as it was judged (still False). Returns {tenant, role} of the customer left, None, or False."""
+        t = seconds(at)
+        bounds = (written(t - SESSION_IDLE), written(t - SESSION_MOST)) if lapsed and still else None
         return self.store.operator_leave(digest, at, words.operator_who(operator), self.left_words(operator, lapsed),
-                                         end=end)
+                                         end=end, lapsed=bounds)
 
     @staticmethod
     def left_words(operator, lapsed=False):
@@ -615,8 +619,8 @@ class Console:
         ended = 0
         for row in self.store.operator_sessions_lapsed(written(t - SESSION_IDLE), written(t - SESSION_MOST)):
             try:
-                self.leave(row["digest"], row["operator"], at, lapsed=True, end=True)
-                ended += 1
+                if self.leave(row["digest"], row["operator"], at, lapsed=True, end=True) is not False:
+                    ended += 1   # D-1: a session used since the read above is left as it is, and not counted
             except Exception as exc:   # C-3: the tick goes on to the others and to the silences
                 LOG.error("the timer: an entered session's lapse: a fault of the kind %s; it is tried again at the "
                           "next tick", type(exc).__name__)

@@ -125,7 +125,9 @@ def fake_net(tmp_path, interfaces):
     return net
 
 
-def test_the_endpoint_says_its_interfaces_with_a_device_behind_them_first_and_says_which(tmp_path):
+def test_the_endpoint_says_its_interfaces_with_a_device_behind_them_first_and_says_which(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "SYSTEM", "posix")   # ADR-0001 D-4: this test speaks of Linux's reading; on
+    # Windows the line of protection not judged comes first, and the Windows test of the agent holds it
     net = fake_net(tmp_path, [("eth0", "0x1003", "00:00:5E:00:53:01", 2, "device"), ("lo", "0x9", "00:00:00:00:00:00", 1),
                               ("eth1", "0x1002", "00:00:5e:00:53:02", 3), ("wg0", "0x91", "", 4),
                               ("br-0", "0x1003", "02:42:00:00:53:05", 5)])
@@ -168,7 +170,9 @@ def test_whatever_a_bound_cuts_is_counted_in_a_line_of_its_own(tmp_path, monkeyp
     assert "15 entries more of %s, past the bound of 5: not read" % net in got["not read"]
 
 
-def test_what_cannot_be_read_is_said_as_not_read_never_left_out(tmp_path):
+def test_what_cannot_be_read_is_said_as_not_read_never_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "SYSTEM", "posix")   # ADR-0001 D-4: this test speaks of Linux's reading; on
+    # Windows the line of protection not judged comes first, and the Windows test of the agent holds it
     def broken():
         raise OSError("no netlink here")
     got = agent.identity(str(tmp_path / "no-net"), str(tmp_path / "none"), str(tmp_path / "none"), ipv4=broken,
@@ -202,11 +206,29 @@ def test_the_agent_says_the_address_of_its_own_connection_by_the_socket_s_word(m
         def setsockopt(self, *args):
             return None
 
+    asked = []
+
     def answer(end):
+        # The request is read whole - its head and the body its Content-Length says - before the answer, and the
+        # answer's end is said before the close: on Windows socketpair() is a TCP pair on the loopback, and a
+        # socket closed with bytes unread is reset (WinError 10054), not closed.
         data = b""
         while b"\r\n\r\n" not in data:
-            data += end.recv(65536)
+            more = end.recv(65536)
+            if not more:
+                break
+            data += more
+        head, _, body = data.partition(b"\r\n\r\n")
+        length = [int(value) for name, _, value in (line.partition(b":") for line in head.split(b"\r\n")[1:])
+                  if name.strip().lower() == b"content-length"]
+        while length and len(body) < length[0]:
+            more = end.recv(65536)
+            if not more:
+                break
+            body += more
+        asked.append(body)
         end.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        end.shutdown(socket.SHUT_WR)
         end.close()
 
     def connection(address, *args, **kwargs):
@@ -217,7 +239,7 @@ def test_the_agent_says_the_address_of_its_own_connection_by_the_socket_s_word(m
     monkeypatch.setattr(socket, "create_connection", connection)
     send = agent.transport_for("http://127.0.0.1:8443")
     assert send("POST", "http://127.0.0.1:8443/api/v1/beat", {}, b"{}") == (200, b"{}")
-    assert send.local == "192.0.2.33"
+    assert send.local == "192.0.2.33" and asked == [b"{}"]
 
 
 # --- E1, E2, A-4: the API takes it part by part, the store keeps it, the pages show it ----------------------------

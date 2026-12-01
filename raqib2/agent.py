@@ -6,8 +6,8 @@ Enrolment: `raqib2 agent enrol --server URL (--token TOKEN | --token-file FILE |
 [--ca FILE]` gives the token, a name (the machine's own unless said), the system and the engine's version; the
 credential the server answers is kept in a file of its own, CREDENTIAL. A-4: the agent refuses a home, a credential
 or a state file that is not its user's own, is a link, or is open wider than 0700 and 0600 (measured on Linux; on
-Windows said as not measured); a temporary file is made new and alone; the server's address is judged at every
-load as at enrolment.
+Windows not judged, and said so: ADR-0001 D-6); a temporary file is made new and alone; the server's address is
+judged at every load as at enrolment.
 
 The wire: https alone, its certificate and its name verified by the system's own store or by --ca FILE; plain
 http for a loopback address alone. No redirect is followed. A request carries the credential and no cookie.
@@ -105,8 +105,18 @@ N_MOST = 2 ** 63 - 2          # A-6: the one bound of a line's n, the agent's an
 REFUSED_MOST = 200            # A-6: the bytes of the server's reason for a line it refused, passed as a gap
 FIRST = "first"                # the engine's prev of a run's first line (its H-1)
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-NOT_MEASURED = ("on Windows the protection of the agent's folder and files is not measured (ADR-0004 decision 2, "
-                "A-4)")
+# ADR-0001 D-6: the system whose protection of the agent's home and files is judged - os.name, as the agent reads
+# it; a test sets it ("nt", "posix") to read the other system's words. On Windows who may write the agent's folder
+# and files, and who may read its credential, is the system's access lists, not read yet: their protection is not
+# judged, and that is said - in the status, at enrolment and to the console, in every identity's "not read" - never
+# passed in silence (rule 4).
+SYSTEM = os.name
+PROTECTION_NOT_JUDGED = ("the protection of its folder and files: not judged on Windows - who may write them and who "
+                         "may read its credential is not read there yet (ADR-0001 D-6)")
+# ADR-0001 E-2: what `agent enrol` says of the credential's file, true on each system - write_private() gives it the
+# mode 0600 where the system has modes, and no mode on Windows, where who may read it is the access lists
+KEPT_MODE = "(mode 0600)"
+KEPT_NO_MODE = "(no mode is given to it on Windows: who may read it is not judged)"
 NAME_ENROLLED = ("the server refused the enrolment: an endpoint of this name is enrolled in the organisation already "
                  "- perhaps by an earlier try of this enrolment whose answer was lost. An administrator withdraws "
                  "that endpoint's credential on its page in the console; then enrol again, with a token")
@@ -185,10 +195,16 @@ def text_problem(value, bound, what):
     return None
 
 
+def protection_judged():
+    """ADR-0001 D-6: whether the protection of the agent's folder and files can be judged on this system - by their
+    POSIX owner and modes - or not (Windows, where it is said)."""
+    return SYSTEM != "nt"
+
+
 def judged(path, widest):
-    """A-4: a folder or a file of the agent's: its user's own, no link, open no wider than widest. Not measured on
-    Windows, where it is said so and not judged."""
-    if os.name == "nt":
+    """A-4: a folder or a file of the agent's: its user's own, no link, open no wider than widest. Not judged where
+    protection_judged() says so (Windows), where that is said (PROTECTION_NOT_JUDGED)."""
+    if not protection_judged():
         return
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
@@ -370,6 +386,8 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
     """ADR-0007 decision 1: what this endpoint says of itself, bounded; what could not be read is said."""
     said = {"host": None, "system": (system_name or system()), "version": None, "interfaces": [], "not read": []}
     nots = said["not read"]
+    if not protection_judged():   # ADR-0001 D-6: said to the console first, so that no bound cuts it
+        nots.append(PROTECTION_NOT_JUDGED)
     try:
         said["host"] = bounded(socket.gethostname())
     except OSError:
@@ -1018,13 +1036,14 @@ class Agent:
     def status(self):
         if self.state is None:
             service = self.service()
+            said = [] if protection_judged() else [PROTECTION_NOT_JUDGED]   # E-2: with no state too
             if not service["there"]:
-                return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home]
+                return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home] + said
             how = (": the service stopped, and waited to be enrolled" if service["engine"] == "stopped" else
                    ": the service runs and waits to be enrolled" if service.get("fresh") else
                    ": the service's last word is old, and whether it runs is not known")
             return 2, ["raqib2 agent status: not enrolled (no state file in %s)%s" % (self.home, how)] + service[
-                "lines"]
+                "lines"] + said
         lines = []
         if self.state.get("enrolled"):
             moved = self.state.get("moved") if isinstance(self.state.get("moved"), dict) else None
@@ -1046,8 +1065,8 @@ class Agent:
         lines.append("last fault: %s" % (self.state.get("fault") or "none"))
         service = self.service()
         lines.extend(service["lines"])
-        if os.name == "nt":
-            lines.append(NOT_MEASURED)
+        if not protection_judged():
+            lines.append(PROTECTION_NOT_JUDGED)
         if not self.state.get("enrolled"):
             return 3, lines
         return (0 if service["known"] else ENGINE_NOT_KNOWN), lines   # ADR-0005 A-4: non-zero where not known
@@ -1060,10 +1079,10 @@ def main(args):
         if args.agent_command == "enrol":
             token = token_of(args.token, args.token_file)
             name = agent.enrol(args.server, token, name=args.name, ca=args.ca, events=args.events)
-            print("raqib2 agent enrol: enrolled as %s; the credential is kept in %s (mode 0600)" % (
-                name, agent.path(CREDENTIAL)))
-            if os.name == "nt":
-                print("raqib2 agent enrol: %s" % NOT_MEASURED)
+            print("raqib2 agent enrol: enrolled as %s; the credential is kept in %s %s" % (
+                name, agent.path(CREDENTIAL), KEPT_MODE if protection_judged() else KEPT_NO_MODE))
+            if not protection_judged():
+                print("raqib2 agent enrol: %s" % PROTECTION_NOT_JUDGED)
             return 0
         if args.agent_command == "server":   # ADR-0005 C-7
             was = agent.move(args.server, ca=args.ca)

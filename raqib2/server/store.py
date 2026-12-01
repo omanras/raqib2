@@ -80,7 +80,7 @@ from raqib2 import agent as wire
 
 from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
                         Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, func, insert,
-                        inspect, or_, select, update)
+                        inspect, or_, select, tuple_, update)
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, OperationalError, SQLAlchemyError
@@ -93,12 +93,16 @@ BATCH = 500           # decision 4: the rows of one batch, unless the caller bou
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
-ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", "findings")   # decision 4: a copy's
+# decision 4: a copy's order; ADR-0009 C-1: the runs' counts, their values and the heads of the engine's runs too
+ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", "findings", "runs", "run_values",
+         "chains")
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq", "accounts": "key",
-        "credentials": "id", "findings": "seq"}
-SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings")   # A-4: row by row; events by count
-NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code", "enrolment tokens",
-              "the counts of the agents' runs, their chain values and their chains")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
+        "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
+        "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key")}   # a tuple: paged by its columns
+SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
+         "chains")   # A-4: row by row; events by count
+NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
+              "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
                 "attempt_passed", "timer_tenants",   # ADR-0003 A-2, B-1; ADR-0004 decision 5: no tenant first
                 # ADR-0008, added by name: the sign-in's finding of its tenant (decisions 1, 2), the directory the
@@ -138,7 +142,6 @@ TENANT_ID = re.compile(r"[0-9a-f]{32}\Z")   # a tenant's id: random, so it says 
 NO_TENANT = "0" * 32  # an id no tenant is given: what a sign-in reads under where its organisation is not known
 NAME, WORD, TIME, DIGEST, REASON = 200, 64, 24, 64, 1000   # bounds, in bytes of UTF-8
 BIGGEST = 2 ** 63 - 1
-BEGUN_AGAIN = "(a run begun again)"   # A-1: the run of a head whose agent's run began again: no run's own now
 CHAIN_FIRST = "first"   # ADR-0009 decision 3: a run's chain value before its first line
 DIGEST_ONLY = "only its digest came: the line is on the endpoint"   # ADR-0009 decision 2: a break not sent whole
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -165,6 +168,7 @@ HARDWARE_MOST = 64          # A-5: the hardware addresses, not locally administe
 IDENTITY_MOST = 64 * 1024   # ADR-0007: the bytes of what an endpoint says of itself, as the store keeps it
 FETCHES_MOST = 5            # A-7: the fetches of a token for one machine (its script and its bundle)   # A-5: the findings an endpoint's own sending causes, bounded
 FINDINGS_AN_HOUR = 100   # A-5: of them, one endpoint's in an hour
+BEGUN_AGAIN = "(a run begun again)"   # A-1: the run of a head whose agent's run began again: no run's own now
 RUNS_A_DAY = 1000        # A-5: the new runs of one endpoint in a day
 TICK = 30                # ADR-0004 decision 5: the server's timer, in seconds
 STALE = 2 * TICK         # A-6: a last whole pass older than this is said, and a gap longer than it is an absence
@@ -454,7 +458,8 @@ FINDINGS = Table(
     Index("raqib2_findings_endpoint", "tenant", "endpoint_key", "seq"))
 
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
-          "credentials": CREDENTIALS, "findings": FINDINGS}
+          "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS}
+
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
 OWN_TABLES = {"provider": (PROVIDER, "one"), "operators": (OPERATORS, "key"),
@@ -1417,15 +1422,23 @@ class Store:
             return done.rowcount == 1
 
     @_written
-    def operator_leave(self, digest, at, who, whats, end=False):
+    def operator_leave(self, digest, at, who, whats, end=False, lapsed=None):
         """ADR-0008 C-2: the session of that digest leaves the customer it is in, as the binding is read in this one
         write - the leaving's line (whats[role]) in that customer's record, written by who, and the binding taken
-        away - and, end, the session ended. Returns {tenant, role} of the customer it left, or None: in none."""
+        away - and, end, the session ended. Returns {tenant, role} of the customer it left, or None: in none.
+        lapsed (used_before, made_before): D-1, a lapse's ending - whether the session is lapsed still (last used
+        before used_before, or made before made_before) is read in this write; where it is not - used since, or gone
+        - nothing is written, the session is left as it is, and False is returned."""
         _hex(digest, "digest"), _time(at, "at"), _text(who, NAME, "who")
+        if lapsed is not None:
+            used_before, made_before = lapsed
+            _time(used_before, "used_before"), _time(made_before, "made_before")
         s = OPERATOR_SESSIONS
         with self._write() as c:
             self._lock_installation(c)
-            row = c.execute(select(s.c.tenant, s.c.role).where(s.c.digest == digest)).first()
+            row = c.execute(select(s.c.tenant, s.c.role, s.c.used, s.c.made).where(s.c.digest == digest)).first()
+            if lapsed is not None and (row is None or not (row.used < used_before or row.made < made_before)):
+                return False
             left = None
             if row is not None and row.tenant is not None:
                 self._lock(c, row.tenant)
@@ -2387,6 +2400,10 @@ class Store:
                                        "endpoint began %d in a day" % RUNS_A_DAY)
                 return {"answer": "bounded", "count": count}
             if held is None:   # a run begins with its count: no value nor chain of a run of that id stays before it
+                # ADR-0009 C-2: reached where the server holds less than the agent - its RUNS rows lost while its heads
+                # stay (a database restored in part, or changed by hand; a copy carries both, C-1): held by
+                # tests/test_ingest.py's test of the cursor that follows the server's count, whose run sent again is
+                # one break ("again") and no line counted twice
                 c.execute(delete(RUN_VALUES).where(values))
                 c.execute(update(CHAINS).where(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == name_key(endpoint),
                                                CHAINS.c.run == run).values(run=BEGUN_AGAIN))
@@ -2452,8 +2469,9 @@ class Store:
         host, erun, n, prev, obj, why = _read_line(raw)
         kind_ = obj.get("kind") if obj is not None and why is None else None
         kind_ = kind_ if isinstance(kind_, str) and 0 < len(kind_) <= WORD else None
-        alarm = (1 if obj.get("alarm") is True and kind_ in event.KINDS else 0) if (   # A-3: a kind not known is a
-            obj is not None and why is None) else None                                  # line, not a finding
+        # B-1 (ADR-0001 D-7): a line that says alarm: true is an alarm of its endpoint whatever its kind - a kind
+        # not known among them, shown as a line of a kind not known (web.shown(); A-3)
+        alarm = (1 if obj.get("alarm") is True else 0) if obj is not None and why is None else None
         ekey = name_key(endpoint)
         rkey = run_key(host, erun) if why is None else None
         if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant,
@@ -2878,10 +2896,16 @@ class Store:
         given, at most limit."""
         _tenant(tenant), _limit(limit)
         t = self._table(table)
-        key = t.c[KEYS[table]]
-        where = [t.c.tenant == tenant] + ([key > after] if after is not None else [])
+        names = KEYS[table] if isinstance(KEYS[table], tuple) else (KEYS[table],)
+        keys = [t.c[name] for name in names]
+        where = [t.c.tenant == tenant]
+        if after is not None:   # ADR-0009 C-1: a key of more than one column is paged by its columns together
+            after = tuple(after) if isinstance(KEYS[table], tuple) else (after,)
+            if len(after) != len(keys):
+                raise StoreError("after: the key of %s, of %d columns" % (table, len(keys)))
+            where.append(tuple_(*keys) > tuple_(*after) if len(keys) > 1 else keys[0] > after[0])
         with self._read() as c:
-            rows = [dict(row._mapping) for row in c.execute(select(t).where(*where).order_by(key).limit(limit))]
+            rows = [dict(row._mapping) for row in c.execute(select(t).where(*where).order_by(*keys).limit(limit))]
         if table == "events":
             for row in rows:
                 row["line"] = bytes(row["line"])

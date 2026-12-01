@@ -186,38 +186,19 @@ def test_a_withdrawn_credential_stays_withdrawn_under_the_rate_writes_no_heard_a
 
 # --- F4 (A-4): the agent's own files ---------------------------------------------------------------------------------
 
-def test_the_agent_judges_its_home_and_files_and_the_server_s_address_at_every_load(alpha, clock, monkeypatch,
-                                                                                    tmp_path):
+def test_the_agent_judges_the_server_s_address_at_every_load_and_takes_its_token_once(alpha, clock, tmp_path):
+    """A-4, on every system. Its judging of its folder and files by their POSIX owner and modes is in
+    tests/test_agent_posix.py, collected on Linux alone (ADR-0001 D-6)."""
     _g, token = make_token(alpha["client"])
     one, _events = enrolled(alpha["tmp"], alpha["app"], token)
     home = one.home
-    for path, mode, widest in ((home, 0o750, "700"), (one.path(agent.STATE), 0o644, "600"),
-                               (one.path(agent.CREDENTIAL), 0o640, "600")):
-        good = os.stat(path).st_mode & 0o777
-        os.chmod(path, mode)
-        with pytest.raises(agent.Fault, match="open wider than %s" % widest):
-            agent.Agent(home)
-        assert cli.main(["agent", "status", "--home", home]) == 2
-        os.chmod(path, good)
-    linked = str(tmp_path / "linked")
-    os.symlink(home, linked)
-    with pytest.raises(agent.Fault, match="is a link"):
-        agent.Agent(linked)
-    real_uid = os.getuid()
-    monkeypatch.setattr(os, "getuid", lambda: real_uid + 1)
-    with pytest.raises(agent.Fault, match="not this user's own"):
-        agent.Agent(home)
-    monkeypatch.setattr(os, "getuid", lambda: real_uid)
     state = json.loads(open(one.path(agent.STATE), "rb").read())
     for wrong in ("http://console.example", "https://console.example/elsewhere"):
         agent.write_private(one.path(agent.STATE), json.dumps(dict(state, server=wrong)).encode("ascii"))
         with pytest.raises(agent.Fault, match="the server"):
             agent.Agent(home)
     agent.write_private(one.path(agent.STATE), json.dumps(state).encode("ascii"))
-    elsewhere = tmp_path / "elsewhere"
-    os.symlink(str(elsewhere), one.path(agent.STATE) + ".new")   # a temporary file is made new and alone
-    agent.Agent(home).save()
-    assert not elsewhere.exists() and stat_mode(one.path(agent.STATE)) == 0o600
+    assert agent.Agent(home).state["server"] == state["server"]
     given = tmp_path / "token.txt"
     given.write_text("the-token-of-a-file\n")
     assert agent.token_of(None, str(given), environ={}) == "the-token-of-a-file"
@@ -230,8 +211,75 @@ def test_the_agent_judges_its_home_and_files_and_the_server_s_address_at_every_l
                      "--home", home2]) == 2 and not os.path.exists(home2)
 
 
-def stat_mode(path):
-    return os.stat(path).st_mode & 0o777
+def test_the_agent_s_system_is_the_real_one_s():
+    # ADR-0001 E-2 (finding 7): the tests that set agent.SYSTEM speak of a system; this holds the one bound
+    assert agent.SYSTEM == os.name and agent.protection_judged() is (os.name != "nt")
+
+
+@pytest.mark.parametrize("system", ["posix", "nt"])
+def test_agent_enrol_says_what_is_true_of_the_credential_s_file_and_status_with_no_state_says_it_too(
+        alpha, clock, monkeypatch, capsys, tmp_path, system):
+    """ADR-0001 E-2 (findings 2 and 3): `agent enrol` says of the credential's file what is true on the system it
+    runs on - its mode where modes are judged, on Windows that no mode is given and protection is not judged; and
+    `agent status` of a home with no state file says on Windows that protection was not judged."""
+    monkeypatch.setattr(agent, "SYSTEM", system)
+    if system == "posix" and os.name == "nt":   # the real system's own judging cannot be set on Windows
+        monkeypatch.setattr(agent, "SYSTEM", os.name)
+    judged = agent.protection_judged()
+    home = str(tmp_path / "no-state-yet")
+    capsys.readouterr()
+    assert cli.main(["agent", "status", "--home", home]) == 2
+    said = capsys.readouterr().out.splitlines()
+    assert said[0] == "raqib2 agent status: not enrolled (no state file in %s)" % home
+    assert said[1:] == ([] if judged else [agent.PROTECTION_NOT_JUDGED])
+    _g, token = make_token(alpha["client"])
+    monkeypatch.setattr(agent, "transport_for", lambda server, ca=None: wire(alpha["app"]))
+    enrolled_home = str(tmp_path / "enrolled")
+    assert cli.main(["agent", "enrol", "--server", SERVER, "--token", token, "--name", NAME,
+                     "--home", enrolled_home]) == 0
+    said = capsys.readouterr().out.splitlines()
+    kept = "raqib2 agent enrol: enrolled as %s; the credential is kept in %s " % (
+        NAME, os.path.join(enrolled_home, agent.CREDENTIAL))
+    if judged:
+        assert said == [kept + agent.KEPT_MODE]
+    else:
+        assert said == [kept + agent.KEPT_NO_MODE, "raqib2 agent enrol: " + agent.PROTECTION_NOT_JUDGED]
+    assert "0600" not in agent.KEPT_NO_MODE
+
+
+def test_on_windows_the_agent_does_not_judge_its_files_and_says_so_in_its_status_and_to_the_console(
+        alpha, clock, monkeypatch, capsys):
+    """ADR-0001 D-6: on Windows the protection of the agent's folder and files is not judged (its access lists are
+    not read yet), and that is said - in its status, and to the console in every identity's "not read", which the
+    Endpoint's page shows. Windows set as the agent reads its system, so that every system's run reads it."""
+    monkeypatch.setattr(agent, "SYSTEM", "nt")
+    assert agent.protection_judged() is False
+    _g, token = make_token(alpha["client"])
+    one, events = enrolled(alpha["tmp"], alpha["app"], token)
+    assert agent.identity()["not read"][0] == agent.PROTECTION_NOT_JUDGED   # first: no bound cuts it
+    held = alpha["store"].endpoint(alpha["tenant"], "alpha-laptop.example")
+    assert json.loads(held["identity"])["not read"][0] == agent.PROTECTION_NOT_JUDGED   # said at enrolment
+    good = os.stat(one.home).st_mode & 0o777
+    os.chmod(one.home, 0o777)   # where modes are judged, refused; here not judged, and said
+    try:
+        code, said = agent.Agent(one.home).status()
+        assert said[-1] == agent.PROTECTION_NOT_JUDGED and said.count(agent.PROTECTION_NOT_JUDGED) == 1
+        capsys.readouterr()
+        assert cli.main(["agent", "status", "--home", one.home]) == code
+        assert capsys.readouterr().out.splitlines()[-1] == agent.PROTECTION_NOT_JUDGED
+        write(events, clock, "alpha-run")
+        assert one.run(once=True) == 0
+    finally:
+        os.chmod(one.home, good)
+    beats = [given for path, given, _st, _t in one.transport.said if path == "beat"]
+    assert beats
+    for given in beats:   # every beat: the identity whole, or the digest of the one kept, which says it
+        if "identity" in given:
+            assert given["identity"]["not read"][0] == agent.PROTECTION_NOT_JUDGED
+        else:
+            assert given["identity_digest"] == agent.identity_digest(agent.identity())
+    page = alpha["client"].get("/endpoint?name=alpha-laptop.example").text
+    assert agent.PROTECTION_NOT_JUDGED in page
 
 
 # --- F5 (A-5): one endpoint cannot spend the server -----------------------------------------------------------------

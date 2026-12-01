@@ -144,8 +144,10 @@ def break_why(word):
 
 # --- findings ----------------------------------------------------------------------------------------------------
 def findings_intro(kinds):
+    """ADR-0001 E-3 (ADR-0009 B-1): the kinds known to carry an alarm, and any other line that says it is one."""
     return ("The organisation's events that carry an alarm - the engine's findings and holes in its capture alike "
-            "(of the kinds %s) - newest first; each leads to its endpoint." % ", ".join(kinds))
+            "(of the kinds %s), and any line that says it is an alarm, of whatever kind, shown whole as a line of a "
+            "kind not known - newest first; each leads to its endpoint." % ", ".join(kinds))
 
 
 FINDINGS_NONE = "The console holds no finding of this organisation."

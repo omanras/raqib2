@@ -3,6 +3,34 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.10.0 - 2026-12-01
+
+What is new (ADR-0001 Amendments D and E; ADR-0009 Amendment C; ADR-0008 Amendment D):
+- GitHub runs the gate again, and it is green there on Linux and on Windows for the first time since the engine
+  was brought in. main had been red on all three systems, by faults of the tests' own that the gate could not
+  see on Linux alone; each is fixed by its ruling and none by asserting less on Linux. The workflow runs at a
+  push to main and by hand for a branch; it has no macOS job (D-18).
+- On Windows the agent says, in its status, at enrolment and to the console, that the protection of its folder
+  and files was not judged there; it says of the credential's file what is true on its system. Judging by the
+  system's own access lists comes with the endpoint on Windows (ADR-0010).
+- A line that says it is an alarm is an alarm of its endpoint whatever its kind, kept, counted and shown. (Rows
+  of such lines kept by 0.9.0 are not marked again; 0.9.0 was installed nowhere.)
+- A copy of the store carries the runs' counts, their values and the heads of the engine's runs, so that nothing
+  counted before a copy is counted again in silence after it.
+- The write that ends a lapsed operator's session judges the lapse in that write; a session used since is left.
+  The whole install with a real Python is its own test, red in words where no Python of the system's own fits;
+  the refusal of a Python that others can write is another.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 713 tests of ours and 4687 of the engine's on SQLite, 769
+  of ours with PostgreSQL 16.
+- The gate on GitHub, asked by hand for the branch and its logs read: Linux 713 tests and the engine's 4689 (108
+  skipped there), with the whole install read by the system's own Python; Windows 585.
+- Not measured: Windows runs the tests of the agent and of what does not need a POSIX shell; the server, the
+  installs and the service are not for Windows and are not read there, and the gate's line names the files.
+  Nothing of this number ran on a machine that is not GitHub's or the Table's. ADR-0010 (the endpoint on
+  Windows) is designed and not built. One review, of P1.10; its fixes were not reviewed again.
+
 ## 0.9.0 - 2026-12-01
 
 What is new (ADR-0009 with its Amendments A and B; ADR-0008 Amendment C; decision D-12):

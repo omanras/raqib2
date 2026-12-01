@@ -1039,7 +1039,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0] and full["run_count"] == 1   # runs, values, heads
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
         assert all(f["tenant"] == b for f in full["findings"]) and len(full["tokens"]) == 1
         assert full["credential_of"]["withdrawn"] == fx.at(2, 59)

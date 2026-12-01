@@ -185,8 +185,9 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         listed = c.get("/enrolment").text
         assert words.token_left(1, 1) in listed and token not in listed   # shown once
         one, events = enrolled(tmp_path, application, token)
-        for name in (agent.CREDENTIAL, agent.STATE):
-            assert stat.S_IMODE(os.stat(one.path(name)).st_mode) == 0o600, name
+        if agent.protection_judged():   # this system's own (ADR-0001 D-6): POSIX modes where they are judged
+            for name in (agent.CREDENTIAL, agent.STATE):
+                assert stat.S_IMODE(os.stat(one.path(name)).st_mode) == 0o600, name
         credential = one.credential()
         _t, cid, secret = credential.split(".")
         held = s.copy_rows(tenant, "credentials")
@@ -199,6 +200,8 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         page = c.get("/endpoint?name=alpha-laptop.example").text
         assert "alpha finding summary 0" in page and "alpha hole detail" in page and words.CREDENTIAL_GOOD in page
         assert agent.system() in page and words.STATES["active"] in page
+        # ADR-0001 D-6: on Windows its files' protection is not judged, and the page says what the agent said
+        assert (agent.PROTECTION_NOT_JUDGED in page) is (not agent.protection_judged())
         assert "alpha finding summary 0" in c.get("/findings").text
         record = [r["what"] for r in s.record(tenant)]
         assert any(w.startswith("enrolment token made: ") for w in record)
@@ -505,7 +508,10 @@ def test_the_agent_s_cursor_follows_the_server_s_count_and_sends_less_when_told(
     assert [a["from"] for a in answers] == [0, 3] and one.state["cursor"]["count"] == len(lines)
     first = [json.loads(text) for path, _g, _s, text in one.transport.said if path == "lines"][0]
     assert first["answers"][-1] == {"answer": "again"} and first["count"] == 3
-    fx.tamper(fx.sqlite_url(alpha["tmp"]), lambda st: st.delete(st.RUNS))   # the server holds less than the agent
+    # the server holds less than the agent: its RUNS rows lost, its heads kept - ADR-0009 C-2: the one way to the
+    # marking of a head whose agent run began again (store.BEGUN_AGAIN), held by the one "again" below
+    fx.tamper(fx.sqlite_url(alpha["tmp"]), lambda st: st.delete(st.RUNS))
+    assert {row["run"] for row in s.copy_rows(tenant, "chains")} == {one.state["cursor"]["run"]}
     more = write(events, clock, "alpha-run-2")
     monkeypatch.setattr(api, "LINES_MOST", 2)
     assert one.run(once=True) == 0
@@ -604,7 +610,10 @@ def test_the_agent_sends_to_https_alone_and_plain_http_to_a_loopback_address(mon
     assert not os.path.exists(home)
 
 
-def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys):
+@pytest.mark.parametrize("system", [None, "nt"], ids=["this-system", "windows"])
+def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys, monkeypatch, system):
+    if system is not None:   # ADR-0001 D-6: Windows, as the agent reads its system, read on every system
+        monkeypatch.setattr(agent, "SYSTEM", system)
     _g, token = make_token(alpha["client"])
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
     write(events, clock, "alpha-run", count=2)
@@ -616,7 +625,8 @@ def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys):
     said = capsys.readouterr().out.splitlines()
     assert said[0] == "enrolled to %s as alpha-laptop.example" % SERVER
     assert said[2] == "the server's last answer: 200 heard at %s" % clock() and "last fault: none" in said
-    assert said[-1] == agent.NO_SERVICE
+    after = [] if agent.protection_judged() else [agent.PROTECTION_NOT_JUDGED]   # Windows says it, last
+    assert said[len(said) - len(after):] == after and said[-1 - len(after)] == agent.NO_SERVICE
 
 
 def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither_reads_a_clock():
