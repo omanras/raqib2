@@ -65,7 +65,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    # read on GitHub (run 46586390156): the tests alone took eight minutes there and the job was ended at ten
+    timeout-minutes: 20
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false

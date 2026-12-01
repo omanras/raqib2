@@ -93,9 +93,10 @@ def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_j
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
-def test_the_linux_job_ends_after_twenty_minutes_and_the_others_after_ten(name):
-    # ADR-0007 decision 7: the Linux job makes the engine's own run too
-    want = "timeout-minutes: 20" if name == "linux" else "timeout-minutes: 10"
+def test_each_job_ends_after_twenty_minutes(name):
+    # ADR-0007 decision 7: the Linux job makes the engine's own run too. Windows: its tests alone took eight
+    # minutes on GitHub and the job was ended at ten, before the rig (read 2026-12-01)
+    want = "timeout-minutes: 20"
     assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == [want]
 
 
