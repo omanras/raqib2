@@ -114,3 +114,48 @@ endpoint, said back, a rule off said as a hole, a policy refused kept out. Neith
 12. Not built, and said. A trial of a rule over a fleet's past records (the server keeps alarms alone, D-12; the
 engine's own trial reads one machine's records); rule files brought whole; a policy per endpoint; times at which
 a policy begins. Measured on GitHub's runners alone until the field reads it.
+
+## Amendment A (the Table, 2026-12-01) - P3.2 reviewed: NEXT, fourteen findings, none high; ruled
+
+The packet is docs/review/2026-12-01-P3.2.md; the builder's questions are
+docs/review/2026-12-01-P3.2-questions.md. Ruled under D-17; each is the commander's to overrule. P3.2b fixes
+what follows before the merge.
+
+- A-1 (F-1, Q8: the judging's waits). The engine's judging of a policy runs in a child process of the server's
+  own Python, given the document and answering in a fixed form; at the bound the child is ended and the act's
+  folder removed by the server, so that a judging that does not end holds nothing. Decision D-1 speaks of what
+  is watched, not of the server's own child. One judging at a time stays; a change that finds one running is
+  refused at once, in words that say nothing of whose it is (rule 11); a change that changes nothing is refused
+  before the engine is asked. A judging ended at its bound is a finding of the tenant whose act it was, without
+  an alarm, and a line of the server's log.
+- A-2 (F-2: two administrators). One read of the policy in force serves the document a change is built on, the
+  number it follows and the record's word before; the store refuses, keeping nothing, a policy made on one that
+  is no longer in force, and the page says so.
+- A-3 (F-3, F-4, Q4: what an endpoint says). What an endpoint says of its policy never costs its beat. Up to 128
+  rules off are taken; a reason past 200 bytes is cut and marked cut; a list past its bound is cut and the page
+  says that more were said. A beat that says it takes policies and says no list of rules off is shown as not
+  having said, never as none off. The wire's names stand as built: `takes`, `off`, `refused`, the answer's
+  `policy`, and the document by POST.
+- A-4 (F-5, Q3: what leaves). A policy's act leaves as a finding of kind `policy`. It carries an alarm when it
+  turns a rule off or removes one, and none otherwise. Its line names who, the group, both words and the rules
+  turned off or removed before the reason; where it is cut, the cut is said in the line.
+- A-5 (F-6, F-7, F-12). A folder that could not be removed is said in the server's log. The bound on a rule's
+  names is the engine's, on what was typed, and the engine's refusal is what is shown. A field past its bound is
+  refused, never cut.
+- A-6 (F-8, F-9, F-10, F-11: what is shown). The reasons beside an endpoint's rules off are those of the policy
+  whose word it holds, where the tenant keeps it, and otherwise none, said. A group's page shows for each
+  endpoint the time it last said its policy and its silence. An endpoint whose group is not kept is shown so and
+  given no policy, with a finding; nothing falls back to `all`. A beat reads its own endpoint's group alone.
+- A-7 (F-13, Q1, Q2). Group names are one whatever their letters' case, and `all` in any case is the first
+  group's alone, which is not renamed. A removed group's policies are kept.
+- A-8 (F-14: tests). A 0.14.0 agent's beat is kept in the tests as its bytes, with its answer, so that it holds
+  when the agent changes. Tests hold the refusal of a policy made on one no longer in force, the cut said, the
+  bound on groups, and the folder removed after a judging ended at its bound.
+- A-9 (Q5, Q6, Q7, Q9, Q10, Q11, Q14). Confirmed as built: behind since the later of the policy's making and the
+  endpoint's move, by the server's clock; on removes a rule's entry; a reason where a rule newly goes off or an
+  added rule is removed; the engine's steps called one by one, every check of the engine's own way of adding
+  still made; the form's bounds, but for A-5's; a change that changes nothing refused; an agent that stops
+  saying it takes policies shown as taking none.
+- A-10 (Q12, Q13, Q15). The console's certificate, address, port and proxy come to the console in P3.4, and the
+  page of settings names it. Not measured: the judging under the server's own unit of the system. Whether the
+  tests that call the engine hold on Windows is read from GitHub's run on this commit, and ruled then.

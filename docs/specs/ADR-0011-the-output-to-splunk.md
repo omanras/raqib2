@@ -112,3 +112,28 @@ The packet is docs/review/2026-12-01-P3.1.md. Ruled under D-17; each is the comm
 - B-2 (the fixes are read once more). P3.1b and the Table's two fixes of tests were not reviewed again by
   themselves. The reviewer of the next task reads the sender's one bound, the judging of an address at each
   sending, the setting aside of an event, and the gate's printing.
+
+## Amendment C (the Table, 2026-12-01) - the fixes of P3.1b, read with P3.2's review (B-2); ruled
+
+The packet is docs/review/2026-12-01-P3.2.md, its part two. By reading, the sender's one bound, the judging of
+an address at each sending, the setting aside and the gate's printing are as Amendment A asked, with eight
+findings, two medium. P3.2b fixes what follows.
+
+- C-1 (G-1: a finding of the output's own). A finding that speaks of the output - an event set aside, the output
+  failing or well again - is never itself sent by that output. The events set aside in one pass make one
+  finding, with their count and the first of them named.
+- C-2 (G-2, G-4: whose an address is). Refused always, beside loopback: an address the server's own system
+  answers for (the address the system would send from to reach it is that address itself), and all of 0.0.0.0/8.
+  An IPv6 address that carries an IPv4 one - mapped, compatible, 6to4, Teredo, and the well-known prefix of
+  NAT64 - is judged as itself and as the address it carries, and both must pass. No default takes a private
+  network's address: a caller that does not say is refused.
+- C-3 (G-3: the Windows script's empty folder). The listing must name its own file, and the listing command's
+  failure ends the script; so that a listing that listed nothing refuses.
+- C-4 (G-5: one event's fault). The collector's codes that speak of one event's form - a blank event, its
+  indexed fields - and a refusal for size of one event sent alone set that event aside, as Amendment A-1 does
+  for the others. Not measured against a real collector (O-4).
+- C-5 (G-8: the handshake). The one bound holds through the TLS handshake: the socket is within the watchdog's
+  reach before the handshake begins. Held by a test of a peer that answers slowly within it.
+- C-6 (G-6, G-7: the gate). The gate masks the database's host and name where they stand alone, as it masks the
+  whole string. Said and not closed: on Windows the run's bound may wait on what a test's child still holds (not
+  measured); a test's thread deeper than the dump's hundred frames is not put first.

@@ -1,30 +1,30 @@
-# HANDOFF - P3.2  the policy on the server: groups, rules, the console's settings  (ADR-0012; 2026-12-01)
+# HANDOFF - P3.2b  the review of P3.2, fixed; P3.1b's fixes, read and fixed  (2026-12-01)
 
-Task: build the server's side of docs/specs/ADR-0012-the-policy-rules-and-settings-from-the-console.md:
-its decisions 1 to 6, the server's half of 7, and 10. Read it first, then ADR-0002 (the store),
-ADR-0003 and ADR-0008 (the console, guarded acts), ADR-0004 (the beat), ADR-0011 (the output), CLAUDE.md
-rules 3, 4, 11, and the code: raqib2/server/store.py, web.py, api.py, words.py, output.py; the engine's
-raqib/overlay.py and raqib/ruleform.py, which you call and do not change. Change nothing under engine/.
+Task: fix what was ruled, and nothing else. Read first: docs/review/2026-12-01-P3.2.md (the packet: F-1
+to F-14, G-1 to G-8), then ADR-0012 Amendment A and ADR-0011 Amendment C, which are the law of this
+task: where the packet and a ruling differ, the ruling holds. Change nothing under engine/.
 Scope:
-  raqib2/server/   raqib2/cli.py   tests/   packaging/linux/   README.md
+  raqib2/server/   tests/   README.md   tools/gate.py (ADR-0011 C-6 alone)
 
 Expect:
-  E1 Decision 1: the store's schema 4 (from 3 without loss): groups, `all` from a tenant's making, an
-     endpoint's group; made, renamed, removed when empty, endpoints moved - on a page, guarded.
-  E2 Decisions 2, 3: the document's form, its fixed bytes and its word; a policy never changed; a
-     group's history; a way back; a policy copied to another group; an unknown key refuses it all.
-  E3 Decision 4: switches, thresholds and added rules judged by the engine's own overlay, form, loader
-     and fixture runner in a closed folder of that act, removed after; the engine's words shown and
-     nothing kept on a refusal; no rule file taken; `~` refused; 64 at most; the measuring bounded
-     and off the loop.
-  E4 Decision 5: who may; a reason where a rule goes off or away; each act a line in the record, and
-     sent by the output where it is on.
-  E5 Decisions 6, 7: the beat takes what an endpoint says of its policy (that it takes policies, the
-     word it holds, rules off, a refusal - bounded), answers the group's word to such an agent alone
-     and gives the document to that endpoint's credential alone; the fleet and the endpoint's page
-     show held, behind, refused, taking none. A 0.14.0 agent is answered as before: by a test.
-  E6 Decision 10: the page of settings. Every database given; tenancy held in all of it (rule 11).
+  E1 ADR-0012 A-1: the judging in a child process of the server's own Python, ended at its bound, its
+     folder removed; busy refused at once in words of nobody's; a change of nothing refused before the
+     engine; a judging ended at its bound a finding and a log line.
+  E2 A-2: one read serves the document, the number and the word before; a policy made on one no
+     longer in force refused by the store, nothing kept.
+  E3 A-3, A-4: what an endpoint says never costs its beat (128 rules off, a reason cut and marked, a
+     list cut and said, no list shown as not said); the act's finding with an alarm where a rule goes
+     off or away, its order, its cut said.
+  E4 A-5, A-6, A-7: the engine's bound and words for a rule's names; a field past its bound refused;
+     a folder not removed said; the reasons of the policy an endpoint holds; a group's page with the
+     last saying and silence; a group not kept shown, no fallback; a beat reads its own group alone;
+     group names one in any case; settings name P3.4. E5 A-8: its tests; a 0.14.0 beat as bytes.
+  E6 ADR-0011 C-1 to C-6: a finding of the output's own never sent by it, one per pass; an address of
+     the server's own and 0.0.0.0/8 refused, an IPv4 carried in IPv6 judged too, no default that
+     takes; the Windows script's listing names itself and its failure ends (the script's digest in
+     the tests made again); one event's fault sets it aside; the bound through the handshake, by a
+     test; the gate masks the database's host and name alone.
 
-ASCII. No real name, address or path of this machine in any file. No file of docs/ but your questions.
-Gate green with and without RAQIB2_TEST_DATABASES. Install nothing. No exploit code or attack steps.
-Questions: docs/review/2026-12-01-P3.2-questions.md. ONE commit: `landed: P3.2 ...` or `STOP: ...`.
+ASCII. No real name, address or path of this machine in any file. No file of docs/. No exploit code or
+attack steps. Gate green with and without RAQIB2_TEST_DATABASES. Install nothing.
+Questions: docs/review/2026-12-01-P3.2b-questions.md. ONE commit: `landed: P3.2b ...` or `STOP: ...`.
