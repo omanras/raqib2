@@ -373,3 +373,16 @@ the commander's to overrule.
 - H-4 (the fixes are read once more). P2.3b and the Table's own fixes after the readings were not reviewed again
   by themselves. The reviewer of the next task reads the script as it now stands, the registry's reading, and
   the uninstall's guards.
+
+## Amendment I (the Table, 2026-12-01) - P2.3b's script and install, read with P3.1's review
+
+- I-1 (the emptiness check fails closed; finding 15). The listing's writing is judged, and of the tool that
+  reads it one answer alone means empty: any other, the tool's own failure too, is a refusal.
+- I-2 (the folder for programs' data; finding 16). What the registry's value refers to is filled in from the
+  system's own folder, read by the system's call, never from the prompt's environment; a value that refers to
+  anything else is refused.
+- I-3 (true words; findings 17, 18). The page and the script say that the tools and the script's folder are
+  found by two values of the prompt it is run in. The script clears, at its start, the names of its own that a
+  prompt could have set.
+- I-4 (confirmed; findings 19, 20). A file read back is read for its presence; the token stays off every command
+  line.

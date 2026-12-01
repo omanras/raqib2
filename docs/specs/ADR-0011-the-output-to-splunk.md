@@ -62,3 +62,43 @@ token sealed and never said; the timer's pass bounded. On every database the tes
 The collector's acknowledgement of indexing; Splunk's own application and its pages; the common formats of other
 products and plain webhooks (Phase 4); sending the lines the server only counted. Not measured against a real
 Splunk (O-4).
+
+## Amendment A (the Table, 2026-12-01) - P3.1 reviewed (REDO; twenty findings, one high)
+
+The packet is docs/review/2026-12-01-P3.1.md. Ruled under D-17; each is the commander's to overrule.
+
+- A-1 (no pass fails in silence, and no one event holds the rest; finding 1; Q6). Whatever ends a pass - any
+  fault, not the collector's answers alone - is a failure of that tenant's output: counted, said on the page by
+  its kind, its next try set, and a finding at the bound. A line that cannot be read as its form is sent as its
+  text. An event the collector refuses for what it is - not for the token, the collector's state or the road -
+  is sent alone to be sure, then set aside: a finding of its own names it and the collector's words, the mark
+  passes it, and the event stays in the console's store. Decision 5's "nothing is dropped" stands: what the
+  console keeps, it keeps.
+- A-2 (one bound for a call; the trial waits on no page; finding 2). A call to a collector - finding its
+  address, the connection, TLS, the sending, the whole answer - has one bound of time, held whatever the far
+  side does. A trial is asked on the page and sent by the timer, as every event is; the page says its answer
+  when it has come. No page and no taking of a line waits on a collector.
+- A-3 (what leaves; finding 3). Decision 3's words are held to: lines that carry an alarm, breaks of a chain as
+  what they are, and the server's own findings. A line of another kind that an older store holds whole is not
+  sent. The page's words say exactly this.
+- A-4 (where an address may point; finding 4; Q7). The connection is made from the console's server, and the
+  page says so. An address that is the machine's own, unspecified or of the link alone is refused always, judged
+  on what a name answers to at each sending, and the connection is made to the address that was judged. An
+  address of a private network is taken in an installation of one organisation; in a provider's installation,
+  only for a customer the provider's operator has allowed it for, on the master page, off until then.
+- A-5 (the token's seal and the collector's words; findings 6, 7). The output's token is sealed under a name no
+  account can have. Whatever of the token appears in a collector's words is taken out before they are kept or
+  shown. A trial's line in the record says what happened.
+- A-6 (when the finding is written; finding 8). When an output has been failing for fifteen minutes, at the
+  timer's tick, whether or not a try falls then.
+- A-7 (passes, marks and the copy; findings 9, 10, 11; Q1 to Q4). Passes at once are bounded, the longest
+  waiting first; they end with the server's stop. A mark moves only where the address, the token and the marks
+  are those the batch was read under. "From the beginning" is offered when the output is turned on, and what
+  waits is not counted while it is off. Turning it off while it fails is said as that, not as well. A copy
+  carries the output's settings and its sealed token and arrives with it off, its marks at now: two consoles
+  never send the same events. The page says that a collector that is down is found when something waits to be
+  sent.
+- A-8 (the gate names the test; findings 5, 14). What the gate prints of a run that was not green begins with
+  the thread that ran the test, then the others, within its bound; the engine's own run is kept the same way;
+  the run itself has a bound of time. The address of the tests' database is not printed.
+- A-9 (confirmed; Q5, Q8, Q9; findings 12, 13). As built.
