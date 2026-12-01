@@ -150,3 +150,43 @@ it off, its marks at the copy's now: two consoles never send the same events.
 
 Not measured against a real Splunk (open decision O-4): the collector's side in the tests is a stand of their own,
 written from Splunk's published protocol, in process and over real TLS on loopback.
+
+## Groups and policies (ADR-0012, the server's side)
+
+Every endpoint is in exactly one group of its organisation: the group `all` is every organisation's from its making,
+keeps its name and is never removed, and holds each endpoint until an administrator moves it on the endpoint's page.
+On the Groups page an administrator makes a group; on a group's page names it anew and removes it while it holds no
+endpoint. A group has one policy in force and the history of every policy it had: a change makes the group's next
+one, and none is ever changed. A policy is one document of a fixed form (`format` 1): the engine's overlay entries
+(a rule off, or on as its YAML says; a declared threshold's value), the rules added, each as the engine's form's
+answers as the engine checked them - never a rule's file - and the agent's beat, in seconds; a key the form does not
+know refuses the whole document. Its bytes are its JSON in one fixed order, and its word is `p<number>-<the first
+twelve hexadecimal digits of their SHA-256>`; a group that never had one has the word `none`. A way back is a new
+policy holding an old one's document; a policy copied to another group is the way to try a change on few machines
+before many.
+
+Before it is kept, the engine judges it whole - nothing the engine can judge is judged by the console's own code: in
+a folder of the server's own made for that act (0700) and removed after it, each added rule is made by the engine's
+form and judged by its loader and fixture runner, then the overlay entries are given to its overlay against its
+catalog and those rules, which measures a changed threshold. What it refuses is shown in its own words, and nothing
+is kept. A place beginning with `~` is refused (an endpoint's engine has a home of its own); at most 64 rules are
+added. The judging runs off the console's loop, one at a time, within a bound of 60 seconds; past it the change is
+refused.
+
+Every act on a group, a policy or an endpoint's group is a guarded act of the organisation's administrator (the
+password again, and the code where a second factor is on; a provider's operator only while entered as the
+administrator), with a reason in words required where a rule is turned off or an added rule removed. Each is a line
+in the organisation's record - who, when, the reason, the words of the policy before and after - and a finding of
+the server's own, of no alarm, which leaves by the output to Splunk where it is on.
+
+An agent that says it takes policies (`takes: true` in its beat, with the rules its engine reported off and a
+refusal, bounded) is answered the word of its group's policy, and asks for the document by `POST /api/v1/policy`,
+with its credential: the document of its own group's policy in force alone. The Fleet, an endpoint's page and a
+group's page show what each endpoint said - HELD, BEHIND (both words, and since when), REFUSED (its engine's reason),
+TAKING NONE - never what the server believes it sent. An agent of 0.14.0 says nothing of policies, is answered as
+before, and is shown as taking none. The endpoint's side - taking a policy, judging it again, its own record of it -
+is P3.3's.
+
+The Settings page says every setting of the organisation and where it is set: on the console, or still the server's
+shell (the console's certificate and key, its address and port, its proxy), or the shell's for good (where the
+database is, and the server's own key).

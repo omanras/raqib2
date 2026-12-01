@@ -29,6 +29,14 @@ def source(tmp_path, name="source.db"):
         s.output_set(filled[0]["tenant"], fx.output_settings("https://alpha-collector.example:8088"), fx.at(45),
                      (filled[0]["who"], "alpha act output"))   # ADR-0011: carried, its token sealed, its marks
         s.output_private_set(filled[0]["tenant"], True, fx.at(46), ("op", "alpha act private"))   # A-4: carried
+        # ADR-0012: a group, an endpoint moved to it, its policy, and what the endpoint said of it - carried whole
+        tenant, who, group = filled[0]["tenant"], filled[0]["who"], "a1" * 16
+        s.group_add(tenant, group, "alpha-group", fx.at(47), (who, "alpha act group"))
+        s.endpoint_move(tenant, filled[0]["endpoint"], group, fx.at(47), (who, "alpha act moved"))
+        word = s.policy_add(tenant, group, 1, '{"added":[],"agent":{"beat":90},"format":1,"overlay":{}}', fx.at(47),
+                            (who, "alpha act policy"))["word"]
+        s.endpoint_heard(tenant, filled[0]["endpoint"], fx.ENGINE_VERSION, word, [], fx.at(48),
+                         said={"off": [], "refused": None})
     return at, filled
 
 
@@ -62,15 +70,19 @@ AGREED = [
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 11 rows copied; the source holds 11, the target 11; every row compared whole: the same",
+    "record: 14 rows copied; the source holds 14, the target 14; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
-    "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "findings: 5 rows copied; the source holds 5, the target 5; every row compared whole: the same",
     "runs: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "run_values: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "chains: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "outputs: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "output_private: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "groups: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0012
+    "members: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "policies: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "policy_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -100,7 +112,8 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[0] == STILL
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
-                        "chains, outputs, output_private; batches of at most %d rows" % store.BATCH)
+                        "chains, outputs, output_private, groups, members, policies, policy_said; batches of at most "
+                        "%d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
     with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:

@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% from "parts.html" import policy_state, guard %}
+{% block body %}
+{% if lines %}
+<div class="notice {{ tone }}" role="status"><ul class="engine-said">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul></div>
+{% endif %}
+<section class="pair">
+<div class="card">
+<h2>{{ group.name }}</h2>
+<dl class="facts">
+<dt>{{ w.GROUP_ENDPOINTS }}</dt><dd>{{ group.endpoints }}</dd>
+<dt>{{ w.GROUP_POLICY }}</dt><dd class="mono">{{ group.word }}</dd>
+{% if in_force %}
+<dt>{{ w.GROUP_POLICY_MADE }}</dt><dd class="time">{{ in_force.made }}</dd>
+<dt>{{ w.MAKER }}</dt><dd>{{ in_force.maker }}</dd>
+<dt>{{ w.REASON }}</dt><dd>{{ in_force.reason or "" }}</dd>
+{% endif %}
+<dt>{{ w.POLICY_BEAT }}</dt><dd>{% if shown.beat %}{{ w.beat(shown.beat) }}{% else %}{{ w.POLICY_BEAT_OWN }}{% endif %}</dd>
+</dl>
+{% if not in_force %}<p class="quiet">{{ w.POLICY_NONE }}</p>{% endif %}
+{% if group.id == all_id %}<p class="quiet">{{ w.GROUP_ALL_SAYS }}</p>{% endif %}
+</div>
+<div class="card">
+<h2>{{ w.POLICY_OFF }}</h2>
+{% if shown.off %}
+<table class="accounts">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
+<tbody>
+{% for r in shown.off %}<tr><td class="mono">{{ r.id }}</td><td>{{ r.reason or "" }}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.POLICY_OFF_NONE }}</p>
+{% endif %}
+</div>
+</section>
+<h2>{{ w.GROUP_MEMBERS }}</h2>
+<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
+{% if members %}
+<table class="accounts members">
+<thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.POLICY_STATE }}</th></tr></thead>
+<tbody>
+{% for m in members %}<tr><td><a href="{{ m.href }}">{{ m.name }}</a></td><td>{{ policy_state(m, w) }}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.GROUP_MEMBERS_NONE }}</p>
+{% endif %}
+{% if members_more %}<p class="pager"><a href="{{ members_more }}">{{ w.NEXT }}</a></p>{% endif %}
+<h2>{{ w.POLICY_CATALOG }}</h2>
+<table class="accounts catalog">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.SEVERITY }}</th><th scope="col">{{ w.KIND }}</th><th scope="col">{{ w.POLICY_STATUS }}</th><th scope="col">{{ w.POLICY_THRESHOLDS }}</th><th scope="col">{{ w.POLICY_FIXED }}</th></tr></thead>
+<tbody>
+{% for r in shown.catalog %}
+<tr><td class="mono">{{ r.id }}</td><td>{{ r.severity }}</td><td>{{ r.kind }}</td>
+<td>{% if r.off %}{{ w.POLICY_RULE_OFF }}{% elif r.yaml_off %}{{ w.POLICY_RULE_YAML_OFF }}{% else %}{{ w.POLICY_RULE_ON }}{% endif %}</td>
+<td class="mono">{% for t in r.thresholds %}{{ t.name }} {{ t.value }}{% if t.set is not none %} / {{ t.set }}{% endif %} [{{ t.lo }}..{{ t.hi }}]{% if not loop.last %}; {% endif %}{% endfor %}</td>
+<td>{% for t in r.fixed %}<span class="mono">{{ t.name }} {{ t.value }}</span> {{ t.why }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<h2>{{ w.POLICY_ADDED }}</h2>
+{% if shown.added %}
+<table class="accounts added">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.FORM_TITLE }}</th><th scope="col">{{ w.FORM_WHEN }}</th><th scope="col">{{ w.FORM_VALUES }}</th><th scope="col">{{ w.FORM_SEVERITY }}</th><th scope="col">{{ w.FORM_FIRES }}</th><th scope="col">{{ w.FORM_QUIET }}</th><th scope="col">{{ w.POLICY_STATUS }}</th></tr></thead>
+<tbody>
+{% for a in shown.added %}<tr><td class="mono">{{ a.id }}</td><td>{{ a.title }}</td><td>{{ a.when }}</td><td class="mono">{{ a["values"]|join(", ") }}</td><td>{{ a.severity }}</td><td class="mono">{{ a.fires }}</td><td class="mono">{{ a.quiet }}</td><td>{% if a.off %}{{ w.POLICY_RULE_OFF }}{% else %}{{ w.POLICY_RULE_ON }}{% endif %}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.POLICY_ADDED_NONE }}</p>
+{% endif %}
+{% if shown.strange %}<p class="notice alarm">{{ w.POLICY_STRANGE }}: {{ shown.strange|join(", ") }}</p>{% endif %}
+{% if in_force %}
+<h3>{{ w.POLICY_DOCUMENT }}</h3>
+<pre class="document"><code>{{ in_force.document }}</code></pre>
+{% endif %}
+<h2>{{ w.POLICY_HISTORY }}</h2>
+{% if history %}
+<table class="accounts history">
+<thead><tr><th scope="col">{{ w.POLICY_WORD }}</th><th scope="col">{{ w.GROUP_POLICY_MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.POLICY_KIND }}</th><th scope="col">{{ w.POLICY_FROM }}</th><th scope="col">{{ w.REASON }}</th></tr></thead>
+<tbody>
+{% for p in history %}<tr><td class="mono">{{ p.word }}</td><td class="time">{{ p.made }}</td><td>{{ p.maker }}</td><td>{{ w.POLICY_KINDS[p.kind] }}</td><td class="mono">{{ p.from_word or "" }}</td><td>{{ p.reason or "" }}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.POLICY_HISTORY_NONE }}</p>
+{% endif %}
+{% if older %}<p class="pager"><a href="{{ older }}">{{ w.OLDER }}</a></p>{% endif %}
+{% if may %}
+<section class="pair">
+<div class="card">
+<h2>{{ w.POLICY_SWITCH }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="switch">
+<label>{{ w.POLICY_RULE }}<select name="rule">{% for r in rules %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></label>
+<label>{{ w.POLICY_STATUS }}<select name="status"><option value="off">{{ w.POLICY_SWITCH_OFF }}</option><option value="on">{{ w.POLICY_SWITCH_ON }}</option></select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_SWITCH_DO }}</button>
+</form>
+</div>
+<div class="card">
+<h2>{{ w.POLICY_THRESHOLD }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="threshold">
+<label>{{ w.POLICY_RULE }}<select name="rule">{% for r in rules %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></label>
+<label>{{ w.POLICY_THRESHOLD_NAME }}<input name="name" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.POLICY_THRESHOLD_VALUE }}<input name="value" maxlength="18" autocomplete="off" inputmode="numeric"></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_THRESHOLD_DO }}</button>
+</form>
+</div>
+<div class="card">
+<h2>{{ w.POLICY_ADD }}</h2>
+<p class="quiet">{{ w.POLICY_ADD_SAYS }}</p>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="add">
+<label>{{ w.FORM_ID }}<input name="id" maxlength="48" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.FORM_TITLE }}<input name="title" maxlength="80" autocomplete="off"></label>
+<label>{{ w.FORM_WHEN }}<select name="when">{% for key, said in forms.forms %}<option value="{{ key }}">{{ said }}</option>{% endfor %}</select></label>
+<label>{{ w.FORM_VALUES }}<input name="values" maxlength="16384" autocomplete="off" spellcheck="false" required></label>
+<ul class="quiet hints">{% for key, said in forms.forms %}<li>{{ said }}: {{ forms.hints[key] }}</li>{% endfor %}</ul>
+<label>{{ w.FORM_SEVERITY }}<select name="severity">{% for s in forms.severities %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></label>
+<label>{{ w.FORM_FIRES }}<input name="fires" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.FORM_QUIET }}<input name="quiet" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_ADD_DO }}</button>
+</form>
+</div>
+{% if shown.added %}
+<div class="card">
+<h2>{{ w.POLICY_REMOVE_RULE }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="remove-rule">
+<label>{{ w.POLICY_RULE }}<select name="rule">{% for a in shown.added %}<option value="{{ a.id }}">{{ a.id }}</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_REMOVE_RULE_DO }}</button>
+</form>
+</div>
+{% endif %}
+<div class="card">
+<h2>{{ w.POLICY_SET_BEAT }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="beat">
+<label>{{ w.POLICY_BEAT }} ({{ beat_least }}..{{ beat_most }})<input name="beat" maxlength="8" autocomplete="off" inputmode="numeric"></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_SET_BEAT_DO }}</button>
+</form>
+</div>
+{% if history %}
+<div class="card">
+<h2>{{ w.POLICY_BACK }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="back">
+<label>{{ w.POLICY_WORD }}<select name="number">{% for p in history %}<option value="{{ p.number }}">{{ p.word }}</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_BACK }}</button>
+</form>
+</div>
+{% endif %}
+{% if in_force and others %}
+<div class="card">
+<h2>{{ w.POLICY_COPY }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="copy">
+<label>{{ w.POLICY_COPY_TO }}<select name="group">{% for g in others %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.POLICY_COPY_DO }}</button>
+</form>
+</div>
+{% endif %}
+{% if group.id != all_id %}
+<div class="card">
+<h2>{{ w.RENAME_GROUP }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="rename">
+<label>{{ w.GROUP_NAME }}<input name="name" required maxlength="200" autocomplete="off" value="{{ group.name }}"></label>
+{{ guard(w) }}
+<button type="submit">{{ w.RENAME }}</button>
+</form>
+</div>
+{% if not group.endpoints %}
+<div class="card">
+<h2>{{ w.REMOVE_GROUP }}</h2>
+<p class="quiet">{{ w.REMOVE_GROUP_SAYS }}</p>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="remove">
+{{ guard(w) }}
+<button type="submit">{{ w.REMOVE_GROUP }}</button>
+</form>
+</div>
+{% endif %}
+{% endif %}
+</section>
+{% else %}
+<p class="quiet">{{ w.GROUPS_READ_ONLY }}</p>
+{% endif %}
+{% endblock %}
