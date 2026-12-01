@@ -86,3 +86,17 @@ The packet is docs/review/2026-12-01-P1.9.md. Ruled under D-17; each is the comm
   last chain value, which this amends) and the two tables; a run begun again; a line too long as a gap (finding
   13 stands as it is); `Store.take()` stays for the tests alone, and a test holds that nothing of the server
   calls it; the proof called by nothing until Phase 3.
+
+## Amendment B (the Table, 2026-12-01) - P1.9b landed: its questions ruled
+
+The builder's questions are docs/review/2026-12-01-P1.9b-questions.md. Ruled under D-17.
+
+- B-1 (a kind nobody knows that says alarm; Q3). A line that says `alarm: true` is an alarm of its endpoint
+  whatever its kind: counted among its alarms and shown with them, as a line of a kind not known. With the next
+  task.
+- B-2 (confirmed; Q1, Q2, Q4 to Q6). Heads are not copied, and a run sent again after a copy or a lost count
+  says so once; a first line that names a place where nothing was counted or held is "names"; a refused line's
+  gap moves no head; the start's read goes through the directory's own method, bounded; entering writes each
+  leaving and the entry in one write.
+- B-3 (the fixes are read once more). P1.9b was not reviewed again by itself. The reviewer of the next task
+  reads its one head (A-1) and its one write (ADR-0008 C-2) with that task's commit.

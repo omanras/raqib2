@@ -9,6 +9,13 @@
 </head>
 <body class="door">
 <main class="door-box">
+{% if seat %}<div class="notice alarm entered" role="status">{{ w.entered(seat.organisation, w.ROLES[seat.role], seat.operator) }}
+<form method="post" action="/provider" class="out">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="leave">
+<button type="submit">{{ w.LEAVE }}</button>
+</form>
+</div>{% endif %}
 <div class="product">{{ w.PRODUCT }}</div>
 <p class="code">{{ code }}</p>
 <p>{{ w.ERRORS.get(code, w.ERROR) }}</p>

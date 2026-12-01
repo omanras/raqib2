@@ -3,6 +3,39 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.9.0 - 2026-12-01
+
+What is new (ADR-0009 with its Amendments A and B; ADR-0008 Amendment C; decision D-12):
+- The server stores alarms and proves the rest. An endpoint sends whole every line that is not of a kind known
+  to carry no alarm - an alarm's, a kind nobody knows, a line that is no event - and every other line as its
+  digest in its place. The server checks each against its run's chain, counts it, and keeps nothing of a line
+  that came as its digest. A beat is not a row. An older agent that sends every line whole is served the same
+  way. Lines held before this number stay.
+- A line dropped, added, doubled or changed on the way is still a break, kept and shown. A run of the engine has
+  one head for its endpoint: a run sent again from its start, or continued from another place, is a break of its
+  own word, once.
+- For each run the server keeps its count, how many lines it holds whole, and one value made of every line's
+  digest in order; the Endpoint's page says them, and that the other lines are on the endpoint. A function sets
+  a collected events file against a run and answers whether it agrees (called by nothing until Phase 3's
+  collection). The store's schema is version 2, moved by the store's own step.
+- A line the server refuses is passed as a gap with the reason, never sent for ever.
+- From 0.8.0's review: a second factor's key that the server's key does not open is said as that, to the person,
+  in the record and at the console's start; an operator's leaving and its entering are each one write; the
+  server's key lies at /etc/raqib2/factor.key and an install never makes a new key over factors already sealed;
+  a new operator's code is shown and withdrawn on the master page; a page of refusal says "entered" and has the
+  way out; the install refuses a glibc older than 2.34.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 686 tests of ours on SQLite, 740 with PostgreSQL 16.
+- A limit, said (threat model T-4; open decision O-11): the chain has no key and an endpoint's requests are
+  bound by a credential sent with them. Whatever ends TLS before the console - an organisation's own proxy - can
+  change what passes, and can pass an alarm's line as its digest alone, which is then counted and not kept, with
+  no break. Each request signed with the credential is planned with Phase 4.
+- Not measured: nothing of this number ran on a real machine - the wire over a real port, the install's key step
+  under the real root, a server started with another key, a glibc that is older. One review, of P1.9; its fixes
+  are read with the next task's review. Carried: a line of a kind not known that says `alarm: true` is kept and
+  shown as a line, not yet counted among the endpoint's alarms.
+
 ## 0.8.0 - 2026-12-01
 
 What is new (ADR-0008 with its Amendments A and B; decisions D-11 and D-20, toward D-10):

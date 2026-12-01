@@ -26,6 +26,13 @@ as its digest; the server answers "wanted" where it holds another, and it is sen
 agent reaches the console from - the local address of its own connection, by the socket's own word - is said in
 every beat.
 
+ADR-0009 decisions 1 and 2: of the engine's lines, one travels whole where it carries an alarm - a kind of
+ALARM_KINDS (the one list, which the console's Findings page reads too: ADR-0003 B-5), a line that says alarm:
+true, a line that is no event of a run at all, and a line whose prev is not of the chain's shape (a break to be,
+shown with its bytes); every other line - a tree, a note, the watch's own lines, the engine's heartbeat - travels
+as its digest alone, in its place in the run (digest_entry). The server checks each against the run's chain and
+stores nothing of it; the line stays in the engine's file, on the endpoint.
+
 Sending: `raqib2 agent run [--once]` opens the engine's file once for a pass and reads every batch from that open
 file (A-7); the cursor - the file (its device, its number, a digest of its first bytes), the place in it, the
 count of lines passed and the run (an id the agent makes when it begins a file) - is kept in the state file,
@@ -87,6 +94,17 @@ WAITING_BYTES = 64 * 1024 * 1024   # A-7: the backlog read to count the lines wa
 TIMEOUT = 30
 ANSWER_MOST = 1024 * 1024
 NOT_ENROLLED = "not enrolled any more"
+# ADR-0009 decision 1 and ADR-0003 B-5, one list in one place: the kinds of the engine's lines that carry an alarm
+# (its findings and its holes) - those the console's Findings page holds (web.ALARM_KINDS is this list).
+ALARM_KINDS = ("finding", "source-finding", "hole")
+# ADR-0009 A-3, one list in one place: the kinds of the engine's lines known to carry no alarm (decision 2's: a tree,
+# a note, the watch's own lines, the engine's heartbeat). A line of any other kind - an alarm's, or one this list does
+# not know - travels whole and is kept: a kind the engine adds is whole until it is listed here.
+QUIET_KINDS = ("tree", "note", "watch", "heartbeat")
+N_MOST = 2 ** 63 - 2          # A-6: the one bound of a line's n, the agent's and the server's
+REFUSED_MOST = 200            # A-6: the bytes of the server's reason for a line it refused, passed as a gap
+FIRST = "first"                # the engine's prev of a run's first line (its H-1)
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 NOT_MEASURED = ("on Windows the protection of the agent's folder and files is not measured (ADR-0004 decision 2, "
                 "A-4)")
 NAME_ENROLLED = ("the server refused the enrolment: an endpoint of this name is enrolled in the organisation already "
@@ -438,6 +456,43 @@ def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=net
     return said
 
 
+def bare(raw):
+    """A line's bytes without its line end, as the engine reads them: one carriage return before it is one too."""
+    return raw[:-1] if raw.endswith(b"\r") else raw
+
+
+def digest_entry(raw):
+    """ADR-0009 decisions 1 and 2: None where the line (its bytes without its newline) travels whole - it is no
+    event of a run (not ASCII, not one JSON object, no watch.host and watch.run of 1 to NAME bytes), its kind is not
+    one of QUIET_KINDS (A-3), it says alarm: true, or its prev is not of the chain's shape; else what travels
+    in its place: {sha256: the engine's digest of it, prev, host, run, n}. The server judges a whole line by it."""
+    raw = bare(raw)
+    try:
+        text = raw.decode("ascii")
+        obj = json.loads(text) if text and "\n" not in text else None
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    watch = obj.get("watch") if isinstance(obj, dict) else None
+    if not isinstance(watch, dict):
+        return None
+    host, run, kind, prev, n = watch.get("host"), watch.get("run"), obj.get("kind"), obj.get("prev"), obj.get("n")
+    for part in (host, run):
+        try:
+            if not isinstance(part, str) or not 0 < len(part.encode("utf-8")) <= NAME or any(
+                    ord(ch) < 32 or ord(ch) == 127 for ch in part):
+                return None
+        except UnicodeEncodeError:
+            return None
+    if not isinstance(kind, str) or kind not in QUIET_KINDS or obj.get("alarm") is True:   # A-3
+        return None
+    if not isinstance(prev, str) or not (prev == FIRST or SHA256.match(prev)):
+        return None
+    entry = {"sha256": hashlib.sha256(raw).hexdigest(), "prev": prev, "host": host, "run": run}
+    if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= N_MOST:
+        entry["n"] = n
+    return entry
+
+
 def cut_lines(nots):
     """A-4: the lines of what was not read, bounded; what the bound cuts is counted in a line of its own."""
     lines = [line for line in (bounded(text, NAME) for text in nots) if line]
@@ -696,21 +751,23 @@ class Agent:
             if not line:
                 break
             if line.endswith(b"\n"):
-                entry = base64.b64encode(line[:-1]).decode("ascii")
-                cost = len(entry) + 4
+                entry = digest_entry(line[:-1]) or base64.b64encode(line[:-1]).decode("ascii")   # ADR-0009
+                cost = len(entry) + 4 if isinstance(entry, str) else len(json.dumps(entry)) + 4
             elif len(line) <= LINE_MOST:
                 break   # not whole yet: the engine is writing it
             else:
-                digest, total = hashlib.sha256(line), len(line)
-                while True:
+                digest, total, part, kept = hashlib.sha256(), len(line), line, b""
+                while True:   # the engine's digest of the line: a carriage return before its end is not of it
+                    data = kept + part
+                    if data.endswith(b"\n"):
+                        digest.update(bare(data[:-1]))
+                        break
+                    digest.update(data[:-1])
+                    kept = data[-1:]
                     part = handle.readline(65536)
                     if not part:
                         return entries, ends   # not whole yet
                     total += len(part)
-                    if part.endswith(b"\n"):
-                        digest.update(part[:-1])
-                        break
-                    digest.update(part)
                 entry, cost = {"too long": total - 1, "sha256": digest.hexdigest()}, 200
             if entries and size + cost > self.most_bytes:
                 break
@@ -773,6 +830,16 @@ class Agent:
         cursor = self.state["cursor"]
         start, run = cursor["count"], cursor["run"]
         status, got = self.send("lines", {"run": run, "from": start, "lines": entries}, credential)
+        if status == 400:   # A-6: a batch refused is sent line by line; a line refused alone is passed as a gap
+            if len(entries) > 1:
+                self.most_lines = 1
+                return True
+            entry = entries[0]
+            digest = entry["sha256"] if isinstance(entry, dict) else hashlib.sha256(
+                bare(base64.b64decode(entry))).hexdigest()
+            why = bounded(got.get("why") if isinstance(got.get("why"), str) else "no reason was said", REFUSED_MOST)
+            status, got = self.send("lines", {"run": run, "from": start, "lines": [
+                {"refused": why, "sha256": digest}]}, credential)
         if status == 413:
             self.most_lines = max(1, min(int(got.get("most_lines") or LINES_MOST), len(entries) // 2 or 1))
             self.most_bytes = max(ENVELOPE + 1024, min(int(got.get("most_bytes") or BODY_MOST), self.most_bytes))

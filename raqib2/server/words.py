@@ -92,8 +92,33 @@ SAID = "What it said of itself"
 NAME = "Name"
 CANNOT_SEE = "What it cannot see"
 BLIND_NONE = "It names nothing it cannot see."
-EVENTS = "Its events, newest first, with the server's time of receipt beside each"
-EVENTS_NONE = "The console holds no event of this endpoint."
+EVENTS = "The lines it holds whole, newest first, with the server's time of receipt beside each"
+EVENTS_NONE = "The console holds no line of this endpoint whole."
+# ADR-0009 decisions 4 and 5: the lines the server holds whole, and the others, which are on the endpoint
+ON_THE_ENDPOINT = ("Since the server keeps alarms alone (ADR-0009), it holds whole only a line that carries an alarm, "
+                   "breaks its run's chain, or is of a kind not known to carry none; every other line was checked "
+                   "against its run's chain and counted, and is on the endpoint, in the engine's own file. Lines held "
+                   "before then are held whole, of every kind.")
+RUNS = "Its runs of sending"
+RUNS_SAID = ("Run by run: the lines the server counted, those it holds whole and those it only counted. The "
+             "others are on the endpoint; a file collected later is set against each run's count and its chain value.")
+RUNS_NONE = "The server holds no run of this endpoint."
+RUN = "Run"
+BEGUN = "Begun (server's clock)"
+RUN_COUNTED = "Lines counted"
+HELD_WHOLE = "Held whole"
+ONLY_COUNTED = "Only counted (on the endpoint)"
+CHAIN_VALUE = "Chain value"
+NOT_KEPT = "not kept: the run was begun before the server kept runs' values"
+GAP_NOT_PROVEN = "not kept: a gap of the run came without its digest"
+UNKNOWN_KIND = "a kind the console does not know: shown as its line"
+
+
+def digest_only(digest, n=None):
+    return "Only its digest came (%s...)%s: the line is on the endpoint." % (
+        digest[:12], "" if n is None else ", its number %d as the endpoint said it" % n)
+
+
 RECEIVED = "Received (server's clock)"
 SEQ = "No."
 CHAIN = "Chain"
@@ -106,6 +131,8 @@ SUBJECT = "Subject"
 LINE = "The line as it came"
 CONTINUES = "continues"
 BREAKS = {"none": "it holds no prev", "prev": "its prev is not of its shape",
+          "again": "it names the start of its run, which was counted already: the run was sent again",
+          "heads": "it names a line that is not the last counted of its run: the run's chain has two heads",
           "names": "it does not follow the last line held of its run", "not an event": "it is no event of a run"}
 
 
@@ -157,6 +184,10 @@ AT_SERVER = "When (server's clock)"
 
 def finding_kind(kind):
     return FINDING_KINDS.get(kind, kind)
+
+
+def gap_refused(why, digest):
+    return "refused: a line the server refused was passed unsent (%s; sha256 %s)" % (why, digest)
 
 
 def gap_too_long(size, digest):
@@ -536,6 +567,11 @@ def entered(organisation, role, operator):
             % (organisation, role, operator))
 
 
+def record_left_copied(operator, role):
+    return ("the provider's operator %s left as %s: the store was copied while it was entered, and its session was "
+            "not carried" % (operator, role))
+
+
 def record_entered(operator, role, reason):
     return "the provider's operator %s entered as %s%s" % (operator, role, ": " + reason if reason else "")
 
@@ -560,6 +596,13 @@ FACTOR_TURN_OFF = "Turn the second factor off"
 FACTOR_TURNED_OFF = "Your second factor is off, and the act is in the record."
 RECORD_FACTOR_OFF = "second factor turned off"
 RECORD_CODE_WRONG = "a sign-in: the password was right and the code was not"
+# ADR-0008 C-1: a key the server's own key does not open, said as what it is
+FACTOR_UNOPENED = ("Your second factor cannot be checked here: the server's key does not open it. Nothing was "
+                   "counted against you. Tell your administrator (or the provider's operators).")
+RECORD_FACTOR_UNOPENED = "a second factor could not be checked: the server's key does not open its key"
+FACTOR_KEYS_UNOPENED = ("The server's key that seals second factors opens none of the second factors' keys this store "
+                        "holds: it is not the key they were sealed with. No second factor can be checked until the "
+                        "console is started with that key.")
 FACTOR_RESET = "The second factor was reset, and the act is in the record."
 RESET_FACTOR = "Reset the second factor of another account"
 RESET = "Reset"
@@ -570,6 +613,13 @@ CUSTOMER_CODE = "First administrator's code"
 MAKE_CODE = "Make another"
 CODE_WITHDRAWN = "The code was withdrawn, and the act is in the records."
 CODE_NOT_OPEN = "No open code of that customer; nothing was changed."
+CODE_NOT_OPEN_OPERATOR = "No open code of that digest; nothing was changed."
+OPERATOR_CODES = "New operators' codes"
+OPERATOR_CODES_NONE = "No code for a new operator was made."
+CODE_MARK = "Code (the start of its digest)"
+CODE_ENDS = "Ends (server's clock)"
+TAKER = "Taken by"
+RECORD_OPERATOR_CODE_WITHDRAWN = "a code for a new operator withdrawn"
 CODE_TAKEN = "Its first administrator was made: no other code is made."
 OPERATOR_CODE = "Make a code for a new operator"
 OPERATOR_CODE_MADE = ("A one-time code for a new operator, shown once and good for seven days: the operator gives it "

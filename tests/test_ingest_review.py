@@ -120,7 +120,8 @@ def test_one_open_file_a_pass_and_a_count_beyond_what_was_sent_is_a_gap_and_a_ne
     assert one.run(once=True) == 0
     clock.t += 1
     assert one.run(once=True) == 0   # the gap found is said first
-    assert one.state["cursor"]["run"] != run and [r["line"] for r in s.events(tenant)] == lines + more
+    assert one.state["cursor"]["run"] != run and [r["line"] for r in s.events(tenant) if r["broken"] != "again"] == [
+        x for x in lines + more if agent.digest_entry(x) is None]
     (ahead,) = [g for g in kinds(s, tenant, store.GAP) if g["detail"].startswith("ahead: ")]
     assert "more than this agent sent" in ahead["detail"]
 
@@ -265,7 +266,8 @@ def test_an_endpoint_s_findings_and_new_runs_are_bounded_with_a_line_of_what_was
     assert words.server_findings_count(5, 5) in page
     monkeypatch.setattr(store, "RUNS_A_DAY", 1)
     lines = fx.written_run(alpha["tmp"] / "r.jsonl", "r", "h.example", 2)
-    assert s.take_run(tenant, NAME, "run-1", 0, lines[0], clock())["answer"] == "taken"
+    assert s.take_run(tenant, NAME, "run-1", 0, lines[0], clock())["answer"] == (
+        "taken" if agent.digest_entry(lines[0]) is None else "counted")   # ADR-0009
     assert s.take_run(tenant, NAME, "run-2", 0, lines[1], clock()) == {"answer": "bounded", "count": 0}
     assert len(kinds(s, tenant, store.BOUNDED)) == 1
 

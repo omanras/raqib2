@@ -136,6 +136,11 @@ def enrolled(tmp_path, application, token, name="alpha-laptop.example", **kw):
     return one, events
 
 
+def alarms(lines):
+    """ADR-0009: of lines, those the server keeps whole - the agent's one judgement."""
+    return [line for line in lines if agent.digest_entry(line) is None]
+
+
 def write(events, clock, run, word="alpha", summary=None, count=1):
     """Lines of one run, written by the engine's own writer, appended to the endpoint's event file."""
     part = str(events) + "." + run
@@ -190,7 +195,7 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         lines = write(events, clock, "alpha-run")
         assert one.run(once=True) == 0
         kept = s.events(tenant, endpoint="alpha-laptop.example")
-        assert [r["line"] for r in kept] == lines and [r["broken"] for r in kept] == [None] * len(lines)
+        assert [r["line"] for r in kept] == alarms(lines) and [r["broken"] for r in kept] == [None] * len(alarms(lines))
         page = c.get("/endpoint?name=alpha-laptop.example").text
         assert "alpha finding summary 0" in page and "alpha hole detail" in page and words.CREDENTIAL_GOOD in page
         assert agent.system() in page and words.STATES["active"] in page
@@ -202,7 +207,7 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         clock.t += 5
         more = write(events, clock, "alpha-run-2", count=600)
         assert one.run(once=True) == 0
-        assert [r["line"] for r in s.events(tenant, endpoint="alpha-laptop.example", limit=1000)] == lines + more
+        assert [r["line"] for r in s.events(tenant, endpoint="alpha-laptop.example", limit=1000)] == alarms(lines + more)
         sizes = [len(given["lines"]) for path, given, _st, _t in one.transport.said if path == "lines"]
         assert max(sizes) <= api.LINES_MOST and sum(sizes) == len(lines) + len(more)
         assert s.endpoint(tenant, "alpha-laptop.example")["heard"] == clock()   # heard at every request
@@ -231,7 +236,7 @@ def test_a_line_changed_on_the_way_shows_a_break(alpha, clock):
     assert one.run(once=True) == 0
     page = c.get("/endpoint?name=alpha-laptop.example").text
     assert "alpha changed summary 0" in page and words.STATES["break"] in page and words.endpoint_breaks(1) in page
-    assert [r["broken"] for r in s.events(alpha["tenant"])] == [None, None, "names"]
+    assert [r["broken"] for r in s.events(alpha["tenant"])] == [None, "names"]   # ADR-0009: the watch's line counted
 
 
 # --- E4: silence as a finding, by the server's timer ------------------------------------------------------------
@@ -309,8 +314,8 @@ def test_an_endpoint_of_one_tenant_can_neither_write_to_nor_learn_of_another(url
         forged = first + cred_b[32:]   # the second's credential under the first's id
         got = raw(application, "lines", {"run": "r", "from": 0, "lines": []}, forged, source="198.51.100.7")
         assert got.status_code == 401 and got.json() == {"word": "refused"}
-        assert s.events(first) and [r["line"] for r in s.events(first)] == lines_a
-        assert all(r["tenant"] == second for r in s.events(second)) and len(s.events(second)) == 3
+        assert s.events(first) and [r["line"] for r in s.events(first)] == alarms(lines_a)
+        assert all(r["tenant"] == second for r in s.events(second)) and len(s.events(second)) == 2
         marks_a = [first, "alpha-laptop.example", "alpha-host.example", "alpha finding summary", "alpha-run",
                    token_a.split(".")[1], one.credential().split(".")[2]]
         for _path, _given, _status, text in two.transport.said:
@@ -422,7 +427,7 @@ def test_a_name_enrolled_is_refused_until_an_administrator_withdraws_its_credent
         agent.Agent(one.home).run(once=True)
     again = agent.Agent(str(alpha["tmp"] / "again"), transport=wire(alpha["app"]))
     assert again.enrol(SERVER, token, name="alpha-laptop.example", events=str(events)) == "alpha-laptop.example"
-    assert again.run(once=True) == 0 and len(s.events(tenant)) == 3
+    assert again.run(once=True) == 0 and len(s.events(tenant)) == 2
     assert c.post("/endpoint?name=alpha-laptop.example", data={"form": form_of(page)}).status_code == 200
 
 
@@ -452,7 +457,8 @@ def test_the_api_s_bounds_and_its_answers_each_a_word_of_its_own(alpha, clock, m
     for wrong in ({"run": "r" * 65, "from": 0, "lines": []}, {"run": "r", "from": -1, "lines": []},
                   {"run": "r", "from": True, "lines": []}, {"run": "r", "from": 0, "lines": ["not base64!"]},
                   {"run": "r", "from": 0, "lines": [{"too long": 5}]}, {"run": "r", "from": 0, "lines": "x"}):
-        assert answer("lines", wrong) == (400, {"word": "not understood"}), wrong
+        got = answer("lines", wrong)
+        assert got[0] == 400 and got[1]["word"] == "not understood", wrong
     clock.t += 1
     for wrong in ({"beat": 9}, {"beat": 3601}, {"beat": "60"}, {"blind": ["x"] * 65}, {"blind": [""]},
                   {"gaps": [{"kind": "lost", "detail": "x"}]}, {"gaps": [{"kind": "gone", "detail": "x" * 1000}]},
@@ -488,11 +494,11 @@ def test_the_agent_s_cursor_follows_the_server_s_count_and_sends_less_when_told(
     take = store.Store.take_run
     busy = [3]
 
-    def once_busy(self, tenant_, endpoint, run, start, line, received, gap=None, credential=None):
+    def once_busy(self, tenant_, endpoint, run, start, line, received, gap=None, credential=None, counted=None):
         if start == busy[0]:
             busy[0] = None
             raise store.Conflict("busy (a test)")
-        return take(self, tenant_, endpoint, run, start, line, received, gap=gap, credential=credential)
+        return take(self, tenant_, endpoint, run, start, line, received, gap=gap, credential=credential, counted=counted)
     monkeypatch.setattr(store.Store, "take_run", once_busy)
     assert one.run(once=True) == 0
     answers = [given for path, given, _s, _t in one.transport.said if path == "lines"]
@@ -506,7 +512,9 @@ def test_the_agent_s_cursor_follows_the_server_s_count_and_sends_less_when_told(
     sent = [(given, status) for path, given, status, _t in one.transport.said if path == "lines"][2:]
     assert [(g["from"], st) for g, st in sent[:3]] == [(len(lines), 413), (len(lines), 200), (0, 200)]
     assert max(len(g["lines"]) for g, _st in sent[1:]) <= 2   # told, it sends less; moved, it goes back
-    assert [r["line"] for r in s.events(tenant)] == lines + more   # nothing twice, nothing lost
+    kept = s.events(tenant)
+    assert [r["line"] for r in kept if r["broken"] != "again"] == alarms(lines + more)   # nothing twice, nothing lost
+    assert [r["broken"] for r in kept].count("again") == 1   # ADR-0009 A-1: the run sent again, once
     assert one.state["cursor"]["count"] == len(lines + more) == s.run_count(tenant, "alpha-laptop.example",
                                                                              one.state["cursor"]["run"])
 
@@ -528,7 +536,7 @@ def test_a_file_cut_short_replaced_or_gone_is_a_gap_said_with_the_beat(alpha, cl
     assert one.run(once=True) == 0 and one.run(once=True) == 0
     gaps = [f["detail"] for f in s.findings(tenant) if f["kind"] == store.GAP]
     assert [g.split(":")[0] for g in gaps] == ["cut short", "replaced", "not there", "gone"]   # A-2
-    assert [r["line"] for r in s.events(tenant)][-len(lines):] == lines
+    assert [r["line"] for r in s.events(tenant)][-len(alarms(lines)):] == alarms(lines)
     page = c.get("/findings").text
     assert words.finding_kind(store.GAP) in page and "cut short: the engine" in page
     assert one.state["gaps"] == []
@@ -545,7 +553,7 @@ def test_a_line_longer_than_one_request_carries_is_a_gap_of_its_own_and_passed(a
         handle.write(long_line + b"\n")
     lines = write(events, clock, "alpha-run")
     assert one.run(once=True) == 0
-    assert [r["line"] for r in s.events(tenant)] == lines
+    assert [r["line"] for r in s.events(tenant)] == alarms(lines)
     (gap,) = s.findings(tenant)
     assert gap["kind"] == store.GAP and gap["detail"] == words.gap_too_long(len(long_line),
                                                                            hashlib.sha256(long_line).hexdigest())
@@ -567,7 +575,7 @@ def test_offline_the_agent_waits_a_growing_wait_with_a_random_part_and_loses_not
     assert clock.waits[-1] > agent.WAIT_MOST / 2 and len(set(clock.waits)) == len(clock.waits)
     assert "last fault: the server could not be reached" in "\n".join(agent.Agent(one.home).status()[1])
     offline[0] = False
-    assert one.run(once=True) == 0 and [r["line"] for r in s.events(tenant)] == lines
+    assert one.run(once=True) == 0 and [r["line"] for r in s.events(tenant)] == alarms(lines)
     assert max(len(g["lines"]) for p, g, _s, _t in one.transport.said if p == "lines") <= 2
     assert one.state["fault"] is None
 
@@ -660,5 +668,6 @@ def test_the_script_for_a_look_by_hand_appends_lines_the_agent_sends(alpha, cloc
     assert engine_lines_by_hand.main(["--events", str(events), "--run", "run-2"]) == 0
     assert one.run(once=True) == 0
     kept = alpha["store"].events(alpha["tenant"])
-    assert len(kept) == 4 + 3 and [r["broken"] for r in kept] == [None] * 7
+    sent = alarms(events.read_bytes().splitlines())
+    assert [r["line"] for r in kept] == sent and 0 < len(sent) < 4 + 3 and [r["broken"] for r in kept] == [None] * len(sent)
     assert "a made-up finding 2 of run-1" in alpha["client"].get("/endpoint?name=alpha-laptop.example").text

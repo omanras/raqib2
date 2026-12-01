@@ -112,6 +112,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
+from raqib2 import agent
 from raqib2.server import machine, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -139,7 +140,9 @@ BODY_MOST = 64 * 1024
 FIELDS_MOST = 16
 # B-5: the Findings page holds every kind that carries an alarm - the engine's findings and a hole in capture
 # alike (CLAUDE.md rule 4) - and of them each line that says alarm: true.
-ALARM_KINDS = tuple(k for k in event.KINDS if "alarm" in event.REQUIRED.get(k, ()))
+# ADR-0009 decision 1: the list is the agent's, in one place - the kinds it sends whole (the engine's own derivation,
+# its kinds that require alarm, is set against it by a test).
+ALARM_KINDS = agent.ALARM_KINDS
 SEVERITIES = ("high", "medium", "low", "info", "hole")
 CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "token_withdraw": ("administrator",),
        "credential_withdraw": ("administrator",), "factor_required": ("administrator",),
@@ -221,6 +224,9 @@ def now():
     return written(datetime.datetime.now(datetime.timezone.utc).timestamp())
 
 
+EMPTY = event.digest(b"")   # the digest of a line of no bytes
+
+
 def written(at_seconds):
     """Seconds since the epoch, in the one written form (2026-11-28T10:00:00.000Z)."""
     moment = datetime.datetime.fromtimestamp(at_seconds, datetime.timezone.utc)
@@ -288,6 +294,22 @@ def _text(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
+def page_param(request, name):
+    """A-7, C-7: how many rows a page passes - a count in the query, 0 unless said."""
+    value = request.query_params.get(name, "")
+    return int(value) if SEQ.match(value) else 0
+
+
+def run_shown(row):
+    """ADR-0009 decision 4: a run of the agent's as the Endpoint's page says it - its count, the lines of it held
+    whole and those only counted (None: begun before the server kept them)."""
+    whole = row["whole"]
+    return {"run": row["run"], "begun": written(row["made"] / 1000.0), "count": row["count"], "whole": whole,
+            "counted": row["count"] - whole if whole is not None else None,
+            "chain": row["chain"][:MARK] if row["chain"] else None,
+            "unproven": words.GAP_NOT_PROVEN if whole is not None and row["chain"] is None else None}
+
+
 def shown(row):
     """What a page shows of one event the store holds: fields read from its line, as texts (the page escapes
     them); the line whole, as text, where it is no JSON object."""
@@ -297,6 +319,10 @@ def shown(row):
     except (ValueError, RecursionError):
         obj = None
     line = "" if isinstance(obj, dict) else text
+    if isinstance(obj, dict) and obj.get("kind") not in event.KINDS:   # ADR-0009 A-3: a line, not a finding
+        line = text
+    if not row["line"] and row.get("digest") != EMPTY:   # ADR-0009: a break that came as its digest alone
+        line = words.digest_only(row["digest"], row.get("n"))
     obj = obj if isinstance(obj, dict) else {}
     rule = obj.get("rule") if isinstance(obj.get("rule"), dict) else {}
     subject = obj.get("subject")
@@ -349,6 +375,8 @@ def factor_key_read(path):
             st = os.fstat(handle.fileno())
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError("not a regular file")
+            if os.name != "nt" and st.st_uid != os.geteuid():   # C-7: read only where it is the service's own
+                raise ValueError("it is not the service's user's own")
             if os.name != "nt" and st.st_mode & 0o077:
                 raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
             data = handle.read(FACTOR_KEY_MOST + 1).strip()
@@ -365,6 +393,13 @@ def account_name_problem(name):
     """A-4: an account's or an operator's name: a name, and no @ in it - so that an operator's line in a customer's
     record cannot be made by an account's name."""
     return name_problem(name) or (words.NAME_AT if "@" in name else None)
+
+
+def operator_code_state(code, at):
+    """ADR-0008 B-5: a new operator's code, in a word, as a customer's is: taken, withdrawn, ended, open."""
+    if code["used"] is not None:
+        return "taken" if code["taker"] is not None else "withdrawn"
+    return "ended" if code["ends"] <= at else "open"
 
 
 def code_state(code, at):
@@ -421,6 +456,7 @@ class Console:
         self.store = s
         self.origin = origin
         self.sealer = Fernet(factor_key) if factor_key is not None else None   # A-5: the server's own key
+        self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
         # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start
         self.facts = machine.certificate_facts(cert) if cert else None
@@ -506,13 +542,13 @@ class Console:
 
     # decision 6: the one function that binds a request to its tenant
 
-    def bind(self, request, pending=False):
+    def bind(self, request, pending=False, touch=True):
         """The tenant a request is bound to, and who it is: the session its cookie names (the tenant's id, or the
         word provider for an operator's, and a random value), held by the store, alive by the clock. An operator's
         session is bound here, and only here, to the one customer it entered by its one role, or to none (ADR-0008
         decision 5). pending: a session whose password was right and whose code is not yet given, alive CODE_MOST
         from its making (A-3). A Seat, or None: no session. An entered session that lapsed is left - its leaving
-        written first (A-1) - and ended."""
+        written first (A-1) - and ended. touch False (C-5): read alone - nothing marked used, no lapse written."""
         value = request.cookies.get(self.cookie_name(request, SESSION_COOKIE), "")
         tenant, dot, secret = value.partition(".")
         if not dot or not TOKEN.match(secret):
@@ -533,11 +569,11 @@ class Console:
         t = seconds(at)
         lapsed = (t - seconds(row["made"]) > CODE_MOST if pending else
                   t - seconds(row["used"]) > SESSION_IDLE or t - seconds(row["made"]) > SESSION_MOST)
+        if lapsed and not touch:
+            return None
         if lapsed:
             if operator:
-                if tenant is not None:
-                    self.leave(digest, row["operator"], tenant, row["role"], at, lapsed=True)
-                self.store.operator_session_end(digest)
+                self.leave(digest, row["operator"], at, lapsed=True, end=True)
             else:
                 self.store.session_end(tenant, digest)
             return None
@@ -545,7 +581,9 @@ class Console:
         if tenant is not None and held is None:
             return None
         try:
-            if operator:
+            if not touch:
+                pass
+            elif operator:
                 self.store.operator_session_used(digest, at)
             else:
                 self.store.session_used(tenant, digest, at)
@@ -558,21 +596,30 @@ class Console:
         return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest, factor=row["factor"],
                     required=bool(held["factor"]), suffix=held["suffix"])
 
-    def leave(self, digest, operator, tenant, role, at, lapsed=False):
-        """A-1: an operator's session leaves the customer it is in - the leaving written in that customer's own
-        record first, then the binding taken away by a write that names that customer. Returns whether the binding
-        was taken away by this write."""
-        self.store.record_add(tenant, words.operator_who(operator), words.record_left(operator, role, lapsed), at)
-        return self.store.operator_enter(digest, tenant, None)
+    def leave(self, digest, operator, at, lapsed=False, end=False):
+        """ADR-0008 C-2: an operator's session leaves the customer it is in - read as the binding is in one write of
+        the store, which writes that customer's leaving and takes the binding away (end: and ends the session).
+        Returns {tenant, role} of the customer left, or None."""
+        return self.store.operator_leave(digest, at, words.operator_who(operator), self.left_words(operator, lapsed),
+                                         end=end)
+
+    @staticmethod
+    def left_words(operator, lapsed=False):
+        return {role: words.record_left(operator, role, lapsed) for role in ENTER_ROLES}
 
     def lapse(self, at):
         """A-1, the server's timer's: every session bound to a customer that lapsed is left, its leaving written,
-        and ended. Returns how many were ended."""
+        and ended - each its own guarded step (C-3): a fault in one is logged by its kind, and the rest go on.
+        Returns how many were ended."""
         t = seconds(at)
         ended = 0
         for row in self.store.operator_sessions_lapsed(written(t - SESSION_IDLE), written(t - SESSION_MOST)):
-            self.leave(row["digest"], row["operator"], row["tenant"], row["role"], at, lapsed=True)
-            ended += self.store.operator_session_end(row["digest"])
+            try:
+                self.leave(row["digest"], row["operator"], at, lapsed=True, end=True)
+                ended += 1
+            except Exception as exc:   # C-3: the tick goes on to the others and to the silences
+                LOG.error("the timer: an entered session's lapse: a fault of the kind %s; it is tried again at the "
+                          "next tick", type(exc).__name__)
         return ended
 
     def plain(self):
@@ -597,15 +644,55 @@ class Console:
 
     def unseal(self, seat, sealed):
         """The key a sealed text holds, where it is the seat's and the server's key opens it; else None."""
+        return self.unseal_as(self.sealed_for(seat), sealed)
+
+    def unseal_as(self, owner, sealed):
         if self.sealer is None or not sealed:
             return None
         try:
             said = json.loads(self.sealer.decrypt(sealed.encode("ascii")).decode("utf-8"))
         except (InvalidToken, ValueError, UnicodeError):
             return None
-        if not isinstance(said, list) or len(said) != 2 or said[0] != self.sealed_for(seat):
+        if not isinstance(said, list) or len(said) != 2 or said[0] != owner:
             return None
         return said[1]
+
+    def cannot_open(self, seat, me, code):
+        """ADR-0008 C-1: a code of a key the server's own key does not open - said as what it is, never as a code
+        not right (a spare code needs no key, and is taken as before)."""
+        code = code.strip().replace(" ", "").lower()
+        return (self.sealer is not None and me is not None and me["factor_key"] is not None
+                and CODE.match(code) is not None and self.unseal(seat, me["factor_key"]) is None)
+
+    def say_unopened(self, seat, at):
+        """C-1: a line of its own in the record - the organisation's, or the installation's - and in the log."""
+        LOG.error("a second factor could not be checked: the server's key does not open its key")
+        if seat.operator is not None:
+            self.store.installation_record_add(seat.account, words.RECORD_FACTOR_UNOPENED, at)
+        else:
+            self.store.record_add(seat.tenant, seat.account, words.RECORD_FACTOR_UNOPENED, at)
+
+    def keys_unopened(self):
+        """C-1 (rule 4): whether the store holds second factors' keys and the server's key opens none of them - read
+        once, at the console's start: the operators', then customer by customer through each one's own calls."""
+        if self.sealer is None:
+            return False
+        held = 0
+        for o in self.store.operators(limit=store.BATCH):
+            row = self.store.operator(o["name"]) if o["factor"] else None
+            if row is not None and row["factor_key"]:
+                held += 1
+                if self.unseal_as([store.PROVIDER_SUFFIX, o["name"]], row["factor_key"]) is not None:
+                    return False
+        for entry in self.store.directory(limit=store.BATCH):
+            customer = entry["tenant"]
+            for a in self.store.accounts(customer, limit=store.BATCH):
+                row = self.store.account(customer, a["name"])
+                if row is not None and row["factor_key"]:
+                    held += 1
+                    if self.unseal_as([customer, a["name"]], row["factor_key"]) is not None:
+                        return False
+        return held > 0
 
     def first_run(self):
         """Whether the installation's first run is still open (A-2); once closed it stays closed here."""
@@ -646,6 +733,7 @@ class Console:
     def page(self, name, seat, place, status=200, **values):
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
+        values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
         return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
 
     def door(self, request, name, place, status=200, **values):
@@ -662,10 +750,23 @@ class Console:
         return response
 
     async def error(self, request, exc):
-        return self.render("error.html", exc.status_code, code=exc.status_code)
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", exc.status_code, code=exc.status_code, seat=seat)
 
     async def fault(self, request, exc):
-        return self.render("error.html", 500, code=500)
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", 500, code=500, seat=seat)
+
+    def entered_seat(self, request):
+        """ADR-0008 B-6: a page that refuses or fails says that the operator is entered, as every other page does:
+        the seat where an operator is entered into a customer, else None. A fault in reading it shows no seat."""
+        if request.url.path.startswith("/api/"):
+            return None
+        try:
+            seat = self.bind(request, touch=False)   # C-5: read alone, nothing written
+        except Exception:   # the page of a fault is shown whatever failed; it says nothing of it
+            return None
+        return seat if seat is not None and seat.operator and seat.tenant else None
 
     async def stylesheet(self, request):
         return Response(self.css, media_type="text/css; charset=utf-8")
@@ -789,6 +890,10 @@ class Console:
         if request.method == "GET":
             return self.door(request, "sign_in_code.html", "sign-in-code")
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
+        if self.cannot_open(seat, self.own(seat), field(form, "code", 64)):   # C-1: no attempt counted
+            self.say_unopened(seat, now())
+            return self.door(request, "sign_in_code.html", "sign-in-code", 403, message=words.FACTOR_UNOPENED,
+                             tone="alarm")
         side, name = self.counted_as(seat)
         wait = self.counted(request, side, name)
         if wait:
@@ -833,11 +938,9 @@ class Console:
         return response
 
     def end(self, seat, at):
-        """A session ended; an operator's in a customer leaves it first, its leaving written (A-1)."""
+        """A session ended; an operator's leaves the customer it is in then, in the same write (C-2)."""
         if seat.operator is not None:
-            if seat.tenant is not None:
-                self.leave(seat.digest, seat.operator, seat.tenant, seat.role, at)
-            self.store.operator_session_end(seat.digest)
+            self.leave(seat.digest, seat.operator, at, end=True)
         else:
             self.store.session_end(seat.tenant, seat.digest)
 
@@ -868,6 +971,10 @@ class Console:
         if me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST], me["salt"], me["kdf"]),
                                   me["digest"]):
             return words.OWN_PASSWORD_WRONG, 403
+        if self.cannot_open(seat, me, field(form, "code", 64)):   # C-1: said as what it is; the attempt not counted
+            self.store.attempt_passed(self.source(request), side, name)
+            self.say_unopened(seat, now())
+            return words.FACTOR_UNOPENED, 403
         if me["factor_key"] is not None and not self.code_taken(seat, me, field(form, "code", 64)):
             return words.OWN_PASSWORD_WRONG, 403
         self.store.attempt_passed(self.source(request), side, name)
@@ -1016,6 +1123,11 @@ class Console:
         more, rows = len(rows) > PAGE, [shown(r) for r in rows[:PAGE]]
         base = {"name": name}
         older = "/endpoint?" + urllib.parse.urlencode(dict(base, before=rows[-1]["seq"])) if more else None
+        skip = page_param(request, "runs")
+        runs = [run_shown(r) for r in self.store.runs(seat.tenant, name, limit=PAGE + 1, skip=skip)]
+        runs_more = "/endpoint?" + urllib.parse.urlencode({"name": name, "runs": skip + PAGE}) if (
+            len(runs) > PAGE) else None
+        runs = runs[:PAGE]
         about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
                  "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
                  "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
@@ -1026,7 +1138,8 @@ class Console:
                  "address": held["address"]}
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
-                         enrolled=enrolled, server=server, may=may, message=message, tone=tone,
+                         enrolled=enrolled, server=server, may=may, message=message, tone=tone, runs=runs,
+                         runs_more=runs_more,
                          here="/endpoint?" + urllib.parse.urlencode(base))
 
     def findings(self, request, form, seat):
@@ -1272,10 +1385,10 @@ class Console:
             self.check_post(request, form, seat.form)
             act = field(form, "act", store.WORD)
             if act == "leave":
-                if seat.tenant is not None:
-                    self.leave(seat.digest, seat.operator, seat.tenant, seat.role, at)
+                self.leave(seat.digest, seat.operator, at)   # C-2: the customer it is in now, if any
                 return redirect("/provider")
-            if act not in ("enter", "customer", "code", "withdraw", "operator", "remove", "reset"):
+            if act not in ("enter", "customer", "code", "withdraw", "operator", "operator-withdraw", "remove",
+                           "reset"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
             held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
@@ -1300,14 +1413,24 @@ class Console:
             elif act == "enter":
                 # A-1: one customer at a time across all its sessions - every entry left first, each leaving
                 # written; then the entry, then the binding, by a write that names no customer as expected
-                for entry in self.store.operator_entries(seat.operator):
-                    self.leave(entry["digest"], seat.operator, entry["tenant"], entry["role"], at)
+                # C-2: one write - every entry of the operator left, each leaving written, then this entry
                 kept = reason[:store.REASON] if role == "administrator" else None
-                self.store.record_add(customer, seat.account, words.record_entered(seat.operator, role, kept or ""), at)
-                if self.store.operator_enter(seat.digest, None, customer, role, kept):
+                if self.store.operator_enter_one(seat.digest, seat.operator, customer, role, kept, at, seat.account,
+                                                 words.record_entered(seat.operator, role, kept or ""),
+                                                 self.left_words(seat.operator)):
                     return redirect("/fleet")
-                self.store.record_add(customer, seat.account, words.record_left(seat.operator, role), at)
                 message, tone, status = words.ENTER_MOVED, "alarm", 409
+            elif act == "operator-withdraw":   # B-5: a new operator's code, withdrawn on the master page
+                which = field(form, "which", 64)
+                try:
+                    if not store.SHA256.match(which):
+                        raise store.StoreError("not a code's digest")
+                    self.store.operator_code_withdraw(which, at)
+                except store.StoreError:
+                    message, tone, status = words.CODE_NOT_OPEN_OPERATOR, "alarm", 400
+                else:
+                    self.store.installation_record_add(seat.account, words.RECORD_OPERATOR_CODE_WITHDRAWN, at)
+                    message = words.CODE_WITHDRAWN
             elif act == "withdraw":
                 try:
                     self.store.customer_code_withdraw(customer, at, (seat.account, words.record_code_withdrawn(
@@ -1356,7 +1479,7 @@ class Console:
                     if name == seat.operator or self.store.operator(name) is None:
                         raise store.StoreError("not another operator")
                     for entry in self.store.operator_entries(name):
-                        self.leave(entry["digest"], name, entry["tenant"], entry["role"], at)
+                        self.leave(entry["digest"], name, at)   # C-2: each read as it is in its own write
                     self.store.operator_remove(name, seat.operator)
                 except store.StoreError:
                     message, tone, status = words.OPERATOR_NOT_REMOVED, "alarm", 400
@@ -1374,6 +1497,9 @@ class Console:
                     self.store.installation_record_add(seat.account, words.record_factor_reset(
                         words.operator_who(name), seat.operator), at)
                     message = words.FACTOR_RESET
+        codes_skip = page_param(request, "codes")   # C-7: the codes are paged
+        codes = [dict(c, state=operator_code_state(c, at), mark=c["digest"][:MARK])
+                 for c in self.store.operator_codes(limit=PAGE + 1, skip=codes_skip)]
         q = request.query_params.get("q", "").strip()
         q = q if q and name_problem(q) is None else None
         listed = self.store.directory(after=name_param(request, "after"), limit=PROVIDER_PAGE + 1, search=q)
@@ -1391,7 +1517,9 @@ class Console:
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
-                         operators=self.store.operators(limit=PAGE), message=message, tone=tone)
+                         operators=self.store.operators(limit=PAGE), message=message, tone=tone,
+                         codes=codes[:PAGE], codes_more="/provider?" + urllib.parse.urlencode(
+                             {"codes": codes_skip + PAGE}) if len(codes) > PAGE else None)
 
     @staticmethod
     def code_ends(at):
@@ -1453,6 +1581,9 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None):
     serves; listen: (address, port) it listens on; bundles: the folder of the endpoint's bundle (ADR-0007)."""
     from raqib2.server import api
     console = Console(s, origin, cert=cert, listen=listen, bundles=bundles, factor_key=factor_key)
+    console.unopened = console.keys_unopened()   # C-1: said at the start, and on the operators' and accounts' pages
+    if console.unopened:
+        LOG.error(words.FACTOR_KEYS_UNOPENED)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):

@@ -10,7 +10,7 @@ import re
 import stat
 
 from raqib2 import cli
-from raqib2.server import api, store, web, words
+from raqib2.server import api, copy, store, web, words
 from test_server_web import (FACTOR_KEY, PAGES, PASSWORD, add_account, client, clock, escaped,  # noqa: F401
                              fast_digests, fill, first_run, form_of, made, url)
 
@@ -414,5 +414,124 @@ def test_the_provider_s_last_operator_is_reset_by_the_server_s_command_and_a_cus
         assert typed(op, "op-one@provider").headers["location"] == "/sign-in/code"
         assert give_code(op, code_now(key)).headers["location"] == "/provider"
         assert words.CODE_STATES["ended"] in op.get("/provider?q=delta").text
+    finally:
+        s.close()
+
+
+def test_a_new_operator_s_code_is_shown_open_taken_ended_and_withdrawn_and_a_refusal_says_entered(url, clock, capsys):
+    """ADR-0008 B-5: a new operator's code on the master page as a customer's is - open, taken, ended - and withdrawn
+    there; B-6: a page that refuses or fails says that the operator is entered, as every other page does."""
+    p = provider_installation(url, clock, capsys)
+    s, application, op, key = p["store"], p["app"], p["op"], p["key"]
+    try:
+        first = MADE.search(act(op, clock, "/provider", key, act="operator").text).group(1)
+        second = MADE.search(act(op, clock, "/provider", key, act="operator").text).group(1)
+        listed = op.get("/provider").text
+        assert escaped(words.OPERATOR_CODES) in listed and listed.count(">%s<" % words.CODE_STATES["open"]) >= 2
+        assert first not in listed and second not in listed   # the code itself is shown once, at its making
+        assert first_run(client(application), first, name="op-two").status_code == 200
+        digest = store.digest_of(second)
+        assert digest in listed and op.post("/provider", data={"form": form_of(op.get("/provider")),
+                                                               "act": "operator-withdraw", "which": digest}).status_code == 200
+        assert first_run(client(application), second, name="op-three").status_code == 403   # withdrawn: the one answer
+        states = {c["digest"]: web.operator_code_state(c, web.now()) for c in s.operator_codes()}
+        assert states == {store.digest_of(first): "taken", digest: "withdrawn"}
+        assert web.operator_code_state(dict(s.operator_codes()[0], used=None, ends="2000-01-01T00:00:00.000Z"),
+                                       web.now()) == "ended"
+        again = op.post("/provider", data={"form": form_of(op.get("/provider")), "act": "operator-withdraw",
+                                           "which": digest})
+        assert again.status_code == 400 and escaped(words.CODE_NOT_OPEN_OPERATOR) in again.text
+        assert words.RECORD_OPERATOR_CODE_WITHDRAWN in [r["what"] for r in s.installation_record()]
+        alpha = s.tenant_named("Alpha organisation")
+        plain = op.get("/endpoint?name=not-there.example")   # not entered: every tenant page sends it home
+        assert plain.status_code == 303 and plain.headers["location"] == "/provider"
+        s.operator_code_add(store.digest_of("an ended code"), "2026-01-01T00:00:00.000Z", "2026-01-08T00:00:00.000Z",
+                            "op-one")
+        assert "<td>%s</td>" % words.CODE_STATES["ended"] in op.get("/provider").text   # C-7: ended, on the page
+        form = form_of(op.get("/provider"))
+        assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
+            "location"] == "/fleet"
+        digest = store.digest_of(op.cookies.get("raqib2_session").split(".", 1)[1])
+        used = s.operator_session(digest)["used"]
+        clock.t += 5
+        refused = op.get("/no-page-of-the-console")   # a refusal the route itself gives: no page bound the session
+        assert refused.status_code == 404 and escaped(words.entered("Alpha organisation", words.ROLES["auditor"],
+                                                                    "op-one")) in refused.text
+        assert 'name="act" value="leave"' in refused.text   # C-5: the way out, as every page has
+        assert s.operator_session(digest)["used"] == used   # and showing it wrote nothing
+        assert "inside" not in client(application).get("/endpoint?name=x").text
+    finally:
+        s.close()
+
+
+def test_a_key_the_server_s_key_does_not_open_is_said_as_that_and_no_attempt_is_counted(url, clock, capsys):
+    """ADR-0008 C-1: to the person, in the record, at the console's start and on the operators' page; never "code
+    not right"; a spare code needs no key and is taken."""
+    p = provider_installation(url, clock, capsys)
+    s, key, spare = p["store"], p["key"], p["spare"]
+    try:
+        assert p["app"].console.unopened is False
+        other = web.app(s, factor_key=web.Fernet.generate_key())
+        assert other.console.unopened is True
+        op = client(other, **source(61))
+        typed(op, "op-one@provider")
+        before = [r["what"] for r in s.installation_record()]
+        for _ in range(web.FREE_ATTEMPTS + 2):   # never slowed: no attempt is counted
+            got = give_code(op, code_now(key))
+            assert got.status_code == 403 and escaped(words.FACTOR_UNOPENED) in got.text
+        said = [r["what"] for r in s.installation_record()][len(before):]
+        assert said == [words.RECORD_FACTOR_UNOPENED] * (web.FREE_ATTEMPTS + 2)
+        assert give_code(op, spare[0] if isinstance(spare, list) else spare).headers["location"] == "/provider"
+        assert escaped(words.FACTOR_KEYS_UNOPENED) in op.get("/provider").text
+        assert escaped(words.FACTOR_KEYS_UNOPENED) not in p["op"].get("/provider").text
+    finally:
+        s.close()
+
+
+def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(url, clock, capsys, monkeypatch):
+    """ADR-0008 C-2, C-3: the leaving reads the binding in its own write; an entry leaves every other entry in the
+    same write; a lapse that fails is logged and the timer goes on."""
+    p = provider_installation(url, clock, capsys)
+    s, op, key = p["store"], p["op"], p["key"]
+    try:
+        alpha = s.tenant_named("Alpha organisation")
+        act(op, clock, "/provider", key, act="customer", name="Beta organisation", suffix="beta")
+        beta = s.tenant_signing("beta")
+        who, whats = words.operator_who("op-one"), web.Console.left_words("op-one")
+        one, two, old = "a1" * 32, "b2" * 32, "c3" * 32
+        for digest in (one, two):
+            s.operator_session_add(digest, "op-one", "a-form-value-of-the-test", web.now(), web.now(), web.now())
+        assert s.operator_enter_one(one, "op-one", alpha, "auditor", None, web.now(), who, "entered alpha", whats)
+        assert s.operator_enter_one(two, "op-one", beta, "auditor", None, web.now(), who, "entered beta", whats)
+        assert [e["tenant"] for e in s.operator_entries("op-one")] == [beta]   # one customer at a time
+        assert [r["what"] for r in s.record(alpha)][-2:] == ["entered alpha", whats["auditor"]]
+        assert s.operator_leave(two, web.now(), who, whats) == {"tenant": beta, "role": "auditor"}
+        assert s.operator_leave(two, web.now(), who, whats) is None   # read in its write: left once
+        assert [r["what"] for r in s.record(beta)].count(whats["auditor"]) == 1
+        assert s.operator_leave(one, web.now(), who, whats, end=True) is None and s.operator_session(one) is None
+        s.operator_session_add(old, "op-one", "a-form-value-of-the-test", "2026-01-01T00:00:00.000Z",
+                               "2025-12-01T00:00:00.000Z", "2025-12-01T00:00:00.000Z")
+        s.operator_enter_one(old, "op-one", alpha, "auditor", None, web.now(), who, "entered alpha", whats)
+        real = store.Store.operator_leave
+
+        def failing(*_a, **_k):
+            raise store.Conflict("busy (a test)")
+        monkeypatch.setattr(store.Store, "operator_leave", failing)
+        assert p["app"].console.lapse(web.now()) == 0   # C-3: logged, and the rest goes on
+        monkeypatch.setattr(store.Store, "operator_leave", real)
+        assert p["app"].console.lapse(web.now()) == 1 and s.operator_session(old) is None
+        assert [r["what"] for r in s.record(alpha)][-1] == web.Console.left_words("op-one", True)["auditor"]
+        # C-4: a copy taken while entered writes that leaving where it arrives
+        s.operator_enter_one(one if s.operator_session(one) else two, "op-one", beta, "auditor", None, web.now(), who,
+                             "entered beta", whats)
+        s.close()
+        target = url + "-copy" if url.startswith("sqlite") else None
+        if target is not None:
+            target = url.rsplit(".", 1)[0] + "-copy.db"
+            said = []
+            assert copy.copy(url, target, say=said.append) == copy.AGREE, said
+            with store.open(target) as t:
+                assert [r["what"] for r in t.record(beta)][-1] == words.record_left_copied("op-one", "auditor")
+            assert "1 sessions of the provider's operators were entered" in said[-1]
     finally:
         s.close()

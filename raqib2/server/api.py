@@ -18,6 +18,9 @@ and POST /api/v1/beat {beat, engine, policy, blind, waiting, more, file, gaps}. 
 take_run in order, one write each with the run's count, under the credential's id (A-3: withdrawn now, it takes
 nothing more); the answer says, for each, taken, held (twice), a gap, again (ask again) or bounded (A-5: no new
 run past the day's bound), and the count the server holds of the run - the agent's cursor follows it.
+ADR-0009: a line may come as its digest alone, {sha256, prev, host, run, n} (digest_of_line judges it); the store
+checks it against the run's chain and stores nothing of it, and answers it counted - as it answers a line sent
+whole that carries no alarm and breaks nothing (an older agent's). A beat writes no row of a line.
 
 A-3, A-5, A-8: a right credential is under its endpoint's rate (RATE a second), withdrawn or not; a credential has
 at most CREDENTIAL_AT_ONCE requests in the server at once, a tenant TENANT_AT_ONCE; past any of these the answer
@@ -55,6 +58,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from raqib2 import agent as wire
 from raqib2.server import machine, store, web, words
 
 LOG = logging.getLogger("raqib2.server.web")
@@ -120,6 +124,22 @@ def address_of(text, version=None):
     except ValueError:
         return None
     return str(address) if version is None or address.version == version else None
+
+
+def digest_of_line(entry):
+    """ADR-0009 decision 2: a line's digest in its place - {sha256, prev, host, run[, n]} judged whole - or None."""
+    if not isinstance(entry, dict) or not {"sha256", "prev", "host", "run"} <= set(entry) <= {
+            "sha256", "prev", "host", "run", "n"}:
+        return None
+    prev, n = entry["prev"], entry.get("n")
+    if not isinstance(entry["sha256"], str) or not SHA256.match(entry["sha256"]) or not isinstance(prev, str) or not (
+            prev == "first" or SHA256.match(prev)):
+        return None
+    if text_of(entry["host"], store.NAME) is None or text_of(entry["run"], store.NAME) is None:
+        return None
+    if "n" in entry and count_of(n, 0, wire.N_MOST) is None:   # A-6: the one bound
+        return None
+    return entry
 
 
 def digest_of_said(value):
@@ -393,21 +413,29 @@ class Api:
         for entry in sent:
             if isinstance(entry, str):
                 try:
-                    lines.append((base64.b64decode(entry.encode("ascii"), validate=True), None))
+                    lines.append((base64.b64decode(entry.encode("ascii"), validate=True), None, None))
                 except (ValueError, binascii.Error, UnicodeEncodeError):
                     return answer(400)
             elif (isinstance(entry, dict) and set(entry) == {"too long", "sha256"}
                   and count_of(entry["too long"], LINE_CARRIED + 1) is not None
                   and isinstance(entry["sha256"], str) and SHA256.match(entry["sha256"])):
-                lines.append((None, words.gap_too_long(entry["too long"], entry["sha256"])))
+                lines.append((None, words.gap_too_long(entry["too long"], entry["sha256"]),
+                              {"sha256": entry["sha256"]}))
+            elif digest_of_line(entry) is not None:
+                lines.append((None, None, entry))
+            elif (isinstance(entry, dict) and set(entry) == {"refused", "sha256"}
+                  and text_of(entry["refused"], wire.REFUSED_MOST) is not None
+                  and isinstance(entry["sha256"], str) and SHA256.match(entry["sha256"])):   # A-6: passed as a gap
+                lines.append((None, words.gap_refused(entry["refused"], entry["sha256"]), {"sha256": entry["sha256"]}))
             else:
-                return answer(400)
+                return answer(400, why="line %d of the request is neither a line, a digest of one, nor a gap" % (
+                    len(lines) + 1))
         at = web.now()
         answers, count = [], None
-        for i, (line, gap) in enumerate(lines):
+        for i, (line, gap, counted) in enumerate(lines):
             try:
                 got = self.store.take_run(seat.tenant, seat.endpoint, run, start + i, line, at, gap=gap,
-                                          credential=seat.id)
+                                          credential=seat.id, counted=counted)
             except store.Withdrawn:
                 return answer(403)
             except store.Conflict:
@@ -585,7 +613,10 @@ class Timer:
         before = web.written(web.seconds(at) - store.PENDING_MOST)   # ADR-0008 A-5: keys made, not confirmed
         after, written = None, 0
         if self.console is not None:
-            self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+            try:   # C-3: a fault of the lapses is logged by its kind; the silences are judged all the same
+                self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+            except Exception as exc:
+                LOG.error("the timer: the entered sessions' lapses: a fault of the kind %s", type(exc).__name__)
         self.store.operator_factor_pending_clear(before)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)

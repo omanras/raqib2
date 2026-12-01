@@ -59,7 +59,11 @@ The seed, for a look at the pages: `server init --provider ...`, then `tests/see
 
 - The second factors' keys are sealed with a key of the server's own, outside the database:
   `raqib2 server factor-key --make FILE` makes it (0600; never written again), `server run --factor-key FILE` is
-  given it, and `install-server.sh` makes it in the state (`/var/lib/raqib2/factor.key`) and names it in the unit. It
+  given it, and `install-server.sh` makes it at `/etc/raqib2/factor.key` (0600, the service's user's alone),
+  apart from the state, and names it in the unit; an older install's key found in the state is copied there
+  first, checked, and the state's copy removed last, once the unit names the new place. A key that is not a regular
+  file, not the service's user's, or two keys that differ, are refused: no key is made over factors already sealed.
+  `uninstall.sh server` leaves it with the state, and `--purge` removes it. It
   is in no copy of the store: keep it with the organisation's backups of the database, or every second factor is lost
   with it. A console given none says that no second factor can be turned on.
 - Turning a factor on asks the password again; turning it off asks the password and a code (or a spare code). An
@@ -74,3 +78,19 @@ The seed, for a look at the pages: `server init --provider ...`, then `tests/see
   factors turned on, off and reset, customers and codes, the server's own commands - read by operators at
   `/provider/record`. A customer's record says when an account's password was right and its code was not.
 
+## What the server keeps (ADR-0009, D-12)
+
+The agent sends as its digest only a line of a kind known to carry no alarm - a tree, a note, the watch's own
+lines, the engine's heartbeat (one list, `agent.QUIET_KINDS`) - in its place in the run. Every other line travels
+whole and is kept: the engine's findings, holes and knocks, a kind the list does not know, a line that says alarm:
+true, a line that is no event of a run, and a line whose chain link is missing or not of its shape. A line the
+server refuses is passed as a gap with its reason, never sent for ever. A run of the engine has one head for its
+endpoint across the agent's runs: a run sent again, or a chain with two heads, is one break, shown. The server
+checks each against the run's chain as it checks a whole line, keeps per run its count, the lines it holds whole and
+a chain value of every line counted, and stores nothing else of it; a line dropped, added, doubled or changed on the
+way is a break, shown on the Endpoint's page. An older agent that sends every line whole is answered the same way:
+its alarms kept, the rest counted. Lines held before this version stay. The others are on the endpoint, in the
+engine's own file; a file collected later is set against each run's count and chain value (`raqib2.server.proof`).
+
+The server asks glibc 2.34 or later (its `cryptography` wheels); `install-server.sh` refuses an older one, or
+another C library, in words, before it writes anything.
