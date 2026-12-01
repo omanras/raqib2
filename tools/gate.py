@@ -624,6 +624,31 @@ def _engine(root, reader, words):
 # --- (f) ---------------------------------------------------------------------------------------------------------
 ERRORS_LINES, ERRORS_WIDTH = 120, 240   # ADR-0010 H-3: the lines of pytest's error stream the gate prints at most
 TIMEOUT_MARK = "Timeout ("   # the first words of what faulthandler writes when a test waits past its bound
+THREAD = re.compile(r"(Current thread|Thread) 0x[0-9a-fA-F]+")   # the head of one thread's stack in that dump
+TEST_FRAMES = ("pytest_pyfunc_call", "_pytest", "runtestprotocol")   # frames of the thread that runs a test
+RUN_MINUTES = 30   # ADR-0011 A-8: a run of pytest the gate ends past this (the slowest seen: under twelve minutes)
+RUN_ENDED = -999   # the exit the gate gives a run it ended at its bound
+DATABASES = "RAQIB2_TEST_DATABASES"   # A-8: the tests' databases, whose address is never printed
+DATABASES_WORD = "(the tests' databases)"
+
+
+def _ran(command, cwd, env):
+    """A-8: a run of pytest, ended by the gate past RUN_MINUTES: (exit, standard output, error stream)."""
+    try:
+        done = subprocess.run(command, cwd=cwd, capture_output=True, env=env, timeout=RUN_MINUTES * 60)
+    except subprocess.TimeoutExpired as exc:
+        return (RUN_ENDED, (exc.stdout or b"").decode("utf-8", "replace"),
+                (exc.stderr or b"").decode("utf-8", "replace"))
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def masked(line):
+    """A-8: the tests' databases' address, where it appears, replaced by a word."""
+    value = os.environ.get(DATABASES, "")
+    for part in sorted({value.strip()} | set(re.split(r"[,\s]+", value)), key=len, reverse=True):
+        if part:
+            line = line.replace(part, DATABASES_WORD)
+    return line
 
 
 def run_pytest(root):
@@ -632,20 +657,27 @@ def run_pytest(root):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=root,
-                          capture_output=True, env=env)
-    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+    return _ran([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], root, env)
 
 
 def error_lines(errors):
     """ADR-0010 H-3: pytest's error stream, bounded, as the gate prints it where the run did not end green - from
     the line where a test waited past its bound (faulthandler names it and every thread's stack) where there is
     one, else its last lines; each line made ASCII and cut to its width."""
-    lines = [line for line in (errors or "").splitlines() if line.strip()]
+    lines = [masked(line) for line in (errors or "").splitlines() if line.strip()]
     if not lines:
         return ()
     marked = [n for n, line in enumerate(lines) if line.startswith(TIMEOUT_MARK)]
-    lines = lines[marked[0]:][:ERRORS_LINES] if marked else lines[-ERRORS_LINES:]
+    if marked:   # A-8: the thread that ran the test first, wherever it lies in the dump, then the others
+        dump = lines[marked[0]:]
+        heads = [n for n, line in enumerate(dump) if THREAD.match(line)] + [len(dump)]
+        blocks = [dump[a:b] for a, b in zip(heads, heads[1:])]
+        first = ([b for b in blocks if b[0].startswith("Current thread")] +
+                 [b for b in blocks if any(frame in line for line in b for frame in TEST_FRAMES)] + blocks[:1])
+        ordered = ([first[0]] + [b for b in blocks if b is not first[0]]) if blocks else []
+        lines = (dump[:heads[0]] + [line for b in ordered for line in b])[:ERRORS_LINES]
+    else:
+        lines = lines[-ERRORS_LINES:]
     plain = ["".join(ch if " " <= ch <= "~" else "?" for ch in line)[:ERRORS_WIDTH] for line in lines]
     return ("pytest's error stream (ADR-0010 H-3), %d lines of it:" % len(plain),) + tuple("| " + line
                                                                                           for line in plain)
@@ -679,8 +711,7 @@ def run_engine_tests(root):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
-    done = subprocess.run(engine_command(root), cwd=os.path.join(root, "engine"), capture_output=True, env=env)
-    return done.returncode, done.stdout.decode("utf-8", "replace")
+    return _ran(engine_command(root), os.path.join(root, "engine"), env)   # A-8: kept, and bounded, as ours
 
 
 def engine_differs(root, git="git", main=MAIN):
@@ -724,9 +755,13 @@ def _our_tests(root, runner, pytest_found):
     lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
     others = ["%s %s" % (number, word) for number, word in counts if word not in NOT_OUTCOMES]
-    offences = tuple(line for line in lines if line.startswith(("FAILED ", "ERROR ")))
+    offences = tuple(masked(line) for line in lines if line.startswith(("FAILED ", "ERROR ")))
+    summary = masked(summary)
     if not (code == 0 and passed > 0 and not others):   # H-3: what names a test that waited reaches the log
         offences += error_lines(ran[2] if len(ran) > 2 else "")
+    if code == RUN_ENDED:   # A-8: the run itself has a bound of time
+        return Result(False, TITLE_F, "the tests' run was ended by the gate at its bound of %d minutes: %s" % (
+            RUN_MINUTES, summary or "no summary"), offences)
     if code == 0 and passed > 0 and not others:
         return Result(True, TITLE_F, summary)
     if others:
@@ -756,7 +791,8 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     changed, why = (differs or engine_differs)(root)
     if changed is False:
         return ours._replace(unseen=ENGINE_RUN_NOT % (why, files))
-    code, output = (engine_runner or run_engine_tests)(root)
+    ran = (engine_runner or run_engine_tests)(root)
+    code, output = ran[0], ran[1]
     lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
     skipped = sum(int(number) for number, word in counts if word == "skipped")
@@ -765,7 +801,9 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
               if word not in NOT_OUTCOMES + ("skipped", "deselected")]
     engine_ok = code == 0 and passed > 0 and not others
     detail = "%s; the engine's own run (engine/; %s): %s" % (ours.detail, why, summary)
-    if not engine_ok:
+    if code == RUN_ENDED:
+        detail += " - the engine's run was ended by the gate at its bound of %d minutes" % RUN_MINUTES
+    elif not engine_ok:
         detail += " - the engine's run does not pass (pytest exit %d)" % code
     if deselected != ids:   # B-3: --deselect is a prefix; the count holds it to engine/LEFT's ids
         engine_ok = False
@@ -775,6 +813,8 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
         detail += " - %d skipped by the engine, past the %d the gate holds" % (skipped, skips_most)
     offences = ours.offences + tuple("engine/tests: " + line for line in lines
                                      if line.startswith(("FAILED ", "ERROR ")))
+    if not engine_ok:   # A-8: the engine's run's error stream kept and printed as ours is
+        offences += tuple("engine/tests: " + line for line in error_lines(ran[2] if len(ran) > 2 else ""))
     return Result(ours.ok and engine_ok, TITLE_F, detail, offences,
                   ENGINE_SKIPPED % (skipped, skips_most, deselected, files))
 

@@ -135,6 +135,52 @@ def test_a_run_ended_by_a_wait_is_red_and_the_gate_prints_the_error_stream_that_
     assert code == 0 and not any("error stream" in line for line in lines)   # green: not printed
 
 
+THREADS = ("Timeout (0:05:00)!\nThread 0x00007f0000000002 (most recent call first):\n"
+           "  File \"/tmp/py/threading.py\", line 359 in wait\n"
+           "Thread 0x00007f0000000001 (most recent call first):\n"
+           "  File \"/tmp/tree/tests/test_x.py\", line 3 in test_waits\n"
+           "  File \"/tmp/py/_pytest/python.py\", line 166 in pytest_pyfunc_call\n")
+
+
+def test_the_thread_that_ran_the_test_is_printed_first_wherever_it_lies_in_the_dump():
+    lines = gate.error_lines(THREADS)   # ADR-0011 A-8
+    assert lines[1:4] == ("| Timeout (0:05:00)!", "| Thread 0x00007f0000000001 (most recent call first):",
+                          '|   File "/tmp/tree/tests/test_x.py", line 3 in test_waits')
+    assert lines[-2] == "| Thread 0x00007f0000000002 (most recent call first):"
+    current = THREADS.replace("Thread 0x00007f0000000002", "Current thread 0x00007f0000000002")
+    assert gate.error_lines(current)[2] == "| Current thread 0x00007f0000000002 (most recent call first):"
+
+
+def test_the_engine_s_run_is_kept_as_ours_and_printed_where_it_is_not_green(make_tree, green_kwargs):
+    root = make_tree(dict(CLEAN, **{"engine/tests/test_e.py": "def test_e():\n    pass\n"}))
+    green_kwargs["engine_runner"] = lambda root: (1, "..\n", WAITED)
+    green_kwargs["differs"] = lambda root: (True, "made-up")
+    code, lines = gate.gate(root, **green_kwargs)
+    assert code == 1 and '       engine/tests: |   File "/tmp/tree/tests/test_x.py", line 3 in test_waits' in lines
+
+
+def test_a_run_past_its_bound_is_ended_by_the_gate_said_and_red(make_tree, green_kwargs, monkeypatch):
+    green_kwargs["runner"] = lambda root: (gate.RUN_ENDED, "..\n", "")
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 1 and check_lines(lines)[5].startswith(
+        "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 30 minutes")
+    monkeypatch.setattr(gate, "RUN_MINUTES", 0.03)   # the real run: a test that sleeps, with no bound of its own
+    files = dict(CLEAN, **{"tests/test_sleeps.py": "import time\n\n\ndef test_sleeps():\n    time.sleep(60)\n"})
+    begun = time.monotonic()
+    code, out, _errors = gate.run_pytest(make_tree(files))
+    assert code == gate.RUN_ENDED and time.monotonic() - begun < 30
+
+
+def test_the_tests_databases_address_is_never_printed(make_tree, green_kwargs, monkeypatch):
+    address = "postgresql+psycopg://" + "someone@db.example:5432/made-up"   # made up, built from parts
+    monkeypatch.setenv(gate.DATABASES, address)
+    green_kwargs["runner"] = lambda root: (1, "FAILED tests/test_x.py::test_y[%s]\n1 failed in 0.1s\n" % address,
+                                           "connecting to %s refused\n" % address)
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 1 and not [line for line in lines if address in line]
+    assert any(gate.DATABASES_WORD in line for line in lines)
+
+
 def test_the_error_stream_printed_is_bounded_and_ascii():
     lines = gate.error_lines("".join("line %d \u00e9 %s\n" % (n, "x" * 400) for n in range(500)))
     assert len(lines) == 1 + gate.ERRORS_LINES and lines[1].startswith("| line 380 ? xxx")

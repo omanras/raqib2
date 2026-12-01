@@ -29,6 +29,12 @@ from test_server_web import (FACTOR_KEY, add_account, client, clock, escaped, fa
 TOKEN = "made-up-token-0000-aaaa"
 OTHER_TOKEN = "made-up-token-1111-bbbb"
 SUCCESS = (200, {"text": "Success", "code": 0})
+NAMED = "192.0.2.10"   # what a collector's name answers with in the tests (a documentation address)
+PRIVATE_V4 = ".".join(["10", "20", "30", "40"])   # built from parts: a private network's address (A-4)
+
+
+def resolver(host, port, seconds):
+    return [NAMED]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -39,9 +45,9 @@ class Stand:
     def __init__(self, *answers, hold=None):
         self.answers, self.calls, self.hold = list(answers), [], hold
 
-    def __call__(self, host, port, context, path, body, headers):
+    def __call__(self, host, port, context, path, body, headers, address=None, deadline=None):
         self.calls.append({"host": host, "port": port, "context": context, "path": path, "body": body,
-                           "headers": dict(headers)})
+                           "headers": dict(headers), "address": address, "deadline": deadline})
         if self.hold is not None:
             assert self.hold.wait(30)
         answer = self.answers.pop(0) if self.answers else SUCCESS
@@ -61,8 +67,8 @@ class Router:
     def __init__(self, stands):
         self.stands = stands
 
-    def __call__(self, host, port, context, path, body, headers):
-        return self.stands[headers["Authorization"]](host, port, context, path, body, headers)
+    def __call__(self, host, port, context, path, body, headers, **given):
+        return self.stands[headers["Authorization"]](host, port, context, path, body, headers, **given)
 
 
 class Times:
@@ -83,7 +89,7 @@ def filled(s, tmp_path, word="alpha", beginning=True, token=fx.SEALED_KEY, addre
 
 def outputs(s, transport, tokens, clock_=None):
     return output.Outputs(s, lambda tenant, sealed: tokens.get((tenant, sealed)), clock_ or Times(),
-                          transport=transport, threaded=False)
+                          transport=transport, threaded=False, resolver=resolver)
 
 
 # --- decision 3 and the protocol: the header, the body's form, what is sent -------------------------------------
@@ -100,8 +106,11 @@ def test_one_post_with_the_token_s_header_and_one_object_per_event_each_line_onc
                                                                                                 8088)
         assert call["headers"] == {"Authorization": "Splunk " + TOKEN, "Content-Type": "application/json"}
         got = stand.events()
-        events, findings = s.events(tenant), s.findings(tenant)
-        assert [e["event"]["raqib2"] for e in got].count("alarm") == len(events) >= 4
+        events, findings = s.output_events(tenant), s.findings(tenant)
+        assert len(events) < len(s.events(tenant))   # A-3: the watch's own lines, of no alarm, are not sent
+        assert call["address"] == NAMED   # A-4: the connection to the address judged; TLS checks the name
+        assert [e["event"]["raqib2"] for e in got].count("alarm") == len(events) >= 2
+        assert not [e for e in got if e["event"].get("kind") == "watch" and not e["event"].get("broken")]
         assert [e["event"]["raqib2"] for e in got].count("finding") == len(findings) >= 1
         assert sorted(e["event"]["seq"] for e in got if e["event"]["raqib2"] == "alarm") == [e["seq"] for e in events]
         for one in got:
@@ -110,8 +119,8 @@ def test_one_post_with_the_token_s_header_and_one_object_per_event_each_line_onc
         lines = [e for e in got if e["event"]["raqib2"] == "alarm" and isinstance(e["event"]["line"], dict)]
         first = lines[0]
         assert first["host"] == a["endpoint"] and first["sourcetype"] == "raqib2:alarm"   # no host said: its name
-        assert first["event"]["endpoint"] == a["endpoint"] and first["event"]["line"]["time"] == fx.at(0)
-        assert first["time"] == store.millis(fx.at(0)) / 1000.0   # the line's own time, not its receipt's
+        assert first["event"]["endpoint"] == a["endpoint"] and first["event"]["broken"]   # a break, as what it is
+        assert first["time"] == store.millis(first["event"]["line"]["time"]) / 1000.0   # its own time, not receipt's
         texts = [e for e in got if e["event"]["raqib2"] == "alarm" and isinstance(e["event"]["line"], str)]
         assert texts[0]["event"]["line"] == "alpha: no event" and texts[0]["event"]["kind"] == store.NOT_AN_EVENT
         assert texts[0]["time"] == store.millis(fx.at(20)) / 1000.0   # no time of its own: when it was taken
@@ -150,16 +159,14 @@ def test_turned_on_it_starts_from_now_unless_from_the_beginning(url, tmp_path):
         assert [e["event"]["kind"] for e in stand.events()] == [store.GAP] and len(stand.calls) == 1
         s.output_set(tenant, fx.output_settings(token=None, enabled=False), fx.at(54), (a["who"], "off"))
         s.output_set(tenant, fx.output_settings(token=None, beginning=True), fx.at(55), (a["who"], "on"))
-        assert s.output(tenant)["waiting"] == {"events": len(s.events(tenant)), "findings": 2}
+        assert s.output(tenant)["waiting"] == {"events": len(s.output_events(tenant)), "findings": 2}
 
 
 # --- decisions 4 and 5: the mark, the same batch again, the failures --------------------------------------------
 
 FAILURES = [
-    ((400, {"text": "No data", "code": 5}), "the collector answered 400, code 5: No data"),
-    ((400, {"text": "Invalid data format", "code": 6}), "the collector answered 400, code 6: Invalid data format"),
-    ((400, {"text": "Incorrect index", "code": 7}), "the collector answered 400, code 7: Incorrect index"),
-    ((400, {"text": "Event field is required", "code": 12}), "code 12: Event field is required"),
+    ((400, {"text": "Incorrect index", "code": 7}), "the index is not one the collector takes (a setting of this "
+     "output); the collector answered 400, code 7: Incorrect index"),   # A-1: the setting's, not an event's
     ((401, {"text": "Token is required", "code": 2}), "the collector answered 401, code 2: Token is required"),
     ((401, {"text": "Invalid authorization", "code": 3}), "401, code 3: Invalid authorization"),
     ((403, {"text": "Token disabled", "code": 1}), "the collector answered 403, code 1: Token disabled"),
@@ -169,7 +176,8 @@ FAILURES = [
     ((200, {"text": "Success", "code": 1}), "the collector answered 200, code 1: Success"),   # 200 alone is not it
     ((200, b"<html>not the collector</html>"), "the collector answered 200"),
     ((302, b""), "the collector answered 302 (a redirect: not followed)"),
-    ((400, {"text": "line\nbroken\x00" + "x" * 900, "code": 6}), "code 6: line?broken?xxx"),   # plain, bounded
+    ((401, {"text": "line\nbroken\x00" + "x" * 900, "code": 3}), "code 3: line?broken?xxx"),   # plain, bounded
+    ((403, {"text": "Invalid token " + TOKEN, "code": 4}), "Invalid token (the token)"),   # A-5: its text out
     (ConnectionRefusedError(111, "refused"), "the connection failed (ConnectionRefusedError)"),
     (TimeoutError("slow"), words.OUTPUT_TIMED_OUT),
     (ssl.SSLCertVerificationError(1, "made-up"), "the collector's certificate was not trusted"),
@@ -192,6 +200,7 @@ def test_each_failure_is_kept_said_counted_and_the_mark_moves_on_success_alone(u
                 0, 0)
             assert TOKEN not in row["failure"]
         assert len(stand.calls[-1]["body"]) and all(c["body"] == stand.calls[0]["body"] for c in stand.calls)
+        assert TOKEN not in repr(s.output(tenant)) + repr(s.findings(tenant))
         assert sender.offer(tenant, web.written(s.output(tenant)["next_try"] / 1000.0)) is True   # success at last
         row = s.output(tenant)
         assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0} and row["sent_at"]
@@ -240,7 +249,7 @@ def test_batches_are_bounded_by_a_count_and_by_bytes(url, tmp_path, monkeypatch)
         tenant, stand = a["tenant"], Stand()
         monkeypatch.setattr(output, "BATCH_EVENTS", 2)
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        total = len(s.events(tenant)) + len(s.findings(tenant))
+        total = len(s.output_events(tenant)) + len(s.findings(tenant))
         assert sender.offer(tenant, fx.at(51))
         assert [len(c["body"].split(b"\n")) for c in stand.calls] == [2] * (total // 2) + [1] * (total % 2)
         monkeypatch.setattr(output, "BATCH_EVENTS", 100)
@@ -269,6 +278,7 @@ def test_two_tenants_two_collectors_neither_s_events_at_the_other_s_and_a_failin
                                                                                                     clock):
     with store.open(url) as s:
         console = web.app(s, factor_key=FACTOR_KEY).console
+        console.outputs.resolver = resolver
         a, b = two_tenants(s, tmp_path, console)
         held = threading.Event()
         alpha, beta = Stand(TimeoutError("held"), hold=held), Stand()
@@ -299,6 +309,7 @@ def test_the_timer_s_pass_is_bounded_and_a_fault_of_one_tenant_s_output_ends_not
                                                                                      monkeypatch):
     with store.open(url) as s:
         console = web.app(s, factor_key=FACTOR_KEY).console
+        console.outputs.resolver = resolver
         a, b = two_tenants(s, tmp_path, console)
         beta = Stand()
         console.outputs.transport = Router({"Splunk " + OTHER_TOKEN: beta})   # alpha's: a fault (KeyError)
@@ -315,6 +326,9 @@ def test_the_timer_s_pass_is_bounded_and_a_fault_of_one_tenant_s_output_ends_not
         assert console.outputs.wait(20)
         assert sorted(calls) == sorted([a["tenant"], b["tenant"]]) and len(beta.calls) == 1
         assert s.output(b["tenant"])["waiting"]["events"] == 0
+        faulted = s.output(a["tenant"])   # A-1: the fault that ended alpha's pass is alpha's output's failure
+        assert faulted["failure"] == words.output_fault("pass", "KeyError") and faulted["failures"] == 1
+        assert faulted["next_try"] > 0 and faulted["events_mark"] == 0
         assert a["tenant"] not in caplog.text and TOKEN not in caplog.text and OTHER_TOKEN not in caplog.text
 
 
@@ -401,23 +415,34 @@ def test_a_console_without_the_server_s_key_says_the_output_cannot_be_set_and_wh
     s.close()
 
 
-def test_the_trial_sends_one_event_marked_as_a_trial_and_says_the_collector_s_answer(url, clock):
+def test_the_trial_is_asked_on_the_page_sent_by_the_timer_and_its_answer_said_when_it_has_come(url, clock):
     s, tenant, application, c = console(url)
     page = c.get("/output")
     got = c.post("/output", data={"form": form_of(page), "act": "trial"})
     assert got.status_code == 400 and escaped(words.OUTPUT_TRIAL_NONE) in got.text
     set_output(c, clock, enabled=None)
+    outputs_ = application.console.outputs
     stand = Stand(SUCCESS, (403, {"text": "Invalid token", "code": 4}))
-    application.console.outputs.transport = stand
-    got = c.post("/output", data={"form": form_of(page), "act": "trial"})
-    assert escaped(words.OUTPUT_TRIAL_OK) in got.text
+    outputs_.transport, outputs_.resolver, outputs_.threaded = stand, resolver, False
+    got = act(c, clock, "/output", act="trial")
+    assert escaped(words.OUTPUT_TRIAL_ASKED) in got.text and stand.calls == []   # the page waits on no collector
+    assert act(c, clock, "/output", act="trial").status_code == 409   # one waits already
+    assert escaped(words.OUTPUT_TRIAL_WAITING) in c.get("/output").text
+    assert outputs_.offer(tenant, web.now()) is True   # the timer's pass sends it, though the output is off
     (one,) = stand.events()
     assert one["event"]["raqib2"] == "trial" and one["sourcetype"] == "raqib2:trial"
     assert stand.calls[0]["headers"]["Authorization"] == "Splunk " + TOKEN
-    got = c.post("/output", data={"form": form_of(page), "act": "trial"})
-    assert escaped(words.output_trial_failed("the collector answered 403, code 4: Invalid token")) in got.text
+    assert escaped(words.OUTPUT_TRIAL_OK) in c.get("/output").text
+    act(c, clock, "/output", act="trial")
+    outputs_.offer(tenant, web.now())
+    assert escaped(words.output_trial_failed("the collector answered 403, code 4: Invalid token")) in c.get(
+        "/output").text
     assert s.output(tenant)["events_mark"] == 0 and len(stand.calls) == 2   # a trial moves no mark
-    assert "a trial event sent: the collector said success" in s.record(tenant, newest=True, limit=2)[1]["what"]
+    said = [r["what"] for r in s.record(tenant) if "trial" in r["what"]]
+    assert said == [words.record_output([words.RECORD_TRIAL_ASKED]),
+                    words.record_output([words.record_trial(True, None)]),
+                    words.record_output([words.RECORD_TRIAL_ASKED]),
+                    words.record_output([words.record_trial(True, "the collector answered 403, code 4: Invalid token")])]
     s.close()
 
 
@@ -517,7 +542,7 @@ class Collector(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
-def tls_stand(tmp_path, answers):
+def tls_stand(tmp_path, answers, slow=None):
     """A collector of the test's own over real TLS on loopback: it keeps each request's path, header and body, and
     answers each with what it is told (a status and a body, and a Location where it redirects)."""
     authority, cert, key = certificates(tmp_path)
@@ -535,7 +560,12 @@ def tls_stand(tmp_path, answers):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
+            for n in range(len(data)) if slow else ():   # a byte at a time, each within a read's own bound
+                self.wfile.write(data[n:n + 1])
+                self.wfile.flush()
+                time.sleep(slow)
+            if not slow:
+                self.wfile.write(data)
 
         def log_message(self, *args):
             pass
@@ -549,44 +579,206 @@ def tls_stand(tmp_path, answers):
     return server, authority, seen
 
 
-def test_over_real_tls_on_loopback_the_trust_given_is_checked_and_a_redirect_is_not_followed(tmp_path):
+def test_over_real_tls_on_loopback_the_trust_given_is_checked_and_a_redirect_is_not_followed(tmp_path, monkeypatch):
+    monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])   # the test's own loopback, taken here
     server, authority, seen = tls_stand(tmp_path, [SUCCESS, (302, {"text": "moved", "code": 0}), SUCCESS])
     try:
         address = "https://127.0.0.1:%d" % server.server_address[1]
         one = [{"time": 1.5, "event": {"raqib2": "trial"}}]
-        assert output.Sender(address, TOKEN, output.trust_judged(authority)).send(one) == (True, None)
+        assert output.Sender(address, TOKEN, output.trust_judged(authority)).send(one) == ("ok", None)
         assert seen[0]["path"] == output.PATH and seen[0]["authorization"] == "Splunk " + TOKEN
         assert json.loads(seen[0]["body"]) == one[0]
-        ok, said = output.Sender(address, TOKEN, output.trust_judged(authority)).send(one)
-        assert not ok and said == "the collector answered 302, code 0: moved (a redirect: not followed)"
+        kind, said = output.Sender(address, TOKEN, output.trust_judged(authority)).send(one)
+        assert kind == "failure" and said == "the collector answered 302, code 0: moved (a redirect: not followed)"
         assert [r["path"] for r in seen] == [output.PATH, output.PATH]   # nothing at /elsewhere
-        ok, said = output.Sender(address, TOKEN, None).send(one)   # the system's store does not hold the test's
-        assert not ok and said.startswith("the collector's certificate was not trusted") and len(seen) == 2
+        kind, said = output.Sender(address, TOKEN, None).send(one)   # the system's store does not hold the test's
+        assert kind == "failure" and said.startswith("the collector's certificate was not trusted") and len(seen) == 2
         (tmp_path / "other").mkdir()
         other, _key, _cert = certificates(tmp_path / "other")   # another authority: not trusted
-        ok, said = output.Sender(address, TOKEN, output.trust_judged(other)).send(one)
-        assert not ok and "not trusted" in said and len(seen) == 2
+        kind, said = output.Sender(address, TOKEN, output.trust_judged(other)).send(one)
+        assert kind == "failure" and "not trusted" in said and len(seen) == 2
     finally:
         server.shutdown()
         server.server_close()
 
 
-def test_a_collector_that_answers_nothing_is_bounded_in_time(tmp_path, monkeypatch):
+def test_one_bound_holds_the_whole_call_whatever_the_far_side_does(tmp_path, monkeypatch):
+    """A-2: a peer that takes the connection and never shakes hands, and one that answers a byte at a time within
+    every read's own bound: each call ends within the one bound, said as such."""
     import socket
+    monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])
+    monkeypatch.setattr(output, "CALL_SECONDS", 2)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)   # it takes the connection and says nothing: no handshake, no answer
-    monkeypatch.setattr(output, "CONNECT_SECONDS", 1)
-    monkeypatch.setattr(output, "ANSWER_SECONDS", 1)
     try:
         begun = time.monotonic()
-        ok, said = output.Sender("https://127.0.0.1:%d" % listener.getsockname()[1], TOKEN).send([{"event": {}}])
-        assert not ok and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < 10
+        kind, said = output.Sender("https://127.0.0.1:%d" % listener.getsockname()[1], TOKEN).send([{"event": {}}])
+        assert kind == "failure" and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < 6
     finally:
         listener.close()
+    server, authority, _seen = tls_stand(tmp_path, [], slow=0.3)
+    try:
+        begun = time.monotonic()
+        kind, said = output.Sender("https://127.0.0.1:%d" % server.server_address[1], TOKEN,
+                                   output.trust_judged(authority)).send([{"event": {}}])
+        assert kind == "failure" and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < 6
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_the_output_s_words_are_ascii_and_the_finding_kinds_have_words():
     for kind in store.FINDING_KINDS:
         assert words.finding_kind(kind) != kind or kind in ("silent", "heard again"), kind
     assert re.fullmatch(r"[ -~]*", words.OUTPUT_WHAT_LEAVES + words.OUTPUT_NOT_MEASURED + words.OUTPUT_NO_KEY)
+
+
+# --- Amendment A: no pass fails in silence; what leaves; where it may point; the seal; the tick; passes --------
+
+def test_an_event_the_collector_refuses_for_what_it_is_is_sent_alone_then_set_aside_and_the_rest_go(url, tmp_path):
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        refused = (400, {"text": "Invalid data format", "code": 6})
+        stand = Stand(refused, SUCCESS, refused)   # the batch, then one by one: the first taken, the second refused
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        assert sender.offer(tenant, fx.at(51)) is True
+        assert [len(c["body"].split(b"\n")) for c in stand.calls] == [total] + [1] * total + [1]   # and its finding
+        row = s.output(tenant)
+        assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0}
+        assert json.loads(stand.calls[-1]["body"])["event"]["kind"] == store.OUTPUT_ASIDE
+        (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
+        second = json.loads(stand.calls[2]["body"])["event"]
+        what = "alarm line" if second["raqib2"] == "alarm" else "finding"
+        assert aside["detail"] == words.output_aside(what, second["seq"], "the collector answered 400, code 6: "
+                                                     "Invalid data format") and aside["alarm"] == 1
+        assert len(s.events(tenant)) == len(a["lines"])   # it stays in the console's store
+
+
+def test_a_line_not_read_as_its_form_is_sent_as_its_text():
+    deep = b"[" * 100000 + b"]" * 100000   # past the reader's depth: RecursionError, sent as its text
+    assert output.parsed(deep) == deep.decode("ascii") and output.parsed(b'{"a": NaN}') == '{"a": NaN}'
+    assert output.parsed(b'{"a": 1}') == {"a": 1} and output.parsed(b"\xff") == "\ufffd"
+    assert output.answer_judged(200, b"[" * 100000) == ("failure", "the collector answered 200")
+
+
+def test_where_an_address_may_point_is_judged_at_each_sending_and_the_connection_made_to_it(url, tmp_path):
+    for address, rule in (("127.0.0.1", "loopback"), ("::1", "loopback"), ("0.0.0.0", "unspecified"),
+                          (".".join(["169", "254", "10", "1"]), "link-local"), (":".join(["fe80", "", "1"]), "link-local"), (".".join(["224", "0", "0", "1"]), "multicast"),
+                          ("::ffff:127.0.0.1", "loopback")):
+        assert rule in output.address_refused(address, True), address
+    assert output.address_refused(PRIVATE_V4, True) is None and output.address_refused(NAMED, False) is None
+    assert words.OUTPUT_PRIVATE_NOT_ALLOWED in output.address_refused(PRIVATE_V4, False)
+    with pytest.raises(output.Refused, match="loopback"):
+        output.address_judged("https://127.0.0.1:8088")
+    with pytest.raises(output.Refused, match="private"):
+        output.address_judged(output.SCHEME + PRIVATE_V4 + ":8088", private_ok=False)
+    assert output.address_judged(output.SCHEME + PRIVATE_V4 + ":8088") == output.SCHEME + PRIVATE_V4 + ":8088"
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant, stand = a["tenant"], Stand()
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        sender.resolver = lambda host, port, seconds: [NAMED, "127.0.0.1"]   # a name that answers the machine's own
+        assert sender.offer(tenant, fx.at(51)) and stand.calls == []
+        assert "loopback" in s.output(tenant)["failure"]
+        sender.resolver = lambda host, port, seconds: [PRIVATE_V4]
+        sender.private_ok = lambda t: False
+        assert sender.offer(tenant, web.written(s.output(tenant)["next_try"] / 1000.0)) and stand.calls == []
+        assert words.OUTPUT_PRIVATE_NOT_ALLOWED in s.output(tenant)["failure"]
+        sender.private_ok = lambda t: True
+        assert sender.offer(tenant, web.written(s.output(tenant)["next_try"] / 1000.0))
+        assert stand.calls[0]["address"] == PRIVATE_V4 and stand.calls[0]["host"] == "collector.example"
+
+
+def test_the_token_is_sealed_under_a_name_no_account_can_have(url, clock):
+    s, tenant, application, c = console(url)
+    console_ = application.console
+    assert web.account_name_problem(output.OWNER) is not None   # no account and no operator of that name
+    as_account = console_.seal_as([tenant, "alpha-admin"], TOKEN)
+    as_output = console_.seal_as([tenant, output.OWNER], TOKEN)
+    assert console_.output_token(tenant, as_account) is None and console_.output_token(tenant, as_output) == TOKEN
+    assert console_.unseal_as([tenant, "alpha-admin"], as_output) is None
+    s.close()
+
+
+def test_the_finding_of_a_failing_is_written_by_the_tick_at_its_bound(url, tmp_path, clock):
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        s.output_failed(tenant, "the connection failed (ConnectionRefusedError)", "2026-11-28T10:51:00.000Z")
+        assert s.output_failing(tenant, "2026-11-28T11:05:59.000Z") is False   # not yet
+        assert s.output_failing(tenant, "2026-11-28T11:06:00.000Z") is True    # at fifteen minutes, no try then
+        assert s.output_failing(tenant, "2026-11-28T11:30:00.000Z") is False   # once
+        (failing,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_FAILING]
+        assert "failing since 2026-11-28T10:51:00.000Z" in failing["detail"]
+        console_ = web.app(s, factor_key=FACTOR_KEY).console
+        clock.t = web.seconds("2026-11-28T12:00:00.000Z")
+        api.Timer(s, console_).tick()   # the tick asks it of each tenant
+        s.output_set(tenant, fx.output_settings(token=None, enabled=False), fx.at(52), (a["who"], "off"))
+        (off,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_OFF]   # A-7: said as what it is
+        assert "turned off while failing" in off["detail"] and off["alarm"] == 1
+        assert not [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_WELL]
+        assert s.output(tenant)["waiting"] is None   # while off, what waits is not counted
+
+
+def test_a_mark_moves_only_under_the_settings_the_batch_was_read_under_and_passes_are_bounded(url, tmp_path,
+                                                                                            monkeypatch):
+    with store.open(url) as s:
+        tenants = [filled(s, tmp_path, word)["tenant"] for word in ("alpha", "beta", "gamma")]
+        row = s.output(tenants[0])
+        marks = (row["events_mark"], row["findings_mark"])
+        s.output_set(tenants[0], fx.output_settings(token=None, beginning=True), fx.at(52), ("admin", "set again"))
+        assert s.output_sent(tenants[0], marks, (99, 99), fx.at(53), row["settings"]) is False   # older settings
+        assert s.output(tenants[0])["events_mark"] == marks[0]
+        stand = Stand()
+        sender = outputs(s, stand, {(t, fx.SEALED_KEY): TOKEN for t in tenants})
+        monkeypatch.setattr(output, "PASSES_MOST", 2)
+        sender.threaded = True
+        held = threading.Event()
+        stand.hold = held
+        begun = sender.dispatch({tenants[0]: 30, tenants[1]: 10, tenants[2]: 20})
+        assert begun == [tenants[1], tenants[2]]   # the longest waiting first; the rest wait for a tick
+        held.set()
+        assert sender.wait(20)
+        sender.stop.set()
+        assert sender.dispatch({tenants[0]: 30}) == []   # stopped with the server
+
+
+def test_the_page_says_where_from_when_a_collector_is_found_down_and_offers_from_the_beginning_when_turned_on(
+        url, clock):
+    s, tenant, application, c = console(url)
+    page = c.get("/output")
+    for said in (words.OUTPUT_FROM_SERVER, words.OUTPUT_DOWN, words.OUTPUT_BEGINNING):
+        assert escaped(said) in page.text
+    set_output(c, clock)
+    page = c.get("/output")
+    assert 'name="beginning"' not in page.text   # on already: nothing to begin
+    set_output(c, clock, token="", enabled=None)
+    page = c.get("/output")
+    assert 'name="beginning"' in page.text and escaped(words.OUTPUT_WAITING_OFF) in page.text
+    s.close()
+
+
+def test_in_a_provider_s_installation_a_private_address_is_taken_only_where_its_operator_allowed_it(url, clock,
+                                                                                                    capsys):
+    got = provider_installation(url, clock, capsys)
+    s, op, key = got["store"], got["op"], got["key"]
+    alpha = s.tenant_named("Alpha organisation")
+    assert act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha,
+               reason="the output, a test").status_code == 303
+    private = output.SCHEME + PRIVATE_V4 + ":8088"
+    refused = act(op, clock, "/output", key, act="set", address=private, token=TOKEN)
+    assert refused.status_code == 400 and escaped(words.OUTPUT_PRIVATE_NOT_ALLOWED) in refused.text
+    page = op.get("/output")
+    op.post("/provider", data={"form": form_of(page), "act": "leave"})
+    assert act(op, clock, "/provider", key, act="private", tenant=alpha, allowed="on").status_code == 200
+    assert s.output_private(alpha) is True
+    assert s.record(alpha, newest=True, limit=1)[0]["what"] == words.record_private(True, "op-one")
+    assert s.installation_record(newest=True, limit=1)[0]["what"] == words.record_private_customer(
+        "Alpha organisation", True)
+    act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha, reason="again")
+    done = act(op, clock, "/output", key, act="set", address=private, token=TOKEN)
+    assert done.status_code == 200 and s.output(alpha)["address"] == private
+    s.close()

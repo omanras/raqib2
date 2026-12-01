@@ -560,8 +560,12 @@ def writers(r, tenant, filled, other):
         "operator_factor_use": lambda: r.operator_factor_use("op", step=1),
         "tenant_factor": lambda: r.tenant_factor(tenant, True, fx.at(0), ("admin", "an act")),
         "output_set": lambda: r.output_set(tenant, fx.output_settings(), fx.at(0), ("admin", "an act")),   # ADR-0011
-        "output_sent": lambda: r.output_sent(tenant, (0, 0), (1, 1), fx.at(0)),
+        "output_sent": lambda: r.output_sent(tenant, (0, 0), (1, 1), fx.at(0), 1),
         "output_failed": lambda: r.output_failed(tenant, "refused", fx.at(0)),
+        "output_failing": lambda: r.output_failing(tenant, fx.at(0)),   # ADR-0011 A-2, A-4, A-6
+        "output_trial_ask": lambda: r.output_trial_ask(tenant, fx.at(0), ("admin", "an act")),
+        "output_trial_done": lambda: r.output_trial_done(tenant, fx.at(0), "answered", fx.at(0), "an act"),
+        "output_private_set": lambda: r.output_private_set(tenant, True, fx.at(0), ("op", "an act")),
         "factor_begin": lambda: r.factor_begin(tenant, "admin", fx.SEALED_KEY, fx.at(0)),
         "factor_confirm": lambda: r.factor_confirm(tenant, "admin", 1, ["66" * 32] * 10, fx.at(0), ("admin", "act")),
         "factor_use": lambda: r.factor_use(tenant, "admin", step=1),
@@ -861,6 +865,9 @@ WALK = {
     # ADR-0011
     "output": "the second's own output, or none: never the first's", "output_set": "the second's own output",
     "output_sent": "the second's own marks", "output_failed": "the second's own state of failures",
+    "output_events": "the second's own lines that are sent (A-3)", "output_failing": "the second's own finding (A-6)",
+    "output_trial_ask": "the second's own trial (A-2)", "output_trial_done": "the second's own trial's answer",
+    "output_private": "the second's own allowance (A-4)", "output_private_set": "the second's own allowance",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -912,6 +919,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.session_add(first, digest, who, "alpha-form-value", fx.at(41), fx.at(0), fx.at(0))
         s.output_set(first, fx.output_settings("https://alpha-collector.example:8088", token=fx.SEALED_OTHER,
                                                index="alpha_index"), fx.at(42), (who, "alpha act output"))
+        s.output_private_set(first, False, fx.at(42), ("op", "alpha act private"))   # ADR-0011 A-4
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -1049,7 +1057,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0] and full["run_count"] == 1   # runs, values, heads
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0] and full["run_count"] == 1   # runs, values, heads
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
         assert all(f["tenant"] == b for f in full["findings"]) and len(full["tokens"]) == 1
         assert full["credential_of"]["withdrawn"] == fx.at(2, 59)
@@ -1137,8 +1145,18 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert got["tenant"] == b and held == (s.events(b, newest=True, limit=1)[0]["seq"],
                                                s.findings(b, newest=True, limit=1)[0]["seq"])   # from now
         assert walk("output_failed", lambda: s.output_failed(b, "beta refused", fx.at(59)))["failures"] == 1
-        assert walk("output_sent", lambda: s.output_sent(b, held, held, fx.at(59))) is True
+        assert walk("output_sent", lambda: s.output_sent(b, held, held, fx.at(59), got["settings"])) is True
         assert walk("output", lambda: s.output(b))["waiting"] == {"events": 0, "findings": 0}
+        assert walk("output_events", lambda: s.output_events(b)) == [] and len(s.events(b)) == 1   # A-3: its one
+        # line is the watch's own, of no alarm: not sent; the first's, held too, are never the second's
+        assert walk("output_failing", lambda: s.output_failing(b, fx.at(59))) is False
+        assert walk("output_trial_ask", lambda: s.output_trial_ask(b, fx.at(59), ("beta-admin", "beta trial")))
+        assert walk("output_trial_done", lambda: s.output_trial_done(b, fx.at(59), "beta answered", fx.at(59),
+                                                                     "beta trial done")) is True
+        assert walk("output_private", lambda: s.output_private(b)) is False
+        walk("output_private_set", lambda: s.output_private_set(b, True, fx.at(59), ("op", "beta allowed")))
+        assert s.output_private(b) is True and s.output_private(first) is False
+        assert s.output(first)["trial_asked"] is None
         assert s.output(first)["address"] == "https://alpha-collector.example:8088"
         assert walked == set(WALK)
         assert mine(first) == before

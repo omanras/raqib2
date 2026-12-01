@@ -472,7 +472,8 @@ class Console:
             self.windows, self.windows_said = None, exc.args[0]
         self.closed = False
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
-        self.outputs = output.Outputs(s, self.output_token, lambda: now())   # ADR-0011: the timer's, and the trial
+        self.outputs = output.Outputs(s, self.output_token, lambda: now(),   # ADR-0011: the timer's sending
+                                      private_ok=self.output_private_ok)
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         with open(STYLESHEET, "rb") as handle:
@@ -657,6 +658,11 @@ class Console:
     def seal_as(self, owner, key):
         said = json.dumps([owner, key], ensure_ascii=False).encode("utf-8")
         return self.sealer.encrypt(said).decode("ascii")
+
+    def output_private_ok(self, tenant):
+        """ADR-0011 A-4: a private network's address is taken in an installation of one organisation; in a
+        provider's, only where its operator allowed it for this customer."""
+        return self.store.provider() is None or self.store.output_private(tenant)
 
     def output_token(self, tenant, sealed):
         """ADR-0011 decision 2: an output's token, sealed as a second factor's key is, bound to its tenant: the
@@ -1468,14 +1474,17 @@ class Console:
                 raise HTTPException(403)
             act = field(form, "act", store.WORD)
             held = self.store.output(seat.tenant)
-            if act == "trial":
+            if act == "trial":   # A-2: asked here, sent by the timer; the page says its answer when it has come
+                refused = self.guarded(request, seat, form) if held is not None else None
                 if held is None:
                     message, tone, status = words.OUTPUT_TRIAL_NONE, "alarm", 400
+                elif refused:
+                    message, tone, status = refused[0], "alarm", refused[1]
+                elif self.store.output_trial_ask(seat.tenant, now(), (seat.account, words.record_output(
+                        [words.RECORD_TRIAL_ASKED]))):
+                    message = words.OUTPUT_TRIAL_ASKED
                 else:
-                    ok, said = self.outputs.trial(seat.tenant, held, now())
-                    message, tone = (words.OUTPUT_TRIAL_OK, "calm") if ok else (words.output_trial_failed(said), "alarm")
-                    self.store.record_add(seat.tenant, seat.account, words.record_output(
-                        ["a trial event sent: %s" % ("the collector said success" if ok else said)]), now())
+                    message, tone, status = words.OUTPUT_TRIAL_WAITS, "alarm", 409
             elif act != "set":
                 raise HTTPException(400)
             elif self.sealer is None:
@@ -1503,7 +1512,8 @@ class Console:
         token = self.seal_as([tenant, output.OWNER], output.token_judged(typed)) if typed else None
         if token is None and held is None:
             raise output.Refused(words.OUTPUT_TOKEN_NEEDED)
-        return {"address": output.address_judged(field(form, "address", store.NAME)), "token": token,
+        return {"address": output.address_judged(field(form, "address", store.NAME), self.output_private_ok(tenant)),
+                "token": token,
                 "index": output.field_judged(field(form, "index", store.OUTPUT_FIELD)),
                 "source": output.field_judged(field(form, "source", store.OUTPUT_FIELD)),
                 "sourcetype": output.field_judged(field(form, "sourcetype", store.OUTPUT_FIELD)),
@@ -1525,11 +1535,11 @@ class Console:
                 self.leave(seat.digest, seat.operator, at)   # C-2: the customer it is in now, if any
                 return redirect("/provider")
             if act not in ("enter", "customer", "code", "withdraw", "operator", "operator-withdraw", "remove",
-                           "reset"):
+                           "reset", "private"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
             held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
-            if act in ("enter", "code", "withdraw") and held is None:
+            if act in ("enter", "code", "withdraw", "private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
             role = field(form, "role", store.WORD)
@@ -1541,7 +1551,7 @@ class Console:
                                                                or any(ord(ch) < 32 or ord(ch) == 127 for ch in reason)):
                 refused = (words.ENTER_REFUSED, 403)   # the whole reason is checked (A-9)
             elif (act == "enter" and role == "administrator") or act in ("customer", "code", "operator", "remove",
-                                                                         "reset"):
+                                                                         "reset", "private"):
                 refused = self.guarded(request, seat, form)
                 if refused and act == "enter":
                     refused = (words.ENTER_REFUSED, refused[1])
@@ -1557,6 +1567,13 @@ class Console:
                                                  self.left_words(seat.operator)):
                     return redirect("/fleet")
                 message, tone, status = words.ENTER_MOVED, "alarm", 409
+            elif act == "private":   # ADR-0011 A-4: a private network's address, allowed for this customer or not
+                allowed = field(form, "allowed", 8) == "on"
+                self.store.output_private_set(customer, allowed, at, (seat.account, words.record_private(
+                    allowed, seat.operator)))
+                self.store.installation_record_add(seat.account, words.record_private_customer(
+                    held["name"], allowed), at)
+                message = words.PRIVATE_SET
             elif act == "operator-withdraw":   # B-5: a new operator's code, withdrawn on the master page
                 which = field(form, "which", 64)
                 try:
@@ -1650,7 +1667,8 @@ class Console:
             rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"],
                          "endpoints": counts["endpoints"], "silent": counts["silent"],
                          "alarms": words.customer_alarms(alarms["events"], alarms["findings"]),
-                         "code": code_state(code, at), "open": code_state(code, at) == "open"})
+                         "code": code_state(code, at), "open": code_state(code, at) == "open",
+                         "private": self.store.output_private(customer)})
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
@@ -1686,12 +1704,14 @@ def output_shown(row):
     if row is None:
         return None
     return {"enabled": bool(row["enabled"]), "address": row["address"], "token_at": row["token_at"],
+            "trial_asked": row["trial_asked"], "trial_at": row["trial_at"], "trial_answer": row["trial_answer"] or "",
             "index": row["target_index"] or "", "source": row["source"] or "", "sourcetype": row["sourcetype"] or "",
             "trust": row["trust"] or "", "set_at": row["set_at"], "set_by": row["set_by"],
             "sent_at": row["sent_at"], "failures": row["failures"], "failure": row["failure"] or "",
             "failed_at": row["failed_at"], "failing_since": row["failing_since"],
             "next_try": written(row["next_try"] / 1000.0) if row["next_try"] else None,
-            "waiting": words.output_waiting(row["waiting"]["events"], row["waiting"]["findings"]),
+            "waiting": words.output_waiting(row["waiting"]["events"], row["waiting"]["findings"]) if row["waiting"]
+            else words.OUTPUT_WAITING_OFF,
             "from": words.output_from(row["events_mark"], row["findings_mark"])}
 
 
@@ -1764,6 +1784,8 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None):
             yield
         finally:
             console.timer.stop.set()
+            console.outputs.stop.set()   # ADR-0011 A-7: the passes end with the server, waited for within a bound
+            await run_in_threadpool(console.outputs.wait, output.STOP_SECONDS)
 
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
                                                                    Exception: console.fault},

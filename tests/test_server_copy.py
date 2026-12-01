@@ -28,13 +28,17 @@ def source(tmp_path, name="source.db"):
             s.take(filled[0]["tenant"], filled[0]["endpoint"], line, fx.at(40 + i))
         s.output_set(filled[0]["tenant"], fx.output_settings("https://alpha-collector.example:8088"), fx.at(45),
                      (filled[0]["who"], "alpha act output"))   # ADR-0011: carried, its token sealed, its marks
+        s.output_private_set(filled[0]["tenant"], True, fx.at(46), ("op", "alpha act private"))   # A-4: carried
     return at, filled
 
 
 def held(at, tenants):
     with store.open_source(at) as s:
-        return ({t: fx.everything(s, t) for t in tenants},   # the runs too (ADR-0009 C-1)
-                s.provider_tenants(), s.version)
+        got = {t: fx.everything(s, t) for t in tenants}   # the runs too (ADR-0009 C-1)
+        at_ = store.ORDER.index("outputs")
+        for t in tenants:   # ADR-0011 A-7: an output arrives off, its marks at the copy's now: held but for those
+            got[t]["rows"][at_] = copy._arrived("outputs", got[t]["rows"][at_])
+        return got, s.provider_tenants(), s.version
 
 
 def run(source_url, target_url, **kwargs):
@@ -58,7 +62,7 @@ AGREED = [
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 10 rows copied; the source holds 10, the target 10; every row compared whole: the same",
+    "record: 11 rows copied; the source holds 11, the target 11; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
@@ -66,12 +70,15 @@ AGREED = [
     "run_values: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "chains: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "outputs: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "output_private: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "installation_record (the installation's own): 0 rows copied; the source holds 0, the target 0; every row "
     "compared whole: the same",
+    "outputs to a collector: each arrives off, its marks at the copy's now - two consoles never send the same "
+    "events; it is turned on again on the console that is to send (ADR-0011 A-7)",
     "heads: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
     "customers whose first administrator's code was open in the source arrive without it: 0",
     "the server's own key that seals second factors is in no copy: the target's console is given the same file "
@@ -93,9 +100,14 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[0] == STILL
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
-                        "chains, outputs; batches of at most %d rows" % store.BATCH)
+                        "chains, outputs, output_private; batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
+    with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:
+        (was,) = [f.output(x) for x in tenants if f.output(x)]
+        (now,) = [t.output(x) for x in tenants if t.output(x)]
+        assert was["enabled"] == 1 and now["enabled"] == 0 and now["token"] == was["token"]   # arrives off
+        assert now["events_mark"] == max(e["seq"] for e in t.events(was["tenant"]))   # its marks at the copy's now
 
 
 def test_sqlite_to_each_database_given_and_back_holds_the_same_store(url, tmp_path):

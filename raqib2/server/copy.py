@@ -144,13 +144,23 @@ def _code_open(code):
     return code is not None and code["used"] is None and code["withdrawn"] is None
 
 
+def _arrived(table, rows):
+    """ADR-0011 A-7: an output arrives off, its marks at the copy's now: compared but for those."""
+    if table != "outputs":
+        return rows
+    return [{k: v for k, v in row.items() if k not in store.OUTPUT_ARRIVES and not k.endswith("_mark")}
+            for row in rows]
+
+
 def _same_rows(source, target, tenant, table, batch):
-    """Every row of one small table of one tenant, read in batches from both and compared whole."""
+    """Every row of one small table of one tenant, read in batches from both and compared whole (an output but for
+    what arrives off: ADR-0011 A-7)."""
     after = None
     while True:
         mine = source.copy_rows(tenant, table, after=after, limit=batch)
         theirs = target.copy_rows(tenant, table, after=after, limit=batch)
-        if mine != theirs:
+        if _arrived(table, mine) != _arrived(table, theirs) or any(r.get("enabled") for r in (
+                theirs if table == "outputs" else [])):
             return False
         if len(mine) < batch:
             return True
@@ -184,6 +194,8 @@ def _compare(source, target, tenants, copied, say, batch):
         say("%s (the installation's own): %d rows copied; the source holds %d, the target %d; every row compared "
             "whole: %s" % (table, copied[table], len(mine), len(theirs_), "the same" if same else "NOT THE SAME"))
         agree = agree and same
+    say("outputs to a collector: each arrives off, its marks at the copy's now - two consoles never send the same "
+        "events; it is turned on again on the console that is to send (ADR-0011 A-7)")
     runs = alike = 0
     for tenant in again:
         mine, other = source.copy_heads(tenant), target.copy_heads(tenant)

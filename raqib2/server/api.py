@@ -620,7 +620,7 @@ class Timer:
         endpoints newly silent get their line, and its last whole pass is kept. Returns the lines written."""
         at = web.now()
         before = web.written(web.seconds(at) - store.PENDING_MOST)   # ADR-0008 A-5: keys made, not confirmed
-        after, written = None, 0
+        after, written, due = None, 0, {}
         if self.console is not None:
             try:   # C-3: a fault of the lapses is logged by its kind; the silences are judged all the same
                 self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
@@ -646,12 +646,21 @@ class Timer:
                     if done < store.BATCH:
                         break
                 if self.outputs is not None:
-                    try:   # ADR-0011 decision 4: the output's pass begins in a thread of its own; the tick goes on
-                        self.outputs.offer(tenant, at)
+                    try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
+                        self.store.output_failing(tenant, at)
+                        since = self.outputs.due(tenant, at)
+                        if since is not None:
+                            due[tenant] = since
                     except Exception as exc:
                         self.faults += 1
                         LOG.error(words.LOG_TIMER, type(exc).__name__)
             if len(tenants) < store.BATCH:
+                if due:
+                    try:   # decision 4, A-7: the passes begin in threads of their own; the tick goes on
+                        self.outputs.dispatch(due)
+                    except Exception as exc:
+                        self.faults += 1
+                        LOG.error(words.LOG_TIMER, type(exc).__name__)
                 return written
             after = tenants[-1]
 

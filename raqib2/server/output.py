@@ -28,17 +28,21 @@ from raqib2.server import store, words
 
 SCHEME = "https://"   # decision 6: https alone
 PATH = "/services/collector/event"   # the collector's own path: the sender's, never the caller's
-CONNECT_SECONDS = 5        # decision 6: the bound of the connection's making
-ANSWER_SECONDS = 10        # and of each read of the answer, and of the answer read whole after the request
+CALL_SECONDS = 15          # A-2: one bound of time for a whole call - the name, the connection, TLS, the
+                           # sending and the whole answer - held whatever the far side does
 ANSWER_MOST = 4096         # the bytes of an answer read at most
 SAID_MOST = 200            # the characters of a collector's own words kept
 BATCH_EVENTS = 100         # decision 4: the events of one batch at most
 BATCH_BYTES = 512 * 1024   # and the bytes of its body at most (one event larger alone is sent alone)
 PASS_BATCHES = 20          # the batches of one tenant's pass of the timer at most
 PASS_SECONDS = 60          # and the time after which it begins no other batch
+PASSES_MOST = 8            # A-7: the tenants' passes at once; the rest wait for a tick, the longest waiting first
+STOP_SECONDS = 20          # A-7: what the server's stop waits for the passes running
+REFUSED_CODES = (5, 6, 12)   # A-1: a 400 for what an event is (no data, its form, its event field)
+INDEX_CODE = 7             # a 400 for the index: the output's setting, never an event's
 TRUST_CERTIFICATES = 16    # decision 1: the certificates a trust given may hold at most
 SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial"}   # our names
-OWNER = "output"           # what a sealed token is sealed with, beside its tenant: [tenant, OWNER]
+OWNER = "@output"          # A-5: a sealed token's owner beside its tenant - a name no account can have (no @)
 TOKEN = re.compile(r"[\x21-\x7e]{8,128}\Z")   # a collector's token as typed: printable ASCII, no space
 PEM = re.compile(r"-----BEGIN CERTIFICATE-----\n([A-Za-z0-9+/=\n]{1,8192}?)-----END CERTIFICATE-----")
 HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
@@ -51,7 +55,29 @@ class Refused(Exception):
 
 # --- decisions 1 and 6: what is set, judged when set ------------------------------------------------------------
 
-def address_judged(typed):
+# A-4: what an address may be. Refused always: the machine's own, unspecified, the link's alone, multicast; a
+# private network's (RFC 1918, unique-local) taken by the installation's kind and the provider's word (private_ok).
+REFUSED_ALWAYS = (("is_loopback", "the machine's own (loopback)"), ("is_unspecified", "unspecified"),
+                  ("is_link_local", "of the link alone (link-local)"), ("is_multicast", "multicast"))
+PRIVATE = [ipaddress.ip_network((ipaddress.IPv4Address(first << 24 | second << 16), bits))   # RFC 1918's three,
+           for first, second, bits in ((10, 0, 8), (172, 16, 12), (192, 168, 16))] + [   # by their numbers, and
+    ipaddress.ip_network((ipaddress.IPv6Address(0xFC << 120), 7))]   # the unique-local range (RFC 4193)
+
+
+def address_refused(address, private_ok):
+    """A-4: the rule that refuses an address (words), or None where it is taken."""
+    ip = ipaddress.ip_address(address)
+    if getattr(ip, "ipv4_mapped", None) is not None:
+        ip = ip.ipv4_mapped
+    for name, said in REFUSED_ALWAYS:
+        if getattr(ip, name):
+            return words.output_refused_address(said)
+    if any(ip in net for net in PRIVATE if net.version == ip.version) and not private_ok:
+        return words.output_refused_address(words.OUTPUT_PRIVATE_NOT_ALLOWED)
+    return None
+
+
+def address_judged(typed, private_ok=True):
     """Decision 6: the collector's address as typed - https://collector.example:8088, or collector.example:8088: a
     host name or an address and a port from 1 to 65535; no path, query, user or fragment - in the one form the store keeps; else Refused."""
     text = typed.strip() if isinstance(typed, str) else ""
@@ -73,6 +99,10 @@ def address_judged(typed):
             raise ValueError(host)
     except ValueError:
         raise Refused(words.OUTPUT_ADDRESS_WRONG) from None
+    literal = host[1:-1] if host.startswith("[") else host if re.fullmatch(r"[0-9.]+", host) else None
+    refused = address_refused(literal, private_ok) if literal is not None else None
+    if refused:
+        raise Refused(refused)
     address = "%s%s:%d" % (SCHEME, host.lower(), port)
     if not store.OUTPUT_ADDRESS.match(address) or len(address) > store.NAME:
         raise Refused(words.OUTPUT_ADDRESS_WRONG)
@@ -135,11 +165,14 @@ def _refuse_constant(name):
 
 
 def parsed(raw):
-    """A line as the event holds it: its JSON where it is JSON, else its text."""
+    """A line as the event holds it: its JSON where it is read as JSON, else its text (A-1: any failure of the
+    reading - a depth past the reader's, a constant JSON has not - leaves it as its text)."""
     text = raw.decode("utf-8", "replace")
     try:
-        return json.loads(text, parse_constant=_refuse_constant)
-    except ValueError:
+        got = json.loads(text, parse_constant=_refuse_constant)
+        encoded(got)   # what is read must be written again
+        return got
+    except Exception:
         return text
 
 
@@ -197,7 +230,7 @@ def encoded(one):
     return json.dumps(one, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
 
 
-# --- decision 6: the connection ----------------------------------------------------------------------------------
+# --- decision 6 and A-2, A-4: the connection -------------------------------------------------------------------------
 
 def context_of(trust):
     """TLS checked always: the system's store, or the certificates given as the trust alone. No option turns the
@@ -207,136 +240,254 @@ def context_of(trust):
     return context
 
 
-def https_post(host, port, context, path, body, headers):
-    """The one way out: one POST over TLS, its connection bounded by CONNECT_SECONDS and each read of the answer by
-    ANSWER_SECONDS, the answer read whole within ANSWER_SECONDS more and bounded to ANSWER_MOST bytes. A redirect
-    is an answer like any other: never followed. Returns (status, the answer's bytes)."""
-    connection = http.client.HTTPSConnection(host, port, context=context, timeout=CONNECT_SECONDS)
+def resolve(host, port, seconds):
+    """A-4: the addresses a name answers with, found once, within seconds (A-2: in a thread of its own, waited for
+    no longer). An address given as such is its own answer."""
+    found = {}
+
+    def work():
+        try:
+            found["got"] = [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+        except Exception as exc:   # the name's own failure, by its kind
+            found["fault"] = exc
+
+    thread = threading.Thread(target=work, name="raqib2-output-name", daemon=True)
+    thread.start()
+    thread.join(max(seconds, 0))
+    if thread.is_alive():
+        raise TimeoutError("the name was not found within the time bound")
+    if "fault" in found:
+        raise found["fault"]
+    return list(dict.fromkeys(found["got"]))
+
+
+def https_post(host, port, context, path, body, headers, address=None, deadline=None):
+    """The one way out (A-2, A-4): one POST over TLS to the address judged (address), TLS checking the NAME (host:
+    the server's name and the Host header), within one deadline for the whole call - each operation's timeout the
+    time left, and a watchdog that shuts the socket at the deadline whatever the far side does. The answer is read
+    to ANSWER_MOST bytes. A redirect is an answer like any other: never followed. Returns (status, its bytes)."""
+    deadline = deadline if deadline is not None else time.monotonic() + CALL_SECONDS
+    left = lambda: max(deadline - time.monotonic(), 0.001)
+    held, ended = {}, threading.Event()
+
+    def shut():
+        ended.set()
+        for sock in held.values():
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    watchdog = threading.Timer(left(), shut)
+    watchdog.daemon = True
+    watchdog.start()
+    connection = None
     try:
-        connection.connect()
-        connection.sock.settimeout(ANSWER_SECONDS)
+        raw = socket.create_connection((address or host, port), timeout=left())
+        held["raw"] = raw
+        raw.settimeout(left())
+        tls = context.wrap_socket(raw, server_hostname=host)
+        held["tls"] = tls
+        connection = http.client.HTTPSConnection(host, port, context=context, timeout=left())
+        connection.sock = tls
+        tls.settimeout(left())
         connection.request("POST", path, body=body, headers=headers)
-        response = connection.getresponse()
-        deadline = time.monotonic() + ANSWER_SECONDS
+        tls.settimeout(left())
+        response = http.client.HTTPResponse(tls, method="POST")   # read on the socket held here, closed here alone
+        response.begin()
         data = b""
         while len(data) < ANSWER_MOST:
             if time.monotonic() > deadline:
                 raise TimeoutError("the answer took longer than its bound")
+            tls.settimeout(left())
             chunk = response.read(min(1024, ANSWER_MOST - len(data)))
             if not chunk:
                 break
             data += chunk
+        if ended.is_set():
+            raise TimeoutError("the call took longer than its bound")
         return response.status, data
+    except (OSError, http.client.HTTPException, ValueError):
+        if ended.is_set() or time.monotonic() >= deadline:
+            raise TimeoutError("the call took longer than its bound") from None
+        raise
     finally:
-        connection.close()
+        watchdog.cancel()
+        if connection is not None:
+            connection.close()
+        for sock in held.values():
+            try:
+                sock.close()
+            except OSError:
+                pass
 
 
 def answer_judged(status, data):
-    """Decision 5: success is 200 with the collector's code 0, and nothing else; else the status and the
-    collector's own text and code, bounded and plain. (True, None) or (False, words)."""
+    """Decision 5 and A-1: success is 200 with the collector's code 0, and nothing else. A 400 for what an event is
+    (REFUSED_CODES) is the event's ("event"); the index refused is the setting's; anything else the output's
+    ("failure"). (kind, words) - kind "ok", "event" or "failure"."""
     try:
         said = json.loads(data[:ANSWER_MOST].decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except Exception:
         said = None
     said = said if isinstance(said, dict) else {}
     code = said.get("code")
     if status == 200 and code == 0 and not isinstance(code, bool):
-        return True, None
-    return False, words.output_answered(status, plain(said.get("text", "")) if "text" in said else None,
-                                        plain(code, 12) if code is not None else None)
+        return "ok", None
+    text = plain(said.get("text", ""), ANSWER_MOST) if "text" in said else None
+    told = words.output_answered(status, text, plain(code, 12) if code is not None else None)
+    if status == 400 and code == INDEX_CODE:
+        return "failure", words.OUTPUT_INDEX_REFUSED + "; " + told
+    if status == 400 and code in REFUSED_CODES:
+        return "event", told
+    return "failure", told
 
 
 class Sender:
-    """Decision 6: the events to one collector - address (as the store keeps it), its token in plain, its trust -
-    through a transport (https_post; the tests' seam, so that no test needs the network)."""
+    """Decision 6, A-2, A-4: the events to one collector - address (as the store keeps it), its token in plain,
+    its trust - through a transport (https_post; the tests' seam, so that no test needs the network). The name is
+    found once at each sending (resolver), every address it answers with judged (private_ok: a private network's
+    taken), and the connection made to an address judged."""
 
-    def __init__(self, address, token, trust=None, transport=None):
+    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=True):
         found = store.OUTPUT_ADDRESS.match(address)
         if found is None:
             raise ValueError("an address as the store keeps it")
         self.host, self.port = found.group(1).strip("[]"), int(found.group(2))
         self.token, self.trust = token, trust
-        self.transport = transport or https_post
+        self.transport, self.resolver = transport or https_post, resolver or resolve
+        self.private_ok = private_ok
 
     def send(self, events):
-        """One POST of the events, one JSON object after another: (True, None) where the collector said success;
-        else (False, words) - its status and its words, or the fault's kind - never the token."""
+        """One POST of the events, one JSON object after another: (kind, words) as answer_judged() says, or
+        ("failure", words) for a fault - its kind - or an address refused. A-5: the token's text is taken out of
+        every word kept."""
+        kind, said = self._send(events)
+        if said is not None:
+            said = said.replace(self.token, words.OUTPUT_TOKEN_WORD)[:SAID_MOST * 2]
+        return kind, said
+
+    def _send(self, events):
         body = b"\n".join(encoded(one) for one in events)
         headers = {"Authorization": "Splunk " + self.token, "Content-Type": "application/json"}
+        deadline = time.monotonic() + CALL_SECONDS
         try:
+            addresses = self.resolver(self.host, self.port, deadline - time.monotonic())
+            if not addresses:
+                return "failure", words.output_fault("name", "no address")
+            for one in addresses:
+                refused = address_refused(one, self.private_ok)
+                if refused:
+                    return "failure", refused
             context = context_of(self.trust)
-            status, data = self.transport(self.host, self.port, context, PATH, body, headers)
+            status, data = self.transport(self.host, self.port, context, PATH, body, headers, address=addresses[0],
+                                          deadline=deadline)
         except ssl.SSLCertVerificationError as exc:
-            return False, words.output_untrusted(plain(getattr(exc, "verify_message", "") or ""))
+            return "failure", words.output_untrusted(plain(getattr(exc, "verify_message", "") or ""))
         except (socket.timeout, TimeoutError):
-            return False, words.OUTPUT_TIMED_OUT
+            return "failure", words.OUTPUT_TIMED_OUT
         except ssl.SSLError as exc:
-            return False, words.output_fault("TLS", type(exc).__name__)
+            return "failure", words.output_fault("TLS", type(exc).__name__)
         except (OSError, http.client.HTTPException, ValueError) as exc:
-            return False, words.output_fault("connection", type(exc).__name__)
+            return "failure", words.output_fault("connection", type(exc).__name__)
         return answer_judged(status, data)
 
 
-# --- decisions 4 and 5: the timer's sending ----------------------------------------------------------------------
+# --- decisions 4 and 5, A-1, A-2, A-7: the timer's sending ---------------------------------------------------
 
 class Outputs:
-    """The server's timer's sending, tenant by tenant. opener(tenant, sealed): the token in plain, or None where
-    the server's key does not open it. offer() is the tick's: where a tenant's output is on, due, has what waits and
-    none of its passes runs, a pass begins - in a thread of its own (threaded), so that one tenant's collector never
-    delays another's sending or the rest of the tick. trial() is the page's."""
+    """The server's timer's sending. opener(tenant, sealed): the token in plain, or None where the server's key
+    does not open it; private_ok(tenant): whether a private network's address is taken for it (A-4). due() is the
+    tick's, for each tenant; dispatch() begins the passes of those due - at most PASSES_MOST at once, the longest
+    waiting first, each in a thread of its own (threaded), so that one tenant's collector never delays another's
+    sending or the rest of the tick. stop ends them with the server."""
 
-    def __init__(self, s, opener, clock, transport=None, threaded=True):
+    def __init__(self, s, opener, clock, transport=None, threaded=True, resolver=None, private_ok=None):
         self.store, self.opener, self.clock = s, opener, clock
-        self.transport = transport
+        self.transport, self.resolver = transport, resolver
+        self.private_ok = private_ok or (lambda tenant: True)
         self.threaded = threaded
         self.lock = threading.Lock()
         self.running = set()
         self.threads = []
+        self.stop = threading.Event()
+
+    def due(self, tenant, at):
+        """The tick's, for one tenant: the millisecond since which its output waits where a pass is due - a trial
+        asked, or it is on, past its wait, and something waits - else None."""
+        row = self.store.output(tenant)
+        if row is None:
+            return None
+        if row["trial_asked"] is not None:
+            return store.millis(row["trial_asked"])
+        if not row["enabled"] or row["next_try"] > store.millis(at):
+            return None
+        if not row["waiting"]["events"] and not row["waiting"]["findings"]:
+            return None
+        return row["next_try"] or store.millis(row["sent_at"] or row["set_at"])
+
+    def dispatch(self, due):
+        """A-7: the passes of the tenants due ({tenant: since}), the longest waiting first, while fewer than
+        PASSES_MOST run; the rest wait for a tick. Returns the tenants begun."""
+        begun = []
+        for tenant in sorted(due, key=lambda t: (due[t], t)):
+            with self.lock:
+                if self.stop.is_set() or len(self.running) >= PASSES_MOST:
+                    break
+                if tenant in self.running:
+                    continue
+                self.running.add(tenant)
+                self.threads = [t for t in self.threads if t.is_alive()]
+            begun.append(tenant)
+            if not self.threaded:
+                self.run(tenant)
+                continue
+            thread = threading.Thread(target=self.run, args=(tenant,), name="raqib2-output", daemon=True)
+            with self.lock:
+                self.threads.append(thread)
+            thread.start()
+        return begun
 
     def offer(self, tenant, at):
-        """The tick's, for one tenant: whether a pass of its output began."""
-        row = self.store.output(tenant)
-        if row is None or not row["enabled"] or row["next_try"] > store.millis(at):
-            return False
-        if not row["waiting"]["events"] and not row["waiting"]["findings"]:
-            return False
-        with self.lock:
-            if tenant in self.running:
-                return False
-            self.running.add(tenant)
-            self.threads = [t for t in self.threads if t.is_alive()]
-        if not self.threaded:
-            self.run(tenant)
-            return True
-        thread = threading.Thread(target=self.run, args=(tenant,), name="raqib2-output", daemon=True)
-        with self.lock:
-            self.threads.append(thread)
-        thread.start()
-        return True
+        """One tenant's pass, where it is due: whether it began."""
+        since = self.due(tenant, at)
+        return since is not None and bool(self.dispatch({tenant: since}))
 
     def run(self, tenant):
+        """A-1: whatever ends a pass is that output's failure - counted, said by its kind, its next try set."""
         try:
             self.step(tenant)
-        except Exception as exc:   # the timer goes on; the fault by its kind alone, never a tenant's data
-            LOG.error(words.LOG_OUTPUT, type(exc).__name__)
+        except Exception as exc:
+            try:
+                self.store.output_failed(tenant, words.output_fault("pass", type(exc).__name__), self.clock())
+            except Exception as again:   # the store itself failed: by its kind alone, never a tenant's data
+                LOG.error(words.LOG_OUTPUT, type(again).__name__)
         finally:
             with self.lock:
                 self.running.discard(tenant)
 
     def wait(self, timeout):
-        """Every pass begun, waited for (at most timeout seconds each): the tests' and a stop's."""
+        """Every pass begun, waited for within timeout seconds in all: the tests' and the server's stop."""
+        ends = time.monotonic() + timeout
         with self.lock:
             threads = list(self.threads)
         for thread in threads:
-            thread.join(timeout)
+            thread.join(max(ends - time.monotonic(), 0))
         return not any(thread.is_alive() for thread in threads)
 
+    def sender(self, tenant, row, token):
+        return Sender(row["address"], token, row["trust"], self.transport, self.resolver, self.private_ok(tenant))
+
     def step(self, tenant):
-        """One tenant's pass: its batches past its marks, one after another, until none waits, one failed, or
-        PASS_BATCHES or PASS_SECONDS are reached. Returns the events the collector said it took."""
+        """One tenant's pass: a trial asked (A-2), then its batches past its marks, one after another, until none
+        waits, one failed, the server stops, or PASS_BATCHES or PASS_SECONDS are reached. Returns the events the
+        collector took or that were set aside."""
+        row = self.store.output(tenant)
+        if row is not None and row["trial_asked"] is not None:
+            self.trial(tenant, row)
         begun, sent = time.monotonic(), 0
         for n in range(PASS_BATCHES):
-            if n and time.monotonic() - begun > PASS_SECONDS:
+            if self.stop.is_set() or (n and time.monotonic() - begun > PASS_SECONDS):
                 break
             row = self.store.output(tenant)
             if row is None or not row["enabled"]:
@@ -348,19 +499,48 @@ class Outputs:
             if token is None:
                 self.store.output_failed(tenant, words.OUTPUT_KEY_UNOPENED, self.clock())
                 break
-            ok, said = Sender(row["address"], token, row["trust"], self.transport).send(batch)
-            if not ok:
+            sender = self.sender(tenant, row, token)
+            marks, settings = (row["events_mark"], row["findings_mark"]), row["settings"]
+            kind, said = sender.send([made for _which, _seq, made in batch])
+            if kind == "ok":
+                if not self.store.output_sent(tenant, marks, to, self.clock(), settings):
+                    break   # set anew while it was sent: the next pass reads it as it is
+                sent += len(batch)
+            elif kind == "event":
+                done = self.one_by_one(tenant, sender, batch, marks, settings, said if len(batch) == 1 else None)
+                if done is None:
+                    break
+                sent += done
+            else:
                 self.store.output_failed(tenant, said, self.clock())
                 break
-            if not self.store.output_sent(tenant, (row["events_mark"], row["findings_mark"]), to, self.clock()):
-                break   # set anew while it was sent: the next pass reads it as it is
-            sent += len(batch)
         return sent
 
+    def one_by_one(self, tenant, sender, batch, marks, settings, said=None):
+        """A-1: a batch answered as an event's fault, sent one by one; the one the collector refuses for what it
+        is, alone, is set aside - a finding names it and the collector's words; the mark passes it; it stays in the
+        store. The count done, or None where the pass ends (a failure of the output, or set anew)."""
+        done, marks = 0, list(marks)
+        for which, seq, made in batch:
+            kind, told = ("event", said) if said is not None else sender.send([made])
+            to = list(marks)
+            to[which] = seq
+            aside = None
+            if kind == "event":
+                aside = words.output_aside("alarm line" if which == 0 else "finding", seq, told)
+            elif kind != "ok":
+                self.store.output_failed(tenant, told, self.clock())
+                return None
+            if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings, aside=aside):
+                return None
+            marks, done = to, done + 1
+        return done
+
     def batch(self, tenant, row):
-        """Decision 4: what lies past the marks - the events and the findings, merged by the server's time of each,
-        each in its own order - bounded by BATCH_EVENTS and BATCH_BYTES; with the marks it reaches."""
-        events = self.store.events(tenant, after=row["events_mark"], limit=BATCH_EVENTS)
+        """Decision 4 and A-3: what lies past the marks - the events the output sends and the findings, merged by
+        the server's time of each, each in its own order - bounded by BATCH_EVENTS and BATCH_BYTES:
+        ([(0 for an event or 1 for a finding, its seq, the event made)], the marks it reaches)."""
+        events = self.store.output_events(tenant, after=row["events_mark"], limit=BATCH_EVENTS)
         findings = self.store.findings(tenant, after=row["findings_mark"], limit=BATCH_EVENTS)
         merged = heapq.merge([(e["received"], 0, e["seq"], e) for e in events],
                              [(f["at"], 1, f["seq"], f) for f in findings], key=lambda one: one[:3])
@@ -375,16 +555,24 @@ class Outputs:
             length = len(encoded(made)) + 1
             if batch and (len(batch) >= BATCH_EVENTS or size + length > BATCH_BYTES):
                 break
-            batch.append(made)
+            batch.append((which, seq, made))
             size += length
             marks[which] = seq
         return batch, tuple(marks)
 
-    def trial(self, tenant, row, at):
-        """Decision 7: one event marked as a trial, sent now: (ok, the collector's answer in words)."""
+    def trial(self, tenant, row):
+        """Decision 7 and A-2: the trial asked on the page, sent by the timer's pass; its answer kept for the page
+        and said in the record (A-5: what happened - sent and answered what, or not sent and why)."""
         token = self.opener(tenant, row["token"])
         if token is None:
-            return False, words.OUTPUT_KEY_UNOPENED
-        one = _framed({"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}, "trial", None, row)
-        one["time"] = seconds_of(at)
-        return Sender(row["address"], token, row["trust"], self.transport).send([one])
+            kind, said = "failure", words.OUTPUT_KEY_UNOPENED
+            what = words.record_trial(False, said)
+        else:
+            at = self.clock()
+            one = _framed({"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}, "trial", None, row)
+            one["time"] = seconds_of(at)
+            kind, said = self.sender(tenant, row, token).send([one])
+            what = words.record_trial(True, said)
+        answer = words.OUTPUT_TRIAL_OK if kind == "ok" else words.output_trial_failed(said)
+        self.store.output_trial_done(tenant, row["trial_asked"], answer[:store.REASON], self.clock(),
+                                     words.record_output([what]))

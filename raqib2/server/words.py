@@ -163,7 +163,9 @@ FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap
                  "identity changed": "its host name or addresses changed",
                  "identity left out": "a part of what it says of itself, left out",
                  "output failing": "the output to the collector failing",   # ADR-0011 decision 5
-                 "output well": "the output to the collector well again"}
+                 "output well": "the output to the collector well again",
+                 "output set aside": "an event the collector refused, set aside",   # ADR-0011 A-1
+                 "output off while failing": "the output to the collector turned off while failing"}   # A-7
 TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
                "has been judged.")
 FILE = "Its engine's file, as its agent says"
@@ -525,13 +527,16 @@ MACHINE_WINDOWS_SAYS = ("Save the script on that machine as raqib2-add-machine.c
                         "under the folder for programs and closes it to the system and administrators before it "
                         "writes anything there; writes the token there (and the console's certificate, where the "
                         "console made it for itself) and reads each file back; fetches the Windows bundle from this "
-                        "console with the system's own curl, told first to read no configuration of its own, https "
-                        "alone and no redirect; holds the bundle's SHA-256, by the system's certutil, against the "
-                        "one written in it before anything of the bundle is unpacked; unpacks it with the system's "
-                        "tar; runs the bundle's own interpreter on its install; and removes its folder, ending with "
+                        "console with curl, told first to read no configuration of its own, https alone and no "
+                        "redirect; holds the bundle's SHA-256, by certutil, against the one written in it before "
+                        "anything of the bundle is unpacked; unpacks it with tar; runs the bundle's own interpreter on its install; and removes its folder, ending with "
                         "the install's own number. It says each step, and stops in words at the first that fails. A "
                         "run broken off - an interrupt, a closed window - leaves that folder, closed, with the token "
-                        "in it for its one use and one hour: an administrator removes it. No PowerShell is used.")
+                        "in it for its one use and one hour: an administrator removes it. No PowerShell is used. The "
+                        "tools - net, icacls, curl, certutil, findstr and tar - are found by the SystemRoot of the "
+                        "prompt it is run in, and its folder by that prompt's ProgramFiles: two values of the prompt, "
+                        "which whatever runs as that administrator can change. The script clears its own names at its "
+                        "start.")
 MACHINE_WINDOWS_DOWNLOAD = "Download the script (raqib2-add-machine.cmd)"
 MACHINE_WINDOWS_MEASURED = ("No one-line command is given for Windows: a command that fetches the script by a pinned "
                             "key was not measured. What was measured, on GitHub's Windows machine (Windows Server "
@@ -755,10 +760,31 @@ def record_server_command(what):
 # ADR-0011: the output to Splunk's HTTP event collector - the page, the sender's words, the record's lines
 OUTPUT_INTRO = ("The organisation's one output to a Splunk HTTP event collector of its own choosing. The server's timer "
                 "sends; taking a line from an endpoint waits for nothing.")
-OUTPUT_WHAT_LEAVES = ("What leaves, once it is turned on: every alarm line the server keeps, whole - which may hold "
-                      "a command line, and a secret in it - and each finding of the server's own, with the endpoint's "
-                      "name and host name, to the collector named here: a third party of the organisation's choosing. "
-                      "Lines the server only counted are not sent: it does not have them.")
+OUTPUT_WHAT_LEAVES = ("What leaves, once it is turned on, sent from the console's server: each line the server keeps "
+                      "that carries an alarm (of a kind that does, one that says alarm: true, or a line that is no "
+                      "event), whole - which may hold a command line, and a secret in it - each break of a chain as "
+                      "what it is, and each finding of the server's own, with the endpoint's name and host name, to "
+                      "the collector named here: a third party of the organisation's choosing. Nothing else: a line "
+                      "of another kind an older store holds whole is not sent, and lines the server only counted are "
+                      "not sent: it does not have them.")
+OUTPUT_FROM_SERVER = ("The connection is made from the console's server. Its address is judged at each sending: the "
+                      "machine's own, unspecified, the link's alone and multicast are refused always; a private "
+                      "network's is taken in an installation of one organisation, and in a provider's only where its "
+                      "operator allowed it for this organisation.")
+OUTPUT_DOWN = ("A collector that is down is found when something waits to be sent; a trial tells sooner.")
+OUTPUT_WAITING_OFF = "not counted while the output is off"
+OUTPUT_TOKEN_WORD = "(the token)"
+OUTPUT_INDEX_REFUSED = "the index is not one the collector takes (a setting of this output)"
+OUTPUT_PRIVATE_NOT_ALLOWED = ("a private network's - not allowed for this organisation by the provider's operator "
+                              "(ADR-0011 A-4)")
+OUTPUT_TRIAL_ASKED = "A trial is asked; the server's timer sends it, and this page says its answer when it has come."
+OUTPUT_TRIAL_WAITS = "A trial waits already to be sent."
+OUTPUT_TRIAL_WAITING = "A trial asked waits to be sent"
+OUTPUT_TRIAL_LAST = "The last trial's answer"
+RECORD_TRIAL_ASKED = "a trial event asked"
+PRIVATE_SET = "The setting of a private network's address for the output is made, and the act is in both records."
+PRIVATE_ALLOWED = "Output to a private network's address"
+PRIVATE_ALLOW = "Allowed"
 OUTPUT_NOT_MEASURED = ("Not measured against a real Splunk (open decision O-4): the collector's side was a stand of the "
                        "tests' own, written from Splunk's published protocol.")
 OUTPUT_TWICE = ("An event may arrive twice: what was sent and not answered with success is sent again; nothing is "
@@ -848,3 +874,28 @@ def output_trial_failed(said):
 def record_output(changes):
     """ADR-0011 decision 1: a change of the output, in the record - never the token, only that it was set."""
     return "the output to the collector: %s" % "; ".join(changes)
+
+
+def output_refused_address(said):
+    return "the collector's address is refused: %s" % said
+
+
+def output_aside(what, seq, told):
+    return ("the collector refused %s %d for what it is (%s); it is set aside - not sent, and kept in the console's "
+            "store" % (what, seq, told))[:1000]
+
+
+def record_trial(sent, said):
+    if not sent:
+        return "a trial event not sent: %s" % said
+    return "a trial event sent; the collector answered: %s" % ("success" if said is None else said)
+
+
+def record_private(allowed, operator):
+    return "an output to a private network's address %s by the provider's operator %s" % (
+        "allowed" if allowed else "not allowed", operator)
+
+
+def record_private_customer(name, allowed):
+    return "the customer %s: an output to a private network's address %s" % (name, "allowed" if allowed else
+                                                                             "not allowed")

@@ -57,8 +57,10 @@ class Machine:
         given = getattr(self, "registry_", {}).get(name)
         return given if given is not None else (self.env.get(name), wininstall.REG_SZ)
 
-    def expand(self, text):
-        return text.replace("%SystemDrive%", str(self.tmp))
+    def system_drive(self):   # ADR-0010 I-2: the drive of the system's own folder, by the system's call
+        if getattr(self, "drive_", None) is not None:
+            raise OSError(self.drive_)
+        return str(self.tmp)
 
     def ours(self, path):
         return getattr(self, "ours_", None)
@@ -203,6 +205,11 @@ def test_install_refuses_its_arguments_before_anything(given, words, monkeypatch
     ({"registry_": {"ProgramFiles": ("/elsewhere", 1)}}, "not the folder the system's registry names"),
     ({"registry_": {"ProgramData": ("/x", 7)}}, "as a value of type 7, not a text"),
     ({"registry_": {"ProgramData": ("%SystemDrive%/other", 2)}}, "not the folder the system's registry names"),
+    # ADR-0010 I-2: %SystemDrive% alone is filled in, from the system's own folder; anything else refused
+    ({"registry_": {"ProgramData": ("%ProgramRoot%/pd", 2)}}, "which refers to %ProgramRoot%"),
+    ({"registry_": {"ProgramData": ("%SystemDrive%/pd%", 2)}}, "which refers to a lone %"),
+    ({"registry_": {"ProgramData": ("%SystemDrive%/pd", 2)}, "drive_": "no answer"},
+     "the drive of the system's own folder could not be read"),
     ({"shown": "C:\\Program Files%PATH%\\Raqib2"}, "the service's command is refused"),
     ({"shown": "C:\\Program Files \\Raqib2"}, "the service's command is refused")])
 def test_install_refuses_the_system_the_rights_and_the_places_before_anything_is_made(change, words, monkeypatch,
@@ -474,3 +481,25 @@ def test_the_uninstall_knows_its_own_folder_by_what_it_is_and_the_code_s_owner_a
     said = []
     assert wininstall.uninstall(argparse.Namespace(purge=False), m, said.append) == 2
     assert os.path.isdir(code) and [line for line in said if "is owned by S-1-5-21-1000000001-1000000002-1000000003-1001" in line]
+
+
+
+def test_the_folder_for_programs_data_is_filled_in_from_the_system_s_own_folder_not_the_environment(tmp_path):
+    """ADR-0010 I-2: %SystemDrive% is the system's folder's drive, whatever the prompt's SystemDrive says."""
+    m = Machine(tmp_path)
+    m.env["SystemDrive"] = "/a-drive-the-prompt-named"
+    m.registry_ = {"ProgramData": ("%SystemDrive%/pd", wininstall.REG_EXPAND_SZ)}
+    assert wininstall.filled(m, "ProgramData", "%SystemDrive%/pd") == str(tmp_path) + "/pd"
+    assert wininstall.places(m)[1] == os.path.join(str(tmp_path / "pd"), "Raqib2")
+    assert wininstall.filled(m, "ProgramData", "/plain") == "/plain"
+
+
+def test_the_system_s_drive_is_read_by_the_system_s_call(monkeypatch):
+    for folder, fault, want in (("C:\\Windows\\System32", None, "C:"), (None, "no answer", OSError),
+                                ("\\\\server\\share\\System32", None, OSError)):
+        monkeypatch.setattr(wininstall.winlist, "system_folder", lambda f=folder, x=fault: (f, x))
+        if want is OSError:
+            with pytest.raises(OSError):
+                wininstall.Machine.system_drive(None)
+        else:
+            assert wininstall.Machine.system_drive(None) == want

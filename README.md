@@ -103,32 +103,50 @@ engine's own file; a file collected later is set against each run's count and ch
 The server asks glibc 2.34 or later (its `cryptography` wheels); `install-server.sh` refuses an older one, or
 another C library, in words, before it writes anything.
 
-## The output to Splunk (ADR-0011)
+## The output to Splunk (ADR-0011, with its Amendment A)
 
 An organisation's administrator sets, on the console's Output page, one output to a Splunk HTTP event collector of
-the organisation's own: its address (as `https://collector.example:8088` - a host name or an address and a port; no path: the
-collector's own path, `/services/collector/event`, is the sender's), its token, and where wanted an index, a source
-and a source type (`raqib2:alarm` and `raqib2:finding` where none is given), and the trust: the system's store, or
-the text of a certificate file pasted on the page (PEM CERTIFICATE blocks alone, at most 16). The token is sealed
-with the server's key, as a second factor's key is, bound to its organisation, and never shown again; a console
+the organisation's own: its address (as `https://collector.example:8088` - a host name or an address and a port; no
+path: the collector's own path, `/services/collector/event`, is the sender's), its token, and where wanted an index,
+a source and a source type (`raqib2:alarm` and `raqib2:finding` where none is given), and the trust: the system's
+store, or the text of a certificate file pasted on the page (PEM CERTIFICATE blocks alone, at most 16). The token is
+sealed with the server's key, as a second factor's key is, under its organisation and a name no account can have,
+and never shown again; whatever of it a collector's words hold is taken out before they are kept or shown. A console
 started without the server's key (`raqib2 server run --factor-key FILE`) says that the output cannot be set. Each
 change is a line in the organisation's record, which never holds the token. An analyst and an auditor see that an
 output is on and its state, never the token; a provider's operator sets it only while entered as that customer's
 administrator.
 
-Nothing is sent until it is turned on, and the page says first what leaves: every alarm line the server keeps,
-whole - which may hold a command line, and a secret in it - and each finding of the server's own, to a third party
-of the organisation's choosing. Turned on, it sends from then on, unless "from the beginning" is ticked. The
-server's timer sends, never the request that took a line: each line and each finding once, in order, one event
-each (its time the line's own, its host the endpoint's host name, its body the line whole with the endpoint's
-enrolled name and the kind), in batches bounded by a count and by bytes, each tenant in a thread of its own so that
-one collector never delays another. A mark per organisation moves only on the collector's own word of success
-(HTTP 200 with code 0); after a failure the same batch is sent again, so an event may arrive twice, and nothing is
-dropped. Every failure - the collector's status and its own words, bounded and plain, or the fault's kind - is on
-the page with its time, the failures in a row and what waits; the waits between tries grow (1, 2, 5, 15 minutes,
-then every 15) and end on success; failing for fifteen minutes is a finding of the server's own, once, and another
-when it is well. TLS is checked always - no setting turns it off; a redirect is not followed; every call is bounded
-in time and its answer in bytes. A trial button sends one event marked as a trial and says the collector's answer.
+Nothing is sent until it is turned on, and the page says first what leaves: each line the server keeps that carries
+an alarm (of a kind that does, one that says alarm: true, or a line that is no event), whole - which may hold a
+command line, and a secret in it - each break of a chain as what it is, and each finding of the server's own, to a
+third party of the organisation's choosing. Nothing else: a line of another kind that an older store holds whole is
+not sent. Turned on, it sends from then on, unless "from the beginning" is ticked as it is turned on.
+
+The connection is made from the console's server. At each sending the collector's name is found once, every address
+it answers with is judged, and the connection is made to an address judged, TLS checking the name: the machine's
+own, unspecified, the link's alone and multicast are refused always; a private network's address is taken in an
+installation of one organisation, and in a provider's only for a customer its operator allowed it for on the
+master page (off until then; a line in both records). TLS is checked always - no setting turns it off; a redirect
+is not followed; a whole call - the name, the connection, TLS, the sending, the whole answer - has one bound of time,
+held whatever the far side does; the answer is read bounded in bytes.
+
+The server's timer sends, never a page or the request that took a line: each line and each finding once, in order,
+one event each (its time the line's own, its host the endpoint's host name, its body the line whole with the
+endpoint's enrolled name and the kind; a line not read as JSON is sent as its text), in batches bounded by a count
+and by bytes; each organisation's pass in a thread of its own, at most eight at once, the longest waiting first, so
+that one collector never delays another; the passes end with the server. A mark per organisation moves only on the
+collector's own word of success (HTTP 200 with code 0) and only under the settings the batch was read under; after a
+failure the same batch is sent again, so an event may arrive twice. An event the collector refuses for what it is (a
+400 for its data, its form or its event field) is sent alone to be sure, then set aside: a finding of its own names
+it and the collector's words, the mark passes it, and it stays in the console's store. Every other failure - the
+collector's status and its own words, bounded and plain, or a fault's kind, whatever ended the pass - is on the page
+with its time, the failures in a row and what waits; the waits between tries grow (1, 2, 5, 15 minutes, then every
+15) and end on success; when it has been failing for fifteen minutes the timer's tick writes a finding of the server's
+own, once, and another when it is well; turned off while failing is said as that. A collector that is down is found
+when something waits to be sent; a trial tells sooner: it is asked on the page, sent by the timer, and the page says
+its answer when it has come. A copy of the store carries the output's settings and its sealed token and arrives with
+it off, its marks at the copy's now: two consoles never send the same events.
 
 Not measured against a real Splunk (open decision O-4): the collector's side in the tests is a stand of their own,
 written from Splunk's published protocol, in process and over real TLS on loopback.
