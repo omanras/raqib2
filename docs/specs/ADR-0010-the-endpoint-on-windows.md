@@ -106,3 +106,52 @@ The reading is docs/measurements/2026-12-01-windows-runner.md.
   machine, unpacked, its own Python saying the agent's version and status, a folder made and judged). P2.2: the
   service by the engine's measured code, the install and the uninstall, the rest of the rig, and the console's
   command for Windows.
+
+## Amendment B (the Table, 2026-12-01) - P2.1 read on GitHub's Windows and reviewed (REDO; eighteen findings, two high)
+
+The packet is docs/review/2026-12-01-P2.1.md. Ruled under D-17; each is the commander's to overrule.
+
+- B-1 (a list not read is a refusal; finding 1, 4). Decision 3's "said, never passed" means refused: on Windows
+  nothing is loaded from a thing whose owner and list could not be read, and the refusal says the system's own
+  code. Whoever may change a thing's list can withhold its reading; a warning there would be a way in. No road
+  is left on which the agent loads with a line that says "not judged", and the service's own judging of its
+  homes follows the same road and has its test.
+- B-2 (the process's own account; findings 5, 6; Q6). Read on GitHub's Windows (run 46578735771, 39 of 693 red):
+  a folder that Python makes for its user alone is owned by that user's own account, not by administrators. As
+  Linux accepts the running user's own files, the judge accepts, as owner and as one who may write or read, the
+  account the process runs as: the SID of the process's own token's user - never a thread's, never its groups -
+  read by the system's calls and compared as a whole SID with the owner's, which the reading gives whole beside
+  the text. Where it cannot be read nothing is widened. The machine's built-in administrator, which the text
+  names by its short name, is an administrator by definition and is trusted as administrators are. The judge
+  stays pure: the account is given to it; the rig and every caller give it. For the service that account is the
+  system, so its rule is as strict as before.
+- B-3 (the code is judged whole; finding 2; Q2, Q8). The folder of our code and the interpreter's folder are
+  judged with everything beneath them, each by its own list, when the service starts and at `status`; and for a
+  folder of ours an entry that is inherit-only and would let others write what is made beneath is refused too.
+  What is left, and said: code already running judges itself - the install judges the code before it starts
+  anything (P2.2).
+- B-4 (the home first, the credential born protected; findings 3, 5, 9; Q1, Q3). The home is made and judged
+  before the server is asked for anything. On Windows the agent gives a home it makes a list of its own, cut
+  from what is above it, and the home's list must be so cut; the home is judged as a secret. The credential's
+  file is made inside it, so that it is never readable by another; it is judged once written, and where that
+  refuses, the file is removed and the words say that the credential the server issued must be withdrawn there
+  and the enrolment made again. Linux's order and its tests are as they were before this task, the dropped
+  assertion restored.
+- B-5 (one way to read and judge; findings 6, 7, 8, 13; Q11). One function reads and judges a path and is what
+  the agent, the rig and the install call: it refuses a link or a reparse point, gives the owner whole, and no
+  fault of the reading escapes it. `agent judge PATH [--secret]` prints its answer for an administrator and for
+  the rig, whose cut sets the owner as the probe did. The reading of interfaces checks each record's length
+  before it reads past it. The words about the creator-owner entry say the true reason.
+- B-6 (the build; findings 10, 11, 15). The fetch follows no redirect to another host; what was fetched and
+  refused is removed; the digest is taken and the package unpacked from the same bytes; every member's name is
+  checked, ours too; two members of one name are a refusal in words.
+- B-7 (the real code's folder; finding 12). A test holds, with no seam, that the code's folder is the folder the
+  agent is imported from; on Windows the rig judges the unpacked bundle's real folders.
+- B-8 (the rig always runs). The rig's steps run whether the gate's step was green or red, and the job is red
+  where either is: a red gate must not hide the rig's reading. Six of the 39 failures have a cause not known;
+  they are read again after these fixes.
+- B-9 (said, not judged; finding 14). Whoever holds the system's privilege to back up reads any file whatever
+  its list says. That is no entry of a list and is not judged, as root is not on Linux.
+- B-10 (the store's paging; part two, finding 17). The copy's paging by two columns is written out as plain
+  comparisons, so that it does not rest on a form two of the databases named may not take.
+- B-11 (confirmed; Q4, Q5, Q7, Q9, Q10, Q12 to Q15; findings 16, 18). As built.
