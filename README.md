@@ -199,8 +199,43 @@ endpoint said - HELD, BEHIND (both words, and since when), REFUSED (its engine's
 (given no policy, with a finding: nothing falls back to `all`) - never what the server believes it sent; beside its
 rules off, the reasons of the policy whose word it holds; on a group's page, when each last said it and whether it
 is silent. An agent of 0.14.0 says nothing of policies, is answered as
-before, and is shown as taking none. The endpoint's side - taking a policy, judging it again, its own record of it -
-is P3.3's.
+before, and is shown as taking none.
+
+## The policy on the endpoint (ADR-0012 decisions 7 and 8)
+
+The endpoint's service - its sender, never the engine's watch - says in every beat that it takes policies, the word
+of the policy it holds (from its first beat after a start, read from its own home), the rules its engine reports off
+with why (read from the engine's own state of the watch that runs: off by the policy, by its YAML, refused at its
+load, or an entry of the overlay its engine refused; where that report cannot be read no list is said), and a
+refusal while one stands. Where the answer names a word that is not the one it holds, it asks for the document by
+`POST /api/v1/policy` with its credential, on the road its lines go, bounded (60 seconds in all, about two
+mebibytes), and takes the bytes only where they make the word as the store makes it; the word `none` is the
+engine's catalog as it comes, taken with no request. An answer that names no word keeps what is held. A document not
+had now (the console not reached, a wait asked) is asked again when a later beat names it, never at every pass.
+
+The document is judged again on the endpoint, by the endpoint's own engine: in a child process of the agent's own
+interpreter (isolated, no shell; on Windows with no console window, held in the service's job), in a closed folder
+made for it inside the engine's home and removed after it, each added rule is made again from its answers by the
+engine's form and judged by its loader and fixture runner, and the overlay's entries are loaded with those rules as
+a watch loads them; a key the form does not know, a format not known, a place beginning with `~`, or anything the
+engine refuses refuses the whole. The judging is looked at, never waited for: the engine's watch is watched as
+before while it runs, and at its bound of 120 seconds its child is ended. Where everything is accepted, the engine's
+watch is stopped - the policy's own stop, said with both words in the next beat and not counted as a death - the
+engine's overlay file and its rules folder inside the engine's home are made equal to the policy (the folder is the
+agent's alone), the word is written, the policy's beat is taken, and the watch is started again once its heartbeat
+is no longer fresh. The held file names the folder being placed before anything is moved, so that a placing broken
+off is completed before any watch starts: a watch never starts on half a policy. Where anything is refused, nothing
+of that policy is taken, the one held stays, and the refusal is said in every beat while it stands; it is not
+judged again by the same engine. A change made to the engine's rules by another is said, and the policy held judged
+and put again. Offline, the policy held is judged with for as long as it takes; nothing waits for the console.
+
+Each policy taken or refused is a line of the endpoint's own record, policy-record.jsonl in the agent's home - the
+time, the word held before, the word, and the reason - private as the agent's other files (0600; on Windows born in
+its closed home), judged at every load, turned over at 4 MiB with one older kept: what a taken console cannot
+rewrite. `raqib2 agent status` says the policy held and a refusal that stands.
+
+Not measured: the taking of a policy by an installed service is read on GitHub's Windows machine by the rig's fourth
+part and on Linux by a test against a console on loopback with the engine's own watch; not on a machine of the field.
 
 The Settings page says every setting of the organisation and where it is set: on the console, or still the server's
 shell until P3.4 brings it to the console (the console's certificate and key, its address and port, its proxy), or

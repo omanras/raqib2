@@ -562,6 +562,35 @@ def test_the_rig_s_third_part_holds_the_measured_arguments_and_reads_its_answers
     assert windows_rig.CONSOLE_BOUND + windows_rig.SCRIPT_BOUND + windows_rig.HEARD_BOUND <= 600
 
 
+def test_the_rig_s_fourth_part_reads_what_the_endpoint_said_of_its_policy_and_its_own_record(tmp_path):
+    """ADR-0012 decisions 7, 8 (P3.3): the readings of the rig's fourth part, by their seams; its documents of the
+    console's form - a catalog rule switched off, a rule of a made-up program, and one its engine refuses."""
+    import windows_rig
+    from raqib2 import policy as endpoint_policy
+    from raqib2.server import policy as console_policy
+    word, other = "p1-0123456789ab", "p2-0123456789ab"
+    said = {"takes": True, "word": word, "off": [{"rule": "NET-TOOL", "why": "off by the policy " + word,
+                                                  "cut": False}], "refused_word": None, "refused": None}
+    assert all(good for _w, _a, good in windows_rig.policy_read(said, word))
+    assert [good for _w, _a, good in windows_rig.policy_read(dict(said, off=None), word)] == [True, True, False]
+    assert [good for _w, _a, good in windows_rig.policy_read(dict(said, word="none"), word)][1] is False
+    assert windows_rig.policy_read(None, word) == [("the endpoint said it takes policies",
+                                                    "it said nothing of policies", False)]
+    refused = dict(said, refused_word=other, refused="its engine says: NO-SUCH-RULE: no such rule")
+    assert all(good for _w, _a, good in windows_rig.policy_read(refused, word, other))
+    assert windows_rig.policy_read(said, word, other)[-1][2] is False
+    record = tmp_path / "policy-record.jsonl"
+    record.write_text('{"word": "%s", "taken": true}\n{"word": "%s", "taken": false}\n' % (word, other))
+    assert windows_rig.record_read(str(record), word, True) == ("%s taken; %s refused" % (word, other), True)
+    assert windows_rig.record_read(str(record), other, True)[1] is False
+    assert windows_rig.record_read(str(tmp_path / "none"), word, True) is None
+    doc = console_policy.beat(console_policy.added(console_policy.switched(console_policy.empty(), "NET-TOOL", "off"),
+                                                   windows_rig.MADE_UP), 10)
+    assert console_policy.form(doc) == endpoint_policy.form(doc)
+    assert windows_rig.NOT_A_RULE == endpoint_policy.canonical(endpoint_policy.form(json.loads(windows_rig.NOT_A_RULE)))
+    assert windows_rig.RECORD == "policy-record.jsonl" and windows_rig.POLICY_BOUND * 2 <= 600
+
+
 def test_the_rig_bounds_the_script_and_ends_its_console_in_words(tmp_path):
     import subprocess
     import sys
