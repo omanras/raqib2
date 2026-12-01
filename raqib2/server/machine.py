@@ -544,8 +544,10 @@ if not "%ERRORLEVEL%"=="0" goto :no_folder
 if not "%ERRORLEVEL%"=="0" goto :not_closed
 "@@SYSTEM32@@icacls.exe" "%W%" /setowner "*S-1-5-32-544" >nul
 if not "%ERRORLEVEL%"=="0" goto :not_closed
-dir /b /a "%W%" >nul 2>nul
+dir /b /a "%W%" >"%W%\listing.txt" 2>nul
+"@@SYSTEM32@@findstr.exe" /v /x /c:"listing.txt" "%W%\listing.txt" >nul
 if "%ERRORLEVEL%"=="0" goto :not_empty
+del /q "%W%\listing.txt" >nul 2>nul
 echo raqib2 add-machine: 3. @@FILES_SAID@@ written in that folder and read back
 @@CERTIFICATE_LINES@@
 >>"%W%\token.txt" echo @@TOKEN@@
@@ -586,7 +588,7 @@ echo raqib2 add-machine: refused: its folder could not be closed to the system a
 set "CODE=2"
 goto :end
 :not_empty
-echo raqib2 add-machine: refused: its new folder held something before anything was written in it - nothing was written in it
+echo raqib2 add-machine: refused: its new folder held something before the token or the certificate was written in it - neither was written
 set "CODE=2"
 goto :end
 :not_written

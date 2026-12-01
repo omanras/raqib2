@@ -27,7 +27,7 @@ ROOT = bundle.TREE
 VERSION = "1.2.3"
 TOKEN = "0123456789abcdef0123456789abcdef.Abc-_defghijklmnopqrstuvwxyz0123456789ABCDEFGH"
 DIGEST = "ab" * 32
-FIXED_DIGEST = "dc44ea7bdaafbbd199c533e86cd4802eb8bee3d900e5eebbb808d85e8bd065e1"
+FIXED_DIGEST = "2e285efa9f361596e338be67a56846048906bb9357ce48b66e47a160d04d9186"
 WINDOWS_ZIP = None   # made once by windows_zip()
 
 
@@ -73,7 +73,12 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
             '"%SystemRoot%\\System32\\icacls.exe" "%W%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" '
             '"*S-1-5-32-544:(OI)(CI)F" >nul',
             '"%SystemRoot%\\System32\\icacls.exe" "%W%" /setowner "*S-1-5-32-544" >nul',
-            'dir /b /a "%W%" >nul 2>nul',
+            # read on GitHub's Windows: `dir` of a folder that holds nothing ends with nought, so its exit says
+            # nothing; the folder's own listing is written and read - a line of it that is not the listing's own
+            # name is a thing in the folder
+            'dir /b /a "%W%" >"%W%\\listing.txt" 2>nul',
+            '"%SystemRoot%\\System32\\findstr.exe" /v /x /c:"listing.txt" "%W%\\listing.txt" >nul',
+            'del /q "%W%\\listing.txt" >nul 2>nul',
             '>>"%W%\\console.crt" echo -----BEGIN CERTIFICATE-----',
             '>>"%W%\\console.crt" echo MIIBqDCCAU2gAwIBAgIUPOFT3XXUVKd4biGMxH3InyPLrhIwCgYIKoZIzj0EAwIw',
             '>>"%W%\\console.crt" echo -----END CERTIFICATE-----',
@@ -113,6 +118,9 @@ def test_the_script_for_a_fixed_input_is_held_byte_for_byte(tmp_path):
     assert "if errorlevel" not in script.lower() and "call " not in script.lower()
     for at, line in enumerate(lines):
         if line.startswith(('"%SystemRoot%', 'mkdir ')) and "findstr.exe\" /r" not in line or line.startswith('"%W%'):
+            if '/v /x /c:"listing.txt"' in line:   # the one tool whose nought is the refusal: a line that is not
+                assert lines[at + 1] == 'if "%ERRORLEVEL%"=="0" goto :not_empty', line   # the listing's own was found
+                continue
             assert lines[at + 1] in ('if not "%ERRORLEVEL%"=="0" goto :' + lines[at + 1].split(":")[-1],
                                      'set "CODE=%ERRORLEVEL%"'), line
     assert lines[lines.index('set "CODE=%ERRORLEVEL%"') + 1] == 'if not "%CODE%"=="0" goto :not_installed'
