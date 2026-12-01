@@ -236,7 +236,9 @@ def test_agent_enrol_says_what_is_true_of_the_credential_s_file_and_status_with_
     capsys.readouterr()
     assert cli.main(["agent", "status", "--home", home]) == 2
     said = capsys.readouterr()
-    assert said.out.splitlines() == ["raqib2 agent status: not enrolled (no state file in %s)" % home], said.err
+    other = agent.interpreter_words() if agent.SYSTEM == "nt" else None   # D-11: said last where it is not the bundle's
+    assert said.out.splitlines() == ["raqib2 agent status: not enrolled (no state file in %s)" % home] + (
+        ["raqib2 agent status: %s" % other] if other else []), said.err
     _g, token = make_token(alpha["client"])
     monkeypatch.setattr(agent, "transport_for", lambda server, ca=None: wire(alpha["app"]))
     enrolled_home = str(tmp_path / "enrolled")

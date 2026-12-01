@@ -22,6 +22,11 @@ EXACT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9]+\.[0-9]+\.[0-9]+)")
 NEEDED_NOT_IMPORTED = {"python-multipart": "python_multipart"}
 
 
+# ADR-0010 C-1: the Windows service's runner and the install use the engine's measured calls to the service manager
+# and its reading of a service (raqib.winservice, raqib.winmanager), which take a service's name as a thing given
+WINDOWS = {os.path.join(ROOT, "raqib2", name) for name in ("winsvc.py", "wininstall.py")}
+
+
 def extra(name):
     with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
         return tomllib.load(handle)["project"]["optional-dependencies"][name]
@@ -56,7 +61,7 @@ def test_only_the_standard_library_is_imported_but_by_the_server(folder):
     paths = list(python_files(folder))
     assert paths
     for path in paths:
-        allowed = server_modules() | {ENGINE} if path.startswith(SERVER) else set()
+        allowed = server_modules() | {ENGINE} if path.startswith(SERVER) else {ENGINE} if path in WINDOWS else set()
         for name in imported(path):
             assert name in sys.stdlib_module_names or name in OURS or name in allowed, (path, name)
 

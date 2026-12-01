@@ -33,8 +33,52 @@ judge of any file or folder:
 
     python\python.exe app agent judge PATH [--secret]
 
-Not in this bundle yet
-----------------------
+How it is installed (ADR-0010 decision 5, Amendment C-4)
+--------------------------------------------------------
 
-The service, the install and the uninstall are the next task's (ADR-0010 A-5, P2.2). ARM64, a Windows older than
-10 and Windows Server other than GitHub's are not measured.
+In a shell opened as an administrator, from the bundle's folder:
+
+    install.cmd --server URL --token-file FILE [--ca FILE | --system-store] [--name NAME]
+    install.cmd --later
+    uninstall.cmd [--purge]
+
+Each only calls the bundle's own interpreter on its app with the arguments given (`python\python.exe app agent
+install ...`); the logic is Python, and each step is said in a line. install: the system checked (Windows, x64, an
+administrator); the state's folder Raqib2 under the folder the environment names ProgramData made with its list
+closed (the system and administrators alone) in the one call that makes it - a folder of that name there already is
+taken only where it is judged ours; the code's folder Raqib2 under the one it names ProgramFiles, with this bundle's
+python and app copied, each file held to SHA256SUMS before and after, then judged whole; the service Raqib2Agent made
+by the system's sc.exe (a process of its own, automatic, LocalSystem, its description beginning raqib2-agent/1,
+started again after a failure at 5, 30 and 300 seconds) and read back; the enrolment by the installed agent (or
+--later); the service started and read as running. At the first step that fails what was made is removed, and said.
+uninstall stops and removes the service (a service of that name without our mark is not touched) and the code, and
+leaves the state; --purge removes the state too, where it is judged ours.
+
+    python\python.exe app agent service status
+
+says the service as the system's manager reads it. The service writes what it says in service.txt in its state's
+folder (a service has no console; the one before is kept as service.before.txt).
+
+The service's command names its home (`agent service run --home "<the state's folder>"`); it reads no place from an
+environment (ADR-0010 D-8). A certificate file given by --ca is copied into the state's folder and the enrolment is
+made with that copy; the agent judges it at every load as written by the system and administrators alone (D-1).
+The engine's watch runs inside a job of the system's that ends it when the service's process ends, however that
+ends (D-2); its error stream is kept in engine-errors.txt in the engine's home, bounded, the one before kept (D-10).
+Its environment holds the system's own names for its folders and a temporary folder of its own inside the engine's
+home. What the watch sees differently when it runs as the system's account, and not as a person, is not measured.
+
+If an install or an uninstall is ended part way - a fault, or an interrupt (Ctrl+C) - what it made is removed and
+said, then the fault. If its process is killed outright, what it made stays: a second install then says to
+uninstall first, and uninstall.cmd (run from the unpacked bundle, not from the installed copy) removes the service
+and the code; uninstall.cmd --purge removes the state too. The code's folder is removed only where it holds the
+install's own mark (raqib2-install.txt).
+
+A limit (ADR-0010 C-5): a service has no console, so at a Stop the engine's watch cannot be asked to end as a
+person's interrupt asks it. The service ends it by the system's hard end (TerminateProcess): the engine's run is
+cut, not closed, and the service's words say so.
+
+Not measured
+------------
+
+ARM64, a Windows older than 10, and Windows Server other than GitHub's; a start at boot; enrolment against a console
+over a network (the field's, ADR-0010 decision 8).

@@ -3,6 +3,47 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.12.0 - 2026-12-01
+
+What is new (ADR-0010 with its Amendments C, D and E, the second of its tasks):
+- The endpoint on Windows is a service. From the unpacked bundle, by an administrator: `install.cmd --server URL
+  (--token-file FILE | --later) [--ca FILE]` makes the state's folder closed to the system and administrators in
+  the one call that makes it, copies the code and the bundle's own Python under the folder for programs with
+  every file held to the bundle's list, judges the code whole, makes the service `Raqib2Agent` (the system's
+  account, automatic, started again after a failure), enrols or waits, starts it and reads it as running. At the
+  first step that fails, what was made is removed and that is said, with the service's own number and words
+  where it refused to start. `uninstall.cmd [--purge]` stops it, waits for no process of ours, removes the
+  service and the code, and leaves the state unless asked.
+- The service's process is Raqib 2's own runner over the engine's measured calls to the service manager; nothing
+  of the engine is changed. It judges its home and its code before it says that it runs. It runs the engine's
+  host watch as a child, held in a job of the system's so that the child never outlives it, and the sender
+  beside it. `agent service status` reads the service with no rights and says its number with its words. A
+  service has no console: at a Stop the child is ended hard, its run cut and not closed.
+- A certificate file given to the install is copied into the state's folder and the endpoint is enrolled with
+  the copy; on Windows it is judged at every load. A path's kind, owner and list are read through one handle
+  that does not follow a link. A home is made closed in the one call that makes it.
+- Fixed, found on a real Windows: a private file was written there with every line's end as two bytes (since
+  0.3.0); a path that held a NUL was read up to it.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 913 tests of ours and 4687 of the engine's on SQLite, 969
+  of ours with PostgreSQL 16.
+- The gate on GitHub, asked by hand for the branch and its logs read: Linux 913 tests; Windows 784, and the
+  rig's two parts as expected.
+- The rig, on GitHub's Windows machine (Server 2025, x64), read at every run: installed with `--later`; the
+  service running, a process of its own, automatic, the system's account, our command with its home, our mark;
+  the engine's events file there and growing; `agent status`; the child ended and a new one seen after about
+  half a minute; the service's own process ended from outside, its child gone with it, the service started again
+  by the system with a new child; stopped, no process of ours left; uninstalled; the name asked again and not
+  there; `--purge` and the state gone.
+- Not measured: an enrolment from Windows against a console over a network, and lines from a Windows endpoint
+  seen on a console - the rig installs with `--later`; a start at boot; a Shutdown; a Windows for people's
+  machines (10, 11) - who owns what an administrator makes there is not measured; ARM64; what the engine's watch
+  sees as the system's account. The console does not give a command for Windows yet, and nothing holds the
+  bundle's own digest until it does (P2.3). Whoever holds the system's privilege to back up reads any file
+  whatever its list. One review, of P2.2; its fixes, and the Table's own after the readings, are read with the
+  next task's review.
+
 ## 0.11.0 - 2026-12-01
 
 What is new (ADR-0010 with its Amendments A and B, the first of its two tasks):

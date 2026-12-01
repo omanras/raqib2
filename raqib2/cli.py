@@ -144,6 +144,25 @@ def parser():
     service.add_argument("--policy", default="none", metavar="WORD", help="the policy's version it says")
     service.add_argument("--blind", action="append", metavar="TEXT", help="a thing this endpoint cannot see")
     service.add_argument("--home", **home)
+    service.add_argument("action", nargs="?", choices=("run", "status"),
+                         help="Windows (ADR-0010 C-2, C-3): run - the service's process, as the service manager runs "
+                              "it; status - the service read and said")
+    install = agent_commands.add_parser(
+        "install", help="install the endpoint on Windows (ADR-0010 C-4), from the unpacked bundle, as an administrator",
+        description="Install the endpoint on Windows: the state's folder made closed, the bundle's code copied and "
+                    "held to its list and judged, the service made and read back, the enrolment (or --later), the "
+                    "service started and read as running; at the first that fails what was made is removed.")
+    install.add_argument("--server", metavar="URL", help="the console's https address")
+    install.add_argument("--token-file", metavar="FILE", help="a file whose first line is the enrolment token")
+    install.add_argument("--later", action="store_true", help="install, and enrol later")
+    install.add_argument("--ca", metavar="FILE", help="the certificates the console's is verified by (PEM)")
+    install.add_argument("--system-store", action="store_true",
+                         help="the console is verified by this machine's own store alone")
+    install.add_argument("--name", metavar="NAME", help="the endpoint's name (the machine's own unless said)")
+    uninstall = agent_commands.add_parser(
+        "uninstall", help="uninstall the endpoint on Windows (ADR-0010 C-4), as an administrator",
+        description="Stop and remove the service (ours alone) and the code; the state is left unless --purge.")
+    uninstall.add_argument("--purge", action="store_true", help="remove the state's folder too, where it is ours")
     status = agent_commands.add_parser("status", help="say the agent's status, from its state file alone",
                                        description="Say, from the state file alone: the server and the name, "
                                                    "last sent, the server's last answer, lines waiting, the last "
@@ -171,6 +190,16 @@ def parser():
 
 def agent_main(args):
     from raqib2 import agent
+    if args.agent_command in ("install", "uninstall"):   # ADR-0010 C-4
+        from raqib2 import wininstall
+        return wininstall.main(args)
+    if args.agent_command == "service" and args.action is not None:   # ADR-0010 C-2, C-3
+        if agent.SYSTEM != "nt":
+            print("raqib2 agent service %s: Windows alone (on this system the service is `raqib2 agent service "
+                  "--home DIR`, run by systemd)" % args.action, file=sys.stderr)
+            return 2
+        from raqib2 import winsvc
+        return winsvc.main(args)
     if args.home is None:
         args.home = agent.HOME
     if args.agent_command in ("run", "service") and not 10 <= args.beat <= 3600:
@@ -476,7 +505,8 @@ def main(argv=None):
         return server_factor_key(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
         return server_own_command(args)
-    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server", "judge"):
+    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server", "judge",
+                                                         "install", "uninstall"):
         return agent_main(args)
     parser().print_help(sys.stderr)
     return 2

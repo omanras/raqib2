@@ -627,7 +627,11 @@ def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys, monk
     said = capsys.readouterr().out.splitlines()
     assert said[0] == "enrolled to %s as alpha-laptop.example" % SERVER
     assert said[2] == "the server's last answer: 200 heard at %s" % clock() and "last fault: none" in said
-    assert said[-1] == agent.NO_SERVICE   # judged: nothing is said of a protection not judged (ADR-0010)
+    # judged: nothing is said of a protection not judged (ADR-0010). D-11, read on GitHub's Windows: where the
+    # interpreter is not the bundle's own (a test's never is), status says so in a last line of its own
+    other = agent.interpreter_words() if agent.SYSTEM == "nt" else None
+    last = ["raqib2 agent status: %s" % other] if other else []
+    assert said[len(said) - len(last) - 1] == agent.NO_SERVICE and said[len(said) - len(last):] == last
 
 
 def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither_reads_a_clock():

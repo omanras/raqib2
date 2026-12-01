@@ -50,7 +50,9 @@ The service writes its word to its file SERVICE at least every KEEP_EVERY second
 can say its age and hold an old word as not known. At its own stop (SIGTERM, SIGINT or SIGHUP) the supervisor
 stops its child - SIGTERM to that one process, and SIGKILL to it after STOP_WAIT seconds - and says so: on its
 output, in its file, and in its last beat as a gap of the kind "service stopped". It never judges, and stops
-nothing but its own child (D-1). Not enrolled, it runs the engine all the same (the engine's file is the queue).
+nothing but its own child (D-1). On Windows (ADR-0010 C-5) a service has no console, so the child cannot be asked to
+end as a person's interrupt asks it: terminate() is there the system's hard end (TerminateProcess), the engine's run
+cut, not closed, and the words say so. Not enrolled, it runs the engine all the same (the engine's file is the queue).
 
 now(), mono() and sleep() are replaced by a test, with a child of the tests' own.
 """
@@ -63,6 +65,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from raqib2 import agent
@@ -137,6 +140,15 @@ def note_is_hole(text):
 TICK = 1                       # seconds between two looks at the child
 WAIT_FIRST, WAIT_MOST = 1, 60  # decision 1: the wait before a child is started again grows to a minute
 STEADY = 300                   # seconds a child lives for its next wait to begin again at the first
+HARD_END = os.name == "nt"     # ADR-0010 C-5: the child's end at a stop is the system's hard end (a test sets it)
+ERRORS_NAME, ERRORS_BEFORE = "engine-errors.txt", "engine-errors.before.txt"   # D-10: the child's error stream
+ERRORS_MOST = 1 << 20          # D-10: bytes of the child's error stream kept, at a start
+ERRORS_FULL = "\nraqib2 agent service: the engine's error stream reached its bound of %d bytes; the rest is not kept\n"
+TEMP_DIR = "tmp"               # D-10: the child's temporary folder, inside the engine's home, made closed
+WHOLE = re.compile(r"[A-Za-z]:\\[^\"%*?<>|/:]*\Z")   # a whole path of a drive, as the system names its folders
+PLAIN = re.compile(r"[A-Za-z0-9.;_-]{1,200}\Z")
+SYSTEM_NAMES = (("SystemRoot", WHOLE), ("SystemDrive", re.compile(r"[A-Za-z]:\Z")), ("ProgramData", WHOLE),
+                ("windir", WHOLE), ("ComSpec", WHOLE), ("PATHEXT", PLAIN))
 STOP_WAIT = 20                 # seconds a child is given to end after SIGTERM, at the supervisor's stop
 BATCHES = 20                   # the batches of one pass of the sender
 PASS_MOST = 10                 # A-3: seconds a pass of the sender lasts at most before it ends
@@ -152,6 +164,125 @@ WAITING = "not enrolled: the service runs the engine's watch and waits to be enr
 
 def engine_home(home):
     return os.path.join(home, ENGINE_DIR)
+
+
+def engine_temp(home):
+    return os.path.join(engine_home(home), TEMP_DIR)
+
+
+def windows_engine(home, code=None, executable=None, environ=None):
+    """ADR-0010 C-2: on Windows, (the engine's watch's command, its environment). The bundle's own interpreter given
+    the folder of our code and the word `engine` (packaging/windows/__main__.py runs the engine's own command line
+    for it), with ENGINE_COMMAND's words of the watch and the record's flag; HOME and USERPROFILE the engine's home
+    (Python reads USERPROFILE for a home on Windows), with the system's root and its folder where the environment
+    names a whole path of a drive for it, and LANG. D-10: the system's own names for its folders, each where the
+    environment gives a whole path of a drive (a drive, a plain value) for it - SystemDrive, ProgramData, windir,
+    ComSpec, PATHEXT - and TEMP and TMP a folder inside the engine's home, made closed by the service."""
+    command = [executable or sys.executable, "-I", code or agent.CODE, "engine"] + list(
+        ENGINE_COMMAND[ENGINE_COMMAND.index("watch"):]) + list(RECORD_FLAG)
+    environ = os.environ if environ is None else environ
+    place = engine_home(home)
+    env = {"HOME": place, "USERPROFILE": place, "LANG": "C.UTF-8", "TEMP": engine_temp(home),
+           "TMP": engine_temp(home)}
+    for name, form in SYSTEM_NAMES:
+        value = environ.get(name) or environ.get(name.upper())
+        if isinstance(value, str) and form.match(value) and value.isprintable():
+            env[name] = value
+    if "SystemRoot" in env:
+        root = env["SystemRoot"].rstrip("\\")
+        env["PATH"] = "%s\\System32;%s" % (root, root)
+    return command, env
+
+
+class WindowsJob:
+    """ADR-0010 D-2: one job of the system's for the service's life - its handle kept, never closed - that ends its
+    processes when the service's process ends (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): CreateJobObjectW,
+    SetInformationJobObject (JobObjectExtendedLimitInformation), AssignProcessToJobObject on the child's handle.
+    hold(child) answers None, or the fault in words; it never raises."""
+
+    KILL_ON_CLOSE, EXTENDED = 0x2000, 9
+
+    def __init__(self):
+        self.handle, self.api = None, None
+
+    def calls(self):
+        if self.api is None:
+            import ctypes
+            from ctypes import wintypes
+
+            class Basic(ctypes.Structure):
+                _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                            ("SchedulingClass", wintypes.DWORD)]
+
+            class Counters(ctypes.Structure):
+                _fields_ = [(name, ctypes.c_uint64) for name in ("ReadOperationCount", "WriteOperationCount",
+                                                                 "OtherOperationCount", "ReadTransferCount",
+                                                                 "WriteTransferCount", "OtherTransferCount")]
+
+            class Extended(ctypes.Structure):
+                _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters),
+                            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+            k32.SetInformationJobObject.restype = wintypes.BOOL
+            k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            k32.AssignProcessToJobObject.restype = wintypes.BOOL
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            self.api = (ctypes, k32, Extended)
+        return self.api
+
+    def hold(self, child):
+        try:
+            ctypes, k32, extended = self.calls()
+            if self.handle is None:
+                handle = k32.CreateJobObjectW(None, None)
+                if not handle:
+                    return "CreateJobObjectW answered %d" % ctypes.get_last_error()
+                info = extended()
+                info.BasicLimitInformation.LimitFlags = self.KILL_ON_CLOSE
+                if not k32.SetInformationJobObject(handle, self.EXTENDED, ctypes.byref(info), ctypes.sizeof(info)):
+                    error = ctypes.get_last_error()
+                    k32.CloseHandle(handle)   # a job that does not end its processes is no job of ours
+                    return "SetInformationJobObject answered %d" % error
+                self.handle = handle
+            if not k32.AssignProcessToJobObject(self.handle, int(child._handle)):
+                return "AssignProcessToJobObject answered %d" % ctypes.get_last_error()
+            return None
+        except Exception as exc:
+            return "the job could not be had (%s)" % type(exc).__name__
+
+
+def keep_errors(pipe, handle, most=None):
+    """D-10: the child's error stream into its text file, bounded by most with its last line; read to its end."""
+    most = ERRORS_MOST if most is None else most
+    size, full = 0, False
+    try:
+        while True:
+            data = pipe.read1(65536) if hasattr(pipe, "read1") else pipe.read(65536)
+            if not data:
+                break
+            if full:
+                continue
+            last = (ERRORS_FULL % most).encode("ascii")
+            if size + len(data) > most - len(last):
+                data, full = data[:max(0, most - len(last) - size)] + last, True
+            handle.write(data)
+            handle.flush()
+            size += len(data)
+    except (OSError, ValueError):
+        pass
+    finally:
+        for done in (pipe, handle):
+            try:
+                done.close()
+            except (OSError, ValueError):
+                pass
 
 
 def engine_events(home):
@@ -341,7 +472,8 @@ class Supervisor:
     """The engine's watch as a child, and the sender beside it, over one agent's home."""
 
     def __init__(self, home, command=None, environ=None, output=None, transport=None, now=None, sleep=None,
-                 out=None, beat=agent.BEAT, policy="none", blind=(), mono=None, version=None):
+                 out=None, beat=agent.BEAT, policy="none", blind=(), mono=None, version=None, job=None,
+                 errors=None):
         self.home = home
         self.command = list(command) if command else [sys.executable] + list(ENGINE_COMMAND) + list(RECORD_FLAG)
         self.environ = dict(environ) if environ is not None else {
@@ -359,6 +491,8 @@ class Supervisor:
         self.kept_at, self.cut, self.round_kept = None, False, None
         self.unread_now, self.made_transport, self.where = (False, False), transport is None, None
         self.restarts = []         # the waits kept before each start again, in order (said, and read by tests)
+        self.job = job if job is not None else (WindowsJob() if HARD_END else None)   # ADR-0010 D-2
+        self.errors, self.unended = errors, False   # D-10: the child's error stream's file; D-2: a hard end not seen
 
     # what it says
 
@@ -400,7 +534,7 @@ class Supervisor:
     def prepare(self):
         """The service's start: on Windows its code and the interpreter judged whole (ADR-0010 B-3); its home and the
         engine's made where they are not and judged - on Windows cut, and a list not read refused (B-1, B-4)."""
-        agent.code_judged()
+        agent.code_judged(say=self.say)
         for folder in (self.home, engine_home(self.home)):
             agent.home_made(folder)
 
@@ -419,14 +553,43 @@ class Supervisor:
             self.say(self.not_pin)
         else:
             self.not_pin = None
+        kept = None
+        if self.errors is not None:   # D-10: the child's error stream kept, bounded, the one before kept once
+            try:
+                try:
+                    os.replace(self.errors, os.path.join(os.path.dirname(self.errors), ERRORS_BEFORE))
+                except FileNotFoundError:
+                    pass
+                kept = open(self.errors, "xb")
+            except OSError as exc:
+                self.say("the engine's error stream is not kept: %s could not be begun (%s)" % (
+                    self.errors, type(exc).__name__))
         try:
             self.child = subprocess.Popen(command, env=self.environ, cwd=engine_home(self.home),
-                                          stdin=subprocess.DEVNULL, stdout=self.output, stderr=self.output,
+                                          stdin=subprocess.DEVNULL, stdout=self.output,
+                                          stderr=subprocess.PIPE if kept is not None else self.output,
                                           close_fds=True)
         except OSError as exc:
+            if kept is not None:
+                kept.close()
             self.child = None
             self.died(None, 0, "(%s)" % type(exc).__name__)
             return
+        if kept is not None:
+            threading.Thread(target=keep_errors, args=(self.child.stderr, kept), name="raqib2-engine-errors",
+                             daemon=True).start()
+        if self.job is not None:   # ADR-0010 D-2: no child outside a job of the system's
+            fault = self.job.hold(self.child)
+            if fault is not None:
+                child, self.child = self.child, None
+                try:
+                    child.kill()
+                    child.wait(STOP_WAIT)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                self.died(None, 0, "(it could not be held in a job of the system's that ends it with the service: "
+                                   "%s; it was ended at once)" % fault)
+                return
         self.started, self.started_wall, self.down_since = self.mono(), self.now(), None
         self.say("the engine's watch started (pid %d): %s" % (self.child.pid, " ".join(command[1:])))
         self.keep("running")
@@ -498,6 +661,15 @@ class Supervisor:
         child, self.child = self.child, None
         if child.poll() is not None:
             words = "the engine's watch had %s" % ended_words(child.returncode)
+        elif HARD_END:   # ADR-0010 C-5: on Windows terminate() is the system's hard end (TerminateProcess)
+            child.terminate()
+            deadline = self.mono() + STOP_WAIT
+            while child.poll() is None and self.mono() < deadline:
+                self.sleep(0.1)
+            self.unended = child.poll() is None   # D-2: a hard end not seen ends the service with a failure
+            words = ("the engine's watch was ended by the system's hard end (TerminateProcess): a service has no "
+                     "console to ask it to end as a person's interrupt does, so its run was cut, not closed%s" % (
+                         "" if not self.unended else "; it was NOT seen ended in %d s" % STOP_WAIT))
         else:
             child.terminate()
             deadline = self.mono() + STOP_WAIT
@@ -610,12 +782,22 @@ class Supervisor:
     # the loop
 
     def run(self, ticks=None):
-        """Until stopped (ticks bounds the looks, for a test); then the stop, said. Returns 0."""
-        self.prepare()
-        self.say("begins over %s; the engine's home is %s" % (self.home, engine_home(self.home)))
-        self.start()
+        """Until stopped (ticks bounds the looks, for a test); then the stop, said. Returns 0. D-6: its stop is looked at
+        before its judging and before a child is started; D-2: the first start looks, as look() does, whether a watch
+        still holds the home, and lies inside what ends the child."""
         done = 0
         try:
+            if not self.stopping:
+                self.prepare()
+                self.say("begins over %s; the engine's home is %s" % (self.home, engine_home(self.home)))
+            if not self.stopping:
+                _pid, fresh, words = heartbeat(engine_state(self.home), self.now())
+                if not fresh:
+                    self.start()
+                else:
+                    self.restart_at, self.down_since, self.waiting_said = self.mono(), self.now(), True
+                    self.say("a watch still holds this home (%s; the engine refuses a second watch of a home it "
+                             "holds fresh): the first start waits until its heartbeat is no longer fresh" % words)
             while not self.stopping and (ticks is None or done < ticks):
                 found = self.look()
                 force, self.cut = found or self.cut, False

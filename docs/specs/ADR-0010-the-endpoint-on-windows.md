@@ -254,3 +254,27 @@ The packet is docs/review/2026-12-01-P2.2.md. Ruled under D-17; each is the comm
 - D-12 (confirmed; Q4 to Q7, Q9, Q10, Q12, Q13; findings 19 to 23, 28, 29). As built. The commands are `agent
   install` and `agent uninstall`: decision 5's word is amended. That nothing holds the bundle's own digest yet
   is a limit until P2.3 gives the console's command.
+
+## Amendment E (the Table, 2026-12-01) - P2.2b landed and read on GitHub's Windows
+
+- E-1 (D-7 amended: who may own the state). Read on GitHub's Windows (run 46607069150): there the machine's
+  built-in administrator owns what it makes, so the state's folder the install had just made was refused at
+  `--purge` by D-7's own words. The owners of a state that is taken or purged are the system, administrators,
+  and the machine's built-in administrator - named by the text's short word and by its whole SID together; never
+  the account the command runs as, never the installer service.
+- E-2 (read there, and now held). A folder made closed in the one call has its list written `D:P(...)`;
+  `D:PAI(...)` is how the system's tool leaves one - the engine had measured both. A private file was written on
+  Windows with every line's end as two bytes, since 0.3.0: it is now written byte for byte. Two constants lost
+  in a rewrite were an error on Windows alone, in a road that never raises, so every account "could not be
+  read": a test on every system now holds that no name is used and never defined in the modules whose Windows
+  roads Linux cannot run. Where the interpreter is not the bundle's own, `status` says so last.
+- E-3 (the job, and the cut run: read). The service's own process ended from outside: its child was gone with
+  it, the system started the service again with another process, and a new child was seen. After the child alone
+  was ended, the engine's next run wrote one line of the kind hole among its lines; the rig reads the kinds, not
+  the words.
+- E-4 (P2.2b's questions). Confirmed as built. Said as limits: the child is put in its job just after it starts,
+  not before; on Linux a certificate file is not judged at each load - the install puts it where root alone
+  writes; on every system a service that starts again at once waits for the watch before it to go stale before
+  it starts a new one.
+- E-5 (the fixes are read once more). P2.2b and the Table's own fixes after the readings were not reviewed again
+  by themselves. The reviewer of P2.3 reads them.
