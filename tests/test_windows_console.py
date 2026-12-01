@@ -250,29 +250,6 @@ def test_the_build_is_given_the_windows_bundle_by_its_own_word(monkeypatch, tmp_
     assert bundle.main(["--tree", ROOT, "--out", str(tmp_path)]) == 0 and seen["windows"] is None
 
 
-def test_the_whole_server_build_says_it_carries_no_windows_bundle_and_carries_one_given(tmp_path):
-    from test_bundle import repack
-    given = tmp_path / "wheels"
-    given.mkdir()
-    for _name, _version, _role, dist in bundle.needed(ROOT)[0]:
-        repack(dist, str(given))
-    said = []
-    finals = bundle.build(ROOT, str(tmp_path / "a"), [str(given)], None, say=said.append,
-                          lock_path=str(tmp_path / "wheels.lock"))
-    assert [line for line in said if "carries no Windows endpoint's bundle" in line]
-    assert list((pathlib.Path(finals[1]) / "endpoint").glob("*.zip")) == []
-    version = bundle.version_of(ROOT)
-    path = tmp_path / (bundle.windows_name(version) + ".zip")
-    path.write_bytes(windows_zip(version))
-    said = []
-    finals = bundle.build(ROOT, str(tmp_path / "b"), [str(given)], None, say=said.append,
-                          lock_path=str(tmp_path / "wheels.lock"), windows=str(path))
-    server = pathlib.Path(finals[1])
-    assert (server / "endpoint" / path.name).read_bytes() == path.read_bytes()
-    assert "endpoint/%s" % path.name in (server / "SHA256SUMS").read_text()
-    assert [line for line in said if "the Windows endpoint's bundle, carried whole" in line]
-
-
 # --- E2, E5, F-2, F-3: "Add a machine" for Windows on the page; the bundle served; each tenant its own --------------
 
 def console_with_windows(s, tmp_path, pem=SELF, **kwargs):

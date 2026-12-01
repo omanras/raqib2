@@ -638,7 +638,10 @@ def third_part(top, place, say, run, version):
         if stand is None and s is not None and done[0] == 0:
             def read():
                 rows = s.endpoints(tenant, limit=10)
-                count = len(s.events(tenant, limit=LINES_MOST + 1))
+                # read on GitHub's Windows: the server keeps alarms alone (ADR-0009), so the lines it holds are not
+                # the lines it counted - a quiet machine's are all counted and none held. The runs' counts are read.
+                count = (sum(int(row.get("count") or 0) for row in s.runs(tenant, rows[0]["name"]))
+                         if len(rows) == 1 else 0)
                 return rows, count
             end, since = time.monotonic() + HEARD_BOUND, None
             while True:

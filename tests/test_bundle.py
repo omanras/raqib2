@@ -307,3 +307,29 @@ def test_build_sh_windows_takes_the_package_from_a_folder_or_by_fetch_and_refuse
     assert done.returncode == 2 and "%s could not be fetched from https://" % NAME in done.stderr
     # the Linux bundles are not made by --windows
     assert sorted(n for n in os.listdir(out) if not n.startswith(".")) == [top + ".zip"]
+
+
+# read on GitHub's Windows: the whole server's build takes the server's wheels as pip keeps them, which is
+# Linux's build (this file is Linux alone) - so its test of the Windows bundle carried lies here
+def test_the_whole_server_build_says_it_carries_no_windows_bundle_and_carries_one_given(tmp_path):
+    import pathlib
+    from test_windows_console import windows_zip
+    given = tmp_path / "wheels"
+    given.mkdir()
+    for _name, _version, _role, dist in bundle.needed(ROOT)[0]:
+        repack(dist, str(given))
+    said = []
+    finals = bundle.build(ROOT, str(tmp_path / "a"), [str(given)], None, say=said.append,
+                          lock_path=str(tmp_path / "wheels.lock"))
+    assert [line for line in said if "carries no Windows endpoint's bundle" in line]
+    assert list((pathlib.Path(finals[1]) / "endpoint").glob("*.zip")) == []
+    version = bundle.version_of(ROOT)
+    path = tmp_path / (bundle.windows_name(version) + ".zip")
+    path.write_bytes(windows_zip(version))
+    said = []
+    finals = bundle.build(ROOT, str(tmp_path / "b"), [str(given)], None, say=said.append,
+                          lock_path=str(tmp_path / "wheels.lock"), windows=str(path))
+    server = pathlib.Path(finals[1])
+    assert (server / "endpoint" / path.name).read_bytes() == path.read_bytes()
+    assert "endpoint/%s" % path.name in (server / "SHA256SUMS").read_text()
+    assert [line for line in said if "the Windows endpoint's bundle, carried whole" in line]
