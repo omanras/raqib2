@@ -155,3 +155,45 @@ The packet is docs/review/2026-12-01-P2.1.md. Ruled under D-17; each is the comm
 - B-10 (the store's paging; part two, finding 17). The copy's paging by two columns is written out as plain
   comparisons, so that it does not rest on a form two of the databases named may not take.
 - B-11 (confirmed; Q4, Q5, Q7, Q9, Q10, Q12 to Q15; findings 16, 18). As built.
+
+## Amendment C (the Table, 2026-12-01) - before P2.2: how the service is built
+
+Ruled under D-17; each is the commander's to overrule.
+
+- C-1 (decision 1 amended: the engine's modules are not changed). Read by the Table before P2.2: the engine's
+  service is bound to the first Raqib's name, place, mark and command, and its command asks the interpreter for
+  the engine as a module, which the package for embedding cannot give without a file of its own being changed
+  (A-1 forbids it). To make it take other names would change a great deal of code that the engine's own tests
+  hold word for word. So nothing of the engine changes. What is used of it is what already takes its name as a
+  thing given: its measured calls to the system's service manager - the control dispatcher, the handler's
+  registering, the status said, the interrupt - and its measured reading of a service with no rights.
+- C-2 (the service's process). A runner of Raqib 2's own over those calls, in the shape the engine measured: the
+  dispatcher in a second thread; in the main thread, starting is said, then the code is judged whole and the
+  homes made and judged (B-1, B-3, B-4), and only then running is said and the supervisor runs as it does on
+  Linux - the engine's host watch as a child, the sender beside it. A Stop or a Shutdown is the interrupt, and
+  the supervisor's ordinary stop. A refusal before running is said as stopped with a number of the service's
+  own, and in words in a text file in the home. A start that the service manager did not make is said and
+  nothing runs.
+- C-3 (made, read and removed). Made and removed by the system's own tool for services, called by its whole path
+  in the system's folder: a process of its own, automatic start, the system's account, its description with
+  Raqib 2's mark first, started again after a failure at the engine's measured waits (5, 30 and 300 seconds, the
+  count forgotten after an hour). Read back by the engine's measured reading: its state, its account, its start,
+  its command, its description, its actions. The command is the bundle's interpreter and the folder of our code,
+  each quoted, and it is refused where a path holds a quote, a percent sign or a character that is not
+  printable. A service of the name without the mark is not ours: nothing of it is touched.
+- C-4 (the install and the uninstall; decision 5, A-3). In Python, run by the bundle's own interpreter from the
+  unpacked bundle, by an administrator. The state's folder is made with its closed list in the one call that
+  makes it (the engine's measured call), never taken where it is there and not ours. The code is copied under
+  the folder for programs, each file held to the bundle's list, and judged whole before anything is started.
+  Then the service, the enrolment (or `--later`), the start, and its state read as running. At the first that
+  fails what was made is removed and that is said.
+- C-5 (a limit, said and read). A service has no console, so the child cannot be asked to end as a person's
+  interrupt asks it: at a Stop the supervisor ends the child by the system's hard end. The engine's run is then
+  cut, not closed. The rig reads what the next run and the console's side say of it.
+- C-6 (the rig's second part; decision 8). After the first part, on GitHub's Windows machine at every run:
+  installed with `--later`; the service read as running, automatic, the system's account, our command and mark;
+  the engine's events file under the state seen to grow; `agent status` read; the child ended and seen started
+  again; the service stopped and no process of ours left; uninstalled; the name asked again and answered as not
+  there; `--purge` and the state gone. Each line said, names masked.
+- C-7 (the order). P2.2: C-2 to C-6. P2.3: the console's command for Windows (decision 6) and the server's
+  bundle carrying the Windows endpoint's.
