@@ -197,3 +197,60 @@ Ruled under D-17; each is the commander's to overrule.
   there; `--purge` and the state gone. Each line said, names masked.
 - C-7 (the order). P2.2: C-2 to C-6. P2.3: the console's command for Windows (decision 6) and the server's
   bundle carrying the Windows endpoint's.
+
+## Amendment D (the Table, 2026-12-01) - P2.2 read on GitHub's Windows and reviewed (REDO; thirty findings, one high)
+
+Read first (runs 46595332084 and 46597216769): the service installed, ran as the system's account, its child
+ended and seen again, stopped, removed, purged; Linux 887 tests, Windows 758, the rig's two parts as expected.
+The packet is docs/review/2026-12-01-P2.2.md. Ruled under D-17; each is the commander's to overrule.
+
+- D-1 (the console's certificate is the endpoint's own; finding 1). A certificate file given to the install is
+  copied into the state's folder, as Linux's install copies it where root alone writes, and the enrolment is
+  made with that copy, named by its whole path. Where the state names such a file the agent judges it at every
+  load with its other files: written by ours alone. Whoever can write that file decides which console the
+  endpoint trusts and is sent its credential.
+- D-2 (the child does not outlive the service; finding 2). On Windows the supervisor starts the child inside a
+  job of the system's that ends its processes when the service's process ends, by the system's calls. A
+  supervisor that starts looks first whether a watch still holds the home, as it does later. The child's start
+  lies inside what ends it. A hard end not seen is said, and the service ends with a number of failure, not as
+  stopped clean. The rig reads it: the service's process ended from outside, the child gone, the service started
+  again by the system with a new child.
+- D-3 (a refusal is said where a person reads it; findings 3, 7, 8; Q1, Q3). `agent service status` says the
+  service's own number with its words. An install whose start is not read as running says that number and its
+  words and the service's text, bounded, before it undoes anything. A text file that could not be written to its
+  end has its own number.
+- D-4 (the undo runs for every way out; finding 4). Whatever ends an install or an uninstall part way - any
+  fault, an interrupt - what was made is removed and that is said, and the fault is said after. What a kill
+  leaves is said in the bundle's words: a second install says to uninstall first, and uninstall recovers it.
+- D-5 (the rig's readings; findings 5, 6). A reading that failed is never read as none. Every line is said.
+  C-5's reading is built: after the child is ended, the rig says what the service's text and the engine's next
+  run say of the run that was cut.
+- D-6 (the stop; findings 9, 10, 18). A Stop sets the supervisor's stop itself as well as by the interrupt. The
+  supervisor looks at its stop before it starts a child, and a refusal at its own judging has its own number.
+  While it judges, the service says that it is still starting, as the engine's does; the wait it tells for
+  stopping covers what stopping may take.
+- D-7 (a state's folder that is there already; finding 11). Taken only where it is a folder, not a file or a
+  link, owned by the system or administrators alone, its list closed and cut, and everything beneath it judged
+  the same way. Else refused, nothing made.
+- D-8 (the places and the arguments; findings 12, 13). The service is told its home by the install, in its
+  command, and does not read it again from an environment. A path's part that ends in a space or a dot, holds a
+  colon past the drive's, or one of the characters the system keeps for itself, is refused. A name is passed in
+  the one-item form, the events file as the service's own, and what is done with `--system-store` is said.
+- D-9 (the uninstall, and true words; findings 14 to 17). The uninstall stops the service, waits for no process
+  of ours, and only then removes the service and the code; run from the installed copy it refuses in words. The
+  code's folder is removed only where it holds the install's own mark and is a folder, not a link. A process it
+  could not read is counted and said. An undo says what it did, never more. Files the bundle's list does not
+  name are called that, and not copied.
+- D-10 (the child's words and its environment; Q2, Q11). The child's error stream is kept in a bounded text file
+  in the engine's home. The child is given the system's own names for the system's folders, and a temporary
+  folder inside the engine's home, not one that others can write. What the watch sees differently as the system
+  is not measured, and said.
+- D-11 (one handle; part two, findings 24 to 27, 30). A path's kind, owner and list are read through one handle
+  that does not follow a link, as the engine's measured reading does. A folder of the code that cannot be listed
+  is a refusal. A home the agent makes on Windows is made closed in the one call that makes it; nothing is left
+  where that fails. An enrolment that fails after the server issued a credential always says that it must be
+  withdrawn, and says truly whether the file was removed. Where the interpreter that runs the code is not the
+  bundle's, that is said.
+- D-12 (confirmed; Q4 to Q7, Q9, Q10, Q12, Q13; findings 19 to 23, 28, 29). As built. The commands are `agent
+  install` and `agent uninstall`: decision 5's word is amended. That nothing holds the bundle's own digest yet
+  is a limit until P2.3 gives the console's command.
