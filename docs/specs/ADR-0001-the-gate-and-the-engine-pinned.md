@@ -199,3 +199,30 @@ measured on Python 3.13 only while CI uses 3.12.
   installers - is not called working on Windows or macOS before it is read there. FOR: the product is built now
   and nothing is claimed that was not read. MUST NOT TOUCH: the first run of CI, when it can run, is read whole
   and what it refuses is fixed before any new merge.
+
+## Amendment D (the Table, 2026-12-01) - GitHub runs again: main read red on three systems
+
+- D-1 (what was read). GitHub ran the gate again on 2026-12-01, the first time since the engine was brought in.
+  main was red on all three systems: one test on Linux, ten on macOS, sixteen on Windows. None is a fault the
+  gate could see in the Table's own environment. Nothing of 0.6.0 to 0.9.0 had been read on Windows or macOS
+  before, and their changelogs said so.
+- D-2 (macOS). The macOS job is taken out of the workflow (D-18); it returns with macOS.
+- D-3 (when the workflow runs). At a push to main, and when asked by hand for a branch - which is how a branch
+  is read before its merge. Not at every push to a branch. Taken under D-17, for the minutes: a Windows minute
+  is counted as two, and in November the runs were refused for the account's limit.
+- D-4 (the gate's own tests). A test of the gate says which system it speaks of: each has its case for Linux and
+  its case for another system, and none holds Linux's line on Windows.
+- D-5 (the install with the real Python). Where the Python the test finds can be written by others than root,
+  the install's refusal is the right answer, and the test holds it in the install's own words; where it is
+  root's, the test holds the whole install. The Linux job gives the test the system's own Python where one fits,
+  so that the whole install is read on GitHub too; where none fits, that is said.
+- D-6 (Windows). The server is not built for Windows (ADR-0005). Its tests that hold a fact of POSIX - a file's
+  mode, an open input read as a file - are in the gate's list of Linux alone, and the gate's line says so. The
+  agent is for Windows: what it says of itself there today is held by tests of Windows's own. What it cannot
+  judge there yet - who may write its home and its files, who may read its credential - is not passed in silence
+  (rule 4): on Windows the agent says, in its status and to the console, that its files' protection was not
+  judged, until the task of the endpoint on Windows judges it by the system's own access lists.
+- D-7 (carried). ADR-0009 Amendment B-1: a line that says `alarm: true` is an alarm of its endpoint whatever its
+  kind.
+- D-8 (the field's word for this task). The gate's run on GitHub, asked by hand for the branch, read green on
+  Linux and on Windows by the Table, its logs read and not assumed.
