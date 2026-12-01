@@ -79,3 +79,30 @@ files.
 The status app and the notice to the person (D-6, O-6); blocking (O-1); signed packages and updates (D-19, Phase
 2); ARM64; a Windows older than 10, and Windows Server, said as not measured; the engine's network watching by
 the system's tracing (etwnet), which stays as the engine has it.
+
+## Amendment A (the Table, 2026-12-01) - measured on GitHub's Windows machine; what follows
+
+The reading is docs/measurements/2026-12-01-windows-runner.md.
+
+- A-1 (decision 4 stands, measured). The package is python.org's for x64 at 3.13.17, held by its digest in a
+  lock file of the Windows packaging. It is run as it comes on the folder of our code; nothing is installed into
+  it and no file of its own is changed. It has no pip: the build lays the agent's and the engine's code out
+  unpacked in the bundle, each file with its digest in the bundle's list, and the install copies and checks
+  them.
+- A-2 (decision 3: how a list is judged). Read by the system's calls as text and parsed by code of ours that is
+  tested on every system against the texts measured. Refused, in words: an owner that is not the system,
+  administrators or the system's installer service; no list at all; an entry in force on the thing itself (not
+  inherit-only) that allows anyone else to write, append, delete, or change the list or the owner; for the
+  credential and the state, one that allows anyone else to read; anything the parser does not know. An entry
+  that denies loosens nothing.
+- A-3 (decision 2: the state's folder is made, never taken). Ordinary users can add folders under the folder for
+  programs' data (measured). So the install makes `Raqib2` there itself, with inheritance cut and the system and
+  administrators alone, and where a folder of that name is there already and is not its own by A-2's judgement,
+  it refuses and makes nothing.
+- A-4 (decision 7). The interfaces are read by the system's call from the standard library, not by PowerShell (3
+  s a reading, measured).
+- A-5 (the order of building). P2.1: the judge of lists and the agent's use of it on Windows, the identity on
+  Windows, the Windows bundle and its lock, and the first part of the rig (the bundle built on GitHub's Windows
+  machine, unpacked, its own Python saying the agent's version and status, a folder made and judged). P2.2: the
+  service by the engine's measured code, the install and the uninstall, the rest of the rig, and the console's
+  command for Windows.
