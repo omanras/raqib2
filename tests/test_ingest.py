@@ -185,7 +185,7 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         listed = c.get("/enrolment").text
         assert words.token_left(1, 1) in listed and token not in listed   # shown once
         one, events = enrolled(tmp_path, application, token)
-        if agent.protection_judged():   # this system's own (ADR-0001 D-6): POSIX modes where they are judged
+        if os.name != "nt":   # this system's own (ADR-0001 D-6): POSIX modes where the system has them
             for name in (agent.CREDENTIAL, agent.STATE):
                 assert stat.S_IMODE(os.stat(one.path(name)).st_mode) == 0o600, name
         credential = one.credential()
@@ -200,8 +200,8 @@ def test_enrol_send_lines_the_engine_wrote_and_see_them_on_the_endpoint_page(url
         page = c.get("/endpoint?name=alpha-laptop.example").text
         assert "alpha finding summary 0" in page and "alpha hole detail" in page and words.CREDENTIAL_GOOD in page
         assert agent.system() in page and words.STATES["active"] in page
-        # ADR-0001 D-6: on Windows its files' protection is not judged, and the page says what the agent said
-        assert (agent.PROTECTION_NOT_JUDGED in page) is (not agent.protection_judged())
+        # ADR-0010 decision 3: judged on every system (on Windows by the lists); nothing is said as not judged
+        assert agent.PROTECTION_NOT_JUDGED not in page
         assert "alpha finding summary 0" in c.get("/findings").text
         record = [r["what"] for r in s.record(tenant)]
         assert any(w.startswith("enrolment token made: ") for w in record)
@@ -613,7 +613,10 @@ def test_the_agent_sends_to_https_alone_and_plain_http_to_a_loopback_address(mon
 @pytest.mark.parametrize("system", [None, "nt"], ids=["this-system", "windows"])
 def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys, monkeypatch, system):
     if system is not None:   # ADR-0001 D-6: Windows, as the agent reads its system, read on every system
+        from test_winlist import CUT, filled
         monkeypatch.setattr(agent, "SYSTEM", system)
+        if os.name != "nt":   # ADR-0010 decision 3: the lists it reads, a cut folder's (Windows reads its own)
+            monkeypatch.setattr(agent, "READ_LIST", lambda path: (filled(CUT), None))
     _g, token = make_token(alpha["client"])
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
     write(events, clock, "alpha-run", count=2)
@@ -625,8 +628,7 @@ def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys, monk
     said = capsys.readouterr().out.splitlines()
     assert said[0] == "enrolled to %s as alpha-laptop.example" % SERVER
     assert said[2] == "the server's last answer: 200 heard at %s" % clock() and "last fault: none" in said
-    after = [] if agent.protection_judged() else [agent.PROTECTION_NOT_JUDGED]   # Windows says it, last
-    assert said[len(said) - len(after):] == after and said[-1 - len(after)] == agent.NO_SERVICE
+    assert said[-1] == agent.NO_SERVICE   # judged: nothing is said of a protection not judged (ADR-0010)
 
 
 def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither_reads_a_clock():
@@ -663,9 +665,20 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     reads = [(f.name, n.attr) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
              if isinstance(n, ast.Attribute) and n.attr in ("time", "monotonic", "sleep", "perf_counter")]
     assert reads == [("now", "time"), ("sleep", "sleep")]
-    assert not [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("raqib")]
-    assert not [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
-                if a.name.startswith(("raqib", "raqib2"))]   # finding 16: a plain import of either, caught too
+    # ADR-0010 decision 3: of ours it imports the judge of lists alone (raqib2/winlist.py), which imports nothing of
+    # ours: nothing of the engine or of the server
+    ours = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+            and (n.module or "").startswith("raqib")]
+    assert ours == [("raqib2", ["winlist", "winnet"])]   # and the reading of Windows' adapters (ADR-0010 dec. 7)
+    others = []
+    for name in ("winlist.py", "winnet.py"):
+        with open(os.path.join(ROOT, "raqib2", name), encoding="ascii") as handle:
+            others.append(ast.parse(handle.read()))
+        assert not [n for n in ast.walk(others[-1]) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith(
+            "raqib")]
+    for one in [tree] + others:
+        assert not [a.name for n in ast.walk(one) if isinstance(n, ast.Import) for a in n.names
+                    if a.name.startswith(("raqib", "raqib2"))]   # finding 16: a plain import of either, caught too
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                 and n.value.startswith("raqib2.server")]
 

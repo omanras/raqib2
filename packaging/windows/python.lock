@@ -1,0 +1,4 @@
+# python.org's package for embedding, for x64, that the Windows bundle carries (ADR-0010 decision 4, A-1): its file
+# name, its version and its sha256, as GitHub's Windows machine read it (docs/measurements/2026-12-01-windows-runner.md,
+# its first line A). tools/build.sh --windows takes it from a folder given or by --fetch, and refuses one that differs.
+python-3.13.17-embed-amd64.zip 3.13.17 9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38

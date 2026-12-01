@@ -1,6 +1,7 @@
 """The workflow of decision 6, A-11 and Amendment D (D-2, D-3), read by its lines (the standard library has no YAML reader), and
 pyproject.toml's `test` extra; the install line reads the `server` extra too (ADR-0002, decision 7)."""
 
+import hashlib
 import importlib.metadata
 import os
 import re
@@ -185,3 +186,68 @@ def test_pyproject_names_pytest_at_one_exact_version_the_one_running():
     assert match.group(1) == pytest.__version__
     assert others == ["httpx==0.29.0"]   # the test client's own (ADR-0003); the only other line
     assert importlib.metadata.version("httpx") == "0.29.0"   # the one installed (ADR-0003 B-12)
+
+
+# --- ADR-0010 A-5: the rig's first part, in the Windows job after the gate ----------------------------------------
+
+BUILD_WINDOWS = "run: PYTHON=python sh tools/build.sh --windows --fetch"
+RIG = "run: python tests/windows_rig.py"
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate_as_it_is(name):
+    lines = jobs()[name]
+    if name != "windows":
+        assert BUILD_WINDOWS not in lines and RIG not in lines and "windows_rig" not in " ".join(lines)
+        return
+    gate_run = lines.index(GATE)
+    assert lines[gate_run + 1:] == [
+        "- name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)",
+        BUILD_WINDOWS,
+        "- name: The rig's first part - the bundle unpacked and run by its own Python, two folders cut and judged "
+        "(ADR-0010 A-5)",
+        RIG]
+    assert lines[gate_run - 1] == "- name: The gate"   # the gate's step as it was
+    assert not [line for line in lines if line.startswith("shell:")] and block("defaults") == [
+        "  run:", "    shell: bash"]
+
+
+def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured():
+    import windows_rig
+    from raqib2 import winlist
+    from test_winlist import CUT, USERS_MODIFY, filled
+    cut = filled(CUT)
+    assert windows_rig.cut_judged({"text": cut, "fault": None, "place": winlist.judge(cut),
+                                   "secret": winlist.judge(cut, True)})
+    said = winlist.judge(USERS_MODIFY)
+    assert windows_rig.users_judged({"text": USERS_MODIFY, "fault": None, "place": said, "secret": None})
+    assert not windows_rig.users_judged({"fault": None, "place": None})
+    assert not windows_rig.cut_judged({"fault": None, "place": said, "secret": said})
+    assert not windows_rig.cut_judged({"fault": "GetNamedSecurityInfoW answered 5", "place": None, "secret": None})
+    assert windows_rig.CUT == ["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]
+    assert windows_rig.USERS_MODIFY == ["/grant", "*S-1-5-32-545:(OI)(CI)M"]
+    assert windows_rig.version_said(0, "raqib2 1.2.3\n", "1.2.3") and not windows_rig.version_said(1, "", "1.2.3")
+    home = os.path.join("x", "home")
+    assert windows_rig.status_said(2, "raqib2 agent status: not enrolled (no state file in %s)\n" % home, home)
+    assert not windows_rig.status_said(0, "enrolled to x\n", home)
+
+
+def test_the_rig_prints_no_user_host_or_machine_part_of_a_sid():
+    import windows_rig
+    place = "C:\\Users\\user\\AppData\\Local\\Temp\\raqib2-rig-abc"
+    text = ("processed file: %s\\cut ; O:BAG:S-1-5-21-%s-513D:P ; D:/Users/Public/x ; at ONE-MACHINE for "
+            "Someone" % (place, "-".join(["1000000001", "1000000002", "1000000003"])))
+    said = windows_rig.mask(text, (place,), {"COMPUTERNAME": "ONE-MACHINE", "USERNAME": "someone", "USERDOMAIN": "x"})
+    assert said == ("processed file: <the rig's folder>\\cut ; O:BAG:S-1-5-21-<a machine>-513D:P ; "
+                    "D:/Users/<a user>/x ; at <a name> for <a name>")
+
+
+def test_the_rig_reads_the_bundle_s_files_against_its_own_list(tmp_path):
+    import windows_rig
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "a.py").write_bytes(b"a\n")
+    (tmp_path / "SHA256SUMS").write_text("%s  app/a.py\n" % hashlib.sha256(b"a\n").hexdigest())
+    assert windows_rig.sums_held(str(tmp_path)) == []
+    (tmp_path / "planted.pth").write_bytes(b"")
+    (tmp_path / "app" / "a.py").write_bytes(b"b\n")
+    assert windows_rig.sums_held(str(tmp_path)) == ["not listed: planted.pth", "differs: app/a.py"]

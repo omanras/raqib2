@@ -14,17 +14,25 @@
 # x86_64; the build then holds each against its line in the lock file (packaging/linux/wheels.lock), refuses
 # one that differs, and writes a line for one that has none. The engine is never fetched. The work is
 # raqib2/bundle.py's, the standard library alone; nothing is installed.
+#
+#   PYTHON=python3 tools/build.sh --windows [--fetch | --package DIR...] [--out DIR] [--python-lock FILE]
+#
+# ADR-0010 decision 4, A-1: the Windows endpoint's bundle, dist/raqib2-<version>-windows-agent-x64.zip, made on any
+# system. python.org's package for embedding is taken from a folder given, or with --fetch by curl from python.org
+# (the address said by raqib2/bundle.py from packaging/windows/python.lock: https alone, its one network act); the
+# build refuses a package whose sha256 is not its lock line. Nothing is installed; the Linux bundles are untouched.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 tree=$(dirname -- "$here")
 python=${PYTHON:-python3}
 
-fetch="" target="" out="" cache_given=""
+fetch="" target="" out="" cache_given="" windows="" python_lock=""
 for word in "$@"; do
     case "$word" in
         --fetch) fetch=1 ;;
         --pip-cache) cache_given=1 ;;
+        --windows) windows=1 ;;
     esac
 done
 set -- "$@" --end-of-words
@@ -33,11 +41,38 @@ while [ "$1" != --end-of-words ]; do
         --fetch) shift; continue ;;
         --python) [ "$#" -ge 3 ] || { echo "tools/build.sh: refused: --python X.Y" >&2; exit 2; }; target=$2 ;;
         --out) [ "$#" -ge 3 ] || { echo "tools/build.sh: refused: --out DIR" >&2; exit 2; }; out=$2 ;;
+        --python-lock) [ "$#" -ge 3 ] || { echo "tools/build.sh: refused: --python-lock FILE" >&2; exit 2; }
+            python_lock=$2 ;;
     esac
     set -- "$@" "$1"
     shift
 done
 shift
+
+if [ -n "$windows" ]; then
+    if [ -n "$fetch" ]; then
+        if [ -n "$python_lock" ]; then
+            said=$("$python" -I "$tree/raqib2/bundle.py" --tree "$tree" --windows --address --python-lock "$python_lock")
+        else
+            said=$("$python" -I "$tree/raqib2/bundle.py" --tree "$tree" --windows --address)
+        fi
+        name=${said%% *}
+        address=${said#* }
+        case "$name" in *[!A-Za-z0-9._-]*|'') echo "tools/build.sh: refused: $name" >&2; exit 2 ;; esac
+        case "$address" in https://*) ;; *) echo "tools/build.sh: refused: $address" >&2; exit 2 ;; esac
+        case "$address" in *[!A-Za-z0-9._/:-]*) echo "tools/build.sh: refused: $address" >&2; exit 2 ;; esac
+        dest="${out:-$tree/dist}/.fetched-windows"
+        mkdir -p "$dest"
+        rm -f "$dest/$name"
+        if ! curl --fail --silent --show-error --location --proto =https --proto-redir =https --max-time 300 \
+            --output "$dest/$name" "$address"; then
+            echo "tools/build.sh: refused: $name could not be fetched from $address" >&2
+            exit 2
+        fi
+        set -- "$@" --fetched "$dest"
+    fi
+    exec "$python" -I "$tree/raqib2/bundle.py" --tree "$tree" "$@"
+fi
 
 cache=""
 if [ -z "$cache_given" ]; then

@@ -24,6 +24,14 @@ that has no line yet is given one, written to the lock file once both bundles ar
 taken from the index nor from a Python: its wheel is built here from engine/, as raqib2's is from the tree
 (ADR-0006 A-4). Where a wheel cannot be had, the build stops and names it, and leaves no
 bundle half made.
+
+ADR-0010 decision 4, Amendment A-1: `tools/build.sh --windows` makes the Windows endpoint's bundle apart, on any
+system: dist/raqib2-<version>-windows-agent-x64.zip (build_windows). python.org's package for embedding, named with
+its version and sha256 in packaging/windows/python.lock, is taken from a folder given (--package DIR) or from the
+folder tools/build.sh --windows --fetch filled from python.org (the one network act, by curl in tools/build.sh, not
+here); one whose digest differs is refused. It is unpacked as it comes under python/; raqib2's agent-side code and
+the engine's package (its wheel, built here from engine/, unpacked) lie under app/ with packaging/windows/__main__.py.
+No pip, no venv, and no file an interpreter reads at its start is written.
 """
 
 import argparse
@@ -588,8 +596,158 @@ def build(tree, out, folders=(), pip_cache=None, find=importlib.metadata.distrib
     return tuple(finals)
 
 
+# the Windows endpoint's bundle (ADR-0010 decision 4, Amendment A-1)
+
+WINDOWS = ("packaging", "windows")
+PYTHON_LOCK = WINDOWS + ("python.lock",)
+WINDOWS_MAIN = "__main__.py"
+WINDOWS_MACHINE = "x64"
+PYTHON_LOCK_LINE = re.compile(r"(python-([0-9]+\.[0-9]+\.[0-9]+)-embed-amd64\.zip) ([0-9]+\.[0-9]+\.[0-9]+) "
+                              r"([0-9a-f]{64})\Z")
+PYTHON_ORG = ("www", "python", "org")   # python.org's own host, said in parts (the address is made, not written)
+PACKAGE_MOST = 64 * 1024 * 1024         # the bytes of the package, and of all it unpacks to, at most
+MEMBER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*\Z")
+
+
+def python_lock_read(path):
+    """(the package's file name, its version, its sha256) of packaging/windows/python.lock: one line of its form,
+    the version in the name its own; anything else stops the build."""
+    found = []
+    with open(path, encoding="ascii") as handle:
+        for n, line in enumerate(handle, 1):
+            line = line.rstrip("\n")
+            if not line or line.startswith("#"):
+                continue
+            match = PYTHON_LOCK_LINE.match(line)
+            if not match or match.group(2) != match.group(3):
+                raise Refused("the lock file %s, line %d, is not of the form `python-X.Y.Z-embed-amd64.zip X.Y.Z "
+                              "sha256`" % (path, n))
+            found.append((match.group(1), match.group(3), match.group(4)))
+    if len(found) != 1:
+        raise Refused("the lock file %s holds %d lines of a package, not one" % (path, len(found)))
+    return found[0]
+
+
+def package_address(name, version):
+    """Where --fetch takes the package from: python.org's ftp/python/<version>/<name>, by https."""
+    return "https" + "://" + ".".join(PYTHON_ORG) + "/ftp/python/%s/%s" % (version, name)
+
+
+def windows_name(version):
+    return "raqib2-%s-windows-agent-%s" % (version, WINDOWS_MACHINE)
+
+
+def agent_side(tree):
+    """raqib2's agent-side code: its modules at the package's top, not the server's."""
+    return [rel for rel in own_files(tree) if rel.count("/") == 1 and rel.endswith(".py")]
+
+
+def unpack_package(path, folder):
+    """The package's members written under folder as they come: each a plain file of a plain name, no folder, no
+    link, the bytes its own (the archive's own check of each); returns their names."""
+    names, total = [], 0
+    with zipfile.ZipFile(path) as package:
+        for info in package.infolist():
+            kind = (info.external_attr >> 16) & 0o170000
+            if info.is_dir() or not MEMBER.match(info.filename) or kind not in (0, 0o100000):
+                raise Refused("the package's member %r is not a plain file of a plain name: refused" %
+                              info.filename[:80])
+            total += info.file_size
+            if total > PACKAGE_MOST:
+                raise Refused("the package unpacks to more than %d bytes: refused" % PACKAGE_MOST)
+            target = os.path.join(folder, info.filename)
+            with package.open(info) as source, open(target, "xb") as handle:
+                shutil.copyfileobj(source, handle)
+            names.append(info.filename)
+    return names
+
+
+def zip_folder(folder, top, path):
+    """The folder as one zip under the name top: its files in order, of a fixed time and mode."""
+    with zipfile.ZipFile(path, "w") as archive:
+        found = []
+        for base, folders, names in os.walk(folder):
+            folders.sort()
+            for name in names:
+                full = os.path.join(base, name)
+                found.append((top + "/" + os.path.relpath(full, folder).replace(os.sep, "/"), full))
+        for name, full in sorted(found):
+            with open(full, "rb") as handle:
+                archive.writestr(*entry(name, handle.read()))
+
+
+def build_windows(tree, out, folders=(), fetched=None, lock_path=None, say=print):
+    """dist/raqib2-<version>-windows-agent-x64.zip, whole or not at all: the package (its digest its lock line)
+    unpacked as it comes under python/, raqib2's agent-side code and the engine's package unpacked under app/ with
+    our __main__.py, TARGET, README and SHA256SUMS of every file. Returns its path."""
+    version = version_of(tree)
+    name, python_version, digest = python_lock_read(lock_path or os.path.join(tree, *PYTHON_LOCK))
+    places = [(folder, "the folder given") for folder in folders]
+    if fetched:
+        places.append((fetched, "the folder tools/build.sh --fetch filled"))
+    found = [(os.path.join(folder, name), where) for folder, where in places
+             if os.path.isfile(os.path.join(folder, name))]
+    if not found:
+        raise Refused("no %s could be had: give the folder that holds it by --package DIR, or build with --fetch"
+                      % name)
+    path, where = found[0]
+    if os.path.getsize(path) > PACKAGE_MOST:
+        raise Refused("%s (%s) is larger than %d bytes: refused" % (name, where, PACKAGE_MOST))
+    got = digest_of(path)
+    if got != digest:
+        raise Refused("%s (%s) differs from its line in the lock file: its sha256 is %s, not %s: refused" % (
+            name, where, got, digest))
+    say("python.org's package for embedding: %s, from %s, its sha256 its lock line" % (name, where))
+    top = windows_name(version)
+    os.makedirs(out, exist_ok=True)
+    final, work = os.path.join(out, top + ".zip"), os.path.join(out, top + ".partial")
+    try:
+        shutil.rmtree(work, ignore_errors=True)
+        here = os.path.join(work, top)
+        for part in ("python", "app"):
+            os.makedirs(os.path.join(here, part))
+        members = unpack_package(path, os.path.join(here, "python"))
+        say("python/: the package's %d files, as they come" % len(members))
+        for rel in agent_side(tree):
+            os.makedirs(os.path.join(here, "app", "raqib2"), exist_ok=True)
+            shutil.copyfile(os.path.join(tree, *rel.split("/")), os.path.join(here, "app", *rel.split("/")))
+        wheel = make_engine_wheel(tree, work)
+        with zipfile.ZipFile(wheel) as archive:
+            for member in archive.infolist():
+                target = os.path.join(here, "app", *member.filename.split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "xb") as handle:
+                    handle.write(archive.read(member))
+        os.unlink(wheel)
+        shutil.copyfile(os.path.join(tree, *WINDOWS, WINDOWS_MAIN), os.path.join(here, "app", WINDOWS_MAIN))
+        say("app/: raqib2's agent-side code (%d files), the engine's package %s, and our %s" % (
+            len(agent_side(tree)), engine_version_of(tree), WINDOWS_MAIN))
+        shutil.copyfile(os.path.join(tree, *WINDOWS, README), os.path.join(here, README))
+        with open(os.path.join(here, TARGET), "w", encoding="ascii", newline="\n") as handle:
+            handle.write("agent windows %s python %s\n" % (WINDOWS_MACHINE, python_version))
+        write_sums(here)
+        zip_folder(here, top, final + ".partial")
+        os.replace(final + ".partial", final)
+    except BaseException:
+        if os.path.lexists(final + ".partial"):
+            os.unlink(final + ".partial")
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    say("the bundle: %s (no signature: D-19)" % final)
+    return final
+
+
 def main(argv=None):
-    top = argparse.ArgumentParser(prog="tools/build.sh", description="Make the two bundles of ADR-0005.")
+    top = argparse.ArgumentParser(prog="tools/build.sh", description="Make the two bundles of ADR-0005, or with "
+                                  "--windows the Windows endpoint's bundle of ADR-0010.")
+    top.add_argument("--windows", action="store_true", help="the Windows endpoint's bundle (ADR-0010 A-1)")
+    top.add_argument("--package", action="append", default=[], metavar="DIR",
+                     help="with --windows: a folder that holds python.org's package for embedding")
+    top.add_argument("--python-lock", metavar="FILE", help="with --windows: the package's lock file (default: "
+                     "packaging/windows/python.lock)")
+    top.add_argument("--address", action="store_true",
+                     help="with --windows: say the package's file name and the address --fetch takes it from, and end")
     top.add_argument("--tree", default=TREE, metavar="DIR", help="the tree built (default: this one)")
     top.add_argument("--out", metavar="DIR", help="where the bundles are made (default: dist/ in the tree)")
     top.add_argument("--wheels", action="append", default=[], metavar="DIR", help="a folder of wheels to take from")
@@ -600,6 +758,14 @@ def main(argv=None):
     top.add_argument("--needed", action="store_true", help="say name==version of what --fetch asks, and end")
     args = top.parse_args(argv)
     try:
+        if args.windows:
+            if args.address:
+                name, version, _digest = python_lock_read(args.python_lock or os.path.join(args.tree, *PYTHON_LOCK))
+                print("%s %s" % (name, package_address(name, version)))
+                return 0
+            build_windows(args.tree, args.out or os.path.join(args.tree, "dist"), args.package,
+                          fetched=args.fetched, lock_path=args.python_lock)
+            return 0
         if args.needed:
             print("\n".join(needed_from_index(args.tree)))
             return 0

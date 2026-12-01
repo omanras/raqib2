@@ -10,7 +10,7 @@ import gate
 
 # ADR-0005 A-9: collected on Linux alone; the gate says so in its own line of what was not seen.
 collect_ignore = [] if gate.linux_alone_line() is None else [path.split("/", 1)[1] for path in gate.LINUX_ALONE]
-from raqib2 import engine
+from raqib2 import agent, engine
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORDS = gate.Words(engine.REPOSITORY, engine.COMMIT, engine.VERSION)
@@ -78,6 +78,20 @@ class StandIn:
         if self._others is None:
             raise gate.Unknown("its distributions cannot be read (a stand-in)")
         return list(self._others)
+
+
+@pytest.fixture(scope="session")
+def code_folder(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("agent-code"))
+
+
+@pytest.fixture(autouse=True)
+def agent_code(code_folder, monkeypatch):
+    """ADR-0010 decision 3: on Windows the agent judges the folder its code is imported from. In the tests that is
+    this checkout, whose list is the runner's, no place of the agent's (not measured): every test gives the agent a
+    code folder of the tests' own, made as a temporary folder is (on Windows by the system's own reading, judged as
+    any other); the tests that speak of the code's folder set their own."""
+    monkeypatch.setattr(agent, "CODE", code_folder)
 
 
 @pytest.fixture
