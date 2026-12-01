@@ -154,6 +154,7 @@ def everything(s, tenant):
             "findings": s.findings(tenant), "runs": [s.runs(tenant, e["name"]) for e in s.endpoints(tenant)],
             "credential": s.credential_of(tenant, s.endpoints(tenant)[0]["name"])
             if s.endpoints(tenant) else None,
+            "groups": s.group_list(tenant),   # ADR-0012
             "counts": [s.copy_count(tenant, t) for t in store.ORDER],
             "rows": [s.copy_rows(tenant, t) for t in store.ORDER]}
 

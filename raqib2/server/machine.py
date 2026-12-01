@@ -549,7 +549,10 @@ if not "%ERRORLEVEL%"=="0" goto :not_closed
 "@@SYSTEM32@@icacls.exe" "%W%" /setowner "*S-1-5-32-544" >nul
 if not "%ERRORLEVEL%"=="0" goto :not_closed
 dir /b /a "%W%" >"%W%\listing.txt" 2>nul
+if not "%ERRORLEVEL%"=="0" goto :not_empty
 if not exist "%W%\listing.txt" goto :not_empty
+"@@SYSTEM32@@findstr.exe" /x /c:"listing.txt" "%W%\listing.txt" >nul
+if not "%ERRORLEVEL%"=="0" goto :not_empty
 "@@SYSTEM32@@findstr.exe" /v /x /c:"listing.txt" "%W%\listing.txt" >nul
 if not "%ERRORLEVEL%"=="1" goto :not_empty
 del /q "%W%\listing.txt" >nul 2>nul

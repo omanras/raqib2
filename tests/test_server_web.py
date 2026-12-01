@@ -28,7 +28,8 @@ TEMPLATES = os.path.join(SERVER, "templates")
 STYLESHEET = os.path.join(SERVER, "static", "console.css")
 HTTP, HTTPS = "http://console.example", "https://console.example"
 PASSWORD = "a long password of the tests"
-PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example", "/enrolment")
+PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example", "/enrolment",
+         "/groups", "/group?id=" + "0" * 32, "/settings")   # ADR-0012: the groups, the group all, the settings
 FORM = re.compile(r'name="form" value="([^"]+)"')
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 LT, GT, QUOTE = chr(60), chr(62), chr(34)
@@ -876,7 +877,9 @@ def test_every_state_is_a_word_beside_its_colour():
     for name, text in templates():
         for match in re.finditer(r'class="state state-([^"]+)">([^<]*)<', text):
             assert "w.STATES" in match.group(2), (name, match.group(0))
-    assert set(words.STATES.values()) == {"ACTIVE", "SILENT", "NEVER HEARD", "BREAK", "WHOLE", "ALARM"}
+    assert set(words.STATES.values()) == {"ACTIVE", "SILENT", "NEVER HEARD", "BREAK", "WHOLE", "ALARM",
+                                          "HELD", "BEHIND", "REFUSED", "TAKING NONE",   # ADR-0012 decision 6
+                                          "GROUP NOT KEPT"}                             # and A-6
 
 
 def test_every_word_of_a_page_is_of_words_py():

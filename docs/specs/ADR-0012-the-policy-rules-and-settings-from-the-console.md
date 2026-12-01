@@ -159,3 +159,19 @@ what follows before the merge.
 - A-10 (Q12, Q13, Q15). The console's certificate, address, port and proxy come to the console in P3.4, and the
   page of settings names it. Not measured: the judging under the server's own unit of the system. Whether the
   tests that call the engine hold on Windows is read from GitHub's run on this commit, and ruled then.
+
+## Amendment B (the Table, 2026-12-01) - P3.2b landed
+
+- B-1 (P3.2b's questions). Confirmed as built: an endpoint whose group is not kept is answered no word, which an
+  agent reads as keeping what it holds; the child's beginning that adds the code's and the engine's folders
+  alone; the child's bare surroundings, its errors not read; the lenient reading of what a beat says of its
+  policy; the reasons of the endpoint's own group first where a word is held by more than one; the finding of a
+  group not kept, once for each move, with an alarm; an output turned off while failing as the output's own
+  finding; an address that cannot be reached taken as not the server's own, nothing remembered between sendings;
+  a batch refused for its size sent one by one; the order of the act's line.
+- B-2 (carried, and said). The request that asked a judging waits for it on the pool the endpoints' calls share:
+  one thread at most, since one judging runs at a time. The test of the handshake's bound cannot tell which of
+  two deadlines ended the call.
+- B-3 (the fixes are read once more). P3.2b was not reviewed again by itself. The reviewer of P3.3 reads the
+  judging's child and its bound, the one read of a policy in force, what a beat's saying costs, and, of the
+  output, whose an address is and a finding of the output's own.

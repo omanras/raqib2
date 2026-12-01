@@ -183,6 +183,19 @@ def test_the_tests_databases_address_is_never_printed(make_tree, green_kwargs, m
     assert any(gate.DATABASES_WORD in line for line in lines)
 
 
+def test_the_tests_databases_host_and_name_standing_alone_are_never_printed(make_tree, green_kwargs, monkeypatch):
+    """ADR-0011 C-6: a driver's words name the host, or the database's name, on their own."""
+    address = "postgresql+psycopg://" + "someone@db-host.example:5432/made-up-name"   # made up, built from parts
+    monkeypatch.setenv(gate.DATABASES, address)
+    said = ('connection to server at "db-host.example" (192.0.2.10), port 5432 failed\n'
+            'FATAL:  database "made-up-name" does not exist\nat db-host.example:5432\n')
+    green_kwargs["runner"] = lambda root: (1, "FAILED tests/test_x.py::test_y - %s1 failed in 0.1s\n" % said, said)
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 1 and not [line for line in lines if "db-host" in line or "made-up-name" in line]
+    assert gate.database_parts("not a url") == set() and gate.database_parts(address) == {
+        "db-host.example", "db-host.example:5432", "made-up-name"}
+
+
 def test_the_error_stream_printed_is_bounded_and_ascii():
     lines = gate.error_lines("".join("line %d \u00e9 %s\n" % (n, "x" * 400) for n in range(500)))
     assert len(lines) == 1 + gate.ERRORS_LINES and lines[1].startswith("| line 380 ? xxx")

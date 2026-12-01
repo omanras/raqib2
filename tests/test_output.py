@@ -581,6 +581,7 @@ def tls_stand(tmp_path, answers, slow=None):
 
 def test_over_real_tls_on_loopback_the_trust_given_is_checked_and_a_redirect_is_not_followed(tmp_path, monkeypatch):
     monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])   # the test's own loopback, taken here
+    monkeypatch.setattr(output, "own_address", lambda address: False)       # C-2: and not judged as the server's
     server, authority, seen = tls_stand(tmp_path, [SUCCESS, (302, {"text": "moved", "code": 0}), SUCCESS])
     try:
         address = "https://127.0.0.1:%d" % server.server_address[1]
@@ -607,6 +608,7 @@ def test_one_bound_holds_the_whole_call_whatever_the_far_side_does(tmp_path, mon
     every read's own bound: each call ends within the one bound, said as such."""
     import socket
     monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])
+    monkeypatch.setattr(output, "own_address", lambda address: False)
     monkeypatch.setattr(output, "CALL_SECONDS", 2)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -645,15 +647,17 @@ def test_an_event_the_collector_refuses_for_what_it_is_is_sent_alone_then_set_as
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
         total = len(s.output_events(tenant)) + len(s.findings(tenant))
         assert sender.offer(tenant, fx.at(51)) is True
-        assert [len(c["body"].split(b"\n")) for c in stand.calls] == [total] + [1] * total + [1]   # and its finding
+        assert [len(c["body"].split(b"\n")) for c in stand.calls] == [total] + [1] * total   # C-1: its finding not sent
         row = s.output(tenant)
         assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0}
-        assert json.loads(stand.calls[-1]["body"])["event"]["kind"] == store.OUTPUT_ASIDE
+        assert store.OUTPUT_ASIDE not in [json.loads(c["body"].split(b"\n")[0])["event"].get("kind")
+                                          for c in stand.calls]
         (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
         second = json.loads(stand.calls[2]["body"])["event"]
         what = "alarm line" if second["raqib2"] == "alarm" else "finding"
-        assert aside["detail"] == words.output_aside(what, second["seq"], "the collector answered 400, code 6: "
-                                                     "Invalid data format") and aside["alarm"] == 1
+        assert aside["detail"] == words.output_aside_said(1, what, second["seq"], "the collector answered 400, code "
+                                                          "6: Invalid data format") and aside["alarm"] == 1
+        assert sender.offer(tenant, fx.at(52)) is False and len(stand.calls) == 1 + total   # nothing waits: it is not
         assert len(s.events(tenant)) == len(a["lines"])   # it stays in the console's store
 
 
@@ -669,13 +673,18 @@ def test_where_an_address_may_point_is_judged_at_each_sending_and_the_connection
                           (".".join(["169", "254", "10", "1"]), "link-local"), (":".join(["fe80", "", "1"]), "link-local"), (".".join(["224", "0", "0", "1"]), "multicast"),
                           ("::ffff:127.0.0.1", "loopback")):
         assert rule in output.address_refused(address, True), address
-    assert output.address_refused(PRIVATE_V4, True) is None and output.address_refused(NAMED, False) is None
-    assert words.OUTPUT_PRIVATE_NOT_ALLOWED in output.address_refused(PRIVATE_V4, False)
+    nobody = lambda address: False   # C-2: the reader of the server's own addresses, given
+    assert output.address_refused(PRIVATE_V4, True, nobody) is None and output.address_refused(NAMED, False,
+                                                                                                nobody) is None
+    assert words.OUTPUT_PRIVATE_NOT_ALLOWED in output.address_refused(PRIVATE_V4, False, nobody)
     with pytest.raises(output.Refused, match="loopback"):
         output.address_judged("https://127.0.0.1:8088")
     with pytest.raises(output.Refused, match="private"):
         output.address_judged(output.SCHEME + PRIVATE_V4 + ":8088", private_ok=False)
-    assert output.address_judged(output.SCHEME + PRIVATE_V4 + ":8088") == output.SCHEME + PRIVATE_V4 + ":8088"
+    with pytest.raises(output.Refused, match="private"):   # C-2: no default takes a private network's address
+        output.address_judged(output.SCHEME + PRIVATE_V4 + ":8088")
+    assert output.address_judged(output.SCHEME + PRIVATE_V4 + ":8088", private_ok=True) == (
+        output.SCHEME + PRIVATE_V4 + ":8088")
     with store.open(url) as s:
         a = filled(s, tmp_path)
         tenant, stand = a["tenant"], Stand()
@@ -782,3 +791,121 @@ def test_in_a_provider_s_installation_a_private_address_is_taken_only_where_its_
     done = act(op, clock, "/output", key, act="set", address=private, token=TOKEN)
     assert done.status_code == 200 and s.output(alpha)["address"] == private
     s.close()
+
+
+# --- Amendment C (C-1, C-2, C-4, C-5) --------------------------------------------------------------------------
+
+def test_a_finding_of_the_output_s_own_is_never_sent_by_it(url, tmp_path):
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant, stand = a["tenant"], Stand()
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        assert sender.offer(tenant, fx.at(51)) and s.output(tenant)["waiting"] == {"events": 0, "findings": 0}
+        s.output_failed(tenant, "the connection failed (a test)", fx.at(52))
+        assert s.output_failing(tenant, "2026-11-28T11:10:00.000Z")   # the output's failing, a finding of its own
+        s.output_aside(tenant, 2, words.output_aside_said(2, "finding", 3, "told"), fx.at(53))
+        held = [f["kind"] for f in s.findings(tenant)]
+        assert store.OUTPUT_FAILING in held and store.OUTPUT_ASIDE in held
+        assert s.output_findings(tenant, after=0) == [f for f in s.findings(tenant) if f["kind"] not in
+                                                       store.OUTPUT_KINDS]
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}   # nothing waits: those are never sent
+        calls = len(stand.calls)
+        assert sender.offer(tenant, "2026-11-28T11:30:00.000Z") is False and len(stand.calls) == calls
+
+
+def test_the_events_set_aside_in_one_pass_make_one_finding_with_their_count_and_the_first_named(url, tmp_path):
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        refused = (400, {"text": "Event field is blank", "code": 13})   # C-4: a blank event is the event's
+        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        stand = Stand(*[refused] * (total + 1))   # the batch, then every event alone: each refused for what it is
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        assert sender.offer(tenant, fx.at(51)) is True and len(stand.calls) == 1 + total
+        (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
+        first = json.loads(stand.calls[1]["body"])["event"]
+        what = "alarm line" if first["raqib2"] == "alarm" else "finding"
+        assert aside["detail"] == words.output_aside_said(total, what, first["seq"], "the collector answered 400, code "
+                                                          "13: Event field is blank")
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}   # and the aside finding is not sent
+        assert sender.offer(tenant, fx.at(52)) is False and len(stand.calls) == 1 + total
+
+
+def test_one_event_too_large_alone_is_set_aside_and_a_batch_too_large_is_sent_one_by_one(url, tmp_path):
+    assert output.answer_judged(400, b'{"text": "Indexed fields", "code": 15}')[0] == "event"
+    assert output.answer_judged(413, b'{"text": "Content too large", "code": 27}')[0] == "event"
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        large = (413, {"text": "Content too large", "code": 27})
+        stand = Stand(large, large)   # the batch, then the first alone: too large; the rest taken
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        assert sender.offer(tenant, fx.at(51)) is True and len(stand.calls) == 1 + total
+        (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
+        assert aside["detail"].startswith("the collector refused 1 event for what it is") and s.output(tenant)[
+            "failures"] == 0
+
+
+def test_whose_an_address_is_the_machine_s_own_this_network_and_what_an_ipv6_address_carries():
+    own = {"192.0.2.77"}   # what the reader says the server's own system answers for (the test's)
+    reader = lambda address: address in own
+    assert words.OUTPUT_OWN_ADDRESS in output.address_refused("192.0.2.77", True, reader)
+    assert output.address_refused("192.0.2.78", True, reader) is None
+    for inside in (str(ipaddress.IPv4Address(0x00010203)), str(ipaddress.IPv4Address(0x00FFFFFF))):   # all of
+        # 0.0.0.0/8, beyond 0.0.0.0 (built from their numbers)
+        assert words.OUTPUT_THIS_NETWORK in output.address_refused(inside, True, reader), inside
+    loop = ".".join(["127", "0", "0", "1"])
+    v4 = lambda text: int(ipaddress.IPv4Address(text))
+    v6 = lambda number: str(ipaddress.IPv6Address(number))   # each form built from its numbers (RFC 4291, 3056,
+    carrying = {                                             # 4380, 6052), no address written as one
+        "mapped": v6(0xFFFF << 32 | v4(loop)),
+        "compatible": v6(v4(loop)),
+        "6to4": v6(0x2002 << 112 | v4(loop) << 80 | 1),
+        "NAT64": v6(0x64FF9B << 96 | v4(loop)),
+        "Teredo": v6(0x20010000 << 96 | v4("192.0.2.1") << 64 | (~v4(loop) & 0xFFFFFFFF)),   # its client, inverted
+    }
+    for form, address in carrying.items():
+        assert "loopback" in output.address_refused(address, True, reader), form
+    assert words.OUTPUT_OWN_ADDRESS in output.address_refused(v6(0xFFFF << 32 | v4("192.0.2.77")), True, reader)
+    private_6to4 = v6(0x2002 << 112 | v4(PRIVATE_V4) << 80 | 1)
+    assert words.OUTPUT_PRIVATE_NOT_ALLOWED in output.address_refused(private_6to4, False, reader)
+    assert output.address_refused(v6(0x20010DB8 << 96 | 1), True, reader) is None   # carries none: itself alone
+    assert output.own_address(loop) is True   # the system's own reader: its loopback is its own
+
+
+def test_the_one_bound_holds_through_the_tls_handshake_of_a_peer_slow_within_it(monkeypatch):
+    """C-5: a peer that begins the handshake and goes on with it a byte at a time, each within a read's own bound:
+    the call ends at the one bound, the socket within the watchdog's reach while the handshake runs."""
+    import socket
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    done = threading.Event()
+
+    def slow_peer():
+        conn, _addr = listener.accept()
+        with conn:
+            conn.settimeout(5)
+            try:
+                conn.recv(4096)   # the client's hello
+                conn.sendall(b"\x16\x03\x03\x40\x00")   # a handshake record of 16384 bytes, begun
+                for _n in range(60):   # bounded: at most fifteen seconds of it
+                    if done.wait(0.25):
+                        break
+                    conn.sendall(b"\x02")
+            except OSError:
+                pass
+
+    peer = threading.Thread(target=slow_peer, daemon=True)
+    peer.start()
+    try:
+        begun = time.monotonic()
+        with pytest.raises(TimeoutError):
+            output.https_post("collector.example", listener.getsockname()[1], output.context_of(None), output.PATH,
+                              b"{}", {}, address="127.0.0.1", deadline=time.monotonic() + 1.5)
+        assert time.monotonic() - begun < 5
+    finally:
+        done.set()
+        listener.close()
+        peer.join(10)

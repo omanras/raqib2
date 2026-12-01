@@ -8,11 +8,11 @@ LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
 NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("enrolment", "Enrolment"), ("record", "Record"),
-       ("accounts", "Accounts"), ("output", "Output"))
+       ("accounts", "Accounts"), ("output", "Output"), ("groups", "Groups"), ("settings", "Settings"))
 TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
           "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record",
-          "output": "Output to Splunk"}
+          "output": "Output to Splunk", "groups": "Groups", "group": "Group", "settings": "Settings"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server's clock"
@@ -25,7 +25,10 @@ NONE = "none"
 
 # a state is always said in a word, beside any colour (decision 8)
 STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break": "BREAK", "whole": "WHOLE",
-          "alarm": "ALARM"}
+          "alarm": "ALARM",
+          # ADR-0012 decision 6: what an endpoint said of its policy
+          "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE",
+          "lost": "GROUP NOT KEPT"}   # A-6: its group is not one the store keeps
 
 # --- the fleet ---------------------------------------------------------------------------------------------------
 FLEET_INTRO = ("Every endpoint of the organisation: when the console last heard it, by the server's clock, and "
@@ -154,7 +157,8 @@ def findings_intro(kinds):
 FINDINGS_NONE = "The console holds no finding of this organisation."
 ENGINE_FINDINGS = "The engines' own: findings and holes in capture, from the endpoints' lines"
 SERVER_FINDINGS = ("The server's own, kept apart from every endpoint's chain: an endpoint fallen silent, heard "
-                   "again, a gap its agent found in the engine's file, or a change in what it says of its machine")
+                   "again, a gap its agent found in the engine's file, a change in what it says of its machine, or a "
+                   "change of a group or a policy made on this console")
 SERVER_FINDINGS_NONE = "The server holds no finding of its own here."
 FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap in what it sent",
                  "file": "the engine's file", "absent": "the server's own absence",
@@ -165,7 +169,10 @@ FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap
                  "output failing": "the output to the collector failing",   # ADR-0011 decision 5
                  "output well": "the output to the collector well again",
                  "output set aside": "an event the collector refused, set aside",   # ADR-0011 A-1
-                 "output off while failing": "the output to the collector turned off while failing"}   # A-7
+                 "output off while failing": "the output to the collector turned off while failing",   # A-7
+                 "policy": "a group, a policy or an endpoint's group changed",   # ADR-0012 decision 5
+                 "judging ended": "a policy's judging ended at its bound",       # A-1
+                 "group not kept": "an endpoint in a group the console does not keep"}   # A-6
 TIMER_NEVER = ("The server's timer has not finished a pass of this organisation yet: no silence of its endpoints "
                "has been judged.")
 FILE = "Its engine's file, as its agent says"
@@ -763,7 +770,8 @@ OUTPUT_INTRO = ("The organisation's one output to a Splunk HTTP event collector 
 OUTPUT_WHAT_LEAVES = ("What leaves, once it is turned on, sent from the console's server: each line the server keeps "
                       "that carries an alarm (of a kind that does, one that says alarm: true, or a line that is no "
                       "event), whole - which may hold a command line, and a secret in it - each break of a chain as "
-                      "what it is, and each finding of the server's own, with the endpoint's name and host name, to "
+                      "what it is, and each finding of the server's own but those of the output itself, with the "
+                      "endpoint's name and host name, to "
                       "the collector named here: a third party of the organisation's choosing. Nothing else: a line "
                       "of another kind an older store holds whole is not sent, and lines the server only counted are "
                       "not sent: it does not have them.")
@@ -775,6 +783,8 @@ OUTPUT_DOWN = ("A collector that is down is found when something waits to be sen
 OUTPUT_WAITING_OFF = "not counted while the output is off"
 OUTPUT_TOKEN_WORD = "(the token)"
 OUTPUT_INDEX_REFUSED = "the index is not one the collector takes (a setting of this output)"
+OUTPUT_THIS_NETWORK = "of this network (0.0.0.0/8)"   # ADR-0011 C-2
+OUTPUT_OWN_ADDRESS = "the server's own (its system answers for it)"
 OUTPUT_PRIVATE_NOT_ALLOWED = ("a private network's - not allowed for this organisation by the provider's operator "
                               "(ADR-0011 A-4)")
 OUTPUT_TRIAL_ASKED = "A trial is asked; the server's timer sends it, and this page says its answer when it has come."
@@ -880,9 +890,12 @@ def output_refused_address(said):
     return "the collector's address is refused: %s" % said
 
 
-def output_aside(what, seq, told):
-    return ("the collector refused %s %d for what it is (%s); it is set aside - not sent, and kept in the console's "
-            "store" % (what, seq, told))[:1000]
+def output_aside_said(count, what, seq, told):
+    """ADR-0011 C-1: the events set aside in one pass, in one finding: their count, and the first of them named."""
+    return ("the collector refused %d event%s for what %s (the first: %s %d - %s); %s set aside - not sent, and kept "
+            "in the console's store; this finding is not sent by the output" % (
+                count, "" if count == 1 else "s", "it is" if count == 1 else "they are", what, seq, told,
+                "it is" if count == 1 else "they are"))[:1000]
 
 
 def record_trial(sent, said):
@@ -899,3 +912,342 @@ def record_private(allowed, operator):
 def record_private_customer(name, allowed):
     return "the customer %s: an output to a private network's address %s" % (name, "allowed" if allowed else
                                                                              "not allowed")
+
+
+# --- ADR-0012: groups, policies, and the page of settings ---------------------------------------------------------
+POLICY_THE_DOCUMENT = "the document"
+POLICY_FORMAT = "its format's number"
+POLICY_OVERLAY = "its overlay entries"
+POLICY_AGENT = "the agent's settings"
+POLICY_FOLDER = "(the server's folder for this act)"
+
+
+def policy_entry(rule):
+    return "the overlay's entry %s" % (rule if isinstance(rule, str) else "of a key that is not a text")
+
+
+def policy_added(n):
+    return "added rule %d" % n
+
+
+def policy_form_wrong(what):
+    return "The policy's form refuses %s: it is not of its kind or past its bound. Nothing was kept." % what
+
+
+def policy_key_unknown(what, keys):
+    return ("The policy's form does not know %s in %s: a key it does not know refuses the whole document. Nothing "
+            "was kept." % (", ".join(keys), what))
+
+
+def policy_key_missing(what, keys):
+    return "The policy's form asks %s in %s. Nothing was kept." % (", ".join(keys), what)
+
+
+def policy_added_most(most):
+    return "A policy adds at most %d rules. Nothing was kept." % most
+
+
+def policy_home_refused(n, rid):
+    return ("Added rule %d (%s): a place begins with ~ - a place is a whole path of a named system here, since an "
+            "endpoint's engine has a home of its own that is no person's. Nothing was kept." % (n, rid))
+
+
+def policy_rule_refused(n, rid, field, why):
+    return "Added rule %d (%s), %s: the engine says: %s" % (n, rid, field, why)
+
+
+def policy_engine_refused(said):
+    return "The engine refuses it: %s" % said
+
+
+POLICY_BUSY = ("The engine is judging a policy on this server now: nothing was kept. Ask again in a moment.")   # A-1:
+# words of nobody's
+
+
+def policy_bound(seconds):
+    return ("The engine's judging of this policy passed its bound of %g s and was ended by the server: the change is "
+            "refused, and nothing was kept." % seconds)
+
+
+def policy_fault(kind):
+    return "The engine failed while it judged the policy (a fault of the kind %s): nothing was kept." % kind
+
+
+def policy_no_answer(code):
+    return ("The engine's judging ended with no answer of its form (its exit %s): nothing was kept." % code)
+
+
+def judging_ended_said(seconds, who):
+    """A-1: the finding of the tenant whose act it was."""
+    return ("a judging of a policy, asked by %s, passed its bound of %g s and was ended by the server; its folder "
+            "removed; nothing was kept" % (who, seconds))
+
+
+LOG_JUDGING_ENDED = "a policy's judging passed its bound of %g s and was ended; its folder removed"   # A-1
+LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s (%s)"            # A-5
+
+
+def field_too_long(said, bound):
+    """A-5: a field past its bound is refused, never cut."""
+    return "%s is longer than %d characters: refused, not cut. Nothing was kept." % (said, bound)
+
+
+def policy_switched(rule, status):
+    return "%s %s" % (rule, "turned off" if status == "off" else "turned on" if status == "on" else
+                      "on, as its YAML says")
+
+
+def policy_threshold(rule, name, value):
+    return "%s %s = %s" % (rule, name, value if value is not None else "as its YAML says")
+
+
+def policy_rule_added(rid, when, values):
+    return "rule %s added (%s: %s)" % (rid, when, ", ".join(values))
+
+
+def policy_rule_changed(rid):
+    return "rule %s made anew from other answers" % rid
+
+
+def policy_rule_removed(rid):
+    return "rule %s removed" % rid
+
+
+def policy_beat(seconds):
+    return "the agent's beat %s" % ("%d s" % seconds if seconds is not None else "its own")
+
+
+# the pages of groups and of one group (ADR-0012 decisions 1 to 6)
+GROUPS_INTRO = ("Every endpoint is in exactly one group of the organisation; the group all holds each until an "
+                "administrator moves it, and is never removed. A group has one policy in force - the engine's rules "
+                "switched, their declared thresholds set, rules added by the engine's form, the agent's beat - and the "
+                "history of every policy it had. A policy reaches an endpoint that takes policies with its next beat; "
+                "its own engine judges it again before it takes it. To try a change on few machines before many, set "
+                "it on a small group, then copy it to another.")
+GROUP = "Group"
+GROUP_NAME = "Its name"
+GROUP_ENDPOINTS = "Endpoints"
+GROUP_POLICY = "Policy in force"
+GROUP_POLICY_MADE = "Made (server's clock)"
+GROUPS_READ_ONLY = "Only an administrator makes, names or removes a group, or changes a policy; this role reads."
+MAKE_GROUP = "Make a group"
+MAKE_GROUP_DO = "Make the group"
+GROUP_HELD = ("A group of that name is held already (all among them), or the organisation holds the most; nothing was "
+              "changed.")
+GROUP_NOT_HELD = "No such group of this organisation; nothing was changed."
+GROUP_ACT_REFUSED = ("Refused: the group all keeps its name and is never removed, a group is removed only when it "
+                     "holds no endpoint, and a name is one no other group holds. Nothing was changed.")
+REASON_FIELD = "The reason, in words (required where a rule is turned off or removed)"
+REASON_WRONG = "A reason of at most 1000 bytes, with no control character; nothing was changed."
+RENAME_GROUP = "Name the group anew"
+RENAME = "Name it"
+REMOVE_GROUP = "Remove the group"
+REMOVE_GROUP_SAYS = "A group is removed only when it holds no endpoint; its policies stay held, and the record says it."
+GROUP_ALL_SAYS = "The group all is every organisation's from its making: it keeps its name and is never removed."
+GROUP_MEMBERS = "Its endpoints, and the policy each says it holds"
+GROUP_MEMBERS_NONE = "This group holds no endpoint."
+POLICY_NONE = ("This group never had a policy: its word is none, and its endpoints judge with the engine's catalog as "
+               "it comes.")
+POLICY_WORD = "Word"
+POLICY_DOCUMENT = "The document, as its bytes"
+POLICY_OFF = "Rules this policy turns off"
+POLICY_OFF_NONE = "This policy turns no rule off."
+POLICY_CATALOG = "The engine's catalog, and this policy beside it"
+POLICY_RULE_ON = "on"
+POLICY_RULE_OFF = "off by this policy"
+POLICY_RULE_YAML_OFF = "off by its YAML"
+POLICY_STATUS = "In this policy"
+POLICY_THRESHOLDS = "Declared thresholds (its YAML's value; this policy's; the bounds the engine measures within)"
+POLICY_FIXED = "Fixed thresholds, and why"
+POLICY_ADDED = "Rules this policy adds, by the engine's form"
+POLICY_ADDED_NONE = "This policy adds no rule."
+POLICY_STRANGE = "Entries of this policy that name no rule of the engine's catalog nor one it adds"
+POLICY_BEAT = "The agent's beat"
+POLICY_BEAT_OWN = "the agent's own"
+POLICY_HISTORY = "Its history, newest first"
+POLICY_HISTORY_NONE = "No policy was made for this group."
+POLICY_KIND = "How it was made"
+POLICY_KINDS = {"change": "a change", "back": "a way back", "copy": "copied"}
+POLICY_FROM = "Holding the document of"
+POLICY_BACK = "Back to this one"
+POLICY_COPY = "Copy this group's policy to another group"
+POLICY_COPY_DO = "Copy"
+POLICY_COPY_TO = "The group it is copied to"
+POLICY_SWITCH = "Turn a rule off, or on as its YAML says"
+POLICY_SWITCH_DO = "Switch"
+POLICY_SWITCH_OFF = "off"
+POLICY_SWITCH_ON = "on, as its YAML says"
+POLICY_THRESHOLD = "Set a declared threshold (left empty: as its YAML says)"
+POLICY_THRESHOLD_DO = "Set"
+POLICY_THRESHOLD_NAME = "Threshold's name"
+POLICY_THRESHOLD_VALUE = "Value"
+POLICY_ADD = "Add a rule by the engine's form"
+POLICY_ADD_SAYS = ("The engine's form makes the rule from these answers, with the one example that must fire and the "
+                   "one that must not; the engine's loader and fixture runner judge it, here and again on each "
+                   "endpoint. A place is a whole path of a named system: ~ is refused here, since an endpoint's engine "
+                   "has a home of its own. No rule's file is taken.")
+POLICY_ADD_DO = "Add the rule"
+POLICY_REMOVE_RULE = "Remove a rule this policy adds"
+POLICY_REMOVE_RULE_DO = "Remove"
+POLICY_SET_BEAT = "Set the agent's beat, in seconds (left empty: the agent's own)"
+POLICY_SET_BEAT_DO = "Set the beat"
+POLICY_RULE = "Rule"
+FORM_ID = "Its id (as MY-RULE)"
+FORM_TITLE = "Its title (left empty: made from what it watches for)"
+FORM_WHEN = "Watch for"
+FORM_VALUES = "Names or places"
+FORM_SEVERITY = "Severity"
+FORM_FIRES = "Must fire on"
+FORM_QUIET = "Must stay quiet on"
+POLICY_REFUSED = "The change was refused, and nothing was kept:"
+POLICY_STALE = ("The group's policy was made anew by another while this change was judged: nothing was kept. Look at "
+                "the policy in force, and change it again.")
+POLICY_UNCHANGED = "The change leaves the policy in force as it is: no new policy was made."
+POLICY_NONE_TO_COPY = "This group has no policy to copy; nothing was changed."
+POLICY_NOT_HELD = "This group holds no policy of that number; nothing was changed."
+THRESHOLD_WRONG = "A threshold's value is a whole number; nothing was changed."
+RULE_NOT_ADDED = "This policy adds no rule of that id; nothing was changed."
+ENGINE_SAID = "The engine applied:"
+POLICY_ON_ENDPOINT = "Its policy"
+POLICY_GROUP_WORD = "Its group's policy"
+POLICY_HELD = "The policy it says it holds"
+POLICY_SINCE = "Since (server's clock)"
+POLICY_STATE = "Policy"
+POLICY_REFUSAL = "The policy its engine refused, and why"
+POLICY_SAID_OFF = "Rules its own engine reported off or refused"
+POLICY_SAID_OFF_NONE = "Its engine reported no rule off."
+POLICY_REASON_GIVEN = "The reason given on this console"
+POLICY_TAKING_NONE = ("Its agent says nothing of policies: an agent older than ADR-0012 does not. It judges with the "
+                      "engine's catalog as its own engine holds it, and takes no policy from here.")
+POLICY_STATES_SAID = ("What an endpoint judges with is what it said, never what the server believes it sent: HELD, "
+                      "the word of its group's policy; BEHIND, another word; REFUSED, its engine refused its group's "
+                      "policy and holds the one before; TAKING NONE, its agent says nothing of policies.")
+MOVE_ENDPOINT = "Move it to another group"
+MOVE_DO = "Move"
+MOVE_REFUSED = "It is in that group already, or no such group is held; nothing was changed."
+
+
+def moved(group):
+    return "The endpoint was moved to the group %s, and the act is in the record." % group
+
+
+def group_made(name):
+    return "The group %s was made, and the act is in the record." % name
+
+
+def group_renamed(name):
+    return "The group is named %s now, and the act is in the record." % name
+
+
+def group_removed(name):
+    return "The group %s was removed, and the act is in the record." % name
+
+
+def policy_made(group, word):
+    return ("The group %s's next policy, %s, was judged by the engine and is in force; the act is in the record. Its "
+            "endpoints that take policies take it with their next beat, each judging it again." % (group, word))
+
+
+def policy_reason_needed(holes):
+    return ("A reason in words is required: this change turns off or removes %s. Nothing was kept." %
+            ", ".join(holes))
+
+
+def behind_since(since):
+    return "since %s" % since
+
+
+def policy_held_word(word):
+    return "holds %s" % word
+
+
+def record_group_made(name, reason):
+    return "group made: %s (its policy: none)%s" % (name, _reason(reason))
+
+
+def record_group_renamed(old, new, word, reason):
+    return "group %s named anew: %s (its policy: %s)%s" % (old, new, word, _reason(reason))
+
+
+def record_group_removed(name, word, reason):
+    return "group removed: %s (its policy was %s)%s" % (name, word, _reason(reason))
+
+
+def record_moved(endpoint, was, was_word, now, now_word, reason):
+    return "endpoint %s moved from the group %s (policy %s) to the group %s (policy %s)%s" % (
+        endpoint, was, was_word, now, now_word, _reason(reason))
+
+
+def record_policy(group, before, after, holes, changes, reason, kind, from_word=None, from_group=None):
+    """A-4: the group, both words, how it was made, the rules turned off or removed, the reason, then the rest."""
+    how = {"back": "a way back to the document of %s" % from_word,
+           "copy": "copied from the group %s's %s" % (from_group, from_word)}.get(kind, "a change")
+    return "policy of the group %s: %s, then %s (%s)%s%s; %s" % (
+        group, before, after, how, "; turned off or removed: %s" % ", ".join(holes) if holes else "", _reason(reason),
+        "; ".join(changes) or "the same rules")
+
+
+def _reason(reason):
+    return "; reason: %s" % reason if reason else ""
+
+
+# the page of settings (ADR-0012 decision 10)
+SETTINGS_INTRO = ("Every setting of the organisation, and where it is set. What it sets, it sets on this console; what "
+                  "an installation sets for itself is said below, with where it is set now.")
+SETTING = "Setting"
+SETTING_WHERE = "Where it is set"
+SETTING_NOW = "Now"
+SETTINGS_CONSOLE = (
+    ("Its people: accounts and their one role", "/accounts", "Accounts"),
+    ("A second factor required of every account", "/accounts", "Accounts"),
+    ("Your own second factor", "/second-factor", "Second factor"),
+    ("Enrolment tokens", "/enrolment", "Enrolment"),
+    ("Its machines: a machine added, by its system", "/enrolment", "Enrolment"),
+    ("An endpoint's credential withdrawn, and its group", "/fleet", "Fleet, then the endpoint's page"),
+    ("The output to a Splunk collector", "/output", "Output"),
+    ("Groups, and each group's policy: rules switched, thresholds set, rules added, the agent's beat", "/groups",
+     "Groups"),
+)
+SETTINGS_SHELL_SAID = ("Set for the installation, and still the server's shell's (D-19, D-20): P3.4 brings each to "
+                       "this console; until then, as root on the server:")
+SETTINGS_SHELL = (
+    ("The console's certificate and its key (D-19: each organisation's own)",
+     "install-server.sh --cert FILE --key FILE, or --self-signed NAME[,NAME...]"),
+    ("Its address and its port", "install-server.sh --listen ADDRESS:PORT"),
+    ("The proxy it stands behind", "install-server.sh --origin URL"),
+)
+SETTINGS_ALWAYS_SAID = ("The shell's for good (ADR-0012 decision 10): the console cannot run without them, cannot "
+                        "undo a wrong one from a page, and a key typed into the page it protects protects nothing.")
+SETTINGS_ALWAYS = (
+    ("Where the database is",
+     "install-server.sh --db-file FILE (or the variable RAQIB2_DB); raqib2 server run --db-file"),
+    ("The server's own key, which seals second factors and the output's token",
+     "raqib2 server factor-key --make FILE; raqib2 server run --factor-key FILE"),
+)
+SETTING_ON = "yes"
+SETTING_OFF = "no"
+SETTINGS_REQUIRED = "A second factor required of every account, now"
+SETTINGS_SEALED = "The server's key given to this console, now"
+SETTINGS_OUTPUT = "An output set, now"
+SETTINGS_GROUPS = "Groups, all among them, now"
+
+
+# ADR-0012 Amendment A: what is shown of what an endpoint said, a group not kept, a field's name
+GROUP_NOT_KEPT = "(a group not kept)"
+POLICY_SAID_OFF_NOT_SAID = ("It says it takes policies and said no list of rules off: not said - never read as none "
+                            "off.")
+POLICY_WHY_CUT = "(its reason was longer: cut here)"
+POLICY_OFF_NOT_SAID_SHORT = "(no list of rules off said)"
+POLICY_REASONS_NOT_KEPT = ("The console keeps no policy of the word it holds: no reason given on this console is shown "
+                           "beside its rules off.")
+POLICY_LAST_SAID = "Last said (server's clock)"
+POLICY_LOST = ("Its group is not one this console keeps: it is given no policy, and no group's policy is taken for "
+               "it. Move it to a group.")
+HEARD_STATE = "Heard"
+FORM_FIELDS = {"id": FORM_ID, "title": FORM_TITLE, "when": FORM_WHEN, "severity": FORM_SEVERITY, "fires": FORM_FIRES,
+               "quiet": FORM_QUIET}
+
+
+def said_more(count, bound):
+    """A-3: the rules it said past the bound kept, or not of their form."""
+    return "%d more said, not kept: past the bound of %d, or not of their form" % (count, bound)

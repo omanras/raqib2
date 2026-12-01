@@ -110,7 +110,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 3
+        assert s.version == store.VERSION == 4
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -127,20 +127,20 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
     steps = []
-    monkeypatch.setattr(store, "VERSION", 5)
-    monkeypatch.setattr(store, "STEPS", {4: lambda c: steps.append(4)})
-    with pytest.raises(store.StoreError, match="no step moves a schema of version 3"):
+    monkeypatch.setattr(store, "VERSION", 6)
+    monkeypatch.setattr(store, "STEPS", {5: lambda c: steps.append(5)})
+    with pytest.raises(store.StoreError, match="no step moves a schema of version 4"):
         store.open(url)
-    monkeypatch.setattr(store, "STEPS", {3: lambda c: steps.append(3), 4: lambda c: steps.append(4)})
+    monkeypatch.setattr(store, "STEPS", {4: lambda c: steps.append(4), 5: lambda c: steps.append(5)})
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     assert steps == []
     with store.open(url) as s:
-        assert s.version == 5
-    assert steps == [3, 4]
+        assert s.version == 6
+    assert steps == [4, 5]
     with store.open(url) as s:
-        assert s.version == 5
-    assert steps == [3, 4]
+        assert s.version == 6
+    assert steps == [4, 5]
 
 
 # --- A-2: a database the store cannot use ------------------------------------------------------------------------
@@ -584,7 +584,18 @@ def writers(r, tenant, filled, other):
         "operator_leave": lambda: r.operator_leave("55" * 32, fx.at(0), "op", {}),
         "operator_enter_one": lambda: r.operator_enter_one("55" * 32, "op", store.new_tenant_id(), "auditor", None,
                                                            fx.at(0), "op", "act", {}),
+        # ADR-0012
+        "group_add": lambda: r.group_add(tenant, "12" * 16, "lab", fx.at(0), ("admin", "act")),
+        "group_rename": lambda: r.group_rename(tenant, "12" * 16, "lab two", fx.at(0), ("admin", "act")),
+        "group_remove": lambda: r.group_remove(tenant, "12" * 16, fx.at(0), ("admin", "act")),
+        "endpoint_move": lambda: r.endpoint_move(tenant, filled["endpoint"], "12" * 16, fx.at(0), ("admin", "act")),
+        "policy_add": lambda: r.policy_add(tenant, store.ALL, 1, DOCUMENT, fx.at(0), ("admin", "act")),
+        "judging_ended": lambda: r.judging_ended(tenant, "ended", fx.at(0)),   # ADR-0012 A-1
+        "output_aside": lambda: r.output_aside(tenant, 1, "set aside", fx.at(0)),   # ADR-0011 C-1
     }
+
+
+DOCUMENT = '{"added":[],"agent":{},"format":1,"overlay":{}}'   # ADR-0012: a policy's document, in its fixed order
 
 
 def test_a_store_opened_to_be_read_refuses_every_writer_and_the_module_s_writers_refuse_it(url, tmp_path):
@@ -868,11 +879,23 @@ WALK = {
     "output_events": "the second's own lines that are sent (A-3)", "output_failing": "the second's own finding (A-6)",
     "output_trial_ask": "the second's own trial (A-2)", "output_trial_done": "the second's own trial's answer",
     "output_private": "the second's own allowance (A-4)", "output_private_set": "the second's own allowance",
+    # ADR-0012
+    "group_list": "the second's own groups: `all`, never the first's", "group_add": "the second's group of the first's name",
+    "group_rename": "the first's group, named under the second, is unknown", "group_remove": "the first's, unknown",
+    "endpoint_move": "the first's endpoint, or the first's group, under the second, is unknown",
+    "group_endpoints": "the second's own endpoints, none of the first's", "policy_add": "the second's own policy",
+    "policies": "the second's own history, none of the first's", "policy": "the second's own policy, or none",
+    "policy_states": "the second's own endpoints: the first's name finds nothing",
+    # ADR-0012 Amendment A, ADR-0011 Amendment C
+    "endpoint_policy": "the second's own endpoint alone: the first's name finds nothing",
+    "policy_worded": "the second's own policy of a word: the first's word finds nothing",
+    "judging_ended": "the second's own finding", "output_findings": "the second's own findings the output sends",
+    "output_aside": "the second's own finding of events set aside",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
-          "run_key", "millis", "suffix_of", "chain_value"}
+          "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key"}
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -920,6 +943,16 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.output_set(first, fx.output_settings("https://alpha-collector.example:8088", token=fx.SEALED_OTHER,
                                                index="alpha_index"), fx.at(42), (who, "alpha act output"))
         s.output_private_set(first, False, fx.at(42), ("op", "alpha act private"))   # ADR-0011 A-4
+        # ADR-0012: the first's group, its endpoint moved there, a policy, and what its endpoint said of it
+        alpha_group, alpha_doc = "a1" * 16, '{"added":[],"agent":{"beat":77},"format":1,"overlay":{"ALPHA-RULE":{"status":"off"}}}'
+        s.group_add(first, alpha_group, "alpha-group", fx.at(44), (who, "alpha act group"))
+        s.endpoint_move(first, a["endpoint"], alpha_group, fx.at(44), (who, "alpha act moved"))
+        alpha_word = s.policy_add(first, alpha_group, 1, alpha_doc, fx.at(44), (who, "alpha act policy"),
+                                  reason="alpha reason", offs={"ALPHA-RULE": "alpha reason"})["word"]
+        s.policy_add(first, store.ALL, 1, alpha_doc, fx.at(44), (who, "alpha act all"))
+        s.endpoint_heard(first, a["endpoint"], fx.ENGINE_VERSION, alpha_word, [], fx.at(45), said={
+            "off": [{"rule": "ALPHA-RULE", "why": "alpha off", "cut": False}], "more": 0,
+            "refused": {"policy": "p9-alpha", "why": "alpha no", "cut": False}})
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -930,7 +963,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                     s.endpoint(tenant, a["endpoint"]))
 
         before = mine(first)
-        marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER]
+        marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
+                               alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
+                               "alpha no", alpha_word, alpha_doc]
         walked = set()
 
         def walk(name, call):
@@ -963,7 +998,22 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                    "tokens": walk("tokens", lambda: s.tokens(b)),
                    "credential_of": walk("credential_of", lambda: s.credential_of(b, "beta-endpoint.example")),
                    "run_count": walk("run_count", lambda: s.run_count(b, "beta-endpoint.example", "run-1")),
-                   "runs": walk("runs", lambda: s.runs(b, a["endpoint"]) + s.runs(b, "beta-endpoint.example"))}
+                   "runs": walk("runs", lambda: s.runs(b, a["endpoint"]) + s.runs(b, "beta-endpoint.example")),
+                   # ADR-0012: the first's group asked by its id under the second finds nothing
+                   "group_list": walk("group_list", lambda: s.group_list(b)),
+                   "group_endpoints": walk("group_endpoints", lambda: s.group_endpoints(b, store.ALL) +
+                                           s.group_endpoints(b, alpha_group)),
+                   "policies": walk("policies", lambda: s.policies(b, store.ALL) + s.policies(b, alpha_group)),
+                   "policy": walk("policy", lambda: [s.policy(b, store.ALL), s.policy(b, alpha_group, 1)]),
+                   "policy_states": walk("policy_states", lambda: s.policy_states(b, [a["endpoint"],
+                                                                                     "beta-endpoint.example"])),
+                   "endpoint_policy": walk("endpoint_policy", lambda: [s.endpoint_policy(b, a["endpoint"]),
+                                                                       s.endpoint_policy(b, "beta-endpoint.example")]),
+                   "policy_worded": walk("policy_worded", lambda: s.policy_worded(b, alpha_word)),
+                   "output_findings": walk("output_findings", lambda: s.output_findings(b))}
+            assert got["endpoint_policy"][0] is None and got["policy_worded"] is None
+            assert got["group_list"][0]["id"] == store.ALL and [g["name"] for g in got["group_list"]] == ["all"]
+            assert got["policy"][1] is None and a["endpoint"] not in got["policy_states"]
             assert walk("credential", lambda: s.credential(b, a["id"])) is None
             assert walk("credential_of", lambda: s.credential_of(b, a["endpoint"])) is None
             assert walk("runs", lambda: s.runs(b, a["endpoint"])) == []   # ADR-0009: the first's runs, by its name
@@ -1057,7 +1107,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0] and full["run_count"] == 1   # runs, values, heads
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
+        # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
+        assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
         assert all(f["tenant"] == b for f in full["findings"]) and len(full["tokens"]) == 1
         assert full["credential_of"]["withdrawn"] == fx.at(2, 59)
@@ -1158,5 +1210,22 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert s.output_private(b) is True and s.output_private(first) is False
         assert s.output(first)["trial_asked"] is None
         assert s.output(first)["address"] == "https://alpha-collector.example:8088"
+        # ADR-0012: the first's group and endpoint, named under the second, are unknown; the second's own act
+        assert isinstance(walk("group_rename", lambda: s.group_rename(b, alpha_group, "x", fx.at(59, 59), ("b", "beta act"))),
+                          store.Unknown)
+        assert isinstance(walk("group_remove", lambda: s.group_remove(b, alpha_group, fx.at(59, 59), ("b", "beta act"))),
+                          store.Unknown)
+        assert isinstance(walk("endpoint_move", lambda: s.endpoint_move(b, a["endpoint"], store.ALL, fx.at(59, 59), (
+            "b", "beta act"))), store.Unknown)
+        assert walk("group_add", lambda: s.group_add(b, "b1" * 16, "alpha-group", fx.at(59, 59), ("b", "beta act group"))) is None
+        assert walk("policy_add", lambda: s.policy_add(b, "b1" * 16, 1, DOCUMENT, fx.at(59, 59), ("b", "beta act policy")))[
+            "number"] == 1
+        assert isinstance(walk("policy_add", lambda: s.policy_add(b, alpha_group, 2, DOCUMENT, fx.at(59, 59), ("b", "act"))),
+                          store.Unknown)
+        assert [g["name"] for g in s.group_list(b)] == ["all", "alpha-group"] and s.policy(b, "b1" * 16)["number"] == 1
+        assert s.group_endpoints(b, "b1" * 16) == [] and s.policies(first, alpha_group)[0]["word"] == alpha_word
+        assert walk("judging_ended", lambda: s.judging_ended(b, "beta judging ended", fx.at(59, 59))) >= 1
+        assert walk("output_aside", lambda: s.output_aside(b, 1, "beta set aside", fx.at(59, 59))) >= 1
+        assert s.policy_worded(first, alpha_word, group=alpha_group)["offs"] == {"ALPHA-RULE": "alpha reason"}
         assert walked == set(WALK)
         assert mine(first) == before

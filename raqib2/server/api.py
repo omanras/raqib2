@@ -34,6 +34,14 @@ gets the one answer and the slowing of A-1, and is not told whether a bundle is 
 ?system=windows the same route, by the same rule, answers the Windows endpoint's bundle the console read at its start
 (a word chosen from two, never a path); a word it does not know is answered as no bundle.
 
+ADR-0012 decisions 6, 7: a beat may say that its agent takes policies (takes: true) and, with it, the rules its
+engine reported off or refused and a refusal of a policy (said_of takes them, bounded: A-3, what it says of its policy
+never costs its beat - a list past its bound cut and the rest counted, a reason past its bound cut and marked, no
+list kept as not said); the store keeps what it said in place of the last, and the answer names the word of its
+group's policy in force (policy), its own group read alone - to such an agent alone, and none where its group is not
+kept (A-6): an agent of 0.14.0 says none of it and is answered as before. POST /api/v1/policy {policy} gives the
+document of that word to the credential of an endpoint whose group's policy in force it is, and to none other.
+
 Decision 5 and A-6: Timer. The app starts it at its own start (a first pass at once, then every TICK seconds).
 Each pass walks the tenants (the store's timer_tenants, the installation's, called here and nowhere else) and gives
 each tenant's newly silent endpoints their line (store.silences); the store keeps each tenant's last whole pass,
@@ -238,6 +246,7 @@ class Api:
         return [Route("/api/v1/enrol", self.route(self.enrol, bound=False, most=SMALL_MOST), methods=["POST"]),
                 Route("/api/v1/lines", self.route(self.lines), methods=["POST"]),
                 Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST + IDENTITY_BYTES), methods=["POST"]),
+                Route("/api/v1/policy", self.route(self.policy_of, most=SMALL_MOST), methods=["POST"]),   # ADR-0012
                 Route("/api/v1/bundle", self.fetched(self.bundle_of), methods=["GET"]),
                 Route(machine.SCRIPT_PATH + "{key}", self.fetched(self.script_of), methods=["GET"])]
 
@@ -484,6 +493,8 @@ class Api:
             said.append("%s: %s" % (gap["kind"], detail))
         if None in blind:
             return answer(400)
+        takes = given.get("takes") is True   # ADR-0012 A-3: what it says of its policy never costs its beat
+        policy_said = said_of(given) if takes else None
         identity, left, said_digest, kept = None, [], None, None
         if "identity" in given:   # A-4: whole, at enrolment and when it changes; a part not of its form left out
             identity, left = identity_of(given["identity"])
@@ -503,13 +514,36 @@ class Api:
             self.store.endpoint_heard(seat.tenant, seat.endpoint, engine, policy, blind, at, beat=beat,
                                       waiting=waiting, more=more, file=file or "", identity=identity,
                                       origin=origin_of(self.console.source(request)), identity_digest=said_digest,
-                                      local=local, left=left)
+                                      local=local, left=left, said=policy_said)
             for detail in said:
                 self.store.gap_add(seat.tenant, seat.endpoint, detail, at)
         except store.Conflict:
             return answer(429, seconds=1)
         more_ = {"identity": kept} if kept else {}
+        if takes:   # ADR-0012 decision 7: the word of its group's policy, to an agent that takes policies alone; A-6:
+            state = self.store.endpoint_policy(seat.tenant, seat.endpoint)   # its own group read alone, and a group
+            if state is not None and state["kept"]:                          # not kept gives it none
+                more_["policy"] = state["word"]
         return answer(200, "heard", beat=beat, gaps=len(said), **more_)
+
+    # ADR-0012 decision 7: the policy's document, on the road the lines go
+
+    def policy_of(self, request, given, seat):
+        """POST /api/v1/policy {policy: WORD}: the document of the policy in force in the group of the endpoint the
+        credential is of, where WORD is its word - {policy, document}, the document its bytes as text, which the
+        agent holds to the word before it gives them to its own engine; else 404, with the word in force. It is the
+        credential's endpoint's group's alone: no other group's, no other policy of its history."""
+        asked = text_of(given.get("policy"), store.WORD)
+        if asked is None or set(given) != {"policy"}:
+            return answer(400)
+        state = self.store.endpoint_policy(seat.tenant, seat.endpoint)   # A-6: its own group, read alone
+        if state is None or not state["kept"]:
+            return answer(404)   # A-6: a group not kept gives no policy
+        row = self.store.policy(seat.tenant, state["group"], state["number"]) if (
+            state["number"] and asked == state["word"]) else None
+        if row is None or row["word"] != asked:
+            return answer(404, policy=state["word"])
+        return answer(200, "policy", policy=row["word"], document=row["document"])
 
     # ADR-0007 decision 4, A-6 and A-7: the endpoint's bundle and the script, to a good token alone
 
@@ -588,6 +622,46 @@ class Api:
 
     async def fault(self, request, exc):
         return answer(500)
+
+
+def cut_text(value, most):
+    """ADR-0012 A-3: a text of the endpoint's, kept whole where it is at most `most` bytes of UTF-8 with no control
+    character, else cut there and marked cut: (text, cut) - or (None, False) where it is no text at all."""
+    if not isinstance(value, str) or not value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None, False
+    try:
+        data = value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None, False
+    if len(data) <= most:
+        return value, False
+    return data[:most].decode("utf-8", "ignore"), True
+
+
+def said_of(given):
+    """ADR-0012 decision 6, A-3: what an agent that takes policies says of its policy beside its word - never the cost
+    of its beat: {off: None (it said no list) or the rules its engine reported off or refused, each {rule, why, cut}
+    - at most store.SAID_OFF_MOST kept, a reason past store.SAID_WHY_MOST bytes cut and marked cut; more: those said
+    past the bound, or not of their form; refused: None or its engine's refusal of a policy, {policy, why, cut}}."""
+    off, more = given.get("off"), 0
+    kept = None
+    if isinstance(off, list):
+        kept = []
+        for entry in off:
+            rule = text_of(entry.get("rule"), store.WORD) if isinstance(entry, dict) else None
+            why, cut = cut_text(entry.get("why"), store.SAID_WHY_MOST) if isinstance(entry, dict) else (None, False)
+            if rule is None or why is None or len(kept) >= store.SAID_OFF_MOST:
+                more += 1
+                continue
+            kept.append({"rule": rule, "why": why, "cut": cut})
+    refused = given.get("refused")
+    if isinstance(refused, dict):
+        word = text_of(refused.get("policy"), store.WORD)
+        why, cut = cut_text(refused.get("why"), store.REASON)
+        refused = {"policy": word, "why": why, "cut": cut} if word is not None and why is not None else None
+    else:
+        refused = None
+    return {"off": kept, "more": more, "refused": refused}
 
 
 def origin_of(text):

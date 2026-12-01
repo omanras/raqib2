@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="aside">{{ w.SETTINGS_INTRO }}</p>
+<table class="accounts settings">
+<thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
+<tbody>
+{% for what, href, page in w.SETTINGS_CONSOLE %}<tr><td>{{ what }}</td><td><a href="{{ href }}">{{ page }}</a></td></tr>{% endfor %}
+</tbody>
+</table>
+<dl class="facts settings-now">
+<dt>{{ w.SETTINGS_REQUIRED }}</dt><dd>{% if required %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+<dt>{{ w.SETTINGS_SEALED }}</dt><dd>{% if sealed %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+<dt>{{ w.SETTINGS_OUTPUT }}</dt><dd>{% if output %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+<dt>{{ w.SETTINGS_GROUPS }}</dt><dd>{{ groups }}</dd>
+</dl>
+<h2>{{ w.SETTINGS_SHELL_SAID }}</h2>
+<table class="accounts settings-shell">
+<thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
+<tbody>
+{% for what, how in w.SETTINGS_SHELL %}<tr><td>{{ what }}</td><td class="mono">{{ how }}</td></tr>{% endfor %}
+</tbody>
+</table>
+<h2>{{ w.SETTINGS_ALWAYS_SAID }}</h2>
+<table class="accounts settings-always">
+<thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
+<tbody>
+{% for what, how in w.SETTINGS_ALWAYS %}<tr><td>{{ what }}</td><td class="mono">{{ how }}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% endblock %}

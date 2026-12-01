@@ -3,6 +3,50 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.15.0 - 2026-12-01
+
+What is new (ADR-0012 with its Amendments A and B; ADR-0011 Amendment C; decisions D-1, D-2, D-20):
+- Groups and policies on the console. Every endpoint is in one group of its organisation - `all` until an
+  administrator moves it. A group has one policy in force and the history of all it had; a policy is never
+  changed, a change makes the next one, and its word (`p<number>-<digits>`) names its very bytes. A way back and
+  a copy to another group each make a new policy.
+- The rules, from the console (D-20). A group's page shows the engine's rules as the engine lists them; an
+  administrator turns one off or on, sets a threshold inside the bounds its rule gives, and adds a rule by the
+  engine's form - a program is run, a file under a place is touched, a host is reached, a tool is used - with
+  one example that must fire and one that must not. All of it is judged by the engine itself, in a process of
+  the server's own that is ended at its bound, before anything is kept; what the engine refuses is shown in the
+  engine's words. A rule's file is not taken from a browser. A rule set there judges and tells; it gives no
+  power to act (D-1).
+- Each change is a guarded act of the organisation's administrator, with a reason where a rule goes off or away,
+  a line in the record with the policy's words before and after, and a finding that leaves by the organisation's
+  output - with an alarm when a rule is turned off or removed.
+- What an endpoint says of its policy, and what is shown: held, behind (both words, since when), refused (its
+  engine's reason), or taking none; the rules its own engine reports off, with the reason given. What an
+  endpoint says of its policy never costs its beat. The beat's answer names the group's policy to an agent that
+  says it takes policies, and the document is given to that endpoint alone. No agent takes one yet: that is the
+  next number. An agent of 0.14.0 is answered as before.
+- A page of settings says of each setting where it is set, and of those still the server's shell's, which task
+  brings them and which two stay there for good.
+- The output (ADR-0011 Amendment C): a finding of the output's own is never sent by it, and the events set aside
+  in one pass make one finding; an address the server's own system answers for is refused, as is all of
+  0.0.0.0/8, and an IPv4 address carried in an IPv6 one is judged too; the collector's codes for one event's
+  form set that event aside; the one bound holds through the TLS handshake. The console's script for Windows:
+  its listing must name itself. The gate masks the tests' database's host and name.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1071 tests with SQLite alone and 1161 with PostgreSQL
+  beside it, on the branch; the engine's own tests ran with them.
+- On GitHub's runners, on the branch before the merge: green on Linux (1071 tests) and on Windows (939 tests,
+  and the rig's three parts).
+- Seen once and not explained: one run of the gate on the fixes' commit, in the Table's environment, ended
+  interrupted (1026 tests passed, none failed, pytest's exit 2); the runs after it, there and on GitHub, were
+  whole. On GitHub's Windows one test of the fixes failed for comparing a folder's short name with its whole
+  one, and was corrected by the Table.
+- Not measured: no endpoint takes a policy yet, so nothing of a policy was read on a machine; the engine's
+  judging under the server's own unit of the system; a browser on the new pages; a real Splunk (O-4); the
+  server's own-address check on a machine of many addresses. A policy is not signed (O-12). One review, of P3.2;
+  its fixes are read with the next task's review.
+
 ## 0.14.0 - 2026-12-01
 
 What is new (ADR-0011 with its Amendments A and B; ADR-0010 Amendment I; decisions D-2, D-12, D-20):

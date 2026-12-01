@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings %}
+{% from "parts.html" import events, server_findings, policy_state, guard %}
 {% block body %}
 <section class="pair">
 <div class="card">
@@ -32,6 +32,47 @@
 {% endif %}
 {% else %}
 <p class="quiet">{{ w.NEVER_ENROLLED }}</p>
+{% endif %}
+</div>
+<div class="card">
+<h2>{{ w.POLICY_ON_ENDPOINT }}</h2>
+<dl class="facts">
+<dt>{{ w.GROUP }}</dt><dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
+<dt>{{ w.POLICY_GROUP_WORD }}</dt><dd class="mono">{{ policy.word or w.GROUP_NOT_KEPT }}</dd>
+<dt>{{ w.POLICY_STATE }}</dt><dd>{{ policy_state(policy, w) }}</dd>
+{% if policy.since %}<dt>{{ w.POLICY_SINCE }}</dt><dd class="time">{{ policy.since }}</dd>{% endif %}
+{% if policy.refused %}<dt>{{ w.POLICY_REFUSAL }}</dt><dd><span class="mono">{{ policy.refused.word }}</span> {{ policy.refused.why }}{% if policy.refused.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
+{% if policy.at %}<dt>{{ w.POLICY_LAST_SAID }}</dt><dd class="time">{{ policy.at }}</dd>{% endif %}
+</dl>
+{% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
+{% if policy.state == "none" %}
+<p class="quiet">{{ w.POLICY_TAKING_NONE }}</p>
+{% elif policy.held %}
+<h3>{{ w.POLICY_SAID_OFF }}</h3>
+{% if not policy.off_said %}
+<p class="notice alarm">{{ w.POLICY_SAID_OFF_NOT_SAID }}</p>
+{% elif policy.off %}
+{% if policy.reasons_kept is defined and not policy.reasons_kept %}<p class="quiet">{{ w.POLICY_REASONS_NOT_KEPT }}</p>{% endif %}
+<table class="accounts said-off">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.DETAIL }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
+<tbody>
+{% for o in policy.off %}<tr><td class="mono">{{ o.rule }}</td><td>{{ o.why }}{% if o.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</td><td>{{ o.reason or "" }}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.POLICY_SAID_OFF_NONE }}</p>
+{% endif %}
+{% if policy.more %}<p class="notice alarm">{{ w.said_more(policy.more, said_most) }}</p>{% endif %}
+{% endif %}
+{% if movable %}
+<h3>{{ w.MOVE_ENDPOINT }}</h3>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="move">
+<label>{{ w.GROUP }}<select name="group">{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.MOVE_DO }}</button>
+</form>
 {% endif %}
 </div>
 <div class="card">
