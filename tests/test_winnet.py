@@ -60,12 +60,12 @@ def test_the_identity_on_windows_says_its_version_its_interfaces_and_what_it_can
     monkeypatch.setattr(agent, "ADAPTERS", lambda: (RECORDS, None, ["adapters past the bound of 256: not read"]))
     monkeypatch.setattr(agent.platform, "win32_ver", lambda: ("2025Server", "10.0.26100", "SP0", "Multiprocessor Free"))
     monkeypatch.setattr(agent.platform, "win32_edition", lambda: "ServerDatacenter")
-    said = agent.identity(system_name="windows", unjudged=["a line of a list not read"])
+    said = agent.identity(system_name="windows")
     assert said["system"] == "windows" and said["version"] == "2025Server 10.0.26100 ServerDatacenter"
     assert [entry["name"] for entry in said["interfaces"]] == ["Ethernet 5", "a tunnel", "vEthernet (nat)"]
     assert said["interfaces"][1] == {"name": "a tunnel", "mac": None, "device": False, "ipv4": [],
                                      "ipv6": ["2001:db8::20"]}
-    assert said["not read"] == ["a line of a list not read", "adapters past the bound of 256: not read",
+    assert said["not read"] == ["adapters past the bound of 256: not read",
                                 "the interface a tunnel: no hardware address is given by the system",
                                 winnet.DEVICE_NOT_TOLD]
     many = [dict(RECORDS[1], name="Ethernet %d" % n, addresses=[v4("192.0.2.%d" % k) for k in range(1, 11)])

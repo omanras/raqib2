@@ -130,6 +130,37 @@ def test_no_package_is_refused_with_how_to_give_one(given, tmp_path):
     assert "from the folder tools/build.sh --fetch filled" in said[0]
 
 
+def test_two_members_of_one_name_are_refused_in_words_and_every_name_is_checked(given):
+    # ADR-0010 B-6: the package's, the engine wheel's and ours
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("python.exe", b"MZ")
+        archive.writestr("python.exe", b"MZ, again")
+    with open(os.path.join(given["folder"], NAME), "wb") as handle:
+        handle.write(data.getvalue())
+    lock(given["lock"], hashlib.sha256(data.getvalue()).hexdigest())
+    with pytest.raises(bundle.Refused, match="the package holds two members named 'python.exe': refused"):
+        build(given)
+    assert os.listdir(given["out"]) == []
+    for name in ("../x", "a/../b", "/x", "C:x", "a\\b", "a//b", "", ".hidden/x"):
+        with pytest.raises(bundle.Refused, match="is not of plain names: refused"):
+            bundle.name_checked(name, set(), "the engine's wheel")
+    seen = set()
+    assert bundle.name_checked("raqib-0.19.0+r2.1.dist-info/RECORD", seen, "w") in seen
+
+
+def test_a_fetched_package_whose_digest_differs_is_removed(given, tmp_path):
+    fetched = str(tmp_path / "fetched")
+    package(fetched, {"python.exe": b"another"})
+    with pytest.raises(bundle.Refused, match="refused; the file fetched is removed"):
+        bundle.build_windows(ROOT, given["out"], (), fetched=fetched, lock_path=given["lock"], say=list().append)
+    assert os.listdir(fetched) == []
+    with pytest.raises(bundle.Refused, match="differs from its line"):   # a folder given is not ours to empty
+        package(given["folder"], {"python.exe": b"another"})
+        build(given)
+    assert os.listdir(given["folder"]) == [NAME]
+
+
 @pytest.mark.parametrize("member", ["sub/python.exe", "../python.exe", "C:python.exe", ".pth", "a b"])
 def test_a_package_member_that_is_not_a_plain_file_of_a_plain_name_is_refused(given, member):
     digest = package(given["folder"], {member: b"x", "python.exe": b"MZ"})
@@ -166,8 +197,8 @@ def test_the_unpacked_bundle_s_app_runs_by_a_python_given_the_folder(given, tmp_
     said = run("--version")
     assert (said.returncode, said.stdout) == (0, "raqib2 %s\n" % bundle.version_of(ROOT)), said.stderr
     home = str(tmp_path / "home")
-    said = run("agent", "status", "--home", home)
-    assert said.returncode == 2 and said.stdout.splitlines()[0] == (
-        "raqib2 agent status: not enrolled (no state file in %s)" % home), said.stderr
+    said = run("agent", "status", "--home", home)   # on Windows: the unpacked app judged whole (ADR-0010 B-3)
+    assert said.returncode == 2 and said.stdout.splitlines()[:1] == [
+        "raqib2 agent status: not enrolled (no state file in %s)" % home], said.stderr
     said = run("engine", "--version")
     assert (said.returncode, said.stdout) == (0, "raqib %s\n" % bundle.engine_version_of(ROOT)), said.stderr

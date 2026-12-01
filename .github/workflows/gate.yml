@@ -14,6 +14,7 @@
 # gate, the Windows job builds the Windows bundle (its package fetched from python.org and held to its digest) and
 # runs the rig's first part, tests/windows_rig.py, whose logic is Python: the bundle unpacked, its own Python saying
 # the agent's version and status, two folders cut by icacls and judged; it ends 1 where an answer is not expected.
+# ADR-0010 B-8: those two steps run whether the gate's step was green or red, and the job is red where any is.
 name: gate
 
 on:
@@ -82,6 +83,8 @@ jobs:
       - name: The gate
         run: python tools/gate.py
       - name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)
+        if: success() || failure()
         run: PYTHON=python sh tools/build.sh --windows --fetch
       - name: The rig's first part - the bundle unpacked and run by its own Python, two folders cut and judged (ADR-0010 A-5)
+        if: success() || failure()
         run: python tests/windows_rig.py

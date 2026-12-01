@@ -398,10 +398,11 @@ class Supervisor:
     # the home
 
     def prepare(self):
+        """The service's start: on Windows its code and the interpreter judged whole (ADR-0010 B-3); its home and the
+        engine's made where they are not and judged - on Windows cut, and a list not read refused (B-1, B-4)."""
+        agent.code_judged()
         for folder in (self.home, engine_home(self.home)):
-            if not os.path.lexists(folder):
-                os.makedirs(folder, mode=0o700)
-            agent.judged(folder, 0o700)
+            agent.home_made(folder)
 
     # the child
 

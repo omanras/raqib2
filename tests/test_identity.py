@@ -316,7 +316,7 @@ def test_the_identity_is_sent_whole_at_enrolment_and_at_a_change_and_otherwise_a
         got = c.request(method, url[len("http://127.0.0.1:8443"):], headers=headers, content=body)
         return got.status_code, got.content
     current = [said()]
-    monkeypatch.setattr(agent, "identity", lambda **given: current[0])
+    monkeypatch.setattr(agent, "identity", lambda: current[0])
     monkeypatch.setattr(agent, "now", lambda: now_[0])
     a = agent.Agent(str(tmp_path / "home"), transport)
     a.enrol("http://127.0.0.1:8443", token_of(s, tenant), name="alpha-1.example", events=str(tmp_path / "none"))

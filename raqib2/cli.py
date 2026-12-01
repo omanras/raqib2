@@ -158,6 +158,14 @@ def parser():
                       help="the console's https address (plain http for a loopback address alone)")
     move.add_argument("--ca", metavar="FILE", help="the certificates the console's is verified by (PEM)")
     move.add_argument("--home", **home)
+    judge = agent_commands.add_parser(
+        "judge", help="judge a thing's owner and list as the agent judges its own (Windows; ADR-0010 B-5)",
+        description="Read a file's or a folder's owner and access list by the system's calls and judge them as the "
+                    "agent judges its own: 0 where accepted, 2 where refused - a link, a list that cannot be read, "
+                    "an owner not trusted, or anyone else allowed to write (with --secret, or read).")
+    judge.add_argument("path", metavar="PATH", help="the file or the folder")
+    judge.add_argument("--secret", action="store_true", help="nobody else may read it either")
+    judge.add_argument("--home", **home)
     return top
 
 
@@ -468,7 +476,7 @@ def main(argv=None):
         return server_factor_key(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
         return server_own_command(args)
-    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server"):
+    if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server", "judge"):
         return agent_main(args)
     parser().print_help(sys.stderr)
     return 2

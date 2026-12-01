@@ -325,3 +325,21 @@ def test_the_installation_s_own_tables_are_copied_and_no_open_code_with_them(tmp
         assert t.provider("44" * 32) == {"open": False, "same": False}
         assert t.customer_code(gamma) is None and t.installation_record_check() == []
         assert [r["what"] for r in t.installation_record()] == ["an act of the installation"]
+
+
+def test_a_key_of_two_columns_is_paged_by_plain_comparisons_and_no_row_value_comparison():
+    # ADR-0010 B-10: (a > x) OR (a = x AND b > y), which every database named takes; the store's own library
+    meta = store.MetaData()
+    table = store.Table("t", meta, store.Column("a", store.Unicode(8)), store.Column("b", store.Integer))
+    literal = {"literal_binds": True}
+    assert str(store._past([table.c.a, table.c.b], ("x", 2)).compile(compile_kwargs=literal)) == (
+        "t.a > 'x' OR t.a = 'x' AND t.b > 2")
+    assert str(store._past([table.c.a], ("x",)).compile(compile_kwargs=literal)) == "t.a > 'x'"
+    engine = store.create_engine("sqlite://")
+    meta.create_all(engine)
+    with engine.begin() as c:
+        c.execute(store.insert(table), [{"a": a, "b": b} for a, b in (("w", 9), ("x", 1), ("x", 2), ("x", 3),
+                                                                      ("y", 0))])
+        rows = c.execute(store.select(table.c.a, table.c.b).where(store._past([table.c.a, table.c.b], ("x", 2)))
+                         .order_by(table.c.a, table.c.b)).all()
+    assert [tuple(r) for r in rows] == [("x", 3), ("y", 0)]

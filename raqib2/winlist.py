@@ -3,23 +3,41 @@ library alone.
 
 read(path) - Windows alone - asks the system for the path's owner, group and access list (GetNamedSecurityInfoW,
 SE_FILE_OBJECT, the owner, the group and the list) and has the system write them as text
-(ConvertSecurityDescriptorToStringSecurityDescriptorW, SDDL revision 1); what the system gave is freed with
-LocalFree. It answers (text, None), or (None, the fault in words with the system's code): it never raises.
+(ConvertSecurityDescriptorToStringSecurityDescriptorW, SDDL revision 1) and the owner as its whole SID
+(ConvertSidToStringSidW: the text names some accounts by a short name); what the system gave is freed with
+LocalFree. It answers (text, owner, None), or (None, None, the fault in words with the system's code).
+own_account() - Windows alone - answers (the SID of the process's own token's user, None) or (None, the fault):
+never a thread's token, never a group (ADR-0010 B-2). cut(path, accounts) gives a folder of ours a list of its own,
+inheritance cut, by the system's own icacls (B-4). None of them raises.
 
-judge(text, secret=False) is pure, and tested on every system against the texts measured on GitHub's Windows
-machine (docs/measurements/2026-12-01-windows-runner.md). It answers None (accepted) or the refusal's words:
-- an owner that is not the system (SY), administrators (BA) or the system's installer service (INSTALLER);
-- no list at all;
-- an entry in force on the thing itself (not inherit-only, IO) that allows a trustee other than SY, BA, INSTALLER,
-  the owner rights (OW) or the creator owner (CO) - those two name whoever owns, and the owner is judged - any right
-  to write, append, delete, delete a child, change the list or take ownership (WRITE_RIGHTS, from the access mask);
+judge(text, secret=False, own=None, owner=None, ours=False, cut=False) is pure, and tested on every system against
+the texts measured on GitHub's Windows machine (docs/measurements/2026-12-01-windows-runner.md). TRUSTED is the
+system (SY), administrators (BA), the system's installer service (INSTALLER), the machine's built-in administrator
+(LA: an administrator by definition), and own - the account the process runs as, given whole, compared whole with
+the owner the reading gave whole and with a trustee's SID (where own was not read, nothing is widened). Also not
+judged: the owner rights (OW), which name whoever owns, and the owner is judged; and the creator owner (CO), which
+grants nothing in force - it is a placeholder, replaced by the creator's account when it is inherited. It answers
+None (accepted) or the refusal's words:
+- an owner that is not trusted (OW and CO are not owners);
+- no list at all; where cut, a list that inherits from above (not protected, P);
+- an entry in force on the thing itself (not inherit-only, IO) that allows one not trusted any right to write,
+  append, delete, delete a child, change the list or take ownership (WRITE_RIGHTS, from the access mask); where
+  ours (a folder of ours, B-3), an inherit-only entry that would allow it to what is made beneath;
 - with secret, such an entry that allows any right to read (READ_RIGHTS);
 - anything the parser does not know: a part, a flag of the list, an entry type, an entry flag, a right word, a bit
   of a mask, a trustee, a malformed text.
 An entry that denies loosens nothing: it is parsed, and passes nothing. The group is parsed and not judged.
+
+judge_path(path, ...) is the one function that reads and judges a path (B-5): what the agent, the rig and the
+install call. A link or a point of reparse is refused, a reading that fails is refused with the system's code, and no
+fault of the reading escapes it. Said, not judged (B-9): whoever holds the system's privilege to back up reads any
+file whatever its list says, as root does on Linux.
 """
 
+import os
 import re
+import stat
+import subprocess
 
 # Access-mask bits of a file or a folder (winnt.h). A folder's names of the same bits are said beside.
 FILE_READ_DATA = 0x1            # a folder: list it
@@ -77,11 +95,14 @@ ENTRY_TYPES = ("A", "D")                               # allow, deny: the types 
 ENTRY_FLAGS = ("OI", "CI", "NP", "IO", "ID")           # object and container inherit, no propagate, inherit-only,
 INHERIT_ONLY = "IO"                                    # inherited
 
-SYSTEM, ADMINISTRATORS, OWNER_RIGHTS, CREATOR_OWNER = "SY", "BA", "OW", "CO"
+SYSTEM, ADMINISTRATORS, OWNER_RIGHTS, CREATOR_OWNER, ADMINISTRATOR = "SY", "BA", "OW", "CO", "LA"
+SYSTEM_SID, ADMINISTRATORS_SID = "S-1-5-18", "S-1-5-32-544"
 # NT SERVICE\TrustedInstaller: the system's installer service, the owner of the folder for programs (measured)
 INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
-OWNERS = (SYSTEM, ADMINISTRATORS, INSTALLER)
-TRUSTED = (SYSTEM, ADMINISTRATORS, INSTALLER, OWNER_RIGHTS, CREATOR_OWNER)
+OWNERS = (SYSTEM, ADMINISTRATORS, INSTALLER, ADMINISTRATOR)
+TRUSTED = OWNERS + (OWNER_RIGHTS, CREATOR_OWNER)
+OWNERS_SAID = ("the system, administrators, the system's installer service, the machine's administrator or the "
+               "account this runs as")
 NUMBERED = {"S-1-5-18": SYSTEM, "S-1-5-32-544": ADMINISTRATORS, "S-1-3-4": OWNER_RIGHTS, "S-1-3-0": CREATOR_OWNER}
 # The SID strings of SDDL's own (the two letters a text may carry for a trustee); a few with their names.
 ALIASES = frozenset((
@@ -89,6 +110,7 @@ ALIASES = frozenset((
     "ME MP MU NO NS NU OW PA PO PS PU RA RC RD RE RM RO RS RU SA SI SO SS SU SY UD WD WR").split())
 NAMES = {
     "SY": "the system", "BA": "administrators", INSTALLER: "the system's installer service",
+    "LA": "the machine's administrator",
     "BU": "the ordinary users (S-1-5-32-545)", "AU": "the authenticated users (S-1-5-11)",
     "WD": "everyone (S-1-1-0)", "IU": "the interactive users (S-1-5-4)", "BG": "the guests (S-1-5-32-546)",
     "AN": "the anonymous (S-1-5-7)", "AC": "all application packages (S-1-15-2-1)",
@@ -208,28 +230,68 @@ def said(mask, rights):
     return [words for bit, words in rights if mask & bit]
 
 
-def judge(text, secret=False):
-    """None where the text is accepted (A-2); else the refusal's words. secret: another may not read either."""
+def same(sid, own):
+    """A trustee's or an owner's whole SID is the account this runs as (B-2): compared whole; never where own is
+    not known."""
+    return bool(own) and isinstance(sid, str) and bool(SID.match(sid)) and sid.upper() == own.upper()
+
+
+def judge(text, secret=False, own=None, owner=None, ours=False, cut=False):
+    """None where the text is accepted (A-2, B-2, B-3, B-4); else the refusal's words. secret: another may not read
+    either. own: the account this runs as, whole (None: not read, nothing widened). owner: the owner as the reading
+    gave it whole. ours: a folder of ours, whose inherit-only entries are judged for what is made beneath. cut: its
+    list must not inherit from above."""
     try:
         found = parse(text)
+        if own is not None and not SID.match(own):
+            raise Unknown("the account this runs as %r is not a SID" % own[:80])
+        if owner is not None and not SID.match(owner):
+            raise Unknown("the owner %r, read whole, is not a SID" % owner[:80])
     except Unknown as exc:
         return "its owner and list are not a text this judge knows: %s" % exc
     refusals = []
-    if found["owner"] not in OWNERS:
-        refusals.append("its owner is %s, not the system, administrators or the system's installer service" %
-                        named(found["owner"]))
+    if found["owner"] not in OWNERS and not same(owner or found["owner"], own):
+        refusals.append("its owner is %s, not %s" % (named(found["owner"]), OWNERS_SAID))
     if found["list"] is None:
         refusals.append("it has no access list at all: anyone may do anything to it")
         return "; ".join(refusals)
-    _flags, entries = found["list"]
-    for kind, flags, mask, trustee, shown in entries:
-        if kind != "A" or INHERIT_ONLY in flags or trustee in TRUSTED:
+    flags, entries = found["list"]
+    if cut and "P" not in flags:
+        refusals.append("its list is not cut from what is above it: it inherits (not protected)")
+    for kind, entry_flags, mask, trustee, shown in entries:
+        if kind != "A" or trustee in TRUSTED or same(trustee, own):
             continue
         rights = said(mask, WRITE_RIGHTS) + (said(mask, READ_RIGHTS) if secret else [])
-        if rights:
+        if not rights:
+            continue
+        if INHERIT_ONLY not in entry_flags:
             refusals.append("its list lets %s %s (the entry %s, in force on it)" % (
                 named(trustee), ", ".join(rights), shown))
+        elif ours and ("OI" in entry_flags or "CI" in entry_flags):
+            refusals.append("its list lets %s %s what is made beneath it (the entry %s, inherit-only)" % (
+                named(trustee), ", ".join(rights), shown))
     return "; ".join(refusals) or None
+
+
+def judge_path(path, secret=False, own=None, ours=None, cut=False, reader=None):
+    """B-5: (None where accepted, else the refusal's words to follow the path; the text read; the owner read
+    whole). A link or a point of reparse is refused; a reading that fails is refused with its code; no fault of the
+    reading escapes. ours: None, a folder is ours (its inherit-only entries judged). reader: read, or a test's."""
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError, TypeError) as exc:
+        return "could not be looked at (%s)" % type(exc).__name__, None, None
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return "is a link or a point of reparse", None, None
+    try:
+        text, owner, fault = (reader or read)(path)
+    except Exception as exc:   # no fault of the reading escapes: it is a refusal
+        text, owner, fault = None, None, "the reading failed (%s)" % type(exc).__name__
+    if fault is not None:
+        return "could not have its owner and list read (%s)" % fault, None, None
+    answer = judge(text, secret=secret, own=own, owner=owner, cut=cut,
+                   ours=stat.S_ISDIR(st.st_mode) if ours is None else ours)
+    return (None if answer is None else "is not protected: %s" % answer), text, owner
 
 
 # --- the reading, Windows alone -------------------------------------------------------------------------------------
@@ -241,50 +303,160 @@ SDDL_REVISION_1 = 1
 NOT_WINDOWS = "the system's access lists are read on Windows alone"
 
 
+def windows(system):
+    return (system or os.name) == "nt"
+
+
+def calls():
+    """The system's calls these readings make, with their signatures; raises where they cannot be had."""
+    import ctypes
+    from ctypes import wintypes
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    out = ctypes.POINTER(ctypes.c_void_p)
+
+    def fn(dll, name, restype, *argtypes):
+        f = getattr(dll, name)
+        f.restype, f.argtypes = restype, list(argtypes)
+        return f
+    return {
+        "ctypes": ctypes, "wintypes": wintypes,
+        "get": fn(advapi, "GetNamedSecurityInfoW", wintypes.DWORD, wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD,
+                  out, out, out, out, out),
+        "text": fn(advapi, "ConvertSecurityDescriptorToStringSecurityDescriptorW", wintypes.BOOL, ctypes.c_void_p,
+                   wintypes.DWORD, wintypes.DWORD, out, ctypes.POINTER(wintypes.ULONG)),
+        "sid": fn(advapi, "ConvertSidToStringSidW", wintypes.BOOL, ctypes.c_void_p, out),
+        "open_token": fn(advapi, "OpenProcessToken", wintypes.BOOL, wintypes.HANDLE, wintypes.DWORD,
+                         ctypes.POINTER(wintypes.HANDLE)),
+        "token_information": fn(advapi, "GetTokenInformation", wintypes.BOOL, wintypes.HANDLE, ctypes.c_int,
+                                ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)),
+        "process": fn(kernel, "GetCurrentProcess", wintypes.HANDLE),
+        "close": fn(kernel, "CloseHandle", wintypes.BOOL, wintypes.HANDLE),
+        "free": fn(kernel, "LocalFree", ctypes.c_void_p, ctypes.c_void_p),
+        "system_folder": fn(kernel, "GetSystemDirectoryW", wintypes.UINT, wintypes.LPWSTR, wintypes.UINT),
+    }
+
+
+def sid_text(c, sid):
+    """A SID's whole text by ConvertSidToStringSidW, its string freed; (text, None) or (None, the fault)."""
+    ctypes = c["ctypes"]
+    if not sid:
+        return None, "no SID was given"
+    out = ctypes.c_void_p()
+    if not c["sid"](sid, ctypes.byref(out)):
+        return None, "ConvertSidToStringSidW answered %d" % ctypes.get_last_error()
+    try:
+        text = ctypes.wstring_at(out.value)[:200] if out.value else ""
+    finally:
+        c["free"](out)
+    return (text, None) if SID.match(text) else (None, "ConvertSidToStringSidW gave no SID")
+
+
 def read(path, system=None):
-    """(the path's owner, group and list as the system writes them, None), or (None, the fault in words): never
-    raises. system: os.name, as a test gives it."""
-    import os
-    if (system or os.name) != "nt":
-        return None, NOT_WINDOWS
+    """(the path's owner, group and list as the system writes them, its owner's whole SID, None), or (None, None,
+    the fault in words): never raises. system: os.name, as a test gives it."""
+    if not windows(system):
+        return None, None, NOT_WINDOWS
     try:
-        import ctypes
-        from ctypes import wintypes
-        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        get = advapi.GetNamedSecurityInfoW
-        get.restype = wintypes.DWORD
-        get.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
-                        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
-                        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p)]
-        convert = advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW
-        convert.restype = wintypes.BOOL
-        convert.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
-                            ctypes.POINTER(wintypes.ULONG)]
-        free = kernel.LocalFree
-        free.restype = ctypes.c_void_p
-        free.argtypes = [ctypes.c_void_p]
-    except (OSError, AttributeError, ImportError) as exc:
-        return None, "the system's calls could not be had (%s)" % type(exc).__name__
-    owner, group, dacl, sacl, descriptor = (ctypes.c_void_p() for _ in range(5))
+        c = calls()
+    except Exception as exc:   # the calls could not be had: said, never raised
+        return None, None, "the system's calls could not be had (%s)" % type(exc).__name__
+    ctypes, wintypes = c["ctypes"], c["wintypes"]
     try:
-        code = get(str(path), SE_FILE_OBJECT, ASKED, ctypes.byref(owner), ctypes.byref(group), ctypes.byref(dacl),
-                   ctypes.byref(sacl), ctypes.byref(descriptor))
-    except (OSError, ValueError, TypeError) as exc:
-        return None, "GetNamedSecurityInfoW failed (%s)" % type(exc).__name__
+        owner, group, dacl, sacl, descriptor = (ctypes.c_void_p() for _ in range(5))
+        code = c["get"](str(path), SE_FILE_OBJECT, ASKED, ctypes.byref(owner), ctypes.byref(group),
+                        ctypes.byref(dacl), ctypes.byref(sacl), ctypes.byref(descriptor))
+    except Exception as exc:   # ctypes.ArgumentError among them: a path the conversion refuses
+        return None, None, "GetNamedSecurityInfoW failed (%s)" % type(exc).__name__
     if code != 0:
-        return None, "GetNamedSecurityInfoW answered %d" % code
+        return None, None, "GetNamedSecurityInfoW answered %d" % code
     try:
         text, size = ctypes.c_void_p(), wintypes.ULONG()
-        if not convert(descriptor, SDDL_REVISION_1, ASKED, ctypes.byref(text), ctypes.byref(size)):
-            return None, "ConvertSecurityDescriptorToStringSecurityDescriptorW answered %d" % ctypes.get_last_error()
+        if not c["text"](descriptor, SDDL_REVISION_1, ASKED, ctypes.byref(text), ctypes.byref(size)):
+            return None, None, ("ConvertSecurityDescriptorToStringSecurityDescriptorW answered %d"
+                                % ctypes.get_last_error())
         try:
             if not text.value:
-                return None, "ConvertSecurityDescriptorToStringSecurityDescriptorW gave no text"
-            return ctypes.wstring_at(text.value), None
+                return None, None, "ConvertSecurityDescriptorToStringSecurityDescriptorW gave no text"
+            written = ctypes.wstring_at(text.value)[:TEXT_MOST + 1]
         finally:
-            free(text)
-    except (OSError, ValueError, TypeError) as exc:
-        return None, "the text of the list could not be had (%s)" % type(exc).__name__
+            c["free"](text)
+        whole, fault = sid_text(c, owner.value)   # the owner points into the descriptor: freed with it alone
+        if fault is not None:
+            return None, None, "the owner's SID: %s" % fault
+        return written, whole, None
+    except Exception as exc:
+        return None, None, "the text of the list could not be had (%s)" % type(exc).__name__
     finally:
-        free(descriptor)
+        c["free"](descriptor)
+
+
+TOKEN_QUERY, TOKEN_USER = 0x8, 1
+ERROR_INSUFFICIENT_BUFFER = 122
+
+
+def own_account(system=None):
+    """B-2: (the SID of the process's own token's user, None), or (None, the fault): never raises. Never a thread's
+    token, never a group."""
+    if not windows(system):
+        return None, NOT_WINDOWS
+    try:
+        c = calls()
+    except Exception as exc:
+        return None, "the system's calls could not be had (%s)" % type(exc).__name__
+    ctypes, wintypes = c["ctypes"], c["wintypes"]
+    try:
+        token = wintypes.HANDLE()
+        if not c["open_token"](c["process"](), TOKEN_QUERY, ctypes.byref(token)):
+            return None, "OpenProcessToken answered %d" % ctypes.get_last_error()
+        try:
+            needed = wintypes.DWORD(0)
+            c["token_information"](token, TOKEN_USER, None, 0, ctypes.byref(needed))
+            if not 0 < needed.value <= 4096:
+                return None, "GetTokenInformation answered %d" % ctypes.get_last_error()
+            buffer = ctypes.create_string_buffer(needed.value)
+            if not c["token_information"](token, TOKEN_USER, buffer, needed, ctypes.byref(needed)):
+                return None, "GetTokenInformation answered %d" % ctypes.get_last_error()
+            sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]   # TOKEN_USER.User.Sid, its first field
+            return sid_text(c, sid)
+        finally:
+            c["close"](token)
+    except Exception as exc:
+        return None, "the process's account could not be read (%s)" % type(exc).__name__
+
+
+def system_folder(system=None):
+    """(the system's own folder of programs, by GetSystemDirectoryW, None) or (None, the fault): never raises."""
+    if not windows(system):
+        return None, NOT_WINDOWS
+    try:
+        c = calls()
+        ctypes = c["ctypes"]
+        buffer = ctypes.create_unicode_buffer(1024)
+        length = c["system_folder"](buffer, 1024)
+        if not 0 < length < 1024:
+            return None, "GetSystemDirectoryW answered %d" % ctypes.get_last_error()
+        return buffer.value, None
+    except Exception as exc:
+        return None, "the system's folder could not be read (%s)" % type(exc).__name__
+
+
+def cut(path, accounts, system=None, run=None):
+    """B-4: the list of a folder of ours made its own - inheritance cut, full control for each account given,
+    inherited by what is made beneath - by the system's own icacls, named by its whole path; None, or the fault in
+    words. run: subprocess.run, or a test's."""
+    folder, fault = system_folder(system)
+    if fault is not None:
+        return "the system's folder: %s" % fault
+    grants = []
+    for sid in accounts:
+        if not isinstance(sid, str) or not SID.match(sid):
+            return "%r is not an account's SID" % (sid,)
+        if "*%s:(OI)(CI)F" % sid not in grants:
+            grants.append("*%s:(OI)(CI)F" % sid)
+    try:
+        done = (run or subprocess.run)([os.path.join(folder, "icacls.exe"), str(path), "/inheritance:r", "/grant:r"]
+                                       + grants, capture_output=True, timeout=60)
+    except Exception as exc:
+        return "icacls could not be run (%s)" % type(exc).__name__
+    return None if done.returncode == 0 else "icacls answered %d" % done.returncode

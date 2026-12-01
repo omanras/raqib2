@@ -24,9 +24,14 @@ From the bundle's folder, python.org's interpreter is given the folder app to ru
     python\python.exe app --version
     python\python.exe app agent status --home FOLDER
 
-`app engine ...` runs the engine's own command line. The agent judges its home, its files and its code's folder by
-their owner and access list (ADR-0010 decision 3, A-2): the system and administrators may write them and nobody
-else, and nobody else may read its home, its state or its credential; where a list cannot be read, that is said.
+`app engine ...` runs the engine's own command line. The agent judges its home and its files by their owner and
+access list (ADR-0010 decision 3, A-2, Amendment B): the system, administrators and the account it runs as may write
+them and nobody else, and nobody else may read its home, its state or its credential; a home it makes is given a
+list of its own, cut from above; a list that cannot be read is a refusal, with the system's code. At `status` and at
+the service's start it judges app and python whole, each thing by its own list. An administrator may ask the same
+judge of any file or folder:
+
+    python\python.exe app agent judge PATH [--secret]
 
 Not in this bundle yet
 ----------------------

@@ -80,7 +80,7 @@ from raqib2 import agent as wire
 
 from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
                         Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, func, insert,
-                        inspect, or_, select, tuple_, update)
+                        inspect, or_, select, update)
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, OperationalError, SQLAlchemyError
@@ -842,6 +842,13 @@ def _entry(entry):
     if not isinstance(what, str) or not what:
         raise StoreError("what: a text")
     return who, what
+
+
+def _past(keys, after):
+    """ADR-0010 B-10: the rows whose key comes after the key given, by plain comparisons, column by column - (a > x)
+    OR (a = x AND b > y) ... - not by a comparison of row values, which a database named may not take."""
+    terms = [and_(*[keys[j] == after[j] for j in range(i)], keys[i] > after[i]) for i in range(len(keys))]
+    return terms[0] if len(terms) == 1 else or_(*terms)
 
 
 def _limit(limit):
@@ -2893,7 +2900,7 @@ class Store:
     @_guarded
     def copy_rows(self, tenant, table, after=None, limit=BATCH):
         """The copy's: the tenant's rows of one table as they are held, by the table's key (KEYS), after the key
-        given, at most limit."""
+        given, at most limit. ADR-0010 B-10: a key of two columns is paged by plain comparisons (_past())."""
         _tenant(tenant), _limit(limit)
         t = self._table(table)
         names = KEYS[table] if isinstance(KEYS[table], tuple) else (KEYS[table],)
@@ -2903,7 +2910,7 @@ class Store:
             after = tuple(after) if isinstance(KEYS[table], tuple) else (after,)
             if len(after) != len(keys):
                 raise StoreError("after: the key of %s, of %d columns" % (table, len(keys)))
-            where.append(tuple_(*keys) > tuple_(*after) if len(keys) > 1 else keys[0] > after[0])
+            where.append(_past(keys, after))
         with self._read() as c:
             rows = [dict(row._mapping) for row in c.execute(select(t).where(*where).order_by(*keys).limit(limit))]
         if table == "events":

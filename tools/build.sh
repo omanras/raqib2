@@ -19,8 +19,9 @@
 #
 # ADR-0010 decision 4, A-1: the Windows endpoint's bundle, dist/raqib2-<version>-windows-agent-x64.zip, made on any
 # system. python.org's package for embedding is taken from a folder given, or with --fetch by curl from python.org
-# (the address said by raqib2/bundle.py from packaging/windows/python.lock: https alone, its one network act); the
-# build refuses a package whose sha256 is not its lock line. Nothing is installed; the Linux bundles are untouched.
+# (the address said by raqib2/bundle.py from packaging/windows/python.lock: https alone, following no redirect, its
+# one network act); the build refuses a package whose sha256 is not its lock line, and removes what it fetched where
+# curl failed or the digest refused it (ADR-0010 B-6). Nothing is installed; the Linux bundles are untouched.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -64,9 +65,9 @@ if [ -n "$windows" ]; then
         dest="${out:-$tree/dist}/.fetched-windows"
         mkdir -p "$dest"
         rm -f "$dest/$name"
-        if ! curl --fail --silent --show-error --location --proto =https --proto-redir =https --max-time 300 \
-            --output "$dest/$name" "$address"; then
-            echo "tools/build.sh: refused: $name could not be fetched from $address" >&2
+        if ! curl --fail --silent --show-error --proto =https --max-time 300 --output "$dest/$name" "$address"; then
+            rm -f "$dest/$name"
+            echo "tools/build.sh: refused: $name could not be fetched from $address (no redirect is followed)" >&2
             exit 2
         fi
         set -- "$@" --fetched "$dest"

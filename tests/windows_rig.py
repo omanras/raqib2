@@ -6,16 +6,17 @@ In order, each said in a line, and the run ends 1 where an answer is not the one
 1. the bundle (dist/raqib2-<version>-windows-agent-x64.zip) unpacked into a temporary folder, its files held
    against its own SHA256SUMS;
 2. its own Python (python\\python.exe, python.org's as it comes) given the folder app: `app --version` says the
-   agent's version; `app agent status --home <a folder in the temporary one>` says it is not enrolled (2);
-3. a folder made and cut by icacls to the system and administrators alone, read and judged by the bundle's own
-   Python and its code (raqib2.winlist): accepted, as a place and as a secret's;
-4. a folder made that lets the ordinary users modify it (icacls's M), read and judged the same way: refused, in
-   the judge's words, naming them and their right to write.
+   agent's version; `app agent status --home <a folder in the temporary one>` judges the bundle's own unpacked
+   folders whole (app and python, ADR-0010 B-3, B-7) and says it is not enrolled (2);
+3. a folder made, cut by icacls to the system and administrators alone and given to administrators (as the probe
+   did), read and judged by the bundle's own Python - `app agent judge FOLDER [--secret]`, the one function the
+   agent judges by (B-5): accepted, as a place and as a secret's;
+4. a folder made that lets the ordinary users modify it (icacls's M), judged the same way: refused, in the judge's
+   words, naming them and their right to write.
 No host or user name is printed: the temporary folder, a user's folder, the machine's part of a SID and the names
 the environment gives are masked, as the probe masked them."""
 
 import hashlib
-import json
 import os
 import re
 import subprocess
@@ -25,13 +26,9 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CUT = ["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]
+SET_OWNER = ["/setowner", "*S-1-5-32-544"]
 USERS_MODIFY = ["/grant", "*S-1-5-32-545:(OI)(CI)M"]
 USERS_SAID = ("BU (the ordinary users (S-1-5-32-545)) write data or add a file", "(A;OICI;0x1301bf;;;BU)")
-# what the bundle's own Python runs to read and judge a folder: its code (app) on its path, nothing else
-JUDGE = ("import json, sys; sys.path.insert(0, sys.argv[1]); from raqib2 import winlist; "
-         "text, fault = winlist.read(sys.argv[2]); "
-         "print(json.dumps({'text': text, 'fault': fault, "
-         "'place': None if fault else winlist.judge(text), 'secret': None if fault else winlist.judge(text, True)}))")
 MACHINE_SID = re.compile(r"S-1-5-21-[0-9]+-[0-9]+-[0-9]+")
 USERS_FOLDER = re.compile(r"(?i)([A-Za-z]:[\\/]+users[\\/]+)[^\\/\s'\"]+")
 NAMES = ("USERNAME", "COMPUTERNAME", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE")
@@ -62,13 +59,16 @@ def status_said(code, out, home):
     return code == 2 and bool(lines) and lines[0] == "raqib2 agent status: not enrolled (no state file in %s)" % home
 
 
-def cut_judged(got):
-    return got.get("fault") is None and got.get("place") is None and got.get("secret") is None
+def cut_judged(place, secret):
+    """`agent judge` of the cut folder, as a place and as a secret's: (exit, its words) each; accepted both."""
+    return (place[0] == 0 and place[1].splitlines()[-1:] != [] and place[1].splitlines()[-1].endswith(": accepted")
+            and secret[0] == 0 and secret[1].splitlines()[-1].endswith(": accepted as a secret's"))
 
 
-def users_judged(got):
-    said = got.get("place")
-    return got.get("fault") is None and isinstance(said, str) and all(words in said for words in USERS_SAID)
+def users_judged(place, _secret=None):
+    """`agent judge` of the folder ordinary users may modify: refused, in the judge's words."""
+    last = place[1].splitlines()[-1] if place[1].splitlines() else ""
+    return place[0] == 2 and last.endswith(": refused") and all(words in last for words in USERS_SAID)
 
 
 def sums_held(top):
@@ -125,18 +125,23 @@ def main():
     code, out, err = run([python, "app", "agent", "status", "--home", home], top)
     say("its own Python: app agent status", "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip()),
         status_said(code, out, home))
-    for name, grants, judged in (("cut", CUT, cut_judged), ("users-modify", USERS_MODIFY, users_judged)):
+    for name, steps, judged in (("cut", (CUT, SET_OWNER), cut_judged), ("users-modify", (USERS_MODIFY,),
+                                                                         users_judged)):
         folder = os.path.join(place, name)
         os.mkdir(folder)
-        code, out, err = run(["icacls", folder] + grants, place)
-        say("icacls %s %s" % (name, " ".join(grants)), "exit %d: %s" % (code, " ; ".join(out.splitlines())),
-            code == 0)
-        code, out, err = run([python, "-I", "-c", JUDGE, os.path.join(top, "app"), folder], top)
-        try:
-            got = json.loads(out)
-        except ValueError:
-            got = {"fault": "no answer: exit %d %s" % (code, err.strip()[-300:])}
-        say("the folder %s, read and judged by the bundle's own Python" % name, json.dumps(got), judged(got))
+        for grants in steps:
+            code, out, err = run(["icacls", folder] + grants, place)
+            say("icacls %s %s" % (name, " ".join(grants)), "exit %d: %s %s" % (
+                code, " ; ".join(out.splitlines()), err.strip()), code == 0)
+        answers = []
+        for secret in ([], ["--secret"]):
+            code, out, err = run([python, "app", "agent", "judge", folder] + secret, top)
+            answers.append((code, out))
+            say("the folder %s, judged by the bundle's own Python: app agent judge %s" % (name, " ".join(secret)),
+                "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip()), True)
+        good = judged(*answers)
+        say("the folder %s: %s" % (name, "the answers expected" if good else "NOT the answers expected"),
+            "accepted both ways" if judged is cut_judged else "refused, naming BU and its right to write", good)
     print("the rig's first part: %s" % ("as expected" if not failed else "NOT as expected: " + "; ".join(failed)))
     return 1 if failed else 0
 

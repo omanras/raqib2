@@ -58,4 +58,5 @@ def test_the_agent_judges_its_home_and_files_by_owner_mode_and_link_at_every_loa
     for name in (agent.CREDENTIAL, agent.STATE):
         assert stat_mode(one.path(name)) == 0o600, name
     _code, said = agent.Agent(home).status()   # judged: nothing is said of a protection not judged
-    assert not [line for line in said if agent.PROTECTION_NOT_JUDGED in line]
+    assert agent.PROTECTION_NOT_JUDGED not in said
+    assert agent.PROTECTION_NOT_JUDGED not in agent.identity()["not read"]

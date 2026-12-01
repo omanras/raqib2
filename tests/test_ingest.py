@@ -613,10 +613,9 @@ def test_the_agent_sends_to_https_alone_and_plain_http_to_a_loopback_address(mon
 @pytest.mark.parametrize("system", [None, "nt"], ids=["this-system", "windows"])
 def test_the_status_is_read_from_the_state_file_alone(alpha, clock, capsys, monkeypatch, system):
     if system is not None:   # ADR-0001 D-6: Windows, as the agent reads its system, read on every system
-        from test_winlist import CUT, filled
-        monkeypatch.setattr(agent, "SYSTEM", system)
+        from test_winlist import windows_seams
         if os.name != "nt":   # ADR-0010 decision 3: the lists it reads, a cut folder's (Windows reads its own)
-            monkeypatch.setattr(agent, "READ_LIST", lambda path: (filled(CUT), None))
+            windows_seams(monkeypatch)
     _g, token = make_token(alpha["client"])
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
     write(events, clock, "alpha-run", count=2)
@@ -679,6 +678,8 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     for one in [tree] + others:
         assert not [a.name for n in ast.walk(one) if isinstance(n, ast.Import) for a in n.names
                     if a.name.startswith(("raqib", "raqib2"))]   # finding 16: a plain import of either, caught too
+        assert not [n for n in ast.walk(one) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                    and n.value.startswith("raqib2.server")]
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                 and n.value.startswith("raqib2.server")]
 

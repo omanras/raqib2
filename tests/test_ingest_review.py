@@ -220,87 +220,60 @@ def test_the_agent_s_system_is_the_real_one_s():
 FAULT = "GetNamedSecurityInfoW answered 5"
 
 
-def read_as(system, monkeypatch):
-    """The system said as the agent reads it, and on Windows set on another system the lists it reads: accepted
-    ("nt"), or not read ("nt, not read"). POSIX on Windows cannot be set: the system's own is read there."""
-    from test_winlist import CUT, filled
-    if system == "posix" and os.name == "nt":
-        system = "nt"
-    monkeypatch.setattr(agent, "SYSTEM", system.split(",")[0])
-    if system == "nt" and os.name != "nt":
-        monkeypatch.setattr(agent, "READ_LIST", lambda path: (filled(CUT), None))
-    elif system == "nt, not read":
-        monkeypatch.setattr(agent, "READ_LIST", lambda path: (None, FAULT))
-    return system
-
-
-@pytest.mark.parametrize("system", ["posix", "nt", "nt, not read"])
+@pytest.mark.parametrize("system", ["posix", "nt"])
 def test_agent_enrol_says_what_is_true_of_the_credential_s_file_and_status_with_no_state_says_it_too(
         alpha, clock, monkeypatch, capsys, tmp_path, system):
-    """ADR-0001 E-2 (findings 2 and 3), ADR-0010 decision 3: `agent enrol` says of the credential's file what is
-    true on the system it runs on - its mode where modes are judged, on Windows that its list was judged, or where
-    the list could not be read that it was not judged, with each path not judged; and `agent status` of a home with
-    no state file says each path whose list could not be read (there, the code's folder)."""
-    system = read_as(system, monkeypatch)
+    """ADR-0001 E-2 (findings 2 and 3), ADR-0010 B-4: `agent enrol` says of the credential's file what is true on the
+    system it runs on - its mode where modes are judged, on Windows that its list was judged; `agent status` of a
+    home with no state file says nothing of a protection not judged. Windows set on another system by the lists it
+    reads (tests/test_winlist.py); POSIX on Windows cannot be set: there the system's own is read."""
+    from test_winlist import windows_seams
+    if system == "nt" and os.name != "nt":
+        windows_seams(monkeypatch)
+    elif system == "posix" and os.name != "nt":
+        monkeypatch.setattr(agent, "SYSTEM", "posix")
     home = str(tmp_path / "no-state-yet")
     capsys.readouterr()
     assert cli.main(["agent", "status", "--home", home]) == 2
-    said = capsys.readouterr().out.splitlines()
-    assert said[0] == "raqib2 agent status: not enrolled (no state file in %s)" % home
-    unread = system == "nt, not read"
-    assert said[1:] == ([agent.not_judged(agent.CODE, FAULT)] if unread else [])
+    said = capsys.readouterr()
+    assert said.out.splitlines() == ["raqib2 agent status: not enrolled (no state file in %s)" % home], said.err
     _g, token = make_token(alpha["client"])
     monkeypatch.setattr(agent, "transport_for", lambda server, ca=None: wire(alpha["app"]))
     enrolled_home = str(tmp_path / "enrolled")
     assert cli.main(["agent", "enrol", "--server", SERVER, "--token", token, "--name", NAME,
-                     "--home", enrolled_home]) == 0
+                     "--home", enrolled_home]) == 0, capsys.readouterr().err
     said = capsys.readouterr().out.splitlines()
-    credential = os.path.join(enrolled_home, agent.CREDENTIAL)
-    kept = "raqib2 agent enrol: enrolled as %s; the credential is kept in %s " % (NAME, credential)
-    if system == "posix":
-        assert said == [kept + agent.KEPT_MODE]
-    elif not unread:
-        assert said == [kept + agent.KEPT_LIST]
-    else:
-        assert said == [kept + agent.KEPT_NO_MODE] + ["raqib2 agent enrol: " + agent.not_judged(path, FAULT) for path
-                                                      in (agent.CODE, enrolled_home, credential)]
-    assert "0600" not in agent.KEPT_NO_MODE + agent.KEPT_LIST
+    kept = "raqib2 agent enrol: enrolled as %s; the credential is kept in %s " % (
+        NAME, os.path.join(enrolled_home, agent.CREDENTIAL))
+    assert said == [kept + (agent.KEPT_MODE if agent.SYSTEM != "nt" else agent.KEPT_LIST)]
+    assert "0600" not in agent.KEPT_LIST
 
 
-def test_on_windows_a_list_not_read_is_said_in_its_status_and_to_the_console_and_never_passed_in_silence(
-        alpha, clock, monkeypatch, capsys):
-    """ADR-0010 decision 3: on Windows, where the list of the agent's folder or a file of it cannot be read, its
-    protection is not judged, and that is said - in its status, and to the console in every identity's "not read",
-    which the Endpoint's page shows - and the agent still sends. Windows set as the agent reads its system, the list
-    of the credential alone not read, so that every system's run reads it."""
-    from test_winlist import CUT, filled
-    monkeypatch.setattr(agent, "SYSTEM", "nt")
-    monkeypatch.setattr(agent, "READ_LIST", lambda path: (None, FAULT) if path.endswith(agent.CREDENTIAL) else (
-        filled(CUT), None))
+def test_on_windows_a_list_not_read_is_a_refusal_in_words_and_nothing_is_loaded_or_sent(alpha, clock, monkeypatch,
+                                                                                       capsys):
+    """ADR-0010 B-1: on Windows, where the list of the agent's folder or a file of it cannot be read, nothing is
+    loaded from it: the refusal says the system's code, in the status and to whoever runs it, and the agent sends
+    nothing; no road says "not judged", to the console least of all."""
+    from test_winlist import windows_seams
+    lists = windows_seams(monkeypatch)
     _g, token = make_token(alpha["client"])
     one, events = enrolled(alpha["tmp"], alpha["app"], token)
-    line = agent.not_judged(one.path(agent.CREDENTIAL), FAULT)
-    assert one.unjudged == [line] and one.credential_judged is False
-    sent = agent.bounded(line, agent.NAME)   # the identity's lines are bounded: the fault first, the path's end cut
-    assert sent.startswith(agent.PROTECTION_NOT_JUDGED + " (%s): " % FAULT)
-    assert agent.identity(unjudged=[line])["not read"][0] == sent   # first: no bound of their count cuts it
-    code, said = agent.Agent(one.home).status()
-    assert said[-1] == line and said.count(line) == 1
+    held = alpha["store"].endpoint(alpha["tenant"], "alpha-laptop.example")
+    assert agent.PROTECTION_NOT_JUDGED not in held["identity"]
+    lists[one.path(agent.CREDENTIAL)] = (None, None, FAULT)
+    refusal = "%s could not have its owner and list read (%s): refused" % (one.path(agent.CREDENTIAL), FAULT)
+    with pytest.raises(agent.Fault) as raised:
+        agent.Agent(one.home)
+    assert str(raised.value) == refusal
     capsys.readouterr()
-    assert cli.main(["agent", "status", "--home", one.home]) == code
-    assert capsys.readouterr().out.splitlines()[-1] == line
+    assert cli.main(["agent", "status", "--home", one.home]) == 2
+    assert capsys.readouterr().err == "raqib2 agent status: refused: %s\n" % refusal
+    sent = len(one.transport.said)
     write(events, clock, "alpha-run")
-    sender = agent.Agent(one.home, transport=one.transport)
-    assert sender.run(once=True) == 0
-    beats = [given for path, given, _st, _t in one.transport.said if path == "beat"]
-    assert beats
-    for given in beats:   # every beat: the identity whole, or the digest of the one kept, which says it
-        if "identity" in given:
-            assert given["identity"]["not read"][0] == sent
-        else:
-            assert given["identity_digest"] == agent.identity_digest(agent.identity(unjudged=[line]))
+    assert cli.main(["agent", "run", "--once", "--home", one.home]) == 2
+    assert len(one.transport.said) == sent
     page = alpha["client"].get("/endpoint?name=alpha-laptop.example").text
-    assert agent.PROTECTION_NOT_JUDGED in page
+    assert agent.PROTECTION_NOT_JUDGED not in page
 
 
 # --- F5 (A-5): one endpoint cannot spend the server -----------------------------------------------------------------

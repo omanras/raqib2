@@ -219,7 +219,7 @@ def test_the_build_reads_no_network_but_by_fetch():
     windows_fetch = text.index('    if [ -n "$fetch" ]; then', windows)
     assert text.count("curl ") == 1 and windows < windows_fetch < text.index("curl ") < text.index("\n    fi\n",
                                                                                                    windows_fetch)
-    assert "--proto =https --proto-redir =https" in text
+    assert "--proto =https" in text and "--location" not in text and "-L " not in text   # B-6: no redirect
     windows_end = text.index("\nfi\n", windows)
     assert 'exec "$python" -I "$tree/raqib2/bundle.py" --tree "$tree" "$@"\nfi' in text[windows:windows_end + 4]
     fetch = text.index('if [ -n "$fetch" ]; then', windows_end)
@@ -301,6 +301,7 @@ def test_build_sh_windows_takes_the_package_from_a_folder_or_by_fetch_and_refuse
     env["GIVEN"] = str(tmp_path / "other" / NAME)
     done = subprocess.run(fetch, capture_output=True, text=True, env=env, timeout=600)
     assert done.returncode == 2 and "differs from its line in the lock file" in done.stderr
+    assert not os.path.exists(os.path.join(out, ".fetched-windows", NAME))   # B-6: what was refused, removed
     env["GIVEN"] = ""
     done = subprocess.run(fetch, capture_output=True, text=True, env=env, timeout=600)
     assert done.returncode == 2 and "%s could not be fetched from https://" % NAME in done.stderr

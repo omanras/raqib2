@@ -5,8 +5,10 @@ read() - Windows alone - asks GetAdaptersAddresses (iphlpapi; AF_UNSPEC, no anyc
 the list of adapters and copies out of it, for each, at most ADAPTERS_MOST of them: its index (IfIndex), its
 friendly name (FriendlyName), its type (IfType), its state (OperStatus), its hardware address (PhysicalAddress, of
 PhysicalAddressLength bytes, at most 8) and the bytes of each of its unicast addresses' sockaddr
-(FirstUnicastAddress, Next, Address.lpSockaddr of Address.iSockaddrLength bytes), at most ADDRESSES_MOST of them. It
-answers (records, None, notes), or (None, the fault in words with the system's code, notes): it never raises.
+(FirstUnicastAddress, Next, Address.lpSockaddr of Address.iSockaddrLength bytes), at most ADDRESSES_MOST of them.
+Each record's own Length is read first and held against the end of the last field read (ADR-0010 B-5): a record
+shorter is not read past its Length, and said. It answers (records, None, notes), or (None, the fault in words with
+the system's code, notes): it never raises.
 
 interfaces(records) is pure, tested on every system: the adapters that are up and are not the loopback, in the shape
 the Linux reading gives - name, hardware address, IPv4 and IPv6 addresses (no zone) and whether a device is behind
@@ -92,11 +94,13 @@ def read(system=None):
                             ("PhysicalAddress", ctypes.c_ubyte * 8), ("PhysicalAddressLength", wintypes.ULONG),
                             ("Flags", wintypes.ULONG), ("Mtu", wintypes.ULONG), ("IfType", wintypes.ULONG),
                             ("OperStatus", ctypes.c_int)]
+        adapter_end = ADAPTER.OperStatus.offset + ctypes.sizeof(ctypes.c_int)
+        unicast_end = UNICAST.Address.offset + ctypes.sizeof(SOCKET_ADDRESS)
         call = ctypes.WinDLL("iphlpapi", use_last_error=True).GetAdaptersAddresses
         call.restype = wintypes.ULONG
         call.argtypes = [wintypes.ULONG, wintypes.ULONG, ctypes.c_void_p, ctypes.c_void_p,
                          ctypes.POINTER(wintypes.ULONG)]
-    except (OSError, AttributeError, ImportError, TypeError) as exc:
+    except Exception as exc:   # the call could not be had: said, never raised
         return None, "the system's call could not be had (%s)" % type(exc).__name__, []
     notes = []
     try:
@@ -117,6 +121,10 @@ def read(system=None):
                 notes.append("adapters past the bound of %d: not read" % ADAPTERS_MOST)
                 break
             adapter = node.contents
+            if int(adapter.Length) < adapter_end:
+                notes.append("an adapter whose record is shorter (%d bytes) than the fields read (%d): not read" % (
+                    int(adapter.Length), adapter_end))
+                break
             length = min(int(adapter.PhysicalAddressLength), 8)
             record = {"index": int(adapter.IfIndex), "type": int(adapter.IfType), "status": int(adapter.OperStatus),
                       "name": ctypes.wstring_at(adapter.FriendlyName)[:NAME_MOST] if adapter.FriendlyName else None,
@@ -127,6 +135,10 @@ def read(system=None):
                     notes.append("the adapter %s: addresses past the bound of %d: not read" % (record["index"],
                                                                                                ADDRESSES_MOST))
                     break
+                if int(unicast.contents.Length) < unicast_end:
+                    notes.append("the adapter %s: an address whose record is shorter (%d bytes) than the fields read "
+                                 "(%d): not read" % (record["index"], int(unicast.contents.Length), unicast_end))
+                    break
                 address = unicast.contents.Address
                 if address.lpSockaddr and 0 < address.iSockaddrLength <= 128:
                     record["addresses"].append(ctypes.string_at(address.lpSockaddr, address.iSockaddrLength))
@@ -134,5 +146,5 @@ def read(system=None):
             records.append(record)
             node = adapter.Next
         return records, None, notes
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
+    except Exception as exc:   # ctypes.ArgumentError among them: said, never raised
         return None, "the list of adapters could not be read (%s)" % type(exc).__name__, notes

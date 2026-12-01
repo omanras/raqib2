@@ -33,8 +33,32 @@ PROGRAM_FILES = (
 USERS_MODIFY = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)"
 
 
+# B-2, measured on GitHub's Windows: a folder Python makes for its user alone is that user's own (there the
+# machine's administrator, LA); the account the process runs as is the gate's made-up user here
+OWN_SID = "S-1-5-21-1000000001-1000000002-1000000003-1001"
+OWN_MADE = "O:LAG:S-1-5-21-<a machine>-513D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
+
+
 def filled(text):
     return text.replace("<a machine>", MACHINE)
+
+
+def windows_seams(monkeypatch, given=None, own=OWN_SID, cuts=None):
+    """Windows as the agent reads its system, on any system: every path's list a cut folder's but those given (a
+    text, or (text, owner, fault)); the account it runs as own (None: not read); the cut of a home recorded in
+    cuts. Returns given."""
+    from raqib2 import agent
+    given = {} if given is None else given
+    cuts = [] if cuts is None else cuts
+
+    def reader(path):
+        value = given.get(path, filled(CUT))
+        return value if isinstance(value, tuple) else (value, None, None)
+    monkeypatch.setattr(agent, "SYSTEM", "nt")
+    monkeypatch.setattr(agent, "READ_LIST", reader)
+    monkeypatch.setattr(agent, "OWN", lambda: (own, None) if own else (None, "OpenProcessToken answered 5"))
+    monkeypatch.setattr(agent, "CUT_HOME", lambda path, accounts: cuts.append((path, tuple(accounts))))
+    return given
 
 
 def test_the_measured_texts_are_those_of_the_measurement():
@@ -104,11 +128,12 @@ def test_a_folder_the_ordinary_users_may_modify_is_refused_naming_them_and_the_r
 @pytest.mark.parametrize("owner", ["BU", "S-1-5-21-%s-1001" % "<a machine>", "AU", "CO", "OW", "WD"])
 def test_an_owner_but_the_system_administrators_or_the_installer_service_is_refused(owner):
     said = winlist.judge(filled(CUT.replace("O:BA", "O:" + owner)))
-    assert said.startswith("its owner is %s" % filled(owner)) and said.endswith(
-        "not the system, administrators or the system's installer service")
+    assert said.startswith("its owner is %s" % filled(owner)) and said.endswith("not " + winlist.OWNERS_SAID)
+    other = OWN_SID[:-4] + "1002"   # another account than the owner: nothing is widened for it
+    assert winlist.judge(filled(CUT.replace("O:BA", "O:" + owner)), own=other) == said
 
 
-@pytest.mark.parametrize("owner", ["SY", "BA", TI, "S-1-5-18", "S-1-5-32-544"])
+@pytest.mark.parametrize("owner", ["SY", "BA", TI, "S-1-5-18", "S-1-5-32-544", "LA"])
 def test_the_system_administrators_and_the_installer_service_may_own(owner):
     assert winlist.judge(CUT_FILE_AFTER.replace("O:BA", "O:" + owner).replace("<a machine>", MACHINE)) is None
 
@@ -121,6 +146,68 @@ def test_no_list_at_all_is_refused(dacl):
 
 def test_an_empty_list_lets_nobody_and_is_accepted():
     assert winlist.judge("O:BAG:SYD:P", secret=True) is None
+
+
+def test_the_account_this_runs_as_owns_and_may_write_and_read_compared_whole_and_nothing_is_widened_unread():
+    # B-2: measured, a folder Python makes for its user alone; the owner read whole beside the text
+    assert winlist.judge(filled(OWN_MADE), secret=True) is None   # LA: the machine's administrator
+    mine = filled(CUT).replace("O:BA", "O:" + OWN_SID)
+    assert winlist.judge(mine, secret=True, own=OWN_SID) is None
+    assert winlist.judge(mine, secret=True, own=OWN_SID.lower().replace("s-", "S-", 1)) is None
+    assert winlist.judge(mine, secret=True).startswith("its owner is %s" % OWN_SID)   # own not read: not widened
+    other = OWN_SID[:-4] + "1002"
+    assert winlist.judge(mine, own=other).startswith("its owner is")
+    assert winlist.judge(filled(CUT).replace("O:BA", "O:BU"), own=OWN_SID, owner=OWN_SID) is None   # read whole
+    assert winlist.judge(filled(CUT).replace("O:BA", "O:BU"), own=OWN_SID, owner=other).startswith("its owner is BU")
+    granted = USERS_MODIFY.replace(";;;BU)", ";;;%s)" % OWN_SID)
+    assert winlist.judge(granted, secret=True, own=OWN_SID) is None
+    assert "its list lets %s write data" % OWN_SID in winlist.judge(granted, own=other)
+    assert winlist.judge(granted, own="BU").startswith("its owner and list are not a text this judge knows")
+    assert winlist.judge(mine, owner="LA").startswith("its owner and list are not a text this judge knows")
+
+
+def test_a_cut_list_must_not_inherit_and_a_folder_of_ours_judges_its_inherit_only_entries():
+    assert winlist.judge(filled(CUT), secret=True, cut=True) is None
+    assert winlist.judge(filled(MADE), cut=True) == "its list is not cut from what is above it: it inherits (not " \
+                                                    "protected)"
+    beneath = USERS_MODIFY.replace("(A;OICI;0x1301bf;;;BU)", "(A;OICIIO;0x1301bf;;;BU)")
+    assert winlist.judge(beneath, secret=True) is None   # a file: not in force on it
+    assert winlist.judge(beneath, ours=True) == (
+        "its list lets BU (the ordinary users (S-1-5-32-545)) write data or add a file, append data or add a folder, "
+        "write extended attributes, write attributes, delete what is made beneath it (the entry "
+        "(A;OICIIO;0x1301bf;;;BU), inherit-only)")
+    reading = beneath.replace("0x1301bf", "FR")
+    assert winlist.judge(reading, ours=True) is None and "read data" in winlist.judge(reading, ours=True, secret=True)
+    assert winlist.judge(PROGRAM_FILES, ours=True) is None   # beneath: CO, SY, BA, TI trusted; BU and AC read
+    assert winlist.judge(beneath.replace("OICIIO", "IO"), ours=True) is None   # inherited by nothing
+
+
+def test_one_function_reads_and_judges_a_path_and_no_fault_of_the_reading_escapes(tmp_path):
+    there = tmp_path / "there"
+    there.mkdir()
+    (there / "a-file").write_bytes(b"x")
+    texts = {str(there): filled(CUT), str(there / "a-file"): filled(CUT_FILE_AFTER)}
+    reader = lambda path: (texts[path], None, None)   # noqa: E731
+    assert winlist.judge_path(str(there), secret=True, cut=True, reader=reader) == (None, filled(CUT), None)
+    texts[str(there)] = USERS_MODIFY.replace("(A;OICI;0x1301bf;;;BU)", "(A;OICIIO;0x1301bf;;;BU)")
+    assert winlist.judge_path(str(there), reader=reader)[0].startswith("is not protected: its list lets BU")
+    assert winlist.judge_path(str(there / "a-file"), reader=reader)[0] is None
+    texts[str(there / "a-file")] = texts[str(there)]
+    assert winlist.judge_path(str(there / "a-file"), reader=reader)[0] is None   # a file: nothing made beneath
+    assert winlist.judge_path(str(there / "a-file"), reader=reader, ours=True)[0] is not None
+    assert winlist.judge_path(str(there), reader=lambda p: (None, None, "GetNamedSecurityInfoW answered 5")) == (
+        "could not have its owner and list read (GetNamedSecurityInfoW answered 5)", None, None)
+
+    def raising(path):
+        raise RuntimeError("a fault of the reading")
+    assert winlist.judge_path(str(there), reader=raising)[0] == (
+        "could not have its owner and list read (the reading failed (RuntimeError))")
+    assert winlist.judge_path(str(tmp_path / "not-there"), reader=reader)[0] == "could not be looked at " \
+                                                                                "(FileNotFoundError)"
+    assert winlist.judge_path("a\0nul", reader=reader)[0].startswith("could not be looked at")
+    linked = tmp_path / "linked"
+    os.symlink(str(there), str(linked), target_is_directory=True)
+    assert winlist.judge_path(str(linked), reader=reader) == ("is a link or a point of reparse", None, None)
 
 
 def test_a_deny_entry_loosens_nothing_and_an_inherit_only_entry_is_not_in_force():
@@ -191,10 +278,27 @@ def test_the_system_s_reading_on_windows_and_its_word_elsewhere(tmp_path):
     there = tmp_path / "a-folder"
     there.mkdir()
     if os.name != "nt":
-        assert winlist.read(str(there)) == (None, winlist.NOT_WINDOWS)
+        assert winlist.read(str(there)) == (None, None, winlist.NOT_WINDOWS)
+        assert winlist.own_account() == (None, winlist.NOT_WINDOWS)
+        assert winlist.system_folder() == (None, winlist.NOT_WINDOWS)
+        assert winlist.cut(str(there), [winlist.SYSTEM_SID]) == "the system's folder: " + winlist.NOT_WINDOWS
         return
-    text, fault = winlist.read(str(there))   # Windows: the system's calls (the probe's), on a folder of the test's
-    assert fault is None and text.startswith("O:") and "D:" in text
+    # Windows: the system's calls, on folders of the test's own; what they gave is said where an answer differs
+    own, fault = winlist.own_account()
+    assert fault is None and winlist.SID.match(own), fault
+    text, owner, fault = winlist.read(str(there))
+    assert fault is None and text.startswith("O:") and "D:" in text and winlist.SID.match(owner), (fault, text)
     assert winlist.parse(text)["list"] is not None
-    assert winlist.read(str(tmp_path / "not-there")) == (None, "GetNamedSecurityInfoW answered 2")
-    assert winlist.read(str(there), system="posix") == (None, winlist.NOT_WINDOWS)
+    assert winlist.judge(text, secret=True, own=own, owner=owner) is None, (text, owner, own)
+    assert winlist.read(str(tmp_path / "not-there")) == (None, None, "GetNamedSecurityInfoW answered 2")
+    assert winlist.read("a\0nul")[2].startswith("GetNamedSecurityInfoW failed")   # never raised
+    assert winlist.read(str(there), system="posix") == (None, None, winlist.NOT_WINDOWS)
+    folder, fault = winlist.system_folder()
+    assert fault is None and os.path.isfile(os.path.join(folder, "icacls.exe")), fault
+    made = tmp_path / "made"
+    made.mkdir()
+    assert winlist.cut(str(made), [winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID, own]) is None
+    answer, text, owner = winlist.judge_path(str(made), secret=True, own=own, cut=True)
+    assert answer is None and text.split("D:")[1].startswith("PAI") or text.split("D:")[1].startswith("P("), (
+        answer, text, owner)
+

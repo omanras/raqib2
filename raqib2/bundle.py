@@ -29,7 +29,9 @@ ADR-0010 decision 4, Amendment A-1: `tools/build.sh --windows` makes the Windows
 system: dist/raqib2-<version>-windows-agent-x64.zip (build_windows). python.org's package for embedding, named with
 its version and sha256 in packaging/windows/python.lock, is taken from a folder given (--package DIR) or from the
 folder tools/build.sh --windows --fetch filled from python.org (the one network act, by curl in tools/build.sh, not
-here); one whose digest differs is refused. It is unpacked as it comes under python/; raqib2's agent-side code and
+here, following no redirect); one whose digest differs is refused, and where it was fetched, removed. ADR-0010 B-6:
+the package is read once, its digest taken and its members unpacked from those same bytes; every member's name is
+checked, the engine wheel's and ours too, and two members of one name are refused. It is unpacked as it comes under python/; raqib2's agent-side code and
 the engine's package (its wheel, built here from engine/, unpacked) lie under app/ with packaging/windows/__main__.py.
 No pip, no venv, and no file an interpreter reads at its start is written.
 """
@@ -642,16 +644,29 @@ def agent_side(tree):
     return [rel for rel in own_files(tree) if rel.count("/") == 1 and rel.endswith(".py")]
 
 
-def unpack_package(path, folder):
-    """The package's members written under folder as they come: each a plain file of a plain name, no folder, no
-    link, the bytes its own (the archive's own check of each); returns their names."""
-    names, total = [], 0
-    with zipfile.ZipFile(path) as package:
+def name_checked(name, seen, what):
+    """B-6: a member's name, relative, each part a plain name (no `..`, no root, no drive, no back slash), not seen
+    before; else Refused in words."""
+    if not isinstance(name, str) or not name or not all(MEMBER.match(part) for part in name.split("/")):
+        raise Refused("%s's member %r is not of plain names: refused" % (what, str(name)[:80]))
+    if name in seen:
+        raise Refused("%s holds two members named %r: refused" % (what, name[:80]))
+    seen.add(name)
+    return name
+
+
+def unpack_package(data, folder):
+    """The package's members, from its bytes as read once, written under folder as they come: each a plain file of
+    a plain name, no folder, no link, no name twice, the bytes its own (the archive's own check of each); returns
+    their names."""
+    names, total, seen = [], 0, set()
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
         for info in package.infolist():
             kind = (info.external_attr >> 16) & 0o170000
             if info.is_dir() or not MEMBER.match(info.filename) or kind not in (0, 0o100000):
                 raise Refused("the package's member %r is not a plain file of a plain name: refused" %
                               info.filename[:80])
+            name_checked(info.filename, seen, "the package")
             total += info.file_size
             if total > PACKAGE_MOST:
                 raise Refused("the package unpacks to more than %d bytes: refused" % PACKAGE_MOST)
@@ -691,12 +706,17 @@ def build_windows(tree, out, folders=(), fetched=None, lock_path=None, say=print
         raise Refused("no %s could be had: give the folder that holds it by --package DIR, or build with --fetch"
                       % name)
     path, where = found[0]
-    if os.path.getsize(path) > PACKAGE_MOST:
-        raise Refused("%s (%s) is larger than %d bytes: refused" % (name, where, PACKAGE_MOST))
-    got = digest_of(path)
-    if got != digest:
-        raise Refused("%s (%s) differs from its line in the lock file: its sha256 is %s, not %s: refused" % (
-            name, where, got, digest))
+    with open(path, "rb") as handle:   # B-6: read once; the digest and the members are of these bytes
+        data = handle.read(PACKAGE_MOST + 1)
+    got = hashlib.sha256(data).hexdigest()
+    if len(data) > PACKAGE_MOST or got != digest:
+        if fetched and where.startswith("the folder tools/build.sh --fetch"):
+            os.unlink(path)   # B-6: what was fetched and refused is removed
+        if len(data) > PACKAGE_MOST:
+            raise Refused("%s (%s) is larger than %d bytes: refused" % (name, where, PACKAGE_MOST))
+        raise Refused("%s (%s) differs from its line in the lock file: its sha256 is %s, not %s: refused%s" % (
+            name, where, got, digest, "; the file fetched is removed" if fetched and where.startswith(
+                "the folder tools/build.sh --fetch") else ""))
     say("python.org's package for embedding: %s, from %s, its sha256 its lock line" % (name, where))
     top = windows_name(version)
     os.makedirs(out, exist_ok=True)
@@ -706,14 +726,17 @@ def build_windows(tree, out, folders=(), fetched=None, lock_path=None, say=print
         here = os.path.join(work, top)
         for part in ("python", "app"):
             os.makedirs(os.path.join(here, part))
-        members = unpack_package(path, os.path.join(here, "python"))
+        members = unpack_package(data, os.path.join(here, "python"))
         say("python/: the package's %d files, as they come" % len(members))
+        ours = set()
         for rel in agent_side(tree):
+            name_checked(rel, ours, "raqib2's agent-side code")
             os.makedirs(os.path.join(here, "app", "raqib2"), exist_ok=True)
             shutil.copyfile(os.path.join(tree, *rel.split("/")), os.path.join(here, "app", *rel.split("/")))
         wheel = make_engine_wheel(tree, work)
         with zipfile.ZipFile(wheel) as archive:
             for member in archive.infolist():
+                name_checked(member.filename, ours, "the engine's wheel")
                 target = os.path.join(here, "app", *member.filename.split("/"))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "xb") as handle:

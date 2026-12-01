@@ -80,8 +80,9 @@ def test_one_job_per_system_linux_and_windows_and_none_for_macos():
 
 
 def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
-    for name in SYSTEMS:
-        assert not [line for line in jobs()[name] if line.startswith("if:")]
+    # a job's own key stands four spaces in; a step's condition (ADR-0010 B-8) eight
+    assert not [line for line in LINES if line.startswith("    if:")]
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 2
 
 
 def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_job():
@@ -201,30 +202,37 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
         assert BUILD_WINDOWS not in lines and RIG not in lines and "windows_rig" not in " ".join(lines)
         return
     gate_run = lines.index(GATE)
+    always = "if: success() || failure()"   # ADR-0010 B-8: whether the gate's step was green or red
     assert lines[gate_run + 1:] == [
         "- name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)",
-        BUILD_WINDOWS,
+        always, BUILD_WINDOWS,
         "- name: The rig's first part - the bundle unpacked and run by its own Python, two folders cut and judged "
         "(ADR-0010 A-5)",
-        RIG]
+        always, RIG]
+    assert "continue-on-error" not in TEXT   # the job is red where any step is
     assert lines[gate_run - 1] == "- name: The gate"   # the gate's step as it was
     assert not [line for line in lines if line.startswith("shell:")] and block("defaults") == [
         "  run:", "    shell: bash"]
 
 
-def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured():
+def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured(monkeypatch, capsys, tmp_path):
+    # the words of `agent judge` (ADR-0010 B-5), on the texts measured, as the rig reads them
     import windows_rig
-    from raqib2 import winlist
-    from test_winlist import CUT, USERS_MODIFY, filled
-    cut = filled(CUT)
-    assert windows_rig.cut_judged({"text": cut, "fault": None, "place": winlist.judge(cut),
-                                   "secret": winlist.judge(cut, True)})
-    said = winlist.judge(USERS_MODIFY)
-    assert windows_rig.users_judged({"text": USERS_MODIFY, "fault": None, "place": said, "secret": None})
-    assert not windows_rig.users_judged({"fault": None, "place": None})
-    assert not windows_rig.cut_judged({"fault": None, "place": said, "secret": said})
-    assert not windows_rig.cut_judged({"fault": "GetNamedSecurityInfoW answered 5", "place": None, "secret": None})
+    from raqib2 import cli
+    from test_winlist import USERS_MODIFY, windows_seams
+    lists = windows_seams(monkeypatch)
+    answers = []
+    for words in ([], ["--secret"]):
+        code = cli.main(["agent", "judge", str(tmp_path)] + words)
+        answers.append((code, capsys.readouterr().out))
+    assert windows_rig.cut_judged(*answers) and not windows_rig.users_judged(*answers)
+    lists[str(tmp_path)] = USERS_MODIFY
+    users = (cli.main(["agent", "judge", str(tmp_path)]), capsys.readouterr().out)
+    assert windows_rig.users_judged(users) and not windows_rig.cut_judged(users, users)
+    assert not windows_rig.cut_judged((2, "x: could not have its owner and list read (5): refused\n"), answers[1])
+    assert not windows_rig.users_judged((2, ""))
     assert windows_rig.CUT == ["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]
+    assert windows_rig.SET_OWNER == ["/setowner", "*S-1-5-32-544"]   # as the probe did
     assert windows_rig.USERS_MODIFY == ["/grant", "*S-1-5-32-545:(OI)(CI)M"]
     assert windows_rig.version_said(0, "raqib2 1.2.3\n", "1.2.3") and not windows_rig.version_said(1, "", "1.2.3")
     home = os.path.join("x", "home")

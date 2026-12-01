@@ -6,11 +6,12 @@ Enrolment: `raqib2 agent enrol --server URL (--token TOKEN | --token-file FILE |
 [--ca FILE]` gives the token, a name (the machine's own unless said), the system and the engine's version; the
 credential the server answers is kept in a file of its own, CREDENTIAL. A-4: the agent refuses a home, a credential
 or a state file that is not its user's own, is a link, or is open wider than 0700 and 0600 (measured on Linux). On
-Windows (ADR-0010 decision 3, A-2) it refuses a home, a file or its code's folder that is a link, whose owner is not
-the system, administrators or the installer service, or whose list lets anyone else write it - or, but for the code's
-folder, read it - by the list the system gives (raqib2/winlist.py); where a list cannot be read, that path's
-protection is said as not judged. A temporary file is made new and alone; the server's address is judged at every
-load as at enrolment.
+Windows (ADR-0010 decision 3, A-2, Amendment B) it refuses a home or a file of it that is a link, whose owner is not
+trusted (the system, administrators, the installer service, the machine's administrator or the account it runs as),
+whose list lets anyone else write or read it, or whose list cannot be read (the system's code said); a home it makes
+there is given a list of its own, cut from above, before the server is asked; its code's folder and the
+interpreter's are judged whole at `status` (raqib2/winlist.py). A temporary file is made new and alone; the server's
+address is judged at every load as at enrolment.
 
 The wire: https alone, its certificate and its name verified by the system's own store or by --ca FILE; plain
 http for a loopback address alone. No redirect is followed. A request carries the credential and no cookie.
@@ -113,20 +114,24 @@ REFUSED_MOST = 200            # A-6: the bytes of the server's reason for a line
 FIRST = "first"                # the engine's prev of a run's first line (its H-1)
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 # ADR-0001 D-6: the system whose protection of the agent's home and files is judged - os.name, as the agent reads
-# it; a test sets it ("nt", "posix") to read the other system's words. ADR-0010 decision 3, A-2: on Windows who may
-# write the agent's folder, its files and its code's folder, and who may read its home, its state and its credential,
-# is the system's access lists: read by the system's calls (winlist.read, or READ_LIST where a test gives the texts)
-# and judged by winlist.judge. Where a reading fails, that path's protection is not judged, and that is said - in the
-# status, at enrolment and to the console, in every identity's "not read" - never passed in silence (rule 4).
+# it; a test sets it ("nt", "posix") to read the other system's words. ADR-0010 decision 3, A-2, Amendment B: on
+# Windows who may write the agent's folder, its files and its code, and who may read its home, its state and its
+# credential, is the system's access lists, read and judged by winlist.judge_path; a list that cannot be read is a
+# refusal (B-1). The seams: READ_LIST (the reader of a path's list, (text, owner, fault)), OWN (the account the
+# process runs as, (sid, fault)), CUT_HOME (the cut of a home's list, (path, accounts) -> None or the fault); None is
+# the system's own (winlist.read, winlist.own_account, winlist.cut).
 SYSTEM = os.name
-READ_LIST = None   # the reader of a path's list: None, the system's (winlist.read); a test gives its own
+READ_LIST = OWN = CUT_HOME = None
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the folder the agent's code is imported from
-PROTECTION_NOT_JUDGED = "the protection of its files: not judged where a list could not be read"
+CODE_MOST = 20000   # B-3: the things beneath the code's folder and the interpreter's judged, at most
+# ADR-0010 B-1: no road says these words - a list that cannot be read is a refusal; the tests hold that none does
+PROTECTION_NOT_JUDGED = "the protection of its files: not judged"
 # ADR-0001 E-2: what `agent enrol` says of the credential's file, true on each system - write_private() gives it the
-# mode 0600 where the system has modes; on Windows it takes its folder's list, and is judged once written
+# mode 0600 where the system has modes; on Windows it is born in a home whose list is cut (B-4), and judged written
 KEPT_MODE = "(mode 0600)"
-KEPT_LIST = "(its list judged: none but the system and administrators may read it)"
-KEPT_NO_MODE = "(no mode is given to it on Windows, and its list could not be read: who may read it is not judged)"
+KEPT_LIST = "(its list judged: none but the system, administrators and the account it runs as may read it)"
+WITHDRAW = ("the credential the server issued is removed from this endpoint: withdraw it on this endpoint's page in "
+            "the console, then enrol again, with a token")
 NAME_ENROLLED = ("the server refused the enrolment: an endpoint of this name is enrolled in the organisation already "
                  "- perhaps by an earlier try of this enrolment whose answer was lost. An administrator withdraws "
                  "that endpoint's credential on its page in the console; then enrol again, with a token")
@@ -207,38 +212,79 @@ def text_problem(value, bound, what):
 
 def protection_judged():
     """ADR-0001 D-6, ADR-0010 decision 3: whether the protection of the agent's folder and files is judged on this
-    system - by their POSIX owner and modes, or on Windows by their owner and list (where a list cannot be read,
-    judged() says so of that path)."""
+    system - by their POSIX owner and modes, or on Windows by their owner and list."""
     return SYSTEM in ("posix", "nt")
 
 
-def not_judged(path, fault):
-    """The line that says a path's protection was not judged, its reading having failed (ADR-0010 decision 3): the
-    fault before the path, so that a bound of the identity's lines (NAME) cuts the path's end alone."""
-    return "%s (%s): %s" % (PROTECTION_NOT_JUDGED, fault, path)
+def own_account():
+    """ADR-0010 B-2: (the SID of the account this process runs as, None) or (None, the fault)."""
+    try:
+        return (OWN or winlist.own_account)()
+    except Exception as exc:   # a reader of a test's that raised: not read, nothing widened
+        return None, type(exc).__name__
 
 
-def judged(path, widest, secret=True):
+def judged(path, widest, secret=True, cut=False):
     """A-4: a folder or a file of the agent's: no link; on POSIX its user's own, open no wider than widest; on
-    Windows (ADR-0010 A-2) its owner the system, administrators or the installer service, and its list letting
-    nobody else write it - nor, where secret, read it. None where judged; on Windows, where its list could not be
-    read, the line that says so (not_judged). A refusal is a Fault, in the same shape on each system."""
-    st = os.lstat(path)
-    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise Fault("%s is a link: refused" % path)
+    Windows (ADR-0010 A-2, B-1 to B-5) by winlist.judge_path - no link or point of reparse, its owner trusted, its
+    list letting nobody else write it, nor, where secret, read it; where cut, its list cut from above; a list that
+    cannot be read refused. A refusal is a Fault, in the same shape on each system."""
     if SYSTEM != "nt":
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode):
+            raise Fault("%s is a link: refused" % path)
         if st.st_uid != os.getuid():
             raise Fault("%s is not this user's own: refused" % path)
         if st.st_mode & 0o777 & ~widest:
             raise Fault("%s is open wider than %o (it is %o): refused" % (path, widest, st.st_mode & 0o777))
-        return None
-    text, fault = (READ_LIST or winlist.read)(path)
-    if fault is not None:
-        return not_judged(path, fault)
-    refusal = winlist.judge(text, secret=secret)
-    if refusal is not None:
-        raise Fault("%s is not protected as the agent's own: %s: refused" % (path, refusal))
-    return None
+        return
+    own, _fault = own_account()
+    answer, _text, _owner = winlist.judge_path(path, secret=secret, own=own, cut=cut, reader=READ_LIST)
+    if answer is not None:
+        raise Fault("%s %s: refused" % (path, answer))
+
+
+def home_made(folder):
+    """ADR-0010 B-4: a folder of the agent's (its home, the engine's home) made where it is not, 0700; on Windows
+    its list cut to the system, administrators and the account this runs as, inheritance cut. Then judged: no one
+    else may write or read it, and on Windows its list must be so cut."""
+    if not os.path.lexists(folder):
+        if SYSTEM == "nt":
+            own, fault = own_account()
+            if own is None:
+                raise Fault("%s: the account this runs as could not be read (%s): not made: refused" % (folder, fault))
+        os.makedirs(folder, mode=0o700)
+        if SYSTEM == "nt":
+            fault = (CUT_HOME or winlist.cut)(folder, (winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID, own))
+            if fault is not None:
+                raise Fault("%s: its list could not be cut (%s): refused" % (folder, fault))
+    judged(folder, 0o700, cut=True)
+
+
+def code_folders():
+    """ADR-0010 B-3: our code's folder and, where the bundle has one beside it, the interpreter's (python/)."""
+    beside = os.path.join(os.path.dirname(CODE), "python")
+    return [CODE] + ([beside] if os.path.isdir(beside) and not os.path.islink(beside) else [])
+
+
+def code_judged():
+    """ADR-0010 B-3: on Windows, the code's folder and the interpreter's judged whole - each folder and file beneath,
+    by its own list (nobody else may write it; a folder's inherit-only entries judged too); a link refused. Returns
+    the count judged; 0 on another system."""
+    if SYSTEM != "nt":
+        return 0
+    count = 0
+    for top in code_folders():
+        judged(top, 0o755, secret=False)
+        count += 1
+        for base, folders, names in os.walk(top):
+            folders.sort()
+            for name in sorted(folders) + sorted(names):
+                count += 1
+                if count > CODE_MOST:
+                    raise Fault("%s holds more than %d things, which are not all judged: refused" % (top, CODE_MOST))
+                judged(os.path.join(base, name), 0o755, secret=False)
+    return count
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -452,13 +498,10 @@ def windows_interfaces(nots):
     return up[:IDENTITY_INTERFACES]
 
 
-def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=netlink_ipv4, system_name=None,
-             unjudged=()):
-    """ADR-0007 decision 1: what this endpoint says of itself, bounded; what could not be read is said. unjudged:
-    the agent's lines of a protection not judged (ADR-0010 decision 3)."""
+def identity(sys_net=SYS_NET, if_inet6=IF_INET6, os_release=OS_RELEASE, ipv4=netlink_ipv4, system_name=None):
+    """ADR-0007 decision 1: what this endpoint says of itself, bounded; what could not be read is said."""
     said = {"host": None, "system": (system_name or system()), "version": None, "interfaces": [], "not read": []}
     nots = said["not read"]
-    nots.extend(unjudged)   # ADR-0001 D-6: said to the console first, so that no bound cuts it
     try:
         said["host"] = bounded(socket.gethostname())
     except OSError:
@@ -642,8 +685,6 @@ class Agent:
     def __init__(self, home=HOME, transport=None):
         self.home = home
         self.transport = transport
-        self.unjudged = []   # ADR-0010 decision 3: the lines of a path whose list could not be read
-        self.credential_judged = None
         self.state = self.load()
         self.most_lines, self.most_bytes = LINES_MOST, BODY_MOST
 
@@ -652,25 +693,13 @@ class Agent:
     def path(self, name):
         return os.path.join(self.home, name)
 
-    def judge(self, path, widest, secret=True):
-        """judged(), the line of a list not read kept once to be said (ADR-0010 decision 3); returns it, or None."""
-        line = judged(path, widest, secret)
-        if line is not None and line not in self.unjudged:
-            self.unjudged.append(line)
-        return line
-
     def load(self):
-        if SYSTEM == "nt":   # ADR-0010 decision 3: the folder its code is imported from, which no one else may write
-            try:
-                self.judge(CODE, 0o755, secret=False)
-            except OSError as exc:
-                self.unjudged.append(not_judged(CODE, type(exc).__name__))
         if not os.path.lexists(self.home):
             return None
-        self.judge(self.home, 0o700)
+        judged(self.home, 0o700, cut=True)
         for name in (STATE, CREDENTIAL, SERVICE):
             if os.path.lexists(self.path(name)):
-                self.judge(self.path(name), 0o600)
+                judged(self.path(name), 0o600)
         try:
             with open(self.path(STATE), "rb") as handle:
                 state = json.loads(handle.read(ANSWER_MOST))
@@ -686,9 +715,7 @@ class Agent:
         return state
 
     def save(self):
-        if not os.path.lexists(self.home):
-            os.makedirs(self.home, mode=0o700)
-        self.judge(self.home, 0o700)
+        home_made(self.home)
         write_private(self.path(STATE), json.dumps(self.state, ensure_ascii=True, sort_keys=True).encode("ascii"))
 
     def credential(self):
@@ -740,10 +767,13 @@ class Agent:
         problem = text_problem(name, NAME, "--name")
         if problem:
             raise Fault(problem)
-        self.state = {"server": server_url(server), "name": name, "ca": ca, "events": events or EVENTS,
+        url = server_url(server)
+        if SYSTEM == "nt":   # ADR-0010 B-4: the home made, cut and judged before the server is asked for anything
+            home_made(self.home)
+        self.state = {"server": url, "name": name, "ca": ca, "events": events or EVENTS,
                       "enrolled": False, "gaps": [], "cursor": None}
         try:
-            said = identity(unjudged=self.unjudged)
+            said = identity()
             status, got = self.send("enrol", {"token": token, "name": name, "system": system(),
                                               "engine": engine_version(), "identity": said}, None)
         except Unreachable as exc:
@@ -755,11 +785,19 @@ class Agent:
         credential = got.get("credential")
         if status != 200 or got.get("word") != "enrolled" or not isinstance(credential, str):
             raise Fault("the server refused the enrolment: %s (%d)" % (got.get("word", "no answer"), status))
-        if not os.path.lexists(self.home):
+        if not os.path.lexists(self.home):   # on Windows made before the server was asked (B-4)
             os.makedirs(self.home, mode=0o700)
-        self.judge(self.home, 0o700)
+        judged(self.home, 0o700, cut=True)
         write_private(self.path(CREDENTIAL), credential.encode("ascii") + b"\n")
-        self.credential_judged = self.judge(self.path(CREDENTIAL), 0o600) is None   # Windows: the list it took
+        if SYSTEM == "nt":   # ADR-0010 B-4: born inside the cut home, and judged once written
+            try:
+                judged(self.path(CREDENTIAL), 0o600)
+            except Fault as exc:
+                try:
+                    os.unlink(self.path(CREDENTIAL))
+                except OSError:
+                    pass
+                raise Fault("%s; %s" % (exc, WITHDRAW)) from None
         self.state["enrolled"], self.state["fault"] = True, None
         self.state["identity_kept"] = identity_digest(said)
         self.save()
@@ -773,7 +811,7 @@ class Agent:
         or None where nothing changed. Said in status."""
         if self.state is None or not self.state.get("enrolled"):
             raise Fault("not enrolled: %s holds no enrolment to move (enrol it, with a token)" % self.home)
-        self.judge(self.home, 0o700)
+        judged(self.home, 0o700, cut=True)
         if ca is not None and not os.path.isfile(ca):
             raise Fault("--ca: no file at %s" % ca)
         url = server_url(server)
@@ -969,7 +1007,7 @@ class Agent:
         waiting, more = self.waiting(handle)
         body = {"beat": beat, "engine": engine_version(), "policy": policy, "blind": list(blind), "waiting": waiting,
                 "more": more, "gaps": gaps[:GAPS_MOST]}
-        said = identity(unjudged=self.unjudged)
+        said = identity()
         digest = identity_digest(said)
         if digest == self.state.get("identity_kept"):   # A-4: whole at a change, else its digest
             body["identity_digest"] = digest
@@ -1082,7 +1120,7 @@ class Agent:
         if not got["there"]:
             return got
         try:
-            self.judge(path, 0o600)
+            judged(path, 0o600)
             with open(path, "rb") as handle:
                 kept = json.loads(handle.read(ANSWER_MOST))
         except (OSError, ValueError, Fault) as exc:
@@ -1126,9 +1164,10 @@ class Agent:
         return got
 
     def status(self):
+        code_judged()   # ADR-0010 B-3: on Windows our code and the interpreter, whole, each by its own list
         if self.state is None:
             service = self.service()
-            said = list(self.unjudged)   # E-2: with no state too (ADR-0010 decision 3: a list not read)
+            said = []
             if not service["there"]:
                 return 2, ["raqib2 agent status: not enrolled (no state file in %s)" % self.home] + said
             how = (": the service stopped, and waited to be enrolled" if service["engine"] == "stopped" else
@@ -1157,24 +1196,42 @@ class Agent:
         lines.append("last fault: %s" % (self.state.get("fault") or "none"))
         service = self.service()
         lines.extend(service["lines"])
-        lines.extend(self.unjudged)   # ADR-0010 decision 3: a list that could not be read, last
         if not self.state.get("enrolled"):
             return 3, lines
         return (0 if service["known"] else ENGINE_NOT_KNOWN), lines   # ADR-0005 A-4: non-zero where not known
 
 
+def judge_main(path, secret):
+    """ADR-0010 B-5: `raqib2 agent judge PATH [--secret]` - a thing's owner and list read and judged as the agent
+    judges its own, said for an administrator and for the rig; 0 where accepted, 2 where refused."""
+    if SYSTEM != "nt":
+        print("raqib2 agent judge: refused: a thing's list is judged on Windows alone (on this system the agent "
+              "judges its files by their owner and mode)", file=sys.stderr)
+        return 2
+    own, fault = own_account()
+    print("raqib2 agent judge: the account this runs as: %s" % (
+        own if own is not None else "not read (%s): nothing is widened for it" % fault))
+    answer, text, owner = winlist.judge_path(path, secret=secret, own=own, reader=READ_LIST)
+    if text is not None:
+        print("raqib2 agent judge: %s: its owner %s, its owner and list as read: %s" % (path, owner, text))
+    if answer is None:
+        print("raqib2 agent judge: %s: accepted%s" % (path, " as a secret's" if secret else ""))
+        return 0
+    print("raqib2 agent judge: %s %s: refused" % (path, answer))
+    return 2
+
+
 def main(args):
-    """`raqib2 agent enrol|run|status|server`, from the command's arguments."""
+    """`raqib2 agent enrol|run|status|server|judge`, from the command's arguments."""
+    if args.agent_command == "judge":
+        return judge_main(args.path, args.secret)
     try:
         agent = Agent(args.home)
         if args.agent_command == "enrol":
             token = token_of(args.token, args.token_file)
             name = agent.enrol(args.server, token, name=args.name, ca=args.ca, events=args.events)
-            kept = KEPT_MODE if SYSTEM != "nt" else KEPT_LIST if agent.credential_judged else KEPT_NO_MODE
             print("raqib2 agent enrol: enrolled as %s; the credential is kept in %s %s" % (
-                name, agent.path(CREDENTIAL), kept))
-            for line in agent.unjudged:
-                print("raqib2 agent enrol: %s" % line)
+                name, agent.path(CREDENTIAL), KEPT_MODE if SYSTEM != "nt" else KEPT_LIST))
             return 0
         if args.agent_command == "server":   # ADR-0005 C-7
             was = agent.move(args.server, ca=args.ca)
