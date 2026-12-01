@@ -210,3 +210,10 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   alarm is counted and not kept, with no break. Said in the threat model (T-4). The more careful way, taken
   under D-17 and his to overrule: each request signed with the credential, which is then never sent; built with
   Phase 4's API work. It changes what an older agent must send, so it is his to stop.
+- **O-12 A policy signed by a key the server does not hold.** ADR-0012 brings rules and settings from the
+  console to every endpoint on the road the endpoints' lines go, unsigned (its decision 9): a server that is
+  taken can turn rules off on every machine, and what tells of it is each endpoint's own record and the line
+  that leaves for the organisation's watch. A key on the server would not change that. The way that would: a
+  policy takes force only when signed by a key of the organisation's own, kept off the server (as D-19 gives for
+  updates), which costs an administrator a signing step at every change of a rule, and an endpoint a way to
+  check a signature. Not built. His to rule whether an organisation may ask it.
