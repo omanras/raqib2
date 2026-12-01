@@ -307,3 +307,51 @@ Ruled under D-17; each is the commander's to overrule.
   its identity said, its lines counted. Then uninstalled and purged. Where the console cannot be run there, that
   is said and the rig serves the bundle by a stand of its own and installs to wait.
 - F-5 (the review). The reviewer of P2.3 reads P2.2b's fixes and the Table's own after the readings (E-5).
+
+## Amendment G (the Table, 2026-12-01) - P2.3 read on GitHub's Windows and reviewed (REDO; twenty-six findings, one high)
+
+Read first (run 46621974435): a console on the machine's loopback; the script as the console made it, run by the
+command shell - fetched, held, unpacked, installed, enrolled; the console heard the endpoint again from its
+service and read its system as windows. The packet is docs/review/2026-12-01-P2.3.md. Ruled under D-17; each is
+the commander's to overrule.
+
+- G-1 (what runs is what was checked; finding 1, 5, 7). F-2's place is amended. The script's folder is not under
+  the administrator's temporary folder, which that account's other processes can write. It is made new under the
+  folder for programs, where they cannot, and before anything is written in it its inheritance is cut and it is
+  given to the system and administrators alone, its owner set to administrators, by the system's tool as
+  measured; where any of that fails the script stops. So the bundle that tar unpacks and the interpreter that
+  runs are the bytes whose digest was held, and the token and the certificate lie where no other account reads
+  or writes. Each file the script writes is read back before it is used. The install is run by the bundle's own
+  interpreter named whole, not through a second script, so that no line is read by the shell twice.
+- G-2 (nothing of curl's own is taken from the account; finding 2). The script's curl is told, first of all, to
+  read no configuration of its own.
+- G-3 (an end is an end; findings 3, 6). The script judges an exit by whether it is nought, so a number below
+  nought is a failure; the install's own number is the script's. What a run that is broken off leaves - the
+  closed folder, with the token for its one use and one hour - is said by the script, the page and the bundle's
+  words.
+- G-4 (whose environment; findings 4, 16, 22). Said plainly, on the page and in the bundle's words: the script
+  is run by an administrator, and whatever already runs as that administrator on that machine can change the
+  script before it is run, or the prompt it is run in; adding a machine is done on a machine not yet in the
+  hands of what it is to watch. What can be held is held: the install reads the folders for programs and for
+  programs' data from the system's own registry, and refuses where the environment names others; it judges the
+  copied code as the service will, by the system and administrators alone, never by the account that installs;
+  the uninstall knows its own folder by what it is, not by how it is spelled, and removes the code's folder only
+  where its owner and list are ours as well as its mark.
+- G-5 (what was not measured is not offered; findings 8, 14; Q5, Q13). For Windows the page offers the names the
+  certificate holds and no address by number, until that is measured. The rig's certificate is made in the shape
+  the server's own install makes, and the rig reads a name the certificate does not hold: refused.
+- G-6 (an organisation's own authority; Q4, D-19). Where the console's certificate is an authority's, the script
+  names no certificate: the system's own checking, by the machine's own store, is what holds the console, and
+  the install is told to use that store. Nothing is turned off in either form. Built and held by its text; not
+  measured on a machine whose store knows an organisation's authority, and the page says so.
+- G-7 (the smaller things; findings 9 to 13, 15). The rig: no line that passes whatever it reads; at its bound
+  the script's whole tree of processes ended; the console ended on every way out. The carried bundle: its digest
+  is made at the carry and said so; a member's name is checked whole; two bundles given are refused. The
+  download writes its line in the record, and the page's words are true of the token's hour.
+- G-8 (part two; findings 17 to 21, 25). The copy of the console's certificates holds certificates alone, a
+  bounded number, and never replaces one a kept state names. A child not seen ended is said as that, and the
+  service ends with a failure. Whatever fails after the server issued a credential, the words of withdrawal are
+  said, true of whether a file was written. An undo says what it did. A home's missing parent is a refusal. A
+  path's part that is one of the system's device names is refused.
+- G-9 (confirmed; Q1 to Q3, Q6 to Q12, Q14; findings 23, 24, 26). As built; `net session` refuses an
+  administrator where the system's Server service is off: a refusal, said.
