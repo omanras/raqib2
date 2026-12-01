@@ -19,6 +19,10 @@ Python is one with the `server` and `test` extras of pyproject.toml installed:
     PYTHON=python tools/build.sh [--python 3.14 --fetch]
     PYTHON=python tools/build.sh --windows (--fetch | --package DIR)   # the Windows endpoint's bundle (ADR-0010)
 
+On Windows, from the bundle unpacked, in a shell opened as an administrator (ADR-0010 C-4; its README says each
+step): `install.cmd --server URL --token-file FILE [--ca FILE | --system-store]` or `install.cmd --later`, and
+`uninstall.cmd [--purge]`.
+
 Status: design. Nothing here runs yet. Start with:
 
 - [docs/DECISIONS.md](docs/DECISIONS.md) - what the commander decided, in his order, and what is still open

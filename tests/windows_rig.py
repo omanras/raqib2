@@ -1,4 +1,4 @@
-"""The rig's first part (ADR-0010 decision 8, Amendment A-5), run by the workflow's Windows job after the gate and
+"""The rig (ADR-0010 decision 8, Amendments A-5 and C-6), run by the workflow's Windows job after the gate and
 after `tools/build.sh --windows --fetch`: python tests/windows_rig.py. Not a test file: the gate's tests hold its
 pure parts (tests/test_workflow.py); the run is read on GitHub's Windows machine.
 
@@ -14,14 +14,28 @@ In order, each said in a line, and the run ends 1 where an answer is not the one
 4. a folder made that lets the ordinary users modify it (icacls's M), judged the same way: refused, in the judge's
    words, naming them and their right to write.
 No host or user name is printed: the temporary folder, a user's folder, the machine's part of a SID and the names
-the environment gives are masked, as the probe masked them."""
+the environment gives are masked, as the probe masked them.
+
+The rig's second part (ADR-0010 C-6), from the bundle the first part unpacked, through its own Python:
+5. `app agent install --later`; the service read by the installed code's `agent service status` - running,
+   automatic, the system's account, our command and our mark, as made by the install;
+6. the engine's events file under the state's home seen to be there and to grow, its size said twice;
+7. `agent status --home <the state>` read through the installed code (not enrolled: 2);
+8. the engine's watch found as the service's child (the system's processes read by PowerShell's Get-CimInstance as
+   JSON), ended by `taskkill /PID <its pid> /F`, and a new child seen within CHILD_BOUND seconds;
+9. the service stopped by sc.exe and read as stopped, and no process whose program is under the code's folder left;
+10. `app agent uninstall`; the name asked again and answered as not there (1060); `app agent uninstall --purge` and
+   the state's folder gone. Where anything before failed, an uninstall with --purge is still attempted at the end, so
+   that the machine is left clean. Each bound is said; the whole is within about four minutes."""
 
 import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,6 +46,56 @@ USERS_SAID = ("BU (the ordinary users (S-1-5-32-545)) write data or add a file",
 MACHINE_SID = re.compile(r"S-1-5-21-[0-9]+-[0-9]+-[0-9]+")
 USERS_FOLDER = re.compile(r"(?i)([A-Za-z]:[\\/]+users[\\/]+)[^\\/\s'\"]+")
 NAMES = ("USERNAME", "COMPUTERNAME", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE")
+
+
+SERVICE_READ = "raqib2 agent service status: read "
+EVENTS = ("engine", ".raqib", "host", "events.jsonl")   # the engine's events file under the state's home
+EVENTS_BOUND, CHILD_BOUND, STOP_BOUND = 60, 120, 60     # seconds each is waited for at most
+WATCH = " engine watch "                               # the child's command, as the service gives it
+
+
+def reading(out):
+    """The service as `agent service status` read it: its last line's JSON, or None."""
+    for line in reversed(out.splitlines()):
+        if line.startswith(SERVICE_READ):
+            try:
+                got = json.loads(line[len(SERVICE_READ):])
+            except ValueError:
+                return None
+            return got if isinstance(got, dict) else None
+    return None
+
+
+def service_as_made(code, out, program):
+    """Running, a process of its own, automatic, the system's account, our command and our mark, as made."""
+    got = reading(out) or {}
+    command = '"%s\\python\\python.exe" "%s\\app" agent service run' % (program, program)
+    return (code == 0 and got.get("state") == 4 and got.get("type") == 16 and got.get("start") == 2
+            and str(got.get("account")).lower() == "localsystem" and got.get("command") == command
+            and str(got.get("description") or "").startswith("raqib2-agent/1 ")
+            and "raqib2 agent service status: as made by the install: yes" in out.splitlines())
+
+
+def processes(text):
+    """The system's processes as PowerShell's ConvertTo-Json gave them: [dict]."""
+    try:
+        rows = json.loads(text)
+    except ValueError:
+        return []
+    rows = [rows] if isinstance(rows, dict) else rows if isinstance(rows, list) else []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def children(rows, pid):
+    """The engine's watch among the children of the process pid."""
+    return [row for row in rows if row.get("ParentProcessId") == pid and WATCH in " %s " % (
+        row.get("CommandLine") or "")]
+
+
+def under(rows, folder):
+    """The processes whose program is under folder."""
+    head = folder.rstrip("\\").lower() + "\\"
+    return [row for row in rows if str(row.get("ExecutablePath") or "").lower().startswith(head)]
 
 
 def mask(text, places=(), environ=None):
@@ -105,9 +169,9 @@ def main():
         if not good:
             failed.append(step)
 
-    def run(args, cwd):
+    def run(args, cwd, timeout=120):
         try:
-            done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=120)
+            done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             return -1, "", "%s" % type(exc).__name__
         return done.returncode, done.stdout, done.stderr
@@ -143,7 +207,97 @@ def main():
         say("the folder %s: %s" % (name, "the answers expected" if good else "NOT the answers expected"),
             "accepted both ways" if judged is cut_judged else "refused, naming BU and its right to write", good)
     print("the rig's first part: %s" % ("as expected" if not failed else "NOT as expected: " + "; ".join(failed)))
+    first = len(failed)
+    second_part(top, say, run)
+    print("the rig's second part: %s" % ("as expected" if len(failed) == first else "NOT as expected: " + "; ".join(
+        failed[first:])))
     return 1 if failed else 0
+
+
+def second_part(top, say, run):
+    """ADR-0010 C-6: installed with --later from the unpacked bundle, read, its child ended and started again,
+    stopped, uninstalled, asked again, purged; an uninstall with --purge always attempted at the end."""
+    root = os.environ.get("SystemRoot", "")
+    system = os.path.join(root, "System32")
+    python = os.path.join(top, "python", "python.exe")
+    program = os.path.join(os.environ.get("ProgramFiles", ""), "Raqib2")
+    state = os.path.join(os.environ.get("ProgramData", ""), "Raqib2")
+    installed = [os.path.join(program, "python", "python.exe"), os.path.join(program, "app")]
+    shell = [os.path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive",
+             "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,"
+             "CommandLine | ConvertTo-Json -Compress"]
+    purged = False
+
+    def words(code, out, err):
+        return "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip())
+
+    def table():
+        return processes(run(shell, top, 60)[1])
+
+    def waited(ask, bound, every=1.0):
+        end = time.monotonic() + bound
+        while True:
+            got = ask()
+            if got or time.monotonic() >= end:
+                return got
+            time.sleep(every)
+
+    def size(path):
+        try:
+            return os.stat(path).st_size
+        except OSError:
+            return None
+    try:
+        done = run([python, "app", "agent", "install", "--later"], top, 240)
+        say("install --later, by the bundle's own Python", words(*done), done[0] == 0)
+        if done[0] != 0:
+            return
+        done = run(installed + ["agent", "service", "status"], top)
+        say("the service read by the installed code: running, automatic, the system's account, our command and "
+            "mark", words(*done), service_as_made(done[0], done[1], program))
+        pid = (reading(done[1]) or {}).get("pid")
+        events = os.path.join(state, *EVENTS)
+        first = waited(lambda: size(events), EVENTS_BOUND)
+        say("the engine's events file under the state's home, within %d s" % EVENTS_BOUND,
+            "%s bytes" % first if first is not None else "not there", first is not None)
+        second = waited(lambda: (size(events) or 0) > (first or 0) and size(events), EVENTS_BOUND)
+        say("the engine's events file seen to grow, within %d s" % EVENTS_BOUND, "%s bytes, then %s bytes" % (
+            first, second if second else size(events)), bool(second))
+        done = run(installed + ["agent", "status", "--home", state], top)
+        say("agent status, through the installed code", words(*done), status_said(done[0], done[1], state))
+        kids = children(table(), pid) if isinstance(pid, int) and pid else []
+        say("the engine's watch found as the service's child (the service's pid %s)" % pid,
+            "; ".join("pid %s: %s" % (row.get("ProcessId"), row.get("CommandLine")) for row in kids) or "none",
+            len(kids) == 1)
+        if len(kids) == 1:
+            kid = kids[0].get("ProcessId")
+            done = run([os.path.join(system, "taskkill.exe"), "/PID", str(kid), "/F"], top)
+            say("taskkill /PID <its pid> /F", words(*done), done[0] == 0)
+            began = time.monotonic()
+            again = waited(lambda: [row for row in children(table(), pid) if row.get("ProcessId") != kid],
+                           CHILD_BOUND, 3.0)
+            say("a new child seen, within %d s" % CHILD_BOUND, "pid %s, after %.0f s" % (
+                again[0].get("ProcessId"), time.monotonic() - began) if again else "none", bool(again))
+        done = run([os.path.join(system, "sc.exe"), "stop", "Raqib2Agent"], top)
+        say("the service's stop asked by sc.exe", words(*done), done[0] == 0)
+        stopped = waited(lambda: (reading(run(installed + ["agent", "service", "status"], top)[1]) or {}).get(
+            "state") == 1, STOP_BOUND)
+        say("the service read as stopped, within %d s" % STOP_BOUND, "stopped" if stopped else "not stopped", stopped)
+        left = waited(lambda: not under(table(), program), 30, 2.0)
+        say("no process whose program is under the code's folder", "none" if left else "; ".join(
+            "pid %s: %s" % (row.get("ProcessId"), row.get("ExecutablePath")) for row in under(table(), program)), left)
+        done = run([python, "app", "agent", "uninstall"], top, 240)
+        say("uninstall, by the bundle's own Python", words(*done), done[0] == 0 and os.path.isdir(state))
+        done = run([python, "app", "agent", "service", "status"], top)
+        say("the name asked again", words(*done), done[0] == 3 and "not there (1060)" in done[1])
+        done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
+        purged = done[0] == 0
+        say("uninstall --purge, the state's folder gone", words(*done), purged and not os.path.lexists(state))
+    finally:
+        if not purged:
+            done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
+            say("at the end, after a failure: uninstall --purge, so that the machine is left clean", words(*done),
+                done[0] == 0)
 
 
 if __name__ == "__main__":

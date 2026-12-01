@@ -267,14 +267,15 @@ def code_folders():
     return [CODE] + ([beside] if os.path.isdir(beside) and not os.path.islink(beside) else [])
 
 
-def code_judged():
+def code_judged(folders=None):
     """ADR-0010 B-3: on Windows, the code's folder and the interpreter's judged whole - each folder and file beneath,
-    by its own list (nobody else may write it; a folder's inherit-only entries judged too); a link refused. Returns
-    the count judged; 0 on another system."""
+    by its own list (nobody else may write it; a folder's inherit-only entries judged too); a link refused. folders:
+    those of the code this runs (code_folders()), or those the install copied (C-4). Returns the count judged; 0 on
+    another system."""
     if SYSTEM != "nt":
         return 0
     count = 0
-    for top in code_folders():
+    for top in (code_folders() if folders is None else folders):
         judged(top, 0o755, secret=False)
         count += 1
         for base, folders, names in os.walk(top):

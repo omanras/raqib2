@@ -14,6 +14,10 @@
 # gate, the Windows job builds the Windows bundle (its package fetched from python.org and held to its digest) and
 # runs the rig's first part, tests/windows_rig.py, whose logic is Python: the bundle unpacked, its own Python saying
 # the agent's version and status, two folders cut by icacls and judged; it ends 1 where an answer is not expected.
+# ADR-0010 C-6: the rig's second part follows in the same step - the bundle installed with --later as the
+# service, read as running under LocalSystem with our command and mark, the engine's events file seen to grow,
+# `agent status` read, the child ended and seen started again, the service stopped, uninstalled, its name asked
+# again and answered as not there, and purged; an uninstall is attempted at the end whatever failed before.
 # ADR-0010 B-8: those two steps run whether the gate's step was green or red, and the job is red where any is.
 name: gate
 
@@ -86,6 +90,6 @@ jobs:
       - name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)
         if: success() || failure()
         run: PYTHON=python sh tools/build.sh --windows --fetch
-      - name: The rig's first part - the bundle unpacked and run by its own Python, two folders cut and judged (ADR-0010 A-5)
+      - name: The rig - the bundle unpacked and run by its own Python, two folders cut and judged; installed as the service, read, its child ended and started again, stopped, uninstalled and purged (ADR-0010 A-5, C-6)
         if: success() || failure()
         run: python tests/windows_rig.py

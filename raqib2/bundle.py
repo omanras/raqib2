@@ -603,6 +603,7 @@ def build(tree, out, folders=(), pip_cache=None, find=importlib.metadata.distrib
 WINDOWS = ("packaging", "windows")
 PYTHON_LOCK = WINDOWS + ("python.lock",)
 WINDOWS_MAIN = "__main__.py"
+WINDOWS_COMMANDS = ("install.cmd", "uninstall.cmd")   # ADR-0010 C-4: the bundle's two commands, beside its README
 WINDOWS_MACHINE = "x64"
 PYTHON_LOCK_LINE = re.compile(r"(python-([0-9]+\.[0-9]+\.[0-9]+)-embed-amd64\.zip) ([0-9]+\.[0-9]+\.[0-9]+) "
                               r"([0-9a-f]{64})\Z")
@@ -746,6 +747,8 @@ def build_windows(tree, out, folders=(), fetched=None, lock_path=None, say=print
         say("app/: raqib2's agent-side code (%d files), the engine's package %s, and our %s" % (
             len(agent_side(tree)), engine_version_of(tree), WINDOWS_MAIN))
         shutil.copyfile(os.path.join(tree, *WINDOWS, README), os.path.join(here, README))
+        for name in WINDOWS_COMMANDS:   # ADR-0010 C-4: they call the bundle's own interpreter, and hold no logic
+            shutil.copyfile(os.path.join(tree, *WINDOWS, name), os.path.join(here, name))
         with open(os.path.join(here, TARGET), "w", encoding="ascii", newline="\n") as handle:
             handle.write("agent windows %s python %s\n" % (WINDOWS_MACHINE, python_version))
         write_sums(here)

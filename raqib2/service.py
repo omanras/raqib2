@@ -50,7 +50,9 @@ The service writes its word to its file SERVICE at least every KEEP_EVERY second
 can say its age and hold an old word as not known. At its own stop (SIGTERM, SIGINT or SIGHUP) the supervisor
 stops its child - SIGTERM to that one process, and SIGKILL to it after STOP_WAIT seconds - and says so: on its
 output, in its file, and in its last beat as a gap of the kind "service stopped". It never judges, and stops
-nothing but its own child (D-1). Not enrolled, it runs the engine all the same (the engine's file is the queue).
+nothing but its own child (D-1). On Windows (ADR-0010 C-5) a service has no console, so the child cannot be asked to
+end as a person's interrupt asks it: terminate() is there the system's hard end (TerminateProcess), the engine's run
+cut, not closed, and the words say so. Not enrolled, it runs the engine all the same (the engine's file is the queue).
 
 now(), mono() and sleep() are replaced by a test, with a child of the tests' own.
 """
@@ -137,6 +139,7 @@ def note_is_hole(text):
 TICK = 1                       # seconds between two looks at the child
 WAIT_FIRST, WAIT_MOST = 1, 60  # decision 1: the wait before a child is started again grows to a minute
 STEADY = 300                   # seconds a child lives for its next wait to begin again at the first
+HARD_END = os.name == "nt"     # ADR-0010 C-5: the child's end at a stop is the system's hard end (a test sets it)
 STOP_WAIT = 20                 # seconds a child is given to end after SIGTERM, at the supervisor's stop
 BATCHES = 20                   # the batches of one pass of the sender
 PASS_MOST = 10                 # A-3: seconds a pass of the sender lasts at most before it ends
@@ -152,6 +155,24 @@ WAITING = "not enrolled: the service runs the engine's watch and waits to be enr
 
 def engine_home(home):
     return os.path.join(home, ENGINE_DIR)
+
+
+def windows_engine(home, code=None, executable=None, environ=None):
+    """ADR-0010 C-2: on Windows, (the engine's watch's command, its environment). The bundle's own interpreter given
+    the folder of our code and the word `engine` (packaging/windows/__main__.py runs the engine's own command line
+    for it), with ENGINE_COMMAND's words of the watch and the record's flag; HOME and USERPROFILE the engine's home
+    (Python reads USERPROFILE for a home on Windows), with the system's root and its folder where the environment
+    names a whole path of a drive for it, and LANG."""
+    command = [executable or sys.executable, "-I", code or agent.CODE, "engine"] + list(
+        ENGINE_COMMAND[ENGINE_COMMAND.index("watch"):]) + list(RECORD_FLAG)
+    environ = os.environ if environ is None else environ
+    place = engine_home(home)
+    env = {"HOME": place, "USERPROFILE": place, "LANG": "C.UTF-8"}
+    root = environ.get("SystemRoot") or environ.get("SYSTEMROOT")
+    if isinstance(root, str) and re.match(r"[A-Za-z]:\\[^\"%]*\Z", root) and root.isprintable():
+        env["SystemRoot"] = root
+        env["PATH"] = "%s\\System32;%s" % (root.rstrip("\\"), root.rstrip("\\"))
+    return command, env
 
 
 def engine_events(home):
@@ -498,6 +519,14 @@ class Supervisor:
         child, self.child = self.child, None
         if child.poll() is not None:
             words = "the engine's watch had %s" % ended_words(child.returncode)
+        elif HARD_END:   # ADR-0010 C-5: on Windows terminate() is the system's hard end (TerminateProcess)
+            child.terminate()
+            deadline = self.mono() + STOP_WAIT
+            while child.poll() is None and self.mono() < deadline:
+                self.sleep(0.1)
+            words = ("the engine's watch was ended by the system's hard end (TerminateProcess): a service has no "
+                     "console to ask it to end as a person's interrupt does, so its run was cut, not closed%s" % (
+                         "" if child.poll() is not None else "; it was not seen ended in %d s" % STOP_WAIT))
         else:
             child.terminate()
             deadline = self.mono() + STOP_WAIT
