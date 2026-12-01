@@ -161,3 +161,11 @@ Findings 15 to 22 of docs/review/2026-12-01-P1.9.md, as Amendment B-8 asked. Rul
 - C-7 (smaller; findings 11, 22). The master page's codes are paged; a code's state ended is tested on the page;
   the test that could not fail is made to assert what it says. The store takes as sealed only what has the
   sealing's own form and length; the key's file is read only where it is the service's user's.
+
+## Amendment D (the Table, 2026-12-01) - P1.9b's one write, read with P1.10's review
+
+- D-1 (a lapse is judged in the write; finding 13). The write that ends a lapsed session reads, in that write,
+  whether it is still lapsed; a session used since is left as it is.
+- D-2 (one way to enter; finding 14). The store's older way of binding a session with no line in a record is
+  taken out, or a test holds that nothing of the server calls it.
+- D-3 (confirmed; finding 15). A removal refused after its leavings were written loses no leaving: as built.
