@@ -248,3 +248,21 @@ what follows before the merge.
 - D-2 (measured). On GitHub's Windows, by the rig, on a real installed service: a policy made on a console
   taken, its word and the rule off said back by the endpoint's own engine, a policy the engine refuses kept out
   and said. On Linux the same by a test with a real console on loopback. Not on a machine of the field.
+
+## Amendment E (the Table, 2026-12-02) - the fixes of P3.3b, read with P3.4's review (D-1); ruled
+
+The packet is docs/review/2026-12-02-P3.4.md, its part two: by reading, the return to the catalog, the one
+bound, the record's two files and the fault and the refusal are as Amendment C asked, with seven findings, two
+medium. P3.4b fixes what follows.
+
+- E-1 (G-1, G-7: the engine's own folder). Nothing is removed beneath an engine's folder that is a link: the
+  link itself is removed, never what it leads to, and that is said as changed by another. A folder there that is
+  not the service's, or is open to others, is said once as what it is, and no policy is taken while it stands;
+  it is not said again at every start. A return to the catalog leaves the folder of a judging that is running.
+- E-2 (G-2, G-3: the one bound). A connection made after the bound has passed is ended at once; each wait of a
+  request is given only what is left of the bound; the ending and the closing of a request's connection hold one
+  lock, and what is ended is the request's own alone.
+- E-3 (G-4, G-5: the record). A line owed for a placing completed is carried through a return to the catalog;
+  the count of refusals is said once.
+- E-4 (G-6: what stands). A document that cannot be held is a refusal that stands for its word. The waits after
+  a fault are each word's own.
