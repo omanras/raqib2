@@ -27,8 +27,12 @@ What is new (ADR-0014 Amendments E, G and H; decisions D-1, D-5, D-20):
 Measured, and not:
 - The gate, on Linux in the Table's own environment: 1266 tests with SQLite alone and 1368 with PostgreSQL
   beside it, and the engine's own 4835 passed, 112 skipped, on the branch.
-- On GitHub's runners, on the branch before the merge: green on Linux (1249 tests, the engine's own, and the
-  path helper's real tests as root: ) and on Windows (1036 tests, and the rig's five parts).
+- On GitHub's runners, on the fixes' own commit: green on Linux (1266 tests, the engine's own, and the path
+  helper's real tests as root: 4 passed) and on Windows (1053 tests, and the rig's five parts). Said as it
+  happened: the Table's own job merged this number on the word of GitHub's run of the commit BEFORE the fixes -
+  it asked for the branch's newest run and was given the older one - and the run of the fixes' own commit was
+  read only after the merge. It was green; the merge did not wait for it, and should have. The job now asks for
+  the run of the very commit.
 - Held by tests on Linux: a name from inside a place whose names are kept is looked for, and not found, in
   everything the watch writes and the agent sends, with the watch's own readings made to fail. Read on GitHub's
   Windows by the rig: the feed's line of each act holds no path.
