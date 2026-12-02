@@ -197,3 +197,63 @@ to overrule. P4.2b fixes what follows; nothing of P4.2 is merged before it and b
   record of its parent: the reach is not placed. A member of a tree with no start known is not believed for a
   number alone. An answer of the helper's that is not of its form is a hole, and every place NOT protected until
   the next good one. Reaches waiting for a place no longer named that round are counted and said.
+
+## Amendment E (the Table, 2026-12-02) - decision 8 made exact: the policy's places, and their names
+
+Decision 8 said that a group's policy holds its protected places and that names stay on the machine. Before it
+is built it is made exact here, since an endpoint's lines are chained and counted as they are written
+(ADR-0009): a name cannot be taken out of a line on its way.
+
+- E-1 (the policy's places). A group's policy holds its protected places beside its rules: for each a label, the
+  system it is of, its whole path, and whether the names inside it may leave the machine - by default they may
+  not. At most as many as the engine's watch takes for one machine. The form is judged on the server and again
+  on the endpoint by the engine's own judging of a place, as a rule is; a place of another system than the
+  endpoint's is not the endpoint's and is passed over, said by its count. A policy's word names its places as it
+  names its rules: a change of a place is a new policy.
+- E-2 (the names inside a place). Where the names may not leave, the engine's line of a reach holds the label,
+  what was done and whether it was a file or a folder, and no path, nor anything made from the path: so that
+  what is sent, counted and chained is the same line that was written, and nothing is cut from a line after it
+  is made. The whole of each reach, with its path, is kept in a record of the watch's own on the machine,
+  bounded, closed as its other private files, for the person and for whoever examines the machine. Where the
+  policy says the names may leave, the line holds the path as the engine's lines hold paths.
+- E-3 (handing the places to the watch). The agent writes the watch's file of places from the policy it took,
+  whole and in one step, in the engine's home, its own and closed; a policy with no place writes a list that is
+  empty. It is written with the policy's rules, in the same taking, and a policy whose places the endpoint's
+  engine refuses is refused whole, as for its rules.
+- E-4 (what the endpoint says of its places). In each beat, by label: watched, or NOT protected with the watch's
+  own reason; bounded as what it says of its rules is, and never costing the beat. The console shows it for each
+  endpoint, and a place a policy names that an endpoint does not say watched is shown as not watched there -
+  from what the endpoint said, never from what the console sent (rule 4).
+- E-5 (on the console). On a group's page: its places, added and taken away by guarded acts of the
+  organisation's administrator, each a line in the record; taking a place away, or letting its names leave, asks
+  a reason and leaves by the output with an alarm, as turning a rule off does. The page says what watched means
+  and what it does not - it tells, it does not prevent; a copy made before is outside it; the layers asked and
+  blocked are not built - and, for Windows, that the machine's own audit of its file system is turned on where a
+  place is protected. A finding of a protected place is shown by its label.
+- E-6 (two tasks). P4.3: the document's places on both sides, the engine's line and its record on the machine,
+  the agent's handing, the beat's saying and what the server keeps of it. P4.4: the console's pages, the record
+  and the alarms, and the rig's reading of a whole watch, as the system's own service, with a place a policy
+  named. With P4.4 come the three things carried by B-0 and C-9: words of their own for rules in force that are
+  not the policy's; a guarded act that lets a kept trust go; one vocabulary of what was done for both systems.
+
+## Amendment F (the Table, 2026-12-02) - what the rig read of the fix, and the hold against decision D-1
+
+- F-1 (what the rig read of P4.2b). On GitHub's Windows the rig read two things of the review's fix that were
+  not as ruled, before anything was merged: a rename of the place itself went through while the place was held;
+  and taking the entry back from a folder that had no list left the list's mark of protection changed. The first
+  has a cause the system documents: a handle's sharing is weighed against another's open only where the handle
+  asked a right to the data. P4.2c mends both.
+- F-2 (the hold, and decision D-1). A hold that the system weighs can itself make another program's open fail:
+  while it lasts, an open that does not share reading, and a rename or a removal of the place, are refused by
+  the system. D-1 says that nothing here blocks anything. So the hold that asks a right to the data is taken
+  only around the setting of the watch's entry and the taking of it back - a few moments in a place's life - and
+  never at a round's look, which asks no right that the system weighs and can refuse nobody. The product says it
+  where a place is protected on Windows: for the moment the watch sets or removes its entry, another program's
+  open of that place may be refused. Taken under D-17 and the commander's to overrule: the other way is no hold
+  at all, and the window the review named left open and said.
+- F-3 (the builder's questions). The watch's own events counted, not asked out of the log's query: confirmed.
+  Setting a list back to none by the call that sets one part of a descriptor: taken where the rig reads the
+  place left as it was found. Of a list's marks the one of protection kept: confirmed. A mark is set back only
+  where the list is still as the watch left it; where another changed it meanwhile it is left, and said. The rig
+  holds whether the child has a list at all, before and after. A record of the form before this one is said and
+  not used: no watch of that form was ever merged.

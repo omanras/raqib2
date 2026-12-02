@@ -1,29 +1,29 @@
-# HANDOFF - P4.2c  what GitHub's Windows read of P4.2b: two things not as ruled  (2026-12-02)
+# HANDOFF - P4.2d  the hold against decision D-1: taken around a setting alone  (2026-12-02)
 
-Task: fix the two things the rig's fifth part read on a real Windows (Server 2025) for commit 2ee970f,
-and nothing else. All its other lines were as expected: a list set through the held handle reached what
-is inside; every act in the place and in the folder inside was told; a rename of the folder ABOVE a
-held place was refused by the system; the audit went back off.
+Task: build ADR-0014 Amendment F's F-2 and F-3, and nothing else. Read Amendment F first. GitHub's
+Windows read your P4.2c right on every line: the place's own rename refused while held, the rename
+above refused, the list reaching what is inside, and at the close the place and the child as they were
+found (audit list none, protected False). What is wrong is a ruling's matter, not a fault of yours: the
+hold that asks a right to the data is weighed by the system against other programs' opens, and as built
+it is taken at every round's look. D-1: nothing here blocks anything.
 Scope:
   engine/   tests/   README.md
 
 Expect:
-  E1 ADR-0014 C-1: "a rename of the place itself by a child, while the place is held: refused" read
-     `exit 0: nothing said` - the rename went through. The hold as built does not stop it. Find why
-     from what Windows documents of how a held handle shares a file (what a handle must ask for
-     before the system weighs its sharing against another's rename), change the hold so that the
-     place itself can be neither renamed nor removed while it is held, and say in the module's first
-     words what was read on the machine and what is only read in the documents. What the hold now
-     asks must not itself be told as a reach of the place by anyone but the watch, and the watch's
-     own reads are nobody's agent's.
-  E2 ADR-0014 C-5: at the close the place's audit list read `none (protected True)` where before the
-     watch touched it it read `none (protected False)`. Taking the entry back from a folder that had
-     no list leaves the list's mark of protection changed. It must be left as it was found, read
-     back, and the stand for the system must hold the mark as Windows does so that Linux's run
-     catches it.
-  E3 The rig's fifth part keeps both lines as they are worded; no line of it is loosened.
+  E1 F-2: the hold that asks a right to the data is taken only around the setting of the watch's entry
+     and the taking of it back. A round's look at a place - its identity, its entry - asks no right
+     that the system weighs against another's open, so that it can refuse nobody: held by a test
+     that names the rights each of the two asks, and by the rig, which reads that between rounds,
+     and at a round's look, a child's rename of the place and a child's open of it that shares
+     nothing are NOT refused, while at a setting the rename is refused as now.
+  E2 F-2: the product's words - the README and the watch's own saying when it sets an entry - say
+     that for the moment of a setting or a taking back another program's open of the place may be
+     refused by the system, and that this is the one such moment.
+  E3 F-3: a list's mark is set back only where the list is still as the watch left it; changed by
+     another meanwhile, it is left and said. The rig holds whether the child has a list at all,
+     before and after.
 
 The engine's count stays 0.19.0+r2.3; its digests in tests/test_engine_base.py move with your files.
 ASCII outside docs. No real name, address, path or SID of a machine in any file. No exploit code or
 attack steps. No access entry is ever set, changed or removed. Gate green both ways. Install nothing.
-Questions: docs/review/2026-12-02-P4.2c-questions.md. ONE commit: `landed: P4.2c ...` or `STOP: ...`.
+Questions: docs/review/2026-12-02-P4.2d-questions.md. ONE commit: `landed: P4.2d ...` or `STOP: ...`.
