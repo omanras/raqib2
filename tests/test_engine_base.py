@@ -22,17 +22,24 @@ from raqib2 import engine
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "engine")
 R = "Raqib 2, ADR-0014 (P4.1): "   # the second count's changes, each with why
+R3 = "Raqib 2, ADR-0014 decision 4 (P4.2): "   # the third count's, each with why
 # The files of the base this repository has changed, each with the ADR that names the change.
 CHANGED = {
     "engine/raqib/__init__.py": "ADR-0006 decision 3: the version says the base and this repository's count",
     "engine/raqib/host.py": "ADR-0006 decision 4 and B-5: the record of rounds bounded, turned over, said, read;"
-                            " ADR-0014 (P4.1): the protected places read, asked, placed, written and said",
+                            " ADR-0014 (P4.1): the protected places read, asked, placed, written and said;"
+                            " ADR-0014 (P4.2): Windows' feed made on Windows, its holes, words and counts said, the"
+                            " program a Windows event names kept on the line",
     "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
     "engine/raqib/event.py": "ADR-0006 decision 3 and B-4: the version of this build read as its base's numbers",
     "engine/tests/fixtures/rules/generate.py": R + "the two rules' fixtures written by the generator",
     "engine/tests/test_event.py": R + "B5's table holds the two rules' ATT&CK ids",
     "engine/tests/test_field_run.py": R + "the catalog's kinds counted with the two signatures",
-    "engine/tests/test_libraries.py": R + "the helper's load of the program's own symbols held, and its tables",
+    "engine/tests/test_libraries.py": R + "the helper's load of the program's own symbols held, and its tables; " +
+    R3 + "the Windows feed's loader of advapi32 and kernel32 held in the tables, as the scan finds it",
+    "engine/tests/test_own_env.py": R3 + "the Security log's reading (wevtutil) among the starts that name their"
+    " environment",
+    "engine/tests/test_winservice.py": R3 + "the drive's two calls declared by the Windows feed's own System too",
     "engine/tests/test_procevents.py": R + "the protected places' helper imports procevents for its Helper",
     "engine/tests/test_report.py": R + "the report's rule lists hold the two rules",
     "engine/tests/test_rules.py": R + "the shipped rule set holds the two rules",
@@ -46,9 +53,13 @@ ADDED = {
     "engine/ALLOWED": "A-1: the allowance, written at the bringing",
     "engine/LEFT": "A-3, C-2: the engine's tests not brought, and those not run, each with its reason",
     "engine/tests/test_record_bound.py": "decision 4 and B-5: the bound tested in the engine's own run",
-    "engine/raqib/protected.py": R + "the protected places: the helper, its client, the placing, the lines",
-    "engine/raqib/rules/catalog/PROTECTED-PATH.yaml": R + "decision 6, the rule",
-    "engine/raqib/rules/catalog/PROTECTED-PATH-UNPLACED.yaml": R + "decision 6, the second rule",
+    "engine/raqib/protected.py": R + "the protected places: the helper, its client, the placing, the lines; " + R3 +
+    "the places' form of Windows, a start that is a UTC time placed, the line's program and time from a Windows reach",
+    "engine/raqib/rules/catalog/PROTECTED-PATH.yaml": R + "decision 6, the rule; " + R3 + "Windows' evasions",
+    "engine/raqib/rules/catalog/PROTECTED-PATH-UNPLACED.yaml": R + "decision 6, the second rule; " + R3 +
+    "Windows' evasions",
+    "engine/raqib/winprotected.py": R3 + "the protected places on Windows: the audit, the entry, the log, the feed",
+    "engine/tests/test_winprotected.py": R3 + "the units and the watch's side, the system passed in",
     "engine/tests/fixtures/rules/PROTECTED-PATH/positive-reaches.json": R + "a fixture of PROTECTED-PATH",
     "engine/tests/fixtures/rules/PROTECTED-PATH/positive-folder-and-names.json": R + "a fixture of PROTECTED-PATH",
     "engine/tests/fixtures/rules/PROTECTED-PATH/negative-unplaced.json": R + "a fixture of PROTECTED-PATH",
@@ -73,6 +84,22 @@ HISTORY = [
      "engine/tests/test_event.py": "1fb20f35a7afa49841ca6dbee7f77a4b81ee6bcd137c4b16f05ecaeaabc44c06",
      "engine/tests/test_field_run.py": "73e4ac0f576a313d5b7ed0662ab70073c59af0ebce1c21e351e83a6273d14066",
      "engine/tests/test_libraries.py": "a392afcc7433dcd6854d9ff3a4fbeedd08dd3ce47f5d9ce43ee1f52a7039d6ab",
+     "engine/tests/test_procevents.py": "b036d12c1fd929b6df28f13349f3e29ac98905fc70384426156bff63222960ea",
+     "engine/tests/test_report.py": "b3f4c5de05943cdd23fd8637b8011ac58597df56a8820324c17d53932c03e951",
+     "engine/tests/test_rules.py": "2ca8ad097dfb799e1433ce79361dacd3eb0f848a7291e0a3d246cfb407a07d12",
+     "engine/tests/test_thresholds.py": "3dae48d5c61117003acc075529885bdd35f0174c0d361268444e937ea6f2d59e",
+     "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
+     "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
+    {"engine/raqib/__init__.py": "47238424a0e87a22f3dc0101a42b033f85a7d78fb04cb36ec9f8cf7ded6e83c1",
+     "engine/raqib/host.py": "f00c563d5617a40b0bfd42d18bca5e9644c04cb120d014cccd0f9eab427a3ced",
+     "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
+     "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",
+     "engine/tests/fixtures/rules/generate.py": "b85997ec4651d621ab335b4ac608871cf12f609ab70ec82438dc322f7a06e361",
+     "engine/tests/test_event.py": "1fb20f35a7afa49841ca6dbee7f77a4b81ee6bcd137c4b16f05ecaeaabc44c06",
+     "engine/tests/test_field_run.py": "73e4ac0f576a313d5b7ed0662ab70073c59af0ebce1c21e351e83a6273d14066",
+     "engine/tests/test_libraries.py": "cc855dc377dc87a12af46338b31202d2853888955b5dcc4aed32e691d9f89444",
+     "engine/tests/test_own_env.py": "8d995118096d2486c1fbdf38bc920d959be6346f158c67f8089c685d4977435b",
+     "engine/tests/test_winservice.py": "ef33c1efb8e854be2184dc08b6f8220a2fa7f05d1dfc1b3da3f34c1a905e670f",
      "engine/tests/test_procevents.py": "b036d12c1fd929b6df28f13349f3e29ac98905fc70384426156bff63222960ea",
      "engine/tests/test_report.py": "b3f4c5de05943cdd23fd8637b8011ac58597df56a8820324c17d53932c03e951",
      "engine/tests/test_rules.py": "2ca8ad097dfb799e1433ce79361dacd3eb0f848a7291e0a3d246cfb407a07d12",
@@ -223,7 +250,7 @@ def test_b7_the_count_in_the_version_moves_with_the_digests_of_the_changed_files
 
 def test_the_engine_imported_is_the_tree_s_and_its_version_says_the_base_and_the_count():
     assert os.path.dirname(os.path.abspath(raqib.__file__)) == os.path.join(ENGINE, "raqib")
-    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.2"
+    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.3"
     assert engine.COMMIT == "5ed39bd2a619bf5585da7fc131891926ed43b02a" and engine.REPOSITORY.endswith("/raqib")
     assert gate.read_words(ROOT) == (engine.REPOSITORY, engine.COMMIT, engine.VERSION)
 

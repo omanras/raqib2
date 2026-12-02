@@ -350,10 +350,11 @@ def test_p1_the_drives_two_calls_are_declared_with_the_others_at_the_first_call_
     assert "self._win()" in calls and "k32.GetDriveTypeW(root)" in calls and "k32.QueryDosDeviceW(root[:2], names," \
         " bound)" in calls and "ctypes.create_unicode_buffer(bound)" in calls
     assert not [n for n in ast.walk(methods["read_drive"]) if isinstance(n, (ast.Import, ast.ImportFrom))]
-    others = [p for p in (ROOT / "raqib").rglob("*.py") if "QueryDosDevice" in p.read_text(encoding="utf-8")]
-    assert others == [ROOT / "raqib" / "winservice.py"]
+    others = sorted(p for p in (ROOT / "raqib").rglob("*.py") if "QueryDosDevice" in p.read_text(encoding="utf-8"))
+    # Raqib 2, ADR-0014 (P4.2): the protected places on Windows declare both in their own System, with their others
+    assert others == [ROOT / "raqib" / "winprotected.py", ROOT / "raqib" / "winservice.py"]
     kinds = sorted(p.name for p in (ROOT / "raqib").rglob("*.py") if "GetDriveType" in p.read_text(encoding="utf-8"))
-    assert kinds == ["autostart.py", "wincode.py", "winservice.py"] and "GetDriveTypeW(" not in (
+    assert kinds == ["autostart.py", "wincode.py", "winprotected.py", "winservice.py"] and "GetDriveTypeW(" not in (
         ROOT / "raqib" / "wincode.py").read_text(encoding="ascii")   # wincode names it in its words only
 
 

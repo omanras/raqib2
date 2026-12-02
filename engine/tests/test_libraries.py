@@ -101,10 +101,12 @@ RAQIB_LOADS = {
     ("raqib/wininstall.py", "System._win", "WinDLL"),
     ("raqib/winmanager.py", "System._win", "WinDLL"),
     ("raqib/winservice.py", "System._win", "WinDLL"),
+    ("raqib/winprotected.py", "System.__init__", "loader"),   # Raqib 2, ADR-0014 (P4.2): advapi32 and kernel32
 }
 # Raqib's own loader functions that take a name, found by the scan (file, the function that holds the load)
 RAQIB_LOADERS = {("raqib/etwnet.py", "Api.__init__"), ("raqib/hostwin.py", "Api.__init__"),
-                 ("raqib/hostwin.py", "probe"), ("raqib/forward.py", "eventlog_dll")}
+                 ("raqib/hostwin.py", "probe"), ("raqib/forward.py", "eventlog_dll"),
+                 ("raqib/winprotected.py", "System.__init__")}   # Raqib 2, P4.2: the protected places on Windows
 ENV_NAMES = {"HOME", "USERPROFILE"}   # what raqib/ sets in its own environment (winservice: the place, AF)
 LOW = ("_dlopen", "LibraryLoader")    # Q-4: ctypes' own low loader, and the class its loaders are made by
 ENV_SET = ("SetEnvironmentVariableW", "SetEnvironmentVariableA", "putenv")   # Q-4: the environment set past
@@ -1229,6 +1231,7 @@ raqib/wincode.py _plain exec 6
 raqib/wincode.py plain_words exec 4
 raqib/wininstall.py System._win WinDLL 1
 raqib/winmanager.py System._win WinDLL 1
+raqib/winprotected.py System.__init__ WinDLL 1
 raqib/winservice.py System._win WinDLL 2
 """)
 ENVIRON = (
@@ -1293,6 +1296,8 @@ ENVIRON = (
      'nviron=environ, stderr=err)'),
     ('raqib/watch.py', 'start',
      'return Running(watcher, server, notifier, thread, refresh, environ, no_open, out, err)'),
+    ('raqib/winprotected.py', 'run_wevtutil',
+     'environ = os.environ if environ is None else environ'),
     ('raqib/winservice.py', 'System.getenv',
      'return os.environ.get(name)'),
     ('raqib/winservice.py', 'System.setenv',
@@ -1333,6 +1338,8 @@ STATEMENTS = (
      "adv = ctypes.WinDLL('advapi32', use_last_error=True)"),
     ('raqib/winmanager.py', 'System._win',
      "adv = ctypes.WinDLL('advapi32', use_last_error=True)"),
+    ('raqib/winprotected.py', 'System.__init__',
+     'loader = loader or (lambda name: ctypes.WinDLL(name, use_last_error=True))'),
     ('raqib/winservice.py', 'System._win',
      "adv = ctypes.WinDLL('advapi32', use_last_error=True)"),
     ('raqib/winservice.py', 'System._win',
@@ -1363,13 +1370,14 @@ CTYPES_ATTRS = (
     'ctypes.ArgumentError', 'ctypes.CDLL', 'ctypes.POINTER', 'ctypes.Structure', 'ctypes.Union',
     'ctypes.WINFUNCTYPE', 'ctypes.WinDLL', 'ctypes.WinError', 'ctypes.addressof', 'ctypes.byref', 'ctypes.c_char_p',
     'ctypes.c_int', 'ctypes.c_int32', 'ctypes.c_int64', 'ctypes.c_long', 'ctypes.c_size_t', 'ctypes.c_ssize_t',
-    'ctypes.c_uint', 'ctypes.c_uint16', 'ctypes.c_uint32', 'ctypes.c_uint64', 'ctypes.c_uint8', 'ctypes.c_ulong',
-    'ctypes.c_ushort', 'ctypes.c_void_p', 'ctypes.c_wchar_p', 'ctypes.cast', 'ctypes.create_string_buffer',
-    'ctypes.create_unicode_buffer', 'ctypes.get_errno', 'ctypes.get_last_error', 'ctypes.sizeof',
-    'ctypes.string_at', 'ctypes.windll', 'ctypes.wintypes', 'ctypes.wintypes.ATOM', 'ctypes.wintypes.BOOL',
-    'ctypes.wintypes.BYTE', 'ctypes.wintypes.DWORD', 'ctypes.wintypes.HANDLE', 'ctypes.wintypes.HBRUSH',
-    'ctypes.wintypes.HICON', 'ctypes.wintypes.HINSTANCE', 'ctypes.wintypes.HMENU', 'ctypes.wintypes.HMODULE',
-    'ctypes.wintypes.HWND', 'ctypes.wintypes.LPARAM', 'ctypes.wintypes.LPCWSTR', 'ctypes.wintypes.LPVOID',
+    'ctypes.c_ubyte', 'ctypes.c_uint', 'ctypes.c_uint16', 'ctypes.c_uint32', 'ctypes.c_uint64', 'ctypes.c_uint8',
+    'ctypes.c_ulong', 'ctypes.c_ushort', 'ctypes.c_void_p', 'ctypes.c_wchar_p', 'ctypes.cast',
+    'ctypes.create_string_buffer', 'ctypes.create_unicode_buffer', 'ctypes.get_errno', 'ctypes.get_last_error',
+    'ctypes.set_last_error', 'ctypes.sizeof', 'ctypes.string_at', 'ctypes.windll', 'ctypes.wintypes',
+    'ctypes.wintypes.ATOM', 'ctypes.wintypes.BOOL', 'ctypes.wintypes.BOOLEAN', 'ctypes.wintypes.BYTE',
+    'ctypes.wintypes.DWORD', 'ctypes.wintypes.HANDLE', 'ctypes.wintypes.HBRUSH', 'ctypes.wintypes.HICON',
+    'ctypes.wintypes.HINSTANCE', 'ctypes.wintypes.HMENU', 'ctypes.wintypes.HMODULE', 'ctypes.wintypes.HWND',
+    'ctypes.wintypes.LONG', 'ctypes.wintypes.LPARAM', 'ctypes.wintypes.LPCWSTR', 'ctypes.wintypes.LPVOID',
     'ctypes.wintypes.LPWSTR', 'ctypes.wintypes.MSG', 'ctypes.wintypes.POINT', 'ctypes.wintypes.UINT',
     'ctypes.wintypes.ULONG', 'ctypes.wintypes.WCHAR', 'ctypes.wintypes.WORD', 'ctypes.wintypes.WPARAM',
 )
@@ -1416,6 +1424,10 @@ CTYPES_IMPORTS = (
      'from ctypes import wintypes'),
     ('raqib/winmanager.py', 'System._win',
      'import ctypes'),
+    ('raqib/winprotected.py', 'System.__init__',
+     'from ctypes import wintypes'),
+    ('raqib/winprotected.py', 'System.__init__',
+     'import ctypes'),
     ('raqib/winservice.py', 'System._win',
      'from ctypes import wintypes'),
     ('raqib/winservice.py', 'System._win',
@@ -1438,6 +1450,22 @@ CTYPES_BOUND = (
      'self._api = types.SimpleNamespace(ctypes=ctypes, w=wintypes, adv=adv, status=SERVICE_STATUS_PROCESS, conf'
      'ig=QUERY_SERVICE_CONFIGW, description=SERVICE_DESCRIPTIONW, action=SC_ACTION, failure=SERVICE_FAILURE_ACT'
      'IONSW, flag=SERVICE_FAILURE_ACTIONS_FLAG, delayed=SERVICE_DELAYED_AUTO_START_INFO)'),
+    ('raqib/winprotected.py', 'System.__init__',
+     'self.c, self.w = (ctypes, wintypes)'),
+    ('raqib/winprotected.py', 'System._policy',
+     'c = self.c'),
+    ('raqib/winprotected.py', 'System.audit_list',
+     'c = self.c'),
+    ('raqib/winprotected.py', 'System.facts',
+     'c, w = (self.c, self.w)'),
+    ('raqib/winprotected.py', 'System.own_sid',
+     'c, w = (self.c, self.w)'),
+    ('raqib/winprotected.py', 'System.privileged',
+     'c, w = (self.c, self.w)'),
+    ('raqib/winprotected.py', 'System.secured',
+     'c = self.c'),
+    ('raqib/winprotected.py', 'System.set_audit_list',
+     'c = self.c'),
     ('raqib/winservice.py', 'System._win',
      'self._api = types.SimpleNamespace(ctypes=ctypes, w=wintypes, adv=adv, k32=k32, status=SERVICE_STATUS, att'
      'ributes=SECURITY_ATTRIBUTES, entry=SERVICE_TABLE_ENTRY, handler=handler_ex, main=service_main)'),
@@ -1465,9 +1493,12 @@ LOADER_BODIES = {
         'lambda name: ctypes.WinDLL(name, use_last_error=True)',
     ('raqib/hostwin.py', 'probe'):
         'lambda name: ctypes.WinDLL(name, use_last_error=True)',
+    ('raqib/winprotected.py', 'System.__init__'):
+        'lambda name: ctypes.WinDLL(name, use_last_error=True)',
 }
 E5_NAMES = (("raqib/etwnet.py", "loader"), ("raqib/forward.py", "eventlog_dll"), ("raqib/hostwin.py", "SYMBOLS"),
-            ("raqib/hostwin.py", "loader"), ("raqib/winservice.py", "HOME_NAMES"))   # (file, name): E5's names
+            ("raqib/hostwin.py", "loader"), ("raqib/winservice.py", "HOME_NAMES"),
+            ("raqib/winprotected.py", "loader"))   # (file, name): E5's names (Raqib 2, P4.2: the last)
 NAMED = _table("""
 raqib/etwnet.py Api.__init__ loader 4
 raqib/forward.py <module> eventlog_dll 1
@@ -1479,6 +1510,7 @@ raqib/hostwin.py <module> SYMBOLS 1
 raqib/hostwin.py Api.__init__ loader 6
 raqib/hostwin.py probe SYMBOLS 1
 raqib/hostwin.py probe loader 4
+raqib/winprotected.py System.__init__ loader 5
 raqib/winservice.py <module> HOME_NAMES 1
 raqib/winservice.py Runner._serve HOME_NAMES 1
 """)
@@ -1491,6 +1523,7 @@ raqib/tray.py _Api.__init__ fn 23
 raqib/ui.py Kernel32.__init__ self.k= 1
 raqib/wininstall.py System._win types.SimpleNamespace(adv=) 1
 raqib/winmanager.py System._win types.SimpleNamespace(adv=) 1
+raqib/winprotected.py System.__init__ fn 28
 raqib/winservice.py System._win types.SimpleNamespace(adv=) 1
 raqib/winservice.py System._win types.SimpleNamespace(k32=) 1
 """)
@@ -1524,7 +1557,8 @@ def test_p2_every_library_raqib_loads_is_a_plain_name_written_in_the_code_on_one
     assert s.self_attrs == {(f, w, a) for f, w, _ in ALLOWED_SELF for a in SELF_CALLS}   # A-10: and what it takes
     assert s.env == ENV_NAMES and not {n for n in s.env if n.upper() == "PATH"}
     assert s.words == ALLOWED_WORDS and s.handed == ALLOWED_HANDED and s.ci3 == CI3_FILES   # Q-4: each read
-    assert len(s.lambdas) == 3 and {f for f, _, _, _ in s.lambdas} == {"raqib/etwnet.py", "raqib/hostwin.py"}
+    assert len(s.lambdas) == 4 and {f for f, _, _, _ in s.lambdas} == {"raqib/etwnet.py", "raqib/hostwin.py",
+                                                                       "raqib/winprotected.py"}   # Raqib 2: P4.2
 
 
 def test_p2_the_one_search_call_is_cis_and_takes_the_folder_off_the_search():

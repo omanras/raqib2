@@ -111,7 +111,11 @@ starts no program; it reads its input, the kernel's descriptors, the folders
 of the places, /proc/self/fd and /proc/self/mountinfo, and writes its output.
 The places file (A-6) and its folder are the watch's user's own and no other may write them, or it is a hole and
 nothing of it is used; an empty list protects nothing; a file gone after it named places is a hole by each label.
-Everything of the system goes through a Kernel a test replaces."""
+Everything of the system goes through a Kernel a test replaces.
+
+P4.2 (Windows): the places' form (judge_places, with the system WINDOWS), the placing (place(): a start that is a UTC
+time held as the ticks are) and the line (line_pair) are Windows' too: raqib/winprotected.py reads them from here, and
+nothing of the helper - its Kernel, its Watcher, its serve() - is built there."""
 from __future__ import annotations
 
 import datetime
@@ -241,7 +245,44 @@ def label_problem(label):
     return None
 
 
-def path_problem(path):
+WINDOWS = "win32"   # P4.2: the system whose places are whole paths of Windows (raqib/winprotected.py reads them)
+NOT_IN_A_NAME = '<>:"/\\|?*'   # characters no part of a Windows path holds (the system's own rule for names)
+
+
+def windows_path_problem(path):
+    """P4.2: why `path` is not a whole path of Windows written plainly, or None: a drive's letter, a colon and a
+    backslash (C:\\ alone is a whole path), or \\\\server\\share; its parts joined by one backslash, none empty, none .
+    or .., none ending in a space or a dot (the system would drop them and name another), no character a name may
+    not hold, no device path (\\\\?\\, \\\\.\\), at most PATH_BYTES_MAX bytes of UTF-8. A share is of the form, and is
+    said NOT protected by the watch, by its label."""
+    if not isinstance(path, str) or not path:
+        return "a path is a whole path of Windows (a drive's letter, a colon and a backslash, or \\\\server\\share)"
+    try:
+        raw = path.encode("utf-8")
+    except UnicodeError:
+        return "a path is text the system can name"
+    if "\0" in path or len(raw) > PATH_BYTES_MAX or any(ord(c) < 32 for c in path):
+        return "a path holds no control character and at most %d bytes" % PATH_BYTES_MAX
+    if len(path) >= 3 and path[0].isascii() and path[0].isalpha() and path[1:3] == ":\\":
+        parts = path[3:].split("\\") if len(path) > 3 else []
+    elif path.startswith("\\\\"):
+        parts = path[2:].split("\\")
+        if parts[0] in ("?", "."):
+            return "a path is written plainly: no device path (\\\\?\\ or \\\\.\\)"
+        if len(parts) < 2:
+            return "a path of a share names its server and its share (\\\\server\\share)"
+    else:
+        return "a path is a whole path of Windows (a drive's letter, a colon and a backslash, or \\\\server\\share)"
+    for part in parts:
+        if not part or part in (".", "..") or part[-1] in " ." or any(c in NOT_IN_A_NAME for c in part):
+            return ("a path is written plainly: backslashes, no empty part, no . or .., no part ending in a space or"
+                    " a dot, no character a name may not hold (%s)" % NOT_IN_A_NAME)
+    return None
+
+
+def path_problem(path, system=None):
+    if system == WINDOWS:
+        return windows_path_problem(path)
     if not isinstance(path, str) or not path.startswith("/"):
         return "a path is a whole path of Linux (it begins with /)"
     try:
@@ -256,10 +297,12 @@ def path_problem(path):
     return None
 
 
-def judge_places(doc):
+def judge_places(doc, system=None):
     """(places, None) of a places document, each {"label", "path"}, in its order; or (None, why it is not of its
     form): {"v": 1, "places": [{"label": text, "path": a whole path}, ...]}, no other key, at most PLACES_MAX
-    places, no label and no path twice. Nothing of a document that is not of its form is used."""
+    places, no label and no path twice. Nothing of a document that is not of its form is used. P4.2: system
+    WINDOWS: one form of the file, each path a whole path of Windows (windows_path_problem), two paths the same
+    where they differ in case alone (the system's own names are so compared)."""
     if not isinstance(doc, dict) or set(doc) != {"v", "places"}:
         return None, "it is an object of two keys, v and places"
     if doc["v"] != PLACES_VERSION or isinstance(doc["v"], bool):
@@ -271,13 +314,14 @@ def judge_places(doc):
     for i, p in enumerate(places, start=1):
         if not isinstance(p, dict) or set(p) != {"label", "path"}:
             return None, "place %d: an object of two keys, label and path" % i
-        why = label_problem(p["label"]) or path_problem(p["path"])
+        why = label_problem(p["label"]) or path_problem(p["path"], system)
         if why:
             return None, "place %d: %s" % (i, why)
-        if p["label"] in labels or p["path"] in paths:
+        key = p["path"].lower() if system == WINDOWS else p["path"]
+        if p["label"] in labels or key in paths:
             return None, "place %d: a label or a path named twice" % i
         labels.add(p["label"])
-        paths.add(p["path"])
+        paths.add(key)
         out.append({"label": p["label"], "path": p["path"]})
     return out, None
 
@@ -1597,6 +1641,21 @@ def _ticks(start):
     return None
 
 
+def _wall(start):
+    """P4.2: the wall seconds of a start key that is a UTC time (Windows: the live reader's CreationDate, a Sysmon
+    UtcTime: "2026-12-02T10:00:00.123456Z", the fraction optional and at most seven digits), or None."""
+    if not isinstance(start, str) or not start.endswith("Z") or "T" not in start:
+        return None
+    head, _, frac = start[:-1].partition(".")
+    if frac and (not frac.isdigit() or len(frac) > 7):
+        return None
+    try:
+        moment = datetime.datetime.strptime(head, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return None
+    return moment.timestamp() + (int(frac) / 10.0 ** len(frac) if frac else 0.0)
+
+
 def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
     """Whose the reach of process `pid`, read at `at` (wall seconds) and `boot` (seconds since boot), is, by the
     watch's own record of processes alone - nothing of the system is read here (a short process is gone by then:
@@ -1611,10 +1670,14 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
     process, or a parent of it, standing outside every tree - in the round's sample, begun before the reach (and,
     a parent, before its child), or the system's first process; where the walk meets a process the record does
     not hold, it is not placed (UNKNOWN): kept, never dropped. Returns (AGENT, key, depth, image), (NOBODY, why)
-    or (UNKNOWN, why)."""
+    or (UNKNOWN, why). P4.2: a start key that is a UTC time (Windows' sample) is held to the reach's wall time, and
+    to the sample's start of the same number, as the ticks are held to its boot time (SLACK each way)."""
     def began_ok(start):
         ticks = _ticks(start)
-        return ticks is None or not hz or boot is None or ticks / hz <= boot + SLACK
+        if ticks is None:
+            wall = _wall(start)
+            return wall is None or at is None or wall <= at + SLACK
+        return not hz or boot is None or ticks / hz <= boot + SLACK
 
     def record(p):
         for rec in reversed(records.get(p) or ()):
@@ -1629,8 +1692,9 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
     def other_start(p, start):
         """A-9: the round's sample, or the newest record of pid p, gives it another start than `start`."""
         mine = _ticks(start)
-        if mine is None:
-            return False
+        if mine is None:   # P4.2: a UTC start (Windows): the sample's start of the number, a second apart or more
+            mine, theirs = _wall(start), _wall(sampled.get(p)) if p in sampled else None
+            return mine is not None and theirs is not None and abs(theirs - mine) > SLACK
         theirs = _ticks(sampled.get(p)) if p in sampled else None
         if theirs is not None and theirs != mine:
             return True
@@ -1692,12 +1756,13 @@ def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, ex
     tool file, source os, the path redacted as the hook redacts it and only its hash beside it): input_meta {"path",
     "label", "done" (words joined by ", "), "kind", "pid", "placed", "image", "depth", "time_from": "read"} - and
     "unplaced", why, on a reach not placed. The time is when the helper read the event (the kernel's event has
-    none)."""
+    none). P4.2: a reach of Windows carries its own time_from ("logged": the Security log's time of the event) and
+    the program its event names (its "image"), the line's image where the placing gives none."""
     from raqib.hooks import common
     at = reach_time(reach)
     meta = {"path": common.redact(reach["path"]), "label": reach["label"], "done": ", ".join(reach["done"]),
-            "kind": reach["kind"], "pid": reach["pid"], "placed": bool(placed), "image": image,
-            "time_from": "read"}
+            "kind": reach["kind"], "pid": reach["pid"], "placed": bool(placed),
+            "image": image if image is not None else reach.get("image"), "time_from": reach.get("time_from") or "read"}
     if placed:
         meta["depth"] = depth
     else:

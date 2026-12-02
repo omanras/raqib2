@@ -34,7 +34,7 @@ Status: design. Nothing here runs yet. Start with:
 - [docs/specs/PROTECTED-PATHS.md](docs/specs/PROTECTED-PATHS.md) - folders and files an AI agent must not touch
 - [CLAUDE.md](CLAUDE.md) - the rules of every build session
 
-## Protected paths, watched on Linux (ADR-0014; the engine's side, P4.1)
+## Protected paths, watched on Linux and Windows (ADR-0014; the engine's side, P4.1 and P4.2)
 
 The engine's host watch reads the places to protect from `~/.raqib/host/protected.json` in its own home - `{"v": 1,
 "places": [{"label": "contracts", "path": "/srv/contracts"}]}`, at most 64, each a label and a whole path - every
@@ -45,8 +45,20 @@ written, made, renamed, removed) becomes a line of source os, tool file, with th
 the process in an agent's tree by its own record of processes: an agent's reach is `PROTECTED-PATH` (high) on that
 tree; one it could not place, after a round's wait, is `PROTECTED-PATH-UNPLACED` (medium); a reach by nobody's
 agent is not kept. A place that is a link or leads through one, is not there, is on a share, passes the bound of
-folders, whose mark is refused or lost, or whose events were lost, is NOT protected, said by its label. Not yet: the
-agent writing the file from the group's policy and the console's pages (P4.3), Windows (P4.2), macOS (D-18).
+folders, whose mark is refused or lost, or whose events were lost, is NOT protected, said by its label.
+
+On Windows (engine/raqib/winprotected.py, P4.2) the same file - each path a whole path of Windows - and the same
+lines, placing and rules. The watch turns the audit policy's subcategory "File System" on where a place is protected
+and it is off (its success alone), remembers in its own state that it did, and turns it off again at its end only
+then; it sets ONE audit entry of its own on each place (everybody, success, read, write, append, delete and delete of
+what is inside, inherited) and touches no other entry, and no access list at all; it reads the Security log's file
+events since its own mark each round (wevtutil, a bounded wait) and reads no further an event that names no place.
+A place that is a drive's root, on a share, a link or reached through one, not there, or whose list it cannot leave
+as it was, is NOT protected; the audit turned off by another, the entry removed by another, the log turned over,
+cleared, full or not read, each is said by the label. The privilege to manage auditing is the service's and an
+elevated administrator's: elsewhere every place is NOT protected, said. Not yet: the agent writing the file from the
+group's policy and the console's pages (P4.3), macOS (D-18). What only Windows tells is read by the rig's fifth
+part on GitHub's Windows (tests/windows_rig.py); until that run is read it is not measured.
 
 ## Signing in (ADR-0008)
 

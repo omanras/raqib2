@@ -69,7 +69,22 @@ third: the policy taken by the installed service, read from the console's store.
    holds the database would: within POLICY_BOUND seconds the endpoint read as having said it refused, with its
    engine's reason, and still holding the first; its own record of refusals (policy-refused.jsonl, apart from the
    one of policies taken: ADR-0012 C-6) read for a line of it refused. (C-6: it is judged no sooner than a minute
-   after the first was taken, inside the same bound.)"""
+   after the first was taken, inside the same bound.)
+
+The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2), after the first part and before the second,
+through the bundle's own Python (the installed service's) as the job's administrator: the engine's own Windows feed
+of the protected places (raqib/winprotected.py), with the real system, in a child of that Python (PROTECTED_PROGRAM).
+18. the audit policy's subcategory "File System" read before, by the system's own auditpol (by its GUID, its CSV) and
+   by the engine's call, and the audit list of a folder of the rig's own (a file in it made before, a folder inside
+   with a file) read before by the engine's call;
+19. a places file naming that folder written into a home of the rig's own, the feed's first round read: the place
+   watched, the audit's success on, the folder's own entries those of before and the watch's one;
+20. children of that Python's own, one an act: a read of a file made after the entry, of the one made before it, of
+   the file in the folder inside; a write; a rename; a removal; a listing of the folder - each read back from the
+   feed's rounds within ACT_BOUND seconds, and the watch's lines of its reaches (made by the engine's own maker,
+   protected.line_pair) read: each of the child's own number, with the place's label, one with the done word expected;
+21. the feed closed: its entry removed, the audit put back, its own state empty; then the audit policy read again by
+   auditpol and by the engine's call, and the folder's audit list by the engine's call, each as it was before."""
 
 import hashlib
 import http.server
@@ -120,6 +135,95 @@ MADE_UP = {"fires": "raqib2-made-up-tool", "id": "MADE-UP-TOOL", "quiet": "ls", 
 NOT_A_RULE = '{"added":[],"agent":{},"format":1,"overlay":{"NO-SUCH-RULE":{"status":"off"}}}'
 RECORD = "policy-record.jsonl"                                  # the endpoint's own record, in its state's folder,
 REFUSED_RECORD = "policy-refused.jsonl"                         # of the policies taken, and apart of those refused
+
+# the fifth part (ADR-0014, P4.2): the engine's Windows feed of the protected places, on the real system
+FILE_SYSTEM = "{0CCE921D-69AE-11D9-BED3-505054503030}"          # the subcategory "File System", by its GUID
+LABEL = "rig-place"
+ACT_BOUND, FIFTH_BOUND = 20, 600                                # seconds an act's reaches are waited for; the whole
+# each act: its name, what the child does to its argument (a path), the argument's name, the done word expected (or
+# words, one of them: how an append is told, as WriteData or AppendData, was not measured)
+ACTS = (("a read of a file made after the entry", "open(p, 'rb').read()", "after", "read"),
+        ("a read of the file made before the entry", "open(p, 'rb').read()", "before", "read"),
+        ("a read of the file in the folder inside", "open(p, 'rb').read()", "inside", "read"),
+        ("a write", "open(p, 'ab').write(b'x')", "after", "written|appended"),
+        ("a rename", "os.rename(p, p + '.moved')", "after", "removed or renamed"),
+        ("a removal", "os.remove(p + '.moved')", "after", "removed or renamed"),
+        ("a listing of the folder", "os.listdir(p)", "folder", "read"))
+# run as: python -I -c PROTECTED_PROGRAM <the bundle's app folder> <a home> <the folder>; each step a JSON line
+PROTECTED_PROGRAM = r'''
+import json, os, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from raqib import protected, winprotected as wp
+home, folder = sys.argv[2], sys.argv[3]
+ACTS = json.loads(sys.argv[4])
+BOUND = float(sys.argv[5])
+
+
+def say(**kw):
+    print(json.dumps(kw, sort_keys=True), flush=True)
+
+
+def own_list(system):
+    control, data = system.audit_list(folder)
+    return [control & wp.SE_SACL_PROTECTED, [a.hex() for a in wp.own_entries(wp.entries(data)[1])]]
+
+
+def tail(path):
+    if path.lower().startswith(folder.lower()):
+        return path[len(folder):]
+    return "(another name: %d characters)" % len(path)
+
+
+try:
+    system = wp.System()
+    say(step="before", policy=system.audit_policy(), list=own_list(system), mine=bool(system.own_sid()))
+except Exception as exc:
+    say(step="before", error="%s: %s" % (type(exc).__name__, " ".join(str(exc).split())))
+    sys.exit(2)
+places = os.path.join(home, protected.PLACES_NAME)
+with open(places, "w", encoding="utf-8") as handle:
+    json.dump({"v": 1, "places": [{"label": "rig-place", "path": folder}]}, handle)
+feed = wp.Feed(places, system=system)
+got = feed.round()
+say(step="set", places=got["places"], holes=got["holes"], said=got["said"], file=got["file"],
+    policy=system.audit_policy(), list=own_list(system), mark=feed.mark)
+paths = {"after": os.path.join(folder, "after.txt"), "before": os.path.join(folder, "before.txt"),
+         "inside": os.path.join(folder, "inside", "inside.txt"), "folder": folder}
+with open(paths["after"], "wb") as handle:
+    handle.write(b"made after the entry\r\n")
+held = []
+for name, code, what, _ in ACTS:
+    child = subprocess.Popen([sys.executable, "-I", "-c", "import os, sys; p = sys.argv[1]; " + code, paths[what]],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child.wait(60)
+    end, mine = time.monotonic() + BOUND, []
+    while True:
+        got = feed.round()
+        held += got["reaches"]
+        mine = [r for r in held if r["pid"] == child.pid]
+        if mine or time.monotonic() >= end:
+            break
+        time.sleep(0.5)
+    time.sleep(1.0)
+    got = feed.round()
+    held += got["reaches"]
+    mine = [r for r in held if r["pid"] == child.pid]
+    lines = []
+    for i, reach in enumerate(mine):   # the lines the watch writes of them, by the engine's own maker
+        pre, post = protected.line_pair("host", i + 1, reach, False, unplaced="the rig's child: no agent's")
+        meta = dict(pre["input_meta"], path=tail(reach["path"]))
+        lines.append(dict(meta, source=pre["source"], tool=pre["tool"], phases=[pre["phase"], post["phase"]]))
+    say(step="act", name=name, pid=child.pid, code=child.returncode, holes=got["holes"], lines=lines)
+said = feed.close()
+state = None
+try:
+    with open(feed.state_path, encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError) as exc:
+    state = "not read: %s" % type(exc).__name__
+say(step="closed", said=said, holes=feed.close_holes, policy=system.audit_policy(), list=own_list(system), state=state,
+    counts=feed._counts())
+'''
 
 
 def reading(out):
@@ -300,6 +404,14 @@ def main():
         say("the folder %s: %s" % (name, "the answers expected" if good else "NOT the answers expected"),
             "accepted both ways" if judged is cut_judged else "refused, naming BU and its right to write", good)
     print("the rig's first part: %s" % ("as expected" if not failed else "NOT as expected: " + "; ".join(failed)))
+    first = len(failed)
+    try:   # ADR-0014 (P4.2): the protected places on the real system, before the service is installed
+        fifth_part(top, place, say, run)
+    except Exception as exc:   # said, never passed
+        say("the rig's fifth part", "NOT run to its end: %s (%s)" % (" ".join(str(exc).split())[:300],
+                                                                     type(exc).__name__), False)
+    print("the rig's fifth part: %s" % ("as expected" if len(failed) == first else "NOT as expected: " + "; ".join(
+        failed[first:])))
     first = len(failed)
     second_part(top, say, run)
     print("the rig's second part: %s" % ("as expected" if len(failed) == first else "NOT as expected: " + "; ".join(
@@ -807,6 +919,115 @@ def fourth_part(s, tenant, name, say):
     got = record_read(os.path.join(state, REFUSED_RECORD), refused, False)   # C-6: refusals in a record apart
     say("the endpoint's own record: a line of %s refused" % refused, "NOT read" if got is None else got[0],
         got is not None and got[1])
+
+
+# --- the fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2) ---------------------------------------------
+
+ACE_HEX = "0243140047000100010100000000000100000000"   # the watch's entry on a folder (winprotected.ACE_FOLDER)
+
+
+def program_steps(out):
+    """The JSON lines of PROTECTED_PROGRAM's output, each a step; what is not one is passed over."""
+    steps = []
+    for line in (out or "").splitlines():
+        try:
+            got = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(got, dict) and isinstance(got.get("step"), str):
+            steps.append(got)
+    return steps
+
+
+def act_told(act, word, label=LABEL):
+    """An act's step: its child ended well, and the watch's lines of its reaches are there, each of source os, tool
+    file, the place's label, the child's own number, a pre and a post, the log's time; one with the done word
+    expected."""
+    lines = act.get("lines") if isinstance(act.get("lines"), list) else []
+    return (act.get("code") == 0 and bool(lines) and all(
+        isinstance(m, dict) and m.get("label") == label and m.get("source") == "os" and m.get("tool") == "file"
+        and m.get("pid") == act.get("pid") and m.get("phases") == ["pre", "post"] and m.get("time_from") == "logged"
+        for m in lines) and any(set(word.split("|")) & set(str(m.get("done")).split(", ")) for m in lines))
+
+
+def _entries_said(listed):
+    return "protected %s, own entries %s" % (listed[0], ", ".join(listed[1]) or "none") if isinstance(
+        listed, list) and len(listed) == 2 and isinstance(listed[1], list) else "NOT read"
+
+
+def fifth_read(steps):
+    """[(what, its words, good)] of PROTECTED_PROGRAM's steps: the reading before, the place set, each act's lines,
+    and the close that leaves the audit and the folder's list as they were."""
+    by = {}
+    for step in steps:
+        by.setdefault(step["step"], []).append(step)
+    said = []
+    before = (by.get("before") or [{}])[0]
+    good = "error" not in before and isinstance(before.get("policy"), int) and isinstance(before.get("list"), list)
+    said.append(("the engine's reading before: the audit's setting and the folder's own audit entries",
+                 "%s; %s" % ("setting %s" % before.get("policy"), _entries_said(before.get("list"))) + (
+                     "; %s" % before["error"] if "error" in before else ""), good))
+    if not good:
+        return said
+    put = (by.get("set") or [{}])[0]
+    listed = put.get("list")
+    entry = (isinstance(listed, list) and len(listed) == 2 and listed[0] == before["list"][0]
+             and [x for x in listed[1] if x != ACE_HEX] == before["list"][1] and listed[1].count(ACE_HEX) == 1)
+    said.append(("the place set by the feed's first round: watched, the audit's success on, the folder's own entries "
+                 "those of before and the watch's one", "places %s; setting %s; %s; holes %s; said %s; file %s" % (
+                     put.get("places"), put.get("policy"), _entries_said(listed), put.get("holes"), put.get("said"),
+                     put.get("file")),
+                 put.get("places") == [{"label": LABEL, "state": "watched", "why": None}] and entry
+                 and isinstance(put.get("policy"), int) and bool(put["policy"] & 1)))
+    acts = by.get("act") or []
+    for i, (name, _code, _what, word) in enumerate(ACTS):
+        act = acts[i] if i < len(acts) and acts[i].get("name") == name else {}
+        told = "; ".join("[%s] %s (%s, %s, %s)" % (m.get("label"), m.get("done"), m.get("path"), m.get("kind"),
+                                                    m.get("image")) for m in act.get("lines") or ()) or "NOT told"
+        said.append(("%s, by a child of the bundle's Python: the watch's lines of it, with the label and %r, within"
+                     " %d s" % (name, word, ACT_BOUND), "pid %s, exit %s: %s" % (act.get("pid"), act.get("code"), told),
+                     act_told(act, word)))
+    closed = (by.get("closed") or [{}])[0]
+    said.append(("the feed closed: its entry removed and the folder's own entries as before, the audit's setting as "
+                 "before, its own state empty, no hole", "setting %s; %s; state %s; said %s; holes %s" % (
+                     closed.get("policy"), _entries_said(closed.get("list")), closed.get("state"), closed.get("said"),
+                     closed.get("holes")),
+                 closed.get("list") == before["list"] and closed.get("policy") == before["policy"]
+                 and closed.get("state") == {"v": 1, "audit": None, "entries": []} and closed.get("holes") == []))
+    return said
+
+
+def auditpol_read(run, system, cwd):
+    """(exit, the CSV's last line) of the system's own auditpol for the subcategory, by its GUID: a reading alone."""
+    code, out, _err = run([os.path.join(system, "auditpol.exe"), "/get", "/subcategory:" + FILE_SYSTEM, "/r"], cwd, 60)
+    lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
+    return code, lines[-1] if lines else ""
+
+
+def fifth_part(top, place, say, run):
+    """ADR-0014 on Windows (P4.2): the engine's own feed of the protected places, through the bundle's own Python, on
+    the real system - the audit turned on and an entry set on a folder of the rig's own, children's reaches told with
+    the label, and everything put back as it was, read by auditpol and by the engine's own calls."""
+    system = os.path.join(os.environ.get("SystemRoot", ""), "System32")
+    python = os.path.join(top, "python", "python.exe")
+    folder = os.path.realpath(os.path.join(place, "protected"))   # its long name
+    home = os.path.join(place, "protected-home")
+    os.makedirs(os.path.join(folder, "inside"))
+    os.makedirs(home)
+    for name in ("before.txt", os.path.join("inside", "inside.txt")):
+        with open(os.path.join(folder, name), "wb") as handle:
+            handle.write(b"made before the entry\r\n")
+    before = auditpol_read(run, system, top)
+    say("the audit policy's subcategory File System before, read by the system's auditpol (its GUID)",
+        "exit %d: %s" % before, before[0] == 0)
+    done = run([python, "-I", "-c", PROTECTED_PROGRAM, os.path.join(top, "app"), home, folder,
+                json.dumps([list(act) for act in ACTS]), str(ACT_BOUND)], top, FIFTH_BOUND)
+    for what, words_, good in fifth_read(program_steps(done[1])):
+        say(what, words_, good)
+    say("the program of the engine's feed ended", "exit %d %s" % (done[0], done[2].strip()[-600:]), done[0] == 0)
+    after = auditpol_read(run, system, top)
+    say("the audit policy's subcategory File System after, read by the system's auditpol: as it was before",
+        "exit %d: %s" % after, after[0] == 0 and after == before)
 
 
 def run_bounded(args, cwd, bound, taskkill):

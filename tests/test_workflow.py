@@ -248,6 +248,50 @@ def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured(mo
     assert not windows_rig.status_said(2, served.splitlines()[0] + "\n", home, True)   # no word of the watch
 
 
+def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_back(tmp_path):
+    # ADR-0014 on Windows (P4.2): the program the bundle's Python runs, and the rig's reading of its steps
+    import ast
+    import subprocess
+    import sys
+    import windows_rig
+    from raqib import winprotected
+    ast.parse(windows_rig.PROTECTED_PROGRAM)
+    assert windows_rig.ACE_HEX == winprotected.ACE_FOLDER.hex()
+    assert windows_rig.FILE_SYSTEM == "{%s}" % winprotected.FILE_SYSTEM_GUID
+    assert [act[3] for act in windows_rig.ACTS] == ["read", "read", "read", "written|appended", "removed or renamed",
+                                                    "removed or renamed", "read"]
+    before = {"step": "before", "policy": 0, "list": [0, ["02400000"]], "mine": True}
+    put = {"step": "set", "places": [{"label": "rig-place", "state": "watched", "why": None}], "policy": 1,
+           "list": [0, ["02400000", windows_rig.ACE_HEX]], "holes": [], "said": [], "file": None}
+    acts = [{"step": "act", "name": name, "pid": 100 + i, "code": 0, "holes": [],
+             "lines": [{"label": "rig-place", "done": "read, " + word.split("|")[-1], "kind": "file", "image": "python",
+                        "pid": 100 + i, "time_from": "logged", "path": "\\a", "source": "os", "tool": "file", "placed": False,
+                        "phases": ["pre", "post"]}]} for i, (name, _c, _w, word) in enumerate(windows_rig.ACTS)]
+    closed = {"step": "closed", "policy": 0, "list": [0, ["02400000"]], "state": {"v": 1, "audit": None,
+                                                                                 "entries": []}, "holes": []}
+    out = "\n".join(json.dumps(s) for s in [before, put] + acts + [closed]) + "\nnot a step\n"
+    said = windows_rig.fifth_read(windows_rig.program_steps(out))
+    assert len(said) == 3 + len(windows_rig.ACTS) and all(good for _w, _s, good in said), said
+    for broken in (dict(put, list=[0, [windows_rig.ACE_HEX]]), dict(put, policy=0)):   # another's entry dropped
+        assert not windows_rig.fifth_read([before, broken])[1][2]
+    one = acts[3]["lines"][0]
+    assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, done="read")]), "written|appended")
+    assert windows_rig.act_told(dict(acts[3], lines=[dict(one, done="appended")]), "written|appended")
+    assert not windows_rig.act_told(dict(acts[3], lines=[]), "written")
+    for key, value in (("label", "x"), ("pid", 7), ("tool", "process"), ("phases", ["pre"]), ("time_from", "read")):
+        assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, **{key: value})]), "written"), key
+    assert not windows_rig.fifth_read([before, put] + acts + [dict(closed, policy=1)])[-1][2]   # left on
+    if os.name == "nt":   # there the program would change the machine: the rig alone runs it, as the administrator
+        return
+    # off Windows the program says its first step failed, and the rig reads that as not as expected
+    done = subprocess.run([sys.executable, "-I", "-c", windows_rig.PROTECTED_PROGRAM, os.path.join(ROOT, "engine"),
+                           str(tmp_path), str(tmp_path), json.dumps([list(a) for a in windows_rig.ACTS]), "1"],
+                          capture_output=True, text=True, timeout=60)
+    steps = windows_rig.program_steps(done.stdout)
+    assert done.returncode == 2 and [s["step"] for s in steps] == ["before"] and "error" in steps[0]
+    assert windows_rig.fifth_read(steps)[0][2] is False and len(windows_rig.fifth_read(steps)) == 1
+
+
 def test_the_rig_prints_no_user_host_or_machine_part_of_a_sid():
     import windows_rig
     place = "C:\\Users\\user\\AppData\\Local\\Temp\\raqib2-rig-abc"
