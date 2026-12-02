@@ -956,6 +956,47 @@ def policy_added_most(most):
     return "A policy adds at most %d rules. Nothing was kept." % most
 
 
+# ADR-0014 E-1: the policy's protected places
+PLACE_NO_REASON = "the endpoint said no reason"   # E-4: a place it said NOT protected with no reason of its form
+
+
+def policy_place(n):
+    return "protected place %d" % n
+
+
+def policy_place_system(n, systems):
+    return "protected place %d's system (%s)" % (n, " or ".join(systems))
+
+
+def policy_place_names(n):
+    return "protected place %d's word whether the names inside it may leave the machine (true or false)" % n
+
+
+def policy_places_most(most):
+    return "A policy names at most %d protected places of each system. Nothing was kept." % most
+
+
+def policy_places_refused(system, why):
+    return ("The protected places of %s (counted in their order among that system's): the engine says: %s. Nothing "
+            "was kept." % (system, why))
+
+
+def _names(leave):
+    return "the names inside it may leave the machine" if leave else "the names inside it stay on the machine"
+
+
+def policy_place_added(label, system, path, leave):
+    return "protected place \"%s\" (%s) added: %s; %s" % (label, system, path, _names(leave))
+
+
+def policy_place_changed(label, system, path, leave):
+    return "protected place \"%s\" (%s) changed: %s; %s" % (label, system, path, _names(leave))
+
+
+def policy_place_removed(label, system):
+    return "protected place \"%s\" (%s) taken away" % (label, system)
+
+
 def policy_home_refused(n, rid):
     return ("Added rule %d (%s): a place begins with ~ - a place is a whole path of a named system here, since an "
             "endpoint's engine has a home of its own that is no person's. Nothing was kept." % (n, rid))

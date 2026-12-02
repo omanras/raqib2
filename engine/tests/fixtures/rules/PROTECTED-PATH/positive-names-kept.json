@@ -1,0 +1,92 @@
+{
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "opened, read",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
+    "kind": "file",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4304,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "dd0a1c70688039a54e9de9e007d0edea0e2d71f0cfaece02601210023c4e20de",
+   "phase": "pre",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:12.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "opened, read",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
+    "kind": "file",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4304,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "dd0a1c70688039a54e9de9e007d0edea0e2d71f0cfaece02601210023c4e20de",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:12.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "removed",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
+    "kind": "folder",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4305,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "efaa155afd7e5cf0b85ffd6d3228484034a22332e30cbafe09139af993778a48",
+   "phase": "pre",
+   "seq": 2,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:13.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "removed",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
+    "kind": "folder",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4305,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "efaa155afd7e5cf0b85ffd6d3228484034a22332e30cbafe09139af993778a48",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 2,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:13.250Z"
+  }
+ ]
+}

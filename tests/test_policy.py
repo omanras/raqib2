@@ -69,15 +69,15 @@ def test_the_schema_moves_from_3_to_4_without_loss_and_every_endpoint_is_then_in
         before = fx.everything(s, a["tenant"])
     made = store._engine(url)
     with made.begin() as c:   # the store as version 3 left it: none of version 4's tables, and its number
-        for table in (store.POLICY_SAID, store.POLICIES, store.MEMBERS, store.GROUPS):
-            table.drop(c)
+        for table in (store.PLACES_SAID, store.POLICY_SAID, store.POLICIES, store.MEMBERS, store.GROUPS):
+            table.drop(c)   # and version 5's (ADR-0014 E-4): the steps run one after the other
         c.execute(store.update(store.SCHEMA).values(version=3, copying=None))
     made.dispose()
     assert set(fx.held_tables(url)) & {"raqib2_groups", "raqib2_members", "raqib2_policies"} == set()
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     with store.open(url) as s:
-        assert s.version == store.VERSION == 4
+        assert s.version == store.VERSION == 5
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         (everyone,) = s.group_list(a["tenant"])
         assert (everyone["id"], everyone["name"], everyone["endpoints"], everyone["word"]) == (

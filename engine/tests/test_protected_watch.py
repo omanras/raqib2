@@ -5,6 +5,8 @@ the catalog judges them: PROTECTED-PATH on the tree, PROTECTED-PATH-UNPLACED in 
 read and no helper is started here."""
 import io
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -66,9 +68,10 @@ class Stand:
         return []
 
 
-def reach(pid, path="/srv/contracts/offer.pdf", done=("opened", "read"), label="contracts", kind="file", t=1005.0):
+def reach(pid, path="/srv/contracts/offer.pdf", done=("opened", "read"), label="contracts", kind="file", t=1005.0,
+          program=protected.PROGRAM_OUTSIDE):
     return {"at": protected.stamp(WALL0 + t - 1000.0), "boot": 5000.0, "pid": pid, "label": label, "path": path,
-            "kind": kind, "done": list(done)}
+            "kind": kind, "done": list(done), "program": program}   # P4.3b (G-3): the helper reads where it lies
 
 
 def answer(reaches=(), places=(("contracts", "watched", None),), counts=None):
@@ -336,3 +339,111 @@ def test_c10_g4_reaches_waiting_for_a_place_no_longer_named_are_counted_and_said
     assert not w.protected_state["pending"] and w.protected_state["unnamed"] == 1
     text, _ = w.finish()
     assert "waiting for the process events' word for a place no longer named, not judged: 1" in text
+
+
+# --- P4.3 (ADR-0014 E-2): the names inside a place, kept on the machine ------------------------------------------
+
+SECRET_NAME = "/srv/contracts/2026/offer-of-host.example.pdf"
+
+
+def kept_lines(w):
+    path = Path(w.dir, host.PROTECTED_KEPT_NAME)
+    return [json.loads(x) for x in path.read_text(encoding="ascii").splitlines()] if path.exists() else []
+
+
+def everything_but_the_record(w, tmp_path):
+    """Every file under the watch's home and the temporary folder but the record of the reaches kept (and its older
+    one): what the watch writes, sends or shows."""
+    out = []
+    for p in sorted(Path(tmp_path).rglob("*")):
+        if p.is_file() and not p.name.startswith(host.PROTECTED_KEPT_NAME):
+            out.append(p.read_bytes().decode("utf-8", "replace"))
+    return "\n".join(out)
+
+
+@pytest.mark.parametrize("said", [None, False])
+def test_p43_e2_names_not_to_leave_lines_hold_no_path_both_rules_fire_and_the_record_keeps_it_whole(tmp_path, said):
+    w, clock, made = make(tmp_path, [inventory(), inventory(), inventory()],
+                          [[answer(), answer([reach(95, SECRET_NAME), reach(5100, SECRET_NAME, ("removed",))]),
+                            answer()]], places=None)
+    place = {"label": "contracts", "path": "/srv/contracts"}
+    if said is not None:
+        place["names_leave"] = said
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [place]}), encoding="utf-8")
+    run(w, clock, 3)
+    lines = records(w.protected_state["feeds"][TREE].path)
+    assert len(lines) == 2 and all("path" not in l["input_meta"] for l in lines)
+    assert lines[0]["input_meta"]["names"] == protected.NAMES_KEPT and lines[0]["input_meta"]["label"] == "contracts"
+    (f,) = [f for f in w.source_findings if f["rule_id"] == "PROTECTED-PATH"]
+    (u,) = [f for f in w.findings if f["rule_id"] == "PROTECTED-PATH-UNPLACED"]
+    assert u["pid"] == 5100 and f["severity"] == "high"
+    text, code = w.finish()
+    assert code == 1 and "kept whole in" in text and "never sent): 2; not kept: 0" in text
+    kept = kept_lines(w)
+    assert [(k["placed"], k["seq"], k["reach"]["path"], k["reach"]["pid"]) for k in kept] == [
+        (True, 1, SECRET_NAME, 95), (False, kept[1]["seq"], SECRET_NAME, 5100)]
+    assert kept[0]["session_id"] == "paths-87" and kept[1]["session_id"] == host.SESSION and "leave" not in kept[0][
+        "reach"]
+    unplaced = [l for r in records(w.rounds_path) for l in r["lines"] if l.get("tool") == "file"]
+    assert unplaced and unplaced[0]["seq"] == kept[1]["seq"] and "path" not in unplaced[0]["input_meta"]
+    if hasattr(os, "geteuid"):
+        assert stat.S_IMODE(os.stat(Path(w.dir, host.PROTECTED_KEPT_NAME)).st_mode) == 0o600
+    elsewhere = everything_but_the_record(w, tmp_path)
+    for part in (SECRET_NAME, "offer-of-host", "2026/offer"):
+        assert part not in elsewhere   # no line, inventory, state, round record, event or report holds it
+    state = json.loads(Path(w.state_path).read_text(encoding="ascii"))["host"]["protected"]
+    assert state["kept"] == {"record": host.PROTECTED_KEPT_NAME, "written": 2, "unwritten": 0, "turned": 0}
+
+
+def test_p43_e2_where_the_names_may_leave_the_line_holds_the_path_as_before_and_nothing_is_kept_apart(tmp_path):
+    w, clock, made = make(tmp_path, [inventory(), inventory()], [[answer(), answer([reach(95, SECRET_NAME)])]],
+                          places=None)
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+        {"label": "contracts", "path": "/srv/contracts", "names_leave": True}]}), encoding="utf-8")
+    run(w, clock, 2)
+    (pre, post) = records(w.protected_state["feeds"][TREE].path)
+    assert pre["input_meta"]["path"] == SECRET_NAME and "names" not in pre["input_meta"]
+    assert [f["rule_id"] for f in w.source_findings] == ["PROTECTED-PATH"] and kept_lines(w) == []
+    assert not Path(w.dir, host.PROTECTED_KEPT_NAME).exists()
+    w.finish()
+
+
+def test_p43_e2_the_record_is_turned_over_at_its_bound_and_one_open_to_others_is_not_written_but_said(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(host, "PROTECTED_KEPT_MOST", 600)
+    w, clock, _ = make(tmp_path, [inventory()] * 5, [[answer(), answer([reach(95, SECRET_NAME)]),
+                                                      answer([reach(95, SECRET_NAME, ("written",))]),
+                                                      answer([reach(95, SECRET_NAME, ("removed",))]), answer()]])
+    run(w, clock, 3)
+    record = Path(w.dir, host.PROTECTED_KEPT_NAME)
+    older = Path(str(record) + host.OLDER_SUFFIX)
+    assert older.exists() and len(kept_lines(w)) == 1 and w.protected_state["kept_turned"] == 1
+    assert any("was turned over at" in x for x in w.protected_state["said"])
+    if hasattr(os, "geteuid"):   # open to others: not written to, a hole by the label, the line still written
+        os.chmod(record, 0o644)
+        monkeypatch.setattr(host, "PROTECTED_KEPT_MOST", 1 << 20)   # not turned over this time
+        run(w, clock, 1)
+        assert len(kept_lines(w)) == 1 and w.protected_state["kept_unwritten"] == 1
+        assert any("could not be kept in the watch's own record" in h["detail"] and '"contracts"' in h["detail"]
+                   and "mode 0644" in h["detail"] for h in w.holes)
+        assert len(records(w.protected_state["feeds"][TREE].path)) == 6
+    w.finish()
+
+
+def test_p43b_g7_g8_a_place_of_the_watch_s_home_is_not_protected_and_a_cut_record_line_is_ended(tmp_path):
+    w, clock, made = make(tmp_path, [inventory()] * 3, [[answer(), answer([reach(95, SECRET_NAME)]), answer()]],
+                          places=None)
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+        {"label": "contracts", "path": "/srv/contracts"}, {"label": "home", "path": str(tmp_path)}]}),
+        encoding="utf-8")
+    record = Path(w.dir, host.PROTECTED_KEPT_NAME)
+    record.write_bytes(b'{"a line a failed write cut short')   # G-8: ended before the next is written
+    if hasattr(os, "geteuid"):
+        os.chmod(record, 0o600)
+    run(w, clock, 3)
+    assert json.loads(made[0].line[len("places "):]) == [{"label": "contracts", "path": "/srv/contracts"}]
+    assert w.protected_state["places"]["home"]["why"] == protected.WATCH_HOME
+    assert any('"home" is NOT protected: ' + protected.WATCH_HOME in h["detail"] for h in w.holes)
+    lines = record.read_bytes().split(b"\n")
+    assert lines[0] == b'{"a line a failed write cut short' and json.loads(lines[1])["reach"]["path"] == SECRET_NAME
+    w.finish()

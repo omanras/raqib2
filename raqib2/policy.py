@@ -48,7 +48,21 @@ service's job and not seen ended is Unended (C-10).
 
 What the engine reports off (decision 6): rules_said() reads, from the engine's own state (its rules_overlay, written
 by the watch that runs), each rule it reports off and each entry of the overlay it refused, with why; None where that
-report cannot be read (a beat then says no list: shown as not said, never as none off)."""
+report cannot be read (a beat then says no list: shown as not said, never as none off).
+
+ADR-0014 Amendment E (P4.3), the protected places. E-1: a document may hold `places` - each a label, the system it is
+of (linux or windows), its whole path of that system and whether the names inside it may leave the machine
+(names_leave, false where not said) - at most PLACES_MOST of each system; a document that names none holds no such key
+(its bytes and its word are as they were). Its shape is judged here (places_form) as the console judges it; whether
+each place is of a place's form is the engine's own judging (places_judged, in the child: raqib.protected.judge_places,
+each system's places by that system's rules, on any system), and a place it refuses refuses the policy whole. E-3: the
+child writes the places of this endpoint's own system (own_system) into the staged folder's engine file of places
+(.raqib/host/protected.json, names_leave always said; none: an empty list); place() moves it into the engine's home in
+one step, inside the same journal as the rules, before the watch starts again; digest_of names it, so that a file of
+places found other than what was placed is a change by another; a return to the catalog writes an empty list. The
+places of another system are passed over and counted (the judged answer's `other`). E-4: places_said() reads, from the
+engine's own state, each place of the policy held by its label: watched, or NOT protected with the watch's own
+reason."""
 
 import hashlib
 import importlib.util
@@ -67,6 +81,11 @@ from raqib2 import agent
 FORMAT = 1                     # decision 2: the format's number
 NONE = "none"                  # decision 3: the word of a group that never had a policy: the catalog as it comes
 KEYS = ("added", "agent", "format", "overlay")
+PLACES = "places"              # ADR-0014 E-1: a key of the document where it names a place; none: not there at all
+PLACE_KEYS = ("label", "names_leave", "path", "system")   # a place: its label, its system, its whole path, its names
+SYSTEMS = ("linux", "windows")   # the systems a place is of
+PLACES_MOST = 64               # E-1: a system's places, at most: the engine's own bound for one machine (PLACES_MAX)
+PLACE_TEXT_MOST = 16384        # the bytes of a label or a path judged of its shape here; the engine judges each finer
 ENTRY_KEYS = ("status", "thresholds")
 STATUSES = ("on", "off")
 ADDED_KEYS = ("fires", "id", "quiet", "severity", "title", "values", "when")
@@ -88,6 +107,10 @@ FOLDER_PREFIX = "policy-judging-"   # the judging's folder inside the engine's h
 FOLDER_NAME = re.compile(r"policy-judging-[0-9a-f]{16}\Z")
 DOCUMENT, ANSWER, BEFORE = "document.json", "answer.json", "before"
 RAQIB_DIR, OVERLAY_NAME, RULES_NAME, MEASURED_NAME = ".raqib", "rules.yaml", "rules.d", "rules.measured.json"
+# ADR-0014 E-3: the engine's file of places, in its watch's home (.raqib/host; raqib.protected.PLACES_NAME), and its
+# form's number: a test holds them to the engine's own
+HOST_NAME, PLACES_NAME, PLACES_VERSION = "host", "protected.json", 1
+PLACES_FILE_MOST = 1 << 18     # the bytes of it digest_of reads (the engine reads as many: PLACES_FILE_MAX)
 FILE_MOST, FILES_MOST = 1024 * 1024, 4096   # what digest_of reads of one file, and of a rules folder
 WHERE = ("", "posix")          # the home a ~ place would stand for: none (refused before the engine is asked)
 HOME_MARK = "~"
@@ -162,10 +185,42 @@ def _keys(given, known, what, all_=False):
     return given
 
 
+def places_form(given):
+    """ADR-0014 E-1: a document's protected places judged of their shape alone, as the console judges them - a list of
+    at most PLACES_MOST for each system there is, each {label, system (linux or windows), path, names_leave (true or
+    false; not said: false - the names inside may not leave the machine)}, no key it does not know - and made anew,
+    each with its names_leave said. Whether a label and a path are of a place's form, and the bound of a system's
+    places, are the engine's to judge (judged(), in the child: raqib.protected.judge_places), never here."""
+    if not isinstance(given, list) or len(given) > PLACES_MOST * len(SYSTEMS):
+        raise Refused([_wrong("its protected places (at most %d of each system)" % PLACES_MOST)])
+    out = []
+    for n, place in enumerate(given, 1):
+        what = "its protected place %d" % n
+        _keys(place, PLACE_KEYS, what)
+        if not {"label", "path", "system"} <= set(place):
+            raise Refused(["the policy's document: %s lacks %s: the whole document is refused" % (
+                what, ", ".join(sorted({"label", "path", "system"} - set(place))))])
+        if place["system"] not in SYSTEMS:
+            raise Refused([_wrong("%s's system (%s)" % (what, " or ".join(SYSTEMS)))])
+        leave = place.get("names_leave", False)
+        if not isinstance(leave, bool):
+            raise Refused([_wrong("%s's names_leave (true or false)" % what)])
+        for key in ("label", "path"):
+            if not isinstance(place[key], str) or len(place[key].encode("utf-8", "surrogatepass")) > PLACE_TEXT_MOST:
+                raise Refused([_wrong(what)])
+        out.append({"label": place["label"], "names_leave": leave, "path": place["path"], "system": place["system"]})
+    return out
+
+
 def form(doc):
     """Decision 2: the document judged of its form alone, as the console judges it - every key known, of its kind
-    and bounded - and made anew (a copy); Refused where it is not. What it holds is the engine's to judge."""
-    _keys(doc, KEYS, "the document", all_=True)
+    and bounded - and made anew (a copy); Refused where it is not. What it holds is the engine's to judge. ADR-0014
+    E-1: places, where the document names any (places_form); a document that names none holds no such key, so that
+    the bytes of every document made before it are as they were."""
+    _keys(doc, KEYS + (PLACES,), "the document")
+    if not set(KEYS) <= set(doc):
+        raise Refused(["the policy's document: the document lacks %s: the whole document is refused" % (
+            ", ".join(sorted(set(KEYS) - set(doc))))])
     if _count(doc["format"], FORMAT, FORMAT, "its format (a format this endpoint does not know)") != FORMAT:
         raise Refused([_wrong("its format")])
     entries = doc["overlay"]
@@ -208,7 +263,27 @@ def form(doc):
     agent_ = dict(_keys(doc["agent"], AGENT_KEYS, "its agent's settings"))
     if "beat" in agent_:
         _count(agent_["beat"], agent.BEAT_LEAST, agent.BEAT_MOST, "its agent's beat")
-    return {"added": added, "agent": agent_, "format": FORMAT, "overlay": overlay_}
+    out = {"added": added, "agent": agent_, "format": FORMAT, "overlay": overlay_}
+    places = places_form(doc.get(PLACES, []))
+    if places:
+        out[PLACES] = places
+    return out
+
+
+def own_system(platform=None):
+    """ADR-0014 E-1, E-3: the system of a place this endpoint's engine watches - linux, windows - or None (another
+    system: macOS, D-18), by the interpreter's own word."""
+    platform = sys.platform if platform is None else platform
+    return "linux" if platform.startswith("linux") else "windows" if platform == "win32" else None
+
+
+def places_of(doc, system=None):
+    """E-1, E-3: (the places of this endpoint's own system in the document, in their order; the count of those of
+    another system, passed over)."""
+    system = own_system() if system is None else system
+    places = list(doc.get(PLACES) or ()) if isinstance(doc, dict) else []
+    mine = [p for p in places if p.get("system") == system]
+    return mine, len(places) - len(mine)
 
 
 # --- the word (decision 3) ---------------------------------------------------------------------------------------
@@ -308,7 +383,7 @@ def judged(folder):
     .raqib/rules.d and .raqib/rules.yaml written there as a watch would read them in a home. Returns the answer
     {answer: judged, applied, off, added, overlay, digest (C-4: of what it judged, digest_of)}; Refused with the
     engine's words where it refuses anything; Fault (C-8) where the judging could not be made here."""
-    from raqib import overlay, ruleform
+    from raqib import overlay, protected, ruleform
     from raqib.rules import engine
     try:
         with open(os.path.join(folder, DOCUMENT), "rb") as handle:
@@ -320,10 +395,13 @@ def judged(folder):
         raise Refused(lines)
     refused = ["its added rule %d (%s): a place begins with ~, and an endpoint's engine has a home of its own that "
                "is no person's" % (n, rid) for n, rid in homes(doc, ruleform.split_values)]
+    refused += places_judged(doc, protected)
     if refused:
         raise Refused(refused)
     try:
         os.mkdir(overlay.raqib_dir(folder), 0o700)
+        mine, other = places_of(doc)
+        places_written(os.path.join(overlay.raqib_dir(folder), HOST_NAME), mine)   # E-3: staged, judged before
         rules_d = overlay.user_dir(folder)
         os.mkdir(rules_d, 0o700)
         taken = {r.id for r in engine.load_catalog(overlay.CATALOG)}
@@ -363,11 +441,70 @@ def judged(folder):
             raise Refused(["its engine says: %s" % _said(line, folder) for line in said])
         return {"answer": "judged", "applied": [_said(a, folder) for a in info.get("applied") or []],
                 "off": sorted(str(o["rule_id"]) for o in info.get("off") or []), "added": added,
-                "overlay": bool(doc["overlay"]), "digest": digest_of(os.path.join(folder, RAQIB_DIR))}
+                "overlay": bool(doc["overlay"]), "digest": digest_of(os.path.join(folder, RAQIB_DIR)),
+                "places": len(mine), "other": other}
     except (engine.RuleError, overlay.OverlayError) as exc:
         raise Refused(["its engine says: %s" % _said(exc, folder)]) from None
     except OSError as exc:   # C-8: the endpoint's own, not its engine's refusal
         raise Fault(["the judging could not write or read in its folder: %s" % _said(exc, folder)]) from None
+
+
+def places_judged(doc, protected):
+    """ADR-0014 E-1: the document's places judged by this endpoint's engine, each system's by its own rules on any
+    system (protected: the engine's raqib.protected, as the judging's child alone imports it; its judge_places, a pure
+    function - a label's form, a whole path of that system, no label and no path twice, at most PLACES_MAX), as its
+    watch judges its file of places: the lines of its refusal, or []."""
+    lines = []
+    for system in SYSTEMS:
+        given = [{"label": p["label"], "path": p["path"], protected.NAMES_LEAVE: p["names_leave"]}
+                 for p in doc.get(PLACES) or () if p["system"] == system]
+        if not given:
+            continue
+        _got, why = protected.judge_places({"v": protected.PLACES_VERSION, "places": given},
+                                           protected.WINDOWS if system == "windows" else None)
+        if why is None:
+            why = places_bounded([dict(p, system=system) for p in doc.get(PLACES) or () if p["system"] == system],
+                                 protected)
+        if why is not None:
+            lines.append("its protected places of %s (counted in their order among that system's): its engine says: "
+                         "%s" % (system, why))
+    return lines
+
+
+def places_bounded(places, protected):
+    """ADR-0014 G-4 (P4.3b): why one system's places, together, pass what the engine's watch takes - the bytes of its
+    file of places as the agent writes it (places_text; the engine's PLACES_FILE_MAX) or of the one line its helper
+    is handed (the engine's own places_line and PLACES_BYTES_MAX), read from the engine - or None. The console and
+    the endpoint call it alike (protected: the engine's raqib.protected), so that no place is left unwatched for the
+    helper's line being too long: the document is refused before."""
+    size = len(places_text(places))
+    if size > protected.PLACES_FILE_MAX:
+        return ("together they pass the bound of %d bytes of the watch's file of places (%d bytes)" % (
+            protected.PLACES_FILE_MAX, size))
+    _line, _kept, left = protected.places_line([{"label": p["label"], "path": p["path"]} for p in places])
+    if left:
+        return ("together they pass the bound of %d bytes of the one line the watch's helper is handed: %d of them "
+                "would be left out" % (protected.PLACES_BYTES_MAX, len(left)))
+    return None
+
+
+def places_text(places):
+    """ADR-0014 E-3: the bytes of the engine's file of places holding these places of the endpoint's own system -
+    {"v": 1, "places": [{label, path, names_leave}]}, its names_leave always said; no place: an empty list."""
+    return json.dumps({"v": PLACES_VERSION, "places": [{"label": p["label"], "names_leave": p["names_leave"] is True,
+                                                        "path": p["path"]} for p in places]},
+                      sort_keys=True, ensure_ascii=True).encode("ascii")
+
+
+def places_written(host, places):
+    """E-3: the engine's file of places written in host (its watch's home, made closed where it is not), whole in one
+    step - beside it, then put in its place - the agent's own and closed (agent.write_private). OSError where it
+    cannot be; a host that is a link or no folder is refused."""
+    if not os.path.lexists(host):
+        os.mkdir(host, 0o700)
+    if not stat.S_ISDIR(_not_link(host).st_mode):
+        raise OSError("%s is not a folder" % host)
+    agent.write_private(os.path.join(host, PLACES_NAME), places_text(places))
 
 
 def child(folder):
@@ -396,9 +533,11 @@ def answer_of(folder, code):
     except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         got = None
     texts = lambda value: isinstance(value, list) and all(isinstance(v, str) for v in value)   # noqa: E731
+    counts = lambda value: isinstance(value, int) and not isinstance(value, bool) and value >= 0   # noqa: E731
     if isinstance(got, dict) and got.get("answer") == "judged" and texts(got.get("applied")) and texts(
             got.get("off")) and texts(got.get("added")) and isinstance(got.get("overlay"), bool) and isinstance(
-            got.get("digest"), str) and agent.SHA256.match(got["digest"]):
+            got.get("digest"), str) and agent.SHA256.match(got["digest"]) and counts(got.get("places")) and counts(
+            got.get("other")):
         return got
     if isinstance(got, dict) and got.get("answer") in ("refused", "fault") and texts(got.get("lines")) and (
             got["lines"]):
@@ -490,7 +629,7 @@ def digest_of(base):
     rules = os.path.join(base, RULES_NAME)
     if not os.path.lexists(rules):
         h.update(b"rules absent\n")
-        return h.hexdigest()
+        return places_digested(base, h)
     if not stat.S_ISDIR(_not_link(rules).st_mode):
         raise OSError("%s is not a folder" % rules)
     count = 0
@@ -516,6 +655,27 @@ def digest_of(base):
             if len(data) > FILE_MOST:
                 raise OSError("%s is past its bound of %d bytes" % (path, FILE_MOST))
             h.update(b"file %s %d\n" % (rel.encode("utf-8", "replace"), len(data)) + data)
+    return places_digested(base, h)
+
+
+def places_digested(base, h):
+    """ADR-0014 E-3: the digest h, with the engine's file of places where it is there (host/protected.json: its
+    bytes); where it is not, nothing is added - so that what a home held before places were placed is named as it
+    was. OSError where it is a link, not a regular file, or past its bound."""
+    host = os.path.join(base, HOST_NAME)
+    if not os.path.lexists(host):
+        return h.hexdigest()
+    if not stat.S_ISDIR(_not_link(host).st_mode):
+        raise OSError("%s is not a folder" % host)
+    path = os.path.join(host, PLACES_NAME)
+    if os.path.lexists(path):
+        if not stat.S_ISREG(_not_link(path).st_mode):
+            raise OSError("%s is not a file" % path)
+        with open(path, "rb") as handle:
+            data = handle.read(PLACES_FILE_MOST + 1)
+        if len(data) > PLACES_FILE_MOST:
+            raise OSError("%s is past its bound of %d bytes" % (path, PLACES_FILE_MOST))
+        h.update(b"places %d\n" % len(data) + data)
     return h.hexdigest()
 
 
@@ -550,6 +710,14 @@ def place(engine_home, folder, overlay_kept):
     new, old = os.path.join(staged, MEASURED_NAME), os.path.join(target, MEASURED_NAME)
     if os.path.lexists(new):
         os.replace(new, old)
+    new = os.path.join(staged, HOST_NAME, PLACES_NAME)   # ADR-0014 E-3: the engine's file of places, in one step
+    if os.path.lexists(new):
+        host = os.path.join(target, HOST_NAME)
+        if not os.path.lexists(host):
+            os.mkdir(host, 0o700)
+        if not stat.S_ISDIR(_not_link(host).st_mode):
+            raise OSError("%s is not a folder" % host)
+        os.replace(new, os.path.join(host, PLACES_NAME))
 
 
 def judged_tree(base):
@@ -563,6 +731,9 @@ def judged_tree(base):
     overlay_ = os.path.join(base, OVERLAY_NAME)
     if os.path.lexists(overlay_):
         agent.judged(overlay_, 0o755, secret=False)
+    places = os.path.join(base, HOST_NAME, PLACES_NAME)   # ADR-0014 E-3: the engine's file of places, the agent's
+    if os.path.lexists(places):
+        agent.judged(places, 0o755, secret=False)
     rules = os.path.join(base, RULES_NAME)
     if not os.path.lexists(rules):
         return
@@ -612,7 +783,9 @@ def link_removed(path, system=None, calls=None):
 
 def catalog_home(engine_home, keep=None, system=None, calls=None):
     """C-4: the engine's home brought to the catalog as it comes - no overlay file, no rules folder, no measurement
-    of one, and the folders of a placing removed, but keep (ADR-0012 E-1: the folder of a judging that is running).
+    of one, and the folders of a placing removed, but keep (ADR-0012 E-1: the folder of a judging that is running);
+    ADR-0014 E-3: and the engine's file of places an empty list, written whole in one step - no place is watched under
+    rules the endpoint does not hold (one that could not be written is said in what is returned).
     E-1: where the engine's folder is itself a link, the link alone is removed - nothing beneath it, never what it
     leads to. Returns (the words of what could not be removed, or None; the words of a link removed - changed by
     another - or None)."""
@@ -650,6 +823,15 @@ def catalog_home(engine_home, keep=None, system=None, calls=None):
         said = removed_folder(folder)
         if said is not None:
             left.append("%s (%s)" % (os.path.basename(folder), said))
+    try:   # ADR-0014 E-3: no place is watched under rules the endpoint does not hold - an empty list, in one step
+        if not os.path.lexists(target):
+            os.mkdir(target, 0o700)
+        if not stat.S_ISDIR(_not_link(target).st_mode):
+            raise OSError("not a folder")
+        places_written(os.path.join(target, HOST_NAME), [])
+    except OSError as exc:
+        left.append("%s/%s/%s (the empty list of places NOT written: %s)" % (RAQIB_DIR, HOST_NAME, PLACES_NAME,
+                                                                              type(exc).__name__))
     return "; ".join(left) or None, linked
 
 
@@ -869,3 +1051,45 @@ def rules_said(state, word):
     if info.get("hole"):
         lines.append(cut("the engine's watch applies no overlay: %s" % info["hole"], agent.NAME))
     return off, lines
+
+
+# --- what the endpoint says of its protected places (ADR-0014 E-4) --------------------------------------------------
+
+PLACE_STATES = ("watched", "not protected")   # the engine's own two words (raqib.protected WATCHED, NOT_PROTECTED)
+SAID_PLACES_MOST = PLACES_MOST   # the places a beat says, at most: the engine's own bound for one machine
+NOT_SAID_PLACE = "the engine's watch says nothing of it%s"
+
+
+def places_said(state, mine, unread=None):
+    """E-4: what a beat says of each protected place of the policy held, of this endpoint's system, by its label -
+    from the engine's own state (host.protected.places, as the watch that runs wrote it; its places file not used,
+    host.protected.file), never from what was handed to it: {label, state: watched, why: None} or {label, state: not
+    protected, why: the watch's own reason, cut to SAID_WHY_MOST bytes and marked}; a place the watch does not say is
+    NOT protected, said so (rule 4). unread: why the state is not the running watch's (none runs, not yet its own),
+    for every place. Returns (the list, at most SAID_PLACES_MOST; the count of those past it)."""
+    told, reason = {}, unread
+    if reason is None:
+        host = state.get("host") if isinstance(state, dict) else None
+        part = host.get("protected") if isinstance(host, dict) else None
+        if not isinstance(part, dict) or not isinstance(part.get("places") or [], list):
+            reason = "the engine's watch says nothing of the protected places"
+        else:
+            if isinstance(part.get("file"), str) and part["file"]:
+                reason = "its places file is not used: %s" % part["file"]
+            for entry in part.get("places") or []:
+                if isinstance(entry, dict) and isinstance(entry.get("label"), str) and entry.get(
+                        "state") in PLACE_STATES:
+                    told[entry["label"]] = entry
+    out = []
+    for place in mine[:SAID_PLACES_MOST]:
+        entry = told.get(place["label"]) if reason is None else None
+        if entry is not None and entry["state"] == "watched":
+            out.append({"label": place["label"], "state": "watched", "why": None})
+        elif entry is not None:
+            out.append({"label": place["label"], "state": "not protected",
+                        "why": cut(entry.get("why") or "no reason given", SAID_WHY_MOST)})
+        else:
+            out.append({"label": place["label"], "state": "not protected", "why": cut(NOT_SAID_PLACE % (
+                ": %s" % reason if reason else " (yet)"), SAID_WHY_MOST)})
+    return out, max(0, len(mine) - SAID_PLACES_MOST)
+

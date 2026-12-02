@@ -82,7 +82,8 @@ The places file (decision 2, A-6) is protected.py's form (judge_places with the 
 path of Windows. It and its folder are read through one handle on the name that does not follow a link, and are
 used only where their owner is the system, the administrators or the watch's own user, and no entry of their access
 lists in force lets another write them (list_problem): A-6 on Windows. An empty list protects nothing; a file gone
-after it named places is a hole by each label.
+after it named places is a hole by each label. P4.3 (ADR-0014 E-2): a place's names_leave is carried on each of its
+reaches ("leave"), and the line of a reach whose names may not leave holds no path (protected.line_pair).
 
 The watch's own state (STATE_NAME, in its home, judged as the places file is; P4.2b, Amendment C) holds what it set
 on the machine and has not taken back: its claim on the audit, the claims of watches that ended without undoing, and
@@ -229,6 +230,8 @@ RECORD_KEYS = ("path", "file", "label", "ident", "absent", "protected", "as_left
 #              protected: the list's mark of protection as it was found (C-5); as_left: None, or the list as a trying
 #              that took the entry off left it - {"list": its bytes' SHA-256 (None: no list), "protected": its mark}
 RECORDS_MAX = 4 * protected.PLACES_MAX         # entries kept in the record at most (a record past it: not of its form)
+UNRETURNED_MAX = 16                            # G-10 (P4.3b): handles not given back, kept in words at most until said
+MEASURED_FS = "NTFS"                           # G-10: the one file system the watch was measured on
 AUDITS_LEFT_MAX = 16                           # C-3: claims of watches that ended without undoing, kept at most
 ENTRIES_MAX = 20000                            # C-6: files and folders inside a place at most (not measured: the time
 #                                                the system takes to write an entry into each of them)
@@ -239,6 +242,8 @@ A_LINK = "it is a link, a junction or a mount point, or is reached through one (
 A_ROOT = "it is a drive's root: the entry would be written into every file of the drive"
 ON_A_SHARE = "it is on a share (%s), whose audit is the server's"
 NO_LISTS = "its file system (%s) keeps no audit lists"
+OTHER_FS = ("its file system is %s, not NTFS, the one the watch was measured on: that it keeps the watch's entry, tells"
+            " its events and names a file by one identity as NTFS does is not known")   # G-10 (P4.3b)
 DRIVE_KIND = "it is on a drive of type %s, neither fixed nor removable"
 NOT_A_PLACE = protected.NOT_A_PLACE
 OVERLAP = protected.OVERLAP
@@ -291,7 +296,12 @@ ANOTHER_AT_PATH = ("%s: another folder or file stands at its path: the one it wa
 
 
 def _flat(exc):
-    return "%s: %s" % (type(exc).__name__, " ".join(str(exc).split()))
+    """P4.3b (ADR-0014 G-1): an error said by its kind alone, never by its own text (which, on Windows, holds the path it
+    failed on): a call of the system's by its name and code (Fault: the feed's own words and numbers alone), any other
+    by its type's name and its system's code or its errno's name (protected._flat)."""
+    if isinstance(exc, Fault):
+        return "%s failed (error %s)%s" % (exc.call, exc.code, exc.more)
+    return protected._flat(exc)
 
 
 def words(text, most=300):
@@ -303,7 +313,7 @@ class Fault(OSError):
 
     def __init__(self, call, code, more=""):
         super().__init__(code, "%s failed (error %s)%s" % (call, code, more))
-        self.call, self.code = call, code
+        self.call, self.code, self.more = call, code, more   # G-1: `more` is the feed's own words, never an error's
 
 
 class Stuck(Fault):
@@ -460,7 +470,7 @@ def list_problem(owner, dacl, mine, what):
     try:
         _, aces = entries(dacl)
     except ValueError as exc:
-        return "%s: its access list cannot be read (%s)" % (what, exc)
+        return "%s: its access list cannot be read (%s)" % (what, type(exc).__name__)
     for ace in aces:
         kind, flags = ace[0], ace[1]
         if kind == DENIED_ACE:
@@ -493,6 +503,14 @@ def plain(name):
                 text = "\\\\" + text[4:]
             break
     return text.rstrip("\\") if len(text) > 3 else text
+
+
+def program_of(program, place):
+    """P4.3b (ADR-0014 G-3): whether the program an event names (its whole path) lies inside the place, in any form of
+    its names (protected.PROGRAM_INSIDE), outside it, or is not known (the event names none)."""
+    if not program or program == "-" or not (program.startswith("\\") or program[1:3] == ":\\"):
+        return protected.PROGRAM_UNKNOWN
+    return protected.PROGRAM_INSIDE if matched(program, [place]) is not None else protected.PROGRAM_OUTSIDE
 
 
 def drive_root(path):
@@ -570,7 +588,7 @@ def run_wevtutil(args, timeout, helpers, popen=subprocess.Popen, environ=None):
     try:
         proc = own.started(popen([os_sysmon.WEVTUTIL] + list(args), **options))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return None, "wevtutil could not be run (%s)" % (getattr(exc, "strerror", None) or type(exc).__name__)
+        return None, "wevtutil could not be run (%s)" % _flat(exc)
     helpers.running[proc.pid] = proc
     if helpers.closed:
         helpers.ended(proc, "the watch was stopping as it started")
@@ -584,9 +602,10 @@ def run_wevtutil(args, timeout, helpers, popen=subprocess.Popen, environ=None):
         helpers.ended(proc, "its question failed: %s" % type(exc).__name__)
         return None, "wevtutil was ended before it returned"
     helpers.running.pop(proc.pid, None)
-    if proc.returncode != 0:
-        lines = (said or b"").decode("utf-8", "replace").strip().splitlines()
-        return None, "wevtutil exited %s (%s)" % (proc.returncode, words(lines[0], 200) if lines else "no message")
+    if proc.returncode != 0:   # G-1: by its code alone - its own words are not said
+        return None, "wevtutil exited %s (%s)" % (proc.returncode, "it said why on its error stream, which is not"
+                                                  " read into what the watch says" if (said or b"").strip() else
+                                                  "no message")
     return os_sysmon.decode(data or b""), None
 
 
@@ -918,6 +937,16 @@ class System:
             raise Fault("GetFileInformationByHandle", self._error())
         return info
 
+    def _given_back(self, handle, call):
+        """P4.3b (ADR-0014 G-10): a handle given back; one the system did not take back is kept in words (the call
+        and its code alone), for the feed to say (unreturned)."""
+        if not self.CloseHandle(handle):
+            said = getattr(self, "unreturned", None)
+            if said is None:
+                said = self.unreturned = []
+            if len(said) < UNRETURNED_MAX:
+                said.append("CloseHandle failed (error %s) after %s" % (self._error(), call))
+
     def ident(self, path):
         """(attributes, (volume, index)) of the path itself, through one handle that does not follow a link."""
         handle = self._open(path, 0x80, True)   # FILE_READ_ATTRIBUTES
@@ -926,7 +955,7 @@ class System:
             return int(info.dwFileAttributes), (int(info.dwVolumeSerialNumber),
                                                 (int(info.nFileIndexHigh) << 32) | int(info.nFileIndexLow))
         finally:
-            self.CloseHandle(handle)
+            self._given_back(handle, "the reading of a place's identity")
 
     def secured(self, path, folder, most=0):
         """{"attributes", "owner" (a SID's bytes), "list" (the access list's bytes or None), "data" (a file's first
@@ -967,7 +996,7 @@ class System:
             return {"attributes": attributes, "owner": sid, "list": listed, "data": data}
         finally:
             if not closed:
-                self.CloseHandle(handle)
+                self._given_back(handle, "the reading of a file of the watch's own")
 
     def facts(self, path):
         """{"type": the drive's type, "fs": its file system's name, "flags": its flags, "device", "volume", "short",
@@ -1070,6 +1099,7 @@ class Feed:
 
     def __init__(self, path, system=None, make=None, timeout=None):
         self.path = path
+        self.home = None   # P4.3b (G-7): the watch's own home (its watch sets it): a place of it is NOT protected
         self.state_path = os.path.join(os.path.dirname(path), STATE_NAME)
         self.system, self.make, self.system_why = system, make or System, None
         self.timeout = LOG_SECONDS if timeout is None else timeout
@@ -1142,7 +1172,7 @@ class Feed:
         except FileNotFoundError:
             return None, "its folder is not there"
         except OSError as exc:
-            return None, "its folder cannot be read (%s)" % words(exc.strerror or _flat(exc))
+            return None, "its folder cannot be read (%s)" % _flat(exc)
         if folder["attributes"] & REPARSE or not folder["attributes"] & DIRECTORY:
             return None, "its folder is a link, or not a folder (a link is not followed)"
         why = list_problem(folder["owner"], folder["list"], self.mine, "its folder")
@@ -1153,7 +1183,7 @@ class Feed:
         except FileNotFoundError:
             return None, None
         except OSError as exc:
-            return None, "it cannot be opened (%s)" % words(exc.strerror or _flat(exc))
+            return None, "it cannot be opened (%s)" % _flat(exc)
         if got["attributes"] & REPARSE:
             return None, "it is a link (a link is not followed)"
         if got["attributes"] & DIRECTORY or got["data"] is None:
@@ -1164,6 +1194,15 @@ class Feed:
         if len(got["data"]) > most:
             return None, "it holds more than %d bytes" % most
         return got["data"], None
+
+    def judge_own(self, path):
+        """P4.3b (ADR-0014 G-8): a file of the watch's own in its home - the record of the reaches whose names are kept
+        - judged as its file of places is (read_judged: it and its folder through one handle that follows no link,
+        the watch's user's own, no other may write them); a file not there yet by its folder alone. None, or why."""
+        if self.system is None or self.system_why is not None:
+            return "the system's calls to judge it are not ready"
+        _data, why = self.read_judged(path, 0)
+        return why
 
     def read_places(self):
         """(places, None) where the file is read and of its form; ([], None) where there is none; (None, why)."""
@@ -1206,9 +1245,11 @@ class Feed:
             key = p["path"].lower()
             old = kept.get(key)
             if old is not None and old["label"] == p["label"]:
+                old["leave"] = p[protected.NAMES_LEAVE] is True   # P4.3 (E-2): the place's word as the file says it now
                 now.append(old)
                 continue
-            now.append({"label": p["label"], "path": p["path"], "key": key, "state": protected.NOT_PROTECTED,
+            now.append({"label": p["label"], "path": p["path"], "leave": p[protected.NAMES_LEAVE] is True,
+                        "key": key, "state": protected.NOT_PROTECTED,
                         "why": "not set yet", "since": self._stamp(), "file": None, "set": False, "record": None,
                         "ident": None, "prefixes": [plain(p["path"]).lower()], "retry_at": None, "held": False,
                         "mark": None, "marked": False, "ready": False})
@@ -1229,7 +1270,7 @@ class Feed:
                 handle.write(json.dumps(self._state_doc(), ensure_ascii=True, sort_keys=True))
             os.replace(temp, self.state_path)
         except OSError as exc:
-            return words(exc.strerror or _flat(exc))
+            return _flat(exc)
         return None
 
     def _state_written(self):
@@ -1350,7 +1391,12 @@ class Feed:
         if not value & SUCCESS:
             self.claim = None
             self.said.append("the audit of the file system was already off (%s): nothing was turned" % why)
-        elif claim["known"] and value != claim["set"]:
+        elif not claim["known"]:   # G-10 (P4.3b): no reading since showed what the watch set: not undone
+            self.said.append("the audit of the file system reads on, and whether the watch's own turning took was never"
+                             " read (%s): it is not turned off - its setting may be another's - and its claim is kept"
+                             " and said by every watch after it" % why)
+            return
+        elif value != claim["set"]:
             self.claim = None
             self.said.append(AUDIT_CHANGED % (value, claim["set"]))
         else:
@@ -1407,7 +1453,7 @@ class Feed:
             except FileNotFoundError:
                 raise protected.NotPlace(NOT_THERE % "ERROR_FILE_NOT_FOUND", soft=True)
             except OSError as exc:
-                raise protected.NotPlace(NOT_THERE % words(exc.strerror or _flat(exc)))
+                raise protected.NotPlace(NOT_THERE % _flat(exc))
             if got & REPARSE:
                 raise protected.NotPlace(A_LINK % "a reparse point", soft=True)
             if i < len(parts) - 1 and not got & DIRECTORY:
@@ -1447,6 +1493,8 @@ class Feed:
         path = place["path"]
         if drive_root(path):
             return self._set(place, A_ROOT)
+        if self.home and protected.at_home(plain(path), plain(self.home), windows=True):   # P4.3b (G-7)
+            return self._set(place, protected.WATCH_HOME)
         if share(path):
             return self._set(place, ON_A_SHARE % "a path of a server's")
         try:
@@ -1459,6 +1507,8 @@ class Feed:
             return self._set(place, DRIVE_KIND % facts["type"])
         if not (facts.get("flags") or 0) & PERSISTENT_ACLS:
             return self._set(place, NO_LISTS % words(facts.get("fs") or "not named", 40))
+        if (facts.get("fs") or "").upper() != MEASURED_FS:   # G-10 (P4.3b): read by the volume's own call above
+            return self._set(place, OTHER_FS % words(facts.get("fs") or "not named", 40))
         device = facts.get("device") or ""
         if not device.startswith("\\Device\\"):   # C-7 (F-14): a substituted drive, or one not read
             return self._set(place, STANDS_FOR % ("a substituted drive" if device else "what it stands for not read"))
@@ -1839,6 +1889,9 @@ class Feed:
                        " record %s, the watch's mark %d): a reach of %s before it is not told" % (newest, self.mark,
                                                                                                   labels))
             self.mark, self.mark_time = 0, None
+            for p in self.places:   # G-10 (P4.3b): each place's own mark, of the numbers before, begins again with it
+                if p["mark"] is not None:
+                    p["mark"] = 0
             if newest is None:
                 return
         after, after_time = self.mark, self.mark_time
@@ -1932,11 +1985,13 @@ class Feed:
             if pid == me:
                 self.counts["own"] += 1
                 continue
-            image = (got.get("ProcessName") or "").strip()
-            image = discover.image_name(image) if image and image != "-" else None
+            program = (got.get("ProcessName") or "").strip()
+            image = discover.image_name(program) if program and program != "-" else None
             out["reaches"].append({"at": protected.stamp(when), "boot": None, "pid": pid, "label": place["label"],
                                    "path": name, "kind": self._kind(place, rest), "done": done_of(mask),
-                                   "image": words(image, 80) if image else None, "time_from": "logged"})
+                                   "image": words(image, 80) if image else None, "time_from": "logged",
+                                   "leave": place.get("leave") is True,   # P4.3 (E-2): whether its names may leave
+                                   "program": program_of(program, place)})   # P4.3b (G-3)
         return top, top_time, count, seen_mark
 
     def _kind(self, place, rest):
@@ -2024,7 +2079,15 @@ class Feed:
             if self._stuck():
                 for p in self.places:
                     self._set(p, self.ended, keep=True)
+            self._unreturned()
             return self._out(out, changed)
+
+    def _unreturned(self):
+        """G-10 (P4.3b): each handle the system did not take back since the last round, said (its call, its code)."""
+        said = getattr(self.system, "unreturned", None) if self.system is not None else None
+        while said:
+            self._hole(None, "handle", "a handle the watch opened to read could not be given back (%s)" % words(
+                said.pop(0)))
 
     def close(self, why="the watch stopped (Stop)"):
         """E1, E2, C-2, C-3: every entry of the watch's own taken back (held to its identity), the audit turned off

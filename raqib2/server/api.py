@@ -37,7 +37,9 @@ gets the one answer and the slowing of A-1, and is not told whether a bundle is 
 ADR-0012 decisions 6, 7: a beat may say that its agent takes policies (takes: true) and, with it, the rules its
 engine reported off or refused and a refusal of a policy (said_of takes them, bounded: A-3, what it says of its policy
 never costs its beat - a list past its bound cut and the rest counted, a reason past its bound cut and marked, no
-list kept as not said); the store keeps what it said in place of the last, and the answer names the word of its
+list kept as not said); ADR-0014 E-4: and each of its protected places by its label, watched or NOT protected with the
+watch's reason, and the count of another system's passed over (places_of: bounded, never the cost of the beat; no
+list: not said); the store keeps what it said in place of the last, and the answer names the word of its
 group's policy in force (policy), its own group read alone - to such an agent alone, and none where its group is not
 kept (A-6): an agent of 0.14.0 says none of it and is answered as before. POST /api/v1/policy {policy} gives the
 document of that word to the credential of an endpoint whose group's policy in force it is, and to none other.
@@ -495,6 +497,7 @@ class Api:
             return answer(400)
         takes = given.get("takes") is True   # ADR-0012 A-3: what it says of its policy never costs its beat
         policy_said = said_of(given) if takes else None
+        places = places_of(given) if takes else None   # ADR-0014 E-4: and of its places: never the cost of its beat
         identity, left, said_digest, kept = None, [], None, None
         if "identity" in given:   # A-4: whole, at enrolment and when it changes; a part not of its form left out
             identity, left = identity_of(given["identity"])
@@ -514,7 +517,7 @@ class Api:
             self.store.endpoint_heard(seat.tenant, seat.endpoint, engine, policy, blind, at, beat=beat,
                                       waiting=waiting, more=more, file=file or "", identity=identity,
                                       origin=origin_of(self.console.source(request)), identity_digest=said_digest,
-                                      local=local, left=left, said=policy_said)
+                                      local=local, left=left, said=policy_said, places=places)
             for detail in said:
                 self.store.gap_add(seat.tenant, seat.endpoint, detail, at)
         except store.Conflict:
@@ -662,6 +665,32 @@ def said_of(given):
     else:
         refused = None
     return {"off": kept, "more": more, "refused": refused}
+
+
+def places_of(given):
+    """ADR-0014 E-4: what an agent that takes policies says of its protected places - never the cost of its beat:
+    None where it says no list of them (an agent before P4.3: shown as not having said), else {places: each {label,
+    state (watched or not protected), why (None where watched), cut} - at most store.PLACES_SAID_MOST kept, a label
+    past store.PLACE_LABEL_MOST bytes or of no form, or a state not known, counted and not kept; a reason past
+    store.SAID_WHY_MOST bytes cut and marked cut - more: those not kept, and those the agent said it left out
+    (places_more), other: the places of another system it said it passed over (places_other)}."""
+    listed = given.get("places")
+    if not isinstance(listed, list):
+        return None
+    kept, more = [], count_of(given.get("places_more", 0)) or 0
+    for entry in listed:
+        label = text_of(entry.get("label"), store.PLACE_LABEL_MOST) if isinstance(entry, dict) else None
+        state = entry.get("state") if isinstance(entry, dict) else None
+        why, cut = (None, False)
+        if state == "not protected":
+            why, cut = cut_text(entry.get("why"), store.SAID_WHY_MOST)
+            if why is None:
+                why = words.PLACE_NO_REASON
+        if label is None or state not in store.PLACE_STATES or len(kept) >= store.PLACES_SAID_MOST:
+            more += 1
+            continue
+        kept.append({"label": label, "state": state, "why": why, "cut": cut})
+    return {"places": kept, "more": min(more, store.BIGGEST), "other": count_of(given.get("places_other", 0)) or 0}
 
 
 def origin_of(text):

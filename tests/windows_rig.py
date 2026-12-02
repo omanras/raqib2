@@ -88,7 +88,9 @@ system, in a child of that Python (PROTECTED_PROGRAM), which ends the feed whate
 21. children of that Python's own, one an act, in the place and in the folder inside alike: a read of a file made
    after the entry, of one made before it; a write; a rename; a removal; a listing of the folder - each read back from
    the feed's rounds within ACT_BOUND seconds, and the watch's lines of its reaches (made by the engine's own maker,
-   protected.line_pair) read: each of the child's own number, with the place's label, one with the done word expected;
+   protected.line_pair) read: each of the child's own number, with the place's label, and - the place saying nothing
+   of its names, so that they stay on the machine (P4.3, ADR-0014 E-2) - no path in the line; one with the done word
+   expected;
 22. F-2 (P4.2d): where the watch does not hold the place - between two rounds, and at a round's look (its handle
    open) - a child's rename of the place (put back by the rig) and a child's open of it that shares nothing: NOT
    refused; and what the watch then says of the place (found again by its identity, or NOT protected and marked
@@ -296,7 +298,11 @@ try:
         lines = []
         for i, reach in enumerate(mine):   # the lines the watch writes of them, by the engine's own maker
             pre, post = protected.line_pair("host", i + 1, reach, False, unplaced="the rig's child: no agent's")
-            meta = dict(pre["input_meta"], path=tail(reach["path"]))
+            # P4.3 (ADR-0014 E-2): the place says nothing of its names, so they stay on the machine: the line holds
+            # no path - the path said here is the reach's own, as the watch keeps it in its record
+            kept = "path" not in pre["input_meta"] and "path" not in post["input_meta"] and pre["input_meta"].get(
+                "names") == protected.NAMES_KEPT and reach.get("leave") is False
+            meta = dict(pre["input_meta"], path=tail(reach["path"]), kept=kept)
             lines.append(dict(meta, source=pre["source"], tool=pre["tool"], phases=[pre["phase"], post["phase"]]))
         say(step="act", name=name, pid=child_.pid, code=child_.returncode, holes=got["holes"], lines=lines,
             places=got["places"])
@@ -1096,13 +1102,14 @@ def program_steps(out):
 
 def act_told(act, word, label=LABEL):
     """An act's step: its child ended well, and the watch's lines of its reaches are there, each of source os, tool
-    file, the place's label, the child's own number, a pre and a post, the log's time; one with the done word
-    expected."""
+    file, the place's label, the child's own number, a pre and a post, the log's time, and (P4.3, ADR-0014 E-2: the
+    place says nothing of its names) no path in the line; one with the done word expected."""
     lines = act.get("lines") if isinstance(act.get("lines"), list) else []
     return (act.get("code") == 0 and bool(lines) and all(
         isinstance(m, dict) and m.get("label") == label and m.get("source") == "os" and m.get("tool") == "file"
         and m.get("pid") == act.get("pid") and m.get("phases") == ["pre", "post"] and m.get("time_from") == "logged"
-        for m in lines) and any(set(word.split("|")) & set(str(m.get("done")).split(", ")) for m in lines))
+        and m.get("kept") is True for m in lines)
+        and any(set(word.split("|")) & set(str(m.get("done")).split(", ")) for m in lines))
 
 
 def watch_inherited(hexes):

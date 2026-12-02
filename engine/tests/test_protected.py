@@ -4,6 +4,7 @@ memory, its marks and its descriptors; no fanotify call is made here (tests/test
 root)."""
 import ast
 import errno
+import hashlib
 import io
 import json
 import os
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from raqib import procevents, protected as pr  # noqa: E402
+from raqib.hooks import common  # noqa: E402
 from raqib.rules import engine, fixtures, trace  # noqa: E402
 
 DEV = pr.device(8, 1)     # A-1: no name one system alone has is read at this file's top (os.makedev is Unix's)
@@ -198,19 +200,30 @@ def states(w):
 
 def test_e1_the_places_file_is_judged_whole_and_a_bad_one_gives_nothing():
     good = {"v": 1, "places": [{"label": "contracts", "path": "/srv/contracts"}, {"label": "a key", "path": "/k"}]}
-    assert pr.judge_places(good) == (good["places"], None)
+    assert pr.judge_places(good) == ([dict(p, names_leave=False) for p in good["places"]], None)   # P4.3: not said
     bad = [([], "an object of two keys"), ({"v": 2, "places": []}, "its v is 1"),
            ({"v": True, "places": []}, "its v is 1"), ({"v": 1, "places": {}}, "a list of at most 64"),
            ({"v": 1, "places": [{"label": "x", "path": "/a"}] * 2}, "named twice"),
            ({"v": 1, "places": [{"label": "", "path": "/a"}]}, "1 to 80 characters"),
            ({"v": 1, "places": [{"label": "x" * 81, "path": "/a"}]}, "1 to 80 characters"),
-           ({"v": 1, "places": [{"label": "a\tb", "path": "/a"}]}, "not printable"),
+           ({"v": 1, "places": [{"label": "a\tb", "path": "/a"}]}, "letters and digits of any script"),
+           ({"v": 1, "places": [{"label": 'a "b"', "path": "/a"}]}, "letters and digits of any script"),   # G-8
+           ({"v": 1, "places": [{"label": "a<b>", "path": "/a"}]}, "letters and digits of any script"),
+           ({"v": 1, "places": [{"label": "a&b", "path": "/a"}]}, "letters and digits of any script"),
+           ({"v": 1, "places": [{"label": " a", "path": "/a"}]}, "no space at either end"),
+           ({"v": 1, "places": [{"label": "x", "path": "/"}]}, "no file system's root"),   # G-7
+           ({"v": 1, "places": [{"label": "x", "path": "/proc"}]}, "the kernel's own trees"),
+           ({"v": 1, "places": [{"label": "x", "path": "/sys/kernel"}]}, "the kernel's own trees"),
+           ({"v": 1, "places": [{"label": "x", "path": "/dev/shm"}]}, "the kernel's own trees"),
+           ({"v": 1, "places": [{"label": "x", "path": "/srv/\udcff"}]}, "UTF-8, strictly"),   # G-8
            ({"v": 1, "places": [{"label": "x", "path": "relative"}]}, "a whole path"),
            ({"v": 1, "places": [{"label": "x", "path": "/a/../b"}]}, "written plainly"),
            ({"v": 1, "places": [{"label": "x", "path": "/a/"}]}, "written plainly"),
            ({"v": 1, "places": [{"label": "x", "path": "/a\0b"}]}, "no zero byte"),
            ({"v": 1, "places": [{"label": "x", "path": "/" + "a" * 4096}]}, "at most 4096 bytes"),
            ({"v": 1, "places": [{"label": "x", "path": "/a", "more": 1}]}, "two keys, label and path"),
+           ({"v": 1, "places": [{"label": "x", "path": "/a", "names_leave": 1}]}, "names_leave is true or false"),
+           ({"v": 1, "places": [{"label": "x", "path": "/a", "names_leave": None}]}, "names_leave is true or false"),
            ({"v": 1, "places": [{"label": "x", "path": "/a"}], "extra": 1}, "an object of two keys"),
            ({"v": 1, "places": [{"label": str(i), "path": "/p%d" % i} for i in range(65)]}, "at most 64")]
     for doc, words in bad:
@@ -223,7 +236,8 @@ def test_e1_the_file_is_read_with_no_link_followed_regular_bounded_and_json(tmp_
     assert pr.read_places(str(path)) == ([], None, None)   # nobody named a place: nothing, and no hole
     path.write_text(json.dumps({"v": 1, "places": [{"label": "keys", "path": "/srv/keys"}]}), encoding="utf-8")
     places, why, ident = pr.read_places(str(path))
-    assert places == [{"label": "keys", "path": "/srv/keys"}] and why is None and ident[1] == path.stat().st_ino
+    assert places == [{"label": "keys", "path": "/srv/keys", "names_leave": False}] and why is None and (
+        ident[1] == path.stat().st_ino)
     other = tmp_path / "other.json"
     path.rename(other)
     path.symlink_to(other)
@@ -643,8 +657,10 @@ def test_e1_the_feed_reads_the_file_starts_one_helper_and_starts_another_when_th
              "kind": "file", "done": ["read"]}
     f, made, path = feed_with(tmp_path, [[answer([reach]), answer()], [answer(places=[("keys", "watched", None)])]])
     got = f.round()
-    assert got["reaches"] == [reach] and got["places"] == [{"label": "contracts", "state": "watched", "why": None}]
+    assert got["reaches"] == [dict(reach, leave=False)] and got["places"] == [   # P4.3: names kept, not said
+        {"label": "contracts", "state": "watched", "why": None}]
     assert len(made) == 1 and made[0].line.startswith("places ") and got["changed"]
+    assert json.loads(made[0].line[len("places "):]) == [{"label": "contracts", "path": "/srv/contracts"}]
     assert f.round()["changed"] is False and len(made) == 1
     path.write_text(json.dumps({"v": 1, "places": [{"label": "keys", "path": "/srv/keys"}]}), encoding="utf-8")
     got = f.round()
@@ -674,7 +690,7 @@ def test_e5_a_refused_helper_is_final_an_ended_one_is_started_again_once_and_eve
     f, made, _ = feed_with(tmp_path, [[({"v": 1, "ask": 1, "reaches": [{"pid": "x"}, dict(good, done=["eaten"]), good],
                                          "places": [], "more": False, "counts": {}}, None)]])
     got = f.round()
-    assert got["episode"] is None and got["reaches"] == [good]
+    assert got["episode"] is None and got["reaches"] == [dict(good, leave=False)]
     assert got["dropped"] == {pr.UNLABELLED: 1, "contracts": 1}
     f, made, _ = feed_with(tmp_path, [[answer(), ({"v": 1, "ask": 1, "reaches": {}, "places": [], "more": False,
                                                    "counts": {}}, None), answer()]])
@@ -771,7 +787,7 @@ def test_e2_a9_a_member_whose_number_the_sample_or_the_newest_record_gives_anoth
 
 def test_e3_the_lines_are_os_file_lines_sound_ascii_with_the_label_and_the_path_redacted():
     reach = {"at": pr.stamp(1795000000.25), "boot": 1.0, "pid": 7, "label": "keys", "kind": "file",
-             "path": "/srv/keys/sk-ant-api03-" + "a" * 90 + ".txt", "done": ["opened", "read"]}
+             "path": "/srv/keys/sk-ant-api03-" + "a" * 90 + ".txt", "done": ["opened", "read"], "leave": True}
     pre, post = pr.line_pair("paths-4242", 3, reach, True, image="cat", depth=1)
     assert pre["source"] == "os" and pre["tool"] == "file" and pre["phase"] == "pre" and post["ok"] is True
     assert pre["ts"] == "2026-11-18T11:06:40.250Z" and pre["seq"] == post["seq"] == 3
@@ -782,6 +798,40 @@ def test_e3_the_lines_are_os_file_lines_sound_ascii_with_the_label_and_the_path_
         assert trace.strict_problem(line) is None and json.dumps(line).isascii()
     un = pr.line_pair("host", 9, reach, False, unplaced=pr.UNKNOWN_WORDS)[0]["input_meta"]
     assert un["placed"] is False and un["unplaced"] == pr.UNKNOWN_WORDS and "depth" not in un
+
+
+def test_p43_e2_where_the_names_may_not_leave_the_line_holds_no_path_nor_anything_made_from_it():
+    """ADR-0014 E-2: a reach whose place's names may not leave (its word not said: the careful default, or said
+    false) is a line of its label, what was done and file or folder, and no path, no digest of it, no length, no last
+    part; where they may leave, the line is as before. Both rules fire on either by the label."""
+    path = "/srv/keys/2026/deploy-key-of-host.example.pem"
+    base = {"at": pr.stamp(1795000000.25), "boot": 1.0, "pid": 7, "label": "keys", "kind": "file", "path": path,
+            "done": ["opened", "read"]}
+    rules = [r for r in engine.load_catalog(ROOT / "raqib" / "rules" / "catalog")
+             if r.id in ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")]
+    made = [common.canonical_sha256({"path": path}), hashlib.sha256(path.encode()).hexdigest()]
+    for reach in (base, dict(base, leave=False)):
+        for placed, rid in ((True, "PROTECTED-PATH"), (False, "PROTECTED-PATH-UNPLACED")):
+            pre, post = pr.line_pair("paths-4242" if placed else "host", 3, reach, placed, image="cat", depth=1,
+                                     unplaced=None if placed else pr.UNKNOWN_WORDS)
+            text = json.dumps([pre, post], sort_keys=True)
+            for part in (path, "deploy-key", "2026/", ".pem") + tuple(made):
+                assert part not in text, part
+            assert len(path) not in pre["input_meta"].values()   # nor its length
+            assert "path" not in pre["input_meta"] and pre["input_meta"]["names"] == pr.NAMES_KEPT
+            assert (pre["input_meta"]["label"], pre["input_meta"]["done"], pre["input_meta"]["kind"]) == (
+                "keys", "opened, read", "file")
+            assert trace.strict_problem(pre) is None and trace.strict_problem(post) is None
+            assert pre["input_sha256"] == post["input_sha256"] and len(pre["input_sha256"]) == 64
+            found, _ = engine.evaluate(rules, [pre, post])
+            assert [f["rule_id"] for f in found] == [rid] and "keys" in found[0]["summary"]
+    other = pr.line_pair("host", 4, dict(base, done=["removed"]), False, unplaced=pr.UNKNOWN_WORDS)[0]
+    assert other["input_sha256"] != pr.line_pair("host", 3, base, False, unplaced=pr.UNKNOWN_WORDS)[0]["input_sha256"]
+    pre = pr.line_pair("paths-4242", 3, dict(base, leave=True), True, image="cat", depth=1)[0]
+    assert pre["input_meta"]["path"] == path and "names" not in pre["input_meta"] and pre["input_sha256"] == made[0]
+    assert pr.leaving([base], [{"label": "keys", "path": "/srv/keys", "names_leave": True}])[0]["leave"] is True
+    assert pr.leaving([base], [{"label": "keys", "path": "/srv/keys", "names_leave": False}])[0]["leave"] is False
+    assert pr.leaving([base], [{"label": "other", "path": "/srv/o", "names_leave": True}])[0]["leave"] is False
 
 
 def test_e4_the_two_rules_fire_both_ways_on_their_fixtures_by_the_engines_own_runner():
@@ -1039,3 +1089,171 @@ def test_a7_a_place_whose_walk_failed_is_tried_again_only_at_a_bounded_rate():
     w.retry()
     assert len(k.marks) > walks and states(w)["contracts"] == ("not protected", pr.PAST_FOLDERS)
     assert isinstance(w.lock, type(threading.RLock()))   # each folder put in the tables, not the whole walk held
+
+
+# --- P4.3b (ADR-0014 G-1, G-3): no name from inside a place in anything the watch says ---------------------------
+
+SECRET = "/srv/contracts/2026/offer-of-host.example"   # a name inside the place, as an error's own text holds it
+
+
+class Failing(FakeKernel):
+    """The file system above, every call failing with an error whose text holds a name from inside the place - as
+    the system's own errors hold the path they failed on: a folder's listing, a mark, an open, the program's path,
+    the limit of descriptors."""
+
+    def names(self, fd):
+        if self.fds[fd] == "/srv/contracts/2026":
+            raise PermissionError(errno.EACCES, "Permission denied", SECRET)
+        return FakeKernel.names(self, fd)
+
+    def mark(self, group, flags, mask, fd, path=None):
+        if self.fds[fd] == "/srv/keys":
+            raise OSError(errno.ENOSPC, "No space left on device", SECRET)
+        return FakeKernel.mark(self, group, flags, mask, fd, path)
+
+    def open(self, name, flags, dir_fd=None):
+        if name == "notes" and dir_fd is not None:
+            raise OSError(errno.EIO, "Input/output error", SECRET)
+        return FakeKernel.open(self, name, flags, dir_fd)
+
+    def program(self, pid):
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", SECRET)
+
+    def raise_limit(self):
+        raise ValueError("a limit could not be read for " + SECRET)
+
+
+def test_p43b_g1_no_error_s_own_text_reaches_a_reason_a_count_or_the_helper_s_answer():
+    tree = TREE + [("/srv/other", "dir"), ("/srv/other/notes", "dir")]
+    k = Failing(tree)
+    w = pr.Watcher(kernel=k)
+    assert w.start() is None
+    w.set_places([{"label": "contracts", "path": "/srv/contracts"}, {"label": "keys", "path": "/srv/keys"},
+                  {"label": "other", "path": "/srv/other"}])
+    said = json.dumps([w.public_places(), w.public_counts()])
+    assert SECRET not in said and "offer-of-host" not in said
+    why = {p["label"]: p["why"] for p in w.public_places()}
+    assert why["contracts"] == pr.UNREADABLE % "EACCES" and why["keys"] == pr.MARK_REFUSED % ("the reads' mark",
+                                                                                              "ENOSPC")
+    assert why["other"] == pr.UNREADABLE % "EIO"
+    assert w.said == ["the limit of descriptors is left as it is (ValueError)"]
+    fd = k.event_fd("/srv/contracts/notes.txt")   # a reach: the program's path not read - not known, never said
+    w.take(event(pr.FAN_OPEN, fd, 4300), True)
+    assert w.reaches == [] or all(r["program"] == pr.PROGRAM_UNKNOWN for r in w.reaches)
+    out = io.StringIO()
+    stdin = io.StringIO(pr.places_line([{"label": "keys", "path": "/srv/keys"}])[0] + "read 1\nstop\n")
+    assert pr.serve(stdin=stdin, stdout=out, watcher=pr.Watcher(kernel=Failing(tree), thread=Stopped)) == 0
+    assert SECRET not in out.getvalue() and "ENOSPC" in out.getvalue()
+
+
+class Stopped:
+    """A thread that is never started: the helper's reading is not needed for its answer here."""
+
+    def __init__(self, target=None, name=None, daemon=None):
+        self.target = target
+
+    def start(self):
+        pass
+
+    def join(self, timeout=None):
+        pass
+
+    def is_alive(self):
+        return False
+
+
+def test_p43b_g1_the_feed_says_a_file_or_a_helper_it_could_not_have_by_the_error_s_kind(tmp_path):
+    def reader(path):
+        raise OSError(errno.EACCES, "Permission denied", SECRET)
+
+    def make(line):
+        raise OSError(errno.EIO, "Input/output error", SECRET)
+    path = tmp_path / pr.PLACES_NAME
+    f = pr.Feed(str(path), make, reader=reader)
+    got = f.round()
+    assert got["file"] == "it cannot be read (PermissionError: EACCES)" and SECRET not in json.dumps(got)
+    f2 = pr.Feed(str(path), make)
+    path.write_text(json.dumps({"v": 1, "places": [{"label": "contracts", "path": "/srv/contracts"}]}),
+                    encoding="utf-8")
+    got = f2.round()
+    assert SECRET not in json.dumps(got) and "OSError: EIO" in got["episode"]
+    assert SECRET not in json.dumps(f2.close())
+
+
+def test_p43b_g3_the_helper_reads_where_the_program_that_reached_lies():
+    w, k = watcher()
+    k.program = lambda pid: {4300: "/srv/contracts/tools/cat", 4301: "/usr/bin/cat",
+                             4302: "/srv/contracts/x (deleted)"}[pid]
+    for pid in (4300, 4301, 4302):
+        w.take(event(pr.FAN_OPEN, k.event_fd("/srv/contracts/notes.txt"), pid), True)
+    assert [(r["pid"], r["program"]) for r in w.reaches] == [(4300, pr.PROGRAM_INSIDE), (4301, pr.PROGRAM_OUTSIDE),
+                                                            (4302, pr.PROGRAM_INSIDE)]
+    assert all(pr.reach_ok(r) for r in w.reaches) and not pr.reach_ok(dict(w.reaches[0], program="somewhere"))
+    for r, image in zip(w.reaches, ("(its program's name kept on the machine: it lies inside the place)", "cat",
+                                    "(its program's name kept on the machine: it lies inside the place)")):
+        assert pr.line_pair("paths-1", 1, r, True, image="cat", depth=1)[0]["input_meta"]["image"] == image
+        assert pr.line_pair("paths-1", 1, dict(r, leave=True), True, image="cat", depth=1)[0]["input_meta"][
+            "image"] == "cat"   # names may leave: the line as before
+    unknown = dict(w.reaches[1], program=pr.PROGRAM_UNKNOWN)
+    assert pr.line_pair("host", 2, unknown, False, unplaced="x")[0]["input_meta"]["image"] is None   # none to hold
+    assert pr.line_pair("paths-1", 2, unknown, True, image="cat", depth=1)[0]["input_meta"]["image"] == (
+        "(its program's name kept on the machine: whether it lies inside the place is not known)")
+
+
+def test_p43b_g2_two_reaches_of_one_read_are_two_acts_by_their_place_in_the_tree_s_record():
+    at = pr.stamp(1795000000.25)
+    one = {"at": at, "boot": 1.0, "pid": 7, "label": "keys", "kind": "file", "path": "/srv/keys/a", "done": ["read"]}
+    two = dict(one, path="/srv/keys/b")
+    first, second = (pr.line_pair("paths-4242", n, r, True, image="cat", depth=1)[0] for n, r in ((1, one), (2, two)))
+    assert first["input_sha256"] != second["input_sha256"] and first["ts"] == second["ts"]
+    assert pr.line_pair("paths-4242", 1, two, True, image="cat", depth=1)[0]["input_sha256"] == first["input_sha256"]
+    from raqib import host
+    assert host.act_key(first) != host.act_key(second)
+
+
+def test_p43b_g1_an_error_is_said_by_its_kind_on_every_system():
+    class WinError(OSError):
+        winerror = 3
+    assert pr._flat(WinError(2, "The system cannot find the path specified", SECRET)) == "WinError: error 3"
+    assert pr._flat(OSError(errno.EACCES, "Permission denied", SECRET)) == "PermissionError: EACCES"
+    assert pr._flat(ValueError(SECRET)) == "ValueError" and pr._flat(OSError(SECRET)) == "OSError"
+
+
+def test_p43b_g7_a_place_that_holds_the_watch_s_home_or_lies_in_it_is_not_protected_said(tmp_path):
+    home = tmp_path / "engine-home"
+    path = home / ".raqib" / "host" / pr.PLACES_NAME
+    path.parent.mkdir(parents=True)
+    made = []
+
+    def make(line):
+        made.append(line)
+        raise AssertionError("no helper for the watch's own home")
+    path.write_text(json.dumps({"v": 1, "places": [{"label": "home", "path": str(tmp_path)},
+                                                   {"label": "inside", "path": str(home / ".raqib")}]}),
+                    encoding="utf-8")
+    f = pr.Feed(str(path), make)
+    assert f.home is None   # set by its watch (raqib/host.py: the home its host_dir is of)
+    f.home = str(home)
+    assert pr.at_home(str(tmp_path), f.home) and pr.at_home(str(home / "x"), f.home)
+    assert not pr.at_home(str(tmp_path / "engine-home-2"), f.home) and not pr.at_home("/srv", f.home)
+    got = f.round()
+    assert got["left"] == [("home", pr.WATCH_HOME), ("inside", pr.WATCH_HOME)] and made == [] and not got["episode"]
+    assert pr.at_home("C:\\Data\\Home\\x", "c:/data/home", windows=True)
+    assert not pr.at_home("C:\\Data\\Homes", "C:\\Data\\Home", windows=True)
+
+
+def test_p43b_g6_the_rule_of_a_startup_folder_passes_over_a_line_whose_names_are_kept_and_says_nothing():
+    rules = engine.load_catalog(ROOT / "raqib" / "rules" / "catalog")
+    startup = "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.cmd"
+    reach = {"at": pr.stamp(1795000000.25), "boot": 1.0, "pid": 7, "label": "startup", "kind": "file",
+             "path": startup, "done": ["made"], "program": pr.PROGRAM_OUTSIDE}
+    kept = pr.line_pair("paths-4242", 1, reach, True, image="cmd", depth=1)
+    found, notes = engine.evaluate(rules, kept)
+    assert [f["rule_id"] for f in found] == ["PROTECTED-PATH"]
+    assert not [n for n in notes if n["rule_id"] == "PERSIST-AUTOSTART"]   # not judged, and nothing said of it
+    found, notes = engine.evaluate(rules, pr.line_pair("paths-4242", 1, dict(reach, leave=True), True, image="cmd",
+                                                       depth=1))
+    assert sorted(f["rule_id"] for f in found) == ["PERSIST-AUTOSTART", "PROTECTED-PATH"]   # names leave: judged
+    (rule,) = [r for r in rules if r.id == "PERSIST-AUTOSTART"]
+    assert any("input_meta.names" in e and "a Startup folder inside such a place is not judged" in e
+               for e in rule.evasion)

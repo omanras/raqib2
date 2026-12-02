@@ -328,3 +328,23 @@ what follows; nothing of P4.3 is merged before it.
   call, and the new calls are as their documents write them. Four small things: the places' own marks are reset
   with the log's when the log is cleared; a claim to the audit whose outcome is not known is not undone; a
   handle not given back is said; a place on a file system other than the one measured is NOT protected, said.
+
+## Amendment H (the Table, 2026-12-02) - P4.3b landed
+
+- H-0 (P4.3b's questions). Confirmed as built: an error said by its kind - its type and the system's number or
+  name for it - for everything of protected places, the watch's other holes, which name its own files, left as
+  they were; a program whose place could not be known held back as one inside; one function of bounds for both
+  sides; what may not be named, and the watch's own home; the record judged on Windows by the feed's own
+  reading, a cut line ended; the beat's cut and its count of what was pushed out; the Startup folder's rule
+  passing over a line of kept names; the earlier agent's form recorded from this repository's history. Said
+  among what keeping names does not cover: the watch names a tree's own program as it names any, also where that
+  program lies inside a place. Carried to P4.4, where a label is first typed: marks that join a letter, which
+  some scripts cannot be written without, are to be taken after a letter.
+- H-1 (the fixes are read once more). P4.3b was not reviewed again by itself. The reviewer of P4.4 reads that
+  nothing said is made from an error's text, the tests that look for a name that must not leave, a reach's own
+  key, and what the engine's judging of a place now refuses.
+- H-2 (measured, and not). On Linux, by tests: a policy's places judged on both sides, handed to the watch in
+  the taking, said in the beat, kept by the server; a name inside a place whose names are kept found in nothing
+  written or sent. On GitHub's Windows, by the rig: the feed's lines of each act hold no path. Not measured: a
+  whole watch as the system's own service with a place a policy named, on either system; an AI agent's reach;
+  how fast the record of reaches on the machine fills; the cost of watching a busy place.

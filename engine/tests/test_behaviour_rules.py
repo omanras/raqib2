@@ -256,12 +256,13 @@ def test_e4_check_rules_lists_both_rules_ok_within_their_budgets():
     # PERSIST-AUTOSTART has no gate (C-1a): every benign file is measured; NET-ADMIN-PORT's gate is source os and
     # tool net, which no benign file holds: its one measured negative is its own, the line before the keys is partial
     # (M15.2b, AE-1: and so are the lines whose Initiated is not read, a negative of their own: 9 unmeasured -> 10)
-    assert got == {"PERSIST-AUTOSTART": ("ok", 0.0, 10, 0), "NET-ADMIN-PORT": ("ok", 0.0, 1, 10)}
+    # Raqib 2, ADR-0014 G-6 (P4.3b): PERSIST-AUTOSTART gains a fixture each way, of the protected places' feed
+    assert got == {"PERSIST-AUTOSTART": ("ok", 0.0, 11, 0), "NET-ADMIN-PORT": ("ok", 0.0, 1, 10)}
     out = subprocess.run([sys.executable, "-m", "raqib", "check-rules"], cwd=str(ROOT), capture_output=True,
                          text=True, timeout=300)
     assert out.returncode == 0, out.stderr
     rows = {line.split()[0]: line for line in out.stdout.splitlines()[1:]}
-    assert re.match(r"PERSIST-AUTOSTART ok +0\.000 +0\.05 +2 positive; .* 10 measured, 0 unmeasured",
+    assert re.match(r"PERSIST-AUTOSTART ok +0\.000 +0\.05 +3 positive; .* 11 measured, 0 unmeasured",
                     rows["PERSIST-AUTOSTART"])
     assert re.match(r"NET-ADMIN-PORT +ok +0\.000 +0\.05 +1 positive; .* 1 measured, 10 unmeasured",
                     rows["NET-ADMIN-PORT"])

@@ -1,0 +1,48 @@
+{
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "made",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
+    "kind": "file",
+    "label": "startup",
+    "names": "kept on the machine",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "52d258c36f78579a555ea89083ade4c16ff0c87e9f2cddbe5c5e9ced64432b6b",
+   "phase": "pre",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:15.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "made",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
+    "kind": "file",
+    "label": "startup",
+    "names": "kept on the machine",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "52d258c36f78579a555ea89083ade4c16ff0c87e9f2cddbe5c5e9ced64432b6b",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:15.250Z"
+  }
+ ]
+}

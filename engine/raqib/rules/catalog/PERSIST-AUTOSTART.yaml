@@ -15,6 +15,7 @@ evasion:
   - "a file already in the folder changed in place, or a hard link made in the folder: neither is believed to be a file creation for Sysmon (not measured); a hooks Edit of a file there is matched"
   - "a hooks path that is not in its plain form (a . or .. part, a doubled separator, a path relative to a folder above Startup): the pattern reads the path as it is written"
   - "a write by a file tool of another name (an MCP server's own write tool, a patch tool whose paths are inside its text): only Write, Edit, MultiEdit and NotebookEdit are matched"
+  - "Raqib 2 (ADR-0014 G-6): a line of the protected places' feed whose place keeps its names on the machine (input_meta.names; it holds no path) is passed over, not judged and not said: a Startup folder inside such a place is not judged by this rule; a line of that feed whose names may leave holds its path and is judged as any os file line"
 severity: high
 # A Startup file is not written by ordinary work: the budget is tight.
 fp_budget: 0.05
@@ -24,10 +25,12 @@ match:
   all:
     - {field: phase, eq: pre}
     - any:
-        # an os file line: the tree created a file there (Sysmon event 11)
+        # an os file line: the tree created a file there (Sysmon event 11); Raqib 2 (ADR-0014 G-6): never a line of
+        # the protected places' feed whose names are kept on the machine (it holds no path): passed over, unsaid
         - all:
             - {field: source, eq: os}
             - {field: tool, eq: file}
+            - {field: input_meta.names, exists: false}
         # a hooks line of a file tool; a line with no source (written before M5.2) is a hooks line
         - all:
             - any:
@@ -41,6 +44,8 @@ fixtures:
   positive:
     - tests/fixtures/rules/PERSIST-AUTOSTART/positive-os-file.json
     - tests/fixtures/rules/PERSIST-AUTOSTART/positive-hooks-write.json
+    - tests/fixtures/rules/PERSIST-AUTOSTART/positive-names-leave.json
   negative:
     - tests/fixtures/rules/PERSIST-AUTOSTART/negative-os-file.json
     - tests/fixtures/rules/PERSIST-AUTOSTART/negative-hooks.json
+    - tests/fixtures/rules/PERSIST-AUTOSTART/negative-names-kept.json

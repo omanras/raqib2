@@ -49,7 +49,7 @@ agent holds no more than a batch in memory and asks again after a wait that grow
 part; a wait the server asks is kept. What the server bounds is checked before anything is sent (A-11).
 
 ADR-0012 decision 7: a beat may carry what the endpoint's service says of its policy (step's said: takes, off,
-refused) - `agent run` alone says none of it, as before; the word its answer names is kept in Agent.answered (None
+refused; ADR-0014 E-4: places, places_more, places_other) - `agent run` alone says none of it, as before; the word its answer names is kept in Agent.answered (None
 where it names none: keep what is held). A request may be bounded in its answer's bytes and in its whole time (send's
 most and seconds: the policy's document). The policy held and the endpoint's own record (POLICY_HELD, POLICY_RECORD)
 are private files of the home, judged at every load as its others; raqib2/policy.py and raqib2/service.py take it.
@@ -878,6 +878,11 @@ def token_of(token=None, token_file=None, environ=None):
 BEAT_BODY_MOST = 64 * 1024 + 32 * 1024   # ADR-0012 C-9: the server's bound on a beat's body (ADR-0004 A-11)
 POLICY_CUT = ("what this endpoint says of its policy was cut to the beat's bound: %d of the rules its engine reports "
               "off left out of this beat")
+# ADR-0014 E-4: and of its protected places (each said by its label in every beat): cut after the rules off and the
+# refusal's reason, before the identity and the gaps
+PLACES_CUT = ("what this endpoint says of its protected places was cut to the beat's bound: %d of them left out of "
+              "this beat")
+LEFT_OUT_SAID = re.compile(r"([0-9]+) more named, left out of the beat by its bound of [0-9]+ lines\Z")   # G-8
 
 
 def size_of(body):
@@ -886,12 +891,31 @@ def size_of(body):
 
 def fitted(body, digest):
     """ADR-0012 C-9: a beat held to the server's bound before it is sent - what it says of its policy cut first (the
-    rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes), and the
-    cut said in what the endpoint cannot see; then the identity said by its digest; then the gaps, from the last
+    rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes; ADR-0014
+    E-4: then its protected places, from the last, only while the beat is past its bound with the words of the cut in
+    it (G-8) - where none is left, no list said - the count left out said beside them, places_more), and each cut
+    said in what the endpoint cannot see, the lines it pushes out of that list counted there (G-8: LEFT_OUT, the
+    count of a LEFT_OUT line pushed out carried); then the identity said by its digest; then the gaps, from the last
     (those not sent wait for the next beat)."""
     if size_of(body) <= BEAT_BODY_MOST:
         return body
     body = dict(body)
+    given, cuts = list(body.get("blind") or []), []
+
+    def blind_with(lines):   # the list of what cannot be seen, its bound kept, with these words of the cuts
+        room = LIST_MOST - len(lines)
+        if len(given) <= room:
+            return given + lines
+        kept = given[:room - 1]
+        pushed = len(given) - len(kept)
+        earlier = LEFT_OUT_SAID.match(given[-1]) if isinstance(given[-1], str) else None
+        if earlier is not None:   # the service's own count of what its bound left out, carried
+            pushed += int(earlier.group(1)) - 1
+        return kept + [LEFT_OUT % pushed] + lines
+
+    def said(line):   # each cut said
+        cuts.append(line)
+        body["blind"] = blind_with(cuts)
     off, cut = list(body.get("off") or []), 0
     while off and size_of(dict(body, off=off)) > BEAT_BODY_MOST:
         off.pop()
@@ -901,11 +925,25 @@ def fitted(body, digest):
             body["off"] = off
         else:
             body.pop("off", None)   # a list emptied by its bound is not "none off": it is not said
-        blind = list(body.get("blind") or [])
-        blind = blind[:LIST_MOST - 1] + [POLICY_CUT % cut]
-        body["blind"] = blind
+        said(POLICY_CUT % cut)
     if size_of(body) > BEAT_BODY_MOST and isinstance(body.get("refused"), dict):
         body["refused"] = dict(body["refused"], why=str(body["refused"].get("why"))[:200])
+    places = list(body.get("places") or [])   # ADR-0014 E-4, G-8: cut only while the beat is past its bound
+    if places and size_of(body) > BEAT_BODY_MOST:
+        more, cut = int(body.get("places_more") or 0), 0
+
+        def cut_by(kept, n):
+            out = dict(body, places=kept, places_more=more + n, blind=blind_with(cuts + [PLACES_CUT % n]))
+            if not kept:   # a list emptied by its bound is not "no place": it is not said
+                out.pop("places", None)
+                out.pop("places_more", None)
+            return out
+        while places and size_of(cut_by(places, cut)) > BEAT_BODY_MOST:
+            places.pop()
+            cut += 1
+        if cut:
+            body = cut_by(places, cut)
+            cuts.append(PLACES_CUT % cut)
     if size_of(body) > BEAT_BODY_MOST and "identity" in body:
         body.pop("identity")
         body["identity_digest"] = digest

@@ -18,7 +18,7 @@ evasion:
 severity: medium
 # Lower than PROTECTED-PATH (decision 6): seen, and not mistaken for an agent's. Not measured on real machines.
 fp_budget: 0.1
-description: "Raqib 2, ADR-0014 decisions 5 and 6 (P4.1): a line of the protected places' feed (source os, tool file, input_meta.label) whose process the watch could not place (input_meta.placed false; input_meta.unplaced says why): the watch's own record of processes does not hold it - it ended before it was known, or its beginning was not heard - after one round's wait for the process events' word. P4.2, Windows: the same line of the Security log's file events, whose record of processes is the round's sample and, where Sysmon is, its events 1. It is not called an agent's and it is not dropped: a line of the watch's record of rounds, a finding of the watch, knocked once a place. Nothing refuses an open (D-1). The sentence names the label, never the path."
+description: "Raqib 2, ADR-0014 decisions 5 and 6 (P4.1): a line of the protected places' feed (source os, tool file, input_meta.label) whose process the watch could not place (input_meta.placed false; input_meta.unplaced says why): the watch's own record of processes does not hold it - it ended before it was known, or its beginning was not heard - after one round's wait for the process events' word. P4.2, Windows: the same line of the Security log's file events, whose record of processes is the round's sample and, where Sysmon is, its events 1. It is not called an agent's and it is not dropped: a line of the watch's record of rounds, a finding of the watch, knocked once a place. Nothing refuses an open (D-1). P4.3 (ADR-0014 E-2): where the place's names may not leave the machine the line holds no path, and the rule fires on it by the label all the same. The sentence names the label, never the path."
 summary: "pid {input_meta.pid}, placed in no tree (input_meta.unplaced says why): {input_meta.done} in the protected place \"{input_meta.label}\" ({input_meta.kind}) at seq {seq}"
 match:
   all:
@@ -31,6 +31,8 @@ match:
 fixtures:
   positive:
     - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/positive-unplaced.json
+    - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/positive-names-kept.json
   negative:
     - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-placed.json
     - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-no-label.json
+    - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-names-kept-placed.json

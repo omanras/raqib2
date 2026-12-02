@@ -236,12 +236,13 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
         store.RUN_VALUES.drop(c)
         store.CHAINS.drop(c)
         store.OUTPUTS.drop(c)   # and none of version 3's (ADR-0011)
+        store.PLACES_SAID.drop(c)   # nor version 5's (ADR-0014 E-4)
         c.execute(store.update(store.SCHEMA).values(version=1, copying=None))
     made.dispose()
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     with store.open(url) as s:
-        assert s.version == store.VERSION == 4 and s.events(tenant) == held and s.output(tenant) is None
+        assert s.version == store.VERSION == 5 and s.events(tenant) == held and s.output(tenant) is None
         (run,) = [r for r in s.runs(tenant, name) if r["run"] == "old-run"]
         assert (run["count"], run["whole"], run["chain"]) == (3, None, None)
         got = send(s, tenant, name, "old-run", [lines[3]], start=3)

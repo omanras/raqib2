@@ -46,6 +46,11 @@ travel in the next beat.
 C-7: where an enrolled agent sends may be changed by `raqib2 agent server` while the service runs; a transport the
 service made is made anew when the state's server or --ca changes.
 
+ADR-0014 Amendment E (P4.3): a policy's protected places of this endpoint's system are handed to the engine's watch in
+the same taking as its rules - the engine's file of places staged by the judging's child, put in place by the placing
+(its journal), before the watch starts again; a return to the catalog writes an empty list; each beat says each place
+by its label as the engine that runs says it (places_now), and the count of another system's places passed over.
+
 ADR-0012 decisions 7 and 8 (raqib2/policy.py holds the form, the word, the judging, the placing and the record): the
 sender says in every beat that it takes policies, the word held (read from the home at the start, so said from the
 first beat), what the engine that runs reports off (policy_said, from its own state) and a refusal that stands; a
@@ -552,6 +557,7 @@ class Supervisor:
         self.held, self.unbelieved, self.judging, self.answered = policies.held_default(), None, None, None
         self.policy_down, self.catalog_said, self.record_fault, self.fault = None, None, None, None
         self.force_beat, self.policy_said_last, self.off_read, self.taken_mono = False, None, (None, []), None
+        self.places_read = ([], 0, 0)   # ADR-0014 E-4: the places said (the list, past its bound, of another system)
         self.refusal_line_at, self.refusals_unwritten, self.refusal_pending = None, 0, None   # C-6
         # ADR-0012 E-1: the engine's folder not the service's, said once while it stands; E-3: a line owed for a
         # placing completed, carried through a return to the catalog; E-4: the waits after a fault, each word's own
@@ -842,15 +848,46 @@ class Supervisor:
             return None, []
         return policies.rules_said(state, self.word_held())
 
+    def places_now(self):
+        """ADR-0014 E-4: what the engine that runs says of each protected place of the policy held, of this endpoint's
+        system, by its label (policies.places_said, from its own state); where no watch runs, or its state is not its
+        own yet, each is NOT protected, said so. (the list, the count past its bound, the count of another system's
+        places passed over)."""
+        doc = None
+        if self.held["document"] is not None:
+            try:
+                doc = json.loads(self.held["document"])
+            except ValueError:
+                doc = None
+        mine, other = policies.places_of(doc)
+        if not mine:
+            return [], 0, other
+        state, unread = None, None
+        if self.child is None:
+            unread = "the engine's watch is not running"
+        else:
+            state, words = read_state(engine_state(self.home))
+            if state is None or state_pid(state) != self.child.pid:
+                state, unread = None, "the engine's state is not the running watch's (%s)" % (
+                    words if state is None else "pid %s" % state_pid(state))
+        said, more = policies.places_said(state, mine, unread)
+        return said, more, other
+
     def policy_said(self):
         """Decision 7, A-3: what a beat says of its policy beside the word: it takes policies, the rules its engine
         reports off (where read: else not said, never none), and a refusal - its engine's or its form's, which
         stands, or (C-4) its home brought to the catalog; or (F-1), judged again at each pass, the engine's folder not
         the service's own or open to others: the rules in force are not the policy's, said as rules changed by
-        another for as long as it stands."""
+        another for as long as it stands. ADR-0014 E-4: each protected place of the policy held, of this endpoint's
+        system, by its label - watched, or NOT protected with the watch's own reason (places, places_more past the
+        bound) - and the count of another system's places passed over (places_other)."""
         said = {"takes": True}
         if self.off_read[0] is not None:
             said["off"] = self.off_read[0]
+        places, more, other = self.places_read   # ADR-0014 E-4: each place by its label, in every beat
+        said["places"], said["places_other"] = list(places), other
+        if more:
+            said["places_more"] = more
         refused = self.held["refused"]
         if not self.folder_judged():   # ADR-0012 F-1: the rules in force are not the policy's, for as long as it stands
             refused = {"policy": self.word_held(), "why": self.folder_another}
@@ -996,9 +1033,10 @@ class Supervisor:
         doc = json.loads(text)
         staged = os.path.join(folder, policies.RAQIB_DIR)
         was = self.word_held()
-        why = "taken: judged by this endpoint's engine - %d applied (%s); rules off: %s; rules added: %s" % (
-            len(got["applied"]), "; ".join(got["applied"]) or "none", ", ".join(got["off"]) or "none",
-            ", ".join(got["added"]) or "none")
+        why = ("taken: judged by this endpoint's engine - protected places handed to its watch: %d; of another "
+               "system, passed over: %d; %d applied (%s); rules off: %s; rules added: %s" % (
+                   got["places"], got["other"], len(got["applied"]), "; ".join(got["applied"]) or "none",
+                   ", ".join(got["off"]) or "none", ", ".join(got["added"]) or "none"))   # E-1: before what is cut
         held = {"word": word, "document": text, "beat": doc["agent"].get("beat"), "taken": agent.written(self.now()),
                 "placing": os.path.basename(folder), "digest": got["digest"], "overlay": bool(doc["overlay"]),
                 "refused": None, "was": was, "why": policies.cut(why, policies.WHY_MOST), "recorded": False}
@@ -1246,6 +1284,7 @@ class Supervisor:
         round's, could not be read, kept in unread_now."""
         lines, more, self.unread_now = self.own_blind() + list(self.blind), 0, (False, False)
         self.off_read = self.off_now()   # ADR-0012 decision 6: what the engine that runs reports off, read once a pass
+        self.places_read = self.places_now()   # ADR-0014 E-4: and what it says of each protected place
         lines += self.off_read[1]
         if self.child is not None:
             engine, more, self.round_kept = engine_holes(self.home, self.child.pid, self.round_kept)

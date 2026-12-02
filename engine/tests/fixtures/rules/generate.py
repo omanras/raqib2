@@ -484,8 +484,11 @@ from raqib import protected as _PROTECTED  # noqa: E402
 from raqib.hooks import common as _COMMON  # noqa: E402
 PT = "2026-12-02T09:00:%02d.250000Z"
 
-def reach(at, pid, label, path, kind, done):
-    return {"at": PT % at, "boot": 1000.0, "pid": pid, "label": label, "path": path, "kind": kind, "done": done}
+def reach(at, pid, label, path, kind, done, leave=True):
+    # P4.3 (ADR-0014 E-2): leave - the place's word that the names inside it may leave (the lines hold the path); the
+    # fixtures of names kept on the machine say False, and their lines hold no path
+    return {"at": PT % at, "boot": 1000.0, "pid": pid, "label": label, "path": path, "kind": kind, "done": done,
+            "leave": leave}
 
 def placed(sid, items):
     lines = []
@@ -545,3 +548,22 @@ protected_doc(R + "PROTECTED-PATH-UNPLACED/negative-placed.json", placed("paths-
     (reach(1, 4300, "contracts", "/srv/contracts/2026/offer.pdf", "file", ["opened", "read"]), "cat", 2),
     (reach(5, 4303, "contracts", "/srv/contracts/old.txt", "file", ["removed"]), "rm", 2)]))
 protected_doc(R + "PROTECTED-PATH-UNPLACED/negative-no-label.json", NO_LABEL)
+# P4.3 (ADR-0014 E-2): where the names inside a place may not leave the machine, the lines hold the label, what was
+# done and file or folder, and no path: both rules fire on them by the label, each on its own and not the other's
+KEPT = [(reach(12, 4304, "keys", "/srv/keys/deploy.key", "file", ["opened", "read"], leave=False), "cat", 2),
+        (reach(13, 4305, "keys", "/srv/keys/old", "folder", ["removed"], leave=False), "rm", 1)]
+KEPT_UNPLACED = [(reach(14, 5102, "keys", "/srv/keys/deploy.key", "file", ["opened", "written"], leave=False),
+                  _PROTECTED.UNKNOWN_WORDS)]
+protected_doc(R + "PROTECTED-PATH/positive-names-kept.json", placed("paths-4242", KEPT))
+protected_doc(R + "PROTECTED-PATH/negative-names-kept-unplaced.json", unplaced(50, KEPT_UNPLACED))
+protected_doc(R + "PROTECTED-PATH-UNPLACED/positive-names-kept.json", unplaced(50, KEPT_UNPLACED), [50])
+protected_doc(R + "PROTECTED-PATH-UNPLACED/negative-names-kept-placed.json", placed("paths-4242", KEPT))
+# P4.3b (ADR-0014 G-6): PERSIST-AUTOSTART on the protected places' feed - a reach that made a file directly in a Startup
+# folder inside a place: its names may leave, so its line holds the path and the rule judges it; its names are kept,
+# so its line holds none and the rule passes it over, saying nothing
+STARTUP = "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.cmd"
+protected_doc(R + "PERSIST-AUTOSTART/positive-names-leave.json", placed("paths-4242", [
+    (reach(15, 4306, "startup", STARTUP, "file", ["made"]), "cmd", 1)]), [1])
+protected_doc(R + "PERSIST-AUTOSTART/negative-names-kept.json", placed("paths-4242", [
+    (reach(15, 4306, "startup", STARTUP, "file", ["made"], leave=False), "cmd", 1)]))
+

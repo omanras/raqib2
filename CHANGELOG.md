@@ -3,6 +3,41 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.20.0 - 2026-12-02
+
+What is new (ADR-0014 Amendments E, G and H; decisions D-1, D-5, D-20):
+- A policy holds protected places. Beside its rules, a group's policy names places: for each a label, the system
+  it is of, its whole path, and whether the names inside it may leave the machine - by default they may not. The
+  engine judges them on the server and again on the endpoint, as it judges rules; a place refused refuses the
+  policy whole. An endpoint takes its own system's places in the same taking as its rules and hands them to the
+  engine's watch (the engine is 0.19.0+r2.4); places of another system are passed over and said by their count.
+  No page of the console names a place yet: that is the next number.
+- Names kept on the machine. Where a place's names may not leave, the line of a reach holds the place's label,
+  what was done and whether it was a file or a folder - no path, and nothing made from one - and the whole reach
+  with its path is kept in a record of the watch's own on the machine, closed and bounded, never sent. Nothing
+  the watch says of a place is made from an error's own words, which can hold a path. The program's own name is
+  held back where the program lies inside such a place.
+- What may be protected: not a file system's root, the kernel's own trees, a drive's root or the system's own
+  folder. A label is letters, digits, spaces, hyphens, underscores and full stops.
+- Each beat says each place by its label - watched, or NOT protected and why - and the console keeps what the
+  endpoint said. The store is at its fifth schema.
+- An agent before this number refuses a policy that names a place, its rules with it: endpoints are brought to
+  this number before a group's policy names its first place.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1266 tests with SQLite alone and 1368 with PostgreSQL
+  beside it, and the engine's own 4835 passed, 112 skipped, on the branch.
+- On GitHub's runners, on the branch before the merge: green on Linux (1249 tests, the engine's own, and the
+  path helper's real tests as root: ) and on Windows (1036 tests, and the rig's five parts).
+- Held by tests on Linux: a name from inside a place whose names are kept is looked for, and not found, in
+  everything the watch writes and the agent sends, with the watch's own readings made to fail. Read on GitHub's
+  Windows by the rig: the feed's line of each act holds no path.
+- Not measured: a whole watch, as the system's own service, with a place a policy named - on either system; an
+  AI agent reaching a place; what watching a busy place costs a machine, and how fast the Security log of a
+  Windows machine fills from it; how fast the record on the machine fills. One review, of P4.3 (REDO, one
+  finding high - a name could leave in an error's words - fixed); its fixes are read with the next task's
+  review.
+
 ## 0.19.0 - 2026-12-02
 
 What is new (ADR-0014 decision 4, with its Amendments C, D and F; decisions D-1, D-5, D-9):
