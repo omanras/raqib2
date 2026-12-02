@@ -278,3 +278,53 @@ is built it is made exact here, since an endpoint's lines are chained and counte
   word. Not measured: the same as the system's own service (LocalSystem); a whole watch with a place named; an
   organisation's own audit policy laid over the watch's; the Security log turned over, cleared or full; a place
   of many thousands of entries; a rename racing the setting; any version of Windows but that one.
+
+## Amendment G (the Table, 2026-12-02) - P4.3 reviewed: REDO, fourteen findings, one high; ruled
+
+The packet is docs/review/2026-12-02-P4.3.md; the builder's questions are
+docs/review/2026-12-02-P4.3-questions.md. Ruled under D-17; each is the commander's to overrule. P4.3b fixes
+what follows; nothing of P4.3 is merged before it.
+
+- G-1 (F-1, high; F-7: a name that left by an error's words). Nothing the watch says - a place's reason, a hole,
+  its state, a line - is made from an error's own text, on either system: only from its kind, by a number or a
+  name the system gives it. An error's text can hold the path it failed on, and where a place's names are kept
+  that is a name leaving the machine. Held by tests that look for a secret name in everything the watch writes
+  and everything the agent sends - the lines, the holes, the state, the beat's body, what the server keeps - for
+  both feeds, with the counting and the looking made to fail.
+- G-2 (F-2, Q-4: one reach, one act). Where names are kept, a reach's own key is made from what its line already
+  holds of itself - its place in its tree's record - so that two reaches are two acts whatever their files and
+  whatever instant they were read in. It gives nothing of the path away.
+- G-3 (F-3: the program's own name). Where names are kept and the program that reached lies inside the place,
+  its name is held back from the line and from a finding's words, and said as kept.
+- G-4 (F-4: the whole of the places). The places of one system are bounded together, on the console and on the
+  endpoint, by what the watch's file and its helper take; past it the document is refused, with words. No place
+  is left unwatched for the helper's own line being too long: it is refused before.
+- G-5 (F-5: an agent of an earlier number). An agent before this number refuses a policy that names a place, its
+  rules with it, and the refusal stands. Said in the product's words; held by a test of that earlier answer; and
+  P4.4's page says, before a group's first place is added, how many of its endpoints do not yet say their
+  places, and asks for it in words.
+- G-6 (F-6, F-14, Q-7: the rule that reads paths). The rule of a file made in a Startup folder passes over a
+  line whose names are kept: it does not judge it and says nothing of it. Named among that rule's evasions, and
+  among what keeping names does not cover: a Startup folder inside a place whose names are kept is not judged by
+  it; and on Windows the system's own lines of a file made, where another feed gives them, hold their path as
+  they did.
+- G-7 (F-8: what may be named). The engine's judging of a place refuses, on both sides: the root of a file
+  system; on Linux the kernel's own trees and what is in them; on Windows a drive's root, and the system's own
+  folder and what is in it. On the endpoint a place that holds, or lies in, the watch's own home is NOT
+  protected, said. What watching costs - every open of a busy place reaches the service; on Windows each is a
+  line of the Security log, which fills the sooner - is said where a place is protected, and is not measured.
+- G-8 (F-9, F-11, F-12, F-13: smaller things). The record of reaches on Windows is judged as the watch's file of
+  places is; a line cut short by a failed write is ended before the next. Places are cut from a beat only while
+  the beat is past its bound, and what is pushed out to say so is counted. A path's bytes are judged in one
+  stated encoding, strictly, the same on every system. A label is letters and digits of any script, spaces,
+  hyphens, underscores and full stops, and nothing else.
+- G-9 (F-10, and the builder's questions). Confirmed as built, and said as it is: the agent holds the watch's
+  file of places to what it placed at each start of a watch, not between. One label on two systems; a list of no
+  places left out of the document; the file's form unchanged in its number; the record keeping the reaches whose
+  names stay; its turning over no hole; an agent that never wrote the file writing it at its next policy; the
+  order of the beat's cuts; the server's table; a place's taking away asking a reason with P4.4.
+- G-10 (part two, G-1 to G-4: the Windows feed). By reading, the hold is taken around a setting and a taking
+  back alone, a swap cannot put the entry on another object, no owner, group or access list reaches any setting
+  call, and the new calls are as their documents write them. Four small things: the places' own marks are reset
+  with the log's when the log is cleared; a claim to the audit whose outcome is not known is not undone; a
+  handle not given back is said; a place on a file system other than the one measured is NOT protected, said.
