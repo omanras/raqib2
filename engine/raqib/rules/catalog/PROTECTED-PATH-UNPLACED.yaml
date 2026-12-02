@@ -1,0 +1,33 @@
+# A protected place reached by a process the watch could not place (Raqib 2, ADR-0014 decisions 5 and 6, task P4.1).
+id: PROTECTED-PATH-UNPLACED
+title: A protected place reached by a process the watch could not place
+class: SCOPE
+attack: [T1005]
+# ADR-0002: the shape of a bad act (a place on the disk a person or an administrator named), so it lists its evasions.
+kind: signature
+evasion:
+  - "a process the watch places in no tree and knows (in the round's process sample, or whose parents the process events heard, in no tree the watch holds) is nobody's agent: its reach is not kept, and neither rule fires"
+  - "a process the watch places in an agent's tree is PROTECTED-PATH's, never this rule's"
+  - "a reach waits one round for the process events' word before it is called not placed: one the watch ends before that round is said at the end as not judged, by its label"
+  - "a place NOT protected, events lost, a helper that ended, was late or was refused: each is said as a hole by the place's label; what they hid is not a line"
+  - "a pid taken again within a second of the reach is not told apart: the reach may be placed by the process that holds it now"
+  - "Windows and macOS: nothing there is judged by this rule yet (P4.2, D-18)"
+severity: medium
+# Lower than PROTECTED-PATH (decision 6): seen, and not mistaken for an agent's. Not measured on real machines.
+fp_budget: 0.1
+description: "Raqib 2, ADR-0014 decisions 5 and 6 (P4.1): a line of the protected places' feed (source os, tool file, input_meta.label) whose process the watch could not place (input_meta.placed false; input_meta.unplaced says why): the watch's own record of processes does not hold it - it ended before it was known, or its beginning was not heard - after one round's wait for the process events' word. It is not called an agent's and it is not dropped: a line of the watch's record of rounds, a finding of the watch, knocked once a place. Nothing refuses an open (D-1). The sentence names the label, never the path."
+summary: "pid {input_meta.pid}, placed in no tree (input_meta.unplaced says why): {input_meta.done} in the protected place \"{input_meta.label}\" ({input_meta.kind}) at seq {seq}"
+match:
+  all:
+    - {field: phase, eq: pre}
+    - {field: source, exists: true}
+    - {field: source, eq: os}
+    - {field: tool, eq: file}
+    - {field: input_meta.label, exists: true}
+    - {field: input_meta.placed, eq: false}
+fixtures:
+  positive:
+    - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/positive-unplaced.json
+  negative:
+    - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-placed.json
+    - tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-no-label.json

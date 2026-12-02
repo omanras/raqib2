@@ -76,6 +76,9 @@ SEARCH = ("SetDllDirectoryW", "SetDllDirectoryA", "AddDllDirectory", "RemoveDllD
           "add_dll_directory")                          # the system's calls that change the search, or load past it
 # ADR-0007 CI-3: the one call of SEARCH in raqib/, which puts the folder searched first back to the system's own
 ALLOWED_SEARCH = {("raqib/cli.py", "main.set_dll_directory_w", "SetDllDirectoryW")}
+# Raqib 2, ADR-0014 (P4.1): the one load of the program's own symbols, CDLL(None) - dlopen of the program itself: no
+# file is named or searched - in the protected places' helper, for the C library's fanotify calls on Linux
+ALLOWED_SELF = {("raqib/protected.py", "Kernel.__init__", "CDLL")}
 # P-2: the one list - every name raqib/ loads a library by
 LIBRARIES = ("advapi32", "dnsapi", "dwmapi", "iphlpapi", "kernel32", "shcore", "shell32", "user32")
 # What the scan finds in raqib/ today: (file, function, form); a scan gone blind finds fewer and fails
@@ -122,6 +125,7 @@ class Scan:
         self.files, self.defs, self.setters = {}, {}, {}
         self.words, self.handed, self.ci3, self.lambdas = set(), set(), set(), []   # Q-4
         self.load_nodes, self.loader_nodes, self.tables_read = [], {}, set()   # R-3: what the layers on it read
+        self.selves = set()   # Raqib 2, ADR-0014 (P4.1): each load of the program's own symbols (CDLL(None))
 
     def add(self, source, filename):
         self.files[filename] = parsed(source, filename)
@@ -231,7 +235,8 @@ class Scan:
                 one._file(filename, tree, parents)
             for k in ("loads", "faults", "lambdas", "load_nodes"):
                 getattr(self, k).extend(getattr(one, k))
-            for k in ("loaders", "search", "env", "words", "tables_read", "defs", "loader_nodes", "setters"):
+            for k in ("loaders", "search", "env", "words", "tables_read", "defs", "loader_nodes", "setters",
+                      "selves"):
                 getattr(self, k).update(getattr(one, k))
         for (filename, function), (name, kind) in sorted(self.defs.items()):   # a loader def: every call of it
             self._callers(name, filename, function, kind)
@@ -386,6 +391,12 @@ class Scan:
             return
         if arg is None:
             self._fault(filename, call, "%s: no name given" % ast.unparse(call)[:80])
+            return
+        if isinstance(arg, ast.Constant) and arg.value is None:   # ADR-0014 (P4.1): the program's own symbols
+            key = (filename, self.where(call, parents), form)
+            self.selves.add(key)
+            if key not in ALLOWED_SELF:
+                self._fault(filename, call, "%s: the program's own symbols (None) where they are not held" % form)
             return
         values, why = self.strings(arg, scope, self.files[filename][0])
         if why:
@@ -1179,6 +1190,7 @@ raqib/procevents.py Reader._on_exec exec 1
 raqib/procevents.py Reader._start exec 1
 raqib/procevents.py Reader._take exec 1
 raqib/procevents.py parse exec 1
+raqib/protected.py Kernel.__init__ CDLL 1
 raqib/ruleform.py <module> exec 2
 raqib/tray.py _Api windll 1
 raqib/tray.py _Api.__init__ WinDLL 3
@@ -1276,6 +1288,8 @@ STATEMENTS = (
      'loader = loader or (lambda name: ctypes.WinDLL(name, use_last_error=True))'),
     ('raqib/hostwin.py', 'probe',
      'loader = loader or (lambda name: ctypes.WinDLL(name, use_last_error=True))'),
+    ('raqib/protected.py', 'Kernel.__init__',
+     'libc = ctypes.CDLL(None, use_errno=True)'),
     ('raqib/tray.py', '_Api.__init__',
      "kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)"),
     ('raqib/tray.py', '_Api.__init__',
@@ -1317,18 +1331,18 @@ CI3_HANDOVER = (
      "%s\\n' % own.library_folder_hole())\n        sys.stderr.flush()\n    except Exception:\n        pass"),
 )
 CTYPES_ATTRS = (
-    'ctypes.ArgumentError', 'ctypes.POINTER', 'ctypes.Structure', 'ctypes.Union', 'ctypes.WINFUNCTYPE',
-    'ctypes.WinDLL', 'ctypes.WinError', 'ctypes.addressof', 'ctypes.byref', 'ctypes.c_char_p', 'ctypes.c_int',
-    'ctypes.c_int32', 'ctypes.c_int64', 'ctypes.c_long', 'ctypes.c_size_t', 'ctypes.c_ssize_t', 'ctypes.c_uint',
-    'ctypes.c_uint16', 'ctypes.c_uint32', 'ctypes.c_uint64', 'ctypes.c_uint8', 'ctypes.c_ulong', 'ctypes.c_ushort',
-    'ctypes.c_void_p', 'ctypes.c_wchar_p', 'ctypes.cast', 'ctypes.create_string_buffer',
-    'ctypes.create_unicode_buffer', 'ctypes.get_last_error', 'ctypes.sizeof', 'ctypes.string_at', 'ctypes.windll',
-    'ctypes.wintypes', 'ctypes.wintypes.ATOM', 'ctypes.wintypes.BOOL', 'ctypes.wintypes.BYTE',
-    'ctypes.wintypes.DWORD', 'ctypes.wintypes.HANDLE', 'ctypes.wintypes.HBRUSH', 'ctypes.wintypes.HICON',
-    'ctypes.wintypes.HINSTANCE', 'ctypes.wintypes.HMENU', 'ctypes.wintypes.HMODULE', 'ctypes.wintypes.HWND',
-    'ctypes.wintypes.LPARAM', 'ctypes.wintypes.LPCWSTR', 'ctypes.wintypes.LPVOID', 'ctypes.wintypes.LPWSTR',
-    'ctypes.wintypes.MSG', 'ctypes.wintypes.POINT', 'ctypes.wintypes.UINT', 'ctypes.wintypes.ULONG',
-    'ctypes.wintypes.WCHAR', 'ctypes.wintypes.WORD', 'ctypes.wintypes.WPARAM',
+    'ctypes.ArgumentError', 'ctypes.CDLL', 'ctypes.POINTER', 'ctypes.Structure', 'ctypes.Union',
+    'ctypes.WINFUNCTYPE', 'ctypes.WinDLL', 'ctypes.WinError', 'ctypes.addressof', 'ctypes.byref', 'ctypes.c_char_p',
+    'ctypes.c_int', 'ctypes.c_int32', 'ctypes.c_int64', 'ctypes.c_long', 'ctypes.c_size_t', 'ctypes.c_ssize_t',
+    'ctypes.c_uint', 'ctypes.c_uint16', 'ctypes.c_uint32', 'ctypes.c_uint64', 'ctypes.c_uint8', 'ctypes.c_ulong',
+    'ctypes.c_ushort', 'ctypes.c_void_p', 'ctypes.c_wchar_p', 'ctypes.cast', 'ctypes.create_string_buffer',
+    'ctypes.create_unicode_buffer', 'ctypes.get_errno', 'ctypes.get_last_error', 'ctypes.sizeof',
+    'ctypes.string_at', 'ctypes.windll', 'ctypes.wintypes', 'ctypes.wintypes.ATOM', 'ctypes.wintypes.BOOL',
+    'ctypes.wintypes.BYTE', 'ctypes.wintypes.DWORD', 'ctypes.wintypes.HANDLE', 'ctypes.wintypes.HBRUSH',
+    'ctypes.wintypes.HICON', 'ctypes.wintypes.HINSTANCE', 'ctypes.wintypes.HMENU', 'ctypes.wintypes.HMODULE',
+    'ctypes.wintypes.HWND', 'ctypes.wintypes.LPARAM', 'ctypes.wintypes.LPCWSTR', 'ctypes.wintypes.LPVOID',
+    'ctypes.wintypes.LPWSTR', 'ctypes.wintypes.MSG', 'ctypes.wintypes.POINT', 'ctypes.wintypes.UINT',
+    'ctypes.wintypes.ULONG', 'ctypes.wintypes.WCHAR', 'ctypes.wintypes.WORD', 'ctypes.wintypes.WPARAM',
 )
 CTYPES_IMPORTS = (
     ('raqib/app.py', '_win_api',
@@ -1350,6 +1364,8 @@ CTYPES_IMPORTS = (
     ('raqib/forward.py', '<module>',
      'import ctypes'),
     ('raqib/hostwin.py', '<module>',
+     'import ctypes'),
+    ('raqib/protected.py', 'Kernel.__init__',
      'import ctypes'),
     ('raqib/tray.py', '_Api.__init__',
      'from ctypes import wintypes as w'),
@@ -1379,6 +1395,8 @@ CTYPES_IMPORTS = (
 CTYPES_BOUND = (
     ('raqib/forward.py', 'EventLogApi.__init__',
      "self.last_error = last_error or getattr(ctypes, 'get_last_error', None)"),
+    ('raqib/protected.py', 'Kernel.__init__',
+     'self.ctypes = ctypes'),
     ('raqib/tray.py', '_Api.__init__',
      'self.ctypes, self.w = (ctypes, w)'),
     ('raqib/ui.py', 'Kernel32.__init__',
@@ -1473,6 +1491,7 @@ def test_p2_every_library_raqib_loads_is_a_plain_name_written_in_the_code_on_one
     assert names == set(LIBRARIES) and list(LIBRARIES) == sorted(LIBRARIES)
     assert all(plain_name(n) for n in names), names
     assert s.search == ALLOWED_SEARCH   # CI-3's one call, named and allowed as what it is
+    assert s.selves == ALLOWED_SELF     # ADR-0014 (P4.1): the one load of the program's own symbols, held
     assert s.env == ENV_NAMES and not {n for n in s.env if n.upper() == "PATH"}
     assert s.words == ALLOWED_WORDS and s.handed == ALLOWED_HANDED and s.ci3 == CI3_FILES   # Q-4: each read
     assert len(s.lambdas) == 3 and {f for f, _, _, _ in s.lambdas} == {"raqib/etwnet.py", "raqib/hostwin.py"}
@@ -1663,7 +1682,8 @@ def test_r3_every_mention_in_raqib_is_held_exactly():
     assert set(MENTIONS) == set(m.words) and sum(MENTIONS.values()) == sum(m.words.values())   # E1: whole, exact
     assert {w for _, _, w in MENTIONS} <= set(WORDS) | {SYS_MODULES} and len(set(WORDS)) == len(WORDS)
     assert {(f, w) for f, w, _ in STATEMENTS} == {(f, w) for f, w, form in RAQIB_LOADS if form != "loader"} | \
-        RAQIB_LOADERS   # E2: a statement held at each load of ctypes', and at each of Raqib's own loaders
+        RAQIB_LOADERS | {(f, w) for f, w, _ in ALLOWED_SELF}   # E2: a statement held at each load of ctypes', and at
+    #                                                             each of Raqib's own loaders (and ADR-0014's own symbols)
     assert m.names == set(E5_NAMES) == {(f, n) for f, n in TABLES} | {
         (f, n) for f, _, n in NAMED if (f, n) in m.names}   # E5: each table's and loader's name, as found
     assert set(LOADER_BODIES) == RAQIB_LOADERS and {f for f, _ in TABLES} == {"raqib/hostwin.py",

@@ -1,0 +1,58 @@
+{
+ "lines": [
+  {
+   "cwd": "/srv/work",
+   "input_meta": {
+    "path": "/srv/contracts/2026/offer.pdf"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "phase": "pre",
+   "seq": 2,
+   "session_id": "os-4900",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:10.000Z"
+  },
+  {
+   "cwd": "/srv/work",
+   "input_meta": {
+    "path": "/srv/contracts/2026/offer.pdf"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 2,
+   "session_id": "os-4900",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:10.000Z"
+  },
+  {
+   "cwd": "/srv/work",
+   "input_meta": {
+    "path": "/srv/contracts/2026/offer.pdf"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "phase": "pre",
+   "seq": 3,
+   "session_id": "s-1",
+   "tool": "Read",
+   "ts": "2026-12-02T09:00:11.000Z"
+  },
+  {
+   "cwd": "/srv/work",
+   "input_meta": {
+    "path": "/srv/contracts/2026/offer.pdf"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 3,
+   "session_id": "s-1",
+   "tool": "Read",
+   "ts": "2026-12-02T09:00:11.000Z"
+  }
+ ]
+}
