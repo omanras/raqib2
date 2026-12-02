@@ -81,9 +81,10 @@ def test_one_job_per_system_linux_and_windows_and_none_for_macos():
 
 
 def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
-    # a job's own key stands four spaces in; a step's condition (ADR-0010 B-8) eight
+    # a job's own key stands four spaces in; a step's condition eight: the Windows job's two (ADR-0010 B-8) and
+    # the Linux job's one, the engine's path helper as root (ADR-0014 decision 9)
     assert not [line for line in LINES if line.startswith("    if:")]
-    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 2
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 3
 
 
 def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_job():

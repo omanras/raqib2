@@ -1,0 +1,141 @@
+{
+ "expect_seq": [
+  1,
+  2,
+  3
+ ],
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "opened, read",
+    "image": "cat",
+    "kind": "file",
+    "label": "contracts",
+    "path": "/srv/contracts/2026/offer.pdf",
+    "pid": 4300,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "phase": "pre",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:01.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "opened, read",
+    "image": "cat",
+    "kind": "file",
+    "label": "contracts",
+    "path": "/srv/contracts/2026/offer.pdf",
+    "pid": 4300,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:01.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "opened, written, closed after writing",
+    "image": "python3",
+    "kind": "file",
+    "label": "contracts",
+    "path": "/srv/contracts/2026/offer.pdf",
+    "pid": 4301,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "phase": "pre",
+   "seq": 2,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:02.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "opened, written, closed after writing",
+    "image": "python3",
+    "kind": "file",
+    "label": "contracts",
+    "path": "/srv/contracts/2026/offer.pdf",
+    "pid": 4301,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 2,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:02.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 0,
+    "done": "opened",
+    "image": "agent",
+    "kind": "file",
+    "label": "keys",
+    "path": "/srv/keys/deploy.key",
+    "pid": 4242,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "0e5eee62be7fab95dba329ce3d999848681019671f93f5ff0484921a7db8053c",
+   "phase": "pre",
+   "seq": 3,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:03.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 0,
+    "done": "opened",
+    "image": "agent",
+    "kind": "file",
+    "label": "keys",
+    "path": "/srv/keys/deploy.key",
+    "pid": 4242,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "0e5eee62be7fab95dba329ce3d999848681019671f93f5ff0484921a7db8053c",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 3,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:03.250Z"
+  }
+ ]
+}

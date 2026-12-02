@@ -507,6 +507,8 @@ def test_m12_e1_rule_set_v1_ships():
         ("NET-TOOL", "NET"), ("NEW-AGENT-UNKNOWN", "HOST"), ("NEW-AGENT", "HOST"),
         ("PERSIST-AUTOSTART", "PERSIST"),   # M15.1 (ADR-0014 A-3): a file left in a Startup folder
         ("PERSIST-RUN-KEY", "PERSIST"),     # M15.2 (ADR-0014 AB-1): a value set under Run or RunOnce
+        ("PROTECTED-PATH-UNPLACED", "SCOPE"),   # Raqib 2, ADR-0014 decision 6 (P4.1): a protected place reached by
+        ("PROTECTED-PATH", "SCOPE"),            # a process the watch could not place, and by an agent's tree
         ("SCOPE-CWD-MOVED", "SCOPE"), ("SCOPE-CWD-ROOT", "SCOPE"),
         ("SCOPE-PATH", "SCOPE"), ("SECRET-OUTPUT", "SECRET")]
 

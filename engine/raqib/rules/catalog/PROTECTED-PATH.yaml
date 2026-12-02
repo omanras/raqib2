@@ -1,0 +1,41 @@
+# A protected place reached by a process of an agent's tree (Raqib 2, ADR-0014 decision 6, task P4.1).
+id: PROTECTED-PATH
+title: A protected place reached by a process of an agent's tree
+class: SCOPE
+attack: [T1005]
+# ADR-0002: the shape of a bad act (a place on the disk a person or an administrator named), so it lists its evasions.
+kind: signature
+evasion:
+  - "a copy: what the tree read before the place was protected, or what another program copied elsewhere, is outside it; so is a file opened through a hard link that lies outside the place (a mark is on a folder of the place, and the link's folder is not one)"
+  - "a process the watch does not place in the tree: one started through a process that is no child of the tree (a service, a scheduler, another user's session asked to read for it) is nobody's agent, not kept; one the watch's record of processes does not hold is PROTECTED-PATH-UNPLACED's, never this rule's"
+  - "a process under the tree through a parent that the round's sample holds outside every tree (a process that talks to something else and holds the tree's child under it, begun before the reader) is called nobody's: its reach is not kept; one whose parent the watch's record does not hold is PROTECTED-PATH-UNPLACED's, never this rule's (ADR-0014 A-2)"
+  - "a file opened in a folder made a moment before, before the folder's own mark is set, is not seen (decision 3: said in the product among what it cannot promise)"
+  - "a place NOT protected tells nothing: one that is not there, on a share or a file system in user space or of the kernel, past the bound of folders marked, whose mark was refused, or whose own folder or file was removed or renamed (its marks are lost until it is marked again at the next ask); each is said by its label, never silent"
+  - "events lost: a queue of the kernel that overflowed, reaches past the helper's bound held between two asks, a message the helper could not read, a helper that ended, was late or was refused; each is said as a hole, by the place's label where it is one place's"
+  - "a descriptor opened before the place was protected: its open is not told (it came before the mark), but its reads and writes after the mark are (measured on kernel 6.18, ext4); what a process reads through a memory map is not told past its open (measured: a read through a map gave no event), nor what another process does with a descriptor passed or inherited from it and mapped"
+  - "a descriptor passed to another process (over a socket, or held by one the tree did not start): what that process reads through it is told as that process's own, and one outside every tree is nobody's agent (ADR-0014 A-8; not measured)"
+  - "an open by a handle (open_by_handle_at): the file is reached with no path through its folder, and a folder's mark is not believed to tell it (read in the kernel's source, not measured)"
+  - "a rename of a folder above a place: no mark lies above it, so it is not told; the place's path is held to its marked folder again at the next asking (marked again, or NOT protected, said), and until then a folder made inside it is not marked (ADR-0014 A-3)"
+  - "a file opened through another view of the file system (a container that mounts the place under another path): the helper cannot hold its path to the place, and counts it by the place it may be of, said as not seen (not measured)"
+  - "Windows and macOS: nothing there is judged by this rule yet (P4.2, D-18); a file line of Sysmon carries no label and does not match"
+severity: high
+# Not measured on real machines (ADR-0014 decision 10): a reach of a named place by an agent's tree is not ordinary work.
+fp_budget: 0.05
+description: "Raqib 2, ADR-0014 decision 6 (P4.1): a line of the protected places' feed (source os, tool file, input_meta.label: the place's label) whose process the watch placed in a tree it holds as an agent's (input_meta.placed true): its root, a process act of it at the round's sample, a child it kept, or a process the process events heard begin under one of them. The line says what was done (input_meta.done: opened, read, written, closed after writing, made, renamed from, renamed to, renamed, removed; a folder read is a listing), whether a file or a folder (input_meta.kind), the process's number and program, and the path, redacted as the hook redacts it; its time is when the helper read the event (input_meta.time_from read), not the act's. It tells; nothing refuses an open (D-1). On a benign tree a source finding is noted, not knocked, as every catalog finding there. The sentence names the label, never the path."
+summary: "{input_meta.image} (pid {input_meta.pid}) of the tree: {input_meta.done} in the protected place \"{input_meta.label}\" ({input_meta.kind}) at seq {seq}"
+match:
+  all:
+    - {field: phase, eq: pre}
+    # a line with no source is a hooks line, never one of the feed
+    - {field: source, exists: true}
+    - {field: source, eq: os}
+    - {field: tool, eq: file}
+    - {field: input_meta.label, exists: true}
+    - {field: input_meta.placed, eq: true}
+fixtures:
+  positive:
+    - tests/fixtures/rules/PROTECTED-PATH/positive-reaches.json
+    - tests/fixtures/rules/PROTECTED-PATH/positive-folder-and-names.json
+  negative:
+    - tests/fixtures/rules/PROTECTED-PATH/negative-unplaced.json
+    - tests/fixtures/rules/PROTECTED-PATH/negative-no-label.json

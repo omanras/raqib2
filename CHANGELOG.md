@@ -3,6 +3,42 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.18.0 - 2026-12-02
+
+What is new (ADR-0014 with its Amendments A and B; ADR-0006 Amendment E; ADR-0013 Amendment C; ADR-0012
+Amendment F; decisions D-1, D-5, D-9):
+- Protected paths, watched: the engine on Linux (the engine is now 0.19.0+r2.2). The watch reads the protected
+  places from a file in its home, and a helper process of its own holds the kernel's marks on them, folder by
+  folder, following no link. Each reach of a place - opened, read, written, made, renamed, removed - becomes a
+  line with the place's label, the process and its program. Nothing outside a place is kept, and nothing
+  refuses, delays or answers an open (D-1).
+- Whose reach it was is told from the watch's own record of processes. A reach by a process in an agent's tree
+  is a finding of the new rule PROTECTED-PATH, high. A reach the record cannot place is kept and marked so, a
+  finding of PROTECTED-PATH-UNPLACED: it is not called an agent's and it is not dropped. A reach by a process
+  that is nobody's agent is counted and not kept.
+- What cannot be watched is said for that place, by its label, for as long as it stands: a place that is a link,
+  is not there, is on a share, passes a bound, lost its marks or its events, or whose helper ended.
+- No place can be named yet: the policy's places and the console's pages are a later number. Windows is a later
+  number too; there the watch runs as before.
+- Mended in the console (a fault of 0.17.0): with endpoints enrolled, the page's confirmation for a new
+  certificate posted a word the page refused, so that only the way back could be confirmed there. A confirmation
+  is now good once. Past the bound of trusts kept a change is refused, none dropped.
+- On the endpoint: where the engine's folder is not the service's own, the endpoint says that the rules in force
+  are not the policy's.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1214 tests with SQLite alone and 1311 with PostgreSQL
+  beside it, and the engine's own 4769 passed, 112 skipped, on the branch.
+- On GitHub's runners, on the branch before the merge: green on Linux (1214 tests, the engine's own, and the
+  path helper's real tests as root: 4 passed in 1.00s) and on Windows (1004 tests, and the rig's four parts).
+- The path helper's real tests ran as root on GitHub's Linux (kernel 7.0, ext4) and here (6.18). The first build
+  of this number did not start the engine's watch on Windows at all: GitHub's Windows rig read that, on a real
+  installed service, before anything was merged, and reads it starting now.
+- Not measured: an AI agent reaching a protected place (the children were the tests' own); any file system but
+  ext4; a network share; a place with thousands of folders; a machine under load; the false alarms of real work;
+  a container's view of a place. One review, of P4.1 (REDO, three findings high, fixed); its fixes are read with
+  the next task's review.
+
 ## 0.17.0 - 2026-12-02
 
 What is new (ADR-0013 with its Amendments A and B; ADR-0012 Amendment E; decisions D-19, D-20):

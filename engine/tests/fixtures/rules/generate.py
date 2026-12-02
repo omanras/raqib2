@@ -476,3 +476,72 @@ os_doc(R + "PERSIST-RUN-KEY/negative-not-a-run-value.json", os_export(75601, 499
 os_doc(R + "PERSIST-RUN-KEY/negative-autostart-absent.json", os_export(75701, 4997, [
     ("reg", "02.100", 4997, OS.AGENT, USER_RUN + "Run\\RaqibTestA", "cmd /c echo test")]), 4997,
     edit=lambda r: r["input_meta"].pop("autostart") if r["tool"] == "registry" else None)
+# Raqib 2, ADR-0014 decision 6 (P4.1): PROTECTED-PATH and PROTECTED-PATH-UNPLACED. Their lines are the watch's own
+# (raqib/protected.py line_pair: what raqib/host.py writes of a reach), of SYNTHETIC reaches made here (made-up
+# labels, paths under /srv, made-up pids); a placed reach in a tree's own file (session paths-<root pid>), one not
+# placed in the record of rounds (session host, with its round, run and sample).
+from raqib import protected as _PROTECTED  # noqa: E402
+from raqib.hooks import common as _COMMON  # noqa: E402
+PT = "2026-12-02T09:00:%02d.250000Z"
+
+def reach(at, pid, label, path, kind, done):
+    return {"at": PT % at, "boot": 1000.0, "pid": pid, "label": label, "path": path, "kind": kind, "done": done}
+
+def placed(sid, items):
+    lines = []
+    for seq, (r, image, depth) in enumerate(items, start=1):
+        lines += _PROTECTED.line_pair(sid, seq, r, True, image=image, depth=depth)
+    return lines
+
+def unplaced(start, items):
+    lines = []
+    for i, (r, why) in enumerate(items):
+        lines += _PROTECTED.line_pair("host", start + i, r, False, unplaced=why,
+                                      extra={"round": 3, "run": "2026-12-02T09:00:00.000Z-4100", "sample": "live"})
+    return lines
+
+def protected_doc(path, lines, expect=None):
+    doc = {"lines": lines}
+    if expect:
+        doc["expect_seq"] = expect
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w", newline="\n").write(json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=True) + "\n")
+    print("wrote", path, len(lines))
+
+# PROTECTED-PATH: reaches by processes of an agent's tree - a read, a write, its root's own open; made, renamed,
+# removed, a folder listed, a file place renamed
+protected_doc(R + "PROTECTED-PATH/positive-reaches.json", placed("paths-4242", [
+    (reach(1, 4300, "contracts", "/srv/contracts/2026/offer.pdf", "file", ["opened", "read"]), "cat", 2),
+    (reach(2, 4301, "contracts", "/srv/contracts/2026/offer.pdf", "file",
+           ["opened", "written", "closed after writing"]), "python3", 1),
+    (reach(3, 4242, "keys", "/srv/keys/deploy.key", "file", ["opened"]), "agent", 0)]), [1, 2, 3])
+protected_doc(R + "PROTECTED-PATH/positive-folder-and-names.json", placed("paths-4242", [
+    (reach(4, 4302, "contracts", "/srv/contracts/new.txt", "file", ["made", "renamed from"]), "sh", 2),
+    (reach(4, 4302, "contracts", "/srv/contracts/kept.txt", "file", ["renamed to"]), "sh", 2),
+    (reach(5, 4303, "contracts", "/srv/contracts/old.txt", "file", ["removed"]), "rm", 2),
+    (reach(6, 4304, "contracts", "/srv/contracts/2026", "folder", ["opened", "read"]), "ls", 2),
+    (reach(7, 4305, "a key", "/srv/keys/one.key", "file", ["renamed"]), None, 3)]), [1, 2, 3, 4, 5])
+# Not this rule's: reaches not placed (PROTECTED-PATH-UNPLACED's), an os file line with no label (Sysmon's event 11
+# shape) and a hooks Read of the same path
+protected_doc(R + "PROTECTED-PATH/negative-unplaced.json", unplaced(40, [
+    (reach(8, 5100, "contracts", "/srv/contracts/2026/offer.pdf", "file", ["opened", "read"]),
+     _PROTECTED.UNKNOWN_WORDS),
+    (reach(9, 5101, "keys", "/srv/keys/deploy.key", "file", ["removed"]), _PROTECTED.DEEP_WORDS)]))
+_OTHER = {"ts": "2026-12-02T09:00:10.000Z", "seq": 2, "session_id": "os-4900", "cwd": "/srv/work", "source": "os",
+          "tool": "file", "input_sha256": _COMMON.canonical_sha256({"path": "/srv/contracts/2026/offer.pdf"}),
+          "input_meta": {"path": "/srv/contracts/2026/offer.pdf"}}
+_HOOKS = {"ts": "2026-12-02T09:00:11.000Z", "seq": 3, "session_id": "s-1", "cwd": "/srv/work", "tool": "Read",
+          "input_sha256": _COMMON.canonical_sha256({"path": "/srv/contracts/2026/offer.pdf"}),
+          "input_meta": {"path": "/srv/contracts/2026/offer.pdf"}}
+NO_LABEL = [dict(_OTHER, phase="pre"), dict(_OTHER, phase="post", ok=True, output_meta={}),
+            dict(_HOOKS, phase="pre"), dict(_HOOKS, phase="post", ok=True, output_meta={})]
+protected_doc(R + "PROTECTED-PATH/negative-no-label.json", NO_LABEL)
+# PROTECTED-PATH-UNPLACED: reaches by processes the watch could not place; not its: placed ones, and no label
+protected_doc(R + "PROTECTED-PATH-UNPLACED/positive-unplaced.json", unplaced(40, [
+    (reach(8, 5100, "contracts", "/srv/contracts/2026/offer.pdf", "file", ["opened", "read"]),
+     _PROTECTED.UNKNOWN_WORDS),
+    (reach(9, 5101, "keys", "/srv/keys", "folder", ["opened", "read"]), _PROTECTED.DEEP_WORDS)]), [40, 41])
+protected_doc(R + "PROTECTED-PATH-UNPLACED/negative-placed.json", placed("paths-4242", [
+    (reach(1, 4300, "contracts", "/srv/contracts/2026/offer.pdf", "file", ["opened", "read"]), "cat", 2),
+    (reach(5, 4303, "contracts", "/srv/contracts/old.txt", "file", ["removed"]), "rm", 2)]))
+protected_doc(R + "PROTECTED-PATH-UNPLACED/negative-no-label.json", NO_LABEL)

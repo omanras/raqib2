@@ -22,7 +22,7 @@ import pytest
 from raqib2 import agent, cli, service
 from raqib2 import engine as carried
 from raqib2 import policy as policy_
-from raqib2.server import api
+from raqib2.server import api, store
 
 CHILD = """
 import os, signal, sys, time
@@ -1242,13 +1242,37 @@ def test_an_engine_s_folder_not_the_service_s_is_said_once_and_no_policy_is_take
         assert s.may_start()
     said = [line for line in out.getvalue().splitlines() if "while the engine's folder is not this service's own" in line]
     assert len(said) == 1 and "no policy is taken" in said[0]
-    assert s.held["refused"] is None   # not brought to the catalog, not said as changed by another
+    assert s.held["refused"] is None   # not brought to the catalog: nothing of the folder is touched
     assert s.folder_wrong in s.blind_now()
+    for _ in range(2):   # ADR-0012 F-1: said in each beat as rules changed by another, as long as it stands
+        refused = s.policy_said()["refused"]
+        assert refused["policy"] == s.word_held() and store.changed_by_another(refused["why"])
+        assert store.changed_by_another(refused["why"][:200])   # what a beat cut to its bound keeps of it
+        assert "the rules in force are not the policy's" in refused["why"] and "open wider" in refused["why"]
     s.answered = "p1-0123456789ab"
     s.policy_begin(None)   # no request is made: nothing is taken while it stands
     assert s.judging is None
     os.chmod(target, 0o700)
+    assert "refused" not in s.policy_said() and s.folder_wrong is None   # it no longer stands: no longer said
     assert s.may_start() and s.folder_wrong is None
+    os.chmod(target, 0o777)   # a folder opened while the watch runs: said at the next pass, not the next start
+    assert store.changed_by_another(s.policy_said()["refused"]["why"])
+
+
+def test_the_console_raises_its_alarm_of_rules_changed_by_another_for_a_folder_not_the_service_s(tmp_path):
+    s, _clock, _out, target = placed_home(tmp_path)
+    os.chmod(target, 0o777)
+    assert s.may_start()
+    import server_fixtures as fx
+    refused = dict(s.policy_said()["refused"], cut=False)
+    with store.make(fx.sqlite_url(tmp_path, "console.db")) as console_:
+        tenant = store.new_tenant_id()
+        console_.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        for second in (1, 2):   # said at each beat while it stands: the alarm once
+            console_.endpoint_heard(tenant, "ep.example", fx.ENGINE_VERSION, s.word_held(), [], fx.at(second),
+                                    said={"off": None, "more": 0, "refused": refused})
+        alarms = [f for f in console_.findings(tenant) if f["kind"] == store.ANOTHER]
+        assert len(alarms) == 1 and alarms[0]["alarm"] == 1 and "not the policy's" in alarms[0]["detail"]
 
 
 def test_a_return_to_the_catalog_leaves_the_folder_of_a_judging_that_runs(tmp_path):

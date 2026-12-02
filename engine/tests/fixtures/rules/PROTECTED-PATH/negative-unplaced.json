@@ -1,0 +1,104 @@
+{
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "done": "opened, read",
+    "image": null,
+    "kind": "file",
+    "label": "contracts",
+    "path": "/srv/contracts/2026/offer.pdf",
+    "pid": 5100,
+    "placed": false,
+    "round": 3,
+    "run": "2026-12-02T09:00:00.000Z-4100",
+    "sample": "live",
+    "time_from": "read",
+    "unplaced": "the watch's record of processes does not hold it: it ended before it was known, or its beginning was not heard"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "phase": "pre",
+   "seq": 40,
+   "session_id": "host",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:08.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "done": "opened, read",
+    "image": null,
+    "kind": "file",
+    "label": "contracts",
+    "path": "/srv/contracts/2026/offer.pdf",
+    "pid": 5100,
+    "placed": false,
+    "round": 3,
+    "run": "2026-12-02T09:00:00.000Z-4100",
+    "sample": "live",
+    "time_from": "read",
+    "unplaced": "the watch's record of processes does not hold it: it ended before it was known, or its beginning was not heard"
+   },
+   "input_sha256": "299db7686cd83f0aff8e21792f4c8f37b117734c883266703e25829711d9f371",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 40,
+   "session_id": "host",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:08.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "done": "removed",
+    "image": null,
+    "kind": "file",
+    "label": "keys",
+    "path": "/srv/keys/deploy.key",
+    "pid": 5101,
+    "placed": false,
+    "round": 3,
+    "run": "2026-12-02T09:00:00.000Z-4100",
+    "sample": "live",
+    "time_from": "read",
+    "unplaced": "its parents in the record go deeper than 64"
+   },
+   "input_sha256": "0e5eee62be7fab95dba329ce3d999848681019671f93f5ff0484921a7db8053c",
+   "phase": "pre",
+   "seq": 41,
+   "session_id": "host",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:09.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "done": "removed",
+    "image": null,
+    "kind": "file",
+    "label": "keys",
+    "path": "/srv/keys/deploy.key",
+    "pid": 5101,
+    "placed": false,
+    "round": 3,
+    "run": "2026-12-02T09:00:00.000Z-4100",
+    "sample": "live",
+    "time_from": "read",
+    "unplaced": "its parents in the record go deeper than 64"
+   },
+   "input_sha256": "0e5eee62be7fab95dba329ce3d999848681019671f93f5ff0484921a7db8053c",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 41,
+   "session_id": "host",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:09.250Z"
+  }
+ ]
+}

@@ -241,6 +241,74 @@ def test_the_agent_says_the_address_of_its_own_connection_by_the_socket_s_word(m
     assert send.local == "192.0.2.33" and asked == [b"{}"]
 
 
+def test_the_address_a_request_went_out_from_is_the_request_s_own_never_another_thread_s(monkeypatch):
+    """ADR-0012 F-2: two requests at once on one transport, each from an address of its own; the second made, and
+    answered, while the first waits for its answer: each thread reads its own request's address after it."""
+    addresses = {8441: "192.0.2.41", 8442: "192.0.2.42"}
+    first_made, second_done = threading.Event(), threading.Event()
+
+    class Pair(socket.socket):
+        said = None
+
+        def getsockname(self):
+            return (self.said, 50000)
+
+        def setsockopt(self, *args):
+            return None
+
+    def answer(end, first):
+        data = b""
+        while b"\r\n\r\n" not in data:   # the head, then the body its Content-Length says (as above)
+            more = end.recv(65536)
+            if not more:
+                break
+            data += more
+        head, _, body = data.partition(b"\r\n\r\n")
+        length = [int(value) for name, _, value in (line.partition(b":") for line in head.split(b"\r\n")[1:])
+                  if name.strip().lower() == b"content-length"]
+        while length and len(body) < length[0]:
+            more = end.recv(65536)
+            if not more:
+                break
+            body += more
+        if first:
+            second_done.wait(10)   # bounded: the first is answered once the second was
+        end.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        end.shutdown(socket.SHUT_WR)
+        end.close()
+
+    def connection(address, *args, **kwargs):
+        mine, theirs = socket.socketpair()
+        threading.Thread(target=answer, args=(theirs, address[1] == 8441), daemon=True).start()
+        sock = Pair(fileno=mine.detach())
+        sock.said = addresses[address[1]]
+        if address[1] == 8441:
+            first_made.set()
+        return sock
+
+    monkeypatch.setattr(socket, "create_connection", connection)
+    send = agent.transport_for("http://127.0.0.1:8441")
+    read = {}
+
+    def one(port):
+        read[port] = (send("POST", "http://127.0.0.1:%d/api/v1/beat" % port, {}, b"{}", seconds=20), send.local)
+        if port == 8442:
+            second_done.set()
+    first = threading.Thread(target=one, args=(8441,))
+    first.start()
+    try:
+        assert first_made.wait(10)   # the first's connection made before the second request begins
+        second = threading.Thread(target=one, args=(8442,))
+        second.start()
+        second.join(20)
+    finally:
+        second_done.set()
+        first.join(20)
+    assert not first.is_alive() and not second.is_alive()
+    assert read == {8441: ((200, b"{}"), "192.0.2.41"), 8442: ((200, b"{}"), "192.0.2.42")}
+    assert send.local is None   # this thread sent none
+
+
 # --- E1, E2, A-4: the API takes it part by part, the store keeps it, the pages show it ----------------------------
 
 @pytest.mark.parametrize("change, said_", [

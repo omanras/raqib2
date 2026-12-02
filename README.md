@@ -34,6 +34,20 @@ Status: design. Nothing here runs yet. Start with:
 - [docs/specs/PROTECTED-PATHS.md](docs/specs/PROTECTED-PATHS.md) - folders and files an AI agent must not touch
 - [CLAUDE.md](CLAUDE.md) - the rules of every build session
 
+## Protected paths, watched on Linux (ADR-0014; the engine's side, P4.1)
+
+The engine's host watch reads the places to protect from `~/.raqib/host/protected.json` in its own home - `{"v": 1,
+"places": [{"label": "contracts", "path": "/srv/contracts"}]}`, at most 64, each a label and a whole path - every
+round; a file not of that form is a hole, said, and nothing of it is used. On Linux a helper process of the watch's
+own (engine/raqib/protected.py, as root) holds fanotify marks folder by folder - never on the whole file system,
+never asking to answer an open: it tells, it refuses nothing (D-1) - and each reach of a place (opened, read,
+written, made, renamed, removed) becomes a line of source os, tool file, with the place's label. The watch places
+the process in an agent's tree by its own record of processes: an agent's reach is `PROTECTED-PATH` (high) on that
+tree; one it could not place, after a round's wait, is `PROTECTED-PATH-UNPLACED` (medium); a reach by nobody's
+agent is not kept. A place that is a link or leads through one, is not there, is on a share, passes the bound of
+folders, whose mark is refused or lost, or whose events were lost, is NOT protected, said by its label. Not yet: the
+agent writing the file from the group's policy and the console's pages (P4.3), Windows (P4.2), macOS (D-18).
+
 ## Signing in (ADR-0008)
 
 Each organisation has a short sign-in suffix of its own - small letters, digits and hyphens, one in the

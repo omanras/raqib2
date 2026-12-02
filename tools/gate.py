@@ -131,11 +131,26 @@ ENGINE_TRIGGER = ("engine", "pyproject.toml", "tools/gate.py")   # B-3: what the
 # B-2: the lists fixed at the engine's bringing (ADR-0006 P1.6c), held here and not by the tree's own tests alone.
 BASE_LIST = "engine/BASE.sha256"
 ENGINE_DOCUMENTS = ("engine/README.md", "engine/docs/GUIDE.md")   # C-1: documents, read as docs/ is
+# ADR-0006 Amendment E-1: a document of the engine's that this repository changed stays a document while its
+# digest is one the Table wrote here at that change (the README's sample report follows the catalog: ADR-0014).
+ENGINE_DOCUMENTS_SINCE = {
+    "engine/README.md": ("e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",),
+}
 ALLOWANCE_DIGEST = "a6f8d908ad70eb47a3a3399e4f39c9e42eb69388c00d44819ca54e94c775030b"
 ALLOWANCE_LINES = 595
 BASE_DIGEST = "eaaba7e27958b4735beb44fae7c9d3daa95cb28dd712635adc4c0aaddad16a8b"
 FIXED = (ALLOWANCE_DIGEST, ALLOWANCE_LINES, BASE_DIGEST)
-ENGINE_SKIPS_MOST = 110   # B-3: the engine's own skips, measured on Linux (2026-11-30); more fails the run
+# B-3: the engine's own skips, measured on Linux; more fails the run. 110 on 2026-11-30; 112 on 2026-12-02 as
+# root (ADR-0014: two more files of the catalog, each a skip of the test that needs PyYAML), and three more
+# where the run is not root's (the tests of the real path helper): ADR-0006 Amendment E-2.
+ENGINE_SKIPS_ROOT = 112
+ENGINE_SKIPS_MOST = 115
+
+
+def engine_skips_most(euid=None):
+    """E-2: the bound of the engine's own skips for the user this run is (root's, or another's)."""
+    euid = (os.geteuid() if hasattr(os, "geteuid") else 1) if euid is None else euid
+    return ENGINE_SKIPS_ROOT if euid == 0 else ENGINE_SKIPS_MOST
 LEFT = "engine/LEFT"   # A-3: the engine's tests not brought, and those brought and not run, each with its reason
 
 TITLE_A = "(a) HANDOFF.md is at most 30 lines"
@@ -236,7 +251,8 @@ def engine_documents(root):
     found = set()
     for path in ENGINE_DOCUMENTS:
         data = _read(root, path)
-        if data is not None and held.get(path) == line_digest(data):
+        if data is not None and (held.get(path) == line_digest(data)
+                                 or line_digest(data) in ENGINE_DOCUMENTS_SINCE.get(path, ())):
             found.add(path)
     return found
 
@@ -804,7 +820,7 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     left = read_left(root)
     ids = sum(1 for name, _why in left if "::" in name)
     files = len(left) - ids
-    skips_most = ENGINE_SKIPS_MOST if skips_most is None else skips_most
+    skips_most = engine_skips_most() if skips_most is None else skips_most
     system = sys.platform if system is None else system
     if not system.startswith("linux"):   # ADR-0007 A-8: the gate's own rule, said in its own line
         return ours._replace(unseen=ENGINE_RUN_LINUX_ALONE % (system, files))

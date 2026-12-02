@@ -125,3 +125,22 @@ what follows; nothing of P4.1 is merged before it.
   at the end said as a hole; a packed build refused and said; the whole catalog judging a tree's reaches; a
   reach's time the helper's reading of it; the bound of the places' line; the budgets said as not measured;
   marks on a folder renamed out counted, and the kernel's own limit of marks said as what it is.
+
+## Amendment B (the Table, 2026-12-02) - P4.1b landed
+
+- B-0 (P4.1b's questions). Confirmed as built: a reach the helper cannot hold to a place counted by the places
+  of its device, the rest as outside; the live checks folded into the three tests that need root; a
+  confirmation's one use remembered by the console's one process. Carried to the next server task, and said
+  until then: the endpoint's saying that the rules in force are not the policy's rides the words of rules
+  changed by another, and is to have words and a line of its own; past the sixteen trusts kept the page can
+  change neither certificate nor trust, and the way out today is the shell's forgetting - a guarded act that
+  lets a kept trust go is to be built. Off Linux the hole names no label until the Windows task. Not measured:
+  the sizing of reads under a real want of descriptors.
+- B-1 (the fixes are read once more). P4.1b was not reviewed again by itself. The reviewer of P4.2 reads the
+  placing of a reach, the holding of a folder to its identity, what is said when a helper ends, and the judging
+  of the places' file.
+- B-2 (measured, and not). The helper's own tests ran as root on GitHub's Linux (kernel 7.0) and in the Table's
+  environment (6.18): a child reads, writes, makes, renames and removes in a place and in a folder inside it,
+  and each is told. On GitHub's Windows the rig read the engine's watch starting and serving as before. Not
+  measured: any file system but ext4; a share; a place of thousands of folders; a machine under load; an AI
+  agent's own reaches; a false alarm of real work. Nobody can name a place yet: P4.3.
