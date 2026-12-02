@@ -4248,7 +4248,14 @@ class HostWatch:
         st["sampled"] = {p.get("pid"): p.get("started") for p in inv.get("processes") or () if isinstance(p, dict)}
         records = self._protected_records(now, n)
         if pr is not None and isinstance(pr, dict) and pr.get("changed"):   # what waited of places before: of none now
-            st["pending"] = [(r, k) for r, k in st["pending"] if r["label"] in st["places"]]
+            kept = [(r, k) for r, k in st["pending"] if r["label"] in st["places"]]
+            gone = sorted({r["label"] for r, _ in st["pending"] if r["label"] not in st["places"]})
+            if gone:   # P4.2b (C-10, G-4): counted and said, never dropped unsaid
+                st["unnamed"] = st.get("unnamed", 0) + len(st["pending"]) - len(kept)
+                self._protected_hole(now, n, "%d reach(es) waiting for the process events' word, of the protected"
+                                     " place(s) %s no longer named this round: not judged" % (
+                                         len(st["pending"]) - len(kept), ", ".join('"%s"' % _safe(x) for x in gone)))
+            st["pending"] = kept
         reaches = [(r, None) for r, _ in st["pending"]] + [
             (r, n) for r in (pr.get("reaches") if isinstance(pr, dict) else None) or ()]
         st["pending"] = []
@@ -4422,6 +4429,9 @@ class HostWatch:
                        st["nobody"], st["unwritten"]))
         if st["left_end"]:
             out.append("  waiting for the process events' word at the end, not judged: %d" % st["left_end"])
+        if st.get("unnamed"):   # P4.2b (C-10, G-4)
+            out.append("  waiting for the process events' word for a place no longer named, not judged: %d" %
+                       st["unnamed"])
         if c and getattr(feed, "counts_words", None) is not None:
             out.append(feed.counts_words(c))
         elif c:

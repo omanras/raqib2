@@ -47,18 +47,23 @@ tree; one it could not place, after a round's wait, is `PROTECTED-PATH-UNPLACED`
 agent is not kept. A place that is a link or leads through one, is not there, is on a share, passes the bound of
 folders, whose mark is refused or lost, or whose events were lost, is NOT protected, said by its label.
 
-On Windows (engine/raqib/winprotected.py, P4.2) the same file - each path a whole path of Windows - and the same
-lines, placing and rules. The watch turns the audit policy's subcategory "File System" on where a place is protected
-and it is off (its success alone), remembers in its own state that it did, and turns it off again at its end only
-then; it sets ONE audit entry of its own on each place (everybody, success, read, write, append, delete and delete of
-what is inside, inherited) and touches no other entry, and no access list at all; it reads the Security log's file
-events since its own mark each round (wevtutil, a bounded wait) and reads no further an event that names no place.
-A place that is a drive's root, on a share, a link or reached through one, not there, or whose list it cannot leave
-as it was, is NOT protected; the audit turned off by another, the entry removed by another, the log turned over,
+On Windows (engine/raqib/winprotected.py, P4.2 and P4.2b) the same file - each path a whole path of Windows - and
+the same lines, placing and rules. The watch holds each place by one handle that follows no link and lets nobody
+rename or remove it while its audit list is read, judged, set and read back through that handle, and holds the path
+to the handle's identity before it believes it. It turns the audit policy's subcategory "File System" on where a place
+is protected and it is off (its success alone), remembers in its own state that it did, and turns it off again only
+in that run and only where every reading since showed what it set; a claim left by a watch that ended without undoing
+is never undone, but kept and said at each start. It sets ONE audit entry of its own on each place (everybody,
+success, read, write, append, delete and delete of what is inside, inherited) and touches no other entry, and no
+access list at all; what it cannot take back is kept, said and tried again. A place is watched only once the Security
+log has been read past a mark taken before its entry was set; the log is read each round (wevtutil, a bounded wait),
+and an event that names no place is read no further. A place that is a drive's root, on a share or a substituted
+drive, a link or reached through one, not there, past the bound of what may be inside it, or whose list it cannot
+leave as it was, is NOT protected; the audit turned off by another, the entry removed by another, the log turned over,
 cleared, full or not read, each is said by the label. The privilege to manage auditing is the service's and an
 elevated administrator's: elsewhere every place is NOT protected, said. Not yet: the agent writing the file from the
-group's policy and the console's pages (P4.3), macOS (D-18). What only Windows tells is read by the rig's fifth
-part on GitHub's Windows (tests/windows_rig.py); until that run is read it is not measured.
+group's policy and the console's pages (P4.3), macOS (D-18). P4.2's rig read every act told on GitHub's Windows; what
+P4.2b changed is read by the rig's fifth part there again, and until that run is read it is not measured.
 
 ## Signing in (ADR-0008)
 

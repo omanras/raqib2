@@ -249,46 +249,64 @@ def test_the_rig_holds_its_answers_to_the_judge_s_words_on_the_texts_measured(mo
 
 
 def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_back(tmp_path):
-    # ADR-0014 on Windows (P4.2): the program the bundle's Python runs, and the rig's reading of its steps
+    # ADR-0014 on Windows (P4.2, P4.2b): the program the bundle's Python runs, and the rig's reading of its steps
     import ast
     import subprocess
     import sys
     import windows_rig
     from raqib import winprotected
     ast.parse(windows_rig.PROTECTED_PROGRAM)
+    ast.parse(windows_rig.CLEANUP_PROGRAM)
     assert windows_rig.ACE_HEX == winprotected.ACE_FOLDER.hex()
     assert windows_rig.FILE_SYSTEM == "{%s}" % winprotected.FILE_SYSTEM_GUID
-    assert [act[3] for act in windows_rig.ACTS] == ["read", "read", "read", "written|appended", "removed or renamed",
-                                                    "removed or renamed", "read"]
-    before = {"step": "before", "policy": 0, "list": [0, ["02400000"]], "mine": True}
+    words = ["read", "read", "written|appended", "removed or renamed", "removed or renamed", "read"]
+    assert [act[3] for act in windows_rig.ACTS] == words * 2   # C-8 (F-6): every act in the folder inside too
+    assert [act[2].split()[0] for act in windows_rig.ACTS] == ["place"] * 6 + ["inside"] * 6
+    inherited = "0250140047000100010100000000000100000000"   # the watch's entry, as a file inside takes it
+    assert windows_rig.watch_inherited([inherited]) and not windows_rig.watch_inherited([windows_rig.ACE_HEX])
+    lists = {"owner": "S-1-5-32-544", "access": "02001c00", "had": False, "protected": False, "own": [], "above": []}
+    before = {"step": "before", "policy": 0, "place": lists, "child": lists, "mine": True}
+    renames = {"step": "renames", "met": [{"name": "a rename of the place itself", "exit": 1, "words": "denied"},
+                                          {"name": "a rename of the folder above it", "exit": 0, "words": ""}]}
     put = {"step": "set", "places": [{"label": "rig-place", "state": "watched", "why": None}], "policy": 1,
-           "list": [0, ["02400000", windows_rig.ACE_HEX]], "holes": [], "said": [], "file": None}
+           "place": dict(lists, had=True, own=[windows_rig.ACE_HEX]), "child": dict(lists, had=True,
+                                                                                    above=[inherited]),
+           "holes": [], "said": [], "file": None}
     acts = [{"step": "act", "name": name, "pid": 100 + i, "code": 0, "holes": [],
              "lines": [{"label": "rig-place", "done": "read, " + word.split("|")[-1], "kind": "file", "image": "python",
-                        "pid": 100 + i, "time_from": "logged", "path": "\\a", "source": "os", "tool": "file", "placed": False,
-                        "phases": ["pre", "post"]}]} for i, (name, _c, _w, word) in enumerate(windows_rig.ACTS)]
-    closed = {"step": "closed", "policy": 0, "list": [0, ["02400000"]], "state": {"v": 1, "audit": None,
-                                                                                 "entries": []}, "holes": []}
-    out = "\n".join(json.dumps(s) for s in [before, put] + acts + [closed]) + "\nnot a step\n"
+                        "pid": 100 + i, "time_from": "logged", "path": "\\a", "source": "os", "tool": "file",
+                        "placed": False, "phases": ["pre", "post"]}]} for i, (name, _c, _w, word) in
+            enumerate(windows_rig.ACTS)]
+    closed = {"step": "closed", "policy": 0, "place": lists, "child": lists, "holes": [], "said": [],
+              "state": {"v": 2, "audit": None, "audits_left": [], "entries": []}}
+    out = "\n".join(json.dumps(s) for s in [before, renames, put] + acts + [closed]) + "\nnot a step\n"
     said = windows_rig.fifth_read(windows_rig.program_steps(out))
-    assert len(said) == 3 + len(windows_rig.ACTS) and all(good for _w, _s, good in said), said
-    for broken in (dict(put, list=[0, [windows_rig.ACE_HEX]]), dict(put, policy=0)):   # another's entry dropped
-        assert not windows_rig.fifth_read([before, broken])[1][2]
+    assert len(said) == 6 + len(windows_rig.ACTS) and all(good for _w, _s, good in said), said
+    for broken in (dict(put, place=dict(lists, had=True, own=[])), dict(put, policy=0),
+                   dict(put, place=dict(lists, had=True, own=[windows_rig.ACE_HEX], access="00"))):
+        assert not windows_rig.fifth_read([before, renames, broken])[3][2], broken   # the entry; on; the access list
+    assert not windows_rig.fifth_read([before, renames, dict(put, child=lists)])[4][2]   # nothing reached inside
+    moved = dict(renames, met=[dict(renames["met"][0], exit=0), renames["met"][1]])
+    assert not windows_rig.fifth_read([before, moved])[1][2]   # the place itself renamed while held: not as C-1 asks
     one = acts[3]["lines"][0]
-    assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, done="read")]), "written|appended")
-    assert windows_rig.act_told(dict(acts[3], lines=[dict(one, done="appended")]), "written|appended")
-    assert not windows_rig.act_told(dict(acts[3], lines=[]), "written")
+    assert not windows_rig.act_told(dict(acts[2], lines=[dict(one, done="read", pid=102)]), "written|appended")
+    assert windows_rig.act_told(dict(acts[2], lines=[dict(one, done="appended", pid=102)]), "written|appended")
+    assert not windows_rig.act_told(dict(acts[3], lines=[]), "removed or renamed")
     for key, value in (("label", "x"), ("pid", 7), ("tool", "process"), ("phases", ["pre"]), ("time_from", "read")):
-        assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, **{key: value})]), "written"), key
-    assert not windows_rig.fifth_read([before, put] + acts + [dict(closed, policy=1)])[-1][2]   # left on
+        assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, **{key: value})]), "removed or renamed"), key
+    for left in (dict(closed, policy=1), dict(closed, place=dict(lists, had=True)), dict(closed, holes=["x"]),
+                 dict(closed, state={"v": 2, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [],
+                                     "entries": []})):
+        assert not windows_rig.fifth_read([before, renames, put] + acts + [left])[-1][2], left
     if os.name == "nt":   # there the program would change the machine: the rig alone runs it, as the administrator
         return
     # off Windows the program says its first step failed, and the rig reads that as not as expected
     done = subprocess.run([sys.executable, "-I", "-c", windows_rig.PROTECTED_PROGRAM, os.path.join(ROOT, "engine"),
-                           str(tmp_path), str(tmp_path), json.dumps([list(a) for a in windows_rig.ACTS]), "1"],
+                           str(tmp_path), str(tmp_path), json.dumps([list(a) for a in windows_rig.ACTS]), "1",
+                           json.dumps([list(r) for r in windows_rig.RENAMES])],
                           capture_output=True, text=True, timeout=60)
     steps = windows_rig.program_steps(done.stdout)
-    assert done.returncode == 2 and [s["step"] for s in steps] == ["before"] and "error" in steps[0]
+    assert done.returncode == 2 and [s["step"] for s in steps] == ["before"] and "error" in steps[0], done.stderr
     assert windows_rig.fifth_read(steps)[0][2] is False and len(windows_rig.fifth_read(steps)) == 1
 
 

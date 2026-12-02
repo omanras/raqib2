@@ -676,9 +676,13 @@ def test_e5_a_refused_helper_is_final_an_ended_one_is_started_again_once_and_eve
     got = f.round()
     assert got["episode"] is None and got["reaches"] == [good]
     assert got["dropped"] == {pr.UNLABELLED: 1, "contracts": 1}
-    f, made, _ = feed_with(tmp_path, [[({"v": 1, "ask": 1, "reaches": {}, "places": [], "more": False,
-                                         "counts": {}}, None)]])
-    assert f.round()["episode"] == pr.EPISODE_NOT_A_LINE
+    f, made, _ = feed_with(tmp_path, [[answer(), ({"v": 1, "ask": 1, "reaches": {}, "places": [], "more": False,
+                                                   "counts": {}}, None), answer()]])
+    assert f.round()["places"][0]["state"] == "watched"
+    got = f.round()   # P4.2b (C-10, G-3): every place NOT protected, by its label, until the next good answer
+    assert got["episode"] == pr.EPISODE_NOT_A_LINE and got["places"] == [
+        {"label": "contracts", "state": "not protected", "why": pr.EPISODE_NOT_A_LINE}]
+    assert f.round()["places"][0]["state"] == "watched"
 
 
 def test_e5_a_feed_whose_file_names_no_place_starts_no_helper(tmp_path):
@@ -723,6 +727,32 @@ def test_e3_a_process_that_began_after_the_reach_did_not_make_it_and_a_long_chai
     assert pr.place(10000, at, boot, hz, MEMBERS, chain, {}) == (pr.UNKNOWN, pr.DEEP_WORDS)
     loop = {9000: [{"ppid": 9001, "began": at - 1}], 9001: [{"ppid": 9000, "began": at - 1}]}
     assert pr.place(9000, at, boot, hz, MEMBERS, loop, {}) == (pr.UNKNOWN, pr.PARENT_UNKNOWN_WORDS)
+
+
+def test_c10_g1_a_record_whose_beginning_was_not_heard_names_no_parent_of_its_own():
+    at, boot, hz = 1795000000.0, 5000.0, 100
+    reparented = {6001: [{"ppid": 1, "ticks": 1, "began": None, "image": "cat"}]}   # its parent read at exec: pid 1
+    assert pr.place(6001, at, boot, hz, MEMBERS, reparented, {}) == (pr.UNKNOWN, pr.NO_BEGIN_WORDS)   # never nobody's
+    above = {5000: [{"ppid": 6002, "ticks": 4, "began": at - 2, "image": "sh"}],
+             6002: [{"ppid": 1, "ticks": 2, "began": None, "image": "x"}]}
+    assert pr.place(5000, at, boot, hz, MEMBERS, above, {}) == (pr.UNKNOWN, pr.NO_BEGIN_WORDS)
+    # and the watch is given no record whose fork was not heard: the round's text holds none of it
+    from raqib import host as host_mod
+    no_fork = {"pid": 700, "ppid": 1, "exe": "/usr/bin/cat", "name": "cat", "earlier": [], "dropped": 0,
+               "started_ticks": 5, "began": None, "ended": None, "code": None, "signal": None,
+               "unread": {"began": procevents.NO_FORK}}
+    assert host_mod._pe_given(no_fork) is None
+
+
+def test_c10_g2_a_member_with_no_start_known_is_not_believed_for_its_number_alone():
+    at, boot, hz = 1795000000.0, 5000.0, 100
+    unknown = {4500: [(KEY, None, 1, "sh")]}
+    assert pr.place(4500, at, boot, hz, unknown, {}, {}) == (pr.UNKNOWN, pr.NO_START_WORDS)
+    assert pr.place(4500, at, boot, hz, unknown, {}, {4500: None}) == (pr.UNKNOWN, pr.NO_START_WORDS)   # not nobody's
+    parent = {4500: [{"ppid": 4242, "ticks": 100, "began": at - 5, "image": "sh"}]}
+    assert pr.place(4500, at, boot, hz, {**unknown, **MEMBERS}, parent, {})[0] == pr.AGENT   # its record places it
+    first = {4500: [{"ppid": 1, "ticks": 100, "began": at - 5, "image": "sh"}]}
+    assert pr.place(4500, at, boot, hz, unknown, first, {}) == (pr.UNKNOWN, pr.NO_START_WORDS)
 
 
 def test_e2_a9_a_member_whose_number_the_sample_or_the_newest_record_gives_another_start_did_not_make_it():

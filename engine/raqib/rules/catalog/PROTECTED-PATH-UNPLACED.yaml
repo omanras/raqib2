@@ -12,7 +12,7 @@ evasion:
   - "a reach waits one round for the process events' word before it is called not placed: one the watch ends before that round is said at the end as not judged, by its label"
   - "a place NOT protected, events lost, a helper that ended, was late or was refused: each is said as a hole by the place's label; what they hid is not a line"
   - "a pid taken again within a second of the reach is not told apart where neither the round's sample nor the newest record gives it another start: the reach may be placed by the process that holds it now (ADR-0014 A-9)"
-  - "Windows (P4.2): a name the event gives that is not matched to a place (a mix of short and long names, a hard link or a junction outside it, a file opened by its number) is read no further: no line of either rule; a place NOT protected, the Security log turned over, cleared, full or not read, are holes by the label"
+  - "Windows (P4.2): a name the event gives that is not matched to a place (a mix of short and long names, a hard link or a junction outside it, a file opened by its number, letters outside ASCII folded otherwise than the language folds them) is read no further: no line of either rule; a place NOT protected, the Security log turned over, cleared, full or not read, are holes by the label"
   - "Windows: where no Sysmon tells a process's start, a short process of an agent's tree that ended before the round is not placed: it is this rule's line, not PROTECTED-PATH's (said); so is a short process of the system's own (an indexer's, a scanner's) that reached the place and ended unsampled - not measured"
   - "macOS: nothing there is judged by this rule yet (D-18)"
 severity: medium

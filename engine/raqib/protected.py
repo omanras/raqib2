@@ -1425,7 +1425,8 @@ LATE_RUN = 3               # rounds late running after which the watch ends the 
 EPISODE_NOT_STARTED = "not started: the helper of the protected places could not be started (%s)"
 EPISODE_REFUSED = "refused: %s"
 EPISODE_LATE = "late: the helper's answer did not come within %g s"
-EPISODE_NOT_A_LINE = "not a line: the helper's answer was not its line"
+EPISODE_NOT_A_LINE = ("not a line: the helper's answer was not its line: what it told is lost, and no place is"
+                      " watched until its next good answer")
 EPISODE_ENDED = "ended: the helper of the protected places ended (%s); it is started again, once"
 EPISODE_FINAL = ("ended for good: the helper of the protected places ended again (%s): no place is watched for the rest"
                  " of the watch")
@@ -1589,7 +1590,9 @@ class Feed:
                 (answer or {}).get("counts")
             if why is not None or not (isinstance(reaches, list) and isinstance(places, list)
                                        and all(place_ok(p) for p in places) and isinstance(counts, dict)):
-                out.update(episode=EPISODE_NOT_A_LINE, places=self.states or self._not_protected(EPISODE_NOT_A_LINE))
+                # P4.2b (C-10, G-3): what it told is lost: every place NOT protected, by its label, until a good one
+                self.states = []
+                out.update(episode=EPISODE_NOT_A_LINE, places=self._not_protected(EPISODE_NOT_A_LINE))
                 return out
             self.late_run = 0
             known = {p["label"] for p in self.places}
@@ -1629,6 +1632,12 @@ PARENTS_WORDS = ("a parent of it, by the process events' record, stands in the r
 PARENT_UNKNOWN_WORDS = ("a parent of it, by the process events' record, is a process the watch's record does not hold"
                         " (it ended unheard, or its record was let go at its bound)")
 FIRST_WORDS = "its parents, by the process events' record, lead to the system's first process, in no tree"
+# P4.2b (ADR-0014 C-10, G-1): a record whose beginning was not heard names no parent of the process's own
+NO_BEGIN_WORDS = ("a record of it, or of a parent, holds no beginning that was heard: the parent it names is the one it"
+                  " had when it was read, not a record of its parent")
+# C-10 (G-2, A-9): a member of a tree with no start known is not believed for its number alone
+NO_START_WORDS = ("a member of a tree holds its number, or a parent's, with no start known: it is not believed for a"
+                  " number alone")
 
 
 def _ticks(start):
@@ -1671,7 +1680,10 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
     a parent, before its child), or the system's first process; where the walk meets a process the record does
     not hold, it is not placed (UNKNOWN): kept, never dropped. Returns (AGENT, key, depth, image), (NOBODY, why)
     or (UNKNOWN, why). P4.2: a start key that is a UTC time (Windows' sample) is held to the reach's wall time, and
-    to the sample's start of the same number, as the ticks are held to its boot time (SLACK each way)."""
+    to the sample's start of the same number, as the ticks are held to its boot time (SLACK each way). P4.2b
+    (C-10): a member with no start known is not believed for its number alone - where nothing else places the
+    reach it is not placed (NO_START_WORDS), never nobody's; a record whose beginning was not heard ("began" not
+    read) names no parent of its own: the walk ends there, not placed (NO_BEGIN_WORDS)."""
     def began_ok(start):
         ticks = _ticks(start)
         if ticks is None:
@@ -1702,10 +1714,13 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
         ticks = newest.get("ticks") if isinstance(newest, dict) else None
         return isinstance(ticks, int) and not isinstance(ticks, bool) and ticks != mine
 
-    image, child = None, None
+    image, child, unsure = None, None, False
     p, steps, seen = pid, 0, set()
     while True:
         for key, start, depth, mimage in members.get(p) or ():
+            if start is None:   # C-10 (G-2): no start known: not believed for its number alone
+                unsure = True
+                continue
             if began_ok(start) and not other_start(p, start):
                 return AGENT, key, depth + steps, image if steps else (mimage or image)
         rec = record(p)
@@ -1716,9 +1731,13 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
             if standing and steps and child is not None and _ticks(sampled[p]) is not None and \
                     _ticks(sampled[p]) > child:
                 standing = False   # it began after its child: another process holds the parent's number now
+            if unsure:
+                return UNKNOWN, NO_START_WORDS
             if standing:
                 return NOBODY, SAMPLED_WORDS if steps == 0 else PARENTS_WORDS
             return UNKNOWN, UNKNOWN_WORDS if steps == 0 else PARENT_UNKNOWN_WORDS
+        if not isinstance(rec.get("began"), (int, float)) or isinstance(rec.get("began"), bool):
+            return UNKNOWN, NO_START_WORDS if unsure else NO_BEGIN_WORDS   # C-10 (G-1): no parent of its own
         seen.add(p)
         child = rec.get("ticks") if isinstance(rec.get("ticks"), int) and not isinstance(rec.get("ticks"), bool) \
             else None
@@ -1726,9 +1745,9 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
         if steps > depth_most:
             return UNKNOWN, DEEP_WORDS
         if not isinstance(p, int) or isinstance(p, bool) or p < 0 or p in seen:
-            return UNKNOWN, PARENT_UNKNOWN_WORDS
+            return UNKNOWN, NO_START_WORDS if unsure else PARENT_UNKNOWN_WORDS
         if p <= 1:
-            return NOBODY, FIRST_WORDS
+            return (UNKNOWN, NO_START_WORDS) if unsure else (NOBODY, FIRST_WORDS)
 
 
 # --- the line (decision 2) ------------------------------------------------------------------------------------------

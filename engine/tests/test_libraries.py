@@ -1454,17 +1454,17 @@ CTYPES_BOUND = (
      'self.c, self.w = (ctypes, wintypes)'),
     ('raqib/winprotected.py', 'System._policy',
      'c = self.c'),
-    ('raqib/winprotected.py', 'System.audit_list',
-     'c = self.c'),
     ('raqib/winprotected.py', 'System.facts',
      'c, w = (self.c, self.w)'),
+    ('raqib/winprotected.py', 'System.held_list',
+     'c = self.c'),
     ('raqib/winprotected.py', 'System.own_sid',
      'c, w = (self.c, self.w)'),
     ('raqib/winprotected.py', 'System.privileged',
      'c, w = (self.c, self.w)'),
     ('raqib/winprotected.py', 'System.secured',
      'c = self.c'),
-    ('raqib/winprotected.py', 'System.set_audit_list',
+    ('raqib/winprotected.py', 'System.set_held_list',
      'c = self.c'),
     ('raqib/winservice.py', 'System._win',
      'self._api = types.SimpleNamespace(ctypes=ctypes, w=wintypes, adv=adv, k32=k32, status=SERVICE_STATUS, att'
@@ -1523,7 +1523,7 @@ raqib/tray.py _Api.__init__ fn 23
 raqib/ui.py Kernel32.__init__ self.k= 1
 raqib/wininstall.py System._win types.SimpleNamespace(adv=) 1
 raqib/winmanager.py System._win types.SimpleNamespace(adv=) 1
-raqib/winprotected.py System.__init__ fn 28
+raqib/winprotected.py System.__init__ fn 27
 raqib/winservice.py System._win types.SimpleNamespace(adv=) 1
 raqib/winservice.py System._win types.SimpleNamespace(k32=) 1
 """)

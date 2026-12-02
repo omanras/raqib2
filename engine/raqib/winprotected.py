@@ -1,6 +1,6 @@
-"""Windows: the protected places, watched (Raqib 2, ADR-0014 decisions 2, 4, 5 and 7 with Amendments A and B; task
-P4.2) - the Windows side of the one feed raqib/protected.py is on Linux: one form of the places file, one form of the
-line, one placing, the same two rules.
+"""Windows: the protected places, watched (Raqib 2, ADR-0014 decisions 2, 4, 5 and 7 with Amendments A, B and C; tasks
+P4.2 and P4.2b) - the Windows side of the one feed raqib/protected.py is on Linux: one form of the places file, one
+form of the line, one placing, the same two rules.
 
 How the system is asked, and why. The audit policy and a folder's audit list are asked of the system's API through
 ctypes (advapi32 and kernel32), every argument typed and every return checked: no program of the system changes one
@@ -17,22 +17,23 @@ watch's own (raqib/own.py) and ended where it is late. No file is written that a
 access entry is ever added, changed or removed: the audit entry watches, and nothing here refuses, delays or answers
 an open (D-1).
 
-What was measured (docs/measurements/2026-12-02-protected-paths.md: Windows Server 2025, build 26100, as the built-in
-administrator, once): the subcategory "File System" of the audit policy (by its GUID, FILE_SYSTEM_GUID) was off as
-the machine came; turned on, with ONE audit entry on a folder - for everybody (S-1-1-0), success, for read data,
+What was measured (docs/measurements/2026-12-02-protected-paths.md: Windows Server 2025, build 26100, as the built-
+in administrator, once): the subcategory "File System" of the audit policy (by its GUID, FILE_SYSTEM_GUID) was off
+as the machine came; turned on, with ONE audit entry on a folder - for everybody (S-1-1-0), success, for read data,
 write data, append data, delete and delete of what is inside, inherited by folders and files - the Security log
 told, as events 4663, a child's read of a file made after the entry, of one there before it, of one in a folder
 inside; a write; a rename and a removal (each told as delete, twice, and a write to the folder); a listing of the
 folder (a read of the folder). Each event named the process's number (hex) and its program, also for a process that
 had ended. The events were read about one second after the child ended. Of the log's newest 400 file events, 12
-named the probe's folder and 58 another place. What this module asks beyond that is NOT measured here and is read by
-the rig on GitHub's Windows (tests/windows_rig.py, its fifth part): the API's calls in place of auditpol and Set-Acl
-(the probe used them), the privilege enabled on the thread's own token, success alone turned on (the probe turned on
-success and failure), the entry removed again as it was, the policy put back, wevtutil's questions of the Security
-log by record numbers, and the matching of the names the events give. Not measured at all: an organisation's own
-policy laid over ours, the log filling or turning over, a share, a folder of many thousands of entries (the system
-writes an inherited entry into each when the place's is set and when it is removed: the time it takes is the
-system's), a machine under load, any agent's own reaches.
+named the probe's folder and 58 another place. Read again by P4.2's rig on GitHub's Windows, as the job's
+administrator, with this module's API calls of the time (the list read and set by name): success alone turned on,
+the entry set, each act told with its label within twenty seconds (a write told as written and appended), and at the
+close the entry gone, the audit off again by auditpol's own word, the state empty. NOT measured until the rig's
+fifth part reads it again: the list read and set through a held handle (and whether what is set so reaches what is
+inside), what a rename of a folder above a held place meets, a list taken back to none, the mark's own record. Not
+measured at all: an organisation's own policy laid over ours, the log filling or turning over, a share, a folder of
+many thousands of entries (the time the system takes to write an inherited entry into each), a machine under load,
+any agent's own reaches, and none of the log's own event numbers of loss.
 
 The places file (decision 2, A-6) is protected.py's form (judge_places with the system WINDOWS): each path a whole
 path of Windows. It and its folder are read through one handle on the name that does not follow a link, and are
@@ -40,41 +41,56 @@ used only where their owner is the system, the administrators or the watch's own
 lists in force lets another write them (list_problem): A-6 on Windows. An empty list protects nothing; a file gone
 after it named places is a hole by each label.
 
-Decision 4 (E1): where a place is to be protected and the subcategory's success is off, the watch turns it on (the
-failure setting left as it was), reads it back, remembers in its own state that it did (STATE_NAME, in its home,
-written before the change: a watch that died is cleaned after by the next one), and turns it off again - the success
-alone - when no place is named any more or at its end, only where it was the one that turned it on. Where it cannot
-(the privilege not held, the call refused, read back off) every place is NOT protected, said. Read at every round:
-turned off by another, every place is NOT protected, said by its label (E4), and the watch does not turn it on again
-nor off at its end.
+The watch's own state (STATE_NAME, in its home, judged as the places file is; P4.2b, Amendment C) holds what it set
+on the machine and has not taken back: its claim on the audit, the claims of watches that ended without undoing, and
+a record of each entry - the path, the place's identity (its volume and index) it was set on, whether the place had
+no audit list before, and why it could not be taken back where it could not. It is written before each change.
 
-The entry (E2): ONE audit entry of the watch's own on each place (ACE_FOLDER on a folder, inherited by folders and
-files; ACE_FILE on a file): for everybody, success, the reaches measured (REACHES). Its exact bytes are its name: it
-is put after the list's own entries and before the inherited ones, every other entry kept as it was and where it
-was, and the list's protection as it was; read back, the place's own entries must be those of before and the watch's
-own once more. It is removed - the last of the watch's own form among the place's own entries, it alone - when the
-place is no longer named, when the watch ends, or by the next watch where this one died. A place that is a drive's
-root, on a share or a drive the system does not keep lists on, not there, a link or reached through one (a reparse
-point), inside another place or holding it, whose list holds an entry of a kind not of auditing (a label, an
-attribute, a scope: how writing the list leaves it is not measured) or already an entry of the watch's own form this
-watch did not set (it could not tell its own from it at the end), or whose entry cannot be set as asked, is NOT
-protected, said by its label, and nothing is left on it. At every round each place set is held to the folder or
-file it was set on (its volume and its index, read through a handle that does not follow a link) and to its entry:
-not there, another at its path, or the entry gone, the place is NOT protected, said (E4); one whose entry another
-removed is not set again until the place is named anew; one not there is tried again at every round; one whose
-setting failed, at most every RETRY_SECONDS.
+Decision 4 (E1, C-2, C-3): where a place is to be protected and its list has been judged (C-5), and the
+subcategory's success is off, the watch turns it on (the failure setting left as it was), its claim written first;
+where it is not known whether that took, the claim is kept and the setting read again. Every reading after it is held
+to what the watch set: one that differs gives the claim up (the setting may have become another's) and is said. The
+watch turns the success off again - NONE where the failure is off, never 0, which leaves it alone - when no place is
+named or at its end, only in the run that turned it on and only where every reading since showed what it set; what
+could not be done is kept, said and tried again. A claim found from a watch that ended without undoing is never
+undone: the setting is left as found, the claim kept and said at each start (an audit left on after a watch that died
+is the lesser fault, and said). Turned off by another, every place is NOT protected, said by its label (E4), and the
+watch does not turn it on again.
 
-The log (E3): the watch's mark is the newest record of the Security log when its first place is set; at each round
-it asks the newest record, then the file events (4663) and the log's own words of loss (1101 events dropped, 1102 the
-log cleared, 1104 the log full) above the mark and at or below the newest, at most EVENTS_CAP, oldest first, then
-the oldest record still in the log. An event is read no further than its object's name where that name is no place:
-counted, kept nowhere. One that names a place is a reach (protected.py's shape, with the program the event names and
-its time as the log took it, time_from "logged"): what was done (WIN_DONE, of its access mask), the label, the path
-as the event names it, the process's number and program; the watch's own process's are counted and not told. The
-watch places each reach in an agent's tree by its own record of processes (protected.place, in raqib/host.py) - the
-round's sample and the trees it holds, and on Windows with Sysmon its events 1 - and the catalog's PROTECTED-PATH and
-PROTECTED-PATH-UNPLACED judge the lines. E4: the log turned over past the mark, cleared, full or dropping events, or
-not read, is a hole by every label; a read cut at its bound is read on at the next round, and at the end is a hole.
+The entry (E2, C-1, C-5, C-6): ONE audit entry of the watch's own on each place (ACE_FOLDER on a folder, inherited by
+folders and files; ACE_FILE on a file): for everybody, success, the reaches measured (REACHES). Its exact bytes are
+its name. A place is held by ONE handle (System.hold) that follows no link and lets nobody rename or remove it while
+it is held; its list is read through it and judged - an entry of a kind not of auditing (a label, an attribute, a
+scope) or one of the watch's form that no record of the watch's names for this very place makes it NOT protected -
+before the audit is turned on; a mark of the log is taken; its record written; then it is held again, held to the
+identity read the first time, its list read again (a change since refuses the setting), the entry set through the
+handle after the list's own entries and before the inherited ones, every other entry and the list's protection as
+they were, the whole list read back - its own entries, those from above, its protection - and the path held to the
+handle's identity once more. Anything not as asked takes the entry back through the same handle. A folder of more than
+ENTRIES_MAX files and folders (counted no further than that) is NOT protected: the system writes the entry into each.
+An entry is taken back - the last of its form among the place's own entries, through a handle held to the identity
+kept - when the place is no longer named, at the end, or by a later watch; a place that had no list is left with none.
+A place that is a drive's root, on a share, on a drive that stands for another place (a substituted drive), on a
+drive that keeps no lists, not there, a link or reached through one, inside another place or holding it in any form
+of their names, is NOT protected, said, and nothing is left on it. At every round each place set is held again to
+the identity it was set on and to its entry: not there, another at its path (the record kept: where it was moved, the
+entry went with it), or the entry gone (not set again until the place is named anew), each said by its label.
+
+The log (E3, C-4, C-7): a mark - the newest record of the Security log - is taken before an entry is set; a place is
+watched only once the log has been read past it, and NOT protected, by its label, while the log is not read. At each
+round the watch asks the newest record, then the file events (4663), the log's own words of loss (1101 events
+dropped, 1102 cleared, 1104 full, 1108 a fault of its service, 4612 audits lost: their numbers read in the system's
+documents, none measured) and the mark's own record, above the mark and at or below the newest, at most EVENTS_CAP
+events, oldest first, then the oldest record still in the log. An event is read no further than its object's name
+where that name is no place: counted, kept nowhere. One that names a place is a reach (protected.py's shape, with the
+program the event names and its time as the log took it, time_from "logged"): what was done (WIN_DONE, of its access
+mask), the label, the path as the event names it, the process's number and program; the watch's own process's are
+counted and not told. The watch places each reach in an agent's tree by its own record of processes (protected.place,
+in raqib/host.py) and the catalog's PROTECTED-PATH and PROTECTED-PATH-UNPLACED judge the lines. The log turned over
+past the mark, cleared (its numbers began again, or the mark's own record gone or holding another event), full,
+dropping events or not read, is a hole by every label; a read cut at its bound is read on at the next round, and at
+the end is a hole. A thread that cannot give back what it took on for a call (RevertToSelf failed) ends the feed:
+every place NOT protected, said.
 
 Names (decision 7, A-8): a path is matched to a place as Windows names it - case set aside, either separator, the
 device prefixes \\\\?\\ \\\\.\\ \\??\\ taken off, and the place as it is named, its whole long path, its whole short
@@ -130,8 +146,12 @@ WELL_KNOWN = {"S-1-1-0": "everybody (S-1-1-0)", "S-1-5-11": "the authenticated u
 CHANNEL = "Security"
 FILE_EVENT = 4663                              # an object reached: the file events (measured)
 LOSS_EVENTS = {1101: "the system dropped audit events (event 1101)", 1102: "the log was cleared (event 1102)",
-               1104: "the log is full (event 1104): what came after it is not kept"}   # read, not measured
-LOSS_KINDS = {1101: "log dropped", 1102: "log cleared", 1104: "log full"}   # each folded apart (no number in it)
+               1104: "the log is full (event 1104): what came after it is not kept",
+               1108: "the event logging service met an error (event 1108)",
+               4612: "the system's resources for queueing audits were exhausted: audits were lost (event 4612)"}
+#                                              # C-7: each number read in the system's documents, none measured
+LOSS_KINDS = {1101: "log dropped", 1102: "log cleared", 1104: "log full", 1108: "log fault",
+              4612: "log lost"}               # each folded apart (no number in it)
 EVENTS_CAP = 2000                              # events one round's question holds at most (wevtutil /c:)
 LOG_SECONDS = 10.0                             # one question's wait at most (os_sysmon.FOLLOW_TIMEOUT)
 EVENT = re.compile(r"<Event[\s>].*?</Event>", re.S)
@@ -147,7 +167,12 @@ EITHER = "file or folder"                     # a kind the disk no longer tells 
 
 # --- the watch's own ------------------------------------------------------------------------------------------------
 STATE_NAME = "protected-windows.json"         # in the watch's home, beside the places file: what the watch set
-STATE_VERSION = 1
+STATE_VERSION = 2                              # P4.2b: records with the identity set on; claims of watches gone
+RECORD_KEYS = ("path", "file", "label", "ident", "absent", "at", "left")   # a record of an entry, as kept
+RECORDS_MAX = 4 * protected.PLACES_MAX         # entries kept in the record at most (a record past it: not of its form)
+AUDITS_LEFT_MAX = 16                           # C-3: claims of watches that ended without undoing, kept at most
+ENTRIES_MAX = 20000                            # C-6: files and folders inside a place at most (not measured: the time
+#                                                the system takes to write an entry into each of them)
 RETRY_SECONDS = protected.RETRY_SECONDS
 PREFIX = "the protected places are not watched: "
 NOT_THERE = protected.NOT_THERE
@@ -173,7 +198,31 @@ AUDIT_REFUSED = "the audit of the file system could not be turned on (%s)"
 NO_SYSTEM = "the system's calls could not be made ready (%s)"
 NO_STATE = "the watch's own state of what it sets could not be written (%s): nothing is set"
 LEFT_MAYBE = ("the %s that held the watch's entry is not at its path of the place \"%s\": where it was moved, the entry"
-              " moved with it and is left on it")
+              " moved with it and is left on it (its record is kept and it is tried again)")
+STANDS_FOR = "its drive stands for another place (%s): what the events name of it is not the place's own"
+PAST_ENTRIES = ("it holds more than %d files and folders (ENTRIES_MAX): the system writes the entry into each of them,"
+                " which is not left without a bound" % ENTRIES_MAX)
+NOT_HELD = "it could not be held by one handle that follows no link and lets nobody rename or remove it (%s)"
+MOVED = ("its path no longer names the folder or file held (a folder above it renamed, or it moved): it is set again"
+         " at a round where its path names it")
+CHANGED = ("it, or its audit list, changed between the watch's two readings of it: nothing is set; it is tried again"
+           " at the next round")
+WAITING = ("its entry is set; the Security log is not yet read past the mark taken before it: nothing of it is told"
+           " until then")
+LOG_UNREAD = "the Security log is not read (%s): nothing of the place is told until it is read again"
+LOG_FOR_MARK = "the Security log could not be read for the mark taken before an entry is set (%s): nothing is set"
+AUDIT_UNKNOWN = ("whether the audit of the file system was turned on is not known (%s; read again: %s): its claim is"
+                 " kept and it is read again at the next round")
+AUDIT_CHANGED = ("the audit of the file system reads %d, not the %s the watch set: its setting may have become"
+                 " another's, and it is not the watch's to turn off")
+AUDIT_LEFT_SAID = ("the audit of the file system was turned on by a watch that ended without turning it off (at %s): it"
+                   " is left as it is found - its setting may have become another's - and the claim is kept and said"
+                   " at each start")
+ENDED = "the watch's feed ended: %s; no place is watched for the rest of the watch"
+ENTRY_LEFT = "the watch's entry on the protected place \"%s\" is not taken back: %s; it is kept and tried again"
+NOT_AT_PATH = "%s: its place could not be held (%s)"
+ANOTHER_AT_PATH = ("%s: another folder or file stands at its path: the one it was set on was moved, and keeps the"
+                   " entry")
 
 
 def _flat(exc):
@@ -190,6 +239,10 @@ class Fault(OSError):
     def __init__(self, call, code, more=""):
         super().__init__(code, "%s failed (error %s)%s" % (call, code, more))
         self.call, self.code = call, code
+
+
+class Stuck(Fault):
+    """C-7: the thread could not give back what it took on for a call (RevertToSelf failed): the feed ends."""
 
 
 # --- SIDs and lists (pure: tested on every system) -------------------------------------------------------------
@@ -249,6 +302,48 @@ def with_ours(data, ours):
     revision, aces = entries(data)
     at = max([i + 1 for i, a in enumerate(aces) if not a[1] & INHERITED] or [0])
     return acl(max(revision, ACL_REVISION), aces[:at] + [ours] + aces[at:])
+
+
+def inherited_entries(aces):
+    """The entries that came from above, in order."""
+    return [a for a in aces if a[1] & INHERITED]
+
+
+def read_back(control, data, after_control, after, ours, added):
+    """C-5: None where the whole list read back is the one before with the watch's entry put after its own (added)
+    - its own entries in their order, the entries from above as they were, its protection as it was - else why."""
+    if after is None:
+        return "read back, the place holds no list"
+    _, before = entries(data)
+    _, now = entries(after)
+    if own_entries(now) != own_entries(before) + ([ours] if added else []):
+        return "read back, the list's own entries are not those of before and the watch's once"
+    if inherited_entries(now) != inherited_entries(before):
+        return "read back, the entries that came from above are not those of before"
+    if (after_control ^ control) & SE_SACL_PROTECTED:
+        return "read back, the list's protection is not as it was"
+    return None
+
+
+def state_ok(doc):
+    """The watch's own state (STATE_VERSION) of its form: {"v", "audit": a claim or None, "audits_left": [claims],
+    "entries": [records]}; a claim {"before", "set", "at"}, a record of RECORD_KEYS."""
+    def claim(one):
+        return (isinstance(one, dict) and set(one) == {"before", "set", "at"} and protected._num(one["before"])
+                and (one["set"] is None or protected._num(one["set"]))
+                and (one["at"] is None or isinstance(one["at"], str)))
+
+    def record(r):
+        return (isinstance(r, dict) and set(r) == set(RECORD_KEYS) and isinstance(r["file"], bool)
+                and isinstance(r["absent"], bool) and protected.windows_path_problem(r["path"]) is None
+                and protected.label_problem(r["label"]) is None and isinstance(r["ident"], list)
+                and len(r["ident"]) == 2 and all(protected._num(x) for x in r["ident"])
+                and isinstance(r["at"], str) and (r["left"] is None or isinstance(r["left"], str)))
+    return (isinstance(doc, dict) and set(doc) == {"v", "audit", "audits_left", "entries"}
+            and doc["v"] == STATE_VERSION and (doc["audit"] is None or claim(doc["audit"]))
+            and isinstance(doc["audits_left"], list) and all(claim(one) for one in doc["audits_left"])
+            and isinstance(doc["entries"], list) and len(doc["entries"]) <= RECORDS_MAX
+            and all(record(r) for r in doc["entries"]))
 
 
 def without_ours(data, ours):
@@ -351,6 +446,16 @@ def event_fields(chunk, names=("ObjectName",)):
     return out
 
 
+def record_time(text):
+    """(the first event's record number, its SystemTime as written, None), (None, None, None) where the answer holds no
+    event, or (None, None, why) where it holds something that is no event."""
+    rid, bad = record_of(text)
+    if rid is None:
+        return None, None, bad
+    when = os_sysmon.SYSTEM_TIME.search(EVENT.search(text).group(0))
+    return rid, when.group(1) if when else None, None
+
+
 def record_of(text):
     """(the first event's record number, None), (None, None) where the answer holds no event, or (None, why) where it
     holds something that is no event."""
@@ -410,10 +515,14 @@ def oldest_args():
 
 def events_args(after, upto, cap=EVENTS_CAP):
     """The question of one round: the file events and the log's words of loss above record `after` and at or below
-    `upto`, oldest first, at most cap. Only the watch's own integers are written into it."""
+    `upto`, and the mark's own record (`after`, where it is above 0: C-7, a log cleared and filled again past it is
+    told by it), oldest first, at most cap. Only the watch's own integers are written into it."""
     ids = " or ".join("EventID=%d" % i for i in (FILE_EVENT,) + tuple(sorted(LOSS_EVENTS)))
-    query = "*[System[(%s) and EventRecordID>%d and EventRecordID<=%d]]" % (ids, int(after), int(upto))
-    return ("qe", CHANNEL, "/q:" + query, "/c:%d" % int(cap), "/f:xml")
+    query = "((%s) and EventRecordID>%d and EventRecordID<=%d)" % (ids, int(after), int(upto))
+    if int(after) > 0:   # one more in the answer: the bound is of the events, the mark's own record apart
+        query += " or EventRecordID=%d" % int(after)
+    return ("qe", CHANNEL, "/q:*[System[%s]]" % query, "/c:%d" % (int(cap) + (1 if int(after) > 0 else 0)),
+            "/f:xml")
 
 
 # --- the system, as a test replaces it ---------------------------------------------------------------------------
@@ -463,10 +572,8 @@ class System:
         self.LookupPrivilegeValueW = fn(adv, "LookupPrivilegeValueW", B, wintypes.LPCWSTR, wintypes.LPCWSTR, ptr(LUID))
         self.AdjustTokenPrivileges = fn(adv, "AdjustTokenPrivileges", B, H, B, ptr(PRIVILEGE), D, P, P)
         self.GetTokenInformation = fn(adv, "GetTokenInformation", B, H, ctypes.c_int, P, D, ptr(D))
-        self.GetNamedSecurityInfoW = fn(adv, "GetNamedSecurityInfoW", D, wintypes.LPCWSTR, ctypes.c_int, D, ptr(P),
-                                        ptr(P), ptr(P), ptr(P), ptr(P))
-        self.SetNamedSecurityInfoW = fn(adv, "SetNamedSecurityInfoW", D, wintypes.LPWSTR, ctypes.c_int, D, P, P, P, P)
         self.GetSecurityInfo = fn(adv, "GetSecurityInfo", D, H, ctypes.c_int, D, ptr(P), ptr(P), ptr(P), ptr(P), ptr(P))
+        self.SetSecurityInfo = fn(adv, "SetSecurityInfo", D, H, ctypes.c_int, D, P, P, P, P)
         self.GetSecurityDescriptorControl = fn(adv, "GetSecurityDescriptorControl", B, P, ptr(wintypes.WORD), ptr(D))
         self.IsValidAcl = fn(adv, "IsValidAcl", B, P)
         self.AuditQuerySystemPolicy = fn(adv, "AuditQuerySystemPolicy", wintypes.BOOLEAN, ptr(GUID), wintypes.ULONG,
@@ -490,6 +597,7 @@ class System:
                                                     wintypes.LPWSTR, D)
         self.helpers = os_sysmon.Helpers()
         self.invalid = ctypes.c_void_p(-1).value
+        self.stuck = None    # C-7: why this thread could not give back the token it took on for a call
 
     # the privilege, for one call alone ---------------------------------------------------------------------------
     def _error(self):
@@ -524,8 +632,10 @@ class System:
                 if not self.CloseHandle(token):
                     failed = Fault("CloseHandle", self._error())
         finally:
-            if not self.RevertToSelf():
-                raise Fault("RevertToSelf", self._error(), ": this thread may still hold the privilege")
+            if not self.RevertToSelf():   # C-7 (F-11): the feed ends, every place NOT protected, said
+                self.stuck = "RevertToSelf failed (error %s): the watch's reading thread may still hold the" \
+                    " privilege to manage auditing" % self._error()
+                raise Stuck("RevertToSelf", 0, ": " + self.stuck)
             if failed is not None:
                 raise failed
 
@@ -562,16 +672,45 @@ class System:
                 raise Fault("AuditSetSystemPolicy", self._error())
         self.privileged(call)
 
-    # the audit list ------------------------------------------------------------------------------------------------
-    def audit_list(self, path):
-        """(the descriptor's control bits, the audit list's bytes or None where it has none) of a path."""
+    # the place, held (C-1) -----------------------------------------------------------------------------------------
+    def hold(self, path):
+        """One handle on the place itself (C-1): it follows no link (FILE_FLAG_OPEN_REPARSE_POINT, and BACKUP_SEMANTICS
+        so that a folder opens), its sharing lets others read and write and never delete or rename it while it is
+        held (FILE_SHARE_READ | FILE_SHARE_WRITE, no FILE_SHARE_DELETE), and it may read and set the audit list
+        (ACCESS_SYSTEM_SECURITY, with READ_CONTROL and FILE_READ_ATTRIBUTES): opened under the privilege. The caller
+        gives it back (release). FileNotFoundError where the place is not there; Fault otherwise (32: another holds
+        it so that it may be removed)."""
+        def call():
+            handle = self.CreateFileW(path, 0x01000000 | 0x20000 | 0x80, 0x1 | 0x2, None, 3, 0x00200000 | 0x02000000,
+                                      None)
+            if handle is None or handle == self.invalid:
+                code = self._error()
+                if code in NOT_FOUND:
+                    raise FileNotFoundError(code, "not there")
+                raise Fault("CreateFileW", code)
+            return handle
+        return self.privileged(call)
+
+    def release(self, handle):
+        if not self.CloseHandle(handle):
+            raise Fault("CloseHandle", self._error())
+
+    def held_ident(self, handle):
+        """(attributes, (volume, index)) of what the held handle names."""
+        info = self._info(handle)
+        return int(info.dwFileAttributes), (int(info.dwVolumeSerialNumber),
+                                            (int(info.nFileIndexHigh) << 32) | int(info.nFileIndexLow))
+
+    def held_list(self, handle):
+        """(the descriptor's control bits, the audit list's bytes or None where it has none), read through the held
+        handle (GetSecurityInfo, SACL_SECURITY_INFORMATION), under the privilege; what the system gave is freed."""
         c = self.c
 
         def call():
             sacl, sd = c.c_void_p(), c.c_void_p()
-            code = self.GetNamedSecurityInfoW(path, 1, 0x8, None, None, None, c.byref(sacl), c.byref(sd))
+            code = self.GetSecurityInfo(handle, 1, 0x8, None, None, None, c.byref(sacl), c.byref(sd))
             if code != 0:   # SE_FILE_OBJECT, SACL_SECURITY_INFORMATION
-                raise Fault("GetNamedSecurityInfoW", code)
+                raise Fault("GetSecurityInfo", code)
             try:
                 control, revision = self.w.WORD(), self.w.DWORD()
                 if not self.GetSecurityDescriptorControl(sd, c.byref(control), c.byref(revision)):
@@ -580,7 +719,7 @@ class System:
                 if sacl.value:
                     size = c.c_uint16.from_address(sacl.value + 2).value
                     if size < ACL_HEAD.size:
-                        raise Fault("GetNamedSecurityInfoW", 0, ": an audit list of %d bytes" % size)
+                        raise Fault("GetSecurityInfo", 0, ": an audit list of %d bytes" % size)
                     data = c.string_at(sacl.value, size)
                 return int(control.value), data
             finally:
@@ -588,20 +727,39 @@ class System:
                     raise Fault("LocalFree", self._error())
         return self.privileged(call)
 
-    def set_audit_list(self, path, data, protect):
-        """The path's audit list set to these bytes (SACL_SECURITY_INFORMATION and its protection as asked), the
-        system writing what it inherits into what is inside (SetNamedSecurityInfoW)."""
+    def set_held_list(self, handle, data, protect):
+        """The held place's audit list set to these bytes - or to none at all, where data is None - through the held
+        handle (SetSecurityInfo, SACL_SECURITY_INFORMATION and its protection as asked), under the privilege; the
+        system writes what it inherits into what is inside (read by the rig)."""
         c = self.c
-        buf = c.create_string_buffer(bytes(data), len(data))
-        if not self.IsValidAcl(buf):
-            raise Fault("IsValidAcl", 0, ": the list made is not one the system takes")
+        buf = None
+        if data is not None:
+            buf = c.create_string_buffer(bytes(data), len(data))
+            if not self.IsValidAcl(buf):
+                raise Fault("IsValidAcl", 0, ": the list made is not one the system takes")
         info = 0x8 | (0x40000000 if protect else 0x10000000)   # SACL_, PROTECTED_SACL_ / UNPROTECTED_SACL_SECURITY_INFO
 
         def call():
-            code = self.SetNamedSecurityInfoW(c.create_unicode_buffer(path), 1, info, None, None, None, buf)
+            code = self.SetSecurityInfo(handle, 1, info, None, None, None, buf)
             if code != 0:
-                raise Fault("SetNamedSecurityInfoW", code)
+                raise Fault("SetSecurityInfo", code)
         self.privileged(call)
+
+    @staticmethod
+    def count(path, most):
+        """C-6: the files and folders inside a folder, counted no further than most + 1, no link or reparse point
+        followed into."""
+        n, folders = 0, [path]
+        while folders:
+            with os.scandir(folders.pop()) as listing:
+                for entry in listing:
+                    n += 1
+                    if n > most:
+                        return n
+                    if entry.is_dir(follow_symlinks=False) and not getattr(
+                            entry.stat(follow_symlinks=False), "st_file_attributes", 0) & REPARSE:
+                        folders.append(entry.path)
+        return n
 
     # the disk ------------------------------------------------------------------------------------------------------
     def attributes(self, path):
@@ -753,17 +911,18 @@ class System:
 # --- the feed: one per watch --------------------------------------------------------------------------------------
 class Feed:
     """The watch's side on Windows, one per watch, with the face of protected.Feed: round() from the reader's thread
-    (its dict: "file", "places", "reaches", "episode", "counts", "left", "changed", "gone", and "holes": [(label or
-    None, kind, words)], each a hole of the result said by the watch), close() from any thread. path: the places
-    file; system: the System (a test's), or None: one made at the first round that names a place, by make()."""
+    (its dict: "file", "places", "reaches", "episode", "counts", "left", "changed", "gone", "said", and "holes":
+    [(label or None, kind, words)], each a hole of the result said by the watch), close() from any thread. path: the
+    places file; system: the System (a test's), or None: one made at the first round that needs it, by make()."""
 
     SECTION = "PROTECTED PATHS (Windows; ADR-0014):"
-    HOW = ("an audit entry of the watch's own on each place, and the Security log's file events read each round by"
-           " wevtutil; it tells, it refuses nothing")
+    HOW = ("an audit entry of the watch's own on each place, set and read back through one held handle, and the"
+           " Security log's file events read each round by wevtutil; it tells, it refuses nothing")
     WHO = "the watch's reading"
     UNREAD_WHAT = "event(s) of the Security log"
     STOP_WORDS = "the protected places at the stop: %s"
-    COUNT_KEYS = ("read", "named", "others", "own", "cut", "mark", "audit", "entries", "not_seen")
+    COUNT_KEYS = ("read", "named", "others", "own", "cut", "mark", "audit", "entries", "left", "audits_left",
+                  "not_seen")
     JUDGED = ("judged: a reach of a protected place (read, written, appended, an entry removed, removed or renamed - a"
               " folder's read is a listing, its written a file put in it, its appended a folder made in it; a rename"
               " is told as removed or renamed of the old name and written of the folder) by a process of a tree the"
@@ -771,9 +930,11 @@ class Feed:
               " with Sysmon a child its events 1 tell - is a line of the tree's own (source os, tool file) and"
               " PROTECTED-PATH (high); a reach by a process the watch's record of processes does not hold, after one"
               " round's wait, is a line of the record and PROTECTED-PATH-UNPLACED; a reach by a process of no tree"
-              " the watch holds is not kept; an event that names no place is read no further. Not judged: a name the"
-              " event gives that mixes short and long names, or that reaches the place through a hard link or a"
-              " junction outside it; a file inside whose audit list takes nothing from the place's; a short process"
+              " the watch holds is not kept; an event that names no place is read no further. A place is watched only"
+              " once the log has been read past a mark taken before its entry was set, and NOT protected while the"
+              " log is not read. Not judged: a name the event gives that mixes short and long names, that folds"
+              " outside ASCII otherwise than the language folds it, or that reaches the place through a hard link or"
+              " a junction outside it; a file inside whose audit list takes nothing from the place's; a short process"
               " that ended before the round where no Sysmon tells its start (not placed, said). Each reach's time is"
               " the log's; nothing here refuses an open (D-1)")
 
@@ -783,17 +944,20 @@ class Feed:
         self.system, self.make, self.system_why = system, make or System, None
         self.timeout = LOG_SECONDS if timeout is None else timeout
         self.lock = threading.Lock()
-        self.closed = None
+        self.closed = self.ended = None
         self.ident = self.problem = None
         self.read_once, self.gone = False, []
         self.places = []
-        self.did = {"audit": None, "entries": {}}   # what this watch set on the machine, kept in STATE_NAME
+        self.claim = None            # C-3: this run's own claim on the audit: {"before", "set", "at", "known"}
+        self.audits_left = []        # C-3: the claims of watches that ended without undoing: never undone, kept, said
+        self.records = []            # C-2, C-5: each entry set and not yet taken back, with the identity it was set on
         self.left_read = False
         self.audit = None            # the subcategory's success: True, False, or None not read
         self.audit_why = None
-        self.mine = None             # the watch's own user's SID text (A-6), read once
-        self.mark = None             # the Security log's record the next reading starts above
         self.audit_taken = False     # E4: another turned it off after this watch saw it on: not turned on again
+        self.mine = None             # the watch's own user's SID text (A-6), read once
+        self.mark = self.mark_time = None   # the Security log's record the next reading starts above, and its time
+        self.log_why = None          # C-4: why the log was not read this round (None: read, or nothing to read)
         self.holes, self.said = [], []
         self.since = None
         self.cut_last = False
@@ -829,6 +993,14 @@ class Feed:
 
     def _hole(self, label, kind, text):
         self.holes.append((label, kind, text))
+
+    def _stuck(self):
+        """C-7: where the thread could not give back what it took on for a call, the feed ends."""
+        why = getattr(self.system, "stuck", None) if self.system is not None else None
+        if why and self.ended is None:
+            self.ended = ENDED % words(why)
+            self._hole(None, "ended", self.ended)
+        return self.ended
 
     # the places file and the watch's own state (A-6) ------------------------------------------------------------
     def read_judged(self, path, most):
@@ -907,24 +1079,34 @@ class Feed:
                 now.append(old)
                 continue
             now.append({"label": p["label"], "path": p["path"], "key": key, "state": protected.NOT_PROTECTED,
-                        "why": "not set yet", "since": self._stamp(), "file": None, "set": False, "ident": None,
-                        "prefixes": [plain(p["path"]).lower()], "retry_at": None, "held": False})
+                        "why": "not set yet", "since": self._stamp(), "file": None, "set": False, "record": None,
+                        "ident": None, "prefixes": [plain(p["path"]).lower()], "retry_at": None, "held": False,
+                        "mark": None, "marked": False, "ready": False})
         self.places = now
         return before != [(p["label"], p["key"]) for p in self.places]
 
+    def _state_doc(self):
+        return {"v": STATE_VERSION, "audit": None if self.claim is None else {
+                    k: self.claim[k] for k in ("before", "set", "at")},
+                "audits_left": [dict(left) for left in self.audits_left],
+                "entries": [{k: r[k] for k in RECORD_KEYS} for r in self.records]}
+
     def _state_write(self):
         """The watch's own state written whole (a file beside it, then put in its place); why not, or None."""
-        doc = {"v": STATE_VERSION, "audit": self.did["audit"],
-               "entries": [{"path": e["path"], "file": bool(e["file"]), "label": e["label"]}
-                           for e in self.did["entries"].values()]}
         temp = self.state_path + ".new"
         try:
             with open(temp, "w", encoding="utf-8") as handle:
-                handle.write(json.dumps(doc, ensure_ascii=True, sort_keys=True))
+                handle.write(json.dumps(self._state_doc(), ensure_ascii=True, sort_keys=True))
             os.replace(temp, self.state_path)
         except OSError as exc:
             return words(exc.strerror or _flat(exc))
         return None
+
+    def _state_written(self):
+        why = self._state_write()
+        if why:
+            self._hole(None, "state", "the watch's own state could not be written (%s): what it set may not be"
+                       " remembered by a watch after it" % why)
 
     def _state_read(self):
         """The state a watch before this one left (what it set and did not take back): (doc, None) or (None, why)."""
@@ -935,50 +1117,60 @@ class Feed:
             doc = json.loads(data.decode("utf-8"))
         except (UnicodeDecodeError, ValueError, RecursionError):
             return None, "it is not JSON in UTF-8"
-        ok = (isinstance(doc, dict) and set(doc) == {"v", "audit", "entries"} and doc["v"] == STATE_VERSION
-              and (doc["audit"] is None or isinstance(doc["audit"], dict) and set(doc["audit"]) == {"before"}
-                   and protected._num(doc["audit"]["before"]))
-              and isinstance(doc["entries"], list) and len(doc["entries"]) <= 4 * protected.PLACES_MAX
-              and all(isinstance(e, dict) and set(e) == {"path", "file", "label"} and isinstance(e["file"], bool)
-                      and protected.windows_path_problem(e["path"]) is None
-                      and protected.label_problem(e["label"]) is None for e in doc["entries"]))
-        return (doc, None) if ok else (None, "it is not of its form")
+        return (doc, None) if state_ok(doc) else (None, "it is not of its form")
 
     def _left_behind(self):
-        """At the first round: what a watch before this one set and did not take back (it died) - its entries on
-        places not named now removed, those named now taken as this watch's own; its audit turned off where no place
-        is named, else taken as this watch's to turn off."""
+        """At the first round (C-2, C-3): what a watch before this one set and did not take back. Its entries are
+        this watch's to take back, each held first to the identity it was set on; its claim on the audit is never
+        undone - the setting is left as found (it may have become another's), the claim kept and said at each
+        start."""
         doc, why = self._state_read()
         if doc is None:
             self._hole(None, "state", "the watch's own state %s, of what a watch before it set, is not used (%s):"
                        " what that watch set may be left on the machine" % (words(self.state_path), why))
             return
-        named = {p["key"] for p in self.places}
-        for e in doc["entries"]:
-            key = e["path"].lower()
-            self.did["entries"][key] = {"path": e["path"], "file": e["file"], "label": e["label"]}
-            if key not in named:
-                self._remove(key, "left by a watch before this one, which did not end")
-        if doc["audit"] is not None:
-            self.did["audit"] = {"before": doc["audit"]["before"]}
-            if not self.places:
-                self._audit_back("turned on by a watch before this one, which did not end")
-        why = self._state_write()
-        if why:
-            self._hole(None, "state", "the watch's own state could not be written (%s)" % why)
+        lefts = list(doc["audits_left"]) + ([doc["audit"]] if doc["audit"] is not None else [])
+        if len(lefts) > AUDITS_LEFT_MAX:
+            self._hole(None, "audits left", "%d older claim(s) on the audit, left by watches that ended without"
+                       " undoing, are past the bound of %d kept: forgotten" % (len(lefts) - AUDITS_LEFT_MAX,
+                                                                              AUDITS_LEFT_MAX))
+            lefts = lefts[-AUDITS_LEFT_MAX:]
+        self.audits_left = [dict(left) for left in lefts]
+        for left in self.audits_left:
+            self.said.append(AUDIT_LEFT_SAID % words(left.get("at") or "a time not kept"))
+        self.records = [dict(r, key=r["path"].lower(), retry_at=None) for r in doc["entries"]]
+        self._state_written()
 
-    # the audit policy (decision 4, E1) -------------------------------------------------------------------------
+    # the audit policy (decision 4, E1, C-2, C-3) ---------------------------------------------------------------
     def _audit_read(self):
+        """The subcategory's setting read; this run's claim held to it: an outcome not known is settled by it, and a
+        reading that is not what the watch set gives the claim up (it is not the watch's to turn off then)."""
         try:
             value = self.system.audit_policy()
         except Exception as exc:
             self.audit, self.audit_why = None, "the audit policy could not be read (%s)" % words(_flat(exc))
             return None
         self.audit, self.audit_why = bool(value & SUCCESS), None
+        claim = self.claim
+        if claim is not None:
+            if not claim["known"]:
+                if value & SUCCESS:
+                    claim.update(known=True, set=int(value))
+                    self.said.append("the audit of the file system read on: the watch's turning took (it is turned"
+                                     " off at the end)")
+                else:
+                    self.claim = None
+                    self.said.append("the audit of the file system read off: the watch's turning did not take")
+                self._state_written()
+            elif value != claim["set"]:
+                self.claim = None
+                self.said.append(AUDIT_CHANGED % (value, claim["set"]))
+                self._state_written()
         return value
 
     def _audit_on(self):
-        """None where the subcategory's success is on (turned on here where it was off, remembered first), else why."""
+        """None where the subcategory's success is on (turned on here where it was off, its claim kept first), else
+        why. C-2: where it is not known whether the turning took, the claim is kept and the setting read again."""
         value = self._audit_read()
         if value is None:
             return self.audit_why
@@ -986,59 +1178,78 @@ class Feed:
             return None
         if self.audit_taken:
             return AUDIT_OFF
-        self.did["audit"] = {"before": int(value)}
+        self.claim = {"before": int(value), "set": None, "at": self._stamp(), "known": False}
         why = self._state_write()
         if why:
-            self.did["audit"] = None
+            self.claim = None
             return NO_STATE % why
+        failed = None
         try:
             self.system.set_audit_policy((value & FAILURE) | SUCCESS)
-            back = self.system.audit_policy()
         except Exception as exc:
-            back, failed = None, words(_flat(exc))
-        else:
-            failed = None if back & SUCCESS else "read back off: an organisation's own policy may be above it"
-        if failed:
-            self.did["audit"] = None
-            self._state_write()
-            self.audit = False
-            return AUDIT_REFUSED % failed
-        self.audit = True
-        self.said.append("the audit of the file system turned on by the watch (it was off; it is turned off at the"
-                         " end)")
-        return None
+            failed = words(_flat(exc))
+        try:
+            back = self.system.audit_policy()
+        except Exception as exc:   # not known: the claim is kept, and read again at the next round
+            return AUDIT_UNKNOWN % (failed or "it was asked", words(_flat(exc)))
+        if back & SUCCESS:
+            self.claim.update(known=True, set=int(back))
+            self._state_written()
+            self.audit = True
+            self.said.append("the audit of the file system turned on by the watch (it was off; it is turned off at the"
+                             " end, where every reading since shows what the watch set)")
+            return None
+        self.claim = None
+        self._state_written()
+        self.audit = False
+        return AUDIT_REFUSED % (failed or "read back off: an organisation's own policy may be above it")
 
     def _audit_back(self, why):
-        """The subcategory's success turned off again, the failure setting left as it is now, where this watch (or
-        the one before it) turned it on; said, or a hole."""
-        did = self.did["audit"]
-        if did is None:
+        """C-3: the subcategory's success turned off again - the failure setting left as it is now - only by the run
+        that turned it on and only where every reading since showed what it set; C-2: what could not be done is kept
+        and tried again, and said."""
+        claim = self.claim
+        if claim is None:
             return
-        self.did["audit"] = None
         try:
             value = self.system.audit_policy()
-            if value & SUCCESS and not did["before"] & SUCCESS:
-                self.system.set_audit_policy((value & FAILURE) or NONE)
-                if self.system.audit_policy() & SUCCESS:
-                    raise Fault("AuditSetSystemPolicy", 0, ": read back still on")
-                self.said.append("the audit of the file system turned off again (%s)" % why)
-            else:
-                self.said.append("the audit of the file system was already off (%s): nothing was turned" % why)
         except Exception as exc:
-            self._hole(None, "audit back", "the audit of the file system, which the watch turned on, could not be"
-                       " turned off again (%s): it is left on" % words(_flat(exc)))
-        why = self._state_write()
-        if why:
-            self._hole(None, "state", "the watch's own state could not be written (%s)" % why)
+            self._hole(None, "audit back", "the audit of the file system, which the watch turned on, could not be read"
+                       " to be turned off (%s): its claim is kept and it is tried again" % words(_flat(exc)))
+            return
+        if not value & SUCCESS:
+            self.claim = None
+            self.said.append("the audit of the file system was already off (%s): nothing was turned" % why)
+        elif claim["known"] and value != claim["set"]:
+            self.claim = None
+            self.said.append(AUDIT_CHANGED % (value, claim["set"]))
+        else:
+            failed = None
+            try:
+                self.system.set_audit_policy((value & FAILURE) or NONE)   # NONE: off; 0 would leave it unchanged
+            except Exception as exc:
+                failed = words(_flat(exc))
+            try:
+                back = self.system.audit_policy()
+            except Exception as exc:
+                back, failed = SUCCESS, "%s; read back: %s" % (failed or "asked", words(_flat(exc)))
+            if back & SUCCESS:
+                self._hole(None, "audit back", "the audit of the file system, which the watch turned on, could not be"
+                           " turned off again (%s): its claim is kept and it is tried again; where the watch ends"
+                           " first it is left on and said by every watch after it" % (failed or "read back on"))
+                return
+            self.claim = None
+            self.said.append("the audit of the file system turned off again (%s)" % why)
+        self._state_written()
 
-    # the entry (E2) --------------------------------------------------------------------------------------------
+    # the place (C-1, C-5, C-6) -------------------------------------------------------------------------------------
     def _set(self, place, why, retry=False, keep=False):
-        with_state = place["state"] != protected.NOT_PROTECTED or place["why"] != why
+        changed = place["state"] != protected.NOT_PROTECTED or place["why"] != why
         place.update(state=protected.NOT_PROTECTED, why=why, retry_at=self._now() + RETRY_SECONDS if retry else None)
-        if with_state:
+        if changed:
             place["since"] = self._stamp()
         if not keep:
-            place["set"] = False
+            place.update(set=False, record=None, ready=False, mark=None, marked=False)
 
     def _watched(self, place):
         if place["state"] != protected.WATCHED:
@@ -1046,13 +1257,14 @@ class Feed:
         place["retry_at"] = None
 
     def _overlap(self, place):
-        mine = place["prefixes"][0] + "\\"
+        """C-7: the label of an earlier place this one lies inside, or holds, in any form of their names."""
+        mine = [x + "\\" for x in place["prefixes"]]
         for other in self.places:
             if other is place:
                 return None
-            theirs = other["prefixes"][0] + "\\"
-            if mine.startswith(theirs) or theirs.startswith(mine):
-                return other["label"]
+            for theirs in (x + "\\" for x in other["prefixes"]):
+                if any(m.startswith(theirs) or theirs.startswith(m) for m in mine):
+                    return other["label"]
         return None
 
     def _walk(self, path):
@@ -1072,16 +1284,41 @@ class Feed:
                 raise protected.NotPlace(NOT_THERE % "a part above it is not a folder", soft=True)
         return got
 
+    def _at_path(self, path, ident):
+        """C-1: the path, walked again with no link followed, names the very folder or file held (its identity)."""
+        try:
+            self._walk(path)
+            got = self.system.ident(path)
+        except (protected.NotPlace, OSError):
+            return False
+        return got[1] == ident and not got[0] & REPARSE
+
+    def _read_held(self, handle, ident):
+        """(control, the list's bytes) of the held place, its identity held first; NotPlace where it is not the one."""
+        attrs, now = self.system.held_ident(handle)
+        if attrs & REPARSE or now != ident:
+            raise protected.NotPlace(CHANGED)
+        return self.system.held_list(handle)
+
+    def _mark_now(self):
+        """(the newest record of the log, its time) now, or raises Fault with why it could not be read (C-4)."""
+        text, failed = self.system.log(newest_args(), self.timeout)
+        if failed is not None:
+            raise Fault("wevtutil", 0, ": " + words(failed))
+        rid, when, bad = record_time(text)
+        if bad is not None:
+            raise Fault("wevtutil", 0, ": " + words(bad))
+        return rid or 0, when
+
     def _protect(self, place):
-        """E2: the place checked, the audit on, its entry set and read back; or NOT protected, said."""
+        """E2, C-1, C-5, C-6: the place checked, its list read and judged through a held handle, the audit on, a mark
+        of the log taken, its record kept, the list read again through a held handle, its entry set and the whole
+        list read back, the path held to the handle's identity; or NOT protected, said, nothing left on it."""
         path = place["path"]
         if drive_root(path):
             return self._set(place, A_ROOT)
         if share(path):
             return self._set(place, ON_A_SHARE % "a path of a server's")
-        other = self._overlap(place)
-        if other is not None:
-            return self._set(place, OVERLAP % words(other, protected.LABEL_MAX))
         try:
             facts = self.system.facts(path)
         except Exception as exc:
@@ -1092,161 +1329,269 @@ class Feed:
             return self._set(place, DRIVE_KIND % facts["type"])
         if not (facts.get("flags") or 0) & PERSISTENT_ACLS:
             return self._set(place, NO_LISTS % words(facts.get("fs") or "not named", 40))
-        try:
-            attributes = self._walk(path)
-            got = self.system.ident(path)
-        except protected.NotPlace as exc:
-            return self._set(place, str(exc))
-        except FileNotFoundError:
-            return self._set(place, NOT_THERE % "ERROR_FILE_NOT_FOUND")
-        except OSError as exc:
-            return self._set(place, NOT_THERE % words(exc.strerror or _flat(exc)), retry=True)
-        if got[0] & REPARSE:
-            return self._set(place, A_LINK % "a reparse point")
-        place["file"] = not attributes & DIRECTORY
-        ours = ACE_FILE if place["file"] else ACE_FOLDER
+        device = facts.get("device") or ""
+        if not device.startswith("\\Device\\"):   # C-7 (F-14): a substituted drive, or one not read
+            return self._set(place, STANDS_FOR % ("a substituted drive" if device else "what it stands for not read"))
         prefixes = [plain(path).lower()]
-        for extra in (facts.get("long"), facts.get("short"),
-                      (facts.get("device") or "") + path[2:] if facts.get("device") else None,
+        for extra in (facts.get("long"), facts.get("short"), device + path[2:],
                       (facts.get("volume") or "").rstrip("\\") + path[2:] if facts.get("volume") else None):
             if extra and plain(extra).lower() not in prefixes:
                 prefixes.append(plain(extra).lower())
         place["prefixes"] = prefixes
-        why = self._audit_on()
-        if why:
-            return self._set(place, why, retry=True)
+        other = self._overlap(place)
+        if other is not None:
+            return self._set(place, OVERLAP % words(other, protected.LABEL_MAX))
         try:
-            control, data = self.system.audit_list(path)
-            _, aces = entries(data)
+            attributes = self._walk(path)
+        except protected.NotPlace as exc:
+            return self._set(place, str(exc))
+        place["file"] = not attributes & DIRECTORY
+        ours = ACE_FILE if place["file"] else ACE_FOLDER
+        if not place["file"]:   # C-6: the system writes the entry into each thing inside: a named bound
+            try:
+                inside = self.system.count(path, ENTRIES_MAX)
+            except Exception as exc:
+                return self._set(place, "what is inside it could not be counted (%s)" % words(_flat(exc)), retry=True)
+            if inside > ENTRIES_MAX:
+                return self._set(place, PAST_ENTRIES, retry=True)
+        # the first hold: the list read and judged before anything is turned on (C-5)
+        try:
+            handle = self.system.hold(path)
         except FileNotFoundError:
             return self._set(place, NOT_THERE % "ERROR_FILE_NOT_FOUND")
         except Exception as exc:
+            return self._set(place, NOT_HELD % words(_flat(exc)), retry=True)
+        try:
+            attrs, ident = self.system.held_ident(handle)
+            if attrs & REPARSE:
+                return self._set(place, A_LINK % "a reparse point")
+            if not self._at_path(path, ident):
+                return self._set(place, MOVED)
+            control, data = self.system.held_list(handle)
+            _, aces = entries(data)
+        except Exception as exc:
             return self._set(place, NOT_SET % words(_flat(exc)), retry=True)
+        finally:
+            self._release(handle)
         foreign = [a[0] for a in aces if a[0] in OTHER_KINDS]
         if foreign:
             return self._set(place, OTHER_KIND % foreign[0])
         before = own_entries(aces)
+        record = None
         if ours in before:
-            if place["key"] in self.did["entries"]:   # a watch before this one set it, and this place is named now
-                place.update(set=True, ident=got[1])
-                self._watched(place)
-                self.said.append('the protected place "%s": its entry, set by a watch before this one, taken as this'
-                                 " watch's own" % words(place["label"], protected.LABEL_MAX))
-                return None
-            return self._set(place, NOT_OURS)
-        if self.mark is None:
-            self._mark_now()
-        self.did["entries"][place["key"]] = {"path": path, "file": place["file"], "label": place["label"]}
+            record = next((r for r in self.records if r["key"] == place["key"] and tuple(r["ident"]) == ident), None)
+            if record is None:
+                return self._set(place, NOT_OURS)
+        why = self._audit_on()   # C-5: only once the list is judged
+        if why:
+            return self._set(place, why, retry=True)
+        if record is not None:   # set by a watch before this one, on this very place: taken as this watch's own
+            try:
+                mark = self._mark_now()
+            except Exception as exc:
+                return self._set(place, LOG_FOR_MARK % words(_flat(exc)))
+            self._marked_from(mark)
+            place.update(set=True, record=record, ident=ident, mark=mark[0], marked=False, ready=True)
+            record.update(left=None, retry_at=None)
+            self.said.append('the protected place "%s": its entry, set by a watch before this one on this very %s,'
+                             " taken as this watch's own" % (words(place["label"], protected.LABEL_MAX),
+                                                              "file" if place["file"] else "folder"))
+            return None
+        try:   # C-4: the mark is taken before the entry is set
+            mark = self._mark_now()
+        except Exception as exc:
+            return self._set(place, LOG_FOR_MARK % words(_flat(exc)))
+        self._marked_from(mark)
+        record = {"path": path, "key": place["key"], "file": place["file"], "label": place["label"],
+                  "ident": list(ident), "absent": data is None, "at": self._stamp(), "left": None, "retry_at": None}
+        self.records.append(record)
         why = self._state_write()
         if why:
-            del self.did["entries"][place["key"]]
+            self.records.remove(record)
             return self._set(place, NO_STATE % why, retry=True)
+        # the second hold: read again, set, read back, the path held to the handle (C-1, C-5)
         try:
-            self.system.set_audit_list(path, with_ours(data, ours), bool(control & SE_SACL_PROTECTED))
-            _, after = entries(self.system.audit_list(path)[1])
-            mine = own_entries(after)
-            if [a for a in mine if a != ours] != [a for a in before if a != ours] or mine.count(ours) != 1:
-                raise Fault("SetNamedSecurityInfoW", 0, ": read back, the list's own entries are not those of before"
-                            " and the watch's own once")
-        except Exception as exc:   # taken off again where it was set and not read back as asked
-            self._remove(place["key"], "its setting was not read back as asked")
-            return self._set(place, NOT_SET % words(_flat(exc)), retry=True)
-        place.update(set=True, ident=got[1])
-        self._watched(place)
+            handle = self.system.hold(path)
+        except Exception as exc:
+            self.records.remove(record)
+            self._state_written()
+            return self._set(place, NOT_HELD % words(_flat(exc)), retry=True)
+        try:
+            try:
+                again = self._read_held(handle, ident)
+            except protected.NotPlace:
+                self.records.remove(record)
+                self._state_written()
+                return self._set(place, CHANGED)
+            if again != (control, data):
+                self.records.remove(record)
+                self._state_written()
+                return self._set(place, CHANGED)
+            asked = None
+            try:
+                self.system.set_held_list(handle, with_ours(data, ours), bool(control & SE_SACL_PROTECTED))
+            except Exception as exc:   # C-2: whether it took is not known: read again below
+                asked = words(_flat(exc))
+            try:
+                after_control, after = self._read_held(handle, ident)
+                problem = read_back(control, data, after_control, after, ours, True)
+            except Exception as exc:
+                problem = "read back: %s" % words(_flat(exc))
+            if problem is None and not self._at_path(path, ident):
+                problem = "its path no longer names the folder or file held"
+            if problem is not None or asked is not None:
+                self._take_back(handle, record, "its setting was not as asked (%s)" % (problem or asked))
+                return self._set(place, NOT_SET % (problem or asked), retry=True)
+        finally:
+            self._release(handle)
+        place.update(set=True, record=record, ident=ident, mark=mark[0], marked=False, ready=True)
         return None
 
-    def _remove(self, key, why):
-        """The watch's entry taken off the path it was set on (the last of its form among the path's own entries),
-        read back; said, or a hole. The state forgets it either way: what could not be taken off is said."""
-        e = self.did["entries"].get(key)
-        if e is None:
-            return
-        ours = ACE_FILE if e["file"] else ACE_FOLDER
-        name = 'the protected place "%s"' % words(e["label"], protected.LABEL_MAX)
+    def _release(self, handle):
         try:
-            control, data = self.system.audit_list(e["path"])
-            new, found = without_ours(data, ours)
-            if not found:
-                self.said.append("the watch's entry on %s was already gone (%s)" % (name, why))
-            else:
-                _, aces = entries(data)
-                self.system.set_audit_list(e["path"], new, bool(control & SE_SACL_PROTECTED))
-                _, after = entries(self.system.audit_list(e["path"])[1])
-                left = own_entries(aces)
-                left.reverse()
-                left.remove(ours)
-                left.reverse()
-                if own_entries(after) != left:
-                    raise Fault("SetNamedSecurityInfoW", 0, ": read back, the list's own entries are not those of"
-                                " before without the watch's")
-                self.said.append("the watch's entry removed from %s (%s)" % (name, why))
-        except FileNotFoundError:
-            self._hole(e["label"], "entry left", "the watch's entry on %s could not be removed: it is not there (%s);"
-                       " where it was moved, the entry is left on it" % (name, why))
+            self.system.release(handle)
         except Exception as exc:
-            self._hole(e["label"], "entry left", "the watch's entry on %s could not be removed (%s; %s): it is left on"
-                       " it" % (name, words(_flat(exc)), why))
-        del self.did["entries"][key]
-        failed = self._state_write()
-        if failed:
-            self._hole(None, "state", "the watch's own state could not be written (%s)" % failed)
+            self._hole(None, "handle", "a handle the watch held on a place could not be given back (%s)" %
+                       words(_flat(exc)))
+
+    def _take_back(self, handle, record, why):
+        """The watch's entry taken off the held place (the last of its form among its own entries), and the whole
+        list read back as it was before it was set; where the place had no list, none. The record goes where this is
+        done; else it is kept, said, and tried again (C-2)."""
+        ours = ACE_FILE if record["file"] else ACE_FOLDER
+        ident = tuple(record["ident"])
+        try:
+            control, data = self._read_held(handle, ident)
+            new, found = without_ours(data, ours)
+            if found:
+                _, aces = entries(data)
+                rest = own_entries(entries(new)[1])
+                target = None if record["absent"] and not entries(new)[1] else new
+                asked = None
+                try:
+                    self.system.set_held_list(handle, target, bool(control & SE_SACL_PROTECTED))
+                except Exception as exc:   # C-2: not known: read again
+                    asked = words(_flat(exc))
+                after_control, after = self._read_held(handle, ident)
+                if target is None and after is not None and ours in own_entries(entries(after)[1]):
+                    # none could not be set: the entry is still taken off, the list left empty, and that said
+                    self.system.set_held_list(handle, new, bool(control & SE_SACL_PROTECTED))
+                    self._hole(record["label"], "list left empty", 'the protected place "%s" had no audit list and is'
+                               " left with an empty one: none could not be set back (%s)" % (
+                                   words(record["label"], protected.LABEL_MAX), asked or "read back"))
+                    target = new
+                    after_control, after = self._read_held(handle, ident)
+                if target is None and after is not None:
+                    raise Fault("SetSecurityInfo", 0, ": read back, the place holds a list where it had none%s" % (
+                        " (%s)" % asked if asked else ""))
+                if target is not None and (own_entries(entries(after)[1]) != rest
+                                           or inherited_entries(entries(after)[1]) != inherited_entries(aces)
+                                           or (after_control ^ control) & SE_SACL_PROTECTED):
+                    raise Fault("SetSecurityInfo", 0, ": read back, the list is not as it was before the entry%s" % (
+                        " (%s)" % asked if asked else ""))
+        except Exception as exc:
+            record.update(left="%s; %s" % (why, words(_flat(exc))), retry_at=self._now() + RETRY_SECONDS)
+            self._hole(record["label"], "entry left", ENTRY_LEFT % (words(record["label"], protected.LABEL_MAX),
+                                                                    record["left"]))
+            self._state_written()
+            return False
+        self.records.remove(record)
+        self._state_written()
+        self.said.append('the watch\'s entry on the protected place "%s" %s (%s)' % (
+            words(record["label"], protected.LABEL_MAX), "removed" if found else "was already gone", why))
+        return True
+
+    def _remove(self, record, why):
+        """C-5: an entry of the watch's own taken back from where it was set: the place held, held to the identity
+        kept, then taken back (_take_back). Not there, or another at its path: kept, said, tried again."""
+        try:
+            handle = self.system.hold(record["path"])
+        except Exception as exc:
+            record.update(left=NOT_AT_PATH % (why, words(_flat(exc))), retry_at=self._now() + RETRY_SECONDS)
+            self._hole(record["label"], "entry left", ENTRY_LEFT % (words(record["label"], protected.LABEL_MAX),
+                                                                    record["left"]))
+            self._state_written()
+            return False
+        try:
+            attrs, ident = self.system.held_ident(handle)
+            if ident != tuple(record["ident"]) or attrs & REPARSE:
+                record.update(left=ANOTHER_AT_PATH % why, retry_at=self._now() + RETRY_SECONDS)
+                self._hole(record["label"], "entry left", ENTRY_LEFT % (words(record["label"], protected.LABEL_MAX),
+                                                                        record["left"]))
+                self._state_written()
+                return False
+            return self._take_back(handle, record, why)
+        except Exception as exc:
+            record.update(left="%s; %s" % (why, words(_flat(exc))), retry_at=self._now() + RETRY_SECONDS)
+            self._hole(record["label"], "entry left", ENTRY_LEFT % (words(record["label"], protected.LABEL_MAX),
+                                                                    record["left"]))
+            self._state_written()
+            return False
+        finally:
+            self._release(handle)
 
     def _hold(self, place):
-        """E4, at every round: a place set held to the folder or file it was set on and to its entry."""
+        """E4, at every round: a place set held by its handle to the folder or file it was set on and to its entry."""
         kind = "file" if place["file"] else "folder"
+        place["ready"] = False
         try:
-            got = self.system.ident(place["path"])
-            same = got[1] == place["ident"] and not got[0] & REPARSE
+            handle = self.system.hold(place["path"])
         except FileNotFoundError:
-            got, same = None, False
-        except OSError as exc:
-            return self._set(place, NOT_THERE % words(exc.strerror or _flat(exc)), retry=True, keep=True)
-        if not same:
-            self._hole(place["label"], "left", LEFT_MAYBE % (kind, words(place["label"], protected.LABEL_MAX)))
-            self.did["entries"].pop(place["key"], None)
-            self._state_write()
-            if got is None:
-                return self._set(place, NOT_THERE % "ERROR_FILE_NOT_FOUND")
-            self._set(place, ELSEWHERE % kind)
-            return self._protect(place)
+            self._left_elsewhere(place, kind)
+            return self._set(place, NOT_THERE % "ERROR_FILE_NOT_FOUND")
+        except Exception as exc:
+            return self._set(place, NOT_HELD % words(_flat(exc)), retry=True, keep=True)
         try:
-            _, aces = entries(self.system.audit_list(place["path"])[1])
+            attrs, ident = self.system.held_ident(handle)
+            same = ident == place["ident"] and not attrs & REPARSE
+            data = self.system.held_list(handle)[1] if same else None
         except Exception as exc:
             return self._set(place, "its audit list could not be read (%s)" % words(_flat(exc)), retry=True,
                              keep=True)
-        if (ACE_FILE if place["file"] else ACE_FOLDER) not in own_entries(aces):
-            self.did["entries"].pop(place["key"], None)
-            self._state_write()
+        finally:
+            self._release(handle)
+        if not same:
+            self._left_elsewhere(place, kind)
+            self._set(place, ELSEWHERE % kind)
+            return self._protect(place)
+        if (ACE_FILE if place["file"] else ACE_FOLDER) not in own_entries(entries(data)[1]):
+            if place["record"] in self.records:
+                self.records.remove(place["record"])   # gone: nothing of it is left to take back
+                self._state_written()
+            self._set(place, GONE)
             place["held"] = True
-            return self._set(place, GONE)
+            return None
         if self.audit is False:
             return self._set(place, AUDIT_OFF, keep=True)
         if self.audit is None:
             return self._set(place, self.audit_why or "the audit policy could not be read", keep=True)
-        self._watched(place)
+        place["ready"] = True
+        return None
+
+    def _left_elsewhere(self, place, kind):
+        """The folder or file a place's entry was set on is no longer at its path: its record is kept, said, and
+        tried again (C-2); where it was moved, the entry went with it."""
+        record = place["record"]
+        if record is not None:
+            record.update(left=LEFT_MAYBE % (kind, words(place["label"], protected.LABEL_MAX)),
+                          retry_at=self._now() + RETRY_SECONDS)
+            self._hole(place["label"], "left", record["left"])
+            self._state_written()
+        place.update(set=False, record=None)
 
     # the round -----------------------------------------------------------------------------------------------------
     def _reconcile(self):
         if self.system is None and not self.places:
             return
-        named = {p["key"] for p in self.places}
-        for key in list(self.did["entries"]):
-            if key not in named:
-                self._remove(key, "no longer named")
-        if not self.places:
-            self._audit_back("no place is named")
-            return
         if self._ready() is not None:
             for p in self.places:
                 self._set(p, self.system_why)
             return
-        before = self.audit
-        if any(p["set"] for p in self.places):
+        if self.places and (any(p["set"] for p in self.places) or self.claim is not None):
+            before = self.audit
             value = self._audit_read()
-            if value is not None and not value & SUCCESS and self.did["audit"] is not None:
-                self.did["audit"] = None   # another turned it off: not this watch's to turn off any more
-                self._state_write()
-            if before is not False and self.audit is False:
+            if value is not None and not value & SUCCESS and before is not False and \
+                    any(p["set"] for p in self.places):
                 self.audit_taken = True
                 self._hole(None, "audit off", "the audit of the file system was turned off by another: nothing of"
                            " the places is told while it is off")
@@ -1256,75 +1601,112 @@ class Feed:
                 self._hold(p)
             elif not p["held"] and (p["retry_at"] is None or now >= p["retry_at"]):
                 self._protect(p)
+        mine = {id(p["record"]) for p in self.places if p["set"] and p["record"] is not None}
+        for record in list(self.records):   # C-2: what is no longer named, or was left, is taken back, tried again
+            if id(record) in mine:
+                continue
+            if record.get("retry_at") is None or now >= record["retry_at"]:
+                self._remove(record, "no longer named" if record.get("left") is None else "tried again")
+            elif record.get("left"):
+                self._hole(record["label"], "entry left", ENTRY_LEFT % (words(record["label"], protected.LABEL_MAX),
+                                                                        record["left"]))
+        if not self.places:
+            self._audit_back("no place is named")
 
-    def _mark_now(self):
-        text, failed = self.system.log(newest_args(), self.timeout)
-        rid, bad = record_of(text) if failed is None else (None, failed)
-        if bad is not None:
-            self._hole(None, "log", "the Security log could not be read for the watch's mark (%s): it is asked again"
-                       " at the next round; a reach before it is not told" % words(bad))
-            return
-        self.mark = rid or 0
-        self.since = self.since or self._stamp()
+    def _marked_from(self, mark):
+        """The log's reading begins at the first mark taken (C-4), its own record's time held (C-7)."""
+        if self.mark is None:
+            self.mark, self.mark_time = mark
+            self.since = self.since or self._stamp()
 
     def _labels(self):
         return ", ".join('"%s"' % words(p["label"], protected.LABEL_MAX) for p in self.places) or "no place"
 
+    def _log_fault(self, kind, text):
+        self.log_why = text
+        self._hole(None, kind, text)
+
     def _read(self, out):
-        """E3, E4: the file events since the mark, read and placed in the round's reaches; the log's losses said."""
+        """E3, E4, C-4, C-7: the file events since the mark, read and placed in the round's reaches; the log's
+        losses said; log_why set where the log was not read this round."""
+        self.log_why = None
         if self.mark is None:
-            if any(p["set"] for p in self.places):
-                self._mark_now()
             return
         labels = self._labels()
         text, failed = self.system.log(newest_args(), self.timeout)
-        newest, bad = record_of(text) if failed is None else (None, failed)
+        newest, newest_time, bad = record_time(text) if failed is None else (None, None, failed)
         if bad is not None:
-            return self._hole(None, "log", "the Security log could not be read this round (%s): a reach of %s is told"
-                              " when it is read again, from record %d" % (words(bad), labels, self.mark))
-        if newest is None and self.mark == 0:   # the log holds nothing yet
+            return self._log_fault("log", "the Security log could not be read this round (%s): a reach of %s is told"
+                                   " when it is read again, from record %d" % (words(bad), labels, self.mark))
+        if newest is None and self.mark == 0:   # the log holds nothing yet: read, and nothing in it
             self.cut_last = False
-            return
+            return self._read_past()
         if newest is None or newest < self.mark:
             self._hole(None, "log cleared", "the Security log was cleared, or its numbers began again (its newest"
                        " record %s, the watch's mark %d): a reach of %s before it is not told" % (newest, self.mark,
                                                                                                   labels))
-            self.mark = 0
+            self.mark, self.mark_time = 0, None
             if newest is None:
                 return
-        after = self.mark
-        if newest > after:
+        after, after_time = self.mark, self.mark_time
+        seen_mark, top, top_time = False, None, None
+        if newest > after or after > 0:
             text, failed = self.system.log(events_args(after, newest), self.timeout)
             if failed is not None:
-                return self._hole(None, "log", "the Security log's file events could not be read this round (%s): a"
-                                  " reach of %s is told when they are read, from record %d" % (words(failed), labels,
-                                                                                                after))
-            top, count = self._take(text, out, labels)
+                return self._log_fault("log", "the Security log's file events could not be read this round (%s): a"
+                                       " reach of %s is told when they are read, from record %d" % (
+                                           words(failed), labels, after))
+            top, top_time, count, seen_mark = self._take(text, out, labels, after, after_time)
             self.cut_last = count >= EVENTS_CAP
             if self.cut_last:
                 self.counts["cut"] += 1
-            self.mark = top if self.cut_last and top is not None else newest
         else:
             self.cut_last = False
         text, failed = self.system.log(oldest_args(), self.timeout)
-        oldest, bad = record_of(text) if failed is None else (None, failed)
+        oldest, _, bad = record_time(text) if failed is None else (None, None, failed)
         if bad is not None:
-            return self._hole(None, "log oldest", "whether the Security log turned over could not be read (%s): a reach"
-                              " of %s may have been lost unsaid" % (words(bad), labels))
-        if oldest is not None and after > 0 and oldest > after + 1:
+            return self._log_fault("log oldest", "whether the Security log turned over could not be read (%s): a reach"
+                                   " of %s may have been lost unsaid" % (words(bad), labels))
+        if after > 0 and oldest is not None and oldest > after + 1:
             self._hole(None, "log turned", "the Security log turned over past the watch's mark: records %d to %d are"
                        " gone, not read: a reach of %s in them is not told" % (after + 1, oldest - 1, labels))
+        elif after > 0 and not seen_mark and (oldest is None or oldest <= after):
+            self._hole(None, "log refilled", "the Security log no longer holds the watch's mark, record %d, though it"
+                       " did not turn over past it: it was cleared and filled again; a reach of %s before it is not"
+                       " told" % (after, labels))
+        if self.cut_last and top is not None:
+            self.mark, self.mark_time = top, top_time
+        else:
+            self.mark, self.mark_time = newest, newest_time
+        self._read_past()
 
-    def _take(self, text, out, labels):
-        """Each event of one answer: a loss of the log said; a file event read no further than its object's name
-        where it names no place; else a reach. Returns (its highest record, the events)."""
-        top, count, me = None, 0, self.system.pid()
+    def _read_past(self):
+        for p in self.places:   # C-4: a place is watched once the log is read past its own mark
+            if p["set"] and p["mark"] is not None and self.mark >= p["mark"]:
+                p["marked"] = True
+
+    def _take(self, text, out, labels, after, after_time):
+        """Each event of one answer: the mark's own record held to its time (C-7); a loss of the log said; a file
+        event read no further than its object's name where it names no place; else a reach. Returns (the highest
+        record read, its time, the events, whether the mark's own record was there)."""
+        top, top_time, count, seen_mark, me = None, None, 0, False, self.system.pid()
         for m in EVENT.finditer(text or ""):
-            count += 1
             chunk = m.group(0)
             rid = os_sysmon.RECORD_ID.search(chunk)
             rid = int(rid.group(1)) if rid else None
-            top = rid if rid is not None and (top is None or rid > top) else top
+            when_text = os_sysmon.SYSTEM_TIME.search(chunk)
+            when_text = when_text.group(1) if when_text else None
+            if rid is None or rid != after:
+                count += 1
+            if rid is not None and rid == after:
+                seen_mark = True
+                if after_time is not None and when_text != after_time:
+                    self._hole(None, "log refilled", "the Security log's record %d, the watch's mark, now holds another"
+                               " event: the log was cleared and filled again past it; a reach of %s before it is"
+                               " not told" % (after, labels))
+                continue
+            if rid is not None and (top is None or rid > top):
+                top, top_time = rid, when_text
             eid = EVENT_ID.search(chunk)
             eid = int(eid.group(1)) if eid else None
             self.counts["read"] += 1
@@ -1345,8 +1727,7 @@ class Feed:
                 continue
             place, rest = hit
             got = event_fields(chunk, ("ProcessId", "ProcessName", "AccessMask"))
-            when = os_sysmon.SYSTEM_TIME.search(chunk)
-            when = logged(when.group(1)) if when else None
+            when = logged(when_text) if when_text else None
             pid = int(got["ProcessId"], 16) if HEX.match(got.get("ProcessId") or "") else None
             mask = int(got["AccessMask"], 16) if HEX.match(got.get("AccessMask") or "") else None
             if pid is None or when is None or mask is None:
@@ -1363,7 +1744,7 @@ class Feed:
             out["reaches"].append({"at": protected.stamp(when), "boot": None, "pid": pid, "label": place["label"],
                                    "path": name, "kind": self._kind(place, rest), "done": done_of(mask),
                                    "image": words(image, 80) if image else None, "time_from": "logged"})
-        return top, count
+        return top, top_time, count, seen_mark
 
     def _kind(self, place, rest):
         if rest == "" or rest.startswith(":"):
@@ -1376,21 +1757,44 @@ class Feed:
     def _unread(self, why):
         self.counts["unread"][why] = self.counts["unread"].get(why, 0) + 1
 
+    def _states(self):
+        """C-4: a place set and held is watched only where the log was read this round past its mark; while the log
+        is not read, NOT protected, by its label, for as long as that stands."""
+        for p in self.places:
+            if not (p["set"] and p["ready"]):
+                continue
+            if self.log_why:
+                self._set(p, LOG_UNREAD % words(self.log_why), keep=True)
+            elif p["marked"]:
+                self._watched(p)
+            else:
+                self._set(p, WAITING, keep=True)
+
     def _counts(self):
         audit = ("not read" if self.audit is None else "off" if not self.audit else
-                 "on, turned on by the watch" if self.did["audit"] is not None else "on, as it was found")
+                 "on, turned on by the watch" if self.claim is not None else "on, as it was found")
         return {"since": self.since, "lost": {"count": 0}, "beyond": {}, "not_seen": {},
                 "unread": dict(self.counts["unread"]), "read": self.counts["read"], "named": self.counts["named"],
                 "others": self.counts["others"], "own": self.counts["own"], "cut": self.counts["cut"],
-                "mark": self.mark, "audit": audit, "entries": len(self.did["entries"])}
+                "mark": self.mark, "audit": audit, "entries": len(self.records),
+                "left": sum(1 for r in self.records if r.get("left")), "audits_left": len(self.audits_left)}
 
     @staticmethod
     def counts_words(counts):
         return ("  the watch's reading: events of the Security log read %s (naming a place %s; naming none, read no"
                 " further %s; its own %s); reads cut at their bound of %d, read on at the next round: %s; the mark:"
-                " record %s; the audit of the file system: %s; entries of the watch's own set: %s" % tuple(
+                " record %s; the audit of the file system: %s; entries of the watch's own on the machine: %s, of"
+                " them left and tried again: %s; claims on the audit left by watches that ended without undoing,"
+                " never undone: %s" % tuple(
                     counts.get(k) if k else EVENTS_CAP for k in ("read", "named", "others", "own", None, "cut", "mark",
-                                                                 "audit", "entries")))
+                                                                 "audit", "entries", "left", "audits_left")))
+
+    def _out(self, out, changed):
+        out.update(file=self.problem, changed=changed, gone=self.gone, holes=list(self.holes),
+                   places=[{"label": p["label"], "state": p["state"], "why": p["why"]} for p in self.places],
+                   counts=self._counts() if self.places or self.records else None, said=list(self.said))
+        self.gone = []
+        return out
 
     def round(self):
         with self.lock:
@@ -1403,7 +1807,7 @@ class Feed:
             changed = False
             try:
                 changed = self._file()
-                if not self.left_read:   # a watch before this one that died: what it set is cleaned after
+                if self.ended is None and not self.left_read:   # a watch before this one that ended without undoing
                     self.left_read = True
                     if os.path.lexists(self.state_path):
                         if self._ready() is None:
@@ -1412,30 +1816,39 @@ class Feed:
                             self._hole(None, "state", "the watch's own state %s, of what a watch before it set, is not"
                                        " read (%s): what that watch set may be left on the machine" % (
                                            words(self.state_path), self.system_why))
-                self._reconcile()
-                if self.system is not None and self.system_why is None and self.places:
+                if self.ended is None:
+                    self._reconcile()
+                if self.ended is None and self.system is not None and self.system_why is None and self.places:
                     self._read(out)
+                    self._stuck()
+                if self.ended is None:
+                    self._states()
             except Exception as exc:   # never the round's failure: every place NOT protected, said
+                self._stuck()
                 for p in self.places:
                     self._set(p, "the round of the protected places failed (%s)" % words(_flat(exc)), retry=True,
                               keep=True)
-            out.update(file=self.problem, changed=changed, gone=self.gone, holes=list(self.holes),
-                       places=[{"label": p["label"], "state": p["state"], "why": p["why"]} for p in self.places],
-                       counts=self._counts() if self.places or self.did["entries"] else None, said=list(self.said))
-            self.gone = []
-            return out
+            if self._stuck():
+                for p in self.places:
+                    self._set(p, self.ended, keep=True)
+            return self._out(out, changed)
 
     def close(self, why="the watch stopped (Stop)"):
-        """E1, E2: every entry of the watch's own removed, the audit turned off where the watch turned it on, its
-        state written; what was done returned in words, what could not be done kept in close_holes."""
+        """E1, E2, C-2, C-3: every entry of the watch's own taken back (held to its identity), the audit turned off
+        where this run turned it on and every reading since showed what it set; its state written; what was done
+        returned in words, what could not be done kept in the state and in close_holes."""
         with self.lock:
             self.closed = why
             self.holes, self.said = [], []
             if self.system is None:
                 return []
-            for key in list(self.did["entries"]):
-                self._remove(key, "the watch ended")
+            for record in list(self.records):
+                self._remove(record, "the watch ended")
             self._audit_back("the watch ended")
+            if self.claim is not None:
+                self._hole(None, "audit left", "the audit of the file system, which this watch turned on, is left on:"
+                           " its claim is kept in the record, and a watch after this one leaves it as it is found and"
+                           " says it")
             if self.cut_last:
                 self._hole(None, "log cut", "at the end the Security log held more file events than the last read's"
                            " bound of %d: what came after record %s is not read" % (EVENTS_CAP, self.mark))
@@ -1443,5 +1856,6 @@ class Feed:
                 self.said += ["a reading of the log still out: %s" % t for t in self.system.close(why) or ()]
             except Exception as exc:
                 self._hole(None, "log helper", "a reading of the log could not be ended (%s)" % words(_flat(exc)))
+            self._state_written()
             self.close_holes = [text for _, _, text in self.holes]
             return list(self.said)
