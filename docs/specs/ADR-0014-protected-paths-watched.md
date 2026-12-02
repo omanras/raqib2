@@ -348,3 +348,75 @@ what follows; nothing of P4.3 is merged before it.
   written or sent. On GitHub's Windows, by the rig: the feed's lines of each act hold no path. Not measured: a
   whole watch as the system's own service with a place a policy named, on either system; an AI agent's reach;
   how fast the record of reaches on the machine fills; the cost of watching a busy place.
+
+## Amendment I (the Table, 2026-12-02) - P4.4 reviewed: REDO, thirteen findings, two high; ruled
+
+The packet is docs/review/2026-12-02-P4.4.md; the builder's questions are
+docs/review/2026-12-02-P4.4-questions.md. Ruled under D-17; each is the commander's to overrule. P4.4b fixes
+what follows; nothing of P4.4 is merged before it.
+
+- I-0 (what GitHub read of the commit). The gate here, as root, was green both ways (1275 and 1381; the engine's
+  own 4836 passed, 112 skipped). GitHub's run of 70d4ff1 read what the builder and the reviewer said it would,
+  and nothing else: on Linux, where the gate is not root's, one test skipped and the gate refused it (1274
+  passed); on Windows the tests passed (1059) and the rig's new reading - a place a policy named, watched by the
+  system's own service - was as expected at every step but the last: the place was said watched, its entry was
+  on the folder, it was taken away with its alarm and the entry was gone, and the audit of the file system was
+  left on.
+- I-1 (F-1, high: a test that needs root). A test of this repository that can only run as root is kept in a file
+  of its own, named in the gate's list of what is collected as root alone. Where the gate is not root's it is
+  not collected, and the gate says so in a line of its own; it holds no skip. On GitHub's Linux it is run as
+  root in a step of its own, at every run. The gate's list, its line and the step are the Table's. What is
+  measured as root is said with the machine it was measured on.
+- I-2 (F-2, high; Q-12: the audit left on, and ADR-0010 C-5). The builder read it rightly before any machine
+  did: on Windows the service ends its watch by the system's hard end, the feed never closes, and by C-3 no
+  later watch undoes what a dead one claimed - so after the first policy taken while a place is protected, the
+  audit of the file system stays on for good, and the page said otherwise. Ruled: C-5 of ADR-0010 stands as the
+  last resort and is no longer the only way. The service first asks its watch to end - by a means that needs no
+  console, no new right, and that no other user of the machine can use - and waits for it within a bound; the
+  watch, asked, closes its feeds as it does at a person's interrupt: its entries taken back, the audit turned
+  off where C-3 lets it. Only a watch that does not end within the bound is ended hard, and that is said, with
+  what it leaves. This is every stop: a policy taken, a restart, an upgrade, the service's Stop, an uninstall.
+  C-3 itself is unchanged: a watch that died is still not undone. An uninstall that removes the state says,
+  where a watch could not close, each place whose entry may be left and that the audit may be left on. The page
+  and the README say what is, in both cases. Asking the watch to end refuses and delays nothing of another
+  program's (D-1); the moments of the hold (F-2 of Amendment F) come once more at each stop, and that is said.
+- I-3 (F-3, Q-1: a path changed). Changing a place's path ends the watch of the old path as taking the place
+  away does: it is a hole, asks a reason, and its finding leaves with an alarm.
+- I-4 (F-4: watched by which policy). A place the policy in force names is shown and counted as watched on an
+  endpoint only where the endpoint says it holds that very policy and says the place watched. An endpoint that
+  holds another policy, or refused this one, is shown as not watched there for each such place, with that as the
+  reason.
+- I-5 (F-5, Q-5: a system no place can be named for). An endpoint that said its system, where that system is
+  neither of the two a place can be named for, is shown by the system it said; places are passed over for it
+  (D-18) and it is counted apart, never among those with a place not watched. 'Not known' is kept for an
+  endpoint that never said its system.
+- I-6 (F-6, F-10, Q-6, Q-7: a label's marks). A label takes a run of at most four marks that join a letter,
+  directly after a letter. It is held in its composed form: the console composes what is typed, and the engine's
+  judging refuses a label that is not in that form, on both sides, so that nothing is changed silently on an
+  endpoint. Marks that show nothing - the selectors of a variant and the joiner of graphemes - are refused.
+  Before a label that holds a mark is kept, the page counts the group's endpoints whose engine is before the one
+  that takes such labels - they refuse the policy whole - and asks for it in words, as G-5 asks; the product's
+  words say it.
+- I-7 (F-7, Q-2, Q-9: what is asked again). The value that answers the refusal before a first place is made from
+  the organisation too. A way back and a copy that bring a group its first place ask the same confirmation.
+  Moving an endpoint that does not say its places into a group that has places is said on the move's form with
+  the count; the refusal that follows is already shown. Letting a kept trust go asks the confirmation that
+  setting a trust asks, with its count (ADR-0013 A-1, A-2).
+- I-8 (F-8, F-9, F-11, F-12, F-13, Q-11: smaller things). The rig's sixth part reads the audit just before it
+  begins, reads the endpoint's page itself, and says the folder's entry and the audit on every way out. A place
+  is shown beside a finding only where its label passes the engine's judging; otherwise it is said as a place
+  whose label could not be believed. The first place's words before any act, and the mark of the trust in force,
+  get words of their own. The three tests named hold the row itself. The saying that the rules are not the
+  policy's is one saying whether or not a beat was cut: once is judged on its cut form.
+- I-9 (the builder's other questions). Q-3: a label is not changed in place; the page says that taking away and
+  adding leaves a moment with neither watched, and to add the new first. Q-4: the counts are read at each view,
+  said on the page as not measured on a large fleet; a count the store keeps waits for that measurement. Q-8:
+  the copy kept for a console of 0.20.0 stays until a number is ruled out of support; told apart by its opening
+  words until the store's next form gives it a column. Q-10: the words are confirmed; whether Windows' 'written'
+  is a write done or an open that asked to write is read by the rig and said, not held.
+- I-10 (part two: the fixes of P4.3b). By reading, nothing the watch says is made from an error's text, a
+  reach's key gives nothing of the path, and the bounds hold. Four small things: the look for a secret name is
+  made in everything the host's watch writes and sends for the Linux feed too; the test of a program that could
+  not be read holds a reach on a watched place; the watch's own home is compared by what it resolves to, on both
+  systems; and it is said among what is not covered that on Linux the root of a mounted file system other than
+  the first is not refused by name.
