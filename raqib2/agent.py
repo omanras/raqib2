@@ -355,8 +355,8 @@ def transport_for(server, ca=None):
     the transport's); each connection is held from the moment it is made, before any handshake, and one made after
     the bound has passed is ended at once; each wait - the connecting, the handshake, the first line and headers,
     each read of the body - is given only what is left of the bound; the ending and the closing hold the request's
-    one lock."""
-    seen = {}
+    one lock. ADR-0012 F-2: the address a request went out from is the request's own (held in it, and read after it
+    by the thread that sent it, as send.local), never the transport's."""
     local = threading.local()   # E-2: the request this thread sends - its own
 
     def hold(sock):
@@ -400,9 +400,12 @@ def transport_for(server, ca=None):
             def connect(self):
                 super().connect()
                 try:
-                    seen["local"] = str(self.sock.getsockname()[0]).split("%")[0] or None
+                    address = str(self.sock.getsockname()[0]).split("%")[0] or None
                 except (OSError, IndexError, TypeError, AttributeError):
-                    seen["local"] = None
+                    address = None
+                request = getattr(local, "request", None)
+                if request is not None:   # F-2: the request's own
+                    request["local"] = address
 
             def getresponse(self):
                 request = getattr(local, "request", None)
@@ -441,10 +444,9 @@ def transport_for(server, ca=None):
         """most: the bytes of the answer read at most (past them, read as no answer); seconds: the bound of the whole
         request (REQUEST_SECONDS where it is not given) - past it a TimeoutError, whatever stage it was in."""
         seconds = REQUEST_SECONDS if seconds is None else seconds
-        seen["local"] = None
         request_ = {"held": [], "lock": threading.Lock(), "ended": threading.Event(), "closed": False,
-                    "deadline": mono() + seconds}
-        local.request = request_
+                    "deadline": mono() + seconds, "local": None}
+        local.request, local.last = request_, None
 
         def shut():
             """The watchdog: under the request's own lock, its own connections ended - never once it is closed."""
@@ -480,13 +482,22 @@ def transport_for(server, ca=None):
             watchdog.cancel()
             with request_["lock"]:
                 request_["closed"] = True
-            local.request = None
-            send.local = seen.get("local")
+            local.request, local.last = None, request_["local"]   # F-2: this thread's request's own
         if request_["ended"].is_set():
             raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds)
         return status, data
-    send.local = None
-    return send
+
+    class Sent:
+        """The wire, called as send(method, url, headers, body, most, seconds); its .local the address the last request
+        of the thread that reads it went out from (F-2): the request's own, never another thread's."""
+
+        def __call__(self, method, url, headers, body, most=ANSWER_MOST, seconds=None):
+            return send(method, url, headers, body, most=most, seconds=seconds)
+
+        @property
+        def local(self):
+            return getattr(local, "last", None)
+    return Sent()
 
 
 def end_socket(sock):

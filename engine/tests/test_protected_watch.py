@@ -244,6 +244,62 @@ def test_e3_reaches_waiting_at_the_end_are_said_and_a_watch_with_no_helper_says_
         Path(w2.state_path).read_text(encoding="ascii"))["host"]
 
 
-def test_start_gives_the_watch_its_helper_on_linux_and_the_refusal_elsewhere():
-    assert host.OffProtected().start() == host.PROTECTED_OFF % sys.platform
+def test_a1_off_linux_the_watch_loads_no_helper_module_and_says_a_places_file_once(tmp_path, monkeypatch):
     assert host.protected_client("places []\n").line == b"places []\n"
+    assert host.PROTECTED_PLACES_NAME == protected.PLACES_NAME
+    monkeypatch.delitem(sys.modules, "raqib.protected")
+    feed = iter([inventory(), inventory()])
+    clock = Clock()
+    w = host.HostWatch(lambda: next(feed), CATALOG, RULES, make_notifier(FakeRunner()), every=10, out=io.StringIO(),
+                       err=io.StringIO(), clock=clock, wall=lambda: WALL0 + clock.t - 1000.0,
+                       home=str(tmp_path / "home"), platform="win32", sysmon=lambda: (False, "test: no Sysmon"),
+                       protected=host.PROTECTED_OFF_LINUX)
+    Path(w.dir, host.PROTECTED_PLACES_NAME).write_text('{"v": 1, "places": []}', encoding="utf-8")
+    run(w, clock, 2)
+    w.finish()
+    assert "raqib.protected" not in sys.modules and w.protected is None
+    (hole,) = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert hole.endswith("is not read: %s" % (host.PROTECTED_OFF % "win32")) and hole.startswith("round 1: ")
+
+
+def test_a11_holes_that_repeat_for_one_label_are_folded_and_counted(tmp_path):
+    gone = ("contracts", "not protected", protected.LOST % "removed")
+    w, clock, _ = make(tmp_path, [inventory()] * 6, [[answer(), answer(places=[gone]), answer(),
+                                                      answer(places=[gone]), answer(), answer(places=[gone])]])
+    run(w, clock, 6)
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert len(holes) == 1 and holes[0].startswith('round 2: the protected place "contracts" is NOT protected')
+    assert w.protected_state["folds"] == {("contracts", "state " + protected.LOST % "removed"): 2}
+    text, _ = w.finish()
+    assert 'holes folded: "contracts" (state its marks were lost' in text and "): 2 more" in text
+
+
+def test_a2_a4_records_let_go_answers_with_reaches_not_of_their_shape_and_a_file_gone_are_holes(tmp_path, monkeypatch):
+    monkeypatch.setattr(host, "PROTECTED_PROCS_MAX", 1)
+    bad = answer()
+    bad[0]["reaches"] = [{"label": "contracts", "pid": "x"}]
+    w, clock, _ = make(tmp_path, [inventory(), inventory(given=[given(300, 95), given(301, 300)])],
+                       [[answer(), bad]])
+    run(w, clock, 2)
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert any("1 record(s) of the process events let go at their bound of 1 pids" in h for h in holes)
+    assert any('1 reach(es) of the protected place "contracts" in the helper\'s answer were not of their shape' in h
+               for h in holes)
+    Path(w.dir, protected.PLACES_NAME).unlink()
+    w.reader = lambda: inventory()
+    run(w, clock, 1)
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert 'round 3: the protected place "contracts" is NOT protected: the places file is gone after it named it' in holes
+    w.finish()
+
+
+def test_a4_the_watch_asks_once_more_before_it_stops_its_helper(tmp_path):
+    w, clock, made = make(tmp_path, [inventory()], [[answer(), answer([reach(95, t=1015.0), reach(9999, t=1015.0)])]])
+    run(w, clock, 1)
+    assert not w.protected_state["feeds"]
+    w.finish()
+    assert len(made[0].script) == 0 and made[0].stopped   # the last asking came before the stop
+    lines = records(w.protected_state["feeds"][TREE].path)
+    assert [l["input_meta"]["pid"] for l in lines] == [95, 95]   # placed by the last round's record, judged at the end
+    assert [f for f in w.source_findings if f["rule_id"] == "PROTECTED-PATH"]
+    assert any("at the end, 1 reach(es)" in h["detail"] and "read at the last asking" in h["detail"] for h in w.holes)

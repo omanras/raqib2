@@ -187,6 +187,11 @@ FAULT_FIRST, FAULT_MOST = 30, 3600   # ADR-0012 C-8: the waits before a policy n
 FAULTS_MOST = 16                     # E-4: the words whose fault's wait is kept, each its own
 REFUSAL_EVERY = 60                 # C-6: seconds between two lines of the record of refusals, at least
 TAKEN_EVERY = 60                   # C-6: seconds between two policies taken, at least
+FOLDER_ANOTHER = ("brought to the catalog as it comes: NOT, for the engine's folder is not this service's own, or is "
+                  "open to others - the rules in force are not the policy's: changed by another (%s)")
+# ADR-0012 F-1: what a beat says while the engine's folder is not the service's own, or is open to others: in the
+# words the console turns into its alarm of rules changed by another (store.changed_by_another), within the first
+# 200 bytes a beat cut to its bound keeps of a refusal's reason (agent.fitted)
 POLICY_STOP = ("the policy's own stop: the engine's watch was stopped at %s to take the policy %s (it held %s), and "
                "is started again with it - not a death: %s")
 
@@ -550,7 +555,7 @@ class Supervisor:
         self.refusal_line_at, self.refusals_unwritten, self.refusal_pending = None, 0, None   # C-6
         # ADR-0012 E-1: the engine's folder not the service's, said once while it stands; E-3: a line owed for a
         # placing completed, carried through a return to the catalog; E-4: the waits after a fault, each word's own
-        self.folder_wrong, self.owed, self.faults = None, None, {}
+        self.folder_wrong, self.owed, self.faults, self.folder_another = None, None, {}, None
         self.load_policy()
 
     # what it says
@@ -805,8 +810,9 @@ class Supervisor:
             if words != self.folder_wrong:
                 self.say(words)
                 self.folder_wrong = words
+                self.folder_another = policies.cut(FOLDER_ANOTHER % exc, policies.WHY_MOST)
             return False
-        self.folder_wrong = None
+        self.folder_wrong = self.folder_another = None
         return True
 
     def may_start(self):
@@ -839,11 +845,15 @@ class Supervisor:
     def policy_said(self):
         """Decision 7, A-3: what a beat says of its policy beside the word: it takes policies, the rules its engine
         reports off (where read: else not said, never none), and a refusal - its engine's or its form's, which
-        stands, or (C-4) its home brought to the catalog."""
+        stands, or (C-4) its home brought to the catalog; or (F-1), judged again at each pass, the engine's folder not
+        the service's own or open to others: the rules in force are not the policy's, said as rules changed by
+        another for as long as it stands."""
         said = {"takes": True}
         if self.off_read[0] is not None:
             said["off"] = self.off_read[0]
         refused = self.held["refused"]
+        if not self.folder_judged():   # ADR-0012 F-1: the rules in force are not the policy's, for as long as it stands
+            refused = {"policy": self.word_held(), "why": self.folder_another}
         if refused is not None:
             said["refused"] = {"policy": refused["policy"], "why": refused["why"]}
         return said

@@ -2,13 +2,16 @@
 (raqib/protected.py). Units with the kernel's side passed in: a Kernel of the test's own holds a file system in
 memory, its marks and its descriptors; no fanotify call is made here (tests/test_protected_helper.py makes them, as
 root)."""
+import ast
 import errno
 import io
 import json
 import os
 import stat
 import struct
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -19,8 +22,8 @@ sys.path.insert(0, str(ROOT))
 from raqib import procevents, protected as pr  # noqa: E402
 from raqib.rules import engine, fixtures, trace  # noqa: E402
 
-DEV = os.makedev(8, 1)
-SHARE = os.makedev(0, 52)
+DEV = pr.device(8, 1)     # A-1: no name one system alone has is read at this file's top (os.makedev is Unix's)
+SHARE = pr.device(0, 52)
 MOUNTS = ("22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n"
           "40 22 0:52 / /srv/share rw,relatime shared:9 - nfs4 files.example:/share rw\n")
 FSID = 0x1122334455667788
@@ -130,6 +133,17 @@ class FakeKernel:
 
     def boot(self):
         return self.boot_t
+
+    mono_t, free = 100.0, 10000   # the monotonic clock; the descriptors free to the helper (A-5)
+
+    def mono(self):
+        return self.mono_t
+
+    def descriptors(self):
+        return 20, 20 + self.free + pr.RESERVE
+
+    def raise_limit(self):
+        return "the limit of descriptors is 1024, its hard limit 1024: left as it is"
 
     def pid(self):
         return self.mypid
@@ -334,11 +348,11 @@ def test_parse_reads_events_and_their_handles_and_refuses_what_it_cannot_read():
     got = pr.parse(data)
     assert got[0] == ("event", pr.FAN_OPEN, 7, 42, [])
     assert got[1][0] == "event" and got[1][4] == [(2, pr.fsid_bytes(FSID), 1, struct.pack("=Q", 5), b"new.txt")]
-    assert pr.parse(b"\0" * 10) == [("unread", "a read's tail shorter than an event's header", None)]
+    assert pr.parse(b"\0" * 10) == [("bad", "a read's tail shorter than an event's header", None)]
     wrong = struct.pack("=IBBHQii", 24, 2, 0, 24, 1, 7, 1)
-    assert pr.parse(wrong)[0][2] is None   # a header not of version 3: its descriptor is never closed
+    assert pr.parse(wrong)[0][:3:2] == ("bad", None)   # a header not of version 3: its descriptor is never closed
     longer = struct.pack("=IBBHQii", 99, 3, 0, 24, 1, 7, 1)
-    assert pr.parse(longer)[0][0] == "unread" and pr.parse(longer)[0][2] is None
+    assert pr.parse(longer)[0][0] == "bad" and pr.parse(longer)[0][2] is None
     cut = event(pr.FAN_CREATE, -1, 1, struct.pack("=BBH", 2, 0, 40))
     assert pr.parse(cut) == [("unread", "an information record whose length is not in its event", None)]
     long_handle = struct.pack("=BBH", 1, 0, 4 + 8 + 8) + b"\0" * 8 + struct.pack("=Ii", 200, 1)
@@ -394,7 +408,9 @@ def test_e3_a_folder_listed_its_own_reads_and_reaches_outside_a_place_are_counte
           event(pr.FAN_OPEN, outside, 51))
     got, _, counts = w.take_all()
     assert [(r["kind"], r["done"], r["path"]) for r in got] == [("folder", ["opened", "read"], "/srv/contracts/2026")]
-    assert counts["own"] == 1 and counts["outside"] == 1 and not {fd, own, outside} & set(k.fds)
+    # A-8: a file the helper cannot hold to a place (its folder is no marked one) is counted by the place it may be
+    # of - a watched place on its file system - and said as not seen; never told
+    assert counts["own"] == 1 and counts["not_seen"] == {"contracts": 1} and not {fd, own, outside} & set(k.fds)
 
 
 def test_e3_a_file_removed_before_its_read_is_named_without_the_kernels_word_deleted():
@@ -451,7 +467,7 @@ def test_e7_a_place_whose_own_folder_or_file_is_removed_has_lost_its_marks_and_i
     names(w, k, event(pr.FAN_DELETE_SELF, -1, 90, info(pr.INFO_FID, ino)))
     got, places, _ = w.take_all()
     assert [(r["label"], r["done"], r["pid"]) for r in got] == [("a key", ["removed"], 90)]
-    assert places[0]["state"] == "not protected" and places[0]["why"] == pr.LOST % ("removed", "by process 90")
+    assert places[0]["state"] == "not protected" and places[0]["why"] == pr.LOST % "removed"   # no number: folded
     w.retry()
     assert states(w)["a key"] == ("not protected", "not there (ENOENT)")
     k.add("/srv/keys/deploy.key", "file")
@@ -652,7 +668,15 @@ def test_e5_a_refused_helper_is_final_an_ended_one_is_started_again_once_and_eve
     f, made, _ = feed_with(tmp_path, [[(None, procevents.LATE)] * 3, []])
     assert f.round()["episode"].startswith("late: ") and f.round()["episode"].startswith("late: ")
     assert f.round()["episode"].startswith("ended: ") and len(made) == 2   # late three rounds running: ended
-    f, made, _ = feed_with(tmp_path, [[({"v": 1, "ask": 1, "reaches": [{"pid": "x"}], "places": [], "more": False,
+    # A-4: a reach not of its shape is dropped and counted by the label it names (or none), the rest taken
+    good = {"at": pr.stamp(1795000000.0), "boot": 1.0, "pid": 7, "label": "contracts", "path": "/srv/contracts/a",
+            "kind": "file", "done": ["read"]}
+    f, made, _ = feed_with(tmp_path, [[({"v": 1, "ask": 1, "reaches": [{"pid": "x"}, dict(good, done=["eaten"]), good],
+                                         "places": [], "more": False, "counts": {}}, None)]])
+    got = f.round()
+    assert got["episode"] is None and got["reaches"] == [good]
+    assert got["dropped"] == {pr.UNLABELLED: 1, "contracts": 1}
+    f, made, _ = feed_with(tmp_path, [[({"v": 1, "ask": 1, "reaches": {}, "places": [], "more": False,
                                          "counts": {}}, None)]])
     assert f.round()["episode"] == pr.EPISODE_NOT_A_LINE
 
@@ -662,7 +686,7 @@ def test_e5_a_feed_whose_file_names_no_place_starts_no_helper(tmp_path):
     assert f.round()["places"] == [] and made == []
     path.unlink()
     assert f.round() == {"file": None, "places": [], "reaches": [], "episode": None, "counts": None, "left": [],
-                         "changed": False} and made == []
+                         "changed": False, "gone": []} and made == []
 
 
 # --- E3: whose a reach is (decision 5) -----------------------------------------------------------------------------
@@ -680,9 +704,12 @@ def test_e3_a_reach_is_placed_by_the_watchs_own_record_never_by_a_look_at_the_sy
     assert pr.place(5001, at, boot, hz, MEMBERS, records, {}) == (pr.AGENT, KEY, 3, "python3")
     assert pr.place(6000, at, boot, hz, MEMBERS, records, {6000: "boot+50"}) == (pr.NOBODY, pr.SAMPLED_WORDS)
     records[6001] = [{"ppid": 1, "ticks": 1, "began": at - 9, "image": "cron"}]
-    assert pr.place(6001, at, boot, hz, MEMBERS, records, {}) == (pr.NOBODY, pr.PARENTS_WORDS)
+    assert pr.place(6001, at, boot, hz, MEMBERS, records, {}) == (pr.NOBODY, pr.FIRST_WORDS)
     records[6002] = [{"ppid": 6003, "ticks": 1, "began": at - 9, "image": "x"}]
-    assert pr.place(6002, at, boot, hz, MEMBERS, records, {}) == (pr.NOBODY, pr.PARENTS_WORDS)
+    # A-2: a parent the record does not hold: not placed (kept), never nobody's; held outside every tree: nobody's
+    assert pr.place(6002, at, boot, hz, MEMBERS, records, {}) == (pr.UNKNOWN, pr.PARENT_UNKNOWN_WORDS)
+    assert pr.place(6002, at, boot, hz, MEMBERS, records, {6003: "boot+0"}) == (pr.NOBODY, pr.PARENTS_WORDS)
+    assert pr.place(6002, at, boot, hz, MEMBERS, records, {6003: "boot+2"})[0] == pr.UNKNOWN   # begun after its child
     assert pr.place(7000, at, boot, hz, MEMBERS, records, {}) == (pr.UNKNOWN, pr.UNKNOWN_WORDS)
 
 
@@ -695,7 +722,19 @@ def test_e3_a_process_that_began_after_the_reach_did_not_make_it_and_a_long_chai
     chain = {i: [{"ppid": i + 1, "ticks": None, "began": at - 1, "image": None}] for i in range(10000, 10100)}
     assert pr.place(10000, at, boot, hz, MEMBERS, chain, {}) == (pr.UNKNOWN, pr.DEEP_WORDS)
     loop = {9000: [{"ppid": 9001, "began": at - 1}], 9001: [{"ppid": 9000, "began": at - 1}]}
-    assert pr.place(9000, at, boot, hz, MEMBERS, loop, {}) == (pr.NOBODY, pr.PARENTS_WORDS)
+    assert pr.place(9000, at, boot, hz, MEMBERS, loop, {}) == (pr.UNKNOWN, pr.PARENT_UNKNOWN_WORDS)
+
+
+def test_e2_a9_a_member_whose_number_the_sample_or_the_newest_record_gives_another_start_did_not_make_it():
+    at, boot, hz = 1795000000.0, 5000.0, 100
+    kept = {4400: [(KEY, "boot+300", 1, "sh")]}   # a child the tree kept, its end not heard
+    assert pr.place(4400, at, boot, hz, kept, {}, {}) == (pr.AGENT, KEY, 1, "sh")
+    assert pr.place(4400, at, boot, hz, kept, {}, {4400: "boot+900"})[0] == pr.NOBODY   # another holds it now
+    newest = {4400: [{"ppid": 1, "ticks": 950, "began": at - 1, "image": "other"}]}
+    assert pr.place(4400, at, boot, hz, kept, newest, {}) == (pr.NOBODY, pr.FIRST_WORDS)
+    unheard = {4400: [{"ppid": 77, "ticks": 950, "began": at - 1, "image": "other"}]}
+    assert pr.place(4400, at, boot, hz, kept, unheard, {})[0] == pr.UNKNOWN   # not placed, kept: never the tree's
+    assert pr.place(4400, at, boot, hz, kept, {}, {4400: "boot+300"})[0] == pr.AGENT   # the same start: its own
 
 
 # --- E3, E4: the line, as the engine's os file lines are, and the two rules -----------------------------------------
@@ -724,13 +763,249 @@ def test_e4_the_two_rules_fire_both_ways_on_their_fixtures_by_the_engines_own_ru
         got = fixtures.check_rule(rule, ROOT, benign)
         assert got["verdict"] == "ok" and all(p["fired"] for p in got["positives"]), got
         assert not any(n["fired"] for n in got["negatives"]) and got["measured"] >= 2
+    said = " ".join(rules["PROTECTED-PATH"].evasion)   # A-8: the evasions named, and the line of a descriptor mended
+    for words in ("through a memory map", "open_by_handle_at", "a rename of a folder above a place",
+                  "a descriptor passed to another process", "another view of the file system",
+                  "its reads and writes after the mark are (measured"):
+        assert words in said, words
     placed = fixtures.load_fixture(ROOT / "tests" / "fixtures" / "rules" / "PROTECTED-PATH" / "positive-reaches.json")
     found, _ = engine.evaluate([rules["PROTECTED-PATH"]], placed[0], {})
-    assert found and all("/srv/" not in f["summary"] and '"contracts"' in f["summary"] or '"keys"' in f["summary"]
+    assert found and all("/srv/" not in f["summary"] and ('"contracts"' in f["summary"] or '"keys"' in f["summary"])
                          for f in found)   # the sentence names the label, never the path
 
 
-def test_d1_no_code_here_asks_the_kernel_to_answer_an_open():
+def test_d1_a11_the_seam_refuses_by_number_a_mark_of_a_mount_or_a_file_system_and_a_class_but_telling():
+    seam = object.__new__(pr.Kernel)   # no C call is reached: the refusal comes first
+    for flags in (0x10, 0x100, pr.FAN_MARK_ADD | 0x10, pr.FAN_MARK_ADD | 0x100):
+        with pytest.raises(ValueError):
+            seam.mark(3, flags, pr.FAN_OPEN, 4)
+    for mask in (0x10000, 0x20000, 0x40000):
+        with pytest.raises(ValueError):
+            seam.mark(3, pr.FAN_MARK_ADD, pr.FAN_OPEN | mask, 4)
+    for flags in (0x04, 0x08, 0x0C, pr.READS_INIT | 0x04):
+        with pytest.raises(ValueError):
+            seam.init(flags, 0)
+    assert not (pr.READS_INIT | pr.NAMES_INIT) & pr.CLASS_BITS and pr.MARK_REFUSED_BITS == 0x110
+    for mask in (pr.READS_FOLDER, pr.READS_FILE, pr.NAMES_FOLDER, pr.NAMES_FILE):
+        assert not mask & pr.PERMISSION
+
+
+# --- P4.1b: ADR-0014 Amendment A ----------------------------------------------------------------------------------
+
+# A-1: what a module's top may read of the system's own modules - names every system Python runs on has
+EVERY_SYSTEM = {("os", "O_RDONLY"), ("os", "path"), ("os", "sep"), ("os", "environ"), ("struct", "Struct"),
+                ("sys", "exit"), ("sys", "path"), ("sys", "platform")}
+SYSTEM_MODULES = ("os", "sys", "time", "select", "signal", "errno", "stat", "struct", "socket", "resource")
+
+
+def top_reads(path):
+    """(module, name) of each attribute of a system module read at a file's top - its statements, class bodies and
+    the defaults of its functions, never a function's own body (read at a call)."""
+    tree = ast.parse(Path(path).read_text(encoding="ascii"))
+    found = set()
+
+    def visit(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            for d in list(node.args.defaults) + [x for x in node.args.kw_defaults if x is not None]:
+                visit(d)
+            for dec in getattr(node, "decorator_list", ()):
+                visit(dec)
+            return
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in SYSTEM_MODULES:
+            found.add((node.value.id, node.attr))
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+    visit(tree)
+    return found
+
+
+def test_a1_nothing_at_the_top_of_the_module_or_of_its_tests_names_what_one_system_alone_has():
+    for path in (ROOT / "raqib" / "protected.py", Path(__file__)):
+        assert top_reads(path) <= EVERY_SYSTEM, (path.name, top_reads(path) - EVERY_SYSTEM)
     text = (ROOT / "raqib" / "protected.py").read_text(encoding="ascii")
-    assert "FAN_CLASS_CONTENT" not in text and "FAN_CLASS_PRE_CONTENT" not in text and "FAN_ALLOW" not in text
-    assert "FAN_DENY" not in text and "FAN_MARK_FILESYSTEM" not in text and "FAN_UNLIMITED" not in text
+    assert "\nimport resource" not in text and "\nimport fcntl" not in text   # Unix's modules: read at a call
+
+
+UNIX_ONLY = ("O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC", "O_NONBLOCK", "O_LARGEFILE", "O_NOATIME", "O_PATH", "makedev",
+             "major", "minor", "geteuid", "getuid", "getegid", "sysconf", "fstatvfs", "statvfs", "fork")
+ABSENT = """
+import importlib, io, os, sys, time
+for name in %r:
+    if hasattr(os, name):
+        delattr(os, name)
+if hasattr(time, "CLOCK_BOOTTIME"):
+    del time.CLOCK_BOOTTIME
+sys.modules["resource"] = None   # Unix's module: an import of it fails, as on Windows
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+from raqib import discover, host, notify
+from raqib.rules import engine
+assert "raqib.protected" not in sys.modules
+watch = host.HostWatch(lambda: {"candidates": []}, discover.load_catalog(discover.CATALOG),
+                       engine.load_catalog(os.path.join(sys.argv[1], "raqib", "rules", "catalog")),
+                       notify.Notifier(host.HOST, enabled=False, reason="test", host=True), every=10,
+                       out=io.StringIO(), err=io.StringIO(), home=sys.argv[3], platform="win32",
+                       sysmon=lambda: (False, "test: no Sysmon"), protected=host.PROTECTED_OFF_LINUX)
+watch.finish()
+assert "raqib.protected" not in sys.modules, "a watch off Linux loaded the module"
+import raqib.protected as pr   # and it imports with those names absent
+assert pr.DIR_FLAGS == os.O_RDONLY and pr.device(8, 1) == 2049 and pr.device(0, 52) == 52
+import test_protected          # so do its tests
+print("ok")
+"""
+
+
+def test_a1_a_watch_off_linux_starts_without_the_module_and_the_module_imports_where_unix_names_are_absent(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    done = subprocess.run([sys.executable, "-I", "-c", ABSENT % (UNIX_ONLY,), str(ROOT), str(ROOT / "tests"),
+                           str(home)], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and done.stdout.strip().endswith("ok"), done.stderr[-2000:]
+
+
+def test_a1_device_numbers_without_os_makedev_are_its_own():
+    cases = ((8, 1), (0, 52), (259, 3), (4095, 1048575), (4096, 256))
+    if hasattr(os, "makedev"):
+        assert [pr.device(a, b) for a, b in cases] == [os.makedev(a, b) for a, b in cases]
+    real = getattr(os, "makedev", None)
+    try:
+        if real is not None:
+            del os.makedev
+        assert [pr.device(a, b) for a, b in cases] == [2049, 52, 66307, 4294967295, 17592187092992]   # glibc's
+    finally:
+        if real is not None:
+            os.makedev = real
+
+
+def test_a3_a_folder_made_inside_is_marked_only_where_its_parent_is_the_folder_that_told_by_identity():
+    w, k = watcher()
+    top = k.nodes["/srv/contracts"][2]
+    # the folder above the place renamed, and another folder now standing at the place's old path
+    for path in [p for p in list(k.nodes) if p.startswith("/srv/contracts")]:
+        k.nodes[path.replace("/srv/contracts", "/srv/old", 1)] = k.nodes.pop(path)
+    k.add("/srv/contracts", "dir")
+    k.add("/srv/contracts/made", "dir")
+    before = len(k.marks)
+    names(w, k, event(pr.FAN_CREATE | pr.FAN_ONDIR, -1, 72, info(2, top, b"made")))
+    assert not [m for m in k.marks[before:] if m[3].startswith("/srv/contracts") and not m[1] & pr.FAN_MARK_REMOVE]
+    assert states(w)["contracts"] == ("not protected", pr.MOVED)   # said, never a folder outside it marked
+    w.retry()   # at the next asking: its path leads to a folder again, which is marked as the place
+    assert states(w)["contracts"] == ("watched", None) and w._top(w.places[0])["ino"][1] == k.nodes["/srv/contracts"][2]
+    assert set(k.fds) == {10, 11}
+
+
+def test_a3_each_asking_holds_a_watched_place_to_its_marked_folder_and_marks_it_again_or_says_it():
+    w, k = watcher()
+    old_ino = k.nodes["/srv/contracts"][2]
+    w.retry()
+    assert states(w)["contracts"] == ("watched", None) and w._top(w.places[0])["ino"][1] == old_ino
+    for path in [p for p in list(k.nodes) if p.startswith("/srv/contracts")]:   # renamed above: nothing tells it
+        k.nodes[path.replace("/srv/contracts", "/srv/old", 1)] = k.nodes.pop(path)
+    w.retry()
+    assert states(w)["contracts"][0] == "not protected" and states(w)["contracts"][1].startswith(pr.MOVED)
+    k.add("/srv/contracts", "dir")
+    w.retry()
+    assert states(w)["contracts"] == ("watched", None) and w._top(w.places[0])["ino"][1] != old_ino
+
+
+def test_a4_a_helper_ended_or_started_again_makes_every_place_not_protected_until_its_first_answer(tmp_path):
+    ended = answer(counts={"since": "a", "lost": {"count": 0}, "ended": "the helper's thread ended (OSError: x)"})
+    f, made, _ = feed_with(tmp_path, [[answer(), ended], [(None, procevents.STARTING), answer()]])
+    assert f.round()["places"][0]["state"] == "watched"
+    got = f.round()
+    assert got["episode"].startswith("ended: ") and got["places"][0]["state"] == "not protected" and len(made) == 2
+    got = f.round()   # the new helper not ready yet: nothing of the old one's states is given
+    assert got["places"] == [{"label": "contracts", "state": "not protected",
+                              "why": "the helper is starting: not marked yet"}]
+    assert f.round()["places"][0]["state"] == "watched"
+
+
+def test_a6_the_places_file_and_its_folder_are_the_watchs_users_own_and_no_other_writes_them(tmp_path):
+    folder = tmp_path / "host"
+    folder.mkdir(mode=0o700)
+    path = folder / pr.PLACES_NAME
+    path.write_text(json.dumps({"v": 1, "places": []}), encoding="utf-8")
+    path.chmod(0o600)
+    me = os.stat(path).st_uid
+    assert pr.read_places(str(path), owner=me)[:2] == ([], None)   # an empty list: nothing to protect, no hole
+    places, why, _ = pr.read_places(str(path), owner=me + 1)
+    assert places is None and why == "its folder is not the watch's user's own (its owner is user %d)" % me
+    path.chmod(0o620)
+    places, why, _ = pr.read_places(str(path), owner=me)
+    assert places is None and why == "it may be written by others than its owner (mode 0620)"
+    path.chmod(0o600)
+    folder.chmod(0o777)
+    assert pr.read_places(str(path), owner=me)[1] == "its folder may be written by others than its owner (mode 0777)"
+    folder.chmod(0o700)
+
+
+def test_a6_a_file_gone_after_it_named_places_gives_their_labels_once(tmp_path):
+    f, made, path = feed_with(tmp_path, [[answer()]])
+    f.round()
+    path.unlink()
+    got = f.round()
+    assert got["gone"] == ["contracts"] and got["places"] == [] and made[0].stopped
+    assert f.round()["gone"] == []
+
+
+def test_a5_reads_are_sized_to_the_descriptors_free_and_held_back_where_none_are():
+    w, k = watcher()
+    k.free = 3
+    assert w._room() == 3 * pr.METADATA.size
+    k.free = 0
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    k.queue[w.reads] = [event(pr.FAN_OPEN, fd, 5)]
+    w.once(0)
+    assert w.public_counts()["held_back"] == 1 and k.queue[w.reads]   # left with the kernel, counted
+    k.free = 10000
+    w.once(0)
+    assert len(w.take_all()[0]) == 1 and fd not in k.fds
+
+
+def test_a5_a_header_not_believed_ends_the_reading_said_and_its_descriptors_go_with_the_helper():
+    w, k = watcher()
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    reads(w, k, event(pr.FAN_OPEN, fd, 5), struct.pack("=IBBHQii", 24, 9, 0, 24, 1, 33, 6))
+    counts = w.public_counts()
+    assert counts["ended"] == pr.HEADER_ENDED % "an event whose header is not of version 3 or whose length is not in" \
+        " its read" and w._halted and fd not in k.fds and len(w.take_all()[0]) == 1
+    w.run()   # the reading does not go on
+    assert counts["unread"] == {"an event whose header is not of version 3 or whose length is not in its read": 1}
+
+
+def test_a4_kinds_of_messages_past_their_bound_are_counted_in_one_count():
+    w, k = watcher()
+    for i in range(pr.UNREAD_MAX + 5):
+        w._count_unread("kind %d" % i)
+    unread = w.public_counts()["unread"]
+    assert len(unread) == pr.UNREAD_MAX + 1 and unread[pr.UNREAD_OTHER] == 5
+
+
+def test_a5_what_the_helper_holds_for_the_watch_is_bounded_the_rest_counted_by_label():
+    k = FakeKernel(TREE)
+    w = pr.Watcher(kernel=k, thread=NoThread, reaches_max=2)
+    line, _, _ = pr.places_line([{"label": "contracts", "path": "/srv/contracts"}])
+
+    class Feeding(io.StringIO):
+        def __iter__(self):
+            for raw in ("read 1\n", "read 2\n"):
+                for i in range(2):
+                    w.reaches.append({"at": "t", "boot": 1.0, "pid": i, "label": "contracts", "path": "/srv/x",
+                                      "kind": "file", "done": ["read"]})
+                yield raw
+    out = io.StringIO()
+    pr.serve(Feeding(line), out, w, bound=1)
+    lines = [json.loads(x) for x in out.getvalue().splitlines()]
+    assert len(lines[1]["reaches"]) == 1 and lines[1]["more"]
+    assert lines[2]["counts"]["beyond"] == {"contracts": 1} and len(lines[2]["reaches"]) == 1
+
+
+def test_a7_a_place_whose_walk_failed_is_tried_again_only_at_a_bounded_rate():
+    w, k = watcher(places=[("keys", "/srv/keys"), ("contracts", "/srv/contracts")], folders_max=2)
+    assert states(w)["contracts"] == ("not protected", pr.PAST_FOLDERS)
+    walks = len(k.marks)
+    w.retry()
+    assert len(k.marks) == walks   # not walked again before RETRY_SECONDS
+    k.mono_t += pr.RETRY_SECONDS
+    w.retry()
+    assert len(k.marks) > walks and states(w)["contracts"] == ("not protected", pr.PAST_FOLDERS)
+    assert isinstance(w.lock, type(threading.RLock()))   # each folder put in the tables, not the whole walk held

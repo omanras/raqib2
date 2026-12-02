@@ -487,6 +487,7 @@ class Console:
         self.trust = settings["trust"] if settings else None
         self.authority = settings["authority"] if settings else None   # A-3: the organisation's own, where set
         self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
+        self.confirms_spent = {}   # ADR-0013 C-2: the values taken, within CONFIRM_MOST (each good once)
         self.ending_said = None   # A-4: when the pair in force was last said as ended or ending (the server's clock)
         self.sealer = Fernet(factor_key) if factor_key is not None else None   # A-5: the server's own key
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
@@ -1995,9 +1996,21 @@ class Console:
         if facts is not None:
             if self.trust == "store" or (self.trust == "self" and facts["self_issued"]):
                 facts["way"] = self.trust
-            elif self.trust == "authority" and self.authority:
+            elif self.trust == "authority" and self.authority and self.authority_covers():
                 facts["way"], facts["authority"] = "authority", self.authority
         self.facts = facts
+
+    def authority_covers(self):
+        """ADR-0013 C-4: whether the organisation's authority set covers the certificate served now (a start that fell
+        back to the unit's own may serve one it did not sign): only then is it offered to new machines."""
+        try:
+            with open(self.cert, "rb") as handle:
+                chain = installation.chain_read(handle.read(installation.PEM_MOST + 1))
+            names = installation.names_read(chain[0])
+            return bool(names) and installation.covered("authority", self.authority, chain, names[0],
+                                                        seconds(now()))[0]
+        except (OSError, ValueError, installation.Refused):
+            return False
 
     def whose(self, seat):
         """Decision 1: "provider" where the installation has one - its operators', on a page of theirs; "organisation"
@@ -2114,25 +2127,33 @@ class Console:
 
     # A-1: the second confirmation, as the answer to the refusal that said its words
 
-    def confirm_value(self, seat, act, what, at=None):
-        """A value made from the act a refusal refused (act, and what it was judged on), the session's, and the time;
-        sealed by a key of this process's own."""
+    def confirm_value(self, seat, act, what, count, at=None):
+        """A value made from the act a refusal refused (act, and what it was judged on), the count of endpoints its
+        words spoke of (C-2), the session's, and the time; sealed by a key of this process's own."""
         stamp = int(seconds(at or now()))
-        said = json.dumps([seat.digest, act, what, stamp], sort_keys=True).encode("utf-8")
+        said = json.dumps([seat.digest, act, what, count, stamp], sort_keys=True).encode("utf-8")
         return "%d.%s" % (stamp, hmac.new(self.confirm_key, said, hashlib.sha256).hexdigest())
 
-    def confirmed(self, form, seat, act, what):
-        """Whether the form carries back the value the refusal of this very act made, within CONFIRM_MOST."""
+    def confirmed(self, form, seat, act, what, count):
+        """Whether the form carries back the value the refusal of this very act made, for the same count of endpoints,
+        within CONFIRM_MOST - and only once (C-2): a value taken is spent."""
         value = field(form, "confirm", 128)
         stamp, dot, _mac = value.partition(".")
         if not dot or not SEQ.match(stamp) or not 0 <= seconds(now()) - int(stamp) <= self.CONFIRM_MOST:
             return False
-        return same(value, self.confirm_value(seat, act, what, written(int(stamp))))
+        if not same(value, self.confirm_value(seat, act, what, count, written(int(stamp)))):
+            return False
+        horizon = seconds(now()) - self.CONFIRM_MOST
+        self.confirms_spent = {v: t for v, t in self.confirms_spent.items() if t >= horizon}   # bounded by the time
+        if value in self.confirms_spent:
+            return False
+        self.confirms_spent[value] = int(stamp)
+        return True
 
-    def ask(self, seat, act, what, said, **kept):
-        """The refusal that asks the confirmation: its words, and the value the act must bring back (A-1)."""
+    def ask(self, seat, act, what, said, count, **kept):
+        """The refusal that asks the confirmation: its words, and the value the act must bring back (A-1, C-2)."""
         refused = installation.Refused(said)
-        refused.status, refused.confirm = 409, dict(kept, act=act, value=self.confirm_value(seat, act, what))
+        refused.status, refused.confirm = 409, dict(kept, act=act, value=self.confirm_value(seat, act, what, count))
         return refused
 
     # A-2: every trust handed since the first endpoint
@@ -2161,7 +2182,15 @@ class Console:
         now_ = self.trust_entry()
         if now_ is not None and (now_["way"], now_["pem"]) not in [(e["way"], e["pem"]) for e in entries]:
             entries.append(now_)
-        return entries[-installation.HANDED_MOST:]
+        return entries   # C-3: none dropped; a change that would keep more than HANDED_MOST is refused (handed_kept)
+
+    def handed_kept(self, settings, count):
+        """ADR-0013 C-3: the trusts handed, to be kept with a change; past HANDED_MOST the change is refused and said,
+        and none is dropped."""
+        entries = self.trusts_handed(settings, count)
+        if len(entries) > installation.HANDED_MOST:
+            raise installation.Refused(words.trusts_past_bound(installation.HANDED_MOST))
+        return entries
 
     def installation_page(self, request, form, seat):
         """ADR-0013: the installation's settings - whose (decision 1), the certificate both ways (2), judged (3), kept
@@ -2229,11 +2258,11 @@ class Console:
                 raise installation.Refused(words.REQUEST_NONE_PENDING)
             key = installation.request_key(self.state, pid)
             return self.pair_put(request, form, seat, settings, pid, pem_field(form, "certificate"), key, "kept",
-                                 "the first way: a key made here", memo)
+                                 "the first way: a key made here", memo, act)
         if act == "pair":   # the second way: a certificate, its chain and its key, given
             key = installation.key_read(pem_field(form, "key"))
             return self.pair_put(request, form, seat, settings, None, pem_field(form, "certificate"), key, "new",
-                                 "the second way: given on the page", memo)
+                                 "the second way: given on the page", memo, act)
         if act == "back":   # decision 5's way back: the one before in force again
             before = settings["before"]
             if before is None:
@@ -2251,7 +2280,8 @@ class Console:
                     key = installation.key_read(handle.read(installation.KEY_PEM_MOST + 1))
             except OSError as exc:
                 raise installation.Refused(words.pair_not_loaded(type(exc).__name__)) from None
-            return self.pair_put(request, form, seat, settings, before, chain_data, key, "back", "the way back", memo)
+            return self.pair_put(request, form, seat, settings, before, chain_data, key, "back", "the way back", memo,
+                                 act)
         if act == "address":   # decision 7: at the next start, judged as `server run` judges; A-5
             address, port = installation.listen_of(field(form, "listen", 64).strip())
             typed = field(form, "origin", 300).strip()
@@ -2304,18 +2334,18 @@ class Console:
         count = self.endpoints_once(memo)
         kept = dict(settings, trust=way or None, authority=authority)
         if count:   # A-2: endpoints enrolled - asked, with their count; what was handed before is kept
+            kept["handed"] = self.handed_kept(settings, count)   # C-3: refused before anything is asked
             what = ["trust", way, installation.fingerprints(authority)]
-            if not self.confirmed(form, seat, "trust", what):
-                raise self.ask(seat, "trust", what, words.trust_change_asks(count, way or None), trust=way,
+            if not self.confirmed(form, seat, "trust", what, count):
+                raise self.ask(seat, "trust", what, words.trust_change_asks(count, way or None), count, trust=way,
                                authority=authority or "")
-            kept["handed"] = self.trusts_handed(settings, count)
         installation.settings_write(self.state, kept)
         self.trust, self.authority = kept["trust"], kept["authority"]
         self.facts_read()
         self.installation_line(seat.account, words.record_trust(way or None), at)
         return words.TRUST_SET_DONE
 
-    def pair_put(self, request, form, seat, settings, pid, chain_data, key, how, said, memo):
+    def pair_put(self, request, form, seat, settings, pid, chain_data, key, how, said, memo, act):
         """Decisions 3 to 6: a pair - judged by cryptography; its files written whole in its closed folder (how: "new",
         a folder made for it and removed where it is refused; "kept", the certificate written beside the key made
         here, and taken away again where it is refused; "back", the one before, written already, or the unit's own);
@@ -2324,7 +2354,8 @@ class Console:
         endpoint (A-2), the second confirmation asked where one does not cover it and taken only as the answer to
         that refusal (A-1); and only then kept - the one in force before kept, one back - and put in force: now, for
         new connections, where the console serves TLS; else at the next start. The words of success;
-        installation.Refused otherwise (.status 409, with .confirm, where the confirmation is asked)."""
+        installation.Refused otherwise (.status 409, with .confirm, where the confirmation is asked). act: the page's own
+        word for the act (certificate, pair, back), which the confirmation carries back (ADR-0013 C-1)."""
         at = seconds(now())
         facts = installation.judged(chain_data, key, at)
         chain = installation.chain_read(chain_data)
@@ -2347,13 +2378,14 @@ class Console:
                     "authority", settings["authority"], chain, name, at)[0]:
                 raise installation.Refused(words.PAIR_NOT_UNDER_AUTHORITY)
             count = self.endpoints_once(memo)
-            silence = self.pair_trusted(form, seat, how, chain, name, at, settings, count)
+            handed = self.handed_kept(settings, count) if count else None   # C-3: refused before anything is asked
+            silence = self.pair_trusted(form, seat, act, chain, name, at, settings, count)
             in_force = settings["pair"] or (installation.UNIT if self.unit["cert"] else None)
             kept = dict(settings, pair=None if pid == installation.UNIT else pid,
                         before=in_force if in_force != pid else settings["before"],
                         pending=None if settings["pending"] == pid else settings["pending"])
-            if count:   # A-2: what was handed until now is kept, to judge every certificate after
-                kept["handed"] = self.trusts_handed(settings, count)
+            if count:   # A-2: what was handed until now is kept, to judge every certificate after; C-3: none dropped
+                kept["handed"] = handed
             cleared = kept["trust"] == "self" and not facts["self_issued"]
             if cleared:
                 kept["trust"] = None
@@ -2424,11 +2456,12 @@ class Console:
         if not uncovered and not dropped and not behind:
             return False
         what = [installation.fingerprint(chain[0]), name, uncovered, dropped, behind]
-        if self.confirmed(form, seat, act, what):
+        if self.confirmed(form, seat, act, what, count):
             return True
         said = (words.pair_silence_behind(count, self.origin is not None) if behind else
                 words.pair_silence(count, "; ".join(uncovered) or words.TRUST_COVERED, dropped))
-        raise self.ask(seat, act, what, said, certificate=installation.chain_pem(chain).decode("ascii"), reached=name)
+        raise self.ask(seat, act, what, said, count, certificate=installation.chain_pem(chain).decode("ascii"),
+                       reached=name)
 
     def installation_shown(self, whose, may, memo):
         """What the page shows: whose, the certificate served now and where it comes from, the one before, a request

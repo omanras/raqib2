@@ -253,8 +253,11 @@ def settings_write(state, settings):
     problem = settings_problem(settings)
     if problem is not None:
         raise ValueError("the settings: %s" % problem)
+    data = json.dumps(settings, sort_keys=True, ensure_ascii=True).encode("ascii")
+    if len(data) > SETTINGS_MOST:   # ADR-0013 C-3: never a file its own reader (settings_read) would refuse
+        raise Refused(words.settings_past_bound(SETTINGS_MOST))
     folder = closed(state, make=True)
-    write(os.path.join(folder, SETTINGS), json.dumps(settings, sort_keys=True, ensure_ascii=True).encode("ascii"))
+    write(os.path.join(folder, SETTINGS), data)
 
 
 def pair_folder(state, pid):

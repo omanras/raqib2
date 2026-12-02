@@ -155,6 +155,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -481,6 +482,7 @@ PROTECTED_PROCS_MAX = 32768         # pids of the process events' records the pl
 PROTECTED_RECORDS_MAX = 4           # records kept of one pid (a pid taken again), the newest
 PROTECTED_EPISODES_MAX = 10         # the episodes of the helper the section prints
 PROTECTED_SAID_MAX = 50             # the feed's own words kept (watched, watched again, no longer named), the newest
+PROTECTED_FOLDS_MAX = 1024          # A-11: the kinds of hole folded, by label, at most (past it each is said)
 PROTECTED_OFF = ("the protected places are watched on Linux alone by this engine (this system is %s; Windows is P4.2,"
                  " macOS D-18)")
 PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written, closed after writing, made, renamed,"
@@ -496,17 +498,8 @@ PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written
                     " reach's time is when the helper read it, not the act's; nothing here refuses an open (D-1)")
 
 
-class OffProtected:
-    """The protected places' client off Linux: started, it refuses with its reason; nothing of the system is asked."""
-
-    def __init__(self, line=None):
-        self.line = line
-
-    def start(self):
-        return PROTECTED_OFF % sys.platform
-
-    def stop(self, within=None):
-        return []
+PROTECTED_OFF_LINUX = "off: not Linux"   # A-1: what start() gives a watch off Linux - raqib.protected is never loaded
+PROTECTED_PLACES_NAME = "protected.json"  # raqib/protected.py PLACES_NAME: here, so a watch off Linux need not load it
 
 
 def protected_client(line):
@@ -2398,8 +2391,9 @@ class HostWatch:
                  suspect_threshold=None, suspect_timeout=SUSPECT_TIMEOUT, suspect_every=None, beat=None,
                  event_host=None, tracing=None, record_most=None, protected=None):
         """Raqib 2, ADR-0014 (P4.1): protected is the factory of the protected places' helper's client (raqib/
-        protected.py; protected_client on Linux, OffProtected elsewhere, which start() gives), or None: no
-        protected place is read or watched, and nothing of them is said (a stand-in reader's watch, as before).
+        protected.py; protected_client on Linux, which start() gives), PROTECTED_OFF_LINUX (start() off Linux, A-1:
+        raqib.protected is not loaded; a places file in the home is said, once, as not read), or None: no protected
+        place is read or watched, and nothing of them is said (a stand-in reader's watch, as before).
         M7.21b (ADR-0007 BO-2): tracing is the factory of a live Windows
         watch's tracing reader (default tracing_reader, on Windows only).
         M7.9 REDO X-1: what the round's channel read travels with the
@@ -2552,8 +2546,11 @@ class HostWatch:
                                 "since": None, "base": {}, "placed": 0, "unplaced": 0, "nobody": 0, "pending": [],
                                 "unwritten": 0, "procs": {}, "procs_forgot": 0, "counts": None, "rounds": 0,
                                 "answered": 0, "feeds": {}, "seq": 0, "late": False, "left_end": 0, "said": [],
-                                "said_more": 0}
-        if protected is not None:
+                                "said_more": 0, "folds": {}, "procs_said": 0, "members": {}, "sampled": {},
+                                "ended_said": 0}
+        self.protected_off = protected == PROTECTED_OFF_LINUX
+        self.protected_off_said = False
+        if protected is not None and not self.protected_off:
             from raqib import protected as protected_mod
             self.protected = protected_mod.Feed(os.path.join(self.dir, protected_mod.PLACES_NAME), protected)
             self.protected.set_every(self.every)
@@ -3505,6 +3502,11 @@ class HostWatch:
             if state == "dark" and fp["was_live"] and fp["streak"] >= self.dark_rounds and not fp["noted"]:
                 self._dark_note(now, n, fp, sample)
 
+        if self.protected_off and not self.protected_off_said and os.path.exists(
+                os.path.join(self.dir, PROTECTED_PLACES_NAME)):   # A-1: said once, the module not loaded
+            self.protected_off_said = True
+            self._hole(now, PROTECTED_HOLE, "round %d: the protected places file %s is not read: %s" % (
+                n, _safe(os.path.join(self.dir, PROTECTED_PLACES_NAME)), PROTECTED_OFF % self.platform), round_=n)
         # ADR-0014 (P4.1): the reaches of the protected places, placed after the round's trees and kept children
         protected_fired = self._protected_apply(now, n, ts, sample, protected_now, current, quiet_keys | kept,
                                                 gone_keys, inv, lines)
@@ -4026,7 +4028,17 @@ class HostWatch:
 
     # --- Raqib 2, ADR-0014 decisions 2, 3, 5, 6 and 7 (P4.1): the protected places --------------------------------
 
-    def _protected_hole(self, now, n, text):
+    def _protected_hole(self, now, n, text, fold=None):
+        """A hole of the protected places; A-11: one that repeats for one label (its `fold`: the label and the kind of
+        what it says, its numbers left out) is said once and its repeats counted (the report's section)."""
+        folds = self.protected_state["folds"]
+        if fold is not None:
+            fold = (fold[0], re.sub(r"[0-9]+", "#", fold[1]))
+            if fold in folds:
+                folds[fold] += 1
+                return None
+            if len(folds) < PROTECTED_FOLDS_MAX:
+                folds[fold] = 0
         return self._hole(now, PROTECTED_HOLE, "round %d: %s" % (n, text), round_=n)
 
     def _protected_said(self, text):
@@ -4038,9 +4050,9 @@ class HostWatch:
             del st["said"][0]
             st["said_more"] += 1
 
-    def _protected_records(self):
+    def _protected_records(self, now, n):
         """The process events' records of this round, kept with those of the rounds before (bounded): {pid: [{ppid,
-        ticks, began (wall seconds), image}]}, newest last."""
+        ticks, began (wall seconds), image}]}, newest last. A-2: records let go at their bound are a hole, said."""
         st = self.protected_state
         procs = st["procs"]
         for g in self.given_now or ():
@@ -4056,6 +4068,12 @@ class HostWatch:
         while len(procs) > PROTECTED_PROCS_MAX:
             del procs[next(iter(procs))]
             st["procs_forgot"] += 1
+        if st["procs_forgot"] > st["procs_said"]:
+            self._protected_hole(now, n, "%d record(s) of the process events let go at their bound of %d pids: a reach"
+                                 " by a process whose record, or whose parent's, was let go is not placed (kept, said)"
+                                 % (st["procs_forgot"] - st["procs_said"], PROTECTED_PROCS_MAX),
+                                 fold=(None, "records let go"))
+            st["procs_said"] = st["procs_forgot"]
         return procs
 
     def _protected_members(self, keys, current):
@@ -4125,13 +4143,19 @@ class HostWatch:
             if same:
                 continue
             if p["state"] != "watched":
+                why = p.get("why") or "no reason given"
                 self._protected_hole(now, n, 'the protected place "%s" is NOT protected: %s' % (
-                    _safe(p["label"]), _safe(p.get("why") or "no reason given")))
+                    _safe(p["label"]), _safe(why)), fold=(p["label"], "state " + why))
             else:
                 self._protected_said('round %d: the protected place "%s" is watched%s' % (
                     n, _safe(p["label"]), " again (from this round; before it, it was not)" if was else ""))
+        gone = set(pr.get("gone") or ())
         for label in sorted(set(st["places"]) - set(now_places)):
-            self._protected_said('round %d: the protected place "%s" is no longer named' % (n, _safe(label)))
+            if label in gone:   # A-6: the file is gone after it named the place: a hole by its label
+                self._protected_hole(now, n, 'the protected place "%s" is NOT protected: the places file is gone after'
+                                     ' it named it' % _safe(label), fold=(label, "gone"))
+            else:
+                self._protected_said('round %d: the protected place "%s" is no longer named' % (n, _safe(label)))
         st["places"] = now_places
 
     def _protected_counts(self, now, n, counts):
@@ -4149,7 +4173,7 @@ class HostWatch:
         if isinstance(lost, int) and lost > base.get("lost", 0):
             self._protected_hole(now, n, "events of the protected places were lost: the kernel's queue overflowed %d"
                                  " time(s) since the answer before; a reach of %s in that time may not be told" % (
-                                     lost - base.get("lost", 0), labels or "no place"))
+                                     lost - base.get("lost", 0), labels or "no place"), fold=(None, "lost"))
         beyond = counts.get("beyond") if isinstance(counts.get("beyond"), dict) else {}
         for label in sorted(beyond):
             got = beyond[label] if isinstance(beyond[label], int) else 0
@@ -4157,16 +4181,28 @@ class HostWatch:
                 self._protected_hole(now, n, '%d reach(es) of the protected place "%s" passed the helper\'s bound of'
                                      ' %d held between two asks and are not told' % (
                                          got - base.get("beyond", {}).get(label, 0), _safe(label),
-                                         self._protected_bound()))
+                                         self._protected_bound()), fold=(label, "beyond"))
+        not_seen = counts.get("not_seen") if isinstance(counts.get("not_seen"), dict) else {}
+        for label in sorted(not_seen):   # A-8: what the helper could not hold to a place, by the place it may be of
+            got = not_seen[label] if isinstance(not_seen[label], int) else 0
+            if got > base.get("not_seen", {}).get(label, 0):
+                self._protected_hole(now, n, '%d reach(es) that may be of the protected place "%s" could not be held to'
+                                     ' it (a file opened through another view of the file system, as a container\'s,'
+                                     ' or moved out before it was read): not told' % (
+                                         got - base.get("not_seen", {}).get(label, 0), _safe(label)),
+                                     fold=(label, "not seen"))
         unread = counts.get("unread") if isinstance(counts.get("unread"), dict) else {}
         for why in sorted(unread):
             got = unread[why] if isinstance(unread[why], int) else 0
             if got > base.get("unread", {}).get(why, 0):
                 self._protected_hole(now, n, "%d message(s) of the kernel for the protected places were not read (%s):"
                                      " a reach of %s may not be told" % (got - base.get("unread", {}).get(why, 0),
-                                                                        _safe(why), labels or "no place"))
-        st["base"] = {"lost": lost if isinstance(lost, int) else 0, "beyond": dict(beyond), "unread": dict(unread)}
-        st["counts"] = {k: counts.get(k) for k in ("own", "outside", "closed", "marks_left", "folders", "events")}
+                                                                        _safe(why), labels or "no place"),
+                                     fold=(None, "unread " + why))
+        st["base"] = {"lost": lost if isinstance(lost, int) else 0, "beyond": dict(beyond), "unread": dict(unread),
+                      "not_seen": dict(not_seen)}
+        st["counts"] = {k: counts.get(k) for k in ("own", "outside", "closed", "marks_left", "folders", "events",
+                                                   "held_back", "not_seen")}
 
     @staticmethod
     def _protected_bound():
@@ -4182,9 +4218,29 @@ class HostWatch:
         counted and not kept. Returns the findings fired ("RULE label")."""
         if self.protected is None:
             return []
-        from raqib import protected
         st = self.protected_state
         st["rounds"] += 1
+        self._protected_word_of(now, n, pr)
+        # the watch's own record of processes this round, kept for the last asking at the stop (A-4)
+        st["members"] = self._protected_members(set(current) | set(held) | set(gone_keys), current)
+        st["sampled"] = {p.get("pid"): p.get("started") for p in inv.get("processes") or () if isinstance(p, dict)}
+        records = self._protected_records(now, n)
+        if pr is not None and isinstance(pr, dict) and pr.get("changed"):   # what waited of places before: of none now
+            st["pending"] = [(r, k) for r, k in st["pending"] if r["label"] in st["places"]]
+        reaches = [(r, None) for r, _ in st["pending"]] + [
+            (r, n) for r in (pr.get("reaches") if isinstance(pr, dict) else None) or ()]
+        st["pending"] = []
+        if not reaches:
+            return []
+        unplaced = self._protected_place(now, n, reaches, records)
+        if not unplaced:
+            return []
+        return self._protected_unplaced(now, n, ts, sample, unplaced, lines)
+
+    def _protected_word_of(self, now, n, pr):
+        """The helper's word of a round (or of the last asking): the places' states, its counts, the reaches its
+        answer dropped (A-4: a hole by the label, with the count)."""
+        st = self.protected_state
         if not isinstance(pr, dict):
             pr = {"file": st["file"], "places": [], "reaches": [], "counts": None, "left": [], "changed": False,
                   "episode": "the round carried no word of the protected places"}
@@ -4192,28 +4248,33 @@ class HostWatch:
         if pr.get("counts") is not None:
             st["answered"] += 1
         self._protected_counts(now, n, pr.get("counts"))
-        if pr.get("changed"):   # the places changed: what waited of the places before is of no place now
-            st["pending"] = [(r, k) for r, k in st["pending"] if r["label"] in st["places"]]
-        reaches = [(r, None) for r, _ in st["pending"]] + [(r, n) for r in pr.get("reaches") or ()]
-        st["pending"] = []
-        if not reaches:
-            return []
-        try:
-            hz = os.sysconf("SC_CLK_TCK")
-        except (ValueError, OSError, AttributeError):
-            hz = None
-        members = self._protected_members(set(current) | set(held) | set(gone_keys), current)
-        records = self._protected_records()
-        sampled = {p.get("pid"): p.get("started") for p in inv.get("processes") or () if isinstance(p, dict)}
+        dropped = pr.get("dropped") if isinstance(pr.get("dropped"), dict) else {}
+        for label in sorted(dropped):
+            self._protected_hole(now, n, '%d reach(es) of the protected place "%s" in the helper\'s answer were not of'
+                                 ' their shape: dropped, not told' % (dropped[label], _safe(label)),
+                                 fold=(label, "dropped"))
+
+    def _protected_place(self, now, n, reaches, records, final=False):
+        """Each reach placed by the watch's own record of processes (protected.place): an agent's written in its
+        tree's own file; nobody's counted; one not placed waits a round (pending) - at the end (final) it is said -
+        or is returned, to be a line of the record. Returns [(reach, why)] not placed."""
+        from raqib import protected
+        st = self.protected_state
+        if "hz" not in st:
+            try:
+                st["hz"] = os.sysconf("SC_CLK_TCK")
+            except (ValueError, OSError, AttributeError):
+                st["hz"] = None
         by_tree, unplaced = {}, []
         for reach, first in reaches:
             at = protected.reach_time(reach)
-            got = protected.place(reach["pid"], at, reach.get("boot"), hz, members, records, sampled)
+            got = protected.place(reach["pid"], at, reach.get("boot"), st["hz"], st["members"], records,
+                                  st["sampled"])
             if got[0] == protected.AGENT:
                 by_tree.setdefault(got[1], []).append((reach, got[2], got[3]))
             elif got[0] == protected.NOBODY:
                 st["nobody"] += 1
-            elif first is not None and len(st["pending"]) < PROTECTED_PENDING_MAX:
+            elif first is not None and len(st["pending"]) < PROTECTED_PENDING_MAX and not final:
                 st["pending"].append((reach, first))   # one round's wait for the process events' word
             else:
                 unplaced.append((reach, got[1]))
@@ -4239,8 +4300,13 @@ class HostWatch:
                 self._protected_hole(now, n, "tree %s: %d reach(es) of the protected places are not written (cannot"
                                      " append to %s: %s): not judged" % (tree_word(key), len(items), _safe(feed.path),
                                                                          _safe(getattr(exc, "strerror", None) or exc)))
-        if not unplaced:
-            return []
+        return unplaced
+
+    def _protected_unplaced(self, now, n, ts, sample, unplaced, lines):
+        """The reaches not placed: two lines each of the round's record (the host lines' session), judged here
+        (PROTECTED-PATH-UNPLACED), findings of the watch. Returns the findings fired ("RULE label")."""
+        from raqib import protected
+        st = self.protected_state
         mine = []
         for reach, why in unplaced:
             self.seq += 1
@@ -4273,6 +4339,25 @@ class HostWatch:
             if note["status"] != "disabled":
                 self._protected_hole(now, n, "rule %s %s: %s" % (note["rule_id"], note["status"], note["detail"]))
         return fired
+
+    def _protected_last(self, now):
+        """A-4: the watch asks its helper once more before it stops it: the reaches read since the last round are
+        placed by the last round's record (an agent's written in its tree's own file, judged by the end's poll);
+        those it cannot place are said at the end with those still waiting."""
+        st = self.protected_state
+        n = self.rounds
+        try:
+            pr = self.protected.round()
+        except Exception as exc:
+            pr = {"file": st["file"], "places": [], "reaches": [], "counts": None, "left": [], "changed": False,
+                  "episode": "the last asking failed (%s: %s)" % (type(exc).__name__, " ".join(str(exc).split()))}
+        try:
+            self._protected_word_of(now, n, pr)
+            reaches = [(r, None) for r in pr.get("reaches") or ()]
+            st["last"] = self._protected_place(now, n, reaches, st["procs"], final=True) if reaches else []
+        except Exception as exc:   # never the end's failure: a hole
+            self._hole(now, PROTECTED_HOLE, "the last asking of the protected places' helper was not taken (%s: %s)"
+                       % (type(exc).__name__, " ".join(str(exc).split())))
 
     def protected_word(self):
         """The protected places as the state and the round's record carry them: labels, states and numbers, never a
@@ -4313,6 +4398,10 @@ class HostWatch:
         if st["procs_forgot"]:
             out.append("  records of the process events let go at their bound of %d pids: %d" % (
                 PROTECTED_PROCS_MAX, st["procs_forgot"]))
+        for (label, kind), more in sorted(st["folds"].items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+            if more:   # A-11: a hole that repeats for one label is said once; its repeats counted here
+                out.append('  holes folded: %s (%s): %d more' % ('"%s"' % _safe(label) if label is not None else
+                                                                  "every place", _safe(kind), more))
         if st["said_more"]:
             out.append("  %d earlier word(s) of the places, not kept" % st["said_more"])
         out += ["  %s" % x for x in st["said"]]
@@ -6110,13 +6199,15 @@ class HostWatch:
         for text in self.procevents_owner.close("the watch stopped (Stop)"):   # BU-1: never a hole of the result
             self.notes.append("the process events' helper at the stop: %s" % text)
         if self.protected is not None:   # ADR-0014 (P4.1): the watch's stop stops the protected places' helper
+            self._protected_last(now)   # A-4: asked once more before it is stopped
             for text in self.protected.close("the watch stopped (Stop)"):
                 self._protected_said("the protected places' helper at the stop: %s" % _safe(text))
-            pending = self.protected_state["pending"]
+            pending = self.protected_state["pending"] + [(r, None) for r, _ in self.protected_state.get("last", ())]
             if pending:
                 self.protected_state["left_end"] = len(pending)
                 self._hole(now, PROTECTED_HOLE, "at the end, %d reach(es) of the protected place(s) %s waited for the"
-                           " process events' word and are not judged" % (len(pending), ", ".join(
+                           " process events' word, or were read at the last asking and could not be placed: not"
+                           " judged" % (len(pending), ", ".join(
                                '"%s"' % _safe(x) for x in sorted({r["label"] for r, _ in pending}))))
                 self.protected_state["pending"] = []
 
@@ -6776,9 +6867,9 @@ def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=
         tracing = tracing_reader
     elif tracing is None:
         tracing = lambda: OffTracing()   # noqa: E731
-    if protected is None:   # ADR-0014 (P4.1): the protected places' helper on Linux; elsewhere their refusal, said
+    if protected is None:   # ADR-0014 (P4.1): the protected places' helper on Linux; elsewhere (A-1) the module is
         protected = protected_client if sys.platform.startswith("linux") and platform.startswith("linux") \
-            else OffProtected
+            else PROTECTED_OFF_LINUX   # not loaded, and a places file there is said as not read
     notifier = notify.Notifier(HOST, enabled=not no_notify, reason="--no-notify" if no_notify else None,
                                environ=environ, stderr=err, host=True,
                                tmp_root=os.path.join(home, ".raqib", "tmp") if home else None)

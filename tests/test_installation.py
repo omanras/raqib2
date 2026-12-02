@@ -1304,3 +1304,140 @@ def test_a_real_start_says_in_its_log_that_the_console_s_settings_rule(tmp_path,
     finally:
         assert real.end() is not None
         s.close()
+
+
+# --- P4.1b: ADR-0013 Amendment C -----------------------------------------------------------------------------------
+
+CONFIRM_FORM = re.compile(r'<h2>%s</h2>.*?(<form method="post" action="/installation" class="stack">.*?</form>)'
+                          % re.escape(html.escape(words.CONFIRM_GO)), re.S)
+FIELD = re.compile(r'<input([^>]*)>|<textarea([^>]*)>(.*?)</textarea>', re.S)
+ATTR = re.compile(r'(\w+)="([^"]*)"')
+
+
+def form_as_given(page, typed):
+    """C-1: the confirmation's form exactly as the page renders it - each field with the value it carries - and what a
+    person types into the fields it leaves empty (`typed`: the password, the key asked again); nothing else."""
+    (form,) = CONFIRM_FORM.findall(page.text)
+    data = {}
+    for attrs, area_attrs, area_text in FIELD.findall(form):
+        kv = dict(ATTR.findall(attrs or area_attrs))
+        name = kv.get("name")
+        if not name:
+            continue
+        value = html.unescape(kv.get("value", "") if attrs else area_text)
+        if not value and name in typed:
+            value = typed[name]
+        assert value or "required" not in (attrs or area_attrs), name   # a required field left empty: none
+        data[name] = value
+    return data
+
+
+def test_c1_the_confirmation_s_form_as_the_page_gives_it_is_taken_for_each_way(tmp_path, clock, authority,
+                                                                              monkeypatch):
+    monkeypatch.setattr(installation, "anchors_of_server", lambda: [])   # this server's store covers none here
+    own = Made()
+    s, tenant, application, c = single(tmp_path, own, endpoints=2)
+    try:
+        new = Made()   # the second way: a certificate and its key, given on the page
+        first = acted(c, act="pair", certificate=new.pem().decode("ascii"), key=new.key_pem().decode("ascii"))
+        assert first.status_code == 409 and 'name="act" value="pair"' in first.text
+        data = form_as_given(first, {"mine": PASSWORD, "key": new.key_pem().decode("ascii")})
+        assert data["act"] == "pair" and set(data) == {"form", "act", "confirm", "reached", "certificate", "key",
+                                                       "mine", "code"}
+        got = c.post("/installation", data=data)
+        assert got.status_code == 200 and (words.PAIR_NOW in notice(got) or words.PAIR_NEXT in notice(got))
+        # the first way: a key made here, its request signed by an authority the trust handed does not cover
+        got = acted(c, act="request", names=HOST, kind="ec-p256")
+        (text,) = re.findall(r'<pre class="mono script">(.*?)</pre>', got.text, re.S)
+        request = x509.load_pem_x509_csr(html.unescape(text).encode("ascii"))
+        issued = (x509.CertificateBuilder().subject_name(request.subject).issuer_name(authority.cert.subject)
+                  .public_key(request.public_key()).serial_number(x509.random_serial_number())
+                  .not_valid_before(moment(minutes=-5)).not_valid_after(moment(days=90))
+                  .add_extension(request.extensions.get_extension_for_class(x509.SubjectAlternativeName).value,
+                                 critical=False)
+                  .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+                  .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                  .sign(authority.key, hashes.SHA256()))
+        pem = installation.chain_pem([issued, authority.cert]).decode("ascii")
+        asked = acted(c, act="certificate", certificate=pem)
+        assert asked.status_code == 409 and 'name="act" value="certificate"' in asked.text
+        data = form_as_given(asked, {"mine": PASSWORD})
+        assert data["act"] == "certificate" and "key" not in data
+        got = c.post("/installation", data=data)
+        assert got.status_code == 200 and installation.settings_read(str(tmp_path / "state"))["pending"] is None
+        back = acted(c, act="back")   # the way back, by its own form as well
+        assert back.status_code == 409 and 'name="act" value="back"' in back.text, notice(back)
+        data = form_as_given(back, {"mine": PASSWORD})
+        assert data["act"] == "back" and "certificate" not in data and "key" not in data
+        got = c.post("/installation", data=data)
+        assert got.status_code == 200, notice(got)
+    finally:
+        s.close()
+
+
+def test_c2_a_confirmation_is_good_once_and_for_the_count_of_endpoints_it_spoke_of(tmp_path, clock):
+    own = Made()
+    s, tenant, application, c = single(tmp_path, own, endpoints=3)
+    try:
+        asked = acted(c, act="trust", trust="store")
+        value = CONFIRM.search(asked.text).group(1)
+        s.endpoint_heard(tenant, "ep9.example", fx.ENGINE_VERSION, "none", [], web.now())   # a fourth since
+        again = acted(c, act="trust", trust="store", confirm=value)
+        assert again.status_code == 409 and words.trust_change_asks(4, "store") in notice(again)
+        value = CONFIRM.search(again.text).group(1)
+        assert acted(c, act="trust", trust="store", confirm=value).status_code == 200
+        replayed = acted(c, act="trust", trust="store", confirm=value)   # the same value a second time
+        assert replayed.status_code == 409 and words.trust_change_asks(4, "store") in notice(replayed)
+    finally:
+        s.close()
+
+
+def test_c3_past_the_bound_of_trusts_kept_the_change_is_refused_none_dropped(tmp_path, clock):
+    own = Made()
+    s, tenant, application, c = single(tmp_path, own, endpoints=1)
+    try:
+        state = str(tmp_path / "state")
+        handed = [installation.entry("authority", Made(names=(), ca=True, cn="Authority %d" % n).pem().decode("ascii"),
+                                     web.now()) for n in range(installation.HANDED_MOST)]
+        installation.settings_write(state, dict(installation.DEFAULT, handed=handed))
+        before = installation.settings_read(state)
+        asked = acted(c, act="trust", trust="store")   # the bound's kept, and the one handed now: one past it
+        assert asked.status_code == 400 and words.trusts_past_bound(installation.HANDED_MOST) in notice(asked)
+        assert 'name="confirm"' not in asked.text and installation.settings_read(state) == before   # none dropped
+        new = Made()
+        got = acted(c, act="pair", certificate=new.pem().decode("ascii"), key=new.key_pem().decode("ascii"))
+        assert got.status_code == 400 and words.trusts_past_bound(installation.HANDED_MOST) in notice(got)
+        assert installation.settings_read(state) == before and os.listdir(
+            os.path.join(installation.folder_of(state), installation.PAIRS)) == []   # nor a pair's folder left
+    finally:
+        s.close()
+
+
+def test_c3_settings_their_own_reader_would_refuse_are_not_written(tmp_path, monkeypatch):
+    state = str(tmp_path / "state")
+    os.makedirs(state, mode=0o700)
+    settings = dict(installation.DEFAULT, handed=[])
+    installation.settings_write(state, settings)
+    monkeypatch.setattr(installation, "SETTINGS_MOST", 10)
+    with pytest.raises(installation.Refused) as got:
+        installation.settings_write(state, dict(settings, names=["console.example"]))
+    assert str(got.value) == words.settings_past_bound(10)
+    monkeypatch.undo()
+    assert installation.settings_read(state) == settings   # the file before stands
+
+
+def test_c4_the_authority_s_way_is_offered_only_where_it_covers_the_certificate_served_now(tmp_path, clock,
+                                                                                          authority):
+    served = Made(issuer=authority)
+    s, tenant, application, c = single(tmp_path, served)
+    try:
+        console_ = application.console
+        console_.trust, console_.authority = "authority", installation.chain_pem([authority.cert]).decode("ascii")
+        console_.facts_read()
+        assert console_.facts["way"] == "authority"
+        other = Made()   # a start that fell back to a certificate the authority did not sign
+        console_.cert = other.files(tmp_path, "other")[0]
+        console_.facts_read()
+        assert "way" not in console_.facts and "authority" not in console_.facts
+    finally:
+        s.close()

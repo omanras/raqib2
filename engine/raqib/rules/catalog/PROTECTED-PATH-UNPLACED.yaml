@@ -6,11 +6,12 @@ attack: [T1005]
 # ADR-0002: the shape of a bad act (a place on the disk a person or an administrator named), so it lists its evasions.
 kind: signature
 evasion:
-  - "a process the watch places in no tree and knows (in the round's process sample, or whose parents the process events heard, in no tree the watch holds) is nobody's agent: its reach is not kept, and neither rule fires"
+  - "a process the watch's record shows standing outside every tree (in the round's process sample, or a parent of it there, begun before it, or the system's first process) is nobody's agent: its reach is not kept, and neither rule fires (ADR-0014 A-2)"
+  - "a reach the helper could not hold to a place (a file opened through another view of the file system, or moved out before it was read) is no line: counted by the place it may be of and said as not seen"
   - "a process the watch places in an agent's tree is PROTECTED-PATH's, never this rule's"
   - "a reach waits one round for the process events' word before it is called not placed: one the watch ends before that round is said at the end as not judged, by its label"
   - "a place NOT protected, events lost, a helper that ended, was late or was refused: each is said as a hole by the place's label; what they hid is not a line"
-  - "a pid taken again within a second of the reach is not told apart: the reach may be placed by the process that holds it now"
+  - "a pid taken again within a second of the reach is not told apart where neither the round's sample nor the newest record gives it another start: the reach may be placed by the process that holds it now (ADR-0014 A-9)"
   - "Windows and macOS: nothing there is judged by this rule yet (P4.2, D-18)"
 severity: medium
 # Lower than PROTECTED-PATH (decision 6): seen, and not mistaken for an agent's. Not measured on real machines.

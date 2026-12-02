@@ -920,6 +920,13 @@ def test_e9_only_the_watch_imports_the_reader():
     # Raqib 2, ADR-0014 (P4.1): the protected places' helper is started and asked by procevents.Helper's road (its
     # client is that Helper's subclass), and uses nothing of the reader
     assert users == ["raqib/cli.py", "raqib/discover.py", "raqib/host.py", "raqib/protected.py"]
+    # ADR-0014 A-11 (F-17): what it takes of the module, held - the Helper and its words and bounds, never the Reader
+    ptree = ast.parse((ROOT / "raqib" / "protected.py").read_text(encoding="utf-8"))
+    taken = {n.attr for n in ast.walk(ptree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+             and n.value.id == "procevents"}
+    assert taken == {"Helper", "ASK_SECONDS", "ENDED", "JOIN_SECONDS", "LATE", "LINE_MAX", "PATH_PROGRAM", "REFUSED",
+                     "STARTING", "VERSION"}, taken
+    assert "Reader" not in taken and "serve" not in taken and "parse" not in taken
     cli_tree = ast.parse((ROOT / "raqib" / "cli.py").read_text(encoding="utf-8"))
     used = {n.attr for n in ast.walk(cli_tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
             and n.value.id == "procevents"}

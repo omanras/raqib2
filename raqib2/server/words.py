@@ -1666,6 +1666,19 @@ def record_alarm(said):
     return "ALARM: %s" % said
 
 
+def trusts_past_bound(most):
+    """ADR-0013 C-3: past the bound of trusts kept, the change is refused: none is dropped."""
+    return ("Refused: the trusts handed to the machines since the first endpoint are %d, the most this console keeps; "
+            "keeping one more would let go of one that endpoints may still hold, by which every certificate after "
+            "must be judged. Nothing was changed." % most)
+
+
+def settings_past_bound(most):
+    """ADR-0013 C-3: settings past the bound their own reader takes are not written."""
+    return ("Refused: the installation's settings would pass the %d bytes their reader takes (the trusts handed, each "
+            "with its certificates), and a start would then fall back from them; nothing was changed." % most)
+
+
 def trust_change_asks(count, way):
     return ("What new machines are given to trust this console by changes to %s. The %d endpoints enrolled keep what "
             "they were given when each was installed; every certificate after is judged by that as well as by this. "
