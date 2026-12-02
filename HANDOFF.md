@@ -10,7 +10,7 @@ Where things stand (docs/DECISIONS.md D-9 to D-20, O-11, O-12; CHANGELOG.md says
   - read on a machine that is not GitHub's through 0.5.0 alone (docs/measurements/).
 
 Next, under D-17, in this order:
-  1. Protected paths (asked, watched; docs/specs/PROTECTED-PATHS.md), after its measurements.
+  1. Protected paths, watched (docs/specs/ADR-0014-protected-paths-watched.md): P4.1 to P4.3.
   2. The status app and the notice to the person (D-6); packages (deb, rpm).
   3. Phases 3 to 5 of docs/ROADMAP.md.
 
