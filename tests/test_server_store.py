@@ -591,6 +591,7 @@ def writers(r, tenant, filled, other):
         "endpoint_move": lambda: r.endpoint_move(tenant, filled["endpoint"], "12" * 16, fx.at(0), ("admin", "act")),
         "policy_add": lambda: r.policy_add(tenant, store.ALL, 1, DOCUMENT, fx.at(0), ("admin", "act")),
         "judging_ended": lambda: r.judging_ended(tenant, "ended", fx.at(0)),   # ADR-0012 A-1
+        "console_finding": lambda: r.console_finding(tenant, "fell back", fx.at(0)),   # ADR-0013 decisions 5, 7
         "output_aside": lambda: r.output_aside(tenant, 1, "set aside", fx.at(0)),   # ADR-0011 C-1
     }
 
@@ -890,12 +891,14 @@ WALK = {
     "endpoint_policy": "the second's own endpoint alone: the first's name finds nothing",
     "policy_worded": "the second's own policy of a word: the first's word finds nothing",
     "judging_ended": "the second's own finding", "output_findings": "the second's own findings the output sends",
+    "console_finding": "the second's own finding of a start that fell back (ADR-0013)",
     "output_aside": "the second's own finding of events set aside",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
-          "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key"}
+          "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key",
+          "changed_by_another"}   # ADR-0013 decision 9: words of the agent's, read; no database
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1225,6 +1228,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert [g["name"] for g in s.group_list(b)] == ["all", "alpha-group"] and s.policy(b, "b1" * 16)["number"] == 1
         assert s.group_endpoints(b, "b1" * 16) == [] and s.policies(first, alpha_group)[0]["word"] == alpha_word
         assert walk("judging_ended", lambda: s.judging_ended(b, "beta judging ended", fx.at(59, 59))) >= 1
+        assert walk("console_finding", lambda: s.console_finding(b, "beta fell back", fx.at(59, 59))) >= 1
         assert walk("output_aside", lambda: s.output_aside(b, 1, "beta set aside", fx.at(59, 59))) >= 1
         assert s.policy_worded(first, alpha_word, group=alpha_group)["offs"] == {"ALPHA-RULE": "alpha reason"}
         assert walked == set(WALK)

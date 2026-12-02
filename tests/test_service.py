@@ -870,10 +870,11 @@ def test_the_engine_s_rules_changed_by_another_are_found_each_time_and_the_home_
 
 
 def test_the_service_is_given_no_policy_s_word_and_a_judging_at_its_stop_is_ended(tmp_path, capsys):
-    with pytest.raises(agent.Fault, match="--policy"):
+    with pytest.raises(agent.Fault, match="a word is not given to it"):
         service.Supervisor(str(tmp_path / "a"), policy="p1-0123456789ab")
-    assert cli.main(["agent", "service", "--home", str(tmp_path / "b"), "--policy", "p1-0123456789ab"]) == 2
-    assert "--policy" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as ended:   # ADR-0013 decision 9: the word is out of its command line
+        cli.main(["agent", "service", "--home", str(tmp_path / "b"), "--policy=p1-0123456789ab"])
+    assert ended.value.code == 2 and "unrecognized arguments: --policy" in capsys.readouterr().err
     word, text = made(TAKEN)
     s, clock, out, log = supervisor(tmp_path, "well", transport=Console(word, text), home=enrolled_home(tmp_path))
     s.judge_command = lambda folder: [sys.executable, "-I", "-c", "import time; time.sleep(60)"]

@@ -701,10 +701,12 @@ def test_the_page_of_settings_says_every_setting_and_where_it_is_set(alpha):
     assert page.status_code == 200 and 'href="/settings"' in page.text and 'href="/groups"' in page.text
     for what, href, name in words.SETTINGS_CONSOLE:
         assert escaped(what) in page.text and 'href="%s"' % href in page.text and escaped(name) in page.text
-    for what, how in words.SETTINGS_SHELL + words.SETTINGS_ALWAYS:
+    for what, how in words.SETTINGS_ALWAYS:
         assert escaped(what) in page.text and escaped(how) in page.text
-    assert escaped(words.SETTINGS_ALWAYS_SAID) in page.text and escaped(words.SETTINGS_SHELL_SAID) in page.text
-    assert "P3.4" in words.SETTINGS_SHELL_SAID   # A-10: the task that brings them to the console
+    assert escaped(words.SETTINGS_ALWAYS_SAID) in page.text
+    for what in words.SETTINGS_INSTALLATION:   # ADR-0013: brought to the console, on the installation's own page
+        assert escaped(what) in page.text
+    assert escaped(words.SETTINGS_INSTALLATION_SAID) in page.text and 'href="/installation"' in page.text
     s.group_add(tenant, "a1" * 16, "lab", web.now(), ("alpha-admin", "made"))
     beta = store.new_tenant_id()
     s.tenant_add(beta, "Beta organisation", web.now())

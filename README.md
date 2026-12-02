@@ -259,8 +259,51 @@ says the policy held and a refusal that stands.
 Not measured: the taking of a policy by an installed service is read on GitHub's Windows machine by the rig's fourth
 part and on Linux by a test against a console on loopback with the engine's own watch; not on a machine of the field.
 That the watchdog's shutting of a socket wakes a read blocked on it on Windows is not measured. That the engine's
-rules were changed by another is said by the endpoint; an alarm of the console's own for it is a later server task.
+rules were changed by another is said by the endpoint, and is a finding of the console's own with an alarm, once
+each time it is said (ADR-0013 decision 9). The agent's `--policy` word, which set nothing, is out of its command line.
 
-The Settings page says every setting of the organisation and where it is set: on the console, or still the server's
-shell until P3.4 brings it to the console (the console's certificate and key, its address and port, its proxy), or
-the shell's for good (where the database is, and the server's own key).
+The Settings page says every setting of the organisation and where it is set: on the console, or the shell's for good
+(where the database is, and the server's own key).
+
+## The installation's settings on the console (ADR-0013)
+
+The console's certificate and its key, its address and port, the proxy it stands behind, and what new machines are
+given to trust it by are set on the Installation page: with a provider, by its operators (a customer neither sees nor
+sets them); with one organisation alone, by its administrator. Each act is guarded (the password again, and the code
+where the second factor is on) and a line in the installation's record (the organisation's, where there is no
+provider).
+
+- The certificate, two ways. The first and the more careful: the console makes a key (EC P-256 or P-384, RSA 2048 to
+  4096) and a request for the names given; the key never leaves the server and is never shown; the certificate and
+  its chain the organisation's authority gives are brought back on the page. The second: a certificate, its chain and
+  its key (with no password) given on the page.
+- Judged before it is kept, by `cryptography`: the key is the certificate's, the chain is in order, every certificate
+  holds now and for a day more, the key is RSA of 2048 bits or more or EC P-256 or P-384, its names are read and shown.
+  One that does not name the host the administrator's browser reached the console by is refused unless the
+  administrator says in words which of its names it will be reached by. What is refused is said, and nothing is kept.
+- Kept in a closed folder of the state (`server run --state DIR`: DIR/console, 0700, every file 0600, written whole),
+  never in the database; the one before is kept beside it for the way back on the page.
+- Tried before it takes force: a TLS handshake of the console with itself over the new pair, in its own process,
+  bounded; a pair that does not serve is refused. It then serves new connections at once, with no restart, where the
+  console serves TLS already (uvicorn is given the console's own context, which chooses the pair in force for each new
+  connection); else at the next start.
+- What the endpoints trust: before the act the page says how many endpoints are enrolled and what new machines are
+  given (the console's own certificate, pinned, or each machine's own store), and judges the new certificate by it
+  (by the certificate served, or by this server's own store of authorities, standing in for each endpoint's); where it
+  does not cover it, a second confirmation says in words that every endpoint will be silent until it is given the new
+  trust on its own machine. The console sends no trust to an endpoint.
+- The address, the port and the proxy are judged as `server run` judges them and take force at the next start, which
+  the page offers: the service ends itself with code 75 and its unit starts it again (`--unit-restarts`). At a start
+  the console's settings rule over the unit's arguments, said in its log; a pair that cannot be loaded falls back to
+  the one before and then to the unit's own, an address that cannot be listened on to the one before and then to the
+  unit's: each fall-back a finding with an alarm (with a provider, a line of the installation's record its operators
+  read).
+- The shell's way back, needing no page: `raqib2 server forget --state /var/lib/raqib2` puts the settings made on the
+  console aside, closed as they were; at the next start the unit's arguments rule, and that start writes it in the
+  record. A console started by the unit of an earlier install (no `--state`) starts as before and says on the page
+  that nothing can be set there.
+
+Measured by the tests, on loopback, with a real `server run`: a certificate changed while the console serves and the
+next handshake showing it; a pair that does not serve refused; a start that cannot load its pair, or listen on its
+address, falling back and saying so; the service ending itself with 75. Not measured: a real authority's certificate,
+a browser, a fleet of endpoints losing and regaining their console, systemd's restart of the unit on a real machine.

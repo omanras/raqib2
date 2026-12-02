@@ -57,7 +57,8 @@ service's stop, never counted as a death, said as a gap of the kind "service sto
 written naming the folder being placed, the placing completed (complete_placing; completed, or the home brought
 to the catalog, before any start: may_start), the record's line, the watch started again once its heartbeat is no longer fresh, its beat
 the policy's. Refused (refuse): nothing taken, the held one stays, the refusal written, recorded and said. The
-service is given no policy's word (--policy is refused). It stops nothing but its own child and its own judging's.
+service is given no policy's word (ADR-0013 decision 9: no --policy on its command line). It stops nothing but its own
+child and its own judging's.
 Amendment C: a policy's forced beat waits for the pass's own time (C-1); before every start the held file is read
 again and believed, a placing completed, and the engine's home held to what was placed - else it is brought to the
 catalog as it comes and the watch started (to_catalog, C-4); a fault of the endpoint's or the road's is tried again
@@ -180,8 +181,8 @@ NOT_RUNNING = "the engine's watch is not running"
 NOT_BEATING = "the engine's watch runs and does not beat"
 WAITING = "not enrolled: the service runs the engine's watch and waits to be enrolled"
 # ADR-0012 decision 7: the service says the word of the policy it holds, taken from its console; none is given to it
-POLICY_GIVEN = ("--policy: the service says the word of the policy this endpoint holds, taken from its console "
-                "(ADR-0012); a word is not given to it (--policy is the sender's alone, `raqib2 agent run`)")
+POLICY_GIVEN = ("the service says the word of the policy this endpoint holds, taken from its console (ADR-0012); a "
+                "word is not given to it (ADR-0013 decision 9)")
 FAULT_FIRST, FAULT_MOST = 30, 3600   # ADR-0012 C-8: the waits before a policy not taken for a fault is tried again
 REFUSAL_EVERY = 60                 # C-6: seconds between two lines of the record of refusals, at least
 TAKEN_EVERY = 60                   # C-6: seconds between two policies taken, at least
@@ -1296,10 +1297,10 @@ class Supervisor:
 
 
 def main(args):
-    """`raqib2 agent service --home DIR [--beat S] [--policy WORD] [--blind TEXT]`."""
+    """`raqib2 agent service --home DIR [--beat S] [--blind TEXT]` (ADR-0013 decision 9: no --policy)."""
     try:
-        agent.Agent.check(args.beat, args.policy, args.blind or ())
-        supervisor = Supervisor(args.home, beat=args.beat, policy=args.policy, blind=args.blind or ())
+        agent.Agent.check(args.beat, policies.NONE, args.blind or ())
+        supervisor = Supervisor(args.home, beat=args.beat, blind=args.blind or ())
         supervisor.prepare()
     except (agent.Fault, OSError) as exc:
         print("raqib2 agent service: refused: %s" % exc, file=sys.stderr)

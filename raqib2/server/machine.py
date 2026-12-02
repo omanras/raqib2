@@ -452,12 +452,12 @@ def make(address, port, facts, bundle, version=__version__):
             and 0 < size <= BUNDLE_MOST and bundle.get("name") == bundle_name(version)
             and isinstance(facts.get("self_issued"), bool)):
         raise Refused("BUNDLE_DIFFERS")
-    way = "self" if facts["self_issued"] else "store"
+    way = way_of(facts)
     shown = "[%s]" % host if ":" in host else host
     way_said = ("the certificate is the console's own, made for itself: it is checked by its fingerprint alone, and "
                 "handed to the agent, which verifies the console by it alone." if way == "self" else
-                "the certificate is of an authority: it is checked by this machine's own store and the console's "
-                "name, and by its fingerprint; the agent verifies the console by that store.")
+                "the certificate is checked by this machine's own store of authorities and the console's name, "
+                "and by its fingerprint; the agent verifies the console by that store.")
     text = SCRIPT
     for key, value in (("FETCH", FETCH), ("SERVER", "https" + "://" + "%s:%d" % (shown, port)), ("HOST", host),
                        ("PORT", str(port)), ("FINGERPRINT", facts["fingerprint"]), ("DIGEST", bundle["digest"]),
@@ -468,6 +468,11 @@ def make(address, port, facts, bundle, version=__version__):
 
 
 def way_of(facts):
+    """A-3 and ADR-0013 decision 6: the trust handed to new machines - "self", the console's own certificate, pinned and
+    handed to the agent, or "store", each machine's own store of authorities: the way set on the console (facts'
+    "way") where one is, else the one its certificate asks (self for a certificate made for itself)."""
+    if facts.get("way") in WAYS:
+        return facts["way"]
     return "self" if facts["self_issued"] else "store"
 
 
@@ -712,7 +717,7 @@ def windows_script(address, port, facts, bundle, token, version=__version__, lat
     if not isinstance(fingerprint, str) or not HEX64.match(fingerprint) or not isinstance(facts.get("self_issued"),
                                                                                           bool):
         raise Refused("WINDOWS_NOT_PLAIN", "the console's certificate was not read")
-    own = facts["self_issued"]
+    own = way_of(facts) == "self"   # ADR-0013 decision 6: the trust handed to new machines
     lines = pem_lines(facts.get("pem"), fingerprint) if own else []
     if lines is None:
         raise Refused("WINDOWS_NOT_PLAIN", "the certificate is not two marker lines with plain lines of base64 "
@@ -735,14 +740,13 @@ def windows_script(address, port, facts, bundle, token, version=__version__, lat
                        ("CERTIFICATE_READ", read),
                        ("CACERT", '--cacert "%W%\\console.crt" ' if own else ""),
                        ("FILES_SAID", "the console's certificate and the token" if own else
-                        "the token - no certificate: the console's is an authority's"),
+                        "the token - no certificate: this machine's own store judges the console"),
                        ("FETCH_SAID", "by the certificate written here alone" if own else
                         "by this machine's own store of authorities"),
                        ("WAY_SAID", ("The console's certificate - made for itself - is written below and named to curl "
                                      "and to the install as the one they trust: SHA-256 %s." % colons(fingerprint))
-                        if own else ("The console's certificate is an authority's: no certificate is named - this "
-                                     "machine's own store judges the console - and the install is told "
-                                     "--system-store.")),
+                        if own else ("No certificate is named - this machine's own store of authorities judges the "
+                                     "console - and the install is told --system-store.")),
                        ("INSTALL_SAID", " with --later: nothing enrolled - a stand of the rig's" if later else
                         " with the console's address and the token's file" + (" and the certificate's file" if own
                                                                               else " - by the system's store")),

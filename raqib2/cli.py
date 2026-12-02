@@ -8,6 +8,13 @@ alone). ADR-0005 decision 4: `server init` and `server run` read the database's 
 where --db is not given, so that a URL that holds a password need not stand on a command line others can read;
 `server init --unless-made` makes nothing, and prints no code, where the store is made already.
 
+ADR-0013: `server run --state DIR [--unit-restarts]` - the state's folder, in which the installation's settings made
+on the console are kept (raqib2/server/installation.py); at a start they rule over the unit's arguments, and what
+cannot be taken of them falls back, each fall-back said with an alarm; where the page asks it, the console ends itself
+with installation.END, for its unit to start it again (said to it by --unit-restarts). `server forget --state DIR`, the
+shell's way back: the settings made on the console put aside, so that the unit's arguments rule again (decision 8).
+Decision 9: the agent's --policy word, which no longer set anything, is out of its command line.
+
 Standard library only when it is imported: the server's modules, and their dependencies, are imported by the
 command that needs them, so that `raqib2 --version` runs where only the standard library is. Every command that
 opens a store ends 2 where the store cannot be used, and says why in the store's words.
@@ -24,6 +31,7 @@ import urllib.parse
 from raqib2 import __version__
 
 DB_VARIABLE = "RAQIB2_DB"   # ADR-0005 decision 4: the database's URL, off the command line
+END_CODE = 75               # ADR-0013 decision 7: the service ended itself, for its unit to start it again
 LISTEN = "127.0.0.1:8443"   # decision 2: the loopback address, where no certificate is given
 CODE_BYTES = 24             # the first run's one-time code: 192 random bits
 
@@ -85,6 +93,20 @@ def parser():
                      help="the server's own key that seals second factors (ADR-0008 A-5): a file outside the "
                           "database, read by the service alone (0600 at most); made by `raqib2 server factor-key`. "
                           "Without it no second factor is turned on, nor read")
+    run.add_argument("--state", metavar="DIR",
+                     help="the state's folder (ADR-0013): the installation's settings made on the console are kept "
+                          "in a closed folder of it, and rule over these arguments at a start. Without it nothing of "
+                          "them is set on the console, and its page says so")
+    run.add_argument("--unit-restarts", action="store_true",
+                     help="its unit starts the service again when it ends itself with code %d (ADR-0013 decision 7): "
+                          "the page may offer that start" % END_CODE)
+    forget = server_commands.add_parser(
+        "forget", help="forget the installation's settings made on the console: the unit's arguments rule again",
+        description="ADR-0013 decision 8, the shell's way back: the installation's settings made on the console - "
+                    "its certificate and key, its address and port, its proxy, what new machines are given - are put "
+                    "aside in the state's folder, closed as they were, so that the unit's arguments rule at the "
+                    "service's next start (systemctl restart raqib2-server.service), which writes it in the record.")
+    forget.add_argument("--state", required=True, metavar="DIR", help="the state's folder, as the unit names it")
     key = server_commands.add_parser(
         "factor-key", help="make the server's own key that seals second factors, in a new file",
         description="Make the server's own key that seals second factors (ADR-0008 A-5) in a new file, 0600; a "
@@ -131,7 +153,6 @@ def parser():
                     "the engine.")
     send.add_argument("--once", action="store_true", help="one pass, then end (0 sent, 1 not, 3 withdrawn)")
     send.add_argument("--beat", type=int, default=60, metavar="SECONDS", help="the beat, 10 to 3600 (default 60)")
-    send.add_argument("--policy", default="none", metavar="WORD", help="the policy's version it says")
     send.add_argument("--blind", action="append", metavar="TEXT", help="a thing this endpoint cannot see")
     send.add_argument("--events", metavar="FILE", help="the engine's event file, if not the one enrolled with")
     send.add_argument("--home", **home)
@@ -141,12 +162,12 @@ def parser():
                     "it dies - each death a gap said at once - and send its lines beside it. At its stop it stops "
                     "its child and says so in its last beat. It stops nothing else.")
     service.add_argument("--beat", type=int, default=60, metavar="SECONDS", help="the beat, 10 to 3600 (default 60)")
-    service.add_argument("--policy", default="none", metavar="WORD", help="the policy's version it says")
     service.add_argument("--blind", action="append", metavar="TEXT", help="a thing this endpoint cannot see")
     service.add_argument("--home", **home)
     service.add_argument("action", nargs="?", choices=("run", "status"),
                          help="Windows (ADR-0010 C-2, C-3): run - the service's process, as the service manager runs "
                               "it; status - the service read and said")
+    service.set_defaults(policy="none")   # ADR-0013 decision 9: no word on the command line; the service holds its own
     install = agent_commands.add_parser(
         "install", help="install the endpoint on Windows (ADR-0010 C-4), from the unpacked bundle, as an administrator",
         description="Install the endpoint on Windows: the state's folder made closed, the bundle's code copied and "
@@ -463,27 +484,85 @@ def server_run(args):
     except store.StoreError as exc:
         print("raqib2 server run: refused: %s (a store is made by raqib2 server init)" % exc, file=sys.stderr)
         return 2
+    unit = {"listen": "%s:%d" % ("[%s]" % address if address.version == 6 else address, port), "cert": args.cert,
+            "key": args.key, "origin": origin}   # ADR-0013: the unit's own arguments, as judged above
+    from raqib2.server import installation
+    cert, key, started = args.cert, args.key, None
+    if args.state is not None:   # ADR-0013 decisions 5, 7: the console's settings rule over the unit's arguments
+        try:
+            started = installation.started(args.state, {"address": address, "port": port, "cert": args.cert,
+                                                        "key": args.key, "origin": origin})
+        except (installation.Refused, OSError) as exc:
+            s.close()
+            print("raqib2 server run: refused: %s" % (exc if isinstance(exc, installation.Refused) else (
+                "the unit's own address or certificate cannot be served (%s)" % type(exc).__name__)), file=sys.stderr)
+            return 2
+        address, port = ipaddress.ip_address(str(started.address)), started.port
+        cert, key, origin = started.cert, started.key, started.origin
+    else:
+        print("raqib2 server run: no --state: the installation's settings cannot be set on the console, and its page "
+              "says so (ADR-0013; the unit of an earlier install names no state)", file=sys.stderr)
     where = "%s:%d" % ("[%s]" % address if address.version == 6 else address, port)
-    shown = ("https" if args.cert else "http") + "://" + where + "/"
+    shown = ("https" if cert else "http") + "://" + where + "/"
     if origin is not None:
         print("raqib2 server run: %s on the loopback address alone, behind the proxy a browser reaches at %s"
               % (shown, origin))
-    elif args.cert is None:
+    elif cert is None:
         print("raqib2 server run: %s on the loopback address alone: no certificate was given, so nobody but "
               "this machine reaches it" % shown)
     else:
-        print("raqib2 server run: %s with the certificate given" % shown)
+        print("raqib2 server run: %s with the certificate %s" % (shown, "given" if cert == args.cert else
+                                                                  "set on the console"))
+    application = None
     try:
         if factor_key is None:
             print("raqib2 server run: no --factor-key: no second factor can be turned on or read (ADR-0008 A-5)",
                   file=sys.stderr)
-        web.serve(web.app(s, origin=origin, cert=args.cert, listen=(str(address), port), bundles=args.bundles,
-                          factor_key=factor_key), str(address), port, args.cert, args.key, origin=origin)
-    except ValueError as exc:
+        application = web.app(s, origin=origin, cert=cert, key=key, listen=(str(address), port), bundles=args.bundles,
+                              factor_key=factor_key, state=args.state, unit=unit, started=started,
+                              restarts=args.unit_restarts)
+        if started is None:
+            web.serve(application, str(address), port, cert, key, origin=origin)
+        else:
+            serving = installation.Serving(started.context) if started.context is not None else None
+            web.serve(application, str(address), port, cert, key, origin=origin, sock=started.sock, serving=serving)
+    except (ValueError, installation.Refused) as exc:
         print("raqib2 server run: refused: %s" % exc, file=sys.stderr)
         return 2
     finally:
         s.close()
+        if started is not None and started.sock is not None:
+            started.sock.close()
+    if application is not None and getattr(application, "console", None) is not None and application.console.end_asked:
+        print("raqib2 server run: ended itself, asked on its page, for its unit to start it again (code %d)" % END_CODE)
+        return END_CODE
+    return 0
+
+
+def server_forget(args):
+    """ADR-0013 decision 8: the shell's way back - the settings made on the console put aside, closed as they were;
+    the unit's arguments rule at the service's next start, which writes it in the record."""
+    try:
+        from raqib2.server import installation
+    except ImportError as exc:
+        print("raqib2 server forget: the server's dependencies are not installed (the `server` extra): %s" % exc.name,
+              file=sys.stderr)
+        return 2
+    import time
+    try:
+        moved = installation.forget(args.state, time.time())
+    except (installation.Refused, OSError) as exc:
+        print("raqib2 server forget: refused: %s" % (exc if isinstance(exc, installation.Refused) else
+                                                     type(exc).__name__), file=sys.stderr)
+        return 2
+    if moved is None:
+        print("raqib2 server forget: nothing was set on the console in %s: the unit's arguments rule already"
+              % args.state)
+        return 0
+    print("raqib2 server forget: the installation's settings made on the console are put aside in %s (closed, the "
+          "service's; it holds the keys made or given there: remove it when they are no longer wanted). The unit's "
+          "arguments rule from the service's next start - systemctl restart raqib2-server.service - which writes it "
+          "in the record." % moved)
     return 0
 
 
@@ -503,6 +582,8 @@ def main(argv=None):
         return server_run(args)
     if args.command == "server" and args.server_command == "factor-key":
         return server_factor_key(args)
+    if args.command == "server" and args.server_command == "forget":
+        return server_forget(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
         return server_own_command(args)
     if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server", "judge",

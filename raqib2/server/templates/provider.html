@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a></p>
+<p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
+{% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
 <form method="get" action="/provider" class="search">
 <label>{{ w.SEARCH }}<input name="q" value="{{ q }}" maxlength="200"></label>

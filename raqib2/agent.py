@@ -1488,7 +1488,7 @@ def main(args):
         if args.agent_command == "run":
             if args.events and agent.state is not None:
                 agent.state["events"] = args.events
-            return agent.run(once=args.once, beat=args.beat, policy=args.policy, blind=args.blind or ())
+            return agent.run(once=args.once, beat=args.beat, blind=args.blind or ())   # ADR-0013 decision 9: no --policy
         if args.agent_command == "status":
             code, lines = agent.status()
             for line in lines:

@@ -178,8 +178,15 @@ OUTPUT_ASIDE, OUTPUT_OFF = "output set aside", "output off while failing"   # AD
 OUTPUT_KINDS = (OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF)   # ADR-0011 C-1: of the output: never sent by it
 FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED, OTHER_MACHINE, IDENTITY_CHANGED,
                  IDENTITY_LEFT, OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF,
-                 "policy", "judging ended", "group not kept")   # ADR-0012 decision 5, A-1, A-6
-ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED)
+                 "policy", "judging ended", "group not kept",   # ADR-0012 decision 5, A-1, A-6
+                 "rules changed by another", "console settings")   # ADR-0013 decision 9; decisions 5, 7
+ANOTHER = "rules changed by another"   # ADR-0013 decision 9: an endpoint says its engine's rules were changed by another
+CONSOLE = "console settings"           # ADR-0013 decisions 5, 7: a start of the console that fell back (an alarm)
+# ADR-0013 decision 9: the words in which an endpoint says it (raqib2/service.py: to_catalog, check_placed), read in
+# what it says of a refusal; a test holds them to the agent's own
+CATALOG_SAID = "brought to the catalog as it comes: "
+ANOTHER_SAID = ": changed by another ("
+ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED, ANOTHER)
 IDENTITY_KINDS = (OTHER_MACHINE, IDENTITY_CHANGED, IDENTITY_LEFT)   # A-5: a bound of their own, apart from the gaps'
 IDENTITY_AN_HOUR = 10       # A-5: of them, one endpoint's in an hour; and a change at most once an hour
 HARDWARE_MOST = 64          # A-5: the hardware addresses, not locally administered, an endpoint was known by
@@ -1298,6 +1305,12 @@ def _said(said):
         refused = {"policy": _text(refused["policy"], WORD, "policy"), "why": _text(refused["why"], REASON, "why"),
                    "cut": refused["cut"] is True}
     return {"off": off, "more": more, "refused": refused}
+
+
+def changed_by_another(why):
+    """ADR-0013 decision 9: whether a refusal an endpoint says is its saying that its engine's rules were changed by
+    another (ADR-0012 C-4) - in the agent's own words, CATALOG_SAID then ANOTHER_SAID."""
+    return isinstance(why, str) and why.startswith(CATALOG_SAID) and ANOTHER_SAID in why
 
 
 def _bad_said():
@@ -2694,6 +2707,15 @@ class Store:
                 "made": row.made}
 
     @_written
+    def console_finding(self, tenant, detail, at):
+        """ADR-0013 decisions 5, 7: a start of the console that fell back from its settings - a finding of the
+        organisation's (the installation holds it alone), with an alarm (detail: the server's words). Its number."""
+        _tenant(tenant), _text(detail, REASON, "detail"), _time(at, "at")
+        with self._write() as c:
+            self._lock(c, tenant)
+            return self._finding(c, tenant, CONSOLE, None, at, detail=detail, alarm=1)
+
+    @_written
     def judging_ended(self, tenant, detail, at):
         """A-1: a judging of the tenant's policy ended by the server at its bound - a finding of the tenant's, of no
         alarm (detail: the server's words). Returns its number."""
@@ -2752,18 +2774,22 @@ class Store:
                 "it was moved at %s to a group this store does not keep: it is given no policy, and no group's "
                 "policy is taken for it" % member.moved))
 
-    @staticmethod
-    def _said_put(c, tenant, name, word, at, said):
+    def _said_put(self, c, tenant, name, word, at, said):
         """ADR-0012 decision 6, inside a tenant's write: what the endpoint said of its policy, in place of the last;
         since when it says its word is kept while the word is the same. An agent that says nothing of policies after
         one that did is taking none again (takes 0); one that never did has no row."""
         where = and_(POLICY_SAID.c.tenant == tenant, POLICY_SAID.c.endpoint_key == name_key(name))
-        held = c.execute(select(POLICY_SAID.c.takes, POLICY_SAID.c.word, POLICY_SAID.c.since).where(where)).first()
+        held = c.execute(select(POLICY_SAID.c.takes, POLICY_SAID.c.word, POLICY_SAID.c.since,
+                                POLICY_SAID.c.refused_word, POLICY_SAID.c.refused).where(where)).first()
         if said is None:
             if held is not None and held.takes:
                 c.execute(update(POLICY_SAID).where(where).values(takes=0, at=at))
             return
         refused = said["refused"]
+        if refused is not None and changed_by_another(refused["why"]) and (
+                held is None or not held.takes or (held.refused_word, held.refused) != (refused["policy"],
+                                                                                         refused["why"])):
+            self._said_another(c, tenant, name, at, refused["why"])   # ADR-0013 decision 9: once each time said
         values = {"takes": 1, "word": word, "at": at, "more": said["more"],
                   "off": json.dumps(said["off"], ensure_ascii=True) if said["off"] is not None else None,
                   "since": held.since if held is not None and held.takes and held.word == word else at,
@@ -2778,6 +2804,15 @@ class Store:
             c.execute(update(POLICY_SAID).where(where).values(at=at))                # changed; the moment alone else
         else:
             c.execute(update(POLICY_SAID).where(where).values(**values))
+
+    def _said_another(self, c, tenant, name, at, why):
+        """ADR-0013 decision 9, inside a tenant's write: an endpoint says its engine's rules were changed by another -
+        a finding with an alarm, under the bound of the findings an endpoint's own sending causes (A-5)."""
+        detail = ("its engine's rules were changed by another: it brought them to the catalog as it comes, and says "
+                  "so: %s" % why)
+        if len(detail.encode("utf-8")) > REASON:
+            detail = detail.encode("utf-8")[:REASON - len(CUT)].decode("utf-8", "ignore") + CUT
+        self._endpoint_finding(c, tenant, ANOTHER, name, at, detail, alarm=1)
 
     def _hear(self, c, tenant, name, at, engine=None, policy=None, blind=None, beat=None, waiting=None, more=None,
               file=None, identity=None, origin=None, judge=True, identity_digest=None, local=None, left=()):

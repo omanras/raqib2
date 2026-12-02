@@ -43,7 +43,15 @@
 # outside the state is refused.
 #
 # Run again, it keeps what was configured (the database, the address, the certificate, the origin) unless it is
-# given anew, and says each change; a certificate it made is made anew only for other names. What it wrote is named in /etc/raqib2/install-server, where only root writes;
+# given anew, and says each change; a certificate it made is made anew only for other names.
+#
+# ADR-0013: the console's certificate and its key, its address and port, its proxy and what new machines are given to
+# trust it by can be set on the console's own page; they are kept in a closed folder of the state
+# (/var/lib/raqib2/console, the service's alone), and at each start of the service they rule over the arguments this
+# unit gives it, and say so in its log. The unit names the state (--state) and tells the console that it starts it
+# again when it ends itself with code 75 (--unit-restarts; SuccessExitStatus and RestartForceExitStatus), which the
+# page offers. Where settings were made on the console, a run again says that they rule over what it is given, and
+# names the shell's way back: raqib2 server forget --state /var/lib/raqib2, then a start of the service. What it wrote is named in /etc/raqib2/install-server, where only root writes;
 # uninstall.sh removes that alone.
 #
 # --root DIR writes everything under DIR instead of / (a test), with --no-systemd, the word that stops it before
@@ -611,6 +619,9 @@ main() {
     fi
     say "the server's key that seals second factors: /etc/raqib2/factor.key (0600, the service's alone) - in no copy of the store nor of the state: keep it with the organisation's backups of the database"
     args="$args --factor-key /etc/raqib2/factor.key"
+    # ADR-0013 decisions 4, 7: the state, in which the console keeps the installation's settings made on its page;
+    # and its unit starts it again when it ends itself, as the page offers
+    args="$args --state /var/lib/raqib2 --unit-restarts"
     say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already keeps the suffix and the provider it was made with, and init says so)"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
@@ -643,8 +654,14 @@ ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run $args
 WorkingDirectory=/var/lib/raqib2
 Restart=on-failure
 RestartSec=5
+# ADR-0013 decision 7: the console ends itself with 75, asked on its page, for this unit to start it again: an end
+# asked, not a failure, and started again whatever Restart= says. A console of an earlier unit, with no such line, is
+# started again by Restart=on-failure all the same.
+SuccessExitStatus=75
+RestartForceExitStatus=75
 UMask=0077
-# Hardened: no new privileges, the system read-only to it but its state, a private temporary folder.
+# Hardened: no new privileges, the system read-only to it but its state, a private temporary folder. Its state is
+# where it keeps the installation's settings made on its page (ADR-0013), in a closed folder of its own.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/raqib2
@@ -686,6 +703,10 @@ EOF
     if [ -n "$made_for" ]; then printf '%s\n' "config self-signed $made_for" >> "$markfile.new"; fi
     chmod 644 "$markfile.new"
     mv -f -- "$markfile.new" "$markfile"
+    # ADR-0013 decision 8: settings made on the console rule over these arguments; the shell's way back is named
+    if [ -e "$state/console/settings.json" ] || [ -L "$state/console/settings.json" ]; then
+        say "the console's own settings, made on its page, are kept in $state/console: at each start they rule over the address, the certificate and the origin this unit gives it; to make the unit's rule again, as root: $venv/bin/python -I -m raqib2.cli server forget --state /var/lib/raqib2, then start raqib2-server.service again"
+    fi
     if [ -n "$changes" ]; then
         printf '%s\n' "${changes#|}" | tr '|' '\n' | while IFS= read -r change; do say "changed: $change"; done
     elif [ -n "$was_listen" ]; then
