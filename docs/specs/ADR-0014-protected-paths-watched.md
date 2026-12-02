@@ -235,3 +235,25 @@ is built it is made exact here, since an endpoint's lines are chained and counte
   and the alarms, and the rig's reading of a whole watch, as the system's own service, with a place a policy
   named. With P4.4 come the three things carried by B-0 and C-9: words of their own for rules in force that are
   not the policy's; a guarded act that lets a kept trust go; one vocabulary of what was done for both systems.
+
+## Amendment F (the Table, 2026-12-02) - what the rig read of the fix, and the hold against decision D-1
+
+- F-1 (what the rig read of P4.2b). On GitHub's Windows the rig read two things of the review's fix that were
+  not as ruled, before anything was merged: a rename of the place itself went through while the place was held;
+  and taking the entry back from a folder that had no list left the list's mark of protection changed. The first
+  has a cause the system documents: a handle's sharing is weighed against another's open only where the handle
+  asked a right to the data. P4.2c mends both.
+- F-2 (the hold, and decision D-1). A hold that the system weighs can itself make another program's open fail:
+  while it lasts, an open that does not share reading, and a rename or a removal of the place, are refused by
+  the system. D-1 says that nothing here blocks anything. So the hold that asks a right to the data is taken
+  only around the setting of the watch's entry and the taking of it back - a few moments in a place's life - and
+  never at a round's look, which asks no right that the system weighs and can refuse nobody. The product says it
+  where a place is protected on Windows: for the moment the watch sets or removes its entry, another program's
+  open of that place may be refused. Taken under D-17 and the commander's to overrule: the other way is no hold
+  at all, and the window the review named left open and said.
+- F-3 (the builder's questions). The watch's own events counted, not asked out of the log's query: confirmed.
+  Setting a list back to none by the call that sets one part of a descriptor: taken where the rig reads the
+  place left as it was found. Of a list's marks the one of protection kept: confirmed. A mark is set back only
+  where the list is still as the watch left it; where another changed it meanwhile it is left, and said. The rig
+  holds whether the child has a list at all, before and after. A record of the form before this one is said and
+  not used: no watch of that form was ever merged.
