@@ -75,41 +75,63 @@ a rename of the place itself and the place left as it was found; what P4.2d chan
 nobody, the hold at a setting and a taking back alone) is read by the rig's fifth part there again, and until that
 run is read it is not measured.
 
-## The policy's protected places, and the names kept on the machine (ADR-0014 Amendment E, P4.3)
+## The policy's protected places, and the names kept on the machine (ADR-0014 Amendments E and G, P4.3, P4.3b)
 
 A group's policy may name protected places beside its rules: `"places": [{"label": "contracts", "system": "linux",
 "path": "/srv/contracts", "names_leave": false}]` - for each a label, the system it is of (linux or windows), its whole
 path of that system, and whether the names inside it may leave the machine (false where not said). Each system's
-places are judged by the engine's own judging of its file of places, on the console and again on the endpoint - a
-label's form, a whole path of that system by that system's rules on any system (no `~`, nothing relative), no label
-and no path twice, at most 64 of each system - and a place it refuses refuses the policy whole. The policy's word
-covers its places: a change of a place is a new policy. A document that names no place holds no `places` key, so
-every policy kept before keeps its bytes and its word.
+places are judged by the engine's own judging of its file of places, on the console and again on the endpoint, alike
+on any system: a label of letters and digits of any script, spaces, hyphens, underscores and full stops; a whole path
+of that system by that system's rules (no `~`, nothing relative), its bytes UTF-8 strictly; no label and no path
+twice; at most 64 of each system, and all of one system's together no more than the watch's file of places and the
+one line its helper is handed take (the bounds read from the engine). What may not be named is refused there too: a
+file system's root (`/`, a drive's root, a share's root), on Linux the kernel's own trees (`/proc`, `/sys`, `/dev`)
+and what is in them, on Windows a drive's `\Windows` folder and what is in it. A place the engine refuses refuses the
+policy whole. The policy's word covers its places: a change of a place is a new policy. A document that names no
+place holds no `places` key, so every policy kept before keeps its bytes and its word. An agent before 0.19.0+r2.4
+refuses a policy that names a place: the whole of it, its rules with it, as a key its form does not know, and the
+refusal stands - a fleet of mixed agents takes such a policy only on those of this number and after.
 
 The endpoint hands the places of its own system to its engine's watch in the same taking as the rules: the judging's
 child writes the engine's file of places (`.raqib/host/protected.json` in the engine's home, every `names_leave`
 said; no place: an empty list) in the staged folder, the agent's own and closed, and the placing - the journal that
 never lets a watch start on half a policy - puts it in place in one step before the watch is started again. Places of
 another system are passed over, counted in the record's line and in every beat. A return to the catalog writes an
-empty list: no place is watched under rules the endpoint does not hold; a file of places found other than what was
-placed is a change by another, as for the rules. Each beat says each place by its label, as the engine that runs says
-it - watched, or NOT protected with the watch's own reason; one the watch does not say is NOT protected, said so -
-bounded (64 places, a reason cut at 200 bytes and marked); where the beat must be cut, the places are cut after the
-rules off and the refusal's reason, and before the identity and the gaps, the cut said. The console keeps what each
-endpoint last said of its places (the store's fifth schema, a table beside what it said of its policy), per
+empty list: no place is watched under rules the endpoint does not hold. The agent holds the watch's file of places to
+what it placed at each start of a watch, not between: a file changed by another while a watch runs is read by that
+watch at once, and is called changed by another, and brought to the catalog, at the next start (meanwhile each beat
+says the policy's places as the watch says them). A place that holds the watch's own home, or lies in it, is NOT
+protected, said: the watch's own files would be its reaches. Each beat says each place by its label, as the engine
+that runs says it - watched, or NOT protected with the watch's own reason; one the watch does not say is NOT
+protected, said so - bounded (64 places, a reason cut at 200 bytes and marked); where the beat must be cut, the places
+are cut after the rules off and the refusal's reason, and before the identity and the gaps, only while the beat is
+past its bound, the cut said and the lines it pushes out of what the endpoint cannot see counted. The console keeps
+what each endpoint last said of its places (the store's fifth schema, a table beside what it said of its policy), per
 endpoint, for the pages of P4.4; an agent of 0.19.0 says none of it and is shown as not having said, and a console of
 0.19.0 reads this agent's beat as before (the fields it adds are ones it does not read).
 
+What watching costs, not measured: on Linux every open of a busy place reaches the watch's helper, which runs as the
+service, and a folder of many folders is many marks; on Windows each reach of a place is an event of the Security
+log, which fills, and turns over, the sooner - a busy place can cost the organisation's own records there. None of it
+is measured on a real machine; protect a place that agents should not touch, not one in daily use.
+
 Where the names inside a place may not leave, the engine's line of a reach holds the label, what was done and file or
 folder - and no path, nor anything made from it (no digest, no length, no last part): `input_meta.names` says it
-stays on the machine. Both rules fire on such a line by its label, so what is sent, counted and chained is the very
-line that was written. The whole reach, with its path, is kept in a record of the watch's own on the machine,
-`protected-reaches.jsonl` in its home (one line a reach, naming the line written of it; appended, bounded at 8 MiB
-and turned over once into `.1`; made 0600, and not written to where it is a link, another's, or open to others -
-said, by the label), for the person and for whoever examines the machine: never sent, never in a line, the
-inventory, the state or a round's record. A rule of the catalog that reads a file's path (PERSIST-AUTOSTART) cannot
-judge such a line, and the watch says so. Where the policy says the names may leave, the line holds the path as
-before. The engine is 0.19.0+r2.4.
+stays on the machine; the line's own key (its act) is made from its place in its tree's record, so one reach is one
+act; where the program that reached lies inside the place, or where that is not known, its name is held back from the
+line and from a finding's words too, said as kept. Nothing the watch says - a place's reason, a hole, its state, a
+line - is made from an error's own text, on either system: only from its kind (an errno's name, a system's code),
+since an error's text can hold the path it failed on. Both rules fire on such a line by its label, so what is sent,
+counted and chained is the very line that was written. The whole reach, with its path, is kept in a record of the
+watch's own on the machine, `protected-reaches.jsonl` in its home (one line a reach, naming the line written of it;
+appended, a line a failed write cut short ended before the next; bounded at 8 MiB and turned over once into `.1`; on
+Linux made 0600 and not written to where it is a link, another's, or open to others; on Windows judged as the watch's
+file of places is - its owner and its list - and held to what was opened; each refusal said, by the label), for the
+person and for whoever examines the machine: never sent, never in a line, the inventory, the state or a round's
+record. PERSIST-AUTOSTART, the rule of a file made in a Startup folder, passes over a line whose names are kept and
+says nothing of it: a Startup folder inside such a place is not judged by it. What keeping names does not cover: on
+Windows, where Sysmon gives its own lines of a file made, those lines hold their path as they did. Where the policy
+says the names may leave, the line holds the path as before. The engine is 0.19.0+r2.4.
 
 ## Signing in (ADR-0008)
 

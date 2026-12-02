@@ -267,9 +267,14 @@ def why_of(got, label="contracts"):
 # --- the form: one places file, its paths whole paths of Windows ---------------------------------------------------
 
 def test_e2_the_places_file_is_one_form_its_paths_whole_paths_of_windows_written_plainly():
-    good = ["C:\\Data\\Contracts", "d:\\x", "C:\\", "\\\\server.example\\share\\folder", "C:\\a b\\c.d"]
+    good = ["C:\\Data\\Contracts", "d:\\x", "\\\\server.example\\share\\folder", "C:\\a b\\c.d",
+            "C:\\WindowsApps", "C:\\Data\\Windows"]
     for path in good:
         assert protected.windows_path_problem(path) is None, path
+    for path, said in (("C:\\", protected.NOT_A_ROOT), ("\\\\server.example\\share", protected.NOT_A_ROOT),
+                       ("C:\\Windows", protected.NOT_THE_SYSTEM), ("d:\\WINDOWS\\System32", protected.NOT_THE_SYSTEM),
+                       ("C:\\Data\\\udcff", protected.PATH_TEXT)):   # P4.3b (G-7, G-8): on any system
+        assert protected.windows_path_problem(path) == said, path
     for path in ("/srv/x", "C:/Data", "C:\\Data\\", "C:\\Data\\\\x", "C:\\Data\\..\\x", "C:\\a\\.", "Data\\x",
                  "\\\\?\\C:\\x", "\\\\.\\C:\\x", "\\\\server", "C:\\a:b", "C:\\a\\b.", "C:\\a\\b ", "C:\\a*",
                  "C:\\a\x01", "", None, "C:\\" + "a" * 5000):
@@ -833,13 +838,15 @@ def test_e2_a_place_that_is_a_root_a_share_a_link_not_there_or_holds_what_the_wa
     system.add("C:\\Data\\Link2", attributes=wp.DIRECTORY | wp.REPARSE)
     system.add("C:\\Data\\Theirs", folder=True, sacl=wp.acl(2, [wp.ACE_FOLDER]))
     system.add(PLACE + "\\Sub", folder=True)
-    places = (("root", "C:\\"), ("share", "\\\\server.example\\share\\x"), ("link", "C:\\Data\\Link"),
+    places = (("share", "\\\\server.example\\share\\x"), ("link", "C:\\Data\\Link"),
               ("under-link", "C:\\Data\\Link2\\x"), ("gone", "C:\\Data\\Gone"), ("theirs", "C:\\Data\\Theirs"),
               ("contracts", PLACE), ("inside", PLACE + "\\Sub"))
     f, _, _ = feed(tmp_path, system, places)
     why = {p["label"]: (p["state"], p["why"]) for p in f.round()["places"]}
     assert why["contracts"] == ("watched", None)
-    assert why["root"][1] == wp.A_ROOT and why["share"][1].startswith("it is on a share")
+    assert why["share"][1].startswith("it is on a share")   # P4.3b (G-7): a drive's root is refused by the file's form
+    f5, _, _ = feed(sub(tmp_path, "e"), system, (("root", "C:\\"), ("x", PLACE)))
+    assert f5.round()["file"] == "place 1: " + protected.NOT_A_ROOT and wp.drive_root("C:\\")   # nothing of it used
     assert why["link"][1].startswith("it is a link") and why["under-link"][1].startswith("it is a link")
     assert why["gone"][1] == "not there (ERROR_FILE_NOT_FOUND)" and why["theirs"][1] == wp.NOT_OURS
     assert why["inside"][1] == protected.OVERLAP % "contracts"
@@ -850,7 +857,10 @@ def test_e2_a_place_that_is_a_root_a_share_a_link_not_there_or_holds_what_the_wa
     system.facts_of.update(type=wp.DRIVE_FIXED, flags=0, fs="FAT32")
     f3, _, _ = feed(sub(tmp_path, "c"), system, (("x", PLACE),))
     assert f3.round()["places"][0]["why"] == wp.NO_LISTS % "FAT32"
-    system.facts_of.update(flags=wp.PERSISTENT_ACLS)
+    system.facts_of.update(flags=wp.PERSISTENT_ACLS, fs="ReFS")   # G-10 (P4.3b): keeps lists, and is not NTFS
+    f4, _, _ = feed(sub(tmp_path, "d"), system, (("x", PLACE),))
+    assert f4.round()["places"][0]["why"] == wp.OTHER_FS % "ReFS"
+    system.facts_of.update(fs="NTFS")
     f.close()
     assert ours_in(system) == 0 and ours_in(system, "C:\\Data\\Theirs") == 1   # another's entry left as it was
 
@@ -1258,8 +1268,8 @@ def test_the_log_is_asked_of_the_systems_own_wevtutil_by_a_list_with_a_bounded_w
 
         def communicate(self, timeout=None):
             return b"", b"Failed to read events. Access is denied.\r\n"
-    assert wp.run_wevtutil(wp.oldest_args(), 1.0, helpers, popen=lambda a, **k: Denied())[1] == (
-        "wevtutil exited 5 (Failed to read events. Access is denied.)")
+    assert wp.run_wevtutil(wp.oldest_args(), 1.0, helpers, popen=lambda a, **k: Denied())[1] == (   # G-1: its code
+        "wevtutil exited 5 (it said why on its error stream, which is not read into what the watch says)")
 
 
 # --- C-8: the real System's own order of calls, a stand in the library's place ------------------------------------
@@ -1494,4 +1504,113 @@ def test_p43_e2_a_windows_place_s_word_rides_on_its_reaches_and_a_line_of_names_
     lines = records(w.protected_state["feeds"][TREE].path)
     assert lines[-2]["input_meta"]["path"] == PLACE + "\\offer.pdf" and "names" not in lines[-2]["input_meta"]
     assert len(Path(w.dir, host.PROTECTED_KEPT_NAME).read_text(encoding="ascii").splitlines()) == 1
+    w.finish()
+
+
+# --- P4.3b (ADR-0014 G-1, G-3, G-10): no name from inside a place in anything the watch says, on Windows ---------
+
+SECRET = PLACE + "\\2026\\offer-of-host.example"   # a name inside the place, as Windows' own errors hold the path
+
+
+class CountFails(FakeSystem):
+    """The fake system, its count of what is inside a place failing, and its look of another, with an error whose
+    text holds a name from inside the place, as Windows' own errors do (str(OSError) holds the path it failed on)."""
+
+    def count(self, path, most):
+        if path.lower() == PLACE.lower():
+            raise FileNotFoundError(3, "The system cannot find the path specified", SECRET)
+        return FakeSystem.count(self, path, most)
+
+    def look(self, path):
+        if path.lower() == "c:\\data\\keys":
+            raise PermissionError(5, "Access is denied", SECRET)
+        return FakeSystem.look(self, path)
+
+    def ident(self, path):
+        self.unreturned = (getattr(self, "unreturned", None) or []) + ["CloseHandle failed (error 6) after a test"]
+        return FakeSystem.ident(self, path)
+
+
+def test_p43b_g1_a_count_and_a_look_that_fail_say_their_kind_and_no_name_leaves_by_anything_the_watch_writes(
+        tmp_path):
+    system = CountFails(policy=wp.SUCCESS)
+    system.other(1)
+    system.add("C:\\Data\\Keys", folder=True)
+    system.add("C:\\Data\\Tools", folder=True)
+    w, clock = watch(tmp_path, system)
+    places_file(w.dir, (("contracts", PLACE), ("keys", "C:\\Data\\Keys"), ("tools", "C:\\Data\\Tools")))
+    run(w, clock, 2)
+    why = {p["label"]: p for p in w.protected_state["places"].values()}
+    kind = protected._flat(FileNotFoundError(3, "x", SECRET))   # its kind: on Windows its code, elsewhere its errno
+    assert why["contracts"]["why"] == "what is inside it could not be counted (%s)" % kind and SECRET not in kind
+    assert why["keys"]["why"] == wp.NOT_LOOKED % protected._flat(PermissionError(5, "x", SECRET))
+    assert why["tools"]["state"] == "watched"
+    system.happen(w.protected.mark + 1, name="C:\\Data\\Tools\\inside-name.txt", pid=95, mask=0x1,
+                  image="C:\\Data\\Tools\\made-up-tool.exe")   # G-3: a program inside the place
+    run(w, clock, 2)
+    (pre, _post) = records(w.protected_state["feeds"][TREE].path)
+    assert pre["input_meta"]["image"] == protected.IMAGE_KEPT % protected.IMAGE_WHY[protected.PROGRAM_INSIDE]
+    (f,) = [f for f in w.source_findings if f["rule_id"] == "PROTECTED-PATH"]
+    assert "made-up-tool" not in f["summary"] and "its program's name kept on the machine" in f["summary"]
+    assert any("could not be given back (CloseHandle failed (error 6)" in h["detail"] for h in w.holes)   # G-10
+    w.finish()
+    written = "\n".join(p.read_bytes().decode("utf-8", "replace") for p in sorted(Path(tmp_path).rglob("*"))
+                        if p.is_file() and not p.name.startswith(host.PROTECTED_KEPT_NAME))
+    for part in (SECRET, "offer-of-host", "inside-name", "made-up-tool"):
+        assert part not in written, part   # no line, hole, state, round's record, event or report holds it
+    kept = Path(w.dir, host.PROTECTED_KEPT_NAME).read_text(encoding="ascii")
+    assert "inside-name" in kept and "made-up-tool" in kept   # kept whole on the machine, in its record alone
+
+
+def test_p43b_g10_the_places_marks_begin_again_with_a_cleared_log_and_a_claim_not_known_is_not_undone(tmp_path):
+    system = FakeSystem(policy=0)
+    system.happen(500, eid=4624)
+    f, _, _ = feed(tmp_path, system)
+    f.round()
+    place = f.places[0]
+    assert place["mark"] == 500 and place["set"]
+    system.log_events = {}   # cleared: its numbers begin again
+    system.happen(3, eid=4624)
+    f.round()
+    assert place["mark"] == 0 and f.round()["places"][0]["state"] == "watched"   # not held to the old numbers
+    f.claim["known"] = False   # a claim whose outcome was never read
+    f._audit_back("a test")
+    assert system.policy & wp.SUCCESS and f.claim is not None and any("is not turned off" in s for s in f.said)
+    f.close()
+
+
+class RecordOfAnother(FakeSystem):
+    """The fake system, the record of reaches in the watch's home owned by another user."""
+
+    def secured(self, path, folder, most=0):
+        got = FakeSystem.secured(self, path, folder, most)
+        if os.path.basename(path).startswith(host.PROTECTED_KEPT_NAME):
+            got["owner"] = sid("S-1-5-21-1000000001-1000000002-1000000003-1001")   # the made-up user
+        return got
+
+
+def test_p43b_g8_on_windows_the_record_of_reaches_is_judged_as_the_file_of_places_is(tmp_path):
+    system = RecordOfAnother(policy=wp.SUCCESS)
+    system.other(1)
+    w, clock = watch(tmp_path, system)
+    run(w, clock, 1)
+    Path(w.dir, host.PROTECTED_KEPT_NAME).write_bytes(b"")
+    assert w.protected.judge_own(str(Path(w.dir, host.PROTECTED_KEPT_NAME))).startswith(
+        "it is not the watch's user's own")
+    system.happen(w.protected.mark + 1, name=PLACE + "\\offer.pdf", pid=95, mask=0x1)
+    run(w, clock, 2)
+    assert Path(w.dir, host.PROTECTED_KEPT_NAME).read_bytes() == b"" and w.protected_state["kept_unwritten"] == 1
+    assert any("could not be kept in the watch's own record" in h["detail"] and "is not the watch's user's own" in
+               h["detail"] for h in w.holes)
+    assert len(records(w.protected_state["feeds"][TREE].path)) == 2   # the line written all the same, no path in it
+    w.finish()
+
+
+def test_p43b_g7_on_windows_a_place_of_the_watch_s_own_home_is_not_protected_and_nothing_is_set_on_it(tmp_path):
+    system = FakeSystem(policy=wp.SUCCESS)
+    w, clock = watch(tmp_path, system)
+    assert w.protected.home == os.path.dirname(os.path.dirname(os.path.abspath(w.dir)))   # given by its watch
+    w.protected.home = "C:\\Data"   # as the service's home on Windows would hold a place named in it
+    run(w, clock, 1)
+    assert w.protected_state["places"]["contracts"]["why"] == protected.WATCH_HOME and system.sets == []
     w.finish()

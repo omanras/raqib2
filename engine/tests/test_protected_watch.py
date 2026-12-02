@@ -68,9 +68,10 @@ class Stand:
         return []
 
 
-def reach(pid, path="/srv/contracts/offer.pdf", done=("opened", "read"), label="contracts", kind="file", t=1005.0):
+def reach(pid, path="/srv/contracts/offer.pdf", done=("opened", "read"), label="contracts", kind="file", t=1005.0,
+          program=protected.PROGRAM_OUTSIDE):
     return {"at": protected.stamp(WALL0 + t - 1000.0), "boot": 5000.0, "pid": pid, "label": label, "path": path,
-            "kind": kind, "done": list(done)}
+            "kind": kind, "done": list(done), "program": program}   # P4.3b (G-3): the helper reads where it lies
 
 
 def answer(reaches=(), places=(("contracts", "watched", None),), counts=None):
@@ -426,4 +427,23 @@ def test_p43_e2_the_record_is_turned_over_at_its_bound_and_one_open_to_others_is
         assert any("could not be kept in the watch's own record" in h["detail"] and '"contracts"' in h["detail"]
                    and "mode 0644" in h["detail"] for h in w.holes)
         assert len(records(w.protected_state["feeds"][TREE].path)) == 6
+    w.finish()
+
+
+def test_p43b_g7_g8_a_place_of_the_watch_s_home_is_not_protected_and_a_cut_record_line_is_ended(tmp_path):
+    w, clock, made = make(tmp_path, [inventory()] * 3, [[answer(), answer([reach(95, SECRET_NAME)]), answer()]],
+                          places=None)
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+        {"label": "contracts", "path": "/srv/contracts"}, {"label": "home", "path": str(tmp_path)}]}),
+        encoding="utf-8")
+    record = Path(w.dir, host.PROTECTED_KEPT_NAME)
+    record.write_bytes(b'{"a line a failed write cut short')   # G-8: ended before the next is written
+    if hasattr(os, "geteuid"):
+        os.chmod(record, 0o600)
+    run(w, clock, 3)
+    assert json.loads(made[0].line[len("places "):]) == [{"label": "contracts", "path": "/srv/contracts"}]
+    assert w.protected_state["places"]["home"]["why"] == protected.WATCH_HOME
+    assert any('"home" is NOT protected: ' + protected.WATCH_HOME in h["detail"] for h in w.holes)
+    lines = record.read_bytes().split(b"\n")
+    assert lines[0] == b'{"a line a failed write cut short' and json.loads(lines[1])["reach"]["path"] == SECRET_NAME
     w.finish()

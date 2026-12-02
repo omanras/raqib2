@@ -49,6 +49,7 @@ from raqib import overlay, protected, ruleform
 from raqib.rules import engine
 
 from raqib2 import agent
+from raqib2 import policy as placing   # ADR-0014 G-4: one bound of a system's places, the endpoint's own words of it
 from raqib2.server import store, words
 
 FORMAT = 1                     # decision 2: the format's number
@@ -145,6 +146,8 @@ def places_form(given):
         if not mine:
             continue
         _got, why = protected.judge_places({"v": protected.PLACES_VERSION, "places": mine}, ENGINE_SYSTEM[system])
+        if why is None:   # G-4: the whole of them, by what the watch's file and its helper take
+            why = placing.places_bounded([p for p in out if p["system"] == system], protected)
         if why is not None:
             raise Refused([words.policy_places_refused(system, why)])
     return out

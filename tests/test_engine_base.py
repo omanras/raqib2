@@ -24,6 +24,7 @@ ENGINE = os.path.join(ROOT, "engine")
 R = "Raqib 2, ADR-0014 (P4.1): "   # the second count's changes, each with why
 R3 = "Raqib 2, ADR-0014 decision 4 (P4.2): "   # the third count's, each with why
 R4 = "Raqib 2, ADR-0014 E-2 (P4.3): "   # the fourth count's: the names inside a place kept on the machine
+R4b = "P4.3b (ADR-0014 G): "   # its fixes, in the same count
 # The files of the base this repository has changed, each with the ADR that names the change.
 CHANGED = {
     "engine/raqib/__init__.py": "ADR-0006 decision 3: the version says the base and this repository's count",
@@ -33,11 +34,17 @@ CHANGED = {
                             " program a Windows event names kept on the line; P4.2b (C-10): reaches waiting for a"
                             " place no longer named counted and said; " + R4 + "the whole of each reach whose names"
                             " may not leave kept in the watch's own record on the machine (appended, bounded, turned"
-                            " over, its user's own), never sent, its counts said",
+                            " over, its user's own), never sent, its counts said; " + R4b + "nothing said of the"
+                            " places made from an error's own text, the record judged on Windows by the feed and a cut"
+                            " line ended",
     "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
     "engine/raqib/event.py": "ADR-0006 decision 3 and B-4: the version of this build read as its base's numbers",
     "engine/tests/fixtures/rules/generate.py": R + "the two rules' fixtures written by the generator; " + R4 +
-    "a reach says whether its names may leave, and the fixtures of names kept on the machine written",
+    "a reach says whether its names may leave, and the fixtures of names kept on the machine written; " + R4b +
+    "PERSIST-AUTOSTART's fixtures of the protected places' feed, each way",
+    "engine/raqib/rules/catalog/PERSIST-AUTOSTART.yaml": R4b + "G-6: a line of the protected places' feed whose names"
+    " are kept passed over, unsaid; its evasion named and a fixture each way",
+    "engine/tests/test_behaviour_rules.py": R4b + "G-6: PERSIST-AUTOSTART's count of fixtures with its two new ones",
     "engine/tests/test_event.py": R + "B5's table holds the two rules' ATT&CK ids",
     "engine/tests/test_field_run.py": R + "the catalog's kinds counted with the two signatures",
     "engine/tests/test_libraries.py": R + "the helper's load of the program's own symbols held, and its tables; " +
@@ -62,21 +69,28 @@ ADDED = {
     "the places' form of Windows, a start that is a UTC time placed, the line's program and time from a Windows reach"
     "; P4.2b (C-10): a record with no beginning heard and a member with no start not believed, an answer not of its"
     " line a hole; " + R4 + "a place's names_leave in the file's form, carried on its reaches, and the line of a reach"
-    " whose names may not leave holding no path nor anything made from it",
+    " whose names may not leave holding no path nor anything made from it; " + R4b + "errors said by their kind"
+    " alone; one reach one act; the program inside the place held back; roots, the kernel's trees and the system's"
+    " folder refused; a label's letters; one strict encoding; a place of the watch's own home NOT protected",
     "engine/raqib/rules/catalog/PROTECTED-PATH.yaml": R + "decision 6, the rule; " + R3 + "Windows' evasions; " +
     R4 + "the line of names kept said, and its fixtures listed",
     "engine/raqib/rules/catalog/PROTECTED-PATH-UNPLACED.yaml": R + "decision 6, the second rule; " + R3 +
     "Windows' evasions; " + R4 + "the line of names kept said, and its fixtures listed",
     "engine/raqib/winprotected.py": R3 + "the protected places on Windows: the audit, the entry, the log, the feed;"
     " P4.2b (Amendment C): the place held by one handle, what was set kept until undone, the mark read first; " + R4 +
-    "a place's names_leave carried on its reaches",
+    "a place's names_leave carried on its reaches; " + R4b + "errors said by their kind alone, the program inside the"
+    " place told, the watch's home and a file system not NTFS NOT protected, the places' marks with a cleared log, a"
+    " claim not known not undone, a handle not given back said, the record judged",
     "engine/tests/test_winprotected.py": R3 + "the units and the watch's side, the system passed in; " + R4 +
-    "a Windows reach's line of names kept, and its record",
+    "a Windows reach's line of names kept, and its record; " + R4b + "no name in what the watch writes, the count"
+    " and the look made to fail; the four small things; the record judged",
     "engine/tests/fixtures/rules/PROTECTED-PATH/positive-names-kept.json": R4 + "a fixture of PROTECTED-PATH",
     "engine/tests/fixtures/rules/PROTECTED-PATH/negative-names-kept-unplaced.json": R4 + "a fixture of PROTECTED-PATH",
     "engine/tests/fixtures/rules/PROTECTED-PATH-UNPLACED/positive-names-kept.json": R4 + "a fixture of the second rule",
     "engine/tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-names-kept-placed.json": R4 +
     "a fixture of the second rule",
+    "engine/tests/fixtures/rules/PERSIST-AUTOSTART/positive-names-leave.json": R4b + "a fixture of PERSIST-AUTOSTART",
+    "engine/tests/fixtures/rules/PERSIST-AUTOSTART/negative-names-kept.json": R4b + "a fixture of PERSIST-AUTOSTART",
     "engine/tests/fixtures/rules/PROTECTED-PATH/positive-reaches.json": R + "a fixture of PROTECTED-PATH",
     "engine/tests/fixtures/rules/PROTECTED-PATH/positive-folder-and-names.json": R + "a fixture of PROTECTED-PATH",
     "engine/tests/fixtures/rules/PROTECTED-PATH/negative-unplaced.json": R + "a fixture of PROTECTED-PATH",
@@ -85,10 +99,12 @@ ADDED = {
     "engine/tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-placed.json": R + "a fixture of the second rule",
     "engine/tests/fixtures/rules/PROTECTED-PATH-UNPLACED/negative-no-label.json": R + "a fixture of the second rule",
     "engine/tests/test_protected.py": R + "the units, the kernel's side passed in; " + R4 + "the places' form with"
-    " names_leave, and the line of names kept",
+    " names_leave, and the line of names kept; " + R4b + "no error's text in a reason, one reach one act, the"
+    " program's place, what may not be named, a label's letters, the watch's home",
     "engine/tests/test_protected_helper.py": R + "the real helper, as root where it can run",
     "engine/tests/test_protected_watch.py": R + "the watch's side: the placing, the lines, the rules, the holes; " +
-    R4 + "the lines of no path, the watch's own record of the whole reach, its bound and its closing",
+    R4 + "the lines of no path, the watch's own record of the whole reach, its bound and its closing; " + R4b +
+    "the watch's home NOT protected, a cut line of the record ended",
 }
 # B-7: for each count of changes the engine's version says, the digests of the changed files at that count. A change
 # of an engine file is a new count: the version, this list and raqib2/engine.py move together.
@@ -126,10 +142,12 @@ HISTORY = [
      "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
      "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
     {"engine/raqib/__init__.py": "023cd773043354aa1e51836a4436e0fb4154ea4db187b7485e201a2f1aaeac39",
-     "engine/raqib/host.py": "eb34d323f4012b8ed4a734f1d6910eb7ba42389a1c6b82cddea0a1f2c65326e0",
+     "engine/raqib/host.py": "3dd4fbb1f15ad9b3d9b90f981db69bd22c3d4b664e250aac841765cf94befdc4",
      "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
      "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",
-     "engine/tests/fixtures/rules/generate.py": "297bd690b7f4bf3daa1231d7497da4c52b3ada25082e207ccc28b2c20718d312",
+     "engine/tests/fixtures/rules/generate.py": "62b82f5d045d7970dd9ad5cb74e3756e42f3153cd551432abbdc692707e8bb60",
+     "engine/raqib/rules/catalog/PERSIST-AUTOSTART.yaml": "b234e5830336e5c1ab395b8423a5930b02455c42af386cc7e0b874467002c79b",
+     "engine/tests/test_behaviour_rules.py": "2b9467fba758bf70b8ffa0d043f090b533b1d670d48479f5a091699dabfcc383",
      "engine/tests/test_event.py": "1fb20f35a7afa49841ca6dbee7f77a4b81ee6bcd137c4b16f05ecaeaabc44c06",
      "engine/tests/test_field_run.py": "73e4ac0f576a313d5b7ed0662ab70073c59af0ebce1c21e351e83a6273d14066",
      "engine/tests/test_libraries.py": "f6a3e51fc9ad36c03dc9fee076f2f06288b93624e28e961b0fa32998329d34a8",

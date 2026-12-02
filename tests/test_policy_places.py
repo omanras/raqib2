@@ -74,6 +74,19 @@ def test_e1_the_places_are_in_the_bytes_and_the_word_a_change_of_a_place_is_a_ne
     (dict(WINDOWS, path="C:\\Data\\a*b"), "written plainly"),
     (dict(LINUX, label=""), "a label is text of 1 to 80 characters"),
     (dict(LINUX, label="x" * 81), "a label is text of 1 to 80 characters"),
+    # P4.3b (G-7): what may not be named, by the engine's judging on both sides, on any system
+    (dict(LINUX, path="/"), "no file system's root"),
+    (dict(LINUX, path="/proc/1"), "the kernel's own trees"),
+    (dict(LINUX, path="/sys"), "the kernel's own trees"),
+    (dict(LINUX, path="/dev/shm/x"), "the kernel's own trees"),
+    (dict(WINDOWS, path="C:\\"), "no file system's root"),
+    (dict(WINDOWS, path="\\\\server.example\\share"), "no file system's root"),
+    (dict(WINDOWS, path="C:\\Windows\\System32\\winevt"), "the system's own"),
+    # G-8: a label's letters, and a path's one strict encoding
+    (dict(LINUX, label='contracts "of" another'), "letters and digits of any script"),
+    (dict(LINUX, label="a<b>"), "letters and digits of any script"),
+    (dict(LINUX, path="/srv/\udcff"), "UTF-8, strictly"),
+    (dict(WINDOWS, path="C:\\Data\\\udcff"), "UTF-8, strictly"),
 ])
 def test_e1_a_place_the_engine_refuses_refuses_the_whole_document_on_the_console_and_on_the_endpoint(
         tmp_path, place, said):
@@ -199,6 +212,7 @@ def test_e4_the_places_never_cost_the_beat_cut_after_the_rules_off_and_said():
     assert 0 < len(fitted["places"]) < 64 and fitted["places_more"] == 64 - len(fitted["places"])
     assert len(fitted["blind"]) == agent.LIST_MOST and fitted["blind"][-2] == agent.POLICY_CUT % 128
     assert fitted["blind"][-1] == agent.PLACES_CUT % (64 - len(fitted["places"]))
+    assert fitted["blind"][-3] == agent.LEFT_OUT % 3 and fitted["blind"][:61] == body["blind"][:61]   # G-8: counted
     assert "identity" in fitted   # the identity is kept where the places' cut sufficed
     small = dict(body, off=[], places=[place], identity={"host": "h"})
     assert agent.fitted(dict(small), "0" * 64) == small   # within the bound: as it is
@@ -361,3 +375,187 @@ def test_e4_the_beat_s_reading_of_places_takes_what_it_knows_and_refuses_nothing
     got = api.places_of({"places": [{"label": "a", "state": "watched", "why": "ignored"}], "places_more": True,
                          "places_other": -1})
     assert got == {"places": [{"label": "a", "state": "watched", "why": None, "cut": False}], "more": 0, "other": 0}
+
+
+# --- P4.3b (ADR-0014 G-4): the whole of one system's places, bounded on both sides by what the watch takes --------
+
+def bounded_places(n, size, system="linux"):
+    if system == "linux":
+        return [{"label": "p%d" % i, "system": "linux", "path": "/srv/%02d%s" % (i, "x" * size)} for i in range(n)]
+    return [{"label": "p%d" % i, "system": "windows", "path": "C:\\%02d%s" % (i, "x" * size)} for i in range(n)]
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_g4_one_system_s_places_together_are_bounded_by_the_helper_s_line_and_the_watch_s_file_at_the_bound(system):
+    widest = None
+    for size in range(800, 1000):   # the widest path of 64 places one line of the helper takes: found, not copied
+        left = protected.places_line([{"label": p["label"], "path": p["path"]}
+                                      for p in bounded_places(64, size, system)])[2]
+        if left:
+            widest = size - 1
+            break
+    assert widest is not None
+    at, past = (dict(console_policy.empty(), places=bounded_places(64, n, system)) for n in (widest, widest + 1))
+    assert len(console_policy.form(at)["places"]) == 64   # at the bound: taken whole, every place handed
+    assert policy.places_judged(policy.form(at), protected) == []
+    with pytest.raises(console_policy.Refused) as refused:
+        console_policy.form(past)
+    assert "the one line the watch's helper is handed" in refused.value.lines[0]
+    (line,) = policy.places_judged(policy.form(past), protected)
+    assert "the one line the watch's helper is handed" in line and "its engine says" in line
+    assert len(policy.places_text(policy.form(at)["places"])) <= protected.PLACES_FILE_MAX
+    other = dict(at, places=at["places"] + bounded_places(64, widest - 20, "windows" if system == "linux" else
+                                                          "linux"))
+    assert len(console_policy.form(other)["places"]) == 128   # each system bounded by itself
+
+
+def test_g4_the_file_s_bound_is_read_from_the_engine_and_said(monkeypatch):
+    places = [dict(p, names_leave=False) for p in bounded_places(3, 10)]
+    assert policy.places_bounded(places, protected) is None
+    monkeypatch.setattr(protected, "PLACES_FILE_MAX", len(policy.places_text(places)) - 1)
+    assert policy.places_bounded(places, protected).startswith("together they pass the bound of %d bytes of the "
+                                                               "watch's file of places" % protected.PLACES_FILE_MAX)
+
+
+# --- P4.3b (ADR-0014 G-5): the earlier agent's answer to a policy that names a place --------------------------------
+
+def test_g5_an_agent_of_0_19_0_refuses_a_policy_that_names_a_place_whole_its_rules_with_it():
+    import recorded_0_19_0
+    earlier = recorded_0_19_0.module()
+    named = console_policy.canonical(console_policy.form(dict(console_policy.empty(), overlay={
+        "NET-TOOL": {"status": "off"}}, places=[LINUX])))
+    doc, lines = earlier["document_of"](named)   # as that agent's service reads the bytes the console answers
+    assert doc is None and lines == ["the policy's document: the document holds a key its form does not know "
+                                     "(places): the whole document is refused"]
+    plain = console_policy.canonical(console_policy.form(dict(console_policy.empty(), overlay={
+        "NET-TOOL": {"status": "off"}})))
+    assert earlier["document_of"](plain)[0] == console_policy.read(plain)   # one that names none: as before
+    assert policy.document_of(named)[0] is not None   # this agent takes it
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+              encoding="utf-8") as handle:
+        readme = " ".join(handle.read().split())
+    assert ("An agent before 0.19.0+r2.4 refuses a policy that names a place: the whole of it, its rules with it, as "
+            "a key its form does not know, and the refusal stands") in readme
+
+
+# --- P4.3b (ADR-0014 G-1): no name from inside a place in the beat's body, nor in what the server keeps ------------
+
+SECRET = "C:\\Data\\Contracts\\2026\\offer-of-host.example"
+
+
+def sid_bytes(text):
+    import struct
+    parts = [int(x) for x in text.split("-")[2:]]
+    return bytes((1, len(parts) - 1)) + parts[0].to_bytes(6, "big") + struct.pack("<%dI" % (len(parts) - 1),
+                                                                                   *parts[1:])
+
+
+class FailingWindows:
+    """A Windows of the test's own, as far as one round of the engine's feed asks of it (raqib/winprotected.py System's
+    face): the place's folders there; the count of what is inside one place, and the look of another, failing with an
+    error whose text holds a name from inside the place, as Windows' own errors hold the path they failed on."""
+
+    def __init__(self):
+        import struct
+        from raqib import winprotected as wp
+        self.wp = wp
+        body = [sid_bytes("S-1-5-18"), sid_bytes("S-1-5-32-544")]
+        self.closed = wp.acl(2, [struct.pack("<BBHI", 0, 0x3, 8 + len(b), 0x1F01FF) + b for b in body])
+
+    def own_sid(self):
+        return "S-1-5-18"
+
+    def secured(self, path, folder, most=0):
+        data = None
+        if not folder and not os.path.isdir(path):
+            with open(path, "rb") as handle:
+                data = handle.read(most)
+        return {"attributes": 0x10 if os.path.isdir(path) else 0x20, "owner": sid_bytes("S-1-5-18"),
+                "list": self.closed, "data": data}
+
+    def facts(self, path):
+        return {"type": self.wp.DRIVE_FIXED, "fs": "NTFS", "flags": self.wp.PERSISTENT_ACLS,
+                "device": "\\Device\\HarddiskVolume3", "volume": None, "short": None, "long": None}
+
+    def attributes(self, path):
+        return self.wp.DIRECTORY
+
+    def count(self, path, most):
+        if path.endswith("Contracts"):
+            raise FileNotFoundError(3, "The system cannot find the path specified", SECRET)
+        return 1
+
+    def look(self, path):
+        raise PermissionError(5, "Access is denied", SECRET)
+
+    def log(self, args, timeout):
+        return "", None
+
+    @staticmethod
+    def pid():
+        return 4242
+
+    @staticmethod
+    def wall():
+        return 1793700000.0
+
+    @staticmethod
+    def mono():
+        return 1000.0
+
+
+def test_g1_a_windows_place_whose_count_and_look_fail_leaves_no_name_in_the_beat_nor_in_what_the_server_keeps(
+        url, tmp_path, clock):
+    from raqib import winprotected
+    home = tmp_path / "engine-home" / ".raqib" / "host"
+    home.mkdir(parents=True)
+    (home / protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+        {"label": "contracts", "path": "C:\\Data\\Contracts"}, {"label": "keys", "path": "C:\\Data\\Keys"}]}),
+        encoding="utf-8")
+    feed = winprotected.Feed(str(home / protected.PLACES_NAME), system=FailingWindows())
+    got = feed.round()
+    states = {p["label"]: p for p in got["places"]}
+    assert states["contracts"]["state"] == states["keys"]["state"] == "not protected"
+    assert "could not be counted" in states["contracts"]["why"] and SECRET not in json.dumps(got)
+    state = {"mode": "host", "host": {"protected": {"file": None, "places": got["places"]}}}   # as the watch writes it
+    mine = [{"label": "contracts"}, {"label": "keys"}]
+    said, more = policy.places_said(state, mine)
+    body = agent.fitted({"beat": 60, "engine": fx.ENGINE_VERSION, "policy": "none", "blind": [], "waiting": 0,
+                         "more": False, "gaps": [], "takes": True, "off": [], "places": said, "places_other": 0},
+                        "0" * 64)
+    sent = json.dumps(body)
+    assert SECRET not in sent and "offer-of-host" not in sent and len(body["places"]) == 2
+    s, tenant, application, c = console_of(url)
+    try:
+        wire = TestClient(application, base_url=SERVER, client=("192.0.2.10", 50000))
+        _got, token = make_token(c)
+        one, _events = enrolled(tmp_path, application, token, name="secret.example")
+        answered = wire.post("/api/v1/beat", content=sent.encode("ascii"),
+                             headers={"authorization": "Bearer " + one.credential(),
+                                      "content-type": "application/json"})
+        assert answered.status_code == 200
+        kept = repr(s.policy_states(tenant, ["secret.example"])) + repr([s.copy_rows(tenant, t) for t in store.ORDER])
+        assert "could not be counted" in kept and SECRET not in kept and "offer-of-host" not in kept
+    finally:
+        s.close()
+
+
+def test_g8_places_are_cut_only_while_the_beat_is_past_its_bound_and_what_the_cut_pushes_out_is_counted():
+    place = {"label": "p", "state": "not protected", "why": "w" * 200}
+    base = {"beat": 60, "blind": [], "gaps": [], "takes": True, "places": [place] * 64, "places_other": 0}
+    pad = agent.BEAT_BODY_MOST - agent.size_of(dict(base, identity={"host": ""})) + 10   # just past the bound
+    body = dict(base, identity={"host": "h" * pad})
+    assert agent.size_of(body) > agent.BEAT_BODY_MOST
+    got = agent.fitted(dict(body), "0" * 64)
+    n = len(got["places"])
+    assert agent.size_of(got) <= agent.BEAT_BODY_MOST and got["places_more"] == 64 - n and "identity" in got
+    again = dict(got, places=got["places"] + [place], places_more=64 - n - 1,
+                 blind=[agent.PLACES_CUT % (64 - n - 1)] if 64 - n - 1 else [])
+    assert agent.size_of(again) > agent.BEAT_BODY_MOST   # one place fewer cut would not have fitted: none cut needlessly
+    within = dict(base, identity={"host": "h" * (pad - 300)})
+    assert agent.size_of(within) <= agent.BEAT_BODY_MOST and agent.fitted(dict(within), "0" * 64) == within
+    said = ["seen %d" % i for i in range(agent.LIST_MOST - 1)] + [agent.LEFT_OUT % 5]   # the service's own count
+    got = agent.fitted(dict(body, blind=said), "0" * 64)
+    assert got["blind"][-1].startswith(agent.PLACES_CUT.split("%d")[0]) and len(got["blind"]) == agent.LIST_MOST
+    assert got["blind"][-2] == agent.LEFT_OUT % (5 + 1) and got["blind"][:-2] == said[:agent.LIST_MOST - 2]
+

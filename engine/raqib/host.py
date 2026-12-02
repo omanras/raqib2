@@ -151,6 +151,7 @@ from __future__ import annotations
 
 import bisect
 import datetime
+import errno
 import hashlib
 import io
 import json
@@ -537,6 +538,17 @@ class HostError(Exception):
 
 def _safe(text):
     return "".join(c if c.isprintable() else "?" for c in str(text))
+
+
+def _kind(exc):
+    """Raqib 2, P4.3b (ADR-0014 G-1): an error of the protected places said by its kind alone - never by its own text,
+    which can hold the path it failed on (raqib/protected.py _flat, read here without loading that module)."""
+    name = type(exc).__name__
+    for attr, form in (("winerror", "%s: error %d"), ("errno", None)):
+        code = getattr(exc, attr, None) if isinstance(exc, OSError) else None
+        if isinstance(code, int) and not isinstance(code, bool):
+            return form % (name, code) if form else "%s: %s" % (name, errno.errorcode.get(code, "errno %d" % code))
+    return name
 
 
 def host_dir(home=None):
@@ -2580,6 +2592,9 @@ class HostWatch:
                 from raqib import protected as protected_mod
                 self.protected = protected_mod.Feed(os.path.join(self.dir, protected_mod.PLACES_NAME), protected)
             self.protected.set_every(self.every)
+            # P4.3b (ADR-0014 G-7): the watch's own home (host_dir's HOME): a place that holds it, or lies in it, is
+            # NOT protected, said - its own files would be its reaches
+            self.protected.home = os.path.dirname(os.path.dirname(os.path.abspath(self.dir)))
         self.between_index = None     # BU-3: where the Linux words of what lives between two rounds stand in notes
         if self.platform.startswith("linux"):
             self.between_said = True
@@ -3174,8 +3189,8 @@ class HostWatch:
                     inv[PROTECTED_KEY] = self.protected.round()
                 except Exception as exc:   # never the round's failure: a hole of the protected places
                     inv[PROTECTED_KEY] = {"file": None, "places": [], "reaches": [], "counts": None, "left": [],
-                                          "changed": False, "episode": "the round of the protected places failed (%s:"
-                                          " %s)" % (type(exc).__name__, " ".join(str(exc).split()))}
+                                          "changed": False, "episode": "the round of the protected places failed (%s)"
+                                          % _kind(exc)}   # P4.3b (G-1): its kind alone
             return inv
         finally:
             os_sysmon.OWNER.owner = None
@@ -4341,7 +4356,7 @@ class HostWatch:
                 st["unwritten"] += len(items)
                 self._protected_hole(now, n, "tree %s: %d reach(es) of the protected places are not written (cannot"
                                      " append to %s: %s): not judged" % (tree_word(key), len(items), _safe(feed.path),
-                                                                         _safe(getattr(exc, "strerror", None) or exc)))
+                                                                         _kind(exc)))   # P4.3b (G-1)
                 continue
             self._protected_keep(now, n, kept)   # P4.3 (E-2): the names kept on the machine, for the lines written
         return unplaced
@@ -4408,7 +4423,7 @@ class HostWatch:
         try:
             why = self._protected_kept_write(path, data)
         except OSError as exc:
-            why = "%s: %s" % (type(exc).__name__, exc.strerror or exc)
+            why = _kind(exc)   # P4.3b (G-1)
         if why is None:
             st["kept"] += len(mine)
             return
@@ -4421,8 +4436,16 @@ class HostWatch:
 
     def _protected_kept_write(self, path, data):
         """P4.3: data appended to the record of the reaches kept, turned over first where it would pass its bound;
-        None, or why not (OSError raised by a call is the caller's)."""
+        None, or why not (OSError raised by a call is the caller's). P4.3b (G-8): on Windows the record and its folder
+        are judged as the watch's file of places is (the feed's judge_own: the watch's user's own, no other may write
+        them), and what was opened is held to what was judged (its identity, no reparse point); on every system a
+        line a failed write cut short is ended before the next is written."""
         st = self.protected_state
+        judge = getattr(self.protected, "judge_own", None)
+        if judge is not None:
+            why = judge(path)
+            if why is not None:
+                return "%s: it is not written to" % why
         try:
             held = os.lstat(path)
         except FileNotFoundError:
@@ -4436,7 +4459,7 @@ class HostWatch:
                 self._protected_said("the record of the reaches kept on this machine was turned over at %d bytes, past"
                                      " its bound of %d: %s is now %s, and the one before it is dropped" % (
                                          held.st_size, PROTECTED_KEPT_MOST, _safe(path), _safe(path + OLDER_SUFFIX)))
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
                      | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
         try:
             got = os.fstat(fd)
@@ -4445,6 +4468,17 @@ class HostWatch:
             if os.name != "nt" and hasattr(os, "geteuid") and (got.st_uid != os.geteuid() or got.st_mode & 0o077):
                 return ("it is not the watch's user's own, or others may read or write it (mode %04o): it is not"
                         " written to" % stat.S_IMODE(got.st_mode))
+            try:   # G-8: what was opened is what was judged - no reparse point opened through
+                now = os.lstat(path)
+            except OSError:
+                now = None
+            if now is None or (now.st_dev, now.st_ino) != (got.st_dev, got.st_ino) or getattr(
+                    now, "st_file_attributes", 0) & 0x400:
+                return "what was opened is not the file at its path: it is not written to"
+            if got.st_size:   # G-8: a line a failed write cut short is ended before the next
+                os.lseek(fd, -1, os.SEEK_END)
+                if os.read(fd, 1) != b"\n":
+                    data = b"\n" + data
             view = memoryview(data)
             while view:
                 view = view[os.write(fd, view):]
@@ -4462,14 +4496,14 @@ class HostWatch:
             pr = self.protected.round()
         except Exception as exc:
             pr = {"file": st["file"], "places": [], "reaches": [], "counts": None, "left": [], "changed": False,
-                  "episode": "the last asking failed (%s: %s)" % (type(exc).__name__, " ".join(str(exc).split()))}
+                  "episode": "the last asking failed (%s)" % _kind(exc)}   # P4.3b (G-1)
         try:
             self._protected_word_of(now, n, pr)
             reaches = [(r, None) for r in pr.get("reaches") or ()]
             st["last"] = self._protected_place(now, n, reaches, st["procs"], final=True) if reaches else []
         except Exception as exc:   # never the end's failure: a hole
-            self._hole(now, PROTECTED_HOLE, "the last asking of the protected places' helper was not taken (%s: %s)"
-                       % (type(exc).__name__, " ".join(str(exc).split())))
+            self._hole(now, PROTECTED_HOLE, "the last asking of the protected places' helper was not taken (%s)"
+                       % _kind(exc))   # P4.3b (G-1): its kind alone
 
     def protected_word(self):
         """The protected places as the state and the round's record carry them: labels, states and numbers, never a

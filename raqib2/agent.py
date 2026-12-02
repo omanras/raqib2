@@ -882,7 +882,7 @@ POLICY_CUT = ("what this endpoint says of its policy was cut to the beat's bound
 # refusal's reason, before the identity and the gaps
 PLACES_CUT = ("what this endpoint says of its protected places was cut to the beat's bound: %d of them left out of "
               "this beat")
-PLACES_CUT_ROOM = 256   # the bytes its line and the count beside the places take at most
+LEFT_OUT_SAID = re.compile(r"([0-9]+) more named, left out of the beat by its bound of [0-9]+ lines\Z")   # G-8
 
 
 def size_of(body):
@@ -892,17 +892,30 @@ def size_of(body):
 def fitted(body, digest):
     """ADR-0012 C-9: a beat held to the server's bound before it is sent - what it says of its policy cut first (the
     rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes; ADR-0014
-    E-4: then its protected places, from the last - where none is left, no list said - the count left out said beside
-    them, places_more), and each cut said in what the endpoint cannot see; then the identity said by its digest; then
-    the gaps, from the last (those not sent wait for the next beat)."""
+    E-4: then its protected places, from the last, only while the beat is past its bound with the words of the cut in
+    it (G-8) - where none is left, no list said - the count left out said beside them, places_more), and each cut
+    said in what the endpoint cannot see, the lines it pushes out of that list counted there (G-8: LEFT_OUT, the
+    count of a LEFT_OUT line pushed out carried); then the identity said by its digest; then the gaps, from the last
+    (those not sent wait for the next beat)."""
     if size_of(body) <= BEAT_BODY_MOST:
         return body
     body = dict(body)
     given, cuts = list(body.get("blind") or []), []
 
-    def said(line):   # each cut said, the list of what cannot be seen kept to its bound with them
+    def blind_with(lines):   # the list of what cannot be seen, its bound kept, with these words of the cuts
+        room = LIST_MOST - len(lines)
+        if len(given) <= room:
+            return given + lines
+        kept = given[:room - 1]
+        pushed = len(given) - len(kept)
+        earlier = LEFT_OUT_SAID.match(given[-1]) if isinstance(given[-1], str) else None
+        if earlier is not None:   # the service's own count of what its bound left out, carried
+            pushed += int(earlier.group(1)) - 1
+        return kept + [LEFT_OUT % pushed] + lines
+
+    def said(line):   # each cut said
         cuts.append(line)
-        body["blind"] = given[:LIST_MOST - len(cuts)] + cuts
+        body["blind"] = blind_with(cuts)
     off, cut = list(body.get("off") or []), 0
     while off and size_of(dict(body, off=off)) > BEAT_BODY_MOST:
         off.pop()
@@ -915,18 +928,22 @@ def fitted(body, digest):
         said(POLICY_CUT % cut)
     if size_of(body) > BEAT_BODY_MOST and isinstance(body.get("refused"), dict):
         body["refused"] = dict(body["refused"], why=str(body["refused"].get("why"))[:200])
-    places, cut = list(body.get("places") or []), 0   # ADR-0014 E-4: room kept for the words of the cut itself
-    while places and size_of(dict(body, places=places)) + PLACES_CUT_ROOM > BEAT_BODY_MOST:
-        places.pop()
-        cut += 1
-    if cut:
-        if places:
-            body["places"] = places
-            body["places_more"] = int(body.get("places_more") or 0) + cut
-        else:   # a list emptied by its bound is not "no place": it is not said
-            body.pop("places", None)
-            body.pop("places_more", None)
-        said(PLACES_CUT % cut)
+    places = list(body.get("places") or [])   # ADR-0014 E-4, G-8: cut only while the beat is past its bound
+    if places and size_of(body) > BEAT_BODY_MOST:
+        more, cut = int(body.get("places_more") or 0), 0
+
+        def cut_by(kept, n):
+            out = dict(body, places=kept, places_more=more + n, blind=blind_with(cuts + [PLACES_CUT % n]))
+            if not kept:   # a list emptied by its bound is not "no place": it is not said
+                out.pop("places", None)
+                out.pop("places_more", None)
+            return out
+        while places and size_of(cut_by(places, cut)) > BEAT_BODY_MOST:
+            places.pop()
+            cut += 1
+        if cut:
+            body = cut_by(places, cut)
+            cuts.append(PLACES_CUT % cut)
     if size_of(body) > BEAT_BODY_MOST and "identity" in body:
         body.pop("identity")
         body["identity_digest"] = digest

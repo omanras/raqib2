@@ -5,7 +5,7 @@
    "input_meta": {
     "depth": 2,
     "done": "opened, read",
-    "image": "cat",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
     "kind": "file",
     "label": "keys",
     "names": "kept on the machine",
@@ -13,7 +13,7 @@
     "placed": true,
     "time_from": "read"
    },
-   "input_sha256": "5ab8fac1dcaf40d29dca1de8197f5b6fa999fa393636af894f548c7ec28e1c7c",
+   "input_sha256": "dd0a1c70688039a54e9de9e007d0edea0e2d71f0cfaece02601210023c4e20de",
    "phase": "pre",
    "seq": 1,
    "session_id": "paths-4242",
@@ -26,7 +26,7 @@
    "input_meta": {
     "depth": 2,
     "done": "opened, read",
-    "image": "cat",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
     "kind": "file",
     "label": "keys",
     "names": "kept on the machine",
@@ -34,7 +34,7 @@
     "placed": true,
     "time_from": "read"
    },
-   "input_sha256": "5ab8fac1dcaf40d29dca1de8197f5b6fa999fa393636af894f548c7ec28e1c7c",
+   "input_sha256": "dd0a1c70688039a54e9de9e007d0edea0e2d71f0cfaece02601210023c4e20de",
    "ok": true,
    "output_meta": {},
    "phase": "post",
@@ -49,7 +49,7 @@
    "input_meta": {
     "depth": 1,
     "done": "removed",
-    "image": "rm",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
     "kind": "folder",
     "label": "keys",
     "names": "kept on the machine",
@@ -57,7 +57,7 @@
     "placed": true,
     "time_from": "read"
    },
-   "input_sha256": "4e2132fedbb4adefc5059f4d75a6074bc12671b23e2068c3808af8d12a3e1e57",
+   "input_sha256": "efaa155afd7e5cf0b85ffd6d3228484034a22332e30cbafe09139af993778a48",
    "phase": "pre",
    "seq": 2,
    "session_id": "paths-4242",
@@ -70,7 +70,7 @@
    "input_meta": {
     "depth": 1,
     "done": "removed",
-    "image": "rm",
+    "image": "(its program's name kept on the machine: whether it lies inside the place is not known)",
     "kind": "folder",
     "label": "keys",
     "names": "kept on the machine",
@@ -78,7 +78,7 @@
     "placed": true,
     "time_from": "read"
    },
-   "input_sha256": "4e2132fedbb4adefc5059f4d75a6074bc12671b23e2068c3808af8d12a3e1e57",
+   "input_sha256": "efaa155afd7e5cf0b85ffd6d3228484034a22332e30cbafe09139af993778a48",
    "ok": true,
    "output_meta": {},
    "phase": "post",

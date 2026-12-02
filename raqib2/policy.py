@@ -462,10 +462,30 @@ def places_judged(doc, protected):
             continue
         _got, why = protected.judge_places({"v": protected.PLACES_VERSION, "places": given},
                                            protected.WINDOWS if system == "windows" else None)
+        if why is None:
+            why = places_bounded([dict(p, system=system) for p in doc.get(PLACES) or () if p["system"] == system],
+                                 protected)
         if why is not None:
             lines.append("its protected places of %s (counted in their order among that system's): its engine says: "
                          "%s" % (system, why))
     return lines
+
+
+def places_bounded(places, protected):
+    """ADR-0014 G-4 (P4.3b): why one system's places, together, pass what the engine's watch takes - the bytes of its
+    file of places as the agent writes it (places_text; the engine's PLACES_FILE_MAX) or of the one line its helper
+    is handed (the engine's own places_line and PLACES_BYTES_MAX), read from the engine - or None. The console and
+    the endpoint call it alike (protected: the engine's raqib.protected), so that no place is left unwatched for the
+    helper's line being too long: the document is refused before."""
+    size = len(places_text(places))
+    if size > protected.PLACES_FILE_MAX:
+        return ("together they pass the bound of %d bytes of the watch's file of places (%d bytes)" % (
+            protected.PLACES_FILE_MAX, size))
+    _line, _kept, left = protected.places_line([{"label": p["label"], "path": p["path"]} for p in places])
+    if left:
+        return ("together they pass the bound of %d bytes of the one line the watch's helper is handed: %d of them "
+                "would be left out" % (protected.PLACES_BYTES_MAX, len(left)))
+    return None
 
 
 def places_text(places):

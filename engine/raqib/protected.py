@@ -135,6 +135,7 @@ import struct
 import sys
 import threading
 import time
+import unicodedata
 
 from raqib import procevents
 
@@ -198,6 +199,9 @@ GIVES_NONE = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "afs", "glus
               "davfs", "proc", "sysfs", "debugfs", "tracefs", "securityfs", "cgroup", "cgroup2", "devpts", "configfs",
               "pstore", "bpf", "efivarfs", "fusectl", "autofs")
 WATCHED, NOT_PROTECTED = "watched", "not protected"
+# P4.3b (ADR-0014 G-3): whether the program that reached lies inside the place - a reach's "program"
+PROGRAM_INSIDE, PROGRAM_OUTSIDE, PROGRAM_UNKNOWN = "inside", "outside", "not known"
+PROGRAMS = (PROGRAM_INSIDE, PROGRAM_OUTSIDE, PROGRAM_UNKNOWN)
 
 # the words of why a place is NOT protected (the watch says them by the place's label)
 NOT_THERE = "not there (%s)"
@@ -223,7 +227,17 @@ OVERLAP = "it lies inside the place \"%s\", or holds it: one folder is one place
 
 
 def _flat(exc):
-    return "%s: %s" % (type(exc).__name__, " ".join(str(exc).split()))
+    """P4.3b (ADR-0014 G-1): an error said by its kind alone - its type's name, and its errno's name (or, on Windows,
+    its system's code) where it has one - and never by its own text, which can hold the path it failed on: where a
+    place's names are kept, that would be a name leaving the machine in a reason, a hole or the state."""
+    name = type(exc).__name__
+    code = getattr(exc, "winerror", None) if isinstance(exc, OSError) else None
+    if isinstance(code, int) and not isinstance(code, bool):
+        return "%s: error %d" % (name, code)
+    code = getattr(exc, "errno", None) if isinstance(exc, OSError) else None
+    if isinstance(code, int) and not isinstance(code, bool):
+        return "%s: %s" % (name, errno.errorcode.get(code, "errno %d" % code))
+    return name
 
 
 def _why(exc):
@@ -243,11 +257,19 @@ def words(text, most=300):
 
 
 # --- the places file (decision 2) ------------------------------------------------------------------------------
+LABEL_MARKS = " -_."   # P4.3b (ADR-0014 G-8): what a label holds beside letters and digits of any script
+
+
 def label_problem(label):
+    """Why `label` is not a place's label, or None: 1 to LABEL_MAX characters; P4.3b (G-8): letters and digits of any
+    script (a letter: a character of a Unicode category L*; a digit: of Nd), spaces, hyphens, underscores and full
+    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end. Pure."""
     if not isinstance(label, str) or not label or len(label) > LABEL_MAX:
         return "a label is text of 1 to %d characters" % LABEL_MAX
-    if not label.isprintable() or label != label.strip():
-        return "a label holds no character that is not printable, and no space at either end"
+    if label != label.strip() or not all(c in LABEL_MARKS or unicodedata.category(c)[0] == "L" or
+                                         unicodedata.category(c) == "Nd" for c in label):
+        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, and no"
+                " space at either end")
     return None
 
 
@@ -258,18 +280,38 @@ PLACE_KEYS = ({"label", "path"}, {"label", "path", NAMES_LEAVE})
 NOT_IN_A_NAME = '<>:"/\\|?*'   # characters no part of a Windows path holds (the system's own rule for names)
 
 
+def path_bytes(path):
+    """P4.3b (ADR-0014 G-8): a path's bytes in the one encoding its places are judged in on every system - UTF-8,
+    strictly (a lone surrogate, which no file system's name in UTF-8 holds, is refused) - or None."""
+    try:
+        return path.encode("utf-8", "strict")
+    except UnicodeError:
+        return None
+
+
+PATH_TEXT = "a path is text of UTF-8, strictly (a lone surrogate is not)"
+# P4.3b (ADR-0014 G-7): what may not be named, judged purely on any system: the root of a file system; on Linux the
+# kernel's own trees and what is in them; on Windows a drive's root and a share's, and the system's own folder of any
+# drive and what is in it (the system's folder named as the system names it, \Windows; not measured where another
+# drive or another name holds it)
+KERNEL_TREES = ("/proc", "/sys", "/dev")
+WINDOWS_SYSTEM = "windows"
+NOT_A_ROOT = "a path names no file system's root (the watch would hold every open of the system)"
+NOT_THE_KERNEL = "a path lies in none of the kernel's own trees (%s)" % ", ".join(KERNEL_TREES)
+NOT_THE_SYSTEM = "a path lies in no drive's \\Windows folder, the system's own"
+
+
 def windows_path_problem(path):
     """P4.2: why `path` is not a whole path of Windows written plainly, or None: a drive's letter, a colon and a
-    backslash (C:\\ alone is a whole path), or \\\\server\\share; its parts joined by one backslash, none empty, none .
+    backslash, or \\\\server\\share; its parts joined by one backslash, none empty, none .
     or .., none ending in a space or a dot (the system would drop them and name another), no character a name may
-    not hold, no device path (\\\\?\\, \\\\.\\), at most PATH_BYTES_MAX bytes of UTF-8. A share is of the form, and is
-    said NOT protected by the watch, by its label."""
+    not hold, no device path (\\\\?\\, \\\\.\\), at most PATH_BYTES_MAX bytes of UTF-8 (path_bytes). P4.3b (G-7): not a
+    drive's root (C:\\), not a share's root, nor a drive's \\Windows folder or anything in it. Pure, on any system."""
     if not isinstance(path, str) or not path:
         return "a path is a whole path of Windows (a drive's letter, a colon and a backslash, or \\\\server\\share)"
-    try:
-        raw = path.encode("utf-8")
-    except UnicodeError:
-        return "a path is text the system can name"
+    raw = path_bytes(path)
+    if raw is None:
+        return PATH_TEXT
     if "\0" in path or len(raw) > PATH_BYTES_MAX or any(ord(c) < 32 for c in path):
         return "a path holds no control character and at most %d bytes" % PATH_BYTES_MAX
     if len(path) >= 3 and path[0].isascii() and path[0].isalpha() and path[1:3] == ":\\":
@@ -286,23 +328,34 @@ def windows_path_problem(path):
         if not part or part in (".", "..") or part[-1] in " ." or any(c in NOT_IN_A_NAME for c in part):
             return ("a path is written plainly: backslashes, no empty part, no . or .., no part ending in a space or"
                     " a dot, no character a name may not hold (%s)" % NOT_IN_A_NAME)
+    if not parts or (path.startswith("\\\\") and len(parts) == 2):   # G-7: a drive's root, a share's root
+        return NOT_A_ROOT
+    if not path.startswith("\\\\") and parts[0].lower() == WINDOWS_SYSTEM:
+        return NOT_THE_SYSTEM
     return None
 
 
 def path_problem(path, system=None):
+    """Why `path` is not a whole path of the system (None: Linux; WINDOWS: windows_path_problem), or None. Linux: it
+    begins with /, its bytes UTF-8 strictly (path_bytes) with no zero byte and at most PATH_BYTES_MAX of them, written
+    plainly; P4.3b (G-7): not the file system's root, nor in the kernel's own trees (KERNEL_TREES). Pure, on any
+    system: the console and every endpoint judge a place alike."""
     if system == WINDOWS:
         return windows_path_problem(path)
     if not isinstance(path, str) or not path.startswith("/"):
         return "a path is a whole path of Linux (it begins with /)"
-    try:
-        raw = os.fsencode(path)
-    except (UnicodeError, ValueError):
-        return "a path is text the system can name"
+    raw = path_bytes(path)
+    if raw is None:
+        return PATH_TEXT
     if b"\0" in raw or len(raw) > PATH_BYTES_MAX:
         return "a path holds no zero byte and at most %d bytes" % PATH_BYTES_MAX
     parts = path.split("/")[1:]
     if path != "/" and (not all(parts) or any(p in (".", "..") for p in parts)):
         return "a path is written plainly: no empty part, no . or .., no / at its end"
+    if path == "/":
+        return NOT_A_ROOT
+    if any(path == tree or path.startswith(tree + "/") for tree in KERNEL_TREES):
+        return NOT_THE_KERNEL
     return None
 
 
@@ -405,6 +458,21 @@ def read_places(path, opener=None, owner=None):
         return None, "it is not JSON in UTF-8", ident
     places, why = judge_places(doc)
     return places, why, ident
+
+
+WATCH_HOME = ("it holds the watch's own home, or lies in it: the watch's own files would be its reaches (ADR-0014"
+              " G-7)")
+
+
+def at_home(path, home, windows=False):
+    """P4.3b (G-7): whether a place's path holds the watch's own home, or lies in it - by their names as the system
+    compares them (on Windows each made plain, its case set aside), no link followed."""
+    if windows:
+        a = path.replace("/", "\\").rstrip("\\").lower() + "\\"
+        b = home.replace("/", "\\").rstrip("\\").lower() + "\\"
+    else:
+        a, b = path.rstrip("/") + "/", home.rstrip("/") + "/"
+    return a.startswith(b) or b.startswith(a)
 
 
 def places_line(places):
@@ -633,6 +701,12 @@ class Kernel:
     @staticmethod
     def readlink_fd(fd):
         return os.readlink("/proc/self/fd/%d" % fd)
+
+    @staticmethod
+    def program(pid):
+        """P4.3b (G-3): the path of the program process `pid` runs, read from /proc at the reach's reading; raises
+        OSError where it is not read (the process gone, or not the helper's to read)."""
+        return os.readlink("/proc/%d/exe" % pid)
 
     @staticmethod
     def mountinfo():
@@ -1150,6 +1224,21 @@ class Watcher:
         with self.lock:
             self.beyond[label] = self.beyond.get(label, 0) + n
 
+    def _program(self, pid, place):
+        """P4.3b (G-3): whether the program of the process that reached lies inside the place (PROGRAM_INSIDE), outside
+        it, or is not known (the process gone before it was read): its path read from the system, never kept."""
+        reader = getattr(self.kernel, "program", None)
+        try:
+            exe = reader(pid) if reader is not None else None
+        except (OSError, ValueError):
+            exe = None
+        if not isinstance(exe, str) or not exe.startswith("/"):
+            return PROGRAM_UNKNOWN
+        if exe.endswith(DELETED):
+            exe = exe[:-len(DELETED)]
+        top = place["path"].rstrip("/")
+        return PROGRAM_INSIDE if exe == top or exe.startswith(top + "/") else PROGRAM_OUTSIDE
+
     def _reach(self, entry, path, kind, done, pid, wall, boot):
         label = entry["place"]["label"]
         if entry["place"]["state"] != WATCHED:
@@ -1159,7 +1248,7 @@ class Watcher:
             self.beyond[label] = self.beyond.get(label, 0) + 1
             return
         self.reaches.append({"at": stamp(wall), "boot": round(boot, 3), "pid": pid, "label": label,
-                             "path": path, "kind": kind, "done": done})
+                             "path": path, "kind": kind, "done": done, "program": self._program(pid, entry["place"])})
 
     def _may_be_of(self, dev):
         """A-8: the labels of the watched places with a folder on device `dev`: what a reach the helper cannot hold
@@ -1454,8 +1543,10 @@ def _num(x):
 
 
 def reach_ok(r):
-    """A reach of an answer in its shape: {"at", "boot", "pid", "label", "path", "kind", "done"}."""
-    return (isinstance(r, dict) and set(r) == {"at", "boot", "pid", "label", "path", "kind", "done"}
+    """A reach of an answer in its shape: {"at", "boot", "pid", "label", "path", "kind", "done"} and (P4.3b, G-3)
+    "program", one of PROGRAMS, where the helper read it."""
+    keys = {"at", "boot", "pid", "label", "path", "kind", "done"}
+    return (isinstance(r, dict) and (set(r) == keys or set(r) == keys | {"program"} and r["program"] in PROGRAMS)
             and isinstance(r["at"], str) and isinstance(r["boot"], (int, float)) and not isinstance(r["boot"], bool)
             and isinstance(r["pid"], int) and not isinstance(r["pid"], bool) and isinstance(r["label"], str)
             and isinstance(r["path"], str) and r["kind"] in ("file", "folder") and isinstance(r["done"], list)
@@ -1484,6 +1575,7 @@ class Feed:
 
     def __init__(self, path, make, timeout=None, reader=None):
         self.path, self.make = path, make
+        self.home = None   # P4.3b (G-7): the watch's own home (its watch sets it): a place of it is NOT protected
         self.read_places = reader or read_places
         self.timeout = procevents.ASK_SECONDS if timeout is None else timeout
         self.lock = threading.Lock()
@@ -1552,10 +1644,13 @@ class Feed:
             self.gone = [label for label, _ in before]
         self.problem = problem
         self.places = places if problem is None else []
-        if self.places:
-            self.line, kept, self.left = places_line(self.places)
+        home = [p for p in self.places if self.home and at_home(p["path"], self.home)]   # G-7: never to the helper
+        handed = [p for p in self.places if p not in home]
+        if handed:
+            self.line, kept, self.left = places_line(handed)
         else:
             self.line, self.left = None, []
+        self.left = self.left + [(p["label"], WATCH_HOME) for p in home]
         return before != [(p["label"], p["path"]) for p in self.places]
 
     def round(self):
@@ -1576,7 +1671,7 @@ class Feed:
                 self.starts, self.final, self.states = 0, None, []
                 if self.line is not None:
                     self._start()
-            if not self.places:
+            if self.line is None:   # no place, or (P4.3b, G-7) none but those of the watch's own home: no helper
                 return out
             if self.final is not None:
                 out.update(episode=self.final, places=self._not_protected(self.final))
@@ -1794,6 +1889,10 @@ def reach_time(reach):
 
 
 NAMES_KEPT = "kept on the machine"   # P4.3 (E-2): a line's input_meta.names where the names inside may not leave
+# P4.3b (G-3): the line's image where names are kept and the program that reached lies inside the place, or where
+# whether it does is not known: its name is a name inside the place, kept as the path is
+IMAGE_KEPT = "(its program's name kept on the machine: %s)"
+IMAGE_WHY = {PROGRAM_INSIDE: "it lies inside the place", PROGRAM_UNKNOWN: "whether it lies inside the place is not known"}
 
 
 def names_leave(reach):
@@ -1810,9 +1909,10 @@ def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, ex
     none). P4.2: a reach of Windows carries its own time_from ("logged": the Security log's time of the event) and
     the program its event names (its "image"), the line's image where the placing gives none. P4.3 (ADR-0014 E-2):
     where the names inside the place may not leave the machine (names_leave), the line holds no path, nor anything
-    made from it - no digest, no length, no last part: input_meta.names says NAMES_KEPT, and input_sha256 is the
-    digest of what the line itself holds of the reach (its label, what was done, file or folder, the process and the
-    time), so that one act is still one act; the whole reach is kept in the watch's own record (raqib/host.py)."""
+    made from it - no digest, no length, no last part: input_meta.names says NAMES_KEPT; P4.3b (G-2) input_sha256 is
+    the digest of the line's own place in its tree's record (its session and its seq) and its label, so that one
+    reach is one act; (G-3) the program's name is held back (IMAGE_KEPT) where the program lies inside the place, or
+    where that is not known. The whole reach is kept in the watch's own record (raqib/host.py)."""
     from raqib.hooks import common
     at = reach_time(reach)
     leave = names_leave(reach)
@@ -1823,15 +1923,19 @@ def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, ex
         meta["path"] = common.redact(reach["path"])
     else:
         meta["names"] = NAMES_KEPT
+        program = reach.get("program") if reach.get("program") in PROGRAMS else PROGRAM_UNKNOWN
+        if program != PROGRAM_OUTSIDE and meta["image"] is not None:   # G-3: its name is a name inside the place
+            meta["image"] = IMAGE_KEPT % IMAGE_WHY[program]
     if placed:
         meta["depth"] = depth
     else:
         meta["unplaced"] = unplaced
     if extra:
         meta.update(extra)
+    # P4.3b (G-2): where names are kept, one reach is one act by what its line holds of itself - its place in its
+    # tree's record (its session and its seq) - whatever its file and the instant it was read in
     digest = common.canonical_sha256({"path": reach["path"]}) if leave else common.canonical_sha256({
-        "label": reach["label"], "done": list(reach["done"]), "kind": reach["kind"], "pid": reach["pid"],
-        "at": reach["at"], "names": NAMES_KEPT})
+        "session_id": sid, "seq": seq, "label": reach["label"], "names": NAMES_KEPT})
     base = {"ts": iso_ms(at) if at is not None else reach["at"], "seq": seq, "session_id": sid, "cwd": CWD,
             "source": SOURCE, "tool": TOOL, "input_sha256": digest}
     return [dict(base, phase="pre", input_meta=dict(meta)),

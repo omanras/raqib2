@@ -1,0 +1,51 @@
+{
+ "expect_seq": [
+  1
+ ],
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "made",
+    "image": "cmd",
+    "kind": "file",
+    "label": "startup",
+    "path": "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.cmd",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "976f93f3b255fe729e256555f1ecc4f0ccef7eb0e0b5b182c6ff3cf21f7c57eb",
+   "phase": "pre",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:15.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "made",
+    "image": "cmd",
+    "kind": "file",
+    "label": "startup",
+    "path": "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.cmd",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "976f93f3b255fe729e256555f1ecc4f0ccef7eb0e0b5b182c6ff3cf21f7c57eb",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:15.250Z"
+  }
+ ]
+}

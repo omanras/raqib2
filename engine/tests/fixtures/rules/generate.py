@@ -558,3 +558,12 @@ protected_doc(R + "PROTECTED-PATH/positive-names-kept.json", placed("paths-4242"
 protected_doc(R + "PROTECTED-PATH/negative-names-kept-unplaced.json", unplaced(50, KEPT_UNPLACED))
 protected_doc(R + "PROTECTED-PATH-UNPLACED/positive-names-kept.json", unplaced(50, KEPT_UNPLACED), [50])
 protected_doc(R + "PROTECTED-PATH-UNPLACED/negative-names-kept-placed.json", placed("paths-4242", KEPT))
+# P4.3b (ADR-0014 G-6): PERSIST-AUTOSTART on the protected places' feed - a reach that made a file directly in a Startup
+# folder inside a place: its names may leave, so its line holds the path and the rule judges it; its names are kept,
+# so its line holds none and the rule passes it over, saying nothing
+STARTUP = "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.cmd"
+protected_doc(R + "PERSIST-AUTOSTART/positive-names-leave.json", placed("paths-4242", [
+    (reach(15, 4306, "startup", STARTUP, "file", ["made"]), "cmd", 1)]), [1])
+protected_doc(R + "PERSIST-AUTOSTART/negative-names-kept.json", placed("paths-4242", [
+    (reach(15, 4306, "startup", STARTUP, "file", ["made"], leave=False), "cmd", 1)]))
+
