@@ -231,6 +231,42 @@ def test_e1_the_places_file_is_judged_whole_and_a_bad_one_gives_nothing():
         assert places is None and words in why, (doc, why)
 
 
+def test_h0_i6_a_label_takes_a_run_of_marks_after_a_letter_in_its_composed_form_and_none_that_shows_nothing():
+    """P4.4 (ADR-0014 H-0) and P4.4b (I-6): the marks of the Unicode categories Mn, Mc and Me, which some scripts
+    cannot be written without, in a run of at most four directly after a letter; the label in its composed form
+    (NFC); the selectors of a variant and the joiner of graphemes refused - judged by the one pure function both sides
+    call."""
+    import unicodedata
+    fatha, shadda, virama, vowel_sign_i = chr(0x064E), chr(0x0651), chr(0x094D), chr(0x093F)
+    nfc = lambda text: unicodedata.normalize("NFC", text)   # noqa: E731
+    good = [chr(0x0639) + fatha + chr(0x0642) + chr(0x062F),           # Arabic: a letter, its vowel mark (Mn)
+            nfc(chr(0x0639) + shadda + fatha),                          # a shadda and a vowel on one letter: a run
+            chr(0x0915) + virama + chr(0x0937) + vowel_sign_i,         # Devanagari: a virama (Mn), a vowel sign (Mc)
+            chr(0x00E9) + "te 2026",                                    # an accented letter, composed
+            "x" + chr(0x0300) + chr(0x0301) + chr(0x0302) + chr(0x0303),   # four marks: the most of a run (NFC: as is)
+            "x" + chr(0x20DD)]                                          # an enclosing mark (Me) after a letter
+    for label in good:
+        assert label == nfc(label) and pr.label_problem(label) is None, ascii(label)
+        assert pr.judge_places({"v": 1, "places": [{"label": label, "path": "/srv/a"}]})[1] is None
+    bad = [fatha + chr(0x0639),            # first
+           "1" + chr(0x0301),              # after a digit
+           "a " + chr(0x0301),             # after a space
+           "a-" + chr(0x0301),             # after a sign
+           "2" + chr(0x20E3),              # a keycap (Me) after a digit
+           "x" + chr(0x0300) + chr(0x0301) + chr(0x0302) + chr(0x0303) + chr(0x0304),   # a run of five
+           "x" + chr(0xFE0F),              # a selector of a variant: shows nothing
+           "x" + chr(0xE0101),             # one of the supplement's
+           "a" + chr(0x034F) + "b"]        # the joiner of graphemes
+    for label in bad:
+        why = pr.label_problem(label)
+        assert why is not None and "a run of at most 4 marks that join a letter directly after a letter" in why, (
+            ascii(label))
+    for decomposed in ("e" + chr(0x0301) + "te", chr(0x0639) + shadda + fatha):   # not composed: refused, said so
+        assert decomposed != nfc(decomposed)
+        assert pr.label_problem(decomposed) == "a label is in its composed form (Unicode NFC): the console composes " \
+                                               "what is typed"
+
+
 def test_e1_the_file_is_read_with_no_link_followed_regular_bounded_and_json(tmp_path):
     path = tmp_path / pr.PLACES_NAME
     assert pr.read_places(str(path)) == ([], None, None)   # nobody named a place: nothing, and no hole
@@ -445,8 +481,8 @@ def test_e3_made_renamed_removed_by_name_and_a_folder_made_inside_is_marked_when
           event(pr.FAN_CREATE | pr.FAN_ONDIR, -1, 72, info(2, top, b"made")))
     got = w.take_all()[0]
     assert [(r["path"], r["done"], r["kind"], r["pid"]) for r in got] == [
-        ("/srv/contracts/new.txt", ["made", "renamed from"], "file", 70),
-        ("/srv/contracts/kept.txt", ["renamed to"], "file", 70),
+        ("/srv/contracts/new.txt", ["made", "renamed away"], "file", 70),   # P4.4 (C-9): the one vocabulary
+        ("/srv/contracts/kept.txt", ["renamed here"], "file", 70),
         ("/srv/contracts/old.txt", ["removed"], "file", 71),
         ("/srv/contracts/made", ["made"], "folder", 72)]
     assert {"/srv/contracts/made", "/srv/contracts/made/deeper"} <= {m[3] for m in k.marks}
@@ -497,7 +533,7 @@ def test_e3_a_read_queued_before_a_removal_is_told_while_its_place_is_still_mark
     k.queue[w.names] = [event(pr.FAN_MOVE_SELF, -1, 91, info(pr.INFO_FID, ino))]
     w.take(k.queue[w.names].pop(0), False)   # the names' group first: it reads the reads' group before it acts
     got = w.take_all()[0]
-    assert [(r["done"], r["path"]) for r in got] == [(["opened", "read"], "/srv/keys/moved.key"), (["renamed"],
+    assert [(r["done"], r["path"]) for r in got] == [(["opened", "read"], "/srv/keys/moved.key"), (["renamed away"],
                                                                                                   "/srv/keys/deploy.key")]
 
 
@@ -1124,12 +1160,13 @@ class Failing(FakeKernel):
 
 
 def test_p43b_g1_no_error_s_own_text_reaches_a_reason_a_count_or_the_helper_s_answer():
-    tree = TREE + [("/srv/other", "dir"), ("/srv/other/notes", "dir")]
+    tree = TREE + [("/srv/other", "dir"), ("/srv/other/notes", "dir"), ("/srv/tools", "dir"),
+                   ("/srv/tools/notes.txt", "file")]
     k = Failing(tree)
     w = pr.Watcher(kernel=k)
     assert w.start() is None
     w.set_places([{"label": "contracts", "path": "/srv/contracts"}, {"label": "keys", "path": "/srv/keys"},
-                  {"label": "other", "path": "/srv/other"}])
+                  {"label": "other", "path": "/srv/other"}, {"label": "tools", "path": "/srv/tools"}])
     said = json.dumps([w.public_places(), w.public_counts()])
     assert SECRET not in said and "offer-of-host" not in said
     why = {p["label"]: p["why"] for p in w.public_places()}
@@ -1137,9 +1174,11 @@ def test_p43b_g1_no_error_s_own_text_reaches_a_reason_a_count_or_the_helper_s_an
                                                                                               "ENOSPC")
     assert why["other"] == pr.UNREADABLE % "EIO"
     assert w.said == ["the limit of descriptors is left as it is (ValueError)"]
-    fd = k.event_fd("/srv/contracts/notes.txt")   # a reach: the program's path not read - not known, never said
+    assert why["tools"] is None and {p["label"]: p["state"] for p in w.public_places()}["tools"] == pr.WATCHED
+    fd = k.event_fd("/srv/tools/notes.txt")   # P4.4b (I-10, G-2): a reach on a watched place, its program not read
     w.take(event(pr.FAN_OPEN, fd, 4300), True)
-    assert w.reaches == [] or all(r["program"] == pr.PROGRAM_UNKNOWN for r in w.reaches)
+    assert [(r["label"], r["program"]) for r in w.reaches] == [("tools", pr.PROGRAM_UNKNOWN)]   # not known, said so
+    assert SECRET not in json.dumps(w.reaches[0]["program"])
     out = io.StringIO()
     stdin = io.StringIO(pr.places_line([{"label": "keys", "path": "/srv/keys"}])[0] + "read 1\nstop\n")
     assert pr.serve(stdin=stdin, stdout=out, watcher=pr.Watcher(kernel=Failing(tree), thread=Stopped)) == 0

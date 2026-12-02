@@ -4,14 +4,17 @@
   2,
   3,
   4,
-  5
+  5,
+  6,
+  7,
+  8
  ],
  "lines": [
   {
    "cwd": "host",
    "input_meta": {
     "depth": 2,
-    "done": "made, renamed from",
+    "done": "made, renamed away",
     "image": "sh",
     "kind": "file",
     "label": "contracts",
@@ -32,7 +35,7 @@
    "cwd": "host",
    "input_meta": {
     "depth": 2,
-    "done": "made, renamed from",
+    "done": "made, renamed away",
     "image": "sh",
     "kind": "file",
     "label": "contracts",
@@ -55,7 +58,7 @@
    "cwd": "host",
    "input_meta": {
     "depth": 2,
-    "done": "renamed to",
+    "done": "renamed here",
     "image": "sh",
     "kind": "file",
     "label": "contracts",
@@ -76,7 +79,7 @@
    "cwd": "host",
    "input_meta": {
     "depth": 2,
-    "done": "renamed to",
+    "done": "renamed here",
     "image": "sh",
     "kind": "file",
     "label": "contracts",
@@ -187,7 +190,7 @@
    "cwd": "host",
    "input_meta": {
     "depth": 3,
-    "done": "renamed",
+    "done": "renamed away",
     "image": null,
     "kind": "file",
     "label": "a key",
@@ -208,7 +211,7 @@
    "cwd": "host",
    "input_meta": {
     "depth": 3,
-    "done": "renamed",
+    "done": "renamed away",
     "image": null,
     "kind": "file",
     "label": "a key",
@@ -226,6 +229,138 @@
    "source": "os",
    "tool": "file",
    "ts": "2026-12-02T09:00:07.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "written",
+    "image": "winword",
+    "kind": "file",
+    "label": "contracts",
+    "path": "C:\\Data\\Contracts\\offer.docx",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "logged"
+   },
+   "input_sha256": "d22612f23536b80232144b6c563042b050d6b1ddc092c4aa29ede5edd8475b48",
+   "phase": "pre",
+   "seq": 6,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:08.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "written",
+    "image": "winword",
+    "kind": "file",
+    "label": "contracts",
+    "path": "C:\\Data\\Contracts\\offer.docx",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "logged"
+   },
+   "input_sha256": "d22612f23536b80232144b6c563042b050d6b1ddc092c4aa29ede5edd8475b48",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 6,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:08.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "a file made or renamed into it",
+    "image": "winword",
+    "kind": "folder",
+    "label": "contracts",
+    "path": "C:\\Data\\Contracts",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "logged"
+   },
+   "input_sha256": "5cf1b98c756f12e8aa7e30282f113f7738aa6b0ef4fd336adc37f9fcdd1343b9",
+   "phase": "pre",
+   "seq": 7,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:08.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "a file made or renamed into it",
+    "image": "winword",
+    "kind": "folder",
+    "label": "contracts",
+    "path": "C:\\Data\\Contracts",
+    "pid": 4306,
+    "placed": true,
+    "time_from": "logged"
+   },
+   "input_sha256": "5cf1b98c756f12e8aa7e30282f113f7738aa6b0ef4fd336adc37f9fcdd1343b9",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 7,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:08.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "removed or renamed away",
+    "image": "cmd",
+    "kind": "file or folder",
+    "label": "contracts",
+    "path": "C:\\Data\\Contracts\\old.docx",
+    "pid": 4307,
+    "placed": true,
+    "time_from": "logged"
+   },
+   "input_sha256": "34c8947452465c2b4392dd3c7809d6c8850d4c409bc6183e60cfbb95f49d6433",
+   "phase": "pre",
+   "seq": 8,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:09.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "removed or renamed away",
+    "image": "cmd",
+    "kind": "file or folder",
+    "label": "contracts",
+    "path": "C:\\Data\\Contracts\\old.docx",
+    "pid": 4307,
+    "placed": true,
+    "time_from": "logged"
+   },
+   "input_sha256": "34c8947452465c2b4392dd3c7809d6c8850d4c409bc6183e60cfbb95f49d6433",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 8,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:09.250Z"
   }
  ]
 }

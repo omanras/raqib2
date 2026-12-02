@@ -108,11 +108,12 @@ import stat
 import struct
 import sys
 import threading
+import unicodedata
 import urllib.parse
 
 import uvicorn
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
-from raqib import event
+from raqib import event, protected
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
@@ -329,9 +330,16 @@ def run_shown(row):
             "unproven": words.GAP_NOT_PROVEN if whole is not None and row["chain"] is None else None}
 
 
+PLACE_RULES = ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")   # ADR-0014 decision 6: the engine's two rules
+# their summary's own words of the place (the catalog's summary): a label holds no quote (G-8)
+PLACE_SUMMARY = re.compile(r' in the protected place "([^"]{1,320})" \((?:file|folder|file or folder)\) at seq '
+                           r'[0-9]+\Z')
+
+
 def shown(row):
     """What a page shows of one event the store holds: fields read from its line, as texts (the page escapes
-    them); the line whole, as text, where it is no JSON object."""
+    them); the line whole, as text, where it is no JSON object. ADR-0014 E-5 (P4.4): a finding of PROTECTED-PATH or
+    PROTECTED-PATH-UNPLACED with its place's label, read from its summary's own words."""
     text = row["line"].decode("utf-8", "replace")
     try:
         obj = json.loads(text)
@@ -348,7 +356,13 @@ def shown(row):
     if isinstance(subject, dict):
         subject = " ".join("%s=%s" % (k, _text(subject[k])) for k in sorted(subject))
     severity = _text(obj.get("severity"))
+    summary = _text(obj.get("summary"))
+    found = PLACE_SUMMARY.search(summary) if _text(rule.get("id")) in PLACE_RULES else None
     return {"seq": row["seq"], "received": row["received"], "endpoint": row["endpoint"],
+            # ADR-0014 E-5 (P4.4): shown with its place's label - P4.4b (I-8): only where the engine's own judging of
+            # a label passes it; else said as a place whose label could not be believed
+            "place": found.group(1) if found and protected.label_problem(found.group(1)) is None else None,
+            "place_unbelieved": bool(found) and protected.label_problem(found.group(1)) is not None,
             "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}),
             "kind": _text(obj.get("kind")), "severity": severity,
             "tone": severity if severity in SEVERITIES else "other", "time": _text(obj.get("time")),
@@ -488,6 +502,10 @@ class Console:
         self.authority = settings["authority"] if settings else None   # A-3: the organisation's own, where set
         self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
         self.confirms_spent = {}   # ADR-0013 C-2: the values taken, within CONFIRM_MOST (each good once)
+        self.confirm_lock = threading.Lock()   # P4.4: a value is spent once, by whichever page's act takes it first
+        # ADR-0014 E-4 (P4.4): a group's policy's places, by its word - which names the very bytes - read once and kept
+        # (bounded), each under its tenant's own key and given to that tenant's pages alone (rule 11)
+        self.named_kept, self.named_lock = {}, threading.Lock()
         self.ending_said = None   # A-4: when the pair in force was last said as ended or ending (the server's clock)
         self.sealer = Fernet(factor_key) if factor_key is not None else None   # A-5: the server's own key
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
@@ -1155,6 +1173,7 @@ class Console:
         held = self.store.endpoints(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1, search=q)
         more, held = len(held) > PAGE, held[:PAGE]
         states = self.store.policy_states(seat.tenant, [e["name"] for e in held])   # ADR-0012 decision 6
+        seen = self.places_counted(seat, names={e["name"] for e in held})   # ADR-0014 E-4: the whole fleet's
         rows = []
         for e in held:
             rows.append({"name": e["name"], "href": "/endpoint?" + urllib.parse.urlencode({"name": e["name"]}),
@@ -1162,12 +1181,12 @@ class Console:
                          "since": words.ago(t - seconds(e["heard"])), "beat": words.beat(e["beat"]),
                          "breaks": e["breaks"], "engine": e["engine"], "policy": policy_shown(states.get(e["name"])),
                          "blind": blind_named(e["blind"]), "host": e["host"], "address": e["address"],
-                         "os": e["os"]})
+                         "os": e["os"], "places": seen["rows"].get(e["name"])})
         rows.sort(key=lambda r: (r["state"] == "active" and not r["breaks"], r["name"]))
         after = "/fleet?" + urllib.parse.urlencode(dict({"after": held[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
         return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after,
-                         timer=self.timer_said(seat, t), q=q or "")
+                         timer=self.timer_said(seat, t), q=q or "", unwatched=seen["count"], apart=seen["apart"])
 
     def endpoint(self, request, form, seat):
         name = name_param(request, "name")
@@ -1218,6 +1237,14 @@ class Console:
                  "address": held["address"]}
         state = self.store.policy_states(seat.tenant, [name]).get(name)   # ADR-0012 decision 6: what it said
         shown_policy = policy_shown(state)
+        said_places = (state or {}).get("places") or {}   # ADR-0014 E-4: from what it said, never what was sent
+        said_policy = (state or {}).get("said") or {}
+        places = places_seen(said_places.get("places"), self.named_places(seat, state["group"], state["word"])
+                             if state is not None and state["kept"] else {}, held.get("os"),
+                             said_places.get("more", 0), said_places.get("other", 0),
+                             said_policy.get("word") if said_policy.get("takes") else None,
+                             state["word"] if state is not None and state["kept"] else None,
+                             said_policy.get("refused_word") if said_policy.get("takes") else None)
         if shown_policy["off"]:   # A-6: the reasons of the policy whose word it holds, where kept; else none, said
             worded = None
             if shown_policy["held"] != store.NO_POLICY:
@@ -1229,8 +1256,18 @@ class Console:
                          newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
                          enrolled=enrolled, server=server, may=may, message=message, tone=tone, runs=runs,
                          runs_more=runs_more, policy=shown_policy, movable=movable, said_most=store.SAID_OFF_MOST,
+                         places=places, move_said=self.move_said(seat, places) if movable else None,
                          groups=self.store.group_list(seat.tenant) if movable else [],
                          here="/endpoint?" + urllib.parse.urlencode(base))
+
+    def move_said(self, seat, places):
+        """ADR-0014 I-7 (P4.4b): on the move's form of an endpoint that does not say its places, the groups offered
+        whose policy names places, counted - such an agent refuses their policy whole; None where it says them."""
+        if places["said"] is not None:
+            return None
+        named = [g["name"] for g in self.store.group_list(seat.tenant)
+                 if self.named_places(seat, g["id"], g["word"])]
+        return words.move_unsaid_says(named) if named else None
 
     def endpoint_moved(self, request, form, seat, name):
         """ADR-0012 decisions 1, 5: the endpoint moved to another group of the organisation - a guarded act, a line
@@ -1805,7 +1842,8 @@ class Console:
             return words.GROUP_HELD, "alarm", 400
         return words.group_made(name), "calm", 200
 
-    GROUP_ACTS = ("rename", "remove", "switch", "threshold", "add", "remove-rule", "beat", "back", "copy")
+    GROUP_ACTS = ("rename", "remove", "switch", "threshold", "add", "remove-rule", "beat", "back", "copy",
+                  "place-add", "place-change", "place-remove")   # ADR-0014 E-5 (P4.4): a group's protected places
 
     def group_page(self, request, form, seat):
         """Decisions 1 to 6: one group - its endpoints and what each said of its policy, when, and whether it is
@@ -1818,7 +1856,7 @@ class Console:
         gid = request.query_params.get("id", "")
         group = self.group_of(seat, gid)
         may = seat.role in CAN["policy_set"]
-        message, tone, status, lines = None, "calm", 200, []
+        message, tone, status, lines, confirm = None, "calm", 200, [], None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             if not may:
@@ -1838,6 +1876,8 @@ class Console:
                     self.store.judging_ended(seat.tenant, words.judging_ended_said(self.judge.seconds, seat.account,
                                                                                    removed), now())
                     message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
+                except Asked as exc:   # ADR-0014 G-5, I-6, I-7: the confirmation, as ADR-0013 A-1's, asked by a refusal
+                    message, tone, status, lines, confirm = " ".join(exc.lines), "alarm", 409, [], exc.confirm
                 except policy.Refused as exc:
                     message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
                 except store.Stale:
@@ -1859,14 +1899,18 @@ class Console:
         names = self.store.group_endpoints(seat.tenant, group["id"], after=after, limit=PAGE + 1)
         states = self.store.policy_states(seat.tenant, names[:PAGE])
         t = seconds(now())
+        seen = self.places_counted(seat, group["id"], set(names[:PAGE]))   # E-4: from what each said
         members = [dict(policy_shown(states.get(n)), name=n, href="/endpoint?" + urllib.parse.urlencode({"name": n}),
-                        heard_state=state_of(states[n]["heard"], states[n]["quiet"], t) if n in states else "never")
-                   for n in names[:PAGE]]
+                        heard_state=state_of(states[n]["heard"], states[n]["quiet"], t) if n in states else "never",
+                        places=seen["rows"].get(n)) for n in names[:PAGE]]
         members_more = ("/group?" + urllib.parse.urlencode({"id": group["id"], "after": names[PAGE - 1]})
                         if len(names) > PAGE else None)
         return self.page("group.html", seat, "group", status, group=group, may=may, message=message, tone=tone,
                          lines=lines, shown=document_shown(doc, offs), in_force=in_force, history=history[:PAGE],
-                         older=older, members=members, members_more=members_more,
+                         older=older, members=members, members_more=members_more, confirm=confirm,
+                         places=[dict(p, key=place_key(p)) for p in doc.get(policy.PLACES) or ()],
+                         unwatched=seen["count"], unsaid=seen["unsaid"], counted=seen["total"], apart=seen["apart"],
+                         names_choices=words.PLACE_NAMES_CHOICES, systems=policy.SYSTEMS,
                          others=[g for g in self.store.group_list(seat.tenant) if g["id"] != group["id"]],
                          here="/group?" + urllib.parse.urlencode({"id": group["id"]}), forms=policy.choices(),
                          rules=sorted(set(r["id"] for r in policy.catalog()) | set(a["id"] for a in doc["added"])),
@@ -1910,13 +1954,14 @@ class Console:
             if in_force is None:
                 raise policy.Refused([words.POLICY_NONE_TO_COPY])
             return self.policy_made(seat, target, self.store.policy(seat.tenant, target["id"]), doc, reason, "copy",
-                                    in_force["word"], group["name"])
+                                    in_force["word"], group["name"], form=form)
         if act == "back":   # decision 3: a way back is a new policy holding an old one's document
             number = whole(form, "number", 18, words.POLICY_WORD)
             old = self.store.policy(seat.tenant, group["id"], int(number)) if SEQ.match(number) else None
             if old is None:
                 raise policy.Refused([words.POLICY_NOT_HELD])
-            return self.policy_made(seat, group, in_force, policy.read(old["document"]), reason, "back", old["word"])
+            return self.policy_made(seat, group, in_force, policy.read(old["document"]), reason, "back", old["word"],
+                                    form=form)
         if act == "switch":
             status = whole(form, "status", 8, words.POLICY_STATUS)
             if status not in policy.STATUSES:
@@ -1939,14 +1984,144 @@ class Console:
             if rid not in [a["id"] for a in doc["added"]]:
                 raise policy.Refused([words.RULE_NOT_ADDED])
             new = policy.removed(doc, rid)
+        elif act in ("place-add", "place-change", "place-remove"):   # ADR-0014 E-5 (P4.4)
+            new = self.place_act(seat, group, act, form, doc, word, reason)
         else:
             value = whole(form, "beat", 8, words.POLICY_BEAT).strip()
             if value and not SEQ.match(value):
                 raise policy.Refused([words.policy_form_wrong(words.POLICY_AGENT)])
             new = policy.beat(doc, int(value) if value else None)
-        return self.policy_made(seat, group, in_force, new, reason, "change")
+        return self.policy_made(seat, group, in_force, new, reason, "change", form=form)
 
-    def policy_made(self, seat, group, in_force, new, reason, kind, from_word=None, from_group=None):
+    def place_act(self, seat, group, act, form, doc, word, reason):
+        """ADR-0014 E-5 (P4.4): a protected place added (its label, its system, its whole path, whether the names
+        inside it leave - kept unless said), changed (its path, or its names) or taken away: the group's next document,
+        which policy_made judges whole by the engine (the place's form is the engine's to judge) before anything is
+        kept; what it asks before (G-5, I-6) is policy_made's. P4.4b (I-6): the label typed is composed (Unicode NFC)
+        before it is judged."""
+        named = policy.places_of(doc)
+        if act == "place-add":
+            system = whole(form, "system", 16, words.PLACE_SYSTEM).strip()
+            label = unicodedata.normalize("NFC", whole(form, "label", policy.PLACE_TEXT_MOST, words.PLACE_LABEL).strip())
+            if (system, label) in named:
+                raise policy.Refused([words.PLACE_HELD])
+        else:
+            system, _colon, label = whole(form, "place", policy.PLACE_TEXT_MOST + 16, words.PLACE_WHICH).partition(":")
+            if (system, label) not in named:
+                raise policy.Refused([words.PLACE_NOT_HELD])
+        if act == "place-remove":
+            return policy.place_taken(doc, system, label)
+        if system not in policy.SYSTEMS:
+            raise policy.Refused([words.policy_form_wrong(words.PLACE_SYSTEM)])
+        path = whole(form, "path", policy.PLACE_TEXT_MOST, words.PLACE_PATH)
+        names = whole(form, "names", 8, words.PLACE_NAMES).strip() or "kept"
+        if names not in ("kept", "leave"):
+            raise policy.Refused([words.PLACE_NAMES_WRONG])
+        return policy.place_put(doc, {"label": label, "names_leave": names == "leave", "path": path, "system": system})
+
+    def asked_before(self, seat, group, in_force, before, formed, form):
+        """ADR-0014 G-5, I-6, I-7 (P4.4b): what a change asks before it is judged, whatever act made it - a place added, a
+        way back or a copy. A group's first place: its endpoints that have not said their places, counted. A label that
+        holds a mark that joins a letter, new to the group: its endpoints whose engine does not take such a label,
+        counted. Where any is counted the change is refused (Asked) in words that say so, until the value that refusal
+        made comes back with the act - made from the organisation, the session, the group, the policy in force, the
+        very document and the counts (ADR-0013 A-1, C-2), good once."""
+        asks, counts = [], []
+        if not before.get(policy.PLACES) and formed.get(policy.PLACES):
+            unsaid = self.places_unsaid(seat, group["id"])
+            if unsaid:
+                asks.append(words.places_first_asks(unsaid))
+                counts.append(["unsaid", unsaid])
+        was = policy.places_of(before)
+        marked = sorted({p["label"] for p in formed.get(policy.PLACES) or () if (p["system"], p["label"]) not in was
+                         and any(unicodedata.category(c)[0] == "M" for c in p["label"])})
+        if marked:
+            older = self.engines_before(seat, group["id"])
+            if older:
+                asks.append(words.labels_marks_asks(older, marked))
+                counts.append(["before", older])
+        if not asks:
+            return
+        what = ["policy", group["id"], in_force["word"] if in_force is not None else store.NO_POLICY,
+                policy.canonical(formed)]
+        if self.confirmed(form, seat, "policy", what, counts):
+            return
+        asked = Asked(asks)
+        asked.confirm = {"value": self.confirm_value(seat, "policy", what, counts),
+                         "fields": [(k, v) for k, v in sorted((form or {}).items()) if isinstance(v, str) and k not in (
+                             "form", "mine", "code", "confirm", "reason")],
+                         "reason": field(form, "reason", store.REASON + 1)}
+        raise asked
+
+    def engines_before(self, seat, gid):
+        """ADR-0014 I-6: the group's endpoints whose engine, as each said it, does not take a label that holds a mark."""
+        count, after = 0, None
+        while True:
+            rows = self.store.places_overview(seat.tenant, group=gid, after=after, limit=store.BATCH_MOST)
+            count += sum(1 for r in rows if not takes_marks(r["engine"]))
+            if len(rows) < store.BATCH_MOST:
+                return count
+            after = rows[-1]["name"]
+
+    def places_unsaid(self, seat, gid):
+        """ADR-0014 G-5: the group's endpoints that have not said their places (an agent before 0.20.0 says nothing of
+        them), counted from what each said."""
+        count, after = 0, None
+        while True:
+            rows = self.store.places_overview(seat.tenant, group=gid, after=after, limit=store.BATCH_MOST)
+            count += sum(1 for r in rows if r["places"] is None)
+            if len(rows) < store.BATCH_MOST:
+                return count
+            after = rows[-1]["name"]
+
+    def named_places(self, seat, gid, word):
+        """ADR-0014 E-4 (P4.4): the places the group's policy in force (word) names, {system: [place]} - read once for
+        a word and kept, bounded, under the tenant's own key; {} for a group that has none (`none`)."""
+        if not word or word == store.NO_POLICY:
+            return {}
+        key = (seat.tenant, gid, word)
+        with self.named_lock:
+            if key in self.named_kept:
+                return self.named_kept[key]
+        held = self.store.policy(seat.tenant, gid)
+        named = {}
+        if held is not None and held["word"] == word:
+            for p in policy.read(held["document"]).get(policy.PLACES) or ():
+                named.setdefault(p["system"], []).append(p)
+        else:
+            return named   # another was made meanwhile: not kept under this word
+        with self.named_lock:
+            if len(self.named_kept) >= NAMED_KEPT_MOST:
+                self.named_kept.clear()
+            self.named_kept[key] = named
+        return named
+
+    def places_counted(self, seat, gid=None, names=()):
+        """ADR-0014 E-4 (P4.4): of the tenant's endpoints - of one group where gid is given - from what each said:
+        {total, count: those with a protected place not watched (places_seen), unsaid: those that never said their
+        places, rows: {name: places_seen} for the names given alone}."""
+        words_of = {g["id"]: g["word"] for g in self.store.group_list(seat.tenant)}
+        out = {"total": 0, "count": 0, "unsaid": 0, "apart": 0, "before": 0, "rows": {}}
+        after = None
+        while True:
+            rows = self.store.places_overview(seat.tenant, group=gid, after=after, limit=store.BATCH_MOST)
+            for r in rows:
+                named = self.named_places(seat, r["group"], words_of.get(r["group"])) if (
+                    r["group"] in words_of) else {}
+                seen = places_seen(r["places"], named, r["os"], r["more"], r["other"], r["held"],
+                                   words_of.get(r["group"]), r["refused"])
+                out["total"] += 1
+                out["count"] += 1 if seen["count"] else 0
+                out["unsaid"] += 1 if r["places"] is None else 0
+                out["apart"] += 1 if seen["apart"] is not None else 0   # I-5: counted apart
+                out["before"] += 1 if not takes_marks(r["engine"]) else 0   # I-6: an engine before r2.5
+                if r["name"] in names:
+                    out["rows"][r["name"]] = seen
+            if len(rows) < store.BATCH_MOST:
+                return out
+            after = rows[-1]["name"]
+
+    def policy_made(self, seat, group, in_force, new, reason, kind, from_word=None, from_group=None, form=None):
         """Decisions 3 to 5, A-1, A-2, A-4: the group's next policy, holding new, after in_force - the policy in force
         as read once by the act: a change that changes nothing refused before the engine is asked; a reason required
         where it turns a rule off or takes an added rule away; judged whole by the engine (self.judge: a child
@@ -1960,6 +2135,7 @@ class Console:
         holes = policy.holes(before, formed)
         if holes and not reason:
             raise policy.Refused([words.policy_reason_needed(holes)])
+        self.asked_before(seat, group, in_force, before, formed, form)   # G-5, I-6, I-7: asked in words first
         judged, said = self.judge(formed)
         if judged == before:
             raise policy.Refused([words.POLICY_UNCHANGED])
@@ -1984,7 +2160,8 @@ class Console:
 
     # ADR-0013: the installation's settings on the console
 
-    INSTALLATION_ACTS = ("request", "certificate", "pair", "back", "address", "trust", "restart")
+    INSTALLATION_ACTS = ("request", "certificate", "pair", "back", "address", "trust", "restart",
+                         "letgo")   # ADR-0014 B-0 (P4.4): a trust kept, let go
     CONFIRM_MOST = 15 * 60   # A-1: the seconds a confirmation's value is good for, from the refusal that made it
 
     def facts_read(self):
@@ -2129,9 +2306,10 @@ class Console:
 
     def confirm_value(self, seat, act, what, count, at=None):
         """A value made from the act a refusal refused (act, and what it was judged on), the count of endpoints its
-        words spoke of (C-2), the session's, and the time; sealed by a key of this process's own."""
+        words spoke of (C-2), the organisation's (ADR-0014 I-7) and the session's, and the time; sealed by a key of this
+        process's own."""
         stamp = int(seconds(at or now()))
-        said = json.dumps([seat.digest, act, what, count, stamp], sort_keys=True).encode("utf-8")
+        said = json.dumps([seat.tenant, seat.digest, act, what, count, stamp], sort_keys=True).encode("utf-8")
         return "%d.%s" % (stamp, hmac.new(self.confirm_key, said, hashlib.sha256).hexdigest())
 
     def confirmed(self, form, seat, act, what, count):
@@ -2144,10 +2322,11 @@ class Console:
         if not same(value, self.confirm_value(seat, act, what, count, written(int(stamp)))):
             return False
         horizon = seconds(now()) - self.CONFIRM_MOST
-        self.confirms_spent = {v: t for v, t in self.confirms_spent.items() if t >= horizon}   # bounded by the time
-        if value in self.confirms_spent:
-            return False
-        self.confirms_spent[value] = int(stamp)
+        with self.confirm_lock:
+            self.confirms_spent = {v: t for v, t in self.confirms_spent.items() if t >= horizon}   # bounded by time
+            if value in self.confirms_spent:
+                return False
+            self.confirms_spent[value] = int(stamp)
         return True
 
     def ask(self, seat, act, what, said, count, **kept):
@@ -2298,6 +2477,8 @@ class Console:
             return words.ADDRESS_DONE
         if act == "trust":   # decision 6, A-2, A-3: what new machines are given
             return self.trust_set(form, seat, settings, at, memo)
+        if act == "letgo":   # ADR-0014 B-0 (P4.4): one trust kept let go
+            return self.trust_let_go(form, seat, settings, at, memo)
         if not self.restarts or self.ending is None:   # decision 7: the start offered
             raise installation.Refused(words.RESTART_NOT_HERE)
         self.installation_line(seat.account, words.RECORD_RESTART, at)
@@ -2344,6 +2525,32 @@ class Console:
         self.facts_read()
         self.installation_line(seat.account, words.record_trust(way or None), at)
         return words.TRUST_SET_DONE
+
+    def trust_let_go(self, form, seat, settings, at, memo):
+        """ADR-0014 B-0 (P4.4; ADR-0013 A-2, C-3): one trust kept let go - named by its id on the page (trust_kept_id)
+        - so that the endpoints enrolled under it are no longer counted when a new certificate is judged, and past the
+        sixteen kept the page can change a certificate or a trust again. Never the trust handed to new machines now,
+        nor the last one kept (with none kept the unit's own would be counted in its place). P4.4b (I-7): with
+        endpoints enrolled, it asks the confirmation setting a trust asks, with their count (ADR-0013 A-1, A-2). A line
+        in the record."""
+        chosen = field(form, "kept", 64)
+        entry = next((e for e in settings["handed"] if trust_kept_id(e) == chosen), None)
+        if entry is None:
+            raise installation.Refused(words.TRUST_NOT_KEPT)
+        now_ = self.trust_entry()
+        if now_ is not None and (now_["way"], now_["pem"]) == (entry["way"], entry["pem"]):
+            raise installation.Refused(words.TRUST_IN_FORCE)
+        left = [e for e in settings["handed"] if e is not entry]
+        if not left:
+            raise installation.Refused(words.TRUST_LAST)
+        count = self.endpoints_once(memo)
+        what = ["letgo", chosen]
+        if count and not self.confirmed(form, seat, "letgo", what, count):
+            raise self.ask(seat, "letgo", what, words.trust_let_go_asks(count), count, kept=chosen)
+        installation.settings_write(self.state, dict(settings, handed=left))
+        self.installation_line(seat.account, words.record_trust_let_go(
+            entry["way"], entry["since"], installation.entry_shown(entry)["marks"]), at)
+        return words.TRUST_LET_GONE
 
     def pair_put(self, request, form, seat, settings, pid, chain_data, key, how, said, memo, act):
         """Decisions 3 to 6: a pair - judged by cryptography; its files written whole in its closed folder (how: "new",
@@ -2495,18 +2702,88 @@ class Console:
         way = machine.way_of(self.facts) if self.facts else None
         count = self.endpoints_once(memo)
         handed = [installation.entry_shown(e) for e in self.trusts_handed(s, count)]
+        now_ = self.trust_entry()   # ADR-0014 B-0 (P4.4): the trusts kept, each with what it stood on and since when
+        kept = [dict(installation.entry_shown(e), id=trust_kept_id(e), in_force=now_ is not None and (
+            now_["way"], now_["pem"]) == (e["way"], e["pem"])) for e in s["handed"]]
         return {"whose": whose, "may": may, "state": self.state is not None, "restarts": self.restarts,
                 "served": served, "source": "console" if self.cert and self.cert != self.unit["cert"] else "unit",
                 "before": before, "has_before": s["before"] is not None, "pending": pending, "next_pair": next_pair,
                 "listen_now": self.listen_now(), "listen_set": s["listen"],
                 "origin_now": self.origin, "origin_set": s["origin"], "unit": self.unit, "trust": s["trust"],
-                "way": way, "count": count, "unread": unread, "handed": handed,
+                "way": way, "count": count, "unread": unread, "handed": handed, "kept": kept,
                 "fell": self.started.fell if self.started else [], "rules": self.started.rules if self.started else [],
                 "kinds": installation.KINDS, "trusts": installation.TRUSTS}
 
     @staticmethod
     def code_ends(at):
         return written(seconds(at) + store.CODE_DAYS * 86400)
+
+def trust_kept_id(entry):
+    """ADR-0014 B-0 (P4.4): a trust kept, as the page names it in its form - the first 32 hexadecimal digits of the
+    SHA-256 of its way, its certificates and since when (public things alone)."""
+    said = json.dumps([entry["way"], entry["pem"], entry["since"]], sort_keys=True).encode("ascii")
+    return hashlib.sha256(said).hexdigest()[:32]
+
+
+class Asked(policy.Refused):
+    """ADR-0014 G-5 (P4.4): a group's act refused for a confirmation it asks in words - confirm: the value the act
+    must bring back (ADR-0013 A-1), with what the page gives back beside it."""
+    confirm = None
+
+
+NAMED_KEPT_MOST = 512   # the groups' policies' places kept read, at most (a word names the very bytes: never stale)
+
+
+def place_key(place):
+    """A place as a page names it in a form: its system and its label (a label holds no colon, G-8)."""
+    return "%s:%s" % (place["system"], place["label"])
+
+
+MARKS_TAKEN = (0, 19, 0, 5)   # ADR-0014 I-6: the engine that takes a label holding a mark - 0.19.0+r2.5
+ENGINE_WORD = re.compile(r"([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})\+r2\.([0-9]{1,6})\Z")
+
+
+def takes_marks(engine):
+    """ADR-0014 I-6 (P4.4b): whether an endpoint's engine, as it said its version, takes a label that holds a mark that
+    joins a letter: this repository's count of 0.19.0 from r2.5. Any other word - an earlier count, the base alone, one
+    not of that form - is counted as one that does not (it refuses the policy whole)."""
+    found = ENGINE_WORD.match(engine or "")
+    return found is not None and tuple(int(x) for x in found.groups()) >= MARKS_TAKEN and found.group(1, 2, 3) == (
+        "0", "19", "0")
+
+
+def places_seen(said, named, system, more=0, other=0, held=None, in_force=None, refused=None):
+    """ADR-0014 E-4 (P4.4; rule 4): what a page shows of an endpoint's protected places - from what it said, never
+    from what the console sent. said: what it last said ([{label, state, why, cut}]), or None where it never said them;
+    named: {system: [place]} of its group's policy in force; system: the one it said of itself (None: it never said it
+    - every system's places are its). P4.4b (I-4): held - the word of the policy it says it holds - and in_force - its
+    group's: a place the policy in force names is watched there only where it holds that very policy and says the
+    place watched; holding another, or having refused it (refused: the word it refused), each such place is not watched
+    there, with that as the reason. (I-5): a system it said that no place can be named for (macOS: D-18) - its places
+    passed over, counted apart (apart: that system), never among those not watched. {said, unwatched: each place its
+    group's policy names for its system that it does not say watched under that policy, {label, path, why}, count: its
+    places not watched - said NOT protected, or not watched there - named, more, other, system, apart}."""
+    apart = system if system and system not in policy.SYSTEMS else None
+    if apart is not None:
+        mine = []
+    else:
+        mine = list(named.get(system, ())) if system in policy.SYSTEMS else [p for ps in named.values() for p in ps]
+    holds = not mine or in_force is None or held == in_force
+    watched = {e["label"] for e in said or () if e.get("state") == "watched"} if holds else set()
+    not_protected = {e["label"]: e for e in said or () if e.get("state") != "watched"}
+    if holds:
+        whys = {}
+    elif refused is not None and refused == in_force:
+        whys = {p["label"]: words.place_under_refused(in_force) for p in mine}
+    else:
+        whys = {p["label"]: words.place_under_other(held, in_force) for p in mine}
+    unwatched = [{"label": p["label"], "path": p["path"], "why": whys.get(p["label"]) or (
+        not_protected[p["label"]]["why"] if p["label"] in not_protected else words.PLACE_NOT_SAID_WHY)}
+        for p in mine if p["label"] not in watched]
+    count = 0 if apart is not None else len(set(not_protected) | {u["label"] for u in unwatched})
+    return {"said": said, "unwatched": unwatched, "count": count, "named": len(mine), "more": more, "other": other,
+            "system": system if system in policy.SYSTEMS else None, "apart": apart}
+
 
 def pem_field(form, name):
     """ADR-0013: a PEM text of the page, as bytes, at most installation.PEM_MOST + 1 bytes kept (judged after)."""
@@ -2543,16 +2820,20 @@ def policy_shown(state):
     is given no policy); with the time of the last beat that said it, and whether it said a list of rules off."""
     if state is None:
         return {"state": "none", "group": None, "href": None, "word": store.NO_POLICY, "held": None, "since": None,
-                "refused": None, "off": [], "off_said": False, "more": 0, "at": None, "kept": True}
+                "refused": None, "off": [], "off_said": False, "more": 0, "at": None, "kept": True,
+                "not_policy": None}
     said = state["said"]
     out = {"group": state["group_name"], "kept": state["kept"],
            "href": "/group?" + urllib.parse.urlencode({"id": state["group"]}) if state["kept"] else None,
            "word": state["word"], "held": None, "since": None, "refused": None, "off": [], "off_said": False,
            "more": 0, "at": None}
+    out["not_policy"] = None
     if said is not None and said["takes"]:
         out.update(held=said["word"], off=said["off"] or [], off_said=said["off"] is not None, more=said["more"],
                    at=said["at"])
-        if said["refused_word"] is not None:
+        if said["refused_word"] is not None and store.not_the_policys(said["refused"]):   # ADR-0014 B-0: its own
+            out["not_policy"] = {"word": said["refused_word"], "why": said["refused"], "cut": said["refused_cut"]}
+        elif said["refused_word"] is not None:
             out["refused"] = {"word": said["refused_word"], "why": said["refused"], "cut": said["refused_cut"]}
     if not state["kept"]:   # A-6: its group is not kept: shown so, and given no policy
         return dict(out, state="lost")

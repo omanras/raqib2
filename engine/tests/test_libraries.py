@@ -1278,7 +1278,7 @@ ENVIRON = (
      "notifier = notify.Notifier(HOST, enabled=not no_notify, reason='--no-notify' if no_notify else None, envi"
      "ron=environ, stderr=err, host=True, tmp_root=os.path.join(home, '.raqib', 'tmp') if home else None)"),
     ('raqib/host.py', 'start',
-     'return Running(watcher, server, notifier, thread, no_open, environ, out, err, no_page=no_page)'),
+     'return Running(watcher, server, notifier, thread, no_open, environ, out, err, no_page=no_page, asked=asked)'),
     ('raqib/notify.py', 'Notifier.__init__',
      'self.environ = dict(os.environ if environ is None else environ)'),
     ('raqib/own.py', 'handed',

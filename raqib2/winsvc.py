@@ -16,7 +16,9 @@ judged (B-4); the supervisor built as Linux's entry builds it, its child the bun
 folder of our code and the word `engine` (service.windows_engine). Only then RUNNING is said, accepting Stop and
 Shutdown, and the supervisor runs. A Stop or a Shutdown says STOP_PENDING and raises the interrupt to the main thread
 (System.raise_interrupt, as measured); the runner's own handler of that interrupt sets the supervisor's stop, and its
-ordinary stop follows (C-5: on Windows the child is ended by the system's hard end); then STOPPED with exit 0. A
+ordinary stop follows (ADR-0014 I-2: the child is first asked to end, by a file in its own home, and waited for within
+service.ASK_WAIT; only past that is it ended by the system's hard end, C-5's last resort, and said with what that
+leaves; all of it inside STOP_WAIT_HINT); then STOPPED with exit 0. A
 refusal or a fault before RUNNING is STOPPED with SERVICE_SPECIFIC (1066) and a number of the service's own
 (EXIT_WORDS), and its words in the text file where it was begun (on the error stream where it was not). The
 supervisor ending by itself, or by an exception, is STOPPED with EXIT_ENDED, a failure, so that the system starts it
@@ -66,7 +68,10 @@ NOT_BY_THE_MANAGER = winservice.NOT_BY_THE_MANAGER     # 1063
 SERVICE_SPECIFIC = winservice.SERVICE_SPECIFIC         # 1066
 CONNECT_WAIT, END_WAIT = winservice.CONNECT_WAIT, winservice.END_WAIT
 START_WAIT_HINT = winservice.CHECK_WAIT_HINT   # the code judged whole
-STOP_WAIT_HINT = 60000          # D-6: the child's wait (service.STOP_WAIT) and a last pass of the sender, and room
+STOP_WAIT_HINT = 60000          # D-6: the child's wait and a last pass of the sender, and room; ADR-0014 I-2 (P4.4b): the
+#                                 whole of the asking inside it - service.ASK_WAIT 25 s, then (only past it) the hard
+#                                 end seen within service.STOP_WAIT 20 s, then the sender's last pass service.PASS_MOST
+#                                 10 s: 55 s at most, against these 60 s
 BEAT, BEATS_MOST = 2.0, 300.0   # D-6: seconds between two raisings of the check-point while judging; seconds at most
 NOT_THERE = winmanager.NOT_THERE                       # 1060
 OWN_PROCESS, AUTO_START, RESTART = winmanager.OWN_PROCESS, winmanager.AUTO_START, winmanager.RESTART
@@ -606,8 +611,9 @@ class Runner:
                 return None
             self.supervisor = supervisor
             self._status(RUNNING)
-        self._note("RUNNING said (Stop and Shutdown accepted); the supervisor runs (C-5: at a Stop the engine's "
-                   "watch is ended by the system's hard end)")
+        self._note("RUNNING said (Stop and Shutdown accepted); the supervisor runs (ADR-0014 I-2: at a Stop the "
+                   "engine's watch is asked to end, and ended by the system's hard end only past %d s)" %
+                   service.ASK_WAIT)
         try:
             supervisor.run()
         except agent.Fault as exc:   # D-6: its own judging, after RUNNING, refused

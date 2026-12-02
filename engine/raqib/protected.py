@@ -121,7 +121,11 @@ P4.3 (ADR-0014 E-2): a place of the file may say whether the names inside it may
 that does not say it is one whose names may not. The helper is given the label and the path alone; the Feed carries
 each place's word on its reaches ("leave"), and line_pair writes the line of a reach whose names may not leave with
 its label, what was done and file or folder, and no path nor anything made from it. The whole reach, with its path,
-is kept by the watch in a record of its own on the machine (raqib/host.py PROTECTED_KEPT_NAME), never sent."""
+is kept by the watch in a record of its own on the machine (raqib/host.py PROTECTED_KEPT_NAME), never sent.
+
+P4.4 (ADR-0014 C-9, H-0): one vocabulary of what was done for both systems (VOCABULARY: each word one meaning, a
+system's feed saying the words it tells and what it cannot tell apart as that - DONE is Linux's, raqib/winprotected.py
+WIN_DONE Windows'); a label may hold a mark that joins a letter, directly after a letter (label_problem)."""
 from __future__ import annotations
 
 import datetime
@@ -167,10 +171,31 @@ READS_FILE = FAN_OPEN | FAN_ACCESS | FAN_MODIFY | FAN_CLOSE_WRITE
 NAMES_FOLDER = FAN_CREATE | FAN_DELETE | FAN_MOVED_FROM | FAN_MOVED_TO | FAN_DELETE_SELF | FAN_MOVE_SELF | FAN_ONDIR
 NAMES_FILE = FAN_DELETE_SELF | FAN_MOVE_SELF
 assert not (READS_FOLDER | READS_FILE | NAMES_FOLDER | NAMES_FILE) & PERMISSION   # D-1: nothing here answers an open
-DONE = ((FAN_OPEN, "opened"), (FAN_ACCESS, "read"), (FAN_MODIFY, "written"), (FAN_CLOSE_WRITE, "closed after writing"),
-        (FAN_CREATE, "made"), (FAN_MOVED_FROM, "renamed from"), (FAN_MOVED_TO, "renamed to"), (FAN_DELETE, "removed"),
-        (FAN_MOVE_SELF, "renamed"), (FAN_DELETE_SELF, "removed"))
-DONE_WORDS = tuple(sorted({w for _, w in DONE}))
+# P4.4 (ADR-0014 C-9): one vocabulary of what was done, for both systems' feeds. Each word means one thing on each
+# system; a feed says the words it can tell, and what its system cannot tell apart it says as that, in one word of
+# its own ("removed or renamed away"). Of the thing the line names: opened; read (of a folder: its listing); written
+# (an append is a write); closed after writing; made; removed; renamed away (the name it had left by a rename);
+# renamed here (a thing came to this name by a rename); removed or renamed away (which, not told). Of a folder the
+# line names, where the system tells the folder and not the entry: a file, or a folder, made or renamed into it; an
+# entry removed or renamed out of it; and, where it is no longer known whether the thing was a file or a folder,
+# written or a file (or a folder) made or renamed into it. Accessed: an access of none of these.
+OPENED, READ, WRITTEN, CLOSED_WRITTEN = "opened", "read", "written", "closed after writing"
+MADE, REMOVED, RENAMED_AWAY, RENAMED_HERE = "made", "removed", "renamed away", "renamed here"
+REMOVED_OR_RENAMED = "removed or renamed away"
+FILE_INTO, FOLDER_INTO = "a file made or renamed into it", "a folder made or renamed into it"
+ENTRY_OUT = "an entry removed or renamed out of it"
+WRITTEN_OR_FILE_INTO = "written or a file made or renamed into it"
+WRITTEN_OR_FOLDER_INTO = "written or a folder made or renamed into it"
+ACCESSED = "accessed"
+VOCABULARY = (OPENED, READ, WRITTEN, CLOSED_WRITTEN, MADE, REMOVED, RENAMED_AWAY, RENAMED_HERE, REMOVED_OR_RENAMED,
+              FILE_INTO, FOLDER_INTO, ENTRY_OUT, WRITTEN_OR_FILE_INTO, WRITTEN_OR_FOLDER_INTO, ACCESSED)
+# Linux tells each of these apart (measured): an entry made, renamed out or in, or removed is told by its name; the
+# place's own renaming or removal by its mark (FAN_MOVE_SELF, FAN_DELETE_SELF)
+DONE = ((FAN_OPEN, OPENED), (FAN_ACCESS, READ), (FAN_MODIFY, WRITTEN), (FAN_CLOSE_WRITE, CLOSED_WRITTEN),
+        (FAN_CREATE, MADE), (FAN_MOVED_FROM, RENAMED_AWAY), (FAN_MOVED_TO, RENAMED_HERE), (FAN_DELETE, REMOVED),
+        (FAN_MOVE_SELF, RENAMED_AWAY), (FAN_DELETE_SELF, REMOVED))
+DONE_WORDS = tuple(sorted({w for _, w in DONE}))   # the words Linux's helper says: a reach of another is not its
+assert set(DONE_WORDS) <= set(VOCABULARY)
 
 # --- the bounds ------------------------------------------------------------------------------------------------
 PLACES_NAME = "protected.json"   # in the watch's home (raqib/host.py host_dir), written by the agent of Raqib 2
@@ -260,16 +285,43 @@ def words(text, most=300):
 LABEL_MARKS = " -_."   # P4.3b (ADR-0014 G-8): what a label holds beside letters and digits of any script
 
 
+MARKS_RUN_MAX = 4   # P4.4b (ADR-0014 I-6): the marks that join a letter, in one run directly after a letter, at most
+# P4.4b (I-6): marks that show nothing - the selectors of a variant (U+FE00..U+FE0F, U+E0100..U+E01EF) and the joiner
+# of graphemes (U+034F) - are of the category Mn and are refused: two labels would look alike and be two places
+SHOWS_NOTHING = frozenset([0x034F] + list(range(0xFE00, 0xFE10)) + list(range(0xE0100, 0xE01F0)))
+
+
+def _joins(c):
+    """P4.4 (ADR-0014 H-0): whether c is a mark that joins a letter - of a Unicode category of combining marks (Mn,
+    Mc, Me), which some scripts cannot be written without - and (P4.4b, I-6) one that shows something."""
+    return unicodedata.category(c)[0] == "M" and ord(c) not in SHOWS_NOTHING
+
+
 def label_problem(label):
     """Why `label` is not a place's label, or None: 1 to LABEL_MAX characters; P4.3b (G-8): letters and digits of any
     script (a letter: a character of a Unicode category L*; a digit: of Nd), spaces, hyphens, underscores and full
-    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end. Pure."""
+    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end; P4.4 (H-0),
+    P4.4b (I-6): and a run of at most MARKS_RUN_MAX marks that join a letter (_joins) directly after a letter, never
+    elsewhere - not first, not after a digit, a space or a sign; no mark that shows nothing; and the label in its
+    composed form (Unicode's NFC), so that nothing is changed silently on an endpoint: the console composes what is
+    typed before it is judged. Pure: the console and every endpoint judge a label alike."""
     if not isinstance(label, str) or not label or len(label) > LABEL_MAX:
         return "a label is text of 1 to %d characters" % LABEL_MAX
-    if label != label.strip() or not all(c in LABEL_MARKS or unicodedata.category(c)[0] == "L" or
-                                         unicodedata.category(c) == "Nd" for c in label):
-        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, and no"
-                " space at either end")
+    run, after_letter, good = 0, False, label == label.strip()
+    for c in label:
+        category = unicodedata.category(c)
+        if category[0] == "M":
+            run += 1
+            good = good and _joins(c) and after_letter and run <= MARKS_RUN_MAX
+            continue
+        run, after_letter = 0, category[0] == "L"
+        good = good and (c in LABEL_MARKS or category[0] == "L" or category == "Nd")
+    if not good:
+        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, a run of at"
+                " most %d marks that join a letter directly after a letter (none that shows nothing), and no space at"
+                " either end" % MARKS_RUN_MAX)
+    if unicodedata.normalize("NFC", label) != label:
+        return "a label is in its composed form (Unicode NFC): the console composes what is typed"
     return None
 
 
@@ -293,7 +345,8 @@ PATH_TEXT = "a path is text of UTF-8, strictly (a lone surrogate is not)"
 # P4.3b (ADR-0014 G-7): what may not be named, judged purely on any system: the root of a file system; on Linux the
 # kernel's own trees and what is in them; on Windows a drive's root and a share's, and the system's own folder of any
 # drive and what is in it (the system's folder named as the system names it, \Windows; not measured where another
-# drive or another name holds it)
+# drive or another name holds it). P4.4b (ADR-0014 I-10): on Linux the root of a file system mounted other than the
+# first is not refused by name (a pure judging does not know the mounts); it is said among what is not covered
 KERNEL_TREES = ("/proc", "/sys", "/dev")
 WINDOWS_SYSTEM = "windows"
 NOT_A_ROOT = "a path names no file system's root (the watch would hold every open of the system)"
@@ -475,6 +528,19 @@ def at_home(path, home, windows=False):
     return a.startswith(b) or b.startswith(a)
 
 
+def at_home_resolved(path, home, windows=False, resolve=None):
+    """P4.4b (ADR-0014 I-10): at_home by the names as given, or by what each resolves to - links followed, and on
+    Windows a short name made long, by the system's own os.path.realpath - for this comparison alone: nothing is
+    opened or marked by it. A name that cannot be resolved is compared as given."""
+    if at_home(path, home, windows):
+        return True
+    resolve = os.path.realpath if resolve is None else resolve
+    try:
+        return at_home(resolve(path), resolve(home), windows)
+    except (OSError, ValueError):
+        return False
+
+
 def places_line(places):
     """(the line handed to the helper, the places it holds, [(label, why) of those left out]): `places ` and the
     JSON list, at most PLACES_BYTES_MAX bytes; a place that would pass it is left out, said by its label."""
@@ -589,7 +655,12 @@ def fsid_bytes(f_fsid):
 
 
 def done_of(mask):
-    return [word for bit, word in DONE if mask & bit]
+    """What was done, as the event's mask says it, each word once, in DONE's order (C-9: one vocabulary)."""
+    out = []
+    for bit, word in DONE:
+        if mask & bit and word not in out:
+            out.append(word)
+    return out
 
 
 # --- the system, as a test replaces it --------------------------------------------------------------------------
@@ -1644,7 +1715,7 @@ class Feed:
             self.gone = [label for label, _ in before]
         self.problem = problem
         self.places = places if problem is None else []
-        home = [p for p in self.places if self.home and at_home(p["path"], self.home)]   # G-7: never to the helper
+        home = [p for p in self.places if self.home and at_home_resolved(p["path"], self.home)]   # G-7, I-10
         handed = [p for p in self.places if p not in home]
         if handed:
             self.line, kept, self.left = places_line(handed)

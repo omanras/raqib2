@@ -887,6 +887,7 @@ WALK = {
     "group_endpoints": "the second's own endpoints, none of the first's", "policy_add": "the second's own policy",
     "policies": "the second's own history, none of the first's", "policy": "the second's own policy, or none",
     "policy_states": "the second's own endpoints: the first's name finds nothing",
+    "places_overview": "the second's own endpoints and what each said of its places (ADR-0014 E-4, P4.4)",
     # ADR-0012 Amendment A, ADR-0011 Amendment C
     "endpoint_policy": "the second's own endpoint alone: the first's name finds nothing",
     "policy_worded": "the second's own policy of a word: the first's word finds nothing",
@@ -898,7 +899,8 @@ NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
           "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key",
-          "changed_by_another"}   # ADR-0013 decision 9: words of the agent's, read; no database
+          "changed_by_another",   # ADR-0013 decision 9: words of the agent's, read; no database
+          "not_the_policys"}   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1015,6 +1017,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                    "endpoint_policy": walk("endpoint_policy", lambda: [s.endpoint_policy(b, a["endpoint"]),
                                                                        s.endpoint_policy(b, "beta-endpoint.example")]),
                    "policy_worded": walk("policy_worded", lambda: s.policy_worded(b, alpha_word)),
+                   "places_overview": walk("places_overview", lambda: s.places_overview(b) + s.places_overview(
+                       b, group=alpha_group) + s.places_overview(b, group=store.ALL)),
                    "output_findings": walk("output_findings", lambda: s.output_findings(b))}
             assert got["endpoint_policy"][0] is None and got["policy_worded"] is None
             assert got["group_list"][0]["id"] == store.ALL and [g["name"] for g in got["group_list"]] == ["all"]

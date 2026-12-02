@@ -142,10 +142,10 @@ def test_e6_a_child_that_reads_writes_makes_renames_removes_in_a_place_and_a_fol
         got = gather(c, seen, reaches)
         assert {"opened", "read"} <= done(reaches, pid, p + "/f.txt")
         assert {"written", "closed after writing"} <= done(reaches, pid, p + "/f.txt")
-        assert {"made", "renamed from"} <= done(reaches, pid, p + "/new.txt")
-        assert {"renamed to", "removed"} <= done(reaches, pid, p + "/kept.txt")
-        assert {"made", "renamed from"} <= done(reaches, pid, p + "/inner/g.txt")
-        assert {"renamed to", "removed"} <= done(reaches, pid, p + "/inner/h.txt")
+        assert {"made", "renamed away"} <= done(reaches, pid, p + "/new.txt")
+        assert {"renamed here", "removed"} <= done(reaches, pid, p + "/kept.txt")
+        assert {"made", "renamed away"} <= done(reaches, pid, p + "/inner/g.txt")
+        assert {"renamed here", "removed"} <= done(reaches, pid, p + "/inner/h.txt")
         assert {"made"} <= done(reaches, pid, p + "/made") and got["counts"]["folders"] == 3
         assert all(r["label"] == "the place" for r in reaches)
         assert not [r for r in reaches if r["pid"] == other or not r["path"].startswith(p)]   # nothing outside
@@ -182,9 +182,9 @@ def test_e7_a_file_place_renamed_loses_its_marks_is_said_and_is_marked_again_whe
         assert states["not there"]["state"] == "not protected" and states["not there"]["why"] == "not there (ENOENT)"
         pid = child(RENAME, lone)
         reaches = []
-        got = gather(c, lambda rs, got: any("renamed" in r["done"] for r in rs), reaches)
+        got = gather(c, lambda rs, got: any("renamed away" in r["done"] for r in rs), reaches)
         assert {"opened", "read"} <= {d for r in reaches if r["pid"] == pid for d in r["done"]}
-        assert [r["path"] for r in reaches if "renamed" in r["done"]] == [str(lone)]
+        assert [r["path"] for r in reaches if "renamed away" in r["done"]] == [str(lone)]
         states = {p["label"]: p for p in got["places"]}
         assert states["a key"]["state"] == "not protected" and (states["a key"]["why"].startswith(
             "not there") or states["a key"]["why"].startswith("its marks were lost: it was renamed"))

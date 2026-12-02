@@ -1766,3 +1766,231 @@ def authority_not_now(place, when):
 
 def forget_refused(path, why):
     return "%s: %s - nothing was moved" % (path, why)
+
+
+# --- ADR-0014 E-5 (P4.4): the protected places on the console -----------------------------------------------------
+STATES.update({"watched": "WATCHED", "unprotected": "NOT PROTECTED", "unwatched": "NOT WATCHED THERE",
+               "unsaid": "NOT SAID"})
+PLACE_STATE_KEYS = {"watched": "watched", "not protected": "unprotected"}   # the endpoint's two words, as states
+FINDING_KINDS["rules not the policy's"] = "the rules its engine judges with are not its policy's"   # ADR-0014 B-0
+PLACES_TITLE = "Protected places"
+PLACES_NONE = "This policy names no protected place."
+PLACE_LABEL = "Label"
+PLACE_SYSTEM = "System"
+PLACE_PATH = "Its whole path"
+PLACE_NAMES = "The names inside it"
+PLACE_NAMES_KEPT = "kept on the machine"
+PLACE_NAMES_LEAVE = "may leave the machine"
+PLACE_NAMES_CHOICES = (("kept", PLACE_NAMES_KEPT), ("leave", PLACE_NAMES_LEAVE))
+PLACE_SYSTEMS = {"linux": "Linux", "windows": "Windows"}
+PLACE_ADD = "Protect a place"
+PLACE_ADD_DO = "Protect it"
+PLACE_CHANGE = "Change a protected place: its whole path, or whether the names inside it leave"
+PLACE_CHANGE_DO = "Change it"
+PLACE_REMOVE = "Take a protected place away"
+PLACE_REMOVE_DO = "Take it away"
+PLACE_WHICH = "The place"
+PLACE_WATCHED_SAYS = (
+    "Watched means told: each reach of a protected place by a process of an AI agent's tree is a finding of the "
+    "highest level (PROTECTED-PATH), and a reach by a process the watch could not place is a finding of its own "
+    "(PROTECTED-PATH-UNPLACED), so that it is seen and not mistaken for an agent's. It does not prevent anything: no "
+    "open is refused, delayed or answered. A copy made before the place was protected, or made elsewhere by another "
+    "program, is outside it. The layers asked (an agent told to keep out) and blocked (an open refused) are not built.")
+PLACE_NAMES_SAYS = (
+    "The names inside a place stay on the machine unless the place is set to let them leave: a reach's line then holds "
+    "no path and nothing made from it, and the whole reach is kept in the watch's own record on the machine. What "
+    "still leaves: the place's label, what was done, whether a file or a folder, and a program's name where it lies "
+    "outside the place. The place's own whole path is in the policy, which this page shows.")
+PLACE_COST_SAYS = (
+    "What watching costs: every open of a busy place reaches the endpoint's service; on Windows each is a line of the "
+    "Security log, which fills the sooner. Not measured.")
+PLACE_WINDOWS_SAYS = (
+    "On Windows: the machine's own audit of its file system is turned on where a place is protected. At every stop of "
+    "the service's watch - a policy taken, the service's Stop, an upgrade or an uninstall - the watch is first asked to "
+    "end, and then takes its entry back from each place and puts the audit back as it found it, where that run was "
+    "the one that turned it on. A watch that does not end within 25 s of being asked is ended hard: then its entry may "
+    "be left on a place and the audit left on (the next watch takes back an entry it no longer names, never the "
+    "audit), and that is said. For the moment the watch sets or takes back its entry - at its start and at each stop - "
+    "another program's open of that place may be refused by the system.")
+PLACE_SYSTEMS_SAYS = (
+    "A place is a whole path of Linux or of Windows: an endpoint watches those of its own system and passes over the "
+    "others, said by their count; macOS is not watched (D-18). Taking a place away, or letting the names inside it "
+    "leave, asks a reason and leaves by the output with an alarm, as turning a rule off does.")
+PLACE_HELD = ("This policy names a protected place of that label on that system already: change it, or take it away "
+              "first. Nothing was kept.")
+PLACE_NOT_HELD = "This policy names no such protected place; nothing was changed."
+PLACE_NAMES_WRONG = "Whether the names inside it leave the machine: kept, or leave. Nothing was kept."
+PLACE_CONFIRM = "Protect it all the same"
+PLACE_CONFIRM_SAID = ("The act asks your confirmation, above. Give it here: the same act, as it was given, is done "
+                      "all the same.")
+
+
+def place_hole_gone(label, system):
+    """A protected place taken away, said among what a change turns off or removes (decision 5)."""
+    return "the protected place \"%s\" (%s)" % (label, system)
+
+
+def place_hole_path(label, system, path):
+    """P4.4b (ADR-0014 I-3): a place's whole path changed - the watch of the old path ends."""
+    return "the watch of the protected place \"%s\" (%s) at its old path %s" % (label, system, path)
+
+
+def place_hole_names(label, system):
+    """The names inside a protected place let leave the machine, where they were kept."""
+    return "the keeping on the machine of the names inside the protected place \"%s\" (%s)" % (label, system)
+
+
+def places_first_asks(count):
+    """ADR-0014 G-5: before a group's first protected place, its endpoints that have not said their places."""
+    return ("This is the group's first protected place, and %d of its endpoints %s not said %s places: an agent before "
+            "0.20.0 says nothing of them, and refuses the whole of a policy that names a place - its rules with it - "
+            "and keeps the one it held, until it is installed anew. Nothing was kept: confirm it below to go on." % (
+                count, "has" if count == 1 else "have", "its" if count == 1 else "their"))
+
+
+def place_confirm_values(label, system, path, names):
+    return "%s (%s): %s; the names inside it %s" % (label, PLACE_SYSTEMS.get(system, system), path, names)
+
+
+# the endpoint's page, the fleet's and the group's members (E-4: from what each endpoint said, rule 4)
+PLACES_ON_ENDPOINT = "Its protected places, as it said them"
+PLACES_NOT_SAID = ("It has not said its protected places: an agent before 0.20.0, or one that takes no policy, says "
+                   "nothing of them - never read as none watched.")
+PLACES_SAID_NONE = "It said no protected place: the policy it holds names none of its system."
+PLACE_STATE = "As it said"
+PLACE_REASON = "Why"
+PLACE_NOT_SAID_WHY = "not said watched by the endpoint"
+
+
+def places_not_watched_there(system):
+    return ("Places its group's policy names for %s that it does not say watched: not watched there" %
+            PLACE_SYSTEMS.get(system, system or "every system (its own is not known)"))
+
+
+def places_more(count):
+    return "%d more said past the bound, or not of their form: not kept" % count
+
+
+def places_other(count):
+    return "%d place%s of another system passed over, as it said" % (count, "" if count == 1 else "s")
+
+
+PLACES_COLUMN = "Protected places"
+PLACES_ALL_WATCHED = "all watched"
+PLACES_NONE_NAMED = "none named"
+
+
+def places_unwatched_count(count):
+    return "%d not watched" % count
+
+
+def fleet_unwatched(count, total):
+    return ("%d of the organisation's %d endpoints %s a protected place not watched - said NOT protected, or not said "
+            "watched - whatever page is shown." % (count, total, "has" if count == 1 else "have"))
+
+
+def group_unwatched(count, total):
+    return "%d of this group's %d endpoints %s a protected place not watched." % (
+        count, total, "has" if count == 1 else "have")
+
+
+EVENT_PLACE = "the place"
+
+
+# --- ADR-0014 B-0 (P4.4): a trust kept, let go ---------------------------------------------------------------------
+NOT_POLICY_SHOWN = "The rules its engine judges with are not its policy's, as it says"
+TRUSTS_KEPT = "The trusts kept, each a new certificate is judged by"
+TRUST_KEPT_STOOD = "What it stood on"
+TRUST_KEPT_SINCE = "Handed since"
+TRUST_LET_GO = "Let a trust kept go"
+TRUST_LET_GO_SAYS = (
+    "A trust let go is no longer kept: the endpoints enrolled under it - given it to trust this console by - are no "
+    "longer counted when a new certificate is judged, so a certificate it does not cover is no longer asked to be "
+    "confirmed for them, and they may not hear this console after it changes. Let one go only where no endpoint holds "
+    "it now. The trust handed to new machines now is never let go, nor the last one kept.")
+TRUST_LET_GO_DO = "Let it go"
+TRUST_NOT_KEPT = "No such trust is kept; nothing was changed."
+TRUST_IN_FORCE = "The trust handed to new machines now is never let go; nothing was changed."
+TRUST_LAST = ("The last trust kept is not let go: with none kept, the unit's own certificate would be counted in its "
+              "place; nothing was changed.")
+TRUST_LET_GONE = ("The trust was let go, and the act is in the record: the endpoints enrolled under it are no longer "
+                  "counted when a new certificate is judged.")
+
+
+def trust_kept_shown(way, marks):
+    return "%s%s" % (TRUST_WAYS[way], (" - SHA-256 %s" % ", ".join(marks)) if marks else "")
+
+
+def record_trust_let_go(way, since, marks):
+    return ("a trust kept let go: %s, handed since %s%s; the endpoints enrolled under it are no longer counted when a "
+            "new certificate is judged" % (TRUST_WAYS[way], since, (" (certificates %s)" % ", ".join(marks)) if marks
+                                           else ""))
+
+
+
+# --- ADR-0014 Amendment I (P4.4b) -----------------------------------------------------------------------------------
+def place_under_refused(word):
+    """I-4: a place the policy in force names, on an endpoint that refused that very policy."""
+    return "not watched there: it refused the policy in force %s, which names this place" % word
+
+
+def place_under_other(held, word):
+    """I-4: a place the policy in force names, on an endpoint that holds another."""
+    return "not watched there under the policy in force %s: it holds %s" % (word, held or "no policy it said")
+
+
+def places_apart_says(system):
+    """I-5: an endpoint of a system no place can be named for."""
+    return ("Its system, as it said it: %s. No place can be named for it (a place is a whole path of Linux or of "
+            "Windows; macOS is D-18): its group's places are passed over for it, and it is counted apart." % system)
+
+
+def fleet_apart(count):
+    return ("%d endpoint%s of a system no place can be named for (macOS: D-18): %s places passed over, counted apart."
+            % (count, "" if count == 1 else "s", "its" if count == 1 else "their"))
+
+
+PLACES_COUNTS_SAID = ("The counts of places not watched are read from what each endpoint said, at each view of this "
+                      "page; their cost on a large fleet is not measured.")
+
+
+def places_first_says(count):
+    """I-8 (F-11): before any act - the group has no place yet, and endpoints that have not said their places."""
+    return ("This group names no protected place yet, and %d of its endpoints %s not said %s places: an agent before "
+            "0.20.0 says nothing of them, and refuses the whole of a policy that names a place - its rules with it. "
+            "Adding the first place asks you to confirm it." % (count, "has" if count == 1 else "have",
+                                                                 "its" if count == 1 else "their"))
+
+
+def labels_marks_asks(count, labels):
+    """I-6: before a label that holds a mark that joins a letter is kept."""
+    return ("The label%s %s hold%s a mark that joins a letter, and %d of this group's endpoints run an engine before "
+            "0.19.0+r2.5 (or one not known to take such a label): each refuses the whole of a policy that holds such a "
+            "label - its rules with it - and keeps the one it held, until it is installed anew. Nothing was kept: "
+            "confirm it below to go on." % ("" if len(labels) == 1 else "s", ", ".join('"%s"' % l for l in labels),
+                                             "s" if len(labels) == 1 else "", count))
+
+
+LABELS_MARKS_SAYS = ("A label may hold, directly after a letter, a run of at most four marks that join it (as some "
+                     "scripts are written); it is kept in its composed form (Unicode NFC) - what is typed is composed "
+                     "first - and marks that show nothing are refused. An endpoint whose engine is before 0.19.0+r2.5 "
+                     "refuses the whole of a policy that holds such a label: the page counts them and asks.")
+PLACE_LABEL_CHANGE_SAYS = ("A place's label is not changed in place: add the place anew under its new label first, then "
+                           "take the old one away - the other way round leaves a moment in which neither is watched.")
+EVENT_PLACE_UNBELIEVED = "a place whose label could not be believed"
+TRUST_IN_FORCE_MARK = "the trust handed to new machines now"
+
+
+def trust_let_go_asks(count):
+    """I-7: letting a kept trust go asks the confirmation setting a trust asks, with the count of endpoints."""
+    return ("A trust kept is let go: the %d endpoints enrolled may hold it, and those enrolled under it are no longer "
+            "counted when a new certificate is judged - a certificate it does not cover is no longer asked about for "
+            "them, and they may not hear this console after it changes. Nothing was changed: confirm it below to go "
+            "on." % count)
+
+
+def move_unsaid_says(groups):
+    """I-7: moving an endpoint that does not say its places into a group whose policy names places."""
+    return ("It says nothing of its protected places: an agent before 0.20.0 refuses the whole of a policy that names "
+            "a place, its rules with it. %d of the groups offered name places: %s." % (
+                len(groups), ", ".join(groups) or "none"))

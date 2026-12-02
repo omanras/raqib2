@@ -3,6 +3,44 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.21.0 - 2026-12-03
+
+What is new (ADR-0014 Amendments E, I and J; ADR-0012, ADR-0013; decisions D-1, D-5, D-20):
+- Protected places on the console. A group's page lists its places and adds, changes and takes one away - each a
+  guarded act, judged by the engine before it is kept, a new policy, a line of the record. Taking a place away,
+  changing its path, or letting its names leave asks a reason and raises an alarm. Before a group's first place,
+  and before a label that holds a joining mark, the page counts the endpoints that would refuse the whole policy
+  and asks for it in words. The page says what watched means and does not, what stays on the machine, and what
+  it costs (not measured).
+- What each endpoint said. An endpoint's page shows each place by its label: watched, or NOT protected and why;
+  a place is counted watched only where the endpoint says it holds the very policy in force. The fleet's and the
+  group's pages count endpoints with a place not watched. All of it from what the endpoint said, never from what
+  the console sent.
+- A watch asked to end. At every stop - a policy taken, a restart, the service's Stop, an uninstall - the
+  service asks its watch to end and waits for it within a bound; the watch closes its feeds, so that on Windows
+  its entries are taken back and the audit of the file system is turned off where the watch had turned it on.
+  The hard end is the last resort, said with what it may leave. Before this number the audit stayed on for good
+  after the first policy taken while a place was protected: read on GitHub's Windows before the merge, and
+  fixed.
+- One vocabulary of what was done to a place, for both systems, each saying only what it can tell apart (the
+  engine is 0.19.0+r2.5). A label takes the joining marks some scripts are written with, in composed form.
+- The endpoint's saying that the rules in force are not the policy's has words and an alarm of its own. A kept
+  trust can be let go from the Installation page, by a guarded act with its confirmation.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment, as root: 1287 tests passed with SQLite and 1395 with
+  PostgreSQL beside it, on the branch; the engine's own 4847 passed, 112 skipped.
+- On GitHub's runners, on the branch before the merge: the run of 383fdd2 green on both: Linux 1286 tests
+  passed, with the path helper's own tests and the whole watch as root in their steps; Windows 1071 tests passed
+  and the rig's six parts as expected.
+- Read on GitHub's Windows by the rig's sixth part, the watch run by the system's own service: a place a policy
+  named watched, shown, taken away; its entry gone and the audit as it was. Read on GitHub's Linux as root: the
+  same with the kernel's marks. One reading, said and not held: a file opened for writing and closed with
+  nothing written was not said written by the Windows feed.
+- Not measured: a watch of many places closing within its bound on Windows; a stop at shutdown; a real Windows
+  10 or 11; an AI agent reaching a place; the pages' counts on a large fleet; the cost of watching a busy place.
+  One review, of P4.4 (REDO, two findings high, fixed); its fixes are read with the next task's review.
+
 ## 0.20.0 - 2026-12-02
 
 What is new (ADR-0014 Amendments E, G and H; decisions D-1, D-5, D-20):

@@ -487,8 +487,9 @@ PROTECTED_SAID_MAX = 50             # the feed's own words kept (watched, watche
 PROTECTED_FOLDS_MAX = 1024          # A-11: the kinds of hole folded, by label, at most (past it each is said)
 PROTECTED_OFF = ("the protected places are watched on Linux and on Windows alone by this engine (this system is %s;"
                  " macOS is D-18)")
-PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written, closed after writing, made, renamed,"
-                    " removed; a folder of it read is a listing) by a process of a tree the watch holds - its root, a"
+PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written, closed after writing, made, renamed"
+                    " away, renamed here, removed; a folder of it read is a listing) by a process of a tree the watch"
+                    " holds - its root, a"
                     " process act of it at the round's sample, a child it kept, or a process the process events heard"
                     " begin under one of them - is a line of the tree's own (source os, tool file) and PROTECTED-PATH"
                     " (high); a reach by a process the watch's record of processes does not hold, after one round's"
@@ -7002,10 +7003,101 @@ class HostWatch:
 # --- the command ------------------------------------------------------------------
 
 class Running:
-    def __init__(self, watcher, server, notifier, thread, no_open, environ, out, err, no_page=False):
+    def __init__(self, watcher, server, notifier, thread, no_open, environ, out, err, no_page=False, asked=None):
         self.watcher, self.server, self.notifier, self.thread = watcher, server, notifier, thread
         self.no_open, self.environ, self.out, self.err = no_open, environ, out, err
         self.no_page = no_page   # M12.1p (ADR-0013 AC-1): no server, no thread, no port; server and thread None
+        self.asked = asked       # Raqib 2, ADR-0014 I-2 (P4.4b): a StopAsked, looked at between ticks; None: none
+
+
+# --- Raqib 2, ADR-0014 I-2 (P4.4b): a stop asked by the watch's service ------------------------------------------
+# A service has no console to ask its watch to end as a person's interrupt does (ADR-0010 C-5), and on Windows its
+# ending of another process is the system's hard end. So the service asks by a file in the watch's own home - the
+# service's closed state, which no other user of the machine may write - naming the watch's own process number: the
+# watch looks at it between two ticks (every POLL_SECONDS) and, where it names this watch, ends as at Ctrl-C - its
+# feeds closed (on Windows each entry of a protected place taken back, the audit put back where it is this run's to
+# put back), its state and its final report written. A file that names another process (an asking of an earlier
+# run, left), that cannot be read or is not of its form is never obeyed: it is removed and said. On POSIX a file not
+# of the watch's own user, or that another may write, is not obeyed either. It asks; it refuses nothing of anybody.
+STOP_ASKED_NAME = "stop-asked.json"
+STOP_ASKED_MOST = 256   # the bytes of it read at most
+STOP_ASKED_VERSION = 1
+
+
+class StopAsked:
+    """The asking of a stop (STOP_ASKED_NAME in the watch's home): {"v": 1, "pid": the watch's own process number}.
+    look(): None, or the words of an asking of this very watch (the file then removed); said(): what was found and
+    not obeyed since the last call, in words (each file removed)."""
+
+    def __init__(self, path, pid=None, owner=None):
+        self.path = path
+        self.pid = os.getpid() if pid is None else pid
+        self.owner = (os.geteuid() if hasattr(os, "geteuid") else None) if owner is None else owner
+        self.unsaid = []
+        self.early = False   # an asking of this very process found at its start, before its loop
+
+    def _read(self):
+        """(its pid, None) or (None, why it is not obeyed)."""
+        try:
+            fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                         | getattr(os, "O_BINARY", 0))
+        except FileNotFoundError:
+            return None, None
+        except OSError as exc:
+            return None, "it cannot be opened (%s)" % _why_errno(exc)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return None, "it is not a regular file"
+            if self.owner is not None and (st.st_uid != self.owner or st.st_mode & 0o022):
+                return None, "it is not the watch's user's own alone (owner %d, mode %04o)" % (
+                    st.st_uid, stat.S_IMODE(st.st_mode))
+            data = os.read(fd, STOP_ASKED_MOST + 1)
+        except OSError as exc:
+            return None, "it cannot be read (%s)" % _why_errno(exc)
+        finally:
+            os.close(fd)
+        try:
+            doc = json.loads(data.decode("ascii")) if len(data) <= STOP_ASKED_MOST else None
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            doc = None
+        if not (isinstance(doc, dict) and set(doc) == {"v", "pid"} and doc["v"] == STOP_ASKED_VERSION
+                and isinstance(doc["pid"], int) and not isinstance(doc["pid"], bool) and doc["pid"] > 0):
+            return None, "it is not of its form"
+        return doc["pid"], None
+
+    def _removed(self):
+        try:
+            os.remove(self.path)
+            return None
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            return _why_errno(exc)
+
+    def look(self):
+        if not os.path.lexists(self.path):
+            return None
+        pid, why = self._read()
+        if pid is None and why is None:
+            return None
+        left = self._removed()
+        if pid == self.pid:
+            return "its service asked it to end (%s)%s" % (
+                STOP_ASKED_NAME, "" if left is None else "; the asking could NOT be removed (%s)" % left)
+        self.unsaid.append("a stop asked by %s was not obeyed: %s; %s" % (
+            STOP_ASKED_NAME, why or "it names another watch (pid %d), not this one (pid %d): an asking left by an"
+            " earlier run" % (pid, self.pid), "removed" if left is None else "it could NOT be removed (%s)" % left))
+        return None
+
+    def said(self):
+        out, self.unsaid = self.unsaid, []
+        return out
+
+
+def _why_errno(exc):
+    code = getattr(exc, "errno", None)
+    return errno.errorcode.get(code, type(exc).__name__) if isinstance(code, int) else type(exc).__name__
 
 
 def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=False, no_notify=False, port=None,
@@ -7108,7 +7200,13 @@ def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=
     if not no_page:
         thread = threading.Thread(target=server.serve_forever, name="raqib-host-page", daemon=True)
         thread.start()
-    return Running(watcher, server, notifier, thread, no_open, environ, out, err, no_page=no_page)
+    asked = StopAsked(os.path.join(host_dir(home), STOP_ASKED_NAME))   # Raqib 2, ADR-0014 I-2
+    if asked.look() is not None:   # an asking of this very process before its loop: obeyed at the loop's first look
+        asked.early = True
+    for words in asked.said():   # an asking left by an earlier run: never obeyed, cleared and said
+        watcher.notes.append(words)
+        out.write("raqib watch --host: %s\n" % _safe(words))
+    return Running(watcher, server, notifier, thread, no_open, environ, out, err, no_page=no_page, asked=asked)
 
 
 def event_lines(watcher):
@@ -7156,7 +7254,16 @@ def loop(running, stop=None, stops=None):
                 out.write("raqib watch --host: page not opened (%s); open it by hand\n" % why)
         out.flush()
         stopped = None
+        asked = getattr(running, "asked", None)   # Raqib 2, ADR-0014 I-2: the service's asking, between ticks
         while True:
+            if asked is not None:
+                why = "its service asked it to end (%s)" % STOP_ASKED_NAME if getattr(asked, "early", False) \
+                    else asked.look()
+                for words in asked.said():
+                    watcher.notes.append(words)
+                    out.write("raqib watch --host: %s\n" % _safe(words))
+                if why is not None:
+                    raise watch.AskedStop(why)
             watcher.tick()
             if watcher.done_rounds():
                 out.write("raqib watch --host: %d round(s) done (--rounds)%s\n" % (

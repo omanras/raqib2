@@ -420,3 +420,31 @@ what follows; nothing of P4.4 is merged before it.
   not be read holds a reach on a watched place; the watch's own home is compared by what it resolves to, on both
   systems; and it is said among what is not covered that on Linux the root of a mounted file system other than
   the first is not refused by name.
+
+## Amendment J (the Table, 2026-12-03) - P4.4b landed
+
+- J-0 (what was read). On GitHub's Windows, by the rig's sixth part, with the watch run by the system's own
+  service: a place a policy named was said watched and shown on the endpoint's page; its entry was on the folder
+  and the audit of the file system on; the place taken away with its reason and alarm, the watch asked to end,
+  the entry gone and the audit as it was just before the part; the uninstall said the watch left nothing. On
+  GitHub's Linux, as root in a step of its own, the same story with the kernel's own marks. One reading said and
+  not held: a file opened for writing and closed with nothing written was not said written by the Windows feed.
+  The first run of the fixes was red on Windows for a fault of one test's own - a stand-in removed a file it
+  still held open, which Windows refuses - mended by the Table.
+- J-1 (the fixes are read once more). P4.4b was not reviewed again by itself. The reviewer of the next task
+  reads: the asking of a stop on both sides - who may write it, what a stale or a false one does, the bounds;
+  what is said at a hard end and at an uninstall; a place watched only under the very policy in force; the value
+  of a confirmation with its organisation; a label's composed form and its marks.
+- J-2 (the builder's questions of P4.4b). The asking is a file in the watch's own closed home, not a named
+  object of the system: confirmed, as read on GitHub's Windows. The bound of twenty-five seconds is measured
+  with one place alone; with many places, and at the system's own shutdown, it is not measured, and the notice a
+  service may take before shutdown is not taken. The product's children that judge are to run without writing
+  bytecode beside the code they judge: carried to the next task. A released engine after this one is counted,
+  until its number is ruled, as not taking a label's marks - the asking is then made once more than needed,
+  never once less. The move form counts the groups offered that name places: confirmed. The rig reads the
+  endpoint's page through the console's own code on the same store, not over TLS from the running console:
+  confirmed, said. The Windows feed's 'written' stays as it is worded.
+- J-3 (measured, and not). Not measured: how long a watch of many places takes to close on Windows; a stop at
+  the system's shutdown; a real Windows 10 or 11; an AI agent's reach of a place; the cost of the pages' counts
+  on a large fleet and of watching a busy place; an endpoint of 0.20.0 answering a label that holds a mark (read
+  in its code, not run).

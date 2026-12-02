@@ -34,6 +34,7 @@ folder - only where it is a folder, not a link, and holds the install's mark; th
 
 import hashlib
 import base64
+import json
 import ntpath
 import os
 import re
@@ -55,7 +56,8 @@ CA_NAME = "console-ca.pem"      # D-1: the console's certificates, copied into t
 CA_MOST = 1 << 20               # bytes of that file read at most
 TEXT_SAID = 3000                # D-3: characters of the service's text file said where its start failed
 START_BOUND = 60                # seconds the service is read for, until running
-STOP_BOUND = 60                 # seconds the service is read for, until stopped and until removed
+STOP_BOUND = 90                 # seconds the service is read for, until stopped and until removed (ADR-0014 I-2:
+#                                 past the 55 s at most its Stop asks its watch, ends it hard and sends, winsvc)
 GONE_BOUND = 30                 # seconds a process of ours is looked for, until none is left
 ALREADY_EXISTS = winservice.ALREADY_EXISTS   # 183
 ENROL_WAIT = 120                # seconds the installed agent's enrolment is given
@@ -662,6 +664,35 @@ def marked(code):
     return None
 
 
+def watch_left(state, purge):
+    """ADR-0014 I-2 (P4.4b): after the service's stop - which asks its watch to end, so that it takes back each audit
+    entry it set and puts the audit back where it is that run's to put back - what the Windows feed's own state still
+    names: each place whose entry may be left on it, by its label and its path, and a claim on the audit that may be
+    left on (C-3: a watch that did not close is never undone). Lines; one where nothing is named."""
+    path = os.path.join(service.engine_home(state), ".raqib", "host", service.WINDOWS_STATE_NAME)
+    try:
+        with open(path, "rb") as handle:
+            doc = json.loads(handle.read(service.STATE_MOST + 1).decode("ascii"))
+    except FileNotFoundError:
+        return ["the engine's watch left nothing of the protected places: its feed kept no state"]
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as exc:
+        return ["what the engine's watch left of the protected places is NOT known: its feed's state %s could not be "
+                "read (%s); an audit entry may be left on a place, and the audit of the file system may be left on"
+                % (path, type(exc).__name__)]
+    doc = doc if isinstance(doc, dict) else {}
+    lines = []
+    for entry in doc.get("entries") or ():
+        if isinstance(entry, dict):
+            lines.append("the watch's audit entry may be left on the protected place \"%s\" (%s): its watch did not "
+                         "take it back" % (entry.get("label"), entry.get("path")))
+    if doc.get("audit") or doc.get("audits_left"):
+        lines.append("the audit of the file system may be left on: a watch that did not close is never undone "
+                     "(ADR-0014 C-3)")
+    if lines and purge:
+        lines.append("--purge removes the feed's state that names them: no later watch takes them back")
+    return lines or ["the engine's watch left nothing of the protected places: its feed's state names none"]
+
+
 def uninstall(args, m=None, say=print):
     """C-4, D-9: 0 where the service and the code are removed (and with --purge the state); 2 where refused."""
     m = m or Machine()
@@ -677,8 +708,10 @@ def uninstall(args, m=None, say=print):
             raise Fault("a service named %s is there and is not ours (its description does not begin with %s): "
                         "nothing of it is touched" % (winsvc.NAME, winsvc.MARK))
         if got is not None:
-            services.stop(STOP_BOUND)
+            services.stop(STOP_BOUND)   # ADR-0014 I-2: its Stop asks the watch to end, before anything is removed
             say("2. the service %s: stopped" % winsvc.NAME)
+        for line in watch_left(state, args.purge):   # I-2: what a watch that could not close may leave, said
+            say("2. " + line)
         waited, left, unread = 0, [], 0
         while True:
             try:

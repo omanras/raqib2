@@ -219,8 +219,10 @@ def test_at_its_stop_a_child_that_ends_well_is_stopped_and_the_last_beat_says_so
     s.stop()
     assert lines_of(log)[-1] == "stopped"
     words = out.getvalue()
-    assert "the engine's watch was stopped: it ended with code 0" in words
+    assert ("the engine's watch was asked to end and ended within %d s, its feeds closed as at a person's interrupt: "
+            "it ended with code 0" % service.ASK_WAIT) in words   # ADR-0014 I-2: asked first
     assert words.splitlines()[-1] == "raqib2 agent service: stopped"
+    assert not os.path.lexists(service.ask_path(s.home))   # an asking not taken is never left for the next
     last = wire.beats()[-1]
     assert last["gaps"][0]["kind"] == service.STOPPED and "ended with code 0" in last["gaps"][0]["detail"]
     code, lines = agent.Agent(s.home).status()
@@ -235,8 +237,11 @@ def test_at_its_stop_a_child_that_hangs_is_killed_after_its_wait_by_the_replaced
     assert until(lambda: "ready" in lines_of(log))
     started = clock.t
     s.stop()
-    assert clock.t - started >= service.STOP_WAIT
-    assert "did not end in %d s after SIGTERM, and was killed" % service.STOP_WAIT in out.getvalue()
+    assert clock.t - started >= service.ASK_WAIT   # ADR-0014 I-2: asked, waited for within its bound, then hard
+    assert ("the engine's watch was asked to end and did NOT end within %d s: it was killed (SIGKILL), its run cut, "
+            "not closed" % service.ASK_WAIT) in out.getvalue()
+    last = [line for line in out.getvalue().splitlines() if "the service stopped at" in line][-1]
+    assert "did NOT end within" in last   # said in the line, and in the last beat's gap with it
     assert "stopped" not in lines_of(log)
     try:
         os.kill(pid, 0)
@@ -1250,35 +1255,77 @@ def test_an_engine_s_folder_not_the_service_s_is_said_once_and_no_policy_is_take
     assert len(said) == 1 and "no policy is taken" in said[0]
     assert s.held["refused"] is None   # not brought to the catalog: nothing of the folder is touched
     assert s.folder_wrong in s.blind_now()
-    for _ in range(2):   # ADR-0012 F-1: said in each beat as rules changed by another, as long as it stands
-        refused = s.policy_said()["refused"]
-        assert refused["policy"] == s.word_held() and store.changed_by_another(refused["why"])
-        assert store.changed_by_another(refused["why"][:200])   # what a beat cut to its bound keeps of it
-        assert "the rules in force are not the policy's" in refused["why"] and "open wider" in refused["why"]
+    for _ in range(2):   # ADR-0012 F-1: said in each beat, as long as it stands
+        said = s.policy_said()
+        refused, own = said["refused"], said["not_policy"]
+        # ADR-0014 B-0 (P4.4): in words and a field of its own, whose opening is true ...
+        assert own["policy"] == s.word_held() and own["why"].startswith(service.NOT_POLICY.split("%s")[0])
+        assert own["why"].startswith(store.NOT_POLICY_SAID) and store.not_the_policys(own["why"][:200])
+        assert "open wider" in own["why"] and not store.changed_by_another(own["why"])
+        # ... and the copy a console of 0.20.0 reads, in the words it turns into its alarm: its reading unbroken
+        assert refused["policy"] == s.word_held() and older_changed_by_another(refused["why"])
+        assert older_changed_by_another(refused["why"][:200])   # what a beat cut to its bound keeps of it
+        assert refused["why"].startswith(store.NOT_POLICY_BEFORE) and not store.changed_by_another(refused["why"])
     s.answered = "p1-0123456789ab"
     s.policy_begin(None)   # no request is made: nothing is taken while it stands
     assert s.judging is None
     os.chmod(target, 0o700)
-    assert "refused" not in s.policy_said() and s.folder_wrong is None   # it no longer stands: no longer said
+    assert "refused" not in s.policy_said() and "not_policy" not in s.policy_said() and s.folder_wrong is None
     assert s.may_start() and s.folder_wrong is None
     os.chmod(target, 0o777)   # a folder opened while the watch runs: said at the next pass, not the next start
-    assert store.changed_by_another(s.policy_said()["refused"]["why"])
+    assert store.not_the_policys(s.policy_said()["not_policy"]["why"])
 
 
-def test_the_console_raises_its_alarm_of_rules_changed_by_another_for_a_folder_not_the_service_s(tmp_path):
+def older_changed_by_another(why):
+    """A console of 0.20.0's own reading (its store.changed_by_another, as that number holds it)."""
+    return isinstance(why, str) and why.startswith("brought to the catalog as it comes: ") and (
+        ": changed by another (" in why)
+
+
+def test_the_console_raises_its_own_alarm_of_rules_not_the_policy_s_for_a_folder_not_the_service_s(tmp_path):
+    """ADR-0014 B-0 (P4.4): the beat as this console's API reads it - the field of its own taken in place of the copy
+    - is an alarm of its own kind, once each time it is said, and never one of rules changed by another; an agent of
+    0.20.0, which said it in the copy's words alone, is read as saying the same."""
     s, _clock, _out, target = placed_home(tmp_path)
     os.chmod(target, 0o777)
     assert s.may_start()
     import server_fixtures as fx
-    refused = dict(s.policy_said()["refused"], cut=False)
+    from raqib2.server import api
+    said = api.said_of(s.policy_said())
+    assert said["refused"]["why"].startswith(store.NOT_POLICY_SAID)   # its own words, not the copy's
+    older = api.said_of({"takes": True, "refused": s.policy_said()["refused"]})   # an agent of 0.20.0's beat
+    assert older["refused"]["why"].startswith(store.NOT_POLICY_BEFORE)
     with store.make(fx.sqlite_url(tmp_path, "console.db")) as console_:
         tenant = store.new_tenant_id()
         console_.tenant_add(tenant, "Alpha organisation", fx.at(0))
         for second in (1, 2):   # said at each beat while it stands: the alarm once
             console_.endpoint_heard(tenant, "ep.example", fx.ENGINE_VERSION, s.word_held(), [], fx.at(second),
-                                    said={"off": None, "more": 0, "refused": refused})
-        alarms = [f for f in console_.findings(tenant) if f["kind"] == store.ANOTHER]
-        assert len(alarms) == 1 and alarms[0]["alarm"] == 1 and "not the policy's" in alarms[0]["detail"]
+                                    said=said)
+        for second in (3, 4):   # an agent of 0.20.0, its own saying: once more, as its own kind
+            console_.endpoint_heard(tenant, "older.example", fx.ENGINE_VERSION, s.word_held(), [], fx.at(second),
+                                    said=older)
+        for second in (5, 6):   # ADR-0014 I-8: a beat cut to its bound, then one not cut: one saying, once
+            cut = dict(said, refused=dict(said["refused"], why=said["refused"]["why"][:agent.FITTED_WHY]))
+            console_.endpoint_heard(tenant, "ep.example", fx.ENGINE_VERSION, s.word_held(), [], fx.at(second),
+                                    said=cut if second == 5 else said)
+        alarms = [f for f in console_.findings(tenant) if f["kind"] == store.NOT_POLICY]
+        assert [(f["endpoint"], f["alarm"]) for f in alarms] == [("ep.example", 1), ("older.example", 1)]
+        assert store.SAYING_CUT == agent.FITTED_WHY
+        assert all("are not its policy's" in f["detail"] and "open wider" in f["detail"] for f in alarms)
+        assert not [f for f in console_.findings(tenant) if f["kind"] == store.ANOTHER]
+
+
+def test_the_saying_of_rules_not_the_policy_s_is_cut_to_the_beat_s_bound_as_the_refusal_is_and_still_read():
+    """ADR-0014 B-0 (P4.4): a beat past its bound cuts both - the field of its own and the copy - to 200 bytes, in which
+    each is still read as what it says."""
+    why = service.NOT_POLICY % ("x" * 2000)
+    body = {"beat": 60, "blind": [], "gaps": [], "takes": True, "pad": "y" * agent.BEAT_BODY_MOST,
+            "refused": {"policy": "p1-0123456789ab", "why": service.FOLDER_ANOTHER % ("x" * 2000)},
+            "not_policy": {"policy": "p1-0123456789ab", "why": why}}
+    got = agent.fitted(body, "0" * 64)
+    assert len(got["not_policy"]["why"]) == 200 and len(got["refused"]["why"]) == 200
+    assert store.not_the_policys(api.said_of(got)["refused"]["why"])
+    assert older_changed_by_another(got["refused"]["why"])
 
 
 def test_a_return_to_the_catalog_leaves_the_folder_of_a_judging_that_runs(tmp_path):

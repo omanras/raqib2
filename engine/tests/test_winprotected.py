@@ -398,8 +398,16 @@ def test_e3_the_events_are_read_as_the_system_writes_them():
     assert wp.event_fields(chunk) == {"ObjectName": "C:\\Data\\Contracts\\a&b.txt"}
     got = wp.event_fields(chunk, ("ProcessId", "AccessMask", "ResourceAttributes"))
     assert got == {"ProcessId": "0x1f30", "AccessMask": "0x10006", "ResourceAttributes": ""}
-    assert wp.done_of(0x10006) == ["written", "appended", "removed or renamed"] and wp.done_of(0x20000) == ["accessed"]
-    assert wp.done_of(0x41) == ["read", "an entry removed"]
+    # P4.4 (ADR-0014 C-9): the one vocabulary of both systems, by the kind of the thing the event names
+    assert wp.done_of(0x10006, "file") == ["written", "removed or renamed away"] and wp.done_of(0x20000) == ["accessed"]
+    assert wp.done_of(0x10006, "folder") == ["a file made or renamed into it", "a folder made or renamed into it",
+                                             "removed or renamed away"]
+    assert wp.done_of(0x10006) == ["written or a file made or renamed into it",
+                                   "written or a folder made or renamed into it", "removed or renamed away"]
+    assert wp.done_of(0x41, "folder") == ["read", "an entry removed or renamed out of it"]
+    assert wp.done_of(0x41, "file") == ["read"] and wp.done_of(0x40, "file") == ["accessed"]
+    for kind in ("file", "folder", wp.EITHER):   # every word of either system's is of the one vocabulary
+        assert all(word in protected.VOCABULARY for _bit, word in wp.WIN_DONE[kind])
     assert wp.record_of(text) == (12, None) and wp.record_of("") == (None, None)
     assert wp.record_time(text) == (12, WHEN, None) and wp.record_time("") == (None, None, None)
     assert wp.record_of("<!-- none -->\r\n") == (None, None) and wp.record_of("Access is denied.")[1].startswith(
@@ -922,7 +930,7 @@ def test_e3_the_file_events_since_the_mark_are_reaches_and_those_naming_no_place
     system.happen(105, name=PLACE + "\\offer.pdf", pid=4242)   # the watch's own
     got = f.round()
     assert [(r["pid"], r["kind"], r["done"]) for r in got["reaches"]] == [
-        (95, "file", ["read"]), (95, "folder", ["read"]), (95, "file or folder", ["removed or renamed"])]
+        (95, "file", ["read"]), (95, "folder", ["read"]), (95, "file or folder", ["removed or renamed away"])]
     r = got["reaches"][1]
     assert r["image"] == "cmd" and r["label"] == "contracts" and r["time_from"] == "logged" and r["boot"] is None
     assert r["at"] == protected.stamp(wp.logged(WHEN)) and r["path"] == PLACE

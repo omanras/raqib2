@@ -216,11 +216,22 @@ EVENT_ID = re.compile(r"<EventID[^>]*>\s*([0-9]{1,6})\s*</EventID>")
 DATA = re.compile(r"<Data Name=['\"]([A-Za-z]{1,40})['\"]\s*(?:/>|>(.*?)</Data>)", re.S)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 HEX = re.compile(r"0[xX][0-9A-Fa-f]{1,16}\Z")
-WIN_DONE = ((READ_DATA, "read"), (WRITE_DATA, "written"), (APPEND_DATA, "appended"), (DELETE_CHILD, "an entry removed"),
-            (DELETE, "removed or renamed"))   # a folder's: read a listing, written a file put in, appended a folder
-#                                               made in; delete is also a rename's (measured)
-OTHER_DONE = "accessed"                       # an access of the event of none of these bits (another's entry's)
 EITHER = "file or folder"                     # a kind the disk no longer tells (it was gone when the event was read)
+# P4.4 (ADR-0014 C-9): what was done, in the one vocabulary of both systems (raqib/protected.py VOCABULARY), by the
+# kind of the thing the event names. A file's: read; written (WriteData or AppendData: an append is a write, one
+# word); removed or renamed away (DELETE: also a rename's, measured - which, the event does not tell). A folder's: read
+# (a listing); a file made or renamed into it (WriteData: AddFile); a folder made or renamed into it (AppendData:
+# AddSubdirectory); an entry removed or renamed out of it (DeleteChild); removed or renamed away (DELETE). Of one whose
+# kind is no longer known (EITHER): what both kinds could mean, said as that.
+WIN_DONE = {
+    "file": ((READ_DATA, protected.READ), (WRITE_DATA | APPEND_DATA, protected.WRITTEN),
+             (DELETE, protected.REMOVED_OR_RENAMED)),
+    "folder": ((READ_DATA, protected.READ), (WRITE_DATA, protected.FILE_INTO), (APPEND_DATA, protected.FOLDER_INTO),
+               (DELETE_CHILD, protected.ENTRY_OUT), (DELETE, protected.REMOVED_OR_RENAMED)),
+    EITHER: ((READ_DATA, protected.READ), (WRITE_DATA, protected.WRITTEN_OR_FILE_INTO),
+             (APPEND_DATA, protected.WRITTEN_OR_FOLDER_INTO), (DELETE_CHILD, protected.ENTRY_OUT),
+             (DELETE, protected.REMOVED_OR_RENAMED))}
+OTHER_DONE = protected.ACCESSED               # an access of the event of none of these bits (another's entry's)
 
 # --- the watch's own ------------------------------------------------------------------------------------------------
 STATE_NAME = "protected-windows.json"         # in the watch's home, beside the places file: what the watch set
@@ -535,9 +546,14 @@ def matched(name, places):
     return None
 
 
-def done_of(mask):
-    """What was done, as the event's access mask says it (WIN_DONE; OTHER_DONE where none of them)."""
-    return [word for bit, word in WIN_DONE if mask & bit] or [OTHER_DONE]
+def done_of(mask, kind=EITHER):
+    """What was done, as the event's access mask says it of a thing of that kind (file, folder, or EITHER where it is
+    no longer known), in the one vocabulary (WIN_DONE, each word once; OTHER_DONE where none of them)."""
+    out = []
+    for bit, word in WIN_DONE.get(kind, WIN_DONE[EITHER]):
+        if mask & bit and word not in out:
+            out.append(word)
+    return out or [OTHER_DONE]
 
 
 def event_fields(chunk, names=("ObjectName",)):
@@ -1082,9 +1098,10 @@ class Feed:
     STOP_WORDS = "the protected places at the stop: %s"
     COUNT_KEYS = ("read", "named", "others", "own", "cut", "mark", "audit", "entries", "left", "audits_left",
                   "not_seen")
-    JUDGED = ("judged: a reach of a protected place (read, written, appended, an entry removed, removed or renamed - a"
-              " folder's read is a listing, its written a file put in it, its appended a folder made in it; a rename"
-              " is told as removed or renamed of the old name and written of the folder) by a process of a tree the"
+    JUDGED = ("judged: a reach of a protected place (in the one vocabulary of both systems: read, written, removed or"
+              " renamed away; of a folder, read is a listing, and a file or a folder made or renamed into it, an entry"
+              " removed or renamed out of it; a rename is told as removed or renamed away of the old name and a file"
+              " made or renamed into it of the folder) by a process of a tree the"
               " watch holds - its root, a process act of it at the round's sample, a child it kept, or on Windows"
               " with Sysmon a child its events 1 tell - is a line of the tree's own (source os, tool file) and"
               " PROTECTED-PATH (high); a reach by a process the watch's record of processes does not hold, after one"
@@ -1493,7 +1510,8 @@ class Feed:
         path = place["path"]
         if drive_root(path):
             return self._set(place, A_ROOT)
-        if self.home and protected.at_home(plain(path), plain(self.home), windows=True):   # P4.3b (G-7)
+        if self.home and protected.at_home_resolved(plain(path), plain(self.home), windows=True, resolve=lambda p: (
+                plain(os.path.realpath(p)))):   # P4.3b (G-7); P4.4b (I-10): by what each resolves to, too
             return self._set(place, protected.WATCH_HOME)
         if share(path):
             return self._set(place, ON_A_SHARE % "a path of a server's")
@@ -1987,8 +2005,9 @@ class Feed:
                 continue
             program = (got.get("ProcessName") or "").strip()
             image = discover.image_name(program) if program and program != "-" else None
+            kind = self._kind(place, rest)
             out["reaches"].append({"at": protected.stamp(when), "boot": None, "pid": pid, "label": place["label"],
-                                   "path": name, "kind": self._kind(place, rest), "done": done_of(mask),
+                                   "path": name, "kind": kind, "done": done_of(mask, kind),   # C-9: by its kind
                                    "image": words(image, 80) if image else None, "time_from": "logged",
                                    "leave": place.get("leave") is True,   # P4.3 (E-2): whether its names may leave
                                    "program": program_of(program, place)})   # P4.3b (G-3)

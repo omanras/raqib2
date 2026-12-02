@@ -49,7 +49,8 @@ agent holds no more than a batch in memory and asks again after a wait that grow
 part; a wait the server asks is kept. What the server bounds is checked before anything is sent (A-11).
 
 ADR-0012 decision 7: a beat may carry what the endpoint's service says of its policy (step's said: takes, off,
-refused; ADR-0014 E-4: places, places_more, places_other) - `agent run` alone says none of it, as before; the word its answer names is kept in Agent.answered (None
+refused; ADR-0014 E-4: places, places_more, places_other; B-0: not_policy) - `agent run` alone says none of it, as
+before; the word its answer names is kept in Agent.answered (None
 where it names none: keep what is held). A request may be bounded in its answer's bytes and in its whole time (send's
 most and seconds: the policy's document). The policy held and the endpoint's own record (POLICY_HELD, POLICY_RECORD)
 are private files of the home, judged at every load as its others; raqib2/policy.py and raqib2/service.py take it.
@@ -876,6 +877,7 @@ def token_of(token=None, token_file=None, environ=None):
 
 
 BEAT_BODY_MOST = 64 * 1024 + 32 * 1024   # ADR-0012 C-9: the server's bound on a beat's body (ADR-0004 A-11)
+FITTED_WHY = 200   # C-9: the characters of a refusal's reason a beat past its bound keeps (store.SAYING_CUT reads it)
 POLICY_CUT = ("what this endpoint says of its policy was cut to the beat's bound: %d of the rules its engine reports "
               "off left out of this beat")
 # ADR-0014 E-4: and of its protected places (each said by its label in every beat): cut after the rules off and the
@@ -926,8 +928,9 @@ def fitted(body, digest):
         else:
             body.pop("off", None)   # a list emptied by its bound is not "none off": it is not said
         said(POLICY_CUT % cut)
-    if size_of(body) > BEAT_BODY_MOST and isinstance(body.get("refused"), dict):
-        body["refused"] = dict(body["refused"], why=str(body["refused"].get("why"))[:200])
+    for key in ("refused", "not_policy"):   # ADR-0014 B-0 (P4.4): the saying in words of its own, cut alike
+        if size_of(body) > BEAT_BODY_MOST and isinstance(body.get(key), dict):
+            body[key] = dict(body[key], why=str(body[key].get("why"))[:FITTED_WHY])
     places = list(body.get("places") or [])   # ADR-0014 E-4, G-8: cut only while the beat is past its bound
     if places and size_of(body) > BEAT_BODY_MOST:
         more, cut = int(body.get("places_more") or 0), 0

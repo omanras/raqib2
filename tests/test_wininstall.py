@@ -4,6 +4,7 @@ system's run reads this road with stand-ins: a made-up machine (its folders are 
 tests/test_winsvc.py's), and Windows as the agent reads its lists (tests/test_winlist.py's windows_seams)."""
 
 import argparse
+import json
 import os
 import subprocess
 
@@ -362,6 +363,7 @@ def test_uninstall_stops_waits_then_removes_the_service_and_the_code_and_leaves_
     code, said = uninstall(m)
     assert code == 0 and said == [
         "1. the system: Windows, x64, run by an administrator", "2. the service Raqib2Agent: stopped",
+        "2. the engine's watch left nothing of the protected places: its feed kept no state",   # ADR-0014 I-2
         "3. no process of ours is left running (3 processes could not be read by this one, and are not counted)",
         "4. the service Raqib2Agent: stopped",
         "4. the service Raqib2Agent: removed, and asked again: not there (1060)",
@@ -371,7 +373,8 @@ def test_uninstall_stops_waits_then_removes_the_service_and_the_code_and_leaves_
     assert [call[1] for call in m.manager.calls][-2:] == ["stop", "delete"] and os.path.isdir(state)
     m.unread = 0
     code, said = uninstall(m, "--purge")
-    assert code == 0 and said[1:5] == [
+    assert code == 0 and said[1:6] == [
+        "2. the engine's watch left nothing of the protected places: its feed kept no state",
         "3. no process of ours is left running", "4. the service Raqib2Agent: not there (1060)",
         "5. the code's folder %s: not there" % program, "6. the state's folder %s: removed (--purge)" % state]
     assert not os.path.lexists(state)
@@ -504,3 +507,29 @@ def test_the_system_s_drive_is_read_by_the_system_s_call(monkeypatch):
                 wininstall.Machine.system_drive(None)
         else:
             assert wininstall.Machine.system_drive(None) == want
+
+
+
+def test_i2_uninstall_says_each_place_whose_entry_a_watch_that_could_not_close_may_leave_and_the_audit(tmp_path):
+    """ADR-0014 I-2 (P4.4b): after the service's stop - which asks its watch to end - what the Windows feed's own state
+    still names is said, by label and path, before anything of the state is removed; --purge says it removes it."""
+    state = str(tmp_path / "Raqib2")
+    host = os.path.join(service.engine_home(state), ".raqib", "host")
+    os.makedirs(host)
+    assert wininstall.watch_left(state, False) == [
+        "the engine's watch left nothing of the protected places: its feed kept no state"]
+    with open(os.path.join(host, service.WINDOWS_STATE_NAME), "w", encoding="ascii") as out:
+        json.dump({"v": 4, "audit": None, "audits_left": [], "entries": []}, out)
+    assert wininstall.watch_left(state, True) == [
+        "the engine's watch left nothing of the protected places: its feed's state names none"]
+    with open(os.path.join(host, service.WINDOWS_STATE_NAME), "w", encoding="ascii") as out:
+        json.dump({"v": 4, "audit": None, "audits_left": [{"before": 0, "set": 1, "at": "x"}], "entries": [
+            {"path": "C:\\Data\\Keys", "label": "keys"}]}, out)
+    assert wininstall.watch_left(state, True) == [
+        "the watch's audit entry may be left on the protected place \"keys\" (C:\\Data\\Keys): its watch did not take "
+        "it back",
+        "the audit of the file system may be left on: a watch that did not close is never undone (ADR-0014 C-3)",
+        "--purge removes the feed's state that names them: no later watch takes them back"]
+    with open(os.path.join(host, service.WINDOWS_STATE_NAME), "w", encoding="ascii") as out:
+        out.write("{")
+    assert "is NOT known" in wininstall.watch_left(state, False)[0]
