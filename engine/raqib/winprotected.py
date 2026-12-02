@@ -1510,7 +1510,8 @@ class Feed:
         path = place["path"]
         if drive_root(path):
             return self._set(place, A_ROOT)
-        if self.home and protected.at_home(plain(path), plain(self.home), windows=True):   # P4.3b (G-7)
+        if self.home and protected.at_home_resolved(plain(path), plain(self.home), windows=True, resolve=lambda p: (
+                plain(os.path.realpath(p)))):   # P4.3b (G-7); P4.4b (I-10): by what each resolves to, too
             return self._set(place, protected.WATCH_HOME)
         if share(path):
             return self._set(place, ON_A_SHARE % "a path of a server's")

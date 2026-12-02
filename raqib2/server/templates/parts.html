@@ -14,7 +14,7 @@
 <td>{% if r.broken %}<span class="state state-break">{{ w.STATES["break"] }}</span> <span class="why">{{ r.why }}</span>{% else %}<span class="quiet">{{ w.CONTINUES }}</span>{% endif %}</td>
 <td>{{ r.kind }}{% if r.alarm %} <span class="state state-alarm">{{ w.STATES["alarm"] }}</span>{% endif %}</td>
 <td>{% if r.severity %}<span class="sev sev-{{ r.tone }}">{{ r.severity }}</span>{% endif %}</td>
-<td class="mono">{{ r.rule }}{% if r.place %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ r.place }}</div>{% endif %}</td>
+<td class="mono">{{ r.rule }}{% if r.place %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ r.place }}</div>{% elif r.place_unbelieved %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ w.EVENT_PLACE_UNBELIEVED }}</div>{% endif %}</td>
 <td class="text">{{ r.summary }}{% if r.line %}<div class="raw"><span class="label">{{ w.LINE }}</span> <code>{{ r.line }}</code></div>{% endif %}</td>
 <td class="mono text">{{ r.subject }}</td>
 <td class="time">{{ r.time }}</td>
@@ -50,4 +50,4 @@
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 {% endmacro %}
-{% macro places_cell(p, w) %}{% if p is none %}<span class="quiet">-</span>{% elif p.count %}<span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.places_unwatched_count(p.count) }}{% elif p.said is none %}<span class="state state-unsaid">{{ w.STATES["unsaid"] }}</span>{% elif p.named or p.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}{% endmacro %}
+{% macro places_cell(p, w) %}{% if p is none %}<span class="quiet">-</span>{% elif p.apart %}<span class="quiet">{{ p.apart }}</span>{% elif p.count %}<span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.places_unwatched_count(p.count) }}{% elif p.said is none %}<span class="state state-unsaid">{{ w.STATES["unsaid"] }}</span>{% elif p.named or p.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}{% endmacro %}

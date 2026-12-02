@@ -37,6 +37,8 @@
 <h2>{{ w.GROUP_MEMBERS }}</h2>
 <p class="aside">{{ w.POLICY_STATES_SAID }}</p>
 {% if unwatched %}<p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.group_unwatched(unwatched, counted) }}</p>{% endif %}
+{% if apart %}<p class="notice calm">{{ w.fleet_apart(apart) }}</p>{% endif %}
+<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>
 {% if members %}
 <table class="accounts members">
 <thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th></tr></thead>
@@ -112,15 +114,11 @@
 <div class="card">
 <h2>{{ w.PLACE_CONFIRM }}</h2>
 <p class="aside">{{ w.PLACE_CONFIRM_SAID }}</p>
-<p class="mono">{{ confirm.said }}</p>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="{{ confirm.act }}">
 <input type="hidden" name="confirm" value="{{ confirm.value }}">
-<input type="hidden" name="label" value="{{ confirm.label }}">
-<input type="hidden" name="system" value="{{ confirm.system }}">
-<input type="hidden" name="path" value="{{ confirm.path }}">
-<input type="hidden" name="names" value="{{ confirm.names }}">
+{% for name, value in confirm.fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
 <label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off" value="{{ confirm.reason }}"></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
@@ -130,7 +128,9 @@
 {% endif %}
 <div class="card">
 <h2>{{ w.PLACE_ADD }}</h2>
-{% if not places and unsaid %}<p class="notice alarm">{{ w.places_first_asks(unsaid) }}</p>{% endif %}
+{% if not places and unsaid %}<p class="notice alarm">{{ w.places_first_says(unsaid) }}</p>{% endif %}
+<p class="aside">{{ w.LABELS_MARKS_SAYS }}</p>
+<p class="aside">{{ w.PLACE_LABEL_CHANGE_SAYS }}</p>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="place-add">

@@ -71,12 +71,14 @@ at growing waits and never stands (policy_fault, C-8); the record of refusals is
 minute parts two policies taken (C-6); a death found at the policy's stop is a death (C-7).
 
 The service writes its word to its file SERVICE at least every KEEP_EVERY seconds, so that `raqib2 agent status`
-can say its age and hold an old word as not known. At its own stop (SIGTERM, SIGINT or SIGHUP) the supervisor
-stops its child - SIGTERM to that one process, and SIGKILL to it after STOP_WAIT seconds - and says so: on its
-output, in its file, and in its last beat as a gap of the kind "service stopped". It never judges, and stops
-nothing but its own child (D-1). On Windows (ADR-0010 C-5) a service has no console, so the child cannot be asked to
-end as a person's interrupt asks it: terminate() is there the system's hard end (TerminateProcess), the engine's run
-cut, not closed, and the words say so. Not enrolled, it runs the engine all the same (the engine's file is the queue).
+can say its age and hold an old word as not known. At its own stop (SIGTERM, SIGINT or SIGHUP; on Windows the
+system's Stop) and at each policy taken, the supervisor stops its child (end_child, ADR-0014 I-2): it first ASKS it to
+end - a file in the watch's own home naming its process number, and on POSIX SIGTERM to that one process beside it -
+and waits ASK_WAIT seconds for it to close its feeds as at a person's interrupt; only past that is it ended hard
+(SIGKILL; on Windows the system's hard end, TerminateProcess, ADR-0010 C-5 now the last resort: the engine's run cut,
+not closed, and what it may leave said). It says so: on its output, in its file, and in its last beat as a gap of the
+kind "service stopped". It never judges, and stops nothing but its own child (D-1). Not enrolled, it runs the engine
+all the same (the engine's file is the queue).
 
 now(), mono() and sleep() are replaced by a test, with a child of the tests' own.
 """
@@ -174,7 +176,16 @@ WHOLE = re.compile(r"[A-Za-z]:\\[^\"%*?<>|/:]*\Z")   # a whole path of a drive, 
 PLAIN = re.compile(r"[A-Za-z0-9.;_-]{1,200}\Z")
 SYSTEM_NAMES = (("SystemRoot", WHOLE), ("SystemDrive", re.compile(r"[A-Za-z]:\Z")), ("ProgramData", WHOLE),
                 ("windir", WHOLE), ("ComSpec", WHOLE), ("PATHEXT", PLAIN))
-STOP_WAIT = 20                 # seconds a child is given to end after SIGTERM, at the supervisor's stop
+STOP_WAIT = 20                 # seconds a child ended hard is waited for, to be seen ended (and on POSIX: SIGKILL's)
+# ADR-0014 I-2 (P4.4b): at every stop the watch is first asked to end - by a file in its own home (the service's
+# closed state) naming its process number, which it looks at every half second (the engine's host.POLL_SECONDS)
+# between its ticks, and on POSIX by SIGTERM beside it - and waited for within ASK_WAIT seconds, in which it closes
+# its feeds as at a person's interrupt. Only past that is it ended hard. On Windows the whole of a Stop stays inside
+# the wait the service tells the system (winsvc.STOP_WAIT_HINT, 60 s): ASK_WAIT 25 + STOP_WAIT 20 + a last pass of the
+# sender PASS_MOST 10 = 55 s.
+ASK_NAME = "stop-asked.json"   # the engine's own name of the asking (raqib.host.STOP_ASKED_NAME; a test holds them)
+ASK_WAIT = 25
+WINDOWS_STATE_NAME = "protected-windows.json"   # the Windows feed's own state (raqib.winprotected.STATE_NAME)
 BATCHES = 20                   # the batches of one pass of the sender
 PASS_MOST = 10                 # A-3: seconds a pass of the sender lasts at most before it ends
 UNENROLLED_LOOK = 10           # seconds between two looks at a home that is not enrolled
@@ -352,6 +363,64 @@ def engine_events(home):
 def engine_state(home):
     """The engine's own state under its home, with its heartbeat: HOME/.raqib/host/rounds.jsonl.watch.json."""
     return os.path.join(engine_home(home), *STATE_PARTS)
+
+
+def ask_path(home):
+    """ADR-0014 I-2: the asking of a stop, in the watch's own home: HOME/.raqib/host/stop-asked.json."""
+    return os.path.join(engine_home(home), ".raqib", "host", ASK_NAME)
+
+
+def asked_end(home, pid):
+    """ADR-0014 I-2: the watch of process number pid asked to end - the asking written whole, the agent's own and
+    closed, in the watch's own home (made closed where it is not there). None, or the words of why it could not be."""
+    folder = os.path.dirname(ask_path(home))
+    try:
+        if not os.path.lexists(folder):
+            os.makedirs(folder, 0o700)
+        agent.write_private(ask_path(home), json.dumps({"v": 1, "pid": int(pid)}, sort_keys=True).encode("ascii"))
+    except OSError as exc:
+        return "the asking could not be written (%s)" % type(exc).__name__
+    return None
+
+
+def ask_cleared(home):
+    """ADR-0014 I-2: an asking left by an earlier run, removed before a watch starts, so that it never ends one that
+    nobody asked: the words of what was removed, or None."""
+    path = ask_path(home)
+    if not os.path.lexists(path):
+        return None
+    try:
+        os.remove(path)
+    except OSError as exc:
+        return ("an asking of a stop left by an earlier run (%s) could NOT be removed before the watch starts (%s); "
+                "the watch itself does not obey one that names another process" % (path, type(exc).__name__))
+    return "an asking of a stop left by an earlier run (%s) was removed before the watch starts" % path
+
+
+def left_on_windows(home):
+    """ADR-0014 I-2: what a watch ended hard may have left on the machine, read from the Windows feed's own state
+    (its entries not taken back, its claim on the audit): words, by the places' labels alone."""
+    path = os.path.join(engine_home(home), ".raqib", "host", WINDOWS_STATE_NAME)
+    try:
+        with open(path, "rb") as handle:
+            doc = json.loads(handle.read(STATE_MOST + 1).decode("ascii"))
+    except FileNotFoundError:
+        return "nothing of the protected places is left on the machine by its feed's own state (none there)"
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as exc:
+        return ("what it set of the protected places on the machine is not known: its feed's state could not be read "
+                "(%s)" % type(exc).__name__)
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    labels = sorted({str(e.get("label")) for e in entries or () if isinstance(e, dict)})
+    claims = ([doc.get("audit")] if isinstance(doc, dict) and doc.get("audit") else []) + list(
+        (doc.get("audits_left") or []) if isinstance(doc, dict) else [])
+    said = []
+    if labels:
+        said.append("the watch's audit entry may be left on the protected place(s) %s (the next watch takes back "
+                    "those no longer named)" % ", ".join('"%s"' % label for label in labels))
+    if claims:
+        said.append("the audit of the file system may be left on: a watch that did not close is never undone "
+                    "(ADR-0014 C-3)")
+    return "; ".join(said) or "nothing of the protected places is left on the machine by its feed's own state"
 
 
 def read_state(path):
@@ -567,6 +636,7 @@ class Supervisor:
         # placing completed, carried through a return to the catalog; E-4: the waits after a fault, each word's own
         self.folder_wrong, self.owed, self.faults, self.folder_another = None, None, {}, None
         self.folder_not_policy = None   # ADR-0014 B-0: the same saying in words of its own
+        self.ask_by_signal = not HARD_END   # ADR-0014 I-2: on POSIX SIGTERM asks beside the file (a test sets it)
         self.load_policy()
 
     # what it says
@@ -1109,6 +1179,9 @@ class Supervisor:
 
     def start(self):
         self.restart_at, self.waiting_said, self.beating = None, False, None
+        stale = ask_cleared(self.home)   # ADR-0014 I-2: an asking of an earlier run never ends this watch
+        if stale is not None:
+            self.say(stale)
         version, command = self.version_of(), self.command
         if version != carried.VERSION:   # A-8: said at each start, never refused
             if command[-len(RECORD_FLAG):] == list(RECORD_FLAG):   # B-6: an engine not carried may not know it
@@ -1235,32 +1308,54 @@ class Supervisor:
         return found
 
     def end_child(self):
-        """At the supervisor's stop: its own child alone, SIGTERM and then SIGKILL past STOP_WAIT."""
+        """ADR-0014 I-2 (P4.4b): at every stop of the watch - a policy taken, the service's Stop (an uninstall's and an
+        upgrade's among them) - its own child alone, first ASKED to end: the asking written in its own home, naming its
+        process number (asked_end), and on POSIX SIGTERM beside it; then waited for within ASK_WAIT seconds, in which
+        it closes its feeds as at a person's interrupt (on Windows each place's entry taken back, the audit put back
+        where it is the run's to put back). Only past that bound is it ended hard - on Windows by the system's hard end
+        (ADR-0010 C-5, now the last resort), on POSIX by SIGKILL - and that is said, with what it may leave on the
+        machine (left_on_windows; on POSIX the protected places' marks are its helper's own and end with it, read and
+        not measured). The words returned are said by the caller in a line and in the gap it sends."""
         if self.child is None:
             return "the engine's watch was not running"
         child, self.child = self.child, None
         if child.poll() is not None:
             words = "the engine's watch had %s" % ended_words(child.returncode)
-        elif HARD_END:   # ADR-0010 C-5: on Windows terminate() is the system's hard end (TerminateProcess)
-            child.terminate()
-            deadline = self.mono() + STOP_WAIT
-            while child.poll() is None and self.mono() < deadline:
-                self.sleep(0.1)
-            self.unended = child.poll() is None   # D-2: a hard end not seen ends the service with a failure
-            words = ("the engine's watch was ended by the system's hard end (TerminateProcess): a service has no "
-                     "console to ask it to end as a person's interrupt does, so its run was cut, not closed%s" % (
-                         "" if not self.unended else "; it was NOT seen ended in %d s" % STOP_WAIT))
         else:
-            child.terminate()
-            deadline = self.mono() + STOP_WAIT
+            not_asked = asked_end(self.home, child.pid)
+            if self.ask_by_signal and not HARD_END:
+                child.terminate()   # POSIX: SIGTERM, the asking it always had, beside the file
+            deadline = self.mono() + ASK_WAIT
             while child.poll() is None and self.mono() < deadline:
                 self.sleep(0.1)
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-                words = "the engine's watch did not end in %d s after SIGTERM, and was killed" % STOP_WAIT
+            if child.poll() is not None:
+                words = ("the engine's watch was asked to end and ended within %d s, its feeds closed as at a person's "
+                         "interrupt: it %s%s" % (ASK_WAIT, ended_words(child.returncode),
+                                                 "" if not_asked is None else " (%s)" % not_asked))
+            elif HARD_END:   # ADR-0010 C-5, the last resort: on Windows terminate() is the system's hard end
+                child.terminate()
+                deadline = self.mono() + STOP_WAIT
+                while child.poll() is None and self.mono() < deadline:
+                    self.sleep(0.1)
+                self.unended = child.poll() is None   # D-2: a hard end not seen ends the service with a failure
+                words = ("the engine's watch was asked to end and did NOT end within %d s%s: it was ended by the "
+                         "system's hard end (TerminateProcess), its run cut, not closed: %s%s" % (
+                             ASK_WAIT, "" if not_asked is None else " (%s)" % not_asked, left_on_windows(self.home),
+                             "" if not self.unended else "; it was NOT seen ended in %d s" % STOP_WAIT))
             else:
-                words = "the engine's watch was stopped: it %s" % ended_words(child.returncode)
+                child.kill()
+                try:
+                    child.wait(STOP_WAIT)
+                except subprocess.TimeoutExpired:
+                    self.unended = True
+                words = ("the engine's watch was asked to end and did NOT end within %d s%s: it was killed (SIGKILL), "
+                         "its run cut, not closed: the protected places' marks are its helper's own, which ends with "
+                         "it (read, not measured)%s" % (ASK_WAIT, "" if not_asked is None else " (%s)" % not_asked,
+                                                       "" if not self.unended else "; it was NOT seen ended in %d s" %
+                                                       STOP_WAIT))
+        left = ask_cleared(self.home)   # an asking the watch did not take is never left for the next
+        if left is not None and "could NOT" in left:
+            words += "; " + left
         self.down_since = self.now()
         return words
 

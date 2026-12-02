@@ -285,26 +285,43 @@ def words(text, most=300):
 LABEL_MARKS = " -_."   # P4.3b (ADR-0014 G-8): what a label holds beside letters and digits of any script
 
 
+MARKS_RUN_MAX = 4   # P4.4b (ADR-0014 I-6): the marks that join a letter, in one run directly after a letter, at most
+# P4.4b (I-6): marks that show nothing - the selectors of a variant (U+FE00..U+FE0F, U+E0100..U+E01EF) and the joiner
+# of graphemes (U+034F) - are of the category Mn and are refused: two labels would look alike and be two places
+SHOWS_NOTHING = frozenset([0x034F] + list(range(0xFE00, 0xFE10)) + list(range(0xE0100, 0xE01F0)))
+
+
 def _joins(c):
     """P4.4 (ADR-0014 H-0): whether c is a mark that joins a letter - of a Unicode category of combining marks (Mn,
-    Mc, Me), which some scripts cannot be written without."""
-    return unicodedata.category(c)[0] == "M"
+    Mc, Me), which some scripts cannot be written without - and (P4.4b, I-6) one that shows something."""
+    return unicodedata.category(c)[0] == "M" and ord(c) not in SHOWS_NOTHING
 
 
 def label_problem(label):
     """Why `label` is not a place's label, or None: 1 to LABEL_MAX characters; P4.3b (G-8): letters and digits of any
     script (a letter: a character of a Unicode category L*; a digit: of Nd), spaces, hyphens, underscores and full
-    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end; P4.4 (H-0):
-    and a mark that joins a letter (_joins) directly after a letter, never elsewhere - not first, not after a digit,
-    a space, a sign or another mark. Pure: the console and every endpoint judge a label alike."""
+    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end; P4.4 (H-0),
+    P4.4b (I-6): and a run of at most MARKS_RUN_MAX marks that join a letter (_joins) directly after a letter, never
+    elsewhere - not first, not after a digit, a space or a sign; no mark that shows nothing; and the label in its
+    composed form (Unicode's NFC), so that nothing is changed silently on an endpoint: the console composes what is
+    typed before it is judged. Pure: the console and every endpoint judge a label alike."""
     if not isinstance(label, str) or not label or len(label) > LABEL_MAX:
         return "a label is text of 1 to %d characters" % LABEL_MAX
-    if label != label.strip() or not all(c in LABEL_MARKS or unicodedata.category(c)[0] == "L" or
-                                         unicodedata.category(c) == "Nd" or
-                                         (_joins(c) and i > 0 and unicodedata.category(label[i - 1])[0] == "L")
-                                         for i, c in enumerate(label)):
-        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, a mark that"
-                " joins a letter directly after a letter, and no space at either end")
+    run, after_letter, good = 0, False, label == label.strip()
+    for c in label:
+        category = unicodedata.category(c)
+        if category[0] == "M":
+            run += 1
+            good = good and _joins(c) and after_letter and run <= MARKS_RUN_MAX
+            continue
+        run, after_letter = 0, category[0] == "L"
+        good = good and (c in LABEL_MARKS or category[0] == "L" or category == "Nd")
+    if not good:
+        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, a run of at"
+                " most %d marks that join a letter directly after a letter (none that shows nothing), and no space at"
+                " either end" % MARKS_RUN_MAX)
+    if unicodedata.normalize("NFC", label) != label:
+        return "a label is in its composed form (Unicode NFC): the console composes what is typed"
     return None
 
 
@@ -328,7 +345,8 @@ PATH_TEXT = "a path is text of UTF-8, strictly (a lone surrogate is not)"
 # P4.3b (ADR-0014 G-7): what may not be named, judged purely on any system: the root of a file system; on Linux the
 # kernel's own trees and what is in them; on Windows a drive's root and a share's, and the system's own folder of any
 # drive and what is in it (the system's folder named as the system names it, \Windows; not measured where another
-# drive or another name holds it)
+# drive or another name holds it). P4.4b (ADR-0014 I-10): on Linux the root of a file system mounted other than the
+# first is not refused by name (a pure judging does not know the mounts); it is said among what is not covered
 KERNEL_TREES = ("/proc", "/sys", "/dev")
 WINDOWS_SYSTEM = "windows"
 NOT_A_ROOT = "a path names no file system's root (the watch would hold every open of the system)"
@@ -508,6 +526,19 @@ def at_home(path, home, windows=False):
     else:
         a, b = path.rstrip("/") + "/", home.rstrip("/") + "/"
     return a.startswith(b) or b.startswith(a)
+
+
+def at_home_resolved(path, home, windows=False, resolve=None):
+    """P4.4b (ADR-0014 I-10): at_home by the names as given, or by what each resolves to - links followed, and on
+    Windows a short name made long, by the system's own os.path.realpath - for this comparison alone: nothing is
+    opened or marked by it. A name that cannot be resolved is compared as given."""
+    if at_home(path, home, windows):
+        return True
+    resolve = os.path.realpath if resolve is None else resolve
+    try:
+        return at_home(resolve(path), resolve(home), windows)
+    except (OSError, ValueError):
+        return False
 
 
 def places_line(places):
@@ -1684,7 +1715,7 @@ class Feed:
             self.gone = [label for label, _ in before]
         self.problem = problem
         self.places = places if problem is None else []
-        home = [p for p in self.places if self.home and at_home(p["path"], self.home)]   # G-7: never to the helper
+        home = [p for p in self.places if self.home and at_home_resolved(p["path"], self.home)]   # G-7, I-10
         handed = [p for p in self.places if p not in home]
         if handed:
             self.line, kept, self.left = places_line(handed)

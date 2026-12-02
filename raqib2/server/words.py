@@ -1805,9 +1805,13 @@ PLACE_COST_SAYS = (
     "What watching costs: every open of a busy place reaches the endpoint's service; on Windows each is a line of the "
     "Security log, which fills the sooner. Not measured.")
 PLACE_WINDOWS_SAYS = (
-    "On Windows: the machine's own audit of its file system is turned on where a place is protected (and turned off "
-    "again by the watch only where it was the one that turned it on), and for the moment the watch sets or removes its "
-    "entry on a place, another program's open of that place may be refused by the system.")
+    "On Windows: the machine's own audit of its file system is turned on where a place is protected. At every stop of "
+    "the service's watch - a policy taken, the service's Stop, an upgrade or an uninstall - the watch is first asked to "
+    "end, and then takes its entry back from each place and puts the audit back as it found it, where that run was "
+    "the one that turned it on. A watch that does not end within 25 s of being asked is ended hard: then its entry may "
+    "be left on a place and the audit left on (the next watch takes back an entry it no longer names, never the "
+    "audit), and that is said. For the moment the watch sets or takes back its entry - at its start and at each stop - "
+    "another program's open of that place may be refused by the system.")
 PLACE_SYSTEMS_SAYS = (
     "A place is a whole path of Linux or of Windows: an endpoint watches those of its own system and passes over the "
     "others, said by their count; macOS is not watched (D-18). Taking a place away, or letting the names inside it "
@@ -1817,13 +1821,18 @@ PLACE_HELD = ("This policy names a protected place of that label on that system 
 PLACE_NOT_HELD = "This policy names no such protected place; nothing was changed."
 PLACE_NAMES_WRONG = "Whether the names inside it leave the machine: kept, or leave. Nothing was kept."
 PLACE_CONFIRM = "Protect it all the same"
-PLACE_CONFIRM_SAID = ("The act asks your confirmation, above. Give it here: the place below, as it was given, is "
-                      "protected all the same.")
+PLACE_CONFIRM_SAID = ("The act asks your confirmation, above. Give it here: the same act, as it was given, is done "
+                      "all the same.")
 
 
 def place_hole_gone(label, system):
     """A protected place taken away, said among what a change turns off or removes (decision 5)."""
     return "the protected place \"%s\" (%s)" % (label, system)
+
+
+def place_hole_path(label, system, path):
+    """P4.4b (ADR-0014 I-3): a place's whole path changed - the watch of the old path ends."""
+    return "the watch of the protected place \"%s\" (%s) at its old path %s" % (label, system, path)
 
 
 def place_hole_names(label, system):
@@ -1916,3 +1925,72 @@ def record_trust_let_go(way, since, marks):
     return ("a trust kept let go: %s, handed since %s%s; the endpoints enrolled under it are no longer counted when a "
             "new certificate is judged" % (TRUST_WAYS[way], since, (" (certificates %s)" % ", ".join(marks)) if marks
                                            else ""))
+
+
+
+# --- ADR-0014 Amendment I (P4.4b) -----------------------------------------------------------------------------------
+def place_under_refused(word):
+    """I-4: a place the policy in force names, on an endpoint that refused that very policy."""
+    return "not watched there: it refused the policy in force %s, which names this place" % word
+
+
+def place_under_other(held, word):
+    """I-4: a place the policy in force names, on an endpoint that holds another."""
+    return "not watched there under the policy in force %s: it holds %s" % (word, held or "no policy it said")
+
+
+def places_apart_says(system):
+    """I-5: an endpoint of a system no place can be named for."""
+    return ("Its system, as it said it: %s. No place can be named for it (a place is a whole path of Linux or of "
+            "Windows; macOS is D-18): its group's places are passed over for it, and it is counted apart." % system)
+
+
+def fleet_apart(count):
+    return ("%d endpoint%s of a system no place can be named for (macOS: D-18): %s places passed over, counted apart."
+            % (count, "" if count == 1 else "s", "its" if count == 1 else "their"))
+
+
+PLACES_COUNTS_SAID = ("The counts of places not watched are read from what each endpoint said, at each view of this "
+                      "page; their cost on a large fleet is not measured.")
+
+
+def places_first_says(count):
+    """I-8 (F-11): before any act - the group has no place yet, and endpoints that have not said their places."""
+    return ("This group names no protected place yet, and %d of its endpoints %s not said %s places: an agent before "
+            "0.20.0 says nothing of them, and refuses the whole of a policy that names a place - its rules with it. "
+            "Adding the first place asks you to confirm it." % (count, "has" if count == 1 else "have",
+                                                                 "its" if count == 1 else "their"))
+
+
+def labels_marks_asks(count, labels):
+    """I-6: before a label that holds a mark that joins a letter is kept."""
+    return ("The label%s %s hold%s a mark that joins a letter, and %d of this group's endpoints run an engine before "
+            "0.19.0+r2.5 (or one not known to take such a label): each refuses the whole of a policy that holds such a "
+            "label - its rules with it - and keeps the one it held, until it is installed anew. Nothing was kept: "
+            "confirm it below to go on." % ("" if len(labels) == 1 else "s", ", ".join('"%s"' % l for l in labels),
+                                             "s" if len(labels) == 1 else "", count))
+
+
+LABELS_MARKS_SAYS = ("A label may hold, directly after a letter, a run of at most four marks that join it (as some "
+                     "scripts are written); it is kept in its composed form (Unicode NFC) - what is typed is composed "
+                     "first - and marks that show nothing are refused. An endpoint whose engine is before 0.19.0+r2.5 "
+                     "refuses the whole of a policy that holds such a label: the page counts them and asks.")
+PLACE_LABEL_CHANGE_SAYS = ("A place's label is not changed in place: add the place anew under its new label first, then "
+                           "take the old one away - the other way round leaves a moment in which neither is watched.")
+EVENT_PLACE_UNBELIEVED = "a place whose label could not be believed"
+TRUST_IN_FORCE_MARK = "the trust handed to new machines now"
+
+
+def trust_let_go_asks(count):
+    """I-7: letting a kept trust go asks the confirmation setting a trust asks, with the count of endpoints."""
+    return ("A trust kept is let go: the %d endpoints enrolled may hold it, and those enrolled under it are no longer "
+            "counted when a new certificate is judged - a certificate it does not cover is no longer asked about for "
+            "them, and they may not hear this console after it changes. Nothing was changed: confirm it below to go "
+            "on." % count)
+
+
+def move_unsaid_says(groups):
+    """I-7: moving an endpoint that does not say its places into a group whose policy names places."""
+    return ("It says nothing of its protected places: an agent before 0.20.0 refuses the whole of a policy that names "
+            "a place, its rules with it. %d of the groups offered name places: %s." % (
+                len(groups), ", ".join(groups) or "none"))

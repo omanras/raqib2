@@ -293,11 +293,26 @@ def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_ba
                "met": [{"name": windows_rig.UNHELD[0][0], "exit": 0, "words": "", "pid": 300, "back": True},
                        {"name": windows_rig.UNHELD[1][0], "exit": 0, "words": "", "pid": 301, "back": None}]}
               for when, _where in windows_rig.WHEN_UNHELD]
-    out = "\n".join(json.dumps(s) for s in [before, renames, put] + acts + unheld + [closed]) + "\nnot a step\n"
+    # I-9 (P4.4b): a reading said and NOT held - an open for writing closed with nothing written, after the acts
+    assert [r[2:] for r in windows_rig.READINGS] == [("place before", "written")]
+    assert "write" not in windows_rig.READINGS[0][1] and "'ab'" in windows_rig.READINGS[0][1]
+    reading = dict(acts[2], name=windows_rig.READINGS[0][0], pid=150, lines=[dict(acts[2]["lines"][0], pid=150,
+                                                                                done="read, written")])
+    out = "\n".join(json.dumps(s) for s in [before, renames, put] + acts + [reading] + unheld + [closed]) + (
+        "\nnot a step\n")
     said = windows_rig.fifth_read(windows_rig.program_steps(out))
-    assert len(said) == 6 + len(windows_rig.ACTS) + 6 and all(good for _w, _s, good in said), said
+    assert len(said) == 6 + len(windows_rig.ACTS) + len(windows_rig.READINGS) + 6 and all(
+        good for _w, _s, good in said), said
+    told = said[5 + len(windows_rig.ACTS)]
+    assert "NOT held (I-9)" in told[0] and told[1].endswith("; it says written") and told[2] is True
+    for unwritten in (dict(reading, lines=[dict(reading["lines"][0], done="read")]), dict(reading, lines=[])):
+        got = windows_rig.fifth_read([before, renames, put] + acts + [unwritten] + unheld + [closed])
+        assert got[5 + len(windows_rig.ACTS)][1].endswith("it does NOT say written")
+        assert got[5 + len(windows_rig.ACTS)][2] is True   # never held: a reading
+    unread = windows_rig.fifth_read([before, renames, put] + acts + unheld + [closed])   # its step never said
+    assert "NOT told" in unread[5 + len(windows_rig.ACTS)][1] and unread[5 + len(windows_rig.ACTS)][2] is True
     # F-2 (P4.2d): where the watch does not hold the place, a rename and an open that shares nothing NOT refused
-    at = 5 + len(windows_rig.ACTS)
+    at = 5 + len(windows_rig.ACTS) + len(windows_rig.READINGS)
     assert [w.split(",")[0] for w, _s, _g in said[at:at + 6]] == [
         "a rename of the place itself", "an open of the place that shares nothing", "what the watch then says of the"
         " place"] * 2
@@ -435,8 +450,45 @@ def test_the_rig_s_sixth_part_reads_a_place_from_what_the_endpoint_said_and_the_
     assert not windows_rig.entry_read(before, dict(before, protected=True), False)
     assert not windows_rig.entry_read(None, now, True) and windows_rig.lists_of("nothing") is None
     assert "own entries 0243" in windows_rig.entries_said(before)
+    # I-8 (P4.4b): the endpoint's page itself, as the console renders it to its administrator signed in
+    from raqib2.server import store
+    s = store.make("sqlite:///" + (tmp_path / "store.db").as_posix())
+    try:
+        code, password = "a made-up one-time code of the rig's test", "a made-up password of the rig's test"
+        s.tenant_add(store.new_tenant_id(), windows_rig.ORGANISATION, web.now(), code=store.digest_of(code))
+        salt = "0f" * web.SALT_BYTES
+        tenant = s.first_run_take(store.digest_of(code), "rig-admin", web.kdf(), salt, web.password_digest(
+            password, salt), web.now(), ("rig-admin", "first run"))["tenant"]
+        name = "rig-endpoint.example"
+        s.endpoint_heard(tenant, name, "0.19.0+r2.5", "none", [], web.now(), places={"places": [
+            {"label": label, "state": "watched", "why": None, "cut": False}], "more": 0, "other": 0})
+        text, why = windows_rig.endpoint_page(s, tenant, name, password)
+        assert why is None and windows_rig.page_row(text, label) == [label, "WATCHED", ""], why
+        assert windows_rig.page_row(text, label, "places-unwatched") is None
+        assert windows_rig.page_row(text, "another") is None and windows_rig.page_row(None, label) is None
+        assert windows_rig.endpoint_page(s, tenant, name, "not it")[0] is None   # the sign-in refused: said
+        assert windows_rig.endpoint_page(s, tenant, name, None) == (
+            None, "no administrator's password: the page is not read")
+    finally:
+        s.close()
     if os.name == "nt":   # there the program reads the machine's lists: the rig alone runs it, as the administrator
         return
     done = subprocess.run([sys.executable, "-I", "-c", windows_rig.LISTS_PROGRAM, os.path.join(ROOT, "engine"),
                            str(tmp_path)], capture_output=True, text=True, timeout=60)
     assert done.returncode != 0 and windows_rig.lists_of(done.stdout) is None   # off Windows: no reading, said
+
+
+def test_each_file_collected_as_root_alone_is_in_the_tree_and_holds_no_skip():
+    """ADR-0014 I-1 (P4.4b): a test that can only run as root is in a file of the gate's list ROOT_ALONE - collected
+    as root on Linux alone, run by the workflow as root in a step of its own - and holds no skip: where it cannot run
+    it is not collected, and the gate says so."""
+    import gate
+    assert gate.ROOT_ALONE
+    for path in gate.ROOT_ALONE:
+        with open(os.path.join(ROOT, *path.split("/")), encoding="ascii") as handle:
+            text = handle.read()
+        for word in ("skip", "importorskip", "xfail"):
+            assert word not in text.replace("holds no skip", ""), (path, word)
+        assert "def test_" in text, path
+        with open(os.path.join(ROOT, ".github", "workflows", "gate.yml"), encoding="ascii") as handle:
+            assert "-rs %s" % path in handle.read(), path   # the workflow's step runs it, as root

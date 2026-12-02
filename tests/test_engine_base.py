@@ -26,6 +26,7 @@ R3 = "Raqib 2, ADR-0014 decision 4 (P4.2): "   # the third count's, each with wh
 R4 = "Raqib 2, ADR-0014 E-2 (P4.3): "   # the fourth count's: the names inside a place kept on the machine
 R4b = "P4.3b (ADR-0014 G): "   # its fixes, in the same count
 R5 = "P4.4 (ADR-0014 C-9, H-0): "   # the fifth count's: one vocabulary of what was done; a label's joining marks
+R5b = "P4.4b (ADR-0014 I): "   # its fixes, in the same count
 # The files of the base this repository has changed, each with the ADR that names the change.
 CHANGED = {
     "engine/raqib/__init__.py": "ADR-0006 decision 3: the version says the base and this repository's count",
@@ -38,7 +39,9 @@ CHANGED = {
                             " over, its user's own), never sent, its counts said; " + R4b + "nothing said of the"
                             " places made from an error's own text, the record judged on Windows by the feed and a cut"
                             " line ended; " + R5 + "the words of what is judged of a protected place in the one"
-                            " vocabulary of both systems",
+                            " vocabulary of both systems; " + R5b + "I-2: the watch asked to end by its service - a"
+                            " file in its own home naming its process number, looked at between its ticks, a stale one"
+                            " removed and said - and ended as at a person's interrupt, its feeds closed",
     "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
     "engine/raqib/event.py": "ADR-0006 decision 3 and B-4: the version of this build read as its base's numbers",
     "engine/tests/fixtures/rules/generate.py": R + "the two rules' fixtures written by the generator; " + R4 +
@@ -51,7 +54,8 @@ CHANGED = {
     "engine/tests/test_event.py": R + "B5's table holds the two rules' ATT&CK ids",
     "engine/tests/test_field_run.py": R + "the catalog's kinds counted with the two signatures",
     "engine/tests/test_libraries.py": R + "the helper's load of the program's own symbols held, and its tables; " +
-    R3 + "the Windows feed's loader of advapi32 and kernel32 held in the tables, as the scan finds it",
+    R3 + "the Windows feed's loader of advapi32 and kernel32 held in the tables, as the scan finds it; " + R5b +
+    "I-2: the watch's Running given the asking beside its environment, the statement held as it now is",
     "engine/tests/test_own_env.py": R3 + "the Security log's reading (wevtutil) among the starts that name their"
     " environment",
     "engine/tests/test_winservice.py": R3 + "the drive's two calls declared by the Windows feed's own System too",
@@ -76,9 +80,12 @@ ADDED = {
     " alone; one reach one act; the program inside the place held back; roots, the kernel's trees and the system's"
     " folder refused; a label's letters; one strict encoding; a place of the watch's own home NOT protected; " + R5 +
     "the one vocabulary of what was done for both systems (VOCABULARY; Linux's DONE in it, each word once); a mark that"
-    " joins a letter taken in a label directly after a letter",
+    " joins a letter taken in a label directly after a letter; " + R5b + "I-6: a run of at most four such marks, the"
+    " label in its composed form (NFC), marks that show nothing refused; I-10: the watch's own home compared by what"
+    " it resolves to, and the root of another mounted file system said as not refused by name",
     "engine/raqib/rules/catalog/PROTECTED-PATH.yaml": R + "decision 6, the rule; " + R3 + "Windows' evasions; " +
-    R4 + "the line of names kept said, and its fixtures listed; " + R5 + "what was done said in the one vocabulary",
+    R4 + "the line of names kept said, and its fixtures listed; " + R5 + "what was done said in the one vocabulary; " +
+    R5b + "I-10: the root of another mounted file system, not refused by name, among its evasions",
     "engine/raqib/rules/catalog/PROTECTED-PATH-UNPLACED.yaml": R + "decision 6, the second rule; " + R3 +
     "Windows' evasions; " + R4 + "the line of names kept said, and its fixtures listed",
     "engine/raqib/winprotected.py": R3 + "the protected places on Windows: the audit, the entry, the log, the feed;"
@@ -86,7 +93,8 @@ ADDED = {
     "a place's names_leave carried on its reaches; " + R4b + "errors said by their kind alone, the program inside the"
     " place told, the watch's home and a file system not NTFS NOT protected, the places' marks with a cleared log, a"
     " claim not known not undone, a handle not given back said, the record judged; " + R5 + "what was done said in the"
-    " one vocabulary of both systems, by the kind of the thing the event names (an append a write, said once)",
+    " one vocabulary of both systems, by the kind of the thing the event names (an append a write, said once); " +
+    R5b + "I-10: the watch's own home compared by what it resolves to",
     "engine/tests/test_winprotected.py": R3 + "the units and the watch's side, the system passed in; " + R4 +
     "a Windows reach's line of names kept, and its record; " + R4b + "no name in what the watch writes, the count"
     " and the look made to fail; the four small things; the record judged; " + R5 + "the one vocabulary, by kind",
@@ -108,12 +116,16 @@ ADDED = {
     "engine/tests/test_protected.py": R + "the units, the kernel's side passed in; " + R4 + "the places' form with"
     " names_leave, and the line of names kept; " + R4b + "no error's text in a reason, one reach one act, the"
     " program's place, what may not be named, a label's letters, the watch's home; " + R5 + "the one vocabulary, and a"
-    " label's joining marks each way",
+    " label's joining marks each way; " + R5b + "a run of marks, the composed form and marks that show nothing each way;"
+    " a program not read held on a reach of a watched place",
     "engine/tests/test_protected_helper.py": R + "the real helper, as root where it can run; " + R5 + "its words of a"
     " rename in the one vocabulary",
     "engine/tests/test_protected_watch.py": R + "the watch's side: the placing, the lines, the rules, the holes; " +
     R4 + "the lines of no path, the watch's own record of the whole reach, its bound and its closing; " + R4b +
-    "the watch's home NOT protected, a cut line of the record ended",
+    "the watch's home NOT protected, a cut line of the record ended; " + R5b + "the watch's home reached by a link,"
+    " and no secret name in anything the host's watch writes or sends for the Linux feed",
+    "engine/tests/test_asked_stop.py": R5b + "I-2: the asking read, a stale one removed and said, and a real watch"
+    " ended by it as at a person's interrupt, with no signal",
 }
 # B-7: for each count of changes the engine's version says, the digests of the changed files at that count. A change
 # of an engine file is a new count: the version, this list and raqib2/engine.py move together.
@@ -169,7 +181,7 @@ HISTORY = [
      "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
      "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
     {"engine/raqib/__init__.py": "686ffc439acc23208f3006e218a263cf187fec75a65478d17662c1130eef15e4",
-     "engine/raqib/host.py": "99a9dd1cfef766e61e53982c6bc16191eb388d2445aff71d91d9676d25f3c4d3",
+     "engine/raqib/host.py": "8cf47bb1b35611252c3f0ae0bb2a81fd92acc46025e781e2472cba5c3ef4d0ae",
      "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
      "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",
      "engine/tests/fixtures/rules/generate.py": "1ad60f8bf80d765873ee76c317b78f0330be3dc43a48a5c4a5ad588310e7ad30",
@@ -177,7 +189,7 @@ HISTORY = [
      "engine/tests/test_behaviour_rules.py": "2b9467fba758bf70b8ffa0d043f090b533b1d670d48479f5a091699dabfcc383",
      "engine/tests/test_event.py": "1fb20f35a7afa49841ca6dbee7f77a4b81ee6bcd137c4b16f05ecaeaabc44c06",
      "engine/tests/test_field_run.py": "73e4ac0f576a313d5b7ed0662ab70073c59af0ebce1c21e351e83a6273d14066",
-     "engine/tests/test_libraries.py": "f6a3e51fc9ad36c03dc9fee076f2f06288b93624e28e961b0fa32998329d34a8",
+     "engine/tests/test_libraries.py": "70938e69ea65c27db3cb7d98a2e1dde466592264ba1d57e63a0005e321eecae2",
      "engine/tests/test_own_env.py": "8d995118096d2486c1fbdf38bc920d959be6346f158c67f8089c685d4977435b",
      "engine/tests/test_winservice.py": "ef33c1efb8e854be2184dc08b6f8220a2fa7f05d1dfc1b3da3f34c1a905e670f",
      "engine/tests/test_procevents.py": "b036d12c1fd929b6df28f13349f3e29ac98905fc70384426156bff63222960ea",

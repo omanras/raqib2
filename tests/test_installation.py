@@ -1463,9 +1463,14 @@ def test_b0_a_kept_trust_is_let_go_by_a_guarded_act_recorded_never_the_one_in_fo
         assert acted(c, act="trust", trust="store").status_code == 400   # past the bound: neither trust nor pair
         wrong = c.post("/installation", data={"form": form_of(page), "act": "letgo", "kept": ids[0], "mine": "no"})
         assert wrong.status_code == 403 and installation.settings_read(state)["handed"] == handed
-        got = acted(c, act="letgo", kept=ids[0])
+        asked = acted(c, act="letgo", kept=ids[0])   # I-7: with endpoints enrolled, the confirmation, their count
+        assert asked.status_code == 409 and words.trust_let_go_asks(1) in notice(asked)
+        assert installation.settings_read(state)["handed"] == handed   # nothing changed
+        got = c.post("/installation", data=form_as_given(asked, {"mine": PASSWORD}))   # the form as the page gives it
         assert got.status_code == 200 and words.TRUST_LET_GONE in notice(got)
         assert installation.settings_read(state)["handed"] == handed[1:]
+        again = c.post("/installation", data=form_as_given(asked, {"mine": PASSWORD}))   # good once
+        assert again.status_code in (400, 409) and installation.settings_read(state)["handed"] == handed[1:]
         record = [r["what"] for r in s.record(tenant)]
         assert words.record_trust_let_go("authority", handed[0]["since"], installation.entry_shown(
             handed[0])["marks"]) in record
@@ -1478,6 +1483,7 @@ def test_b0_a_kept_trust_is_let_go_by_a_guarded_act_recorded_never_the_one_in_fo
         installation.settings_write(state, dict(installation.DEFAULT, handed=[now_, handed[1]]))
         page = c.get("/installation").text
         assert KEPT_OPTION.findall(page) == [web.trust_kept_id(handed[1])]   # the one in force is not offered
+        assert "(%s)" % words.TRUST_IN_FORCE_MARK in html.unescape(page)   # I-8: marked in words of its own
         got = acted(c, act="letgo", kept=web.trust_kept_id(now_))
         assert got.status_code == 400 and words.TRUST_IN_FORCE in notice(got)
         installation.settings_write(state, dict(installation.DEFAULT, handed=[handed[1]]))

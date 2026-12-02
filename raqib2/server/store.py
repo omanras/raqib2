@@ -197,6 +197,7 @@ ANOTHER_SAID = ": changed by another ("
 # not_policy), which open truly; an agent of 0.20.0 said it in the words of rules changed by another, opening
 # NOT_POLICY_BEFORE (service.FOLDER_ANOTHER), and is read as saying the same. A test holds both to the agent's own.
 NOT_POLICY = "rules not the policy's"
+SAYING_CUT = 200   # ADR-0014 I-8 (F-13): a saying is one whether or not a beat cut it (agent.fitted cuts to 200)
 NOT_POLICY_SAID = "the rules in force are not the policy's: "
 NOT_POLICY_BEFORE = "brought to the catalog as it comes: NOT, for the engine's folder is not this service's own"
 ENDPOINT_CAUSED = (GAP, FILE, ELSEWHERE, BOUNDED, ANOTHER, NOT_POLICY)
@@ -2746,26 +2747,33 @@ class Store:
     @_guarded
     def places_overview(self, tenant, group=None, after=None, limit=BATCH):
         """ADR-0014 E-4, E-5, G-5 (P4.4): of the tenant's endpoints - of one of its groups where given - by name, after
-        the name given, at most limit: {name, group, os (the system it said of itself, or None), places (None where it
-        never said its places, or its last beat said no list of them; else what it last said, [{label, state, why,
-        cut}]), more, other} - from what each said, never from what the console sent."""
+        the name given, at most limit: {name, group, os (the system it said of itself, or None), engine (its engine's
+        version, as it said it), places (None where it never said its places, or its last beat said no list of them;
+        else what it last said, [{label, state, why, cut}]), more, other, held (P4.4b, I-4: the word of the policy it
+        says it holds; None where it says nothing of policies), refused (the word of a policy it says it refused)} -
+        from what each said, never from what the console sent."""
         _tenant(tenant), _limit(limit)
         if group is not None:
             _group(group)
         joined = ENDPOINTS.outerjoin(MEMBERS, and_(MEMBERS.c.tenant == ENDPOINTS.c.tenant,
                                                    MEMBERS.c.endpoint_key == ENDPOINTS.c.key)).outerjoin(
-            PLACES_SAID, and_(PLACES_SAID.c.tenant == ENDPOINTS.c.tenant, PLACES_SAID.c.endpoint_key == ENDPOINTS.c.key))
+            PLACES_SAID, and_(PLACES_SAID.c.tenant == ENDPOINTS.c.tenant, PLACES_SAID.c.endpoint_key == ENDPOINTS.c.key)
+        ).outerjoin(POLICY_SAID, and_(POLICY_SAID.c.tenant == ENDPOINTS.c.tenant,
+                                      POLICY_SAID.c.endpoint_key == ENDPOINTS.c.key))
         where = _by_name(ENDPOINTS, [ENDPOINTS.c.tenant == tenant], after)
         if group is not None:
             where.append(or_(MEMBERS.c.group_id.is_(None), MEMBERS.c.group_id == ALL) if group == ALL else
                          MEMBERS.c.group_id == group)
         with self._read() as c:
-            rows = list(c.execute(select(ENDPOINTS.c.name, ENDPOINTS.c.os, MEMBERS.c.group_id, PLACES_SAID.c.places,
-                                         PLACES_SAID.c.more, PLACES_SAID.c.other).select_from(joined).where(*where)
+            rows = list(c.execute(select(ENDPOINTS.c.name, ENDPOINTS.c.os, ENDPOINTS.c.engine, MEMBERS.c.group_id,
+                                         PLACES_SAID.c.places, PLACES_SAID.c.more, PLACES_SAID.c.other,
+                                         POLICY_SAID.c.takes, POLICY_SAID.c.word, POLICY_SAID.c.refused_word)
+                                  .select_from(joined).where(*where)
                                   .order_by(ENDPOINTS.c.name, ENDPOINTS.c.key).limit(limit)))
-        return [{"name": r.name, "group": r.group_id or ALL, "os": r.os,
+        return [{"name": r.name, "group": r.group_id or ALL, "os": r.os, "engine": r.engine,
                  "places": json.loads(r.places) if r.places is not None else None, "more": r.more or 0,
-                 "other": r.other or 0} for r in rows]
+                 "other": r.other or 0, "held": r.word if r.takes else None,
+                 "refused": r.refused_word if r.takes else None} for r in rows]
 
     @_guarded
     def endpoint_policy(self, tenant, name):
@@ -2918,8 +2926,8 @@ class Store:
             return
         refused = said["refused"]
         if refused is not None and (changed_by_another(refused["why"]) or not_the_policys(refused["why"])) and (
-                held is None or not held.takes or (held.refused_word, held.refused) != (refused["policy"],
-                                                                                         refused["why"])):
+                held is None or not held.takes or (held.refused_word, (held.refused or "")[:SAYING_CUT]) != (
+                    refused["policy"], refused["why"][:SAYING_CUT])):   # ADR-0014 I-8: once, judged on its cut form
             if not_the_policys(refused["why"]):   # ADR-0014 B-0: an alarm of its own, once each time said
                 self._said_not_policy(c, tenant, name, at, refused["why"])
             else:

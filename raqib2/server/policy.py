@@ -560,16 +560,19 @@ def off_rules(doc):
 
 def holes(before, after):
     """Decision 5: what a change makes a hole of - the rules it turns off and the added rules it takes away; ADR-0014
-    E-5 (P4.4): and each protected place it takes away, and each whose names it lets leave the machine where they
-    were kept (words.place_hole_*); a reason in words is required where it holds any, and its finding leaves with an
-    alarm."""
+    E-5 (P4.4): and each protected place it takes away, each whose whole path it changes (P4.4b, I-3: the old path's
+    watch ends as at a taking away), and each whose names it lets leave the machine where they were kept
+    (words.place_hole_*); a reason in words is required where it holds any, and its finding leaves with an alarm."""
     gone = {a["id"] for a in before["added"]} - {a["id"] for a in after["added"]}
     out = sorted(off_rules(after) - off_rules(before)) + sorted(gone)
     was, now = places_of(before), places_of(after)
     for key in [k for k in was]:   # in the order the document named them before
         if key not in now:
             out.append(words.place_hole_gone(key[1], key[0]))
-        elif not was[key]["names_leave"] and now[key]["names_leave"]:
+            continue
+        if was[key]["path"] != now[key]["path"]:   # P4.4b (I-3): the old path's watch ends as at a taking away
+            out.append(words.place_hole_path(key[1], key[0], was[key]["path"]))
+        if not was[key]["names_leave"] and now[key]["names_leave"]:
             out.append(words.place_hole_names(key[1], key[0]))
     return out
 

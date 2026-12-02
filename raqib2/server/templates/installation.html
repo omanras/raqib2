@@ -46,6 +46,7 @@
 {% if confirm.get("reached") %}<input type="hidden" name="reached" value="{{ confirm.get("reached") }}">{% endif %}
 {% if confirm.act in ("certificate", "pair") %}<label>{{ w.PAIR_CERTIFICATE }}<textarea name="certificate" rows="8" spellcheck="false" required>{{ confirm.get("certificate", "") }}</textarea></label>{% endif %}
 {% if confirm.act == "pair" %}<label>{{ w.CONFIRM_KEY_AGAIN }}<textarea name="key" rows="6" spellcheck="false" autocomplete="off" required></textarea></label>{% endif %}
+{% if confirm.act == "letgo" %}<input type="hidden" name="kept" value="{{ confirm.get("kept", "") }}">{% endif %}
 {% if confirm.act == "trust" %}<input type="hidden" name="trust" value="{{ confirm.get("trust", "") }}">{% if confirm.get("authority") %}<textarea name="authority" hidden>{{ confirm.get("authority") }}</textarea>{% endif %}{% endif %}
 {{ guard() }}
 <button type="submit">{{ w.CONFIRM_GO }}</button>
@@ -135,7 +136,7 @@
 <table class="accounts kept">
 <thead><tr><th scope="col">{{ w.TRUST_KEPT_STOOD }}</th><th scope="col">{{ w.TRUST_KEPT_SINCE }}</th></tr></thead>
 <tbody>
-{% for k in kept %}<tr><td>{{ w.trust_kept_shown(k.way, k.marks) }}{% if k.in_force %} <span class="quiet">({{ w.TRUST_IN_FORCE }})</span>{% endif %}</td><td class="time">{{ k.since }}</td></tr>{% endfor %}
+{% for k in kept %}<tr><td>{{ w.trust_kept_shown(k.way, k.marks) }}{% if k.in_force %} <span class="quiet">({{ w.TRUST_IN_FORCE_MARK }})</span>{% endif %}</td><td class="time">{{ k.since }}</td></tr>{% endfor %}
 </tbody>
 </table>
 <form method="post" action="/installation" class="stack">

@@ -67,6 +67,7 @@
 {% endif %}
 {% if movable %}
 <h3>{{ w.MOVE_ENDPOINT }}</h3>
+{% if move_said %}<p class="notice alarm">{{ move_said }}</p>{% endif %}
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="move">
@@ -78,6 +79,9 @@
 </div>
 <div class="card">
 <h2>{{ w.PLACES_ON_ENDPOINT }}</h2>
+{% if places.apart %}
+<p class="notice calm">{{ w.places_apart_says(places.apart) }}</p>
+{% endif %}
 {% if places.said is none %}
 <p class="notice alarm">{{ w.PLACES_NOT_SAID }}</p>
 {% elif places.said %}
@@ -87,7 +91,7 @@
 {% for e in places.said %}<tr class="{% if e.state != "watched" %}row-alarm{% endif %}"><td>{{ e.label }}</td><td><span class="state state-{{ w.PLACE_STATE_KEYS[e.state] }}">{{ w.STATES[w.PLACE_STATE_KEYS[e.state]] }}</span></td><td>{{ e.why or "" }}{% if e.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</td></tr>{% endfor %}
 </tbody>
 </table>
-{% else %}
+{% elif not places.apart %}
 <p class="quiet">{{ w.PLACES_SAID_NONE }}</p>
 {% endif %}
 {% if places.more %}<p class="notice alarm">{{ w.places_more(places.more) }}</p>{% endif %}

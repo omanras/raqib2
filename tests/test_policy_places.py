@@ -585,67 +585,94 @@ def identity(system):
     return {"host": None, "system": system, "version": None, "interfaces": [], "not read": []}
 
 
-def heard(s, tenant, name, system="linux", places=None, word="none"):
-    """An endpoint heard: its system as it said it of itself; places - what it said of its protected places (None:
-    an agent that says nothing of them)."""
-    s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, word, [], web.now(), identity=identity(system),
-                     said={"off": [], "more": 0, "refused": None} if places is not None else None, places={
-                         "places": places, "more": 0, "other": 0} if places is not None else None)
+TAKES = "0.19.0+r2.5"   # ADR-0014 I-6: an engine that takes a label holding a mark
 
 
-def in_force(s, tenant):
-    held = s.policy(tenant, store.ALL)
+def heard(s, tenant, name, system="linux", places=None, word="none", engine=TAKES, refused=None):
+    """An endpoint heard: its system as it said it of itself (None: it never said it); places - what it said of its
+    protected places (None: an agent that says nothing of them); word - the policy it says it holds; refused - the word
+    of a policy it says it refused."""
+    s.endpoint_heard(tenant, name, engine, word, [], web.now(), identity=identity(system) if system else None,
+                     said={"off": [], "more": 0, "refused": {"policy": refused, "why": "its engine says no",
+                                                            "cut": False} if refused else None}
+                     if places is not None else None, places={"places": places, "more": 0, "other": 0}
+                     if places is not None else None)
+
+
+def in_force(s, tenant, gid=store.ALL):
+    held = s.policy(tenant, gid)
     return console_policy.read(held["document"]) if held else None
 
 
-def test_e5_a_place_is_added_changed_and_taken_away_by_guarded_acts_judged_recorded_and_an_alarm_where_it_goes(
+def last_act(s, tenant):
+    return [f for f in s.findings(tenant) if f["kind"] == store.POLICY][-1]
+
+
+def rows_of(page, table):
+    """The rows of a table of a page, each its cells' texts, the tags taken away (the row itself, F-12)."""
+    found = re.search(r'<table class="accounts %s">(.*?)</table>' % table, page, re.S)
+    assert found, table
+    return [[html.unescape(re.sub(r"<[^>]+>", "", cell)).strip() for cell in re.findall(r"<td[^>]*>(.*?)</td>", row,
+                                                                                          re.S)]
+            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", found.group(1), re.S) if "<td" in row]
+
+
+def confirm_form(page):
+    """The confirmation's form as the page gives it: its hidden values (the act's own) - never a first form's."""
+    part = page.split(escaped(words.PLACE_CONFIRM_SAID))[1].split("</form>")[0]
+    return {k: html.unescape(v) for k, v in re.findall(r'<input type="hidden" name="([a-z_]+)" value="([^"]*)"',
+                                                       part)}
+
+
+def test_e5_i3_a_place_is_added_changed_and_taken_away_by_guarded_acts_judged_recorded_and_an_alarm_where_it_goes(
         url, clock):
     s, tenant, application, c = console_of(url)
     try:
         page = c.get(group_page())
         assert page.status_code == 200 and escaped(words.PLACES_NONE) in page.text
         for said_ in (words.PLACE_WATCHED_SAYS, words.PLACE_NAMES_SAYS, words.PLACE_COST_SAYS,
-                      words.PLACE_WINDOWS_SAYS, words.PLACE_SYSTEMS_SAYS):   # the page's words, near the form
+                      words.PLACE_WINDOWS_SAYS, words.PLACE_SYSTEMS_SAYS, words.LABELS_MARKS_SAYS,
+                      words.PLACE_LABEL_CHANGE_SAYS):   # the page's words, near the form
             assert escaped(said_) in page.text
         place = {"act": "place-add", "label": ARABIC, "system": "linux", "path": "/srv/a<b>&c"}
         refused = c.post(group_page(), data=dict(place, form=form_of(page), mine="not it"))   # guarded
         assert refused.status_code == 403 and s.policy(tenant, store.ALL) is None
         got = act(c, group_page(), **place)   # names kept unless said: the careful default
         assert got.status_code == 200, said(got)
-        doc = in_force(s, tenant)
-        assert doc["places"] == [{"label": ARABIC, "names_leave": False, "path": "/srv/a<b>&c", "system": "linux"}]
-        assert escaped("/srv/a<b>&c") in got.text and "/srv/a<b>&c" not in got.text   # escaped, every one
-        assert ARABIC in got.text and escaped(words.PLACE_NAMES_KEPT) in got.text
-        record = [r["what"] for r in s.record(tenant)]
+        assert in_force(s, tenant)["places"] == [{"label": ARABIC, "names_leave": False, "path": "/srv/a<b>&c",
+                                                  "system": "linux"}]
+        assert rows_of(got.text, "places") == [[ARABIC, "Linux", "/srv/a<b>&c", words.PLACE_NAMES_KEPT]]
+        assert escaped("/srv/a<b>&c") in got.text and "/srv/a<b>&c" not in got.text   # escaped, the path
         assert any(('protected place "%s" (linux) added: /srv/a<b>&c; the names inside it stay on the machine' %
-                    ARABIC) in line for line in record)
-        acts = [f for f in s.findings(tenant) if f["kind"] == store.POLICY]
-        assert len(acts) == 1 and not acts[0]["alarm"]   # adding a place opens no hole
+                    ARABIC) in r["what"] for r in s.record(tenant))
+        assert not last_act(s, tenant)["alarm"]   # adding a place opens no hole
         again = act(c, group_page(), **place)
         assert again.status_code == 400 and said(again) == [escaped(words.PLACE_HELD)]
         bad = act(c, group_page(), act="place-add", label="root", system="linux", path="/")   # the engine's judging
         assert bad.status_code == 400 and "no file system&#39;s root" in " ".join(said(bad))
         assert s.policy(tenant, store.ALL)["number"] == 1   # nothing kept
         key = "linux:" + ARABIC
+        hole = words.place_hole_path(ARABIC, "linux", "/srv/a<b>&c")   # I-3: a path changed is a hole
         moved = act(c, group_page(), act="place-change", place=key, path="/srv/contracts", names="kept")
+        assert moved.status_code == 400 and said(moved) == [escaped(words.policy_reason_needed([hole]))]
+        moved = act(c, group_page(), act="place-change", place=key, path="/srv/contracts", names="kept",
+                    reason="the contracts moved")
         assert moved.status_code == 200 and in_force(s, tenant)["places"][0]["path"] == "/srv/contracts"
-        assert not [f for f in s.findings(tenant) if f["kind"] == store.POLICY][-1]["alarm"]
-        hole = words.place_hole_names(ARABIC, "linux")
+        assert last_act(s, tenant)["alarm"] == 1 and hole in last_act(s, tenant)["detail"]
+        names = words.place_hole_names(ARABIC, "linux")
         leave = act(c, group_page(), act="place-change", place=key, path="/srv/contracts", names="leave")
-        assert leave.status_code == 400 and said(leave) == [escaped(words.policy_reason_needed([hole]))]
+        assert leave.status_code == 400 and said(leave) == [escaped(words.policy_reason_needed([names]))]
         leave = act(c, group_page(), act="place-change", place=key, path="/srv/contracts", names="leave",
                     reason="its names are needed by the review")
         assert leave.status_code == 200 and in_force(s, tenant)["places"][0]["names_leave"] is True
-        last = [f for f in s.findings(tenant) if f["kind"] == store.POLICY][-1]
-        assert last["alarm"] == 1 and hole in last["detail"] and "its names are needed by the review" in last["detail"]
+        assert last_act(s, tenant)["alarm"] == 1 and names in last_act(s, tenant)["detail"]
         gone = words.place_hole_gone(ARABIC, "linux")
         away = act(c, group_page(), act="place-remove", place=key)
         assert away.status_code == 400 and said(away) == [escaped(words.policy_reason_needed([gone]))]
-        away = act(c, group_page(), act="place-remove", place=key, reason="the contracts moved")
+        away = act(c, group_page(), act="place-remove", place=key, reason="the contracts went")
         assert away.status_code == 200 and "places" not in in_force(s, tenant)   # its bytes as a document of none
-        last = [f for f in s.findings(tenant) if f["kind"] == store.POLICY][-1]
-        assert last["alarm"] == 1 and gone in last["detail"]
-        assert any("turned off or removed: %s" % gone in line for line in [r["what"] for r in s.record(tenant)])
+        assert last_act(s, tenant)["alarm"] == 1 and gone in last_act(s, tenant)["detail"]
+        assert any("turned off or removed: %s" % gone in r["what"] for r in s.record(tenant))
         for wrong in ({"place": "linux:nothing"}, {"place": "macos:" + ARABIC}):
             got = act(c, group_page(), act="place-remove", reason="x", **wrong)
             assert got.status_code == 400 and said(got) == [escaped(words.PLACE_NOT_HELD)]
@@ -668,19 +695,20 @@ def test_e5_a_way_back_that_drops_a_place_asks_a_reason_and_is_an_alarm_too(url,
         assert back.status_code == 400 and said(back) == [escaped(words.policy_reason_needed([
             words.place_hole_gone("keys", "windows")]))]
         assert act(c, group_page(), act="back", number="1", reason="undone").status_code == 200
-        assert [f for f in s.findings(tenant) if f["kind"] == store.POLICY][-1]["alarm"] == 1
+        assert last_act(s, tenant)["alarm"] == 1
     finally:
         s.close()
 
 
-def test_g5_before_a_group_s_first_place_its_endpoints_that_have_not_said_their_places_are_counted_and_asked(
+def test_g5_i7_before_a_group_s_first_place_by_any_act_its_endpoints_not_saying_places_are_counted_and_asked(
         url, clock):
     s, tenant, application, c = console_of(url)
     try:
         heard(s, tenant, "said.example", places=[])                    # this agent: it says its places
         heard(s, tenant, "older.example")                              # an agent before 0.20.0 says nothing of them
         page = c.get(group_page())
-        assert escaped(words.places_first_asks(1)) in page.text and 'name="confirm"' not in page.text   # no first form
+        assert escaped(words.places_first_says(1)) in page.text and 'name="confirm"' not in page.text   # no first form
+        assert escaped(words.places_first_asks(1)) not in page.text   # I-8: words of its own before any act
         place = {"act": "place-add", "label": "contracts", "system": "linux", "path": "/srv/contracts"}
         asked = act(c, group_page(), **place)
         assert asked.status_code == 409 and escaped(words.places_first_asks(1)) in asked.text
@@ -690,64 +718,140 @@ def test_g5_before_a_group_s_first_place_its_endpoints_that_have_not_said_their_
         assert forged.status_code == 409 and s.policy(tenant, store.ALL) is None
         other = act(c, group_page(), confirm=value, **dict(place, path="/srv/other"))   # another act's value
         assert other.status_code == 409 and s.policy(tenant, store.ALL) is None
-        # the confirmation's form, as the page gives it back: its hidden values, the password again
-        form = dict(re.findall(r'<input type="hidden" name="([a-z]+)" value="([^"]*)"', asked.text.split(
-            words.PLACE_CONFIRM_SAID.replace("'", "&#39;"))[1].split("</form>")[0]))
-        form = {k: html.unescape(v) for k, v in form.items()}
-        assert form["act"] == "place-add" and form["label"] == "contracts" and form["names"] == "kept"
+        form = confirm_form(asked.text)   # the confirmation's form, as the page gives it back
+        assert {k: form[k] for k in ("act", "label", "system", "path")} == {k: place[k] for k in (
+            "act", "label", "system", "path")} and form["confirm"] == value
         done = c.post(group_page(), data=dict(form, mine=PASSWORD))
         assert done.status_code == 200 and in_force(s, tenant)["places"][0]["label"] == "contracts"
-        again = c.post(group_page(), data=dict(form, mine=PASSWORD))   # good once: and no longer the first place
-        assert again.status_code == 400 and said(again) == [escaped(words.PLACE_HELD)]
         second = act(c, group_page(), act="place-add", label="keys", system="linux", path="/srv/keys")
         assert second.status_code == 200   # a second place asks nothing
-        # a group whose endpoints have all said their places asks nothing before its first
+        # I-7: a way back and a copy that bring a group its first place ask the same
         assert act(c, "/groups", act="make", name="lab").status_code == 200
         lab = next(g["id"] for g in s.group_list(tenant) if g["name"] == "lab")
-        assert act(c, "/endpoint?name=said.example", act="move", group=lab).status_code == 200
-        got = act(c, group_page(lab), **place)
-        assert got.status_code == 200 and s.policy(tenant, lab)["number"] == 1
+        assert act(c, "/endpoint?name=older.example", act="move", group=lab).status_code == 200
+        copied = act(c, group_page(), act="copy", group=lab)
+        assert copied.status_code == 409 and escaped(words.places_first_asks(1)) in copied.text
+        assert s.policy(tenant, lab) is None
+        assert c.post(group_page(), data=dict(confirm_form(copied.text), mine=PASSWORD)).status_code == 200
+        assert in_force(s, tenant, lab)["places"][0]["label"] == "contracts"
+        away = act(c, group_page(lab), act="place-remove", place="linux:contracts", reason="trial")
+        away = act(c, group_page(lab), act="place-remove", place="linux:keys", reason="trial")
+        assert away.status_code == 200 and "places" not in in_force(s, tenant, lab)
+        back = act(c, group_page(lab), act="back", number="1")
+        assert back.status_code == 409 and escaped(words.places_first_asks(1)) in back.text
+        # I-7: moving an endpoint that does not say its places into a group with places is said on the move's form
+        heard(s, tenant, "mute.example")
+        page = c.get("/endpoint?name=mute.example").text
+        assert escaped(words.move_unsaid_says(["all"])) in page
+        assert escaped(words.move_unsaid_says(["all"])) not in c.get("/endpoint?name=said.example").text
     finally:
         s.close()
 
 
-def test_e2_each_endpoint_shows_its_places_as_it_said_them_and_those_its_group_names_not_said_watched(url, clock):
+def test_i7_a_confirmation_s_value_is_its_organisation_s_and_good_once(url, clock):
     s, tenant, application, c = console_of(url)
     try:
+        console = application.console
+        seat = web.Seat(tenant, "Alpha organisation", "alpha-admin", "administrator", "f", "d" * 64)
+        other = web.Seat(store.new_tenant_id(), "Beta organisation", "alpha-admin", "administrator", "f", "d" * 64)
+        what = ["policy", store.ALL, store.NO_POLICY, "{}"]
+        value = console.confirm_value(seat, "policy", what, [["unsaid", 1]])
+        assert not console.confirmed({"confirm": value}, other, "policy", what, [["unsaid", 1]])   # another's: no
+        assert console.confirmed({"confirm": value}, seat, "policy", what, [["unsaid", 1]])
+        assert not console.confirmed({"confirm": value}, seat, "policy", what, [["unsaid", 1]])   # spent: good once
+    finally:
+        s.close()
+
+
+def test_i6_before_a_label_with_a_mark_is_kept_the_endpoints_whose_engine_refuses_it_are_counted_and_asked(
+        url, clock):
+    import unicodedata
+    s, tenant, application, c = console_of(url)
+    try:
+        heard(s, tenant, "new.example", places=[])
+        heard(s, tenant, "old.example", places=[], engine="0.19.0+r2.4")   # an engine before the one that takes them
+        assert act(c, group_page(), act="place-add", label="plain", system="linux", path="/srv/a").status_code == 200
+        typed = "e" + chr(0x0301) + "tude"   # typed decomposed: composed before it is judged - and then holds no mark
+        assert act(c, group_page(), act="place-add", label=typed, system="linux", path="/srv/b").status_code == 200
+        composed = unicodedata.normalize("NFC", typed)
+        assert composed != typed and composed == chr(0x00E9) + "tude"
+        shadda = unicodedata.normalize("NFC", chr(0x0639) + chr(0x0651) + chr(0x064E))   # a run, kept with its marks
+        asked = act(c, group_page(), act="place-add", label=chr(0x0639) + chr(0x0651) + chr(0x064E), system="linux",
+                    path="/srv/c")
+        assert asked.status_code == 409 and escaped(words.labels_marks_asks(1, [shadda])) in asked.text
+        assert s.policy(tenant, store.ALL)["number"] == 2   # nothing kept
+        assert c.post(group_page(), data=dict(confirm_form(asked.text), mine=PASSWORD)).status_code == 200
+        assert [p["label"] for p in in_force(s, tenant)["places"]] == ["plain", composed, shadda]
+        heard(s, tenant, "old.example", places=[], engine=TAKES)   # none before it now: nothing asked
+        got = act(c, group_page(), act="place-add", label=ARABIC, system="linux", path="/srv/d")
+        assert got.status_code == 200
+        for engine, takes in (("0.19.0+r2.5", True), ("0.19.0+r2.12", True), ("0.19.0+r2.4", False),
+                              ("0.19.0", False), ("0.17.0", False), ("1.0.0+r2.9", False), ("", False)):
+            assert web.takes_marks(engine) is takes, engine
+    finally:
+        s.close()
+
+
+def test_e2_i4_i5_each_endpoint_shows_its_places_from_what_it_said_under_the_very_policy_in_force(url, clock):
+    s, tenant, application, c = console_of(url)
+    try:
+        heard(s, tenant, "before.example", places=[])   # said its places: nothing asked of the first
         assert act(c, group_page(), act="place-add", label="contracts", system="linux",
                    path="/srv/contracts").status_code == 200
+        first = s.policy(tenant, store.ALL)["word"]
         assert act(c, group_page(), act="place-add", label=ARABIC, system="linux", path="/srv/keys").status_code == 200
         assert act(c, group_page(), act="place-add", label="docs", system="windows",
                    path="C:\\Data\\Docs").status_code == 200
-        heard(s, tenant, "a.example", places=[
-            {"label": "contracts", "state": "watched", "why": None, "cut": False},
-            {"label": ARABIC, "state": "not protected", "why": "not there (ENOENT) <b>", "cut": False}])
-        heard(s, tenant, "b.example", places=[{"label": "contracts", "state": "watched", "why": None, "cut": False},
-                                              {"label": ARABIC, "state": "watched", "why": None, "cut": False}])
+        word = s.policy(tenant, store.ALL)["word"]
+        watched = {"label": "contracts", "state": "watched", "why": None, "cut": False}
+        heard(s, tenant, "a.example", word=word, places=[watched, {"label": ARABIC, "state": "not protected",
+                                                                   "why": "not there (ENOENT) <b>", "cut": False}])
+        heard(s, tenant, "b.example", word=word, places=[watched, dict(watched, label=ARABIC)])
+        heard(s, tenant, "behind.example", word=first, places=[watched])   # I-4: another policy, said watched
+        heard(s, tenant, "refused.example", word=first, places=[watched], refused=word)
         heard(s, tenant, "older.example")   # says nothing of its places
-        heard(s, tenant, "w.example", system="windows", places=[])   # said none watched: its group names one of its own
-        heard(s, tenant, "w2.example", system="windows", places=[
-            {"label": "docs", "state": "watched", "why": None, "cut": False}])
+        heard(s, tenant, "w.example", system="windows", word=word, places=[])   # its group names one of its own
+        heard(s, tenant, "w2.example", system="windows", word=word, places=[dict(watched, label="docs")])
+        heard(s, tenant, "mac.example", system="darwin", word=word, places=[])   # I-5: no place can be named for it
+        heard(s, tenant, "nameless.example", system=None, word=word, places=[watched])   # never said its system
         page = c.get("/endpoint?name=a.example").text
-        assert "contracts" in page and escaped(words.STATES["watched"]) in page
-        assert ARABIC in page and escaped("not there (ENOENT) <b>") in page and "(ENOENT) <b>" not in page
-        assert escaped(words.places_not_watched_there("linux")) in page   # the policy's place it does not say watched
+        assert rows_of(page, "places-said") == [["contracts", "WATCHED", ""],
+                                                [ARABIC, "NOT PROTECTED", "not there (ENOENT) <b>"]]
+        assert escaped("not there (ENOENT) <b>") in page and "(ENOENT) <b>" not in page   # escaped, the reason
+        assert rows_of(page, "places-unwatched") == [[ARABIC, "/srv/keys", "NOT WATCHED THERE not there (ENOENT) <b>"]]
+        assert "places-unwatched" not in c.get("/endpoint?name=b.example").text
+        page = c.get("/endpoint?name=behind.example").text   # I-4: watched under another policy is not watched here
+        assert rows_of(page, "places-unwatched") == [
+            ["contracts", "/srv/contracts", "NOT WATCHED THERE " + words.place_under_other(first, word)],
+            [ARABIC, "/srv/keys", "NOT WATCHED THERE " + words.place_under_other(first, word)]]
+        page = c.get("/endpoint?name=refused.example").text
+        assert rows_of(page, "places-unwatched")[0][2] == "NOT WATCHED THERE " + words.place_under_refused(word)
         page = c.get("/endpoint?name=older.example").text
-        assert escaped(words.PLACES_NOT_SAID) in page and escaped(words.PLACE_NOT_SAID_WHY) in page
-        assert escaped("/srv/contracts") in page and escaped("C:\\Data\\Docs") not in page   # its system's alone
+        assert escaped(words.PLACES_NOT_SAID) in page and [r[0] for r in rows_of(page, "places-unwatched")] == [
+            "contracts", ARABIC]   # its own system's alone
         page = c.get("/endpoint?name=w.example").text
-        assert escaped(words.places_not_watched_there("windows")) in page and escaped("C:\\Data\\Docs") in page
-        page = c.get("/endpoint?name=b.example").text
-        assert escaped(words.places_not_watched_there("linux")) not in page
-        fleet = c.get("/fleet").text   # a.example, older.example, w.example: a place not watched
-        assert escaped(words.fleet_unwatched(3, 5)) in fleet
+        assert escaped(words.places_not_watched_there("windows")) in page and rows_of(page, "places-unwatched") == [
+            ["docs", "C:\\Data\\Docs", "NOT WATCHED THERE " + words.PLACE_NOT_SAID_WHY]]
+        page = c.get("/endpoint?name=mac.example").text   # I-5: shown by its system, passed over
+        assert escaped(words.places_apart_says("darwin")) in page and "places-unwatched" not in page
+        assert escaped(words.PLACES_SAID_NONE) not in page
+        page = c.get("/endpoint?name=nameless.example").text   # not known: every system's are its
+        assert escaped(words.places_not_watched_there(None)) in page
+        # a, behind, refused, older, w, nameless, and before (it holds none, not the policy in force): a place not
+        # watched; mac apart; b and w2 all watched
+        fleet = c.get("/fleet").text
+        assert escaped(words.fleet_unwatched(7, 10)) in fleet and escaped(words.fleet_apart(1)) in fleet
+        assert escaped(words.PLACES_COUNTS_SAID) in fleet
         group = c.get(group_page()).text
-        assert escaped(words.group_unwatched(3, 5)) in group and escaped(words.places_unwatched_count(1)) in group
+        assert escaped(words.group_unwatched(7, 10)) in group and escaped(words.fleet_apart(1)) in group
+        members = {r[0]: r[-1] for r in rows_of(group, "members")}
+        assert members["b.example"] == words.PLACES_ALL_WATCHED and members["mac.example"] == "darwin"
+        assert members["behind.example"] == "NOT WATCHED THERE " + words.places_unwatched_count(2)
     finally:
         s.close()
 
 
-def test_e5_a_finding_of_a_protected_place_is_shown_by_its_label_escaped(alpha, clock):
+def test_e5_i8_a_finding_of_a_protected_place_is_shown_by_its_label_only_where_the_engine_believes_it(alpha, clock):
     s, tenant = alpha["store"], alpha["tenant"]
     s.endpoint_heard(tenant, "alpha-laptop.example", fx.ENGINE_VERSION, "none", [], web.now())
     summaries = {1: {"rule": {"id": "PROTECTED-PATH"}, "severity": "high", "alarm": True,
@@ -756,16 +860,20 @@ def test_e5_a_finding_of_a_protected_place_is_shown_by_its_label_escaped(alpha, 
                  2: {"rule": {"id": "PROTECTED-PATH-UNPLACED"}, "severity": "medium", "alarm": True,
                      "summary": 'pid 5100, placed in no tree (input_meta.unplaced says why): removed or renamed away '
                                 'in the protected place "keys 2" (file or folder) at seq 40'},
-                 3: {"rule": {"id": "NET-TOOL"}, "alarm": True,
+                 3: {"rule": {"id": "PROTECTED-PATH"}, "alarm": True,
+                     "summary": 'x in the protected place "<b>x</b> \u202e" (file) at seq 1'},   # no label: unbelieved
+                 4: {"rule": {"id": "NET-TOOL"}, "alarm": True,
                      "summary": 'a summary that says in the protected place "not-a-place" (file) at seq 1'}}
-    lines = test_alarms_stored.chained("run-place", ["watch", "finding", "finding", "finding"], said=summaries)
+    lines = test_alarms_stored.chained("run-place", ["watch", "finding", "finding", "finding", "finding"],
+                                       said=summaries)
     test_alarms_stored.send(s, tenant, "alpha-laptop.example", "agent-run-place", lines)
     for path in ("/findings", "/endpoint?name=alpha-laptop.example"):
         page = alpha["client"].get(path).text
         shown = re.findall(r'<div class="place"><span class="label">%s</span> ([^<]*)</div>' % re.escape(
             words.EVENT_PLACE), page)
-        assert sorted(shown) == sorted([ARABIC, "keys 2"]), (path, shown)   # NET-TOOL's words name no place
+        assert sorted(shown) == sorted([ARABIC, "keys 2", escaped(words.EVENT_PLACE_UNBELIEVED)]), (path, shown)
+        assert "<b>x</b>" not in page and "&lt;b&gt;x&lt;/b&gt;" in page   # its summary escaped all the same
     row = {"seq": 1, "received": "x", "endpoint": "e.example", "broken": None, "digest": None, "line": json.dumps(
         {"kind": "finding", "rule": {"id": "PROTECTED-PATH"}, "summary": 'x in the protected place "a" (folder) at '
                                                                          'seq 2 and more'}).encode("ascii")}
-    assert web.shown(row)["place"] is None   # the summary's own words alone, to their end
+    assert web.shown(row)["place"] is None and not web.shown(row)["place_unbelieved"]   # to their end

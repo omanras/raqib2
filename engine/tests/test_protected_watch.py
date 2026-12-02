@@ -447,3 +447,59 @@ def test_p43b_g7_g8_a_place_of_the_watch_s_home_is_not_protected_and_a_cut_recor
     lines = record.read_bytes().split(b"\n")
     assert lines[0] == b'{"a line a failed write cut short' and json.loads(lines[1])["reach"]["path"] == SECRET_NAME
     w.finish()
+
+
+# --- Raqib 2, P4.4b (ADR-0014 I-10): the four small things of P4.3b's fixes ------------------------------------------
+
+def test_i10_g3_a_place_that_names_the_watch_s_home_by_another_of_its_names_is_not_protected(tmp_path):
+    """The watch's own home compared by what each resolves to: a place reached through a link to the home is the
+    home's (on Windows, a short name made long by the system's own realpath, the same function)."""
+    other = tmp_path / "another-name"
+    os.symlink(str(tmp_path), str(other))
+    w, clock, made = make(tmp_path, [inventory()] * 2, [[answer(), answer()]], places=None)
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+        {"label": "contracts", "path": "/srv/contracts"}, {"label": "home", "path": str(other / "home" / "x")}]}),
+        encoding="utf-8")
+    run(w, clock, 2)
+    assert json.loads(made[0].line[len("places "):]) == [{"label": "contracts", "path": "/srv/contracts"}]
+    assert w.protected_state["places"]["home"]["why"] == protected.WATCH_HOME
+    assert protected.at_home_resolved(str(other / "home"), str(tmp_path / "home"))
+    assert not protected.at_home_resolved("/srv/contracts", str(tmp_path / "home"))
+    assert not protected.at_home_resolved("/srv/x", "/home", resolve=lambda p: (_ for _ in ()).throw(OSError(5, "x")))
+    w.finish()
+
+
+SECRET_ERROR = "/srv/contracts/2026/offer-of-host.example"   # a name inside the place, as an error's own text holds it
+
+
+def test_i10_g1_no_name_from_inside_a_place_leaves_by_anything_the_host_s_watch_writes_for_the_linux_feed(tmp_path):
+    """G-1 for the Linux feed at the host watch's level, as test_winprotected holds it for Windows': one watch whose
+    helper could not be made, with an error whose text holds a name from inside the place; one whose reaches name it
+    (names kept; one by a program whose place could not be known); then everything each watch writes - its lines,
+    holes, state, record of rounds, events and report, which the agent's beat reads its places from - holds none of
+    it; the watch's own record of the reaches kept on the machine holds it whole."""
+    def failing(line):
+        raise OSError(5, "Input/output error", SECRET_ERROR)
+    watches = []
+    for name, factory in (("failed", failing), ("reached", lambda line: Stand(line, [
+            answer(), answer([reach(95, SECRET_ERROR + "/inside-name.txt"),
+                              reach(5100, SECRET_ERROR + "/inside-name.txt", ("removed",),
+                                    program=protected.PROGRAM_UNKNOWN)]), answer()], []))):
+        feed = iter([inventory()] * 4)
+        clock = Clock()
+        notifier = make_notifier(FakeRunner())
+        notifier.host = True
+        w = host.HostWatch(lambda feed=feed: next(feed), CATALOG, RULES, notifier, every=10, out=io.StringIO(),
+                           err=io.StringIO(), clock=clock, wall=lambda clock=clock: WALL0 + clock.t - 1000.0,
+                           home=str(tmp_path / name), platform="linux", sysmon=lambda: (False, "test: no Sysmon"),
+                           protected=factory)
+        Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+            {"label": "contracts", "path": "/srv/contracts"}]}), encoding="utf-8")
+        run(w, clock, 4)
+        w.finish()
+        watches.append(w)
+    assert any("OSError: EIO" in h["detail"] for h in watches[0].holes)   # said by its kind alone
+    written = everything_but_the_record(watches[0], tmp_path)
+    for part in (SECRET_ERROR, "offer-of-host", "inside-name"):
+        assert part not in written, part
+    assert "inside-name" in Path(watches[1].dir, host.PROTECTED_KEPT_NAME).read_text(encoding="ascii")

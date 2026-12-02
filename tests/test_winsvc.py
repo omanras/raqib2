@@ -4,6 +4,7 @@ and the child's hard end at a Stop. Every system's run reads this road with stan
 answers sc.exe's calls and the engine's reading, and a made-up System answers the runner's calls of the system (the
 interrupt is the real one: signal.raise_signal, as the engine's System raises it)."""
 
+import json
 import io
 import os
 import signal
@@ -335,8 +336,8 @@ def test_the_road_starting_judged_running_then_a_stop_is_the_interrupt_and_the_o
     assert built == [(home, run.text, {"beat": agent.BEAT, "policy": "none", "blind": ()})]
     said = text(home)
     assert "raqib2 agent service run: begins: its home %s, judged; the account it runs as %s" % (home, SY) in said
-    assert "RUNNING said (Stop and Shutdown accepted)" in said and "the engine's watch is ended by the system's hard " \
-                                                                    "end" in said
+    assert "RUNNING said (Stop and Shutdown accepted)" in said and ("engine's watch is asked to end, and ended by the "
+                                                                    "system's hard end only past 25 s") in said
     assert ("%s asked: STOP_PENDING said" % ("a Stop" if control == 1 else "a Shutdown")) in said
     assert said.endswith("raqib2 agent service run: the supervisor stopped as asked; STOPPED with exit 0\n")
 
@@ -480,16 +481,77 @@ def test_on_windows_the_engine_s_watch_is_the_bundle_s_interpreter_given_our_cod
         assert 'if argv[:1] == ["engine"]:' in handle.read()   # the word the bundle's entry dispatches
 
 
-def test_at_a_stop_on_windows_the_child_is_ended_hard_and_the_words_say_so(monkeypatch, tmp_path):
+def test_at_a_stop_on_windows_the_child_is_asked_first_and_ended_hard_only_past_its_bound(monkeypatch, tmp_path):
+    """ADR-0014 I-2 (P4.4b): ADR-0010 C-5's hard end is the last resort - a child that does not take the asking within
+    ASK_WAIT is ended hard, and that is said with what it may leave; nothing is sent to it but the asking."""
     monkeypatch.setattr(service, "HARD_END", True)
-    supervisor = service.Supervisor(str(tmp_path), out=io.StringIO())
+    ticks = [0.0]
+    supervisor = service.Supervisor(str(tmp_path), out=io.StringIO(), mono=lambda: ticks[0],
+                                    sleep=lambda s: ticks.__setitem__(0, ticks[0] + s) or time.sleep(0.01))
     supervisor.child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    pid = supervisor.child.pid
+    asked = []
+    real = service.asked_end
+    monkeypatch.setattr(service, "asked_end", lambda home, p: asked.append(p) or real(home, p))
     words = supervisor.end_child()
-    assert words == ("the engine's watch was ended by the system's hard end (TerminateProcess): a service has no "
-                     "console to ask it to end as a person's interrupt does, so its run was cut, not closed")
+    assert asked == [pid] and ticks[0] >= service.ASK_WAIT   # asked, and waited for within its bound
+    assert words == ("the engine's watch was asked to end and did NOT end within %d s: it was ended by the system's "
+                     "hard end (TerminateProcess), its run cut, not closed: nothing of the protected places is left "
+                     "on the machine by its feed's own state (none there)" % service.ASK_WAIT)
+    assert not os.path.lexists(service.ask_path(str(tmp_path)))   # the asking not taken is not left for the next
     readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packaging", "windows",
                                "README"), encoding="ascii").read()
-    assert "by the system's hard end (TerminateProcess): the engine's run is\ncut, not closed" in readme
+    assert "by the system's hard end (TerminateProcess): the engine's run is\ncut, not closed" in readme   # its last resort
+
+
+def test_at_a_stop_on_windows_a_child_that_takes_the_asking_ends_closed_and_nothing_is_ended_hard(monkeypatch,
+                                                                                                tmp_path):
+    monkeypatch.setattr(service, "HARD_END", True)
+    ticks = [0.0]
+    supervisor = service.Supervisor(str(tmp_path), out=io.StringIO(), mono=lambda: ticks[0],
+                                    sleep=lambda s: ticks.__setitem__(0, ticks[0] + s))
+
+    class Asked(Child):   # it ends, closed, once it finds the asking naming it in its home
+        def poll(self):
+            path = service.ask_path(str(tmp_path))
+            if self.code is None and os.path.exists(path):
+                with open(path, encoding="ascii") as handle:
+                    if json.load(handle) == {"v": 1, "pid": self.pid}:
+                        os.remove(path)
+                        self.code = self.returncode = 0
+            return self.code
+
+        def terminate(self):
+            raise AssertionError("ended hard, though it took the asking")
+    supervisor.child = Asked()
+    words = supervisor.end_child()
+    assert words == ("the engine's watch was asked to end and ended within %d s, its feeds closed as at a person's "
+                     "interrupt: it ended with code 0" % service.ASK_WAIT)
+    assert ticks[0] < 1 and not supervisor.unended
+
+
+def test_what_a_watch_ended_hard_on_windows_may_leave_is_said_by_the_labels_of_its_feed_s_own_state(tmp_path):
+    host = os.path.join(service.engine_home(str(tmp_path)), ".raqib", "host")
+    os.makedirs(host)
+    state = os.path.join(host, service.WINDOWS_STATE_NAME)
+    with open(state, "w", encoding="ascii") as out:
+        json.dump({"v": 4, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [], "entries": [
+            {"path": "C:\\Data\\Keys", "label": "keys"}, {"path": "C:\\Data\\Docs", "label": "docs"}]}, out)
+    said = service.left_on_windows(str(tmp_path))
+    assert said == ('the watch\'s audit entry may be left on the protected place(s) "docs", "keys" (the next watch '
+                    'takes back those no longer named); the audit of the file system may be left on: a watch that did '
+                    'not close is never undone (ADR-0014 C-3)')
+    assert "Data" not in said   # by the labels alone
+    with open(state, "w", encoding="ascii") as out:
+        json.dump({"v": 4, "audit": None, "audits_left": [], "entries": []}, out)
+    assert service.left_on_windows(str(tmp_path)) == ("nothing of the protected places is left on the machine by its "
+                                                      "feed's own state")
+    with open(state, "w", encoding="ascii") as out:
+        out.write("not json")
+    assert "is not known: its feed's state could not be read (JSONDecodeError)" in service.left_on_windows(
+        str(tmp_path))
+    from raqib import host as engine_host, winprotected
+    assert service.ASK_NAME == engine_host.STOP_ASKED_NAME and service.WINDOWS_STATE_NAME == winprotected.STATE_NAME
 
 
 def test_the_command_line_has_run_and_status_on_windows_alone_and_linux_s_service_as_it_was(capsys):
@@ -614,9 +676,8 @@ def test_at_a_stop_a_hard_end_not_seen_is_said_and_kept(monkeypatch, tmp_path):
     supervisor = service.Supervisor(str(tmp_path), out=io.StringIO(), job=Job(), mono=lambda: ticks[0],
                                     sleep=lambda s: ticks.__setitem__(0, ticks[0] + s))
     supervisor.child = Child(ends=False)
-    assert supervisor.end_child().endswith("its run was cut, not closed; it was NOT seen ended in %d s"
-                                           % service.STOP_WAIT)
-    assert supervisor.unended
+    assert supervisor.end_child().endswith("; it was NOT seen ended in %d s" % service.STOP_WAIT)
+    assert supervisor.unended and ticks[0] >= service.ASK_WAIT + service.STOP_WAIT
 
 
 def test_the_first_start_looks_whether_a_watch_holds_the_home_and_a_stop_before_starts_nothing(monkeypatch,
@@ -685,3 +746,12 @@ def test_a_part_that_is_one_of_the_system_s_device_names_is_refused(path):
 @pytest.mark.parametrize("path", ["C:\\console", "C:\\COM10", "C:\\nully", "C:\\Program Files\\Raqib2"])
 def test_a_name_that_only_begins_as_a_device_s_is_taken(path):
     assert winsvc.drive_path(path) == path
+
+
+def test_the_whole_of_a_stop_s_asking_stays_inside_the_wait_the_service_tells_the_system():
+    """ADR-0014 I-2 (P4.4b): the asking, the hard end only past it, and the sender's last pass - each bounded - together
+    inside the STOP_PENDING wait the runner tells the system; and the uninstall's own wait for the stop past them."""
+    from raqib2 import wininstall
+    whole = service.ASK_WAIT + service.STOP_WAIT + service.PASS_MOST
+    assert (service.ASK_WAIT, service.STOP_WAIT, service.PASS_MOST, whole) == (25, 20, 10, 55)
+    assert whole * 1000 <= winsvc.STOP_WAIT_HINT == 60000 and wininstall.STOP_BOUND > whole

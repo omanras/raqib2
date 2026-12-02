@@ -16,6 +16,8 @@
 {% if unwatched %}
 <p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.fleet_unwatched(unwatched, alarms.endpoints) }}</p>
 {% endif %}
+{% if apart %}<p class="notice calm">{{ w.fleet_apart(apart) }}</p>{% endif %}
+{% if alarms.endpoints %}<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>{% endif %}
 {% if alarms.broken %}
 <p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.fleet_broken(alarms.broken, alarms.endpoints) }}</p>
 {% endif %}
