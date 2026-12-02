@@ -130,3 +130,24 @@ what follows before the merge.
   real console: collected on Linux alone, said by the gate where it is not Linux. Not measured: the unit
   starting the service again after it ended itself; the closed folder under the unit's own hardening; the
   command of forgetting run as root; a real authority's certificate; a browser.
+
+## Amendment B (the Table, 2026-12-02) - P3.4b landed
+
+- B-0 (P3.4b's questions). Confirmed as built: with no endpoint enrolled nothing is asked; a trust joins the
+  kept list at each change while endpoints are enrolled, sixteen at most; the confirmation's value, made from
+  the act and what it was judged on, good for a quarter of an hour, ended by a restart, the key asked again; an
+  authority judged for the certificate's first name, and a pair outside the authority in force refused, not
+  asked; the daily saying a finding of its own kind; the unspecified address taken to listen on and refused as a
+  place to reach; forgetting judging the folders and not whose the state is; the engine's folder itself said
+  once, and what is wrong beneath it mended by the return to the catalog; the fault waits of the sixteen newest
+  words. Carried and said: a line owed in the endpoint's record and the day of the last saying are kept in
+  memory alone and lost at a restart; a connection the library closes by itself inside a failed handshake is
+  closed outside the request's lock.
+- B-1 (the fixes are read once more). P3.4b was not reviewed again by itself. The reviewer of the next task
+  reads the confirmation's value, the trusts kept and judged, the authority's way, and, on the endpoint, the
+  link at the engine's folder and the bound's lock.
+- B-2 (measured, and not). On Linux, by tests with a real console on loopback: a certificate changed while it
+  serves; a pair that does not serve refused; a start that cannot load its pair, or listen, falling back and
+  saying so. Not measured: the unit starting the service again; the folder under the unit's hardening;
+  forgetting run as root; an authority that is not the tests' own; a browser; any of it on a machine of the
+  field.

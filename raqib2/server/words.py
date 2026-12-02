@@ -433,9 +433,9 @@ REACHED_BY_LOOPBACK = ("This page was reached by a loopback address: open the co
 HOST_NOT_TAKEN = ("This page was reached by a name that is not a name of a machine or an address: no script is made.")
 
 
-def machine_checks(fingerprint, digest, self_issued):
+def machine_checks(fingerprint, digest, way):
     return ("The script refuses the console unless its certificate's SHA-256 fingerprint is %s, and the endpoint's "
-            "bundle unless its SHA-256 is %s. %s" % (fingerprint, digest, machine_way(self_issued)))
+            "bundle unless its SHA-256 is %s. %s" % (fingerprint, digest, machine_way(way)))
 
 
 def record_machine_token(mark, system, address):
@@ -494,12 +494,17 @@ DEVICE_YES = "yes"
 DEVICE_NO = "no"
 
 
-def machine_way(self_issued):
-    if self_issued:
+def machine_way(way):
+    """The trust handed to new machines (ADR-0007 A-3; ADR-0013 decision 6, A-3): True or "self", "authority", else
+    each machine's own store."""
+    if way == "authority":
+        return ("New machines are given the organisation's own authority: the script checks the console by it, by "
+                "its name and by its fingerprint, and hands it to the agent, which verifies the console by it alone.")
+    if way is True or way == "self":
         return ("The certificate this console serves is its own, made for itself: the script checks it by its "
                 "fingerprint alone, and hands it to the agent, which verifies the console by it alone.")
-    return ("The certificate this console serves is of an authority: the script checks the console by that machine's "
-            "own store and by its fingerprint, and the agent verifies the console by that store; a certificate an "
+    return ("New machines are given no certificate: the script checks the console by that machine's own store of "
+            "authorities and by its fingerprint, and the agent verifies the console by that store; a certificate an "
             "earlier install kept there is removed.")
 
 
@@ -517,8 +522,8 @@ WINDOWS_BY_NUMBER = ("For Windows the page offers the names the console's certif
 WINDOWS_NO_NAME = ("Windows cannot be added from this console: the certificate it serves names it by address alone, "
                    "and for Windows the page offers names alone (an address by number was not measured). Give it a "
                    "certificate that names it by a DNS name.")
-MACHINE_WINDOWS_STORE = ("The certificate this console serves is an authority's: the script for Windows names no "
-                         "certificate - that machine's own store of authorities judges the console - and the install "
+MACHINE_WINDOWS_STORE = ("New machines are given no certificate: the script for Windows names none - that machine's "
+                         "own store of authorities judges the console - and the install "
                          "is told --system-store. This form is held by its text alone: it was not measured on a "
                          "machine whose store knows an organisation's authority.")
 WINDOWS_NOT_PLAIN = ("No script for Windows is made: a value it would carry holds a character the command shell reads "
@@ -557,7 +562,11 @@ MACHINE_WINDOWS_MEASURED = ("No one-line command is given for Windows: a command
 
 
 def windows_checks(fingerprint, digest, self_issued=True):
-    if self_issued:
+    if self_issued == "authority":   # ADR-0013 A-3
+        return ("The script names the organisation's own authority to the system's curl as the one it trusts (the "
+                "console's certificate's SHA-256 fingerprint %s), and refuses the Windows bundle unless its SHA-256 is "
+                "%s." % (fingerprint, digest))
+    if self_issued is True or self_issued == "self":
         return ("The script names this console's certificate to the system's curl as the one certificate it trusts "
                 "(its SHA-256 fingerprint %s), and refuses the Windows bundle unless its SHA-256 is %s." % (
                     fingerprint, digest))
@@ -1215,14 +1224,6 @@ SETTINGS_CONSOLE = (
     ("Groups, and each group's policy: rules switched, thresholds set, rules added, the agent's beat", "/groups",
      "Groups"),
 )
-SETTINGS_SHELL_SAID = ("Set for the installation, and still the server's shell's (D-19, D-20): P3.4 brings each to "
-                       "this console; until then, as root on the server:")
-SETTINGS_SHELL = (
-    ("The console's certificate and its key (D-19: each organisation's own)",
-     "install-server.sh --cert FILE --key FILE, or --self-signed NAME[,NAME...]"),
-    ("Its address and its port", "install-server.sh --listen ADDRESS:PORT"),
-    ("The proxy it stands behind", "install-server.sh --origin URL"),
-)
 SETTINGS_ALWAYS_SAID = ("The shell's for good (ADR-0012 decision 10): the console cannot run without them, cannot "
                         "undo a wrong one from a page, and a key typed into the page it protects protects nothing.")
 SETTINGS_ALWAYS = (
@@ -1258,3 +1259,456 @@ FORM_FIELDS = {"id": FORM_ID, "title": FORM_TITLE, "when": FORM_WHEN, "severity"
 def said_more(count, bound):
     """A-3: the rules it said past the bound kept, or not of their form."""
     return "%d more said, not kept: past the bound of %d, or not of their form" % (count, bound)
+
+
+# --- ADR-0013: the installation's settings on the console ---------------------------------------------------------
+TITLES["installation"] = "The installation"
+INSTALLATION_NAV = "Installation"
+INSTALLATION_INTRO = ("The installation's own settings: the console's certificate and its key, its address and its port, "
+                      "the proxy it stands behind, and what new machines are given to trust it by. Each can lock "
+                      "everybody out: each is judged before it is kept and tried before it takes force, and each has a "
+                      "way back that needs no page.")
+INSTALLATION_WHOSE_PROVIDER = ("They are the provider's: its operators set them here. No customer sees them or sets "
+                               "them.")
+INSTALLATION_WHOSE_ORGANISATION = ("They are this organisation's administrators': the installation holds this "
+                                   "organisation alone.")
+INSTALLATION_READ_ONLY = "Its administrators set them; you read them."
+INSTALLATION_NO_STATE = ("Nothing can be set here: this console was started without its state's folder (`raqib2 server "
+                         "run --state DIR`), as the unit of an earlier install starts it. Install the server's bundle "
+                         "again (install-server.sh): its unit names the folder.")
+INSTALLATION_NO_RESTART = ("This console was not told that its unit starts it again (`server run --unit-restarts`, as "
+                           "the unit of an earlier install does not): what takes force at the next start takes it when "
+                           "the service is started again from the shell, as root: systemctl restart "
+                           "raqib2-server.service.")
+INSTALLATION_SHELL_WAY = ("The shell's way back, needing no page: as root on the server, raqib2 server forget --state "
+                          "/var/lib/raqib2 (run by /opt/raqib2/server/bin/python -I -m raqib2.cli) puts the settings "
+                          "made here aside, so that the unit's own arguments rule again; then systemctl restart "
+                          "raqib2-server.service. The database's place and the server's key stay the shell's for good.")
+INSTALLATION_NOW = "Now"
+INSTALLATION_NEXT = "At the next start"
+INSTALLATION_SERVED = "The certificate served now"
+INSTALLATION_SERVED_NONE = ("None: the console serves plain HTTP - on the loopback address alone, or behind the "
+                            "organisation's proxy, which holds the certificate a browser sees.")
+INSTALLATION_SOURCE_CONSOLE = "set on this console"
+INSTALLATION_SOURCE_UNIT = "the unit's own (--cert, --key)"
+INSTALLATION_BEFORE = "The one before, kept for the way back"
+INSTALLATION_BEFORE_NONE = "None kept."
+INSTALLATION_NAMES = "Its names"
+INSTALLATION_FINGERPRINT = "Its SHA-256 fingerprint"
+INSTALLATION_NOT_AFTER = "It holds until"
+INSTALLATION_KIND = "Its key"
+INSTALLATION_LISTEN = "Its address and its port"
+INSTALLATION_ORIGIN = "The proxy's address a browser sees (--origin)"
+INSTALLATION_ORIGIN_NONE = "none: the console holds its certificate itself"
+INSTALLATION_ENDPOINTS = "Endpoints enrolled, in every organisation of the installation"
+INSTALLATION_START_FELL = ("At this start the console could not take all of its settings, and fell back - each also a "
+                           "finding with an alarm:")
+INSTALLATION_START_RULES = "At this start the console's settings ruled over the unit's arguments:"
+INSTALLATION_ACT_REFUSED = "Refused; nothing was kept:"
+INSTALLATION_FIRST_WAY = "The first way: a key made here, and a request for a certificate"
+INSTALLATION_FIRST_WAY_SAID = ("The more careful way: the key is made on this server and never leaves it, and is never "
+                               "shown. Take the request to the organisation's own authority, and bring back the "
+                               "certificate and its chain below.")
+INSTALLATION_SECOND_WAY = "The second way: a certificate, its chain and its key the organisation holds already"
+INSTALLATION_SECOND_WAY_SAID = ("The key passes through the page to this server: where the organisation can, the first "
+                                "way is the more careful. The key is kept in a closed folder of the server's state, "
+                                "never in the database, and is never shown again.")
+REQUEST_NAMES = "The names it is for: DNS names or IP addresses, apart by commas; the first stands in its subject"
+REQUEST_KIND = "The key"
+REQUEST_MAKE = "Make the key and the request"
+REQUEST_PENDING = "A request waits for its certificate, for the names"
+REQUEST_TEXT = "The request (PEM), to take to the organisation's authority"
+REQUEST_MADE = "A key is made and kept on this server, never shown; its request is below."
+REQUEST_BEFORE_REMOVED = ("The request made before, and its key, were removed (one request waits at a time): a "
+                          "certificate signed for it can no longer be taken.")
+REQUEST_NONE_PENDING = "No request waits for its certificate: make one first."
+CERTIFICATE_BRING = "The certificate the authority gave, and its chain (PEM, the console's first)"
+CERTIFICATE_TAKE = "Take the certificate"
+PAIR_CERTIFICATE = "The certificate and its chain (PEM, the console's first)"
+PAIR_KEY = "Its key (PEM, with no password)"
+PAIR_GIVE = "Take the certificate and its key"
+PAIR_REACHED = ("Where this certificate does not name the host you reached this console by: which of its names it will "
+                "be reached by, in words")
+PAIR_BACK = "Put the one before in force again"
+PAIR_BACK_NONE = "No certificate before is kept: there is no way back on the page; the shell's is below."
+PAIR_SILENCE = "I confirm what follows where the trust handed out does not cover the new certificate:"
+TRUST_HANDED = "What new machines are given to trust this console by"
+TRUST_WAYS = {"self": "this console's own certificate, pinned and handed to each machine (a certificate made for itself)",
+              "store": "each machine's own store of authorities: no certificate is handed",
+              "authority": "the organisation's own authority, its certificates given here and handed to each machine"}
+TRUST_DERIVED = "(not set here: as the certificate served asks)"
+TRUST_SET = "Set what new machines are given"
+TRUST_CLEAR = "as the certificate served asks"
+TRUST_SAID = ("The console sends no trust to an endpoint: an endpoint keeps what it was given when it was installed, "
+              "until it is given another on its own machine.")
+TRUST_SELF_JUDGED = "judged by the certificate this console serves now, which each machine was handed"
+TRUST_STORE_JUDGED = ("judged by this server's own store of authorities, which stands in for each endpoint's own: an "
+                      "endpoint's store may hold more, or less")
+TRUST_SELF_NONE = "this console serves no certificate now: no endpoint holds one of it"
+TRUST_STORE_NONE = "this server's own store of authorities could not be read"
+TRUST_SELF_NOT_ITS_OWN = ("Refused: a certificate an authority signed cannot be handed to a machine as the one it trusts "
+                          "alone - the agent does not verify by it; nothing was changed.")
+TRUST_SET_DONE = "What new machines are given is set, and the act is in the record."
+TRUST_SELF_CLEARED = ("What new machines are given was this console's own certificate; the new one is an authority's, so "
+                      "new machines are now given none - each machine's own store judges the console.")
+ADDRESS_SET = "Set the address, the port and the proxy"
+ADDRESS_LISTEN = "Its address and its port (ADDRESS:PORT; an address, not a name)"
+ADDRESS_ORIGIN = ("The proxy's https address a browser sees (empty: none - the console then holds its certificate "
+                  "itself)")
+ADDRESS_DONE = ("The address, the port and the proxy are kept; they take force at the service's next start. Where the "
+                "new address cannot be listened on, the console listens on the one before, and says so in a finding "
+                "with an alarm.")
+RESTART = "Start the service again now"
+RESTART_SAID = ("The service ends itself, and its unit starts it again within seconds: every connection is cut, and "
+                "this page answers again once it has started. What it cannot take of its settings, it falls back from, "
+                "each fall-back a finding with an alarm.")
+RESTART_DONE = "The service ends itself now; its unit starts it again within seconds."
+RESTART_NOT_HERE = "Refused: this console does not end itself here - its unit was not said to start it again."
+PAIR_NOW = ("The certificate is kept and tried, and is in force now for new connections; those open keep the one "
+            "before until they end. The one before is kept for the way back. The act is in the record.")
+PAIR_NEXT = ("The certificate is kept and tried; it takes force at the service's next start (this console serves no "
+             "certificate now, or stands behind its proxy). The one before is kept for the way back. The act is in "
+             "the record.")
+PAIR_UNIT_NEXT = "The unit's own certificate is put in force again: kept as such, and in the record."
+INSTALLATION_MEASURED = ("Measured by the tests on loopback alone: a certificate changed while the console serves, the "
+                         "next handshake showing it; a pair that does not serve refused; a start that cannot load its "
+                         "pair, or listen on its address, falling back. Not measured: a real authority's certificate, a "
+                         "browser, a fleet of endpoints losing and regaining their console.")
+
+
+def installation_not_ours(path, why):
+    return "%s cannot be believed: %s" % (path, why)
+
+
+INSTALLATION_LISTEN_WRONG = "The address: an address and a port, as 127.0.0.1:8443 or [::1]:8443 - an address, not a name."
+INSTALLATION_ORIGIN_WRONG = "The proxy: the https address a browser sees, scheme and host alone, as https://console.example."
+INSTALLATION_ORIGIN_LOOPBACK = ("Behind a proxy the console listens on a loopback address alone: give a loopback "
+                                "address, or no proxy.")
+INSTALLATION_BEYOND_LOOPBACK = ("Beyond loopback the console listens only under a certificate of its own, and with no "
+                                "proxy: set a certificate first, or give a loopback address.")
+
+
+def request_names_most(most):
+    return "A request is made for %d names at most." % most
+
+
+def request_name_wrong(name):
+    return ("%r is neither a DNS name (labels of small letters, digits and hyphens) nor an IP address with no zone; "
+            "nothing was made." % name)
+
+
+REQUEST_NO_NAME = "Give at least one name the console is reached by; nothing was made."
+REQUEST_FIRST_LONG = "The first name stands in the request's subject: 64 characters at most; nothing was made."
+REQUEST_KIND_WRONG = "The key: one of those offered; nothing was made."
+
+
+def pair_key_weak(what):
+    return ("The key is %s: RSA of 2048 bits or more, or an elliptic key of P-256 or P-384, is taken; nothing was kept."
+            % what)
+
+
+def pair_too_long(what, most):
+    return "%s: at most %d bytes; nothing was kept." % (what[0].upper() + what[1:], most)
+
+
+PAIR_KEY_NONE = "No key was given; nothing was kept."
+PAIR_KEY_PASSWORD = ("The key holds a password: give it without one (it is kept in a closed folder of the server's "
+                     "state, which the service reads unattended); nothing was kept.")
+PAIR_KEY_NOT_READ = "The key could not be read as a private key in PEM; nothing was kept."
+PAIR_CERT_NONE = "No certificate was given; nothing was kept."
+PAIR_CERT_NOT_READ = "The certificate and its chain could not be read as certificates in PEM; nothing was kept."
+PAIR_NOT_ITS_KEY = "The key is not the certificate's: its public key is another; nothing was kept."
+PAIR_NO_NAMES = "The certificate names nothing in its subjectAltName: no browser nor endpoint takes it; nothing was kept."
+
+
+def pair_chain_most(most):
+    return "A chain of %d certificates at most is taken; nothing was kept." % most
+
+
+def pair_chain_order(place, after):
+    return ("The chain is not in order: the certificate at place %d is not issued by the one at place %d (the "
+            "console's first, then each issuer); nothing was kept." % (place, after))
+
+
+def pair_not_yet(place, when):
+    return "The certificate at place %d does not hold yet: from %s; nothing was kept." % (place, when)
+
+
+def pair_ends(place, when):
+    return ("The certificate at place %d ends at %s: a certificate must hold now and for a day more at least; nothing "
+            "was kept." % (place, when))
+
+
+def pair_not_loaded(kind):
+    return "The pair could not be loaded to serve (%s); nothing was kept." % kind
+
+
+def pair_not_served(kind):
+    return "The pair does not serve: the handshake of the console with itself over it failed (%s); nothing was kept." % kind
+
+
+def pair_not_served_why(name, said):
+    return ("The pair does not serve %s: the handshake of the console with itself over it was refused (%s); nothing was "
+            "kept." % (name, " ".join(str(said).split())[:200]))
+
+
+def pair_not_served_time(seconds):
+    return "The pair does not serve: the handshake of the console with itself did not end within %g s; nothing was kept." % (
+        seconds)
+
+
+def pair_names_not_host(host, names):
+    return ("The certificate does not name %s, the host your browser reached this console by; its names are %s. Say in "
+            "words which of them the console will be reached by, or give a certificate that names it; nothing was "
+            "kept." % (host, ", ".join(names)))
+
+
+def pair_reached_not_named(name):
+    return "The certificate does not name %s either; nothing was kept." % name
+
+
+def pair_silence(count, judged, dropped):
+    """Decision 6: the second confirmation's words - what follows where the trust handed out does not cover it."""
+    lost = (" It no longer names %s, by which an endpoint may reach this console." % ", ".join(dropped)) if dropped else ""
+    return ("The trust handed to the endpoints does not cover this certificate (%s).%s The %d endpoints enrolled will "
+            "not hear this console until each is given the new trust - by the agent's own command on its machine "
+            "(raqib2 agent server --server URL --ca FILE) or by installing it again - and each will be shown silent. "
+            "Nothing was kept: confirm it below to go on." % (judged, lost, count))
+
+
+def trust_now(way, derived):
+    return "%s%s" % (TRUST_WAYS[way], (" " + TRUST_DERIVED) if derived else "")
+
+
+def record_request(names, kind):
+    return "the installation's settings: a key (%s) and a request for a certificate made for %s; the key kept on the server" % (
+        kind, ", ".join(names))
+
+
+def record_pair(how, fingerprint, names, before, force, silence):
+    return ("the installation's settings: the console's certificate %s, SHA-256 %s, for %s, put in force (%s); the one "
+            "before kept: %s%s" % (how, fingerprint, ", ".join(names), force, before,
+                                   "; the trust handed out did not cover it, and that was confirmed" if silence else ""))
+
+
+def record_address(listen, origin, before):
+    return ("the installation's settings: the address %s and the proxy %s, at the next start (before: %s)" % (
+        listen, origin or "none", before))
+
+
+def record_trust(way):
+    return "the installation's settings: what new machines are given to trust the console by: %s" % (
+        TRUST_WAYS[way] if way else TRUST_CLEAR)
+
+
+RECORD_RESTART = "the installation's settings: the service ended itself, for its unit to start it again"
+
+
+def record_forgotten(when):
+    return ("the installation's settings made on the console were forgotten by the server's command (%s): the unit's "
+            "arguments rule" % when)
+
+
+def record_start_alarm(said):
+    return "ALARM: a start of the console fell back: %s" % said
+
+
+SERVER_START = "the server's start"
+LOG_START_RULES = "the console's settings rule over the unit's arguments: %s"
+LOG_START_FELL = "ALARM: a start that fell back: %s"
+LOG_END_ASKED = "the service ends itself, asked on the page, for its unit to start it again (code %d)"
+
+
+def start_settings_not_read(why):
+    return "the console's settings could not be read (%s): the unit's arguments rule" % why
+
+
+def start_rules_origin(origin, unit):
+    return "the proxy %s (the unit's: %s)" % (origin or "none", unit or "none")
+
+
+def start_pair_fell(which, pid, said):
+    return "the %s certificate set on the console (%s) could not be loaded: %s" % (
+        "one before the" if which == "before" else "", pid[:12], said)
+
+
+def start_pair_before(pid):
+    return "it serves the certificate before (%s), kept for the way back" % pid[:12]
+
+
+def start_rules_pair(pid, unit_cert):
+    return "the certificate set on the console (%s), not the unit's (%s)" % (pid[:12], unit_cert or "none")
+
+
+def start_pair_unit(unit_cert):
+    return "it serves the unit's own certificate (%s)" % unit_cert
+
+
+START_PAIR_NONE = "no certificate set on the console could be loaded, and the unit names none: it serves none"
+START_PAIR_BEHIND = "behind the proxy the console's own certificate is not served (the proxy holds the one a browser sees)"
+
+
+def start_listen_not_allowed(which, text, why):
+    return "the %saddress %s set on the console is not taken now: %s" % (
+        "one before the " if which == "listen_before" else "", text, why)
+
+
+def start_listen_fell(which, text, why):
+    return "the %saddress %s could not be listened on (%s)" % ("one before the " if which == "listen_before" else "",
+                                                               text, why)
+
+
+def start_listen_before(text):
+    return "it listens on the address before, %s" % text
+
+
+def start_rules_listen(text, unit_text):
+    return "the address %s, not the unit's %s" % (text, unit_text)
+
+
+def start_listen_unit(text):
+    return "it listens on the unit's own address, %s" % text
+
+
+def start_unit_whole(why):
+    return "the console's settings make no whole with the unit's address (%s): the unit's whole configuration rules" % why
+
+
+# the page of settings (ADR-0012 decision 10), as ADR-0013 brings the installation's settings to the console
+SETTINGS_INSTALLATION_SAID = "The installation's own settings (ADR-0013), on the console:"
+SETTINGS_INSTALLATION = (
+    "The console's certificate and its key (D-19: each organisation's own)",
+    "Its address and its port",
+    "The proxy it stands behind",
+    "What new machines are given to trust the console by",
+)
+SETTINGS_INSTALLATION_PROVIDER = "The provider's: set by its operators, not seen here"
+SETTINGS_INSTALLATION_PAGE = "Installation"
+
+# ADR-0013 decision 9 and the start's alarms: two kinds of the server's own findings
+FINDING_KINDS["rules changed by another"] = "its engine's rules changed by another"
+FINDING_KINDS["console settings"] = "the console's own settings: a start that fell back"
+
+
+def rules_changed(said):
+    return ("its engine's rules were changed by another: the endpoint brought them to the catalog as it comes, and says "
+            "so (ADR-0012 C-4): %s" % said)
+
+
+def installation_fault(kind):
+    return ("The act failed on the server's folder (%s): what it wrote was taken away where it could be; the settings "
+            "are as they were." % kind)
+
+
+def silence_before(count, judged):
+    """Decision 6, before the act: what follows where the trust handed out does not cover the new certificate."""
+    return ("Where the trust handed to the endpoints does not cover the new certificate (%s), the %d endpoints enrolled "
+            "will not hear this console until each is given the new trust - by the agent's own command on its machine "
+            "(raqib2 agent server --server URL --ca FILE) or by installing it again - and each will be shown silent. "
+            "The console sends no trust to an endpoint." % (judged, count))
+
+
+def address_held(count):
+    """Decision 7, before the act: every endpoint holds the console's address."""
+    return ("Every endpoint holds this console's address, as it was given when it was installed: the %d endpoints "
+            "enrolled reach it there and nowhere else. A new address leaves each of them silent until it is given the "
+            "new one on its own machine (raqib2 agent server --server URL) or installed again." % count)
+
+
+LOG_START_UNSAID = "ALARM: what the start fell back from could not be written in the store (%s): the log above says it"
+INSTALLATION_UNRECORDED = ("The act may have been done, and its line in the record could not be written: the database "
+                           "did not take it. This page says what is in force now.")
+
+
+# --- ADR-0013 Amendment A -------------------------------------------------------------------------------------------
+TITLES["installation"] = "The installation"
+LOG_PAIR_ENDING = "ALARM: the console's certificate in force: %s"
+LOG_SWEPT = "a start removed %d folder(s) of pairs no setting named: keys written to be tried, and refused (A-7)"
+HANDED_UNIT = "the unit's own"
+TRUST_COVERED = "every trust handed covers it"
+TRUST_AUTHORITY_JUDGED = "judged by the organisation's own authority handed to the machines"
+TRUST_AUTHORITY_NONE = "the organisation's authority handed could not be read"
+TRUSTS_HANDED = ("What the machines were handed, since the first endpoint (each a new certificate is judged by; this "
+                 "server's own store stands in for each machine's own):")
+TRUSTS_HANDED_NONE = "No endpoint is enrolled: no machine holds anything of this console's."
+PAIR_NOT_UNDER_AUTHORITY = ("Refused: the trust handed to new machines is the organisation's own authority, and this "
+                            "certificate is not one it signed; nothing was kept. Set another trust first.")
+AUTHORITY_NONE = "Give the organisation's authority's certificate (PEM); nothing was changed."
+AUTHORITY_NOT_READ = "The authority's certificates could not be read as certificates in PEM; nothing was changed."
+AUTHORITY_NO_CERTIFICATE = ("Refused: this console has no certificate of its own for the authority to have signed; "
+                            "nothing was changed.")
+AUTHORITY_NOT_SIGNED = ("Refused: the console's certificate - served now, or in force at the next start - is not one "
+                        "this authority signed, for its name; nothing was changed.")
+TRUST_AUTHORITY_FIELD = ("The organisation's own authority (PEM: its certificate, or several), where that is what new "
+                         "machines are given")
+CONFIRM_SAID = "The act asks your confirmation, above. Give it here, with the same values:"
+CONFIRM_KEY_AGAIN = "Its key again (PEM, never shown back)"
+CONFIRM_GO = "Confirm, and go on"
+ADDRESS_BEFORE = ("Before the act: an address that can be listened on may still not be reached by anything; a wrong "
+                  "proxy's address refuses every post of every page of this console (its Origin is not this one's). "
+                  "The shell's way back is named below.")
+INSTALLATION_START_FELL_RECORD = ("At this start the console could not take all of its settings, and fell back - each "
+                                  "also a line of the installation's record marked as an alarm (a provider's "
+                                  "installation has no findings of its own):")
+FINDING_KINDS["console certificate ending"] = "the console's certificate in force ended, or ending soon"
+
+
+def pair_ending(fingerprint, not_after, ended):
+    """A-4: the pair in force ended, or ending within thirty days: still served, since no other is better."""
+    if ended:
+        return ("the certificate in force (SHA-256 %s) ended at %s: every endpoint and browser refuses it; it is still "
+                "served, since no other is better - set another on the Installation page" % (fingerprint, not_after))
+    return ("the certificate in force (SHA-256 %s) ends at %s, within thirty days: set another on the Installation "
+            "page before then" % (fingerprint, not_after))
+
+
+def record_alarm(said):
+    return "ALARM: %s" % said
+
+
+def trust_change_asks(count, way):
+    return ("What new machines are given to trust this console by changes to %s. The %d endpoints enrolled keep what "
+            "they were given when each was installed; every certificate after is judged by that as well as by this. "
+            "Nothing was changed: confirm it below to go on." % (TRUST_WAYS[way] if way else TRUST_CLEAR, count))
+
+
+def pair_silence_behind(count, proxy):
+    """A-8: where the console serves no certificate now - behind its proxy, or on loopback alone."""
+    where = ("behind the organisation's proxy, which holds the certificate the %d endpoints and every browser are "
+             "served" % count) if proxy else "on loopback alone, with no certificate"
+    return ("This console serves no certificate now: it stands %s. This certificate is kept and served only once that "
+            "changes - then every endpoint must be given what it trusts this one by, on its own machine (raqib2 agent "
+            "server --server URL --ca FILE) or by installing it again, and until then each will be shown silent. "
+            "Nothing was kept: confirm it below to go on." % where)
+
+
+def pair_not_read(what, kind):
+    return "The certificate could not be read: %s (%s); nothing was kept." % (what, kind)
+
+
+def name_not_taken(name):
+    return ("%r is not a name the library takes as a server's (an empty host, a leading dot, a label over 63 "
+            "characters); nothing was kept." % name)
+
+
+def unreachable(address):
+    return ("%s is an address nothing can connect to (multicast, broadcast, or the unspecified one given as a place to "
+            "reach); nothing was changed." % address)
+
+
+def authority_most(most):
+    return "The organisation's authority: one certificate to %d; nothing was changed." % most
+
+
+def authority_not_one(place):
+    return ("The certificate at place %d is not an authority's (its basic constraints do not say so); nothing was "
+            "changed." % place)
+
+
+def authority_not_now(place, when):
+    return "The authority's certificate at place %d does not hold now (it holds until %s); nothing was changed." % (
+        place, when)
+
+
+def forget_refused(path, why):
+    return "%s: %s - nothing was moved" % (path, why)

@@ -5,10 +5,15 @@ let a real child start or end. Nothing here touches the system outside the test'
 import ast
 import io
 import json
+import http.server
 import os
+import socket
 import subprocess
 import sys
+import stat
+import threading
 import time
+import types
 
 from raqib import eventlog, host
 
@@ -16,6 +21,7 @@ import pytest
 
 from raqib2 import agent, cli, service
 from raqib2 import engine as carried
+from raqib2 import policy as policy_
 from raqib2.server import api
 
 CHILD = """
@@ -870,10 +876,11 @@ def test_the_engine_s_rules_changed_by_another_are_found_each_time_and_the_home_
 
 
 def test_the_service_is_given_no_policy_s_word_and_a_judging_at_its_stop_is_ended(tmp_path, capsys):
-    with pytest.raises(agent.Fault, match="--policy"):
+    with pytest.raises(agent.Fault, match="a word is not given to it"):
         service.Supervisor(str(tmp_path / "a"), policy="p1-0123456789ab")
-    assert cli.main(["agent", "service", "--home", str(tmp_path / "b"), "--policy", "p1-0123456789ab"]) == 2
-    assert "--policy" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as ended:   # ADR-0013 decision 9: the word is out of its command line
+        cli.main(["agent", "service", "--home", str(tmp_path / "b"), "--policy=p1-0123456789ab"])
+    assert ended.value.code == 2 and "unrecognized arguments: --policy" in capsys.readouterr().err
     word, text = made(TAKEN)
     s, clock, out, log = supervisor(tmp_path, "well", transport=Console(word, text), home=enrolled_home(tmp_path))
     s.judge_command = lambda folder: [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
@@ -1163,3 +1170,245 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
             console.kill()
             console.wait(30)
         s_.close()
+
+
+# --- ADR-0012 Amendment E (P3.4b): the engine's own folder, the one bound, the record's lines, what stands -----------
+# Linux alone with the rest of this file (tools/gate.py LINUX_ALONE): links and modes of POSIX, loopback sockets.
+
+def engine_folder(s):
+    return os.path.join(service.engine_home(s.home), policy_.RAQIB_DIR)
+
+
+def placed_home(tmp_path):
+    """A service whose engine's home holds what it placed: a held file naming the digest of its folder."""
+    s, clock, out, _log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.prepare()
+    target = engine_folder(s)
+    os.makedirs(os.path.join(target, policy_.RULES_NAME), mode=0o700)
+    held = dict(policy_.held_default(), digest=policy_.digest_of(target))
+    policy_.write_held(s.home, held)
+    s.load_policy()
+    return s, clock, out, target
+
+
+# --- E-1: the engine's own folder ----------------------------------------------------------------------------------
+
+def test_an_engine_s_folder_that_is_a_link_is_removed_as_a_link_alone_and_said_as_changed_by_another(tmp_path):
+    s, _clock, out, target = placed_home(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / policy_.RULES_NAME).mkdir(parents=True)
+    (elsewhere / policy_.RULES_NAME / "a-rule").write_text("held elsewhere\n")
+    (elsewhere / policy_.OVERLAY_NAME).write_text("held elsewhere\n")
+    os.rename(target, str(tmp_path / "placed-aside"))
+    os.symlink(str(elsewhere), target)
+    assert s.may_start()
+    assert not os.path.lexists(target)   # the link itself is gone ...
+    assert (elsewhere / policy_.RULES_NAME / "a-rule").read_text() == "held elsewhere\n"   # ... never what it led to
+    assert (elsewhere / policy_.OVERLAY_NAME).exists()
+    why = s.held["refused"]["why"]
+    assert "changed by another" in why and "was a link - changed by another: the link itself was removed" in why
+    assert "the link itself was removed, never what it leads to" in out.getvalue()
+
+
+def test_a_link_is_removed_by_the_call_that_removes_the_link_alone_on_each_system(tmp_path):
+    """Both seams held on Linux: on Windows a link or a junction to a folder by rmdir (RemoveDirectory takes the point
+    away, not what it points at), a link to a file by unlink; on POSIX every link by unlink. The Windows half is not
+    run here: Windows' own calls are not measured by this test."""
+    called = []
+
+    def calls(attributes, mode=stat.S_IFLNK):
+        return {"lstat": lambda path: types.SimpleNamespace(st_mode=mode, st_file_attributes=attributes),
+                "rmdir": lambda path: called.append(("rmdir", path)),
+                "unlink": lambda path: called.append(("unlink", path))}
+    assert policy_.link_removed("a-junction", "nt", calls(0x410, stat.S_IFDIR)) is None   # a junction to a folder
+    assert policy_.link_removed("a-link-to-a-folder", "nt", calls(0x410)) is None
+    assert policy_.link_removed("a-link-to-a-file", "nt", calls(0x400, stat.S_IFREG)) is None
+    assert policy_.link_removed("a-posix-link", "posix", calls(0)) is None
+    assert policy_.link_removed("a-folder", "nt", calls(0x10, stat.S_IFDIR)) == "not a link"
+    assert called == [("rmdir", "a-junction"), ("rmdir", "a-link-to-a-folder"), ("unlink", "a-link-to-a-file"),
+                      ("unlink", "a-posix-link")]
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "kept").write_text("kept\n")
+    os.symlink(str(real), str(tmp_path / "link"))
+    assert policy_.link_removed(str(tmp_path / "link")) is None
+    assert not os.path.lexists(str(tmp_path / "link")) and (real / "kept").read_text() == "kept\n"
+
+
+def test_an_engine_s_folder_not_the_service_s_is_said_once_and_no_policy_is_taken_while_it_stands(tmp_path):
+    s, _clock, out, target = placed_home(tmp_path)
+    os.chmod(target, 0o777)
+    for _ in range(3):
+        assert s.may_start()
+    said = [line for line in out.getvalue().splitlines() if "while the engine's folder is not this service's own" in line]
+    assert len(said) == 1 and "no policy is taken" in said[0]
+    assert s.held["refused"] is None   # not brought to the catalog, not said as changed by another
+    assert s.folder_wrong in s.blind_now()
+    s.answered = "p1-0123456789ab"
+    s.policy_begin(None)   # no request is made: nothing is taken while it stands
+    assert s.judging is None
+    os.chmod(target, 0o700)
+    assert s.may_start() and s.folder_wrong is None
+
+
+def test_a_return_to_the_catalog_leaves_the_folder_of_a_judging_that_runs(tmp_path):
+    s, _clock, _out, target = placed_home(tmp_path)
+    running = policy_.folder_new(service.engine_home(s.home))
+    agent.home_made(running)
+    left = policy_.folder_new(service.engine_home(s.home))
+    agent.home_made(left)
+    s.judging = types.SimpleNamespace(folder=running, word="p1-0123456789ab")
+    s.to_catalog("p1-0123456789ab", "a test's return to the catalog")
+    assert os.path.isdir(running) and not os.path.lexists(left)
+    s.judging = None
+
+
+# --- E-3: the record ------------------------------------------------------------------------------------------------
+
+def failing_once(monkeypatch):
+    real, failed = policy_.record, []
+
+    def record(*given):
+        if not failed:
+            failed.append(given)
+            raise OSError("a record that cannot be written now")
+        return real(*given)
+    monkeypatch.setattr(policy_, "record", record)
+    return failed
+
+
+def test_a_line_owed_for_a_placing_completed_is_carried_through_a_return_to_the_catalog(tmp_path, monkeypatch):
+    s, _clock, _out, _target = placed_home(tmp_path)
+    word = "p3-0123456789ab"
+    s.held = dict(s.held, word=word, recorded=False, why="taken: a test's placing", was="none",
+                  taken="2026-12-02T10:00:00.000Z")
+    failing_once(monkeypatch)
+    s.to_catalog(word, "a test's return to the catalog")
+    assert s.owed is not None and s.held["word"] == "none" and s.record_fault is not None
+    s.record_pending()
+    assert s.owed is None
+    taken = policy_.record_lines(s.home)
+    assert [(line["word"], line["taken"], line["why"]) for line in taken] == [(word, True, "taken: a test's placing")]
+
+
+def test_the_count_of_refusals_is_said_once_after_a_line_that_could_not_be_written(tmp_path, monkeypatch):
+    s, _clock, _out, _target = placed_home(tmp_path)
+    failing_once(monkeypatch)
+    s.refusal_written("none", "p2-0123456789ab", "refused: a test's refusal", "2026-12-02T10:00:00.000Z", 2)
+    assert s.refusal_pending is not None and s.refusals_unwritten == 3
+    s.refusals_flush()
+    (line,) = policy_.record_lines(s.home, taken=False)
+    assert line["why"].count("refusals more") == 1 and "and 2 refusals more" in line["why"]
+
+
+# --- E-4: what stands ------------------------------------------------------------------------------------------------
+
+def test_a_document_that_cannot_be_held_is_a_refusal_that_stands_and_each_word_has_its_own_wait(tmp_path,
+                                                                                                monkeypatch):
+    s, _clock, _out, _target = placed_home(tmp_path)
+    folder = policy_.folder_new(service.engine_home(s.home))
+    agent.home_made(folder)
+    staged = os.path.join(folder, policy_.RAQIB_DIR)
+    got = {"answer": "judged", "digest": policy_.digest_of(staged), "applied": [], "off": [], "added": []}
+    word = "p4-0123456789ab"
+
+    def too_long(held):
+        raise ValueError("the policy held: past the bound its reading takes")
+    monkeypatch.setattr(policy_, "held_bytes", too_long)
+    s.policy_taken(types.SimpleNamespace(word=word, text=policy_.EMPTY, folder=folder), got)
+    assert s.held["refused"]["policy"] == word and s.held["refused"]["stands"] is True
+    assert "past the bound" in s.held["refused"]["why"] and word not in s.faults
+    monkeypatch.undo()
+    s.policy_fault("p5-0123456789ab", "a fault of the road")
+    s.policy_fault("p5-0123456789ab", "a fault of the road")
+    s.policy_fault("p6-0123456789ab", "a fault of the road")
+    assert s.faults["p5-0123456789ab"]["count"] == 2 and s.faults["p6-0123456789ab"]["count"] == 1
+    assert s.faults["p6-0123456789ab"]["next"] < s.faults["p5-0123456789ab"]["next"]   # its own wait, not p5's
+
+
+# --- E-2: the one bound ----------------------------------------------------------------------------------------------
+
+class Answering(http.server.BaseHTTPRequestHandler):
+    """A console of the tests' own on loopback: it answers after the wait the server is given."""
+
+    def do_POST(self):
+        length = int(self.headers.get("content-length") or 0)
+        self.rfile.read(length)
+        time.sleep(self.server.wait)
+        body = json.dumps({"word": "heard"}).encode("ascii")
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *given):
+        pass
+
+
+def answering_after(wait):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answering)
+    server.wait, server.daemon_threads = wait, True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def silent_listener():
+    """A listener that takes connections and says nothing."""
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))
+    held.listen(8)
+    return held
+
+
+def test_what_a_request_s_bound_ends_is_its_own_alone(tmp_path):
+    quiet, slow = silent_listener(), answering_after(1.5)
+    send = agent.transport_for("http://127.0.0.1:1")
+    results = {}
+
+    def first():
+        start = time.monotonic()
+        try:
+            send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=1)
+        except TimeoutError:
+            results["first"] = time.monotonic() - start
+
+    def second():
+        results["second"] = send("POST", "http://127.0.0.1:%d/api/v1/beat" % slow.server_address[1],
+                                 {"content-type": "application/json"}, b"{}", seconds=10)
+    try:
+        a = threading.Thread(target=first)
+        a.start()
+        time.sleep(0.3)
+        b = threading.Thread(target=second)
+        b.start()
+        a.join(30)
+        b.join(30)
+        assert not a.is_alive() and not b.is_alive()
+        assert results["first"] < 5   # the first ended at its bound ...
+        assert results["second"][0] == 200   # ... and the second, alive then, was not ended by it
+    finally:
+        quiet.close()
+        slow.shutdown()
+        slow.server_close()
+
+
+def test_a_connection_made_after_the_bound_has_passed_is_ended_at_once(monkeypatch):
+    quiet = silent_listener()
+    made = []
+    real = socket.create_connection
+
+    def late(address, timeout=None, *given, **more):
+        time.sleep(1.5)   # a name looked up slowly: the connection is made after the bound has passed
+        sock = real(address, 5, *given, **more)
+        made.append(sock)
+        return sock
+    monkeypatch.setattr(socket, "create_connection", late)
+    send = agent.transport_for("http://127.0.0.1:1")
+    start = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=1)
+        assert time.monotonic() - start < 6 and len(made) == 1   # not the 30 s each wait was given before
+    finally:
+        quiet.close()

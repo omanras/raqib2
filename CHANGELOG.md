@@ -3,6 +3,47 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.17.0 - 2026-12-02
+
+What is new (ADR-0013 with its Amendments A and B; ADR-0012 Amendment E; decisions D-19, D-20):
+- The installation's settings on the console: a page for the console's own certificate, its address and port,
+  and the proxy it stands behind. With a provider it is the operators'; a customer neither sees nor sets it.
+  With one organisation it is its administrator's. Each change is a guarded act and a line in the record.
+- The certificate, each organisation's own (D-19), two ways: the console makes a key and a request for a
+  certificate, and the key never leaves the server; or a certificate, its chain and its key that the
+  organisation holds already. Either is judged before it is kept - the key the certificate's, the chain in
+  order, holding now and a day more, the key's kind and size, its names - tried by a handshake of the console
+  with itself, and then serves new connections without a restart. The key lies in a closed folder outside the
+  database and is never shown. The one before is kept, and a way back puts it in force again.
+- What new machines trust the console by is set there too, three ways: the console's own certificate, each
+  machine's own store, or the organisation's own authority. The console keeps every trust it has handed out, and
+  a new certificate that one of them does not cover is refused until a second confirmation that says, in words
+  and with the count, that those endpoints will not hear the console until each is given the new trust. The
+  console sends no trust to an endpoint.
+- No page leaves a console that does not start: a start that cannot load its pair, or listen on its address,
+  falls back to the one before and then to the unit's own, with an alarm. A pair that has ended, or ends within
+  thirty days, is said with an alarm. `raqib2 server forget` puts the console's settings aside so that the
+  unit's rule again.
+- An endpoint that says its engine's rules were changed by another is an alarm on the console. The agent's
+  `--policy` word is gone.
+- On the endpoint (ADR-0012 Amendment E): a link in place of the engine's folder is removed as a link alone; a
+  connection made after a request's bound is ended at once; a line owed in the endpoint's record is carried; a
+  document that cannot be held is a refusal that stands.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1207 tests with SQLite alone and 1304 with PostgreSQL
+  beside it, on the branch; the engine's own tests ran with them.
+- On GitHub's runners, on the branch before the merge: green on Linux (1207 tests) and on Windows (1003 tests,
+  and the rig's four parts).
+- The installation's settings are the server's, and their tests are collected on Linux alone: with a real
+  console on loopback, a certificate changed while it serves and the next handshake showing the new one; a pair
+  that does not serve refused; a start falling back from a pair it cannot load and from an address it cannot
+  listen on.
+- Not measured: the unit of the system starting the service again after it ended itself; the closed folder under
+  the unit's own hardening; forgetting run as root; a certificate of a real authority; a browser; a fleet losing
+  and regaining its console; the removal of a link on Windows. One review, of P3.4; its fixes are read with the
+  next task's review.
+
 ## 0.16.0 - 2026-12-02
 
 What is new (ADR-0012 decisions 7 and 8, with its Amendments C and D; decisions D-1, D-20):

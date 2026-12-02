@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% macro guard() %}
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+{% endmacro %}
+{% macro shown(f) %}
+<dl class="facts">
+<dt>{{ w.INSTALLATION_NAMES }}</dt><dd>{{ f.names | join(", ") }}</dd>
+<dt>{{ w.INSTALLATION_FINGERPRINT }}</dt><dd class="mono">{{ f.fingerprint }}</dd>
+<dt>{{ w.INSTALLATION_NOT_AFTER }}</dt><dd class="time">{{ f.not_after }}</dd>
+<dt>{{ w.INSTALLATION_KIND }}</dt><dd>{{ f.kind }}</dd>
+</dl>
+{% endmacro %}
+{% block body %}
+<p class="aside">{{ w.INSTALLATION_INTRO }}</p>
+<p class="aside">{% if whose == "provider" %}{{ w.INSTALLATION_WHOSE_PROVIDER }}{% else %}{{ w.INSTALLATION_WHOSE_ORGANISATION }}{% endif %}{% if not may %} {{ w.INSTALLATION_READ_ONLY }}{% endif %}</p>
+{% if fell %}<div class="notice alarm" role="alert">{% if whose == "provider" %}{{ w.INSTALLATION_START_FELL_RECORD }}{% else %}{{ w.INSTALLATION_START_FELL }}{% endif %}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
+{% if rules %}<div class="notice calm">{{ w.INSTALLATION_START_RULES }}<ul>{% for line in rules %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
+{% if not state %}<p class="notice alarm" role="alert">{{ w.INSTALLATION_NO_STATE }}</p>{% endif %}
+{% if unread %}<p class="notice alarm" role="alert">{{ unread }}</p>{% endif %}
+{% if state and not restarts %}<p class="notice calm">{{ w.INSTALLATION_NO_RESTART }}</p>{% endif %}
+<div class="card">
+<h2>{{ w.INSTALLATION_SERVED }}</h2>
+{% if served %}<p class="aside">{% if source == "console" %}{{ w.INSTALLATION_SOURCE_CONSOLE }}{% else %}{{ w.INSTALLATION_SOURCE_UNIT }}{% endif %}</p>{{ shown(served) }}{% else %}<p class="aside">{{ w.INSTALLATION_SERVED_NONE }}</p>{% endif %}
+{% if next_pair %}<h2>{{ w.INSTALLATION_NEXT }}</h2>{{ shown(next_pair) }}{% endif %}
+<h2>{{ w.INSTALLATION_BEFORE }}</h2>
+{% if before %}{{ shown(before) }}{% else %}<p class="aside">{{ w.INSTALLATION_BEFORE_NONE }}</p>{% endif %}
+<dl class="facts">
+<dt>{{ w.INSTALLATION_LISTEN }}</dt><dd>{{ w.INSTALLATION_NOW }}: <span class="mono">{{ listen_now }}</span>{% if listen_set and listen_set != listen_now %}; {{ w.INSTALLATION_NEXT }}: <span class="mono">{{ listen_set }}</span>{% endif %}</dd>
+<dt>{{ w.INSTALLATION_ORIGIN }}</dt><dd>{{ w.INSTALLATION_NOW }}: {{ origin_now or w.INSTALLATION_ORIGIN_NONE }}{% if origin_set is not none and (origin_set or none) != origin_now %}; {{ w.INSTALLATION_NEXT }}: {{ origin_set or w.INSTALLATION_ORIGIN_NONE }}{% endif %}</dd>
+<dt>{{ w.INSTALLATION_ENDPOINTS }}</dt><dd>{{ count }}</dd>
+<dt>{{ w.TRUST_HANDED }}</dt><dd>{% if way %}{{ w.trust_now(way, trust is none) }}{% else %}{{ w.TRUST_SELF_NONE }}{% endif %}</dd>
+</dl>
+<p class="aside">{% if handed %}{{ w.TRUSTS_HANDED }}{% else %}{{ w.TRUSTS_HANDED_NONE }}{% endif %}</p>
+{% if handed %}<ul class="handed">{% for h in handed %}<li>{{ w.TRUST_WAYS[h.way] }} - {{ h.since }}{% if h.marks %} - <span class="mono">{{ h.marks | join(", ") }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<p class="aside">{{ w.TRUST_SAID }}</p>
+</div>
+{% if may and state and confirm %}
+<section class="card">
+<h2>{{ w.CONFIRM_GO }}</h2>
+<p class="aside">{{ w.CONFIRM_SAID }}</p>
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="{{ confirm.act }}">
+<input type="hidden" name="confirm" value="{{ confirm.value }}">
+{% if confirm.get("reached") %}<input type="hidden" name="reached" value="{{ confirm.get("reached") }}">{% endif %}
+{% if confirm.act in ("certificate", "pair") %}<label>{{ w.PAIR_CERTIFICATE }}<textarea name="certificate" rows="8" spellcheck="false" required>{{ confirm.get("certificate", "") }}</textarea></label>{% endif %}
+{% if confirm.act == "pair" %}<label>{{ w.CONFIRM_KEY_AGAIN }}<textarea name="key" rows="6" spellcheck="false" autocomplete="off" required></textarea></label>{% endif %}
+{% if confirm.act == "trust" %}<input type="hidden" name="trust" value="{{ confirm.get("trust", "") }}">{% if confirm.get("authority") %}<textarea name="authority" hidden>{{ confirm.get("authority") }}</textarea>{% endif %}{% endif %}
+{{ guard() }}
+<button type="submit">{{ w.CONFIRM_GO }}</button>
+</form>
+</section>
+{% endif %}
+{% if may and state %}
+<section class="card">
+<h2>{{ w.INSTALLATION_FIRST_WAY }}</h2>
+<p class="aside">{{ w.INSTALLATION_FIRST_WAY_SAID }}</p>
+{% if pending %}
+<p>{{ w.REQUEST_PENDING }} {{ pending.names | join(", ") }}</p>
+{% if pending.text %}<p class="aside">{{ w.REQUEST_TEXT }}</p><pre class="mono script">{{ pending.text }}</pre>{% endif %}
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="certificate">
+<label>{{ w.CERTIFICATE_BRING }}<textarea name="certificate" rows="8" spellcheck="false" required></textarea></label>
+<label>{{ w.PAIR_REACHED }}<input name="reached" maxlength="253" spellcheck="false"></label>
+<p class="notice alarm">{{ w.silence_before(count, w.TRUST_STORE_JUDGED if way == "store" else w.TRUST_AUTHORITY_JUDGED if way == "authority" else w.TRUST_SELF_JUDGED) }}</p>
+{{ guard() }}
+<button type="submit">{{ w.CERTIFICATE_TAKE }}</button>
+</form>
+{% endif %}
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="request">
+<label>{{ w.REQUEST_NAMES }}<input name="names" required maxlength="8192" spellcheck="false"></label>
+<label>{{ w.REQUEST_KIND }}<select name="kind">{% for value, said in kinds.items() %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>
+{{ guard() }}
+<button type="submit">{{ w.REQUEST_MAKE }}</button>
+</form>
+</section>
+<section class="card">
+<h2>{{ w.INSTALLATION_SECOND_WAY }}</h2>
+<p class="aside">{{ w.INSTALLATION_SECOND_WAY_SAID }}</p>
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="pair">
+<label>{{ w.PAIR_CERTIFICATE }}<textarea name="certificate" rows="8" spellcheck="false" required></textarea></label>
+<label>{{ w.PAIR_KEY }}<textarea name="key" rows="6" spellcheck="false" autocomplete="off" required></textarea></label>
+<label>{{ w.PAIR_REACHED }}<input name="reached" maxlength="253" spellcheck="false"></label>
+<p class="notice alarm">{{ w.silence_before(count, w.TRUST_STORE_JUDGED if way == "store" else w.TRUST_AUTHORITY_JUDGED if way == "authority" else w.TRUST_SELF_JUDGED) }}</p>
+{{ guard() }}
+<button type="submit">{{ w.PAIR_GIVE }}</button>
+</form>
+</section>
+<section class="card narrow">
+<h2>{{ w.PAIR_BACK }}</h2>
+{% if has_before %}
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="back">
+<label>{{ w.PAIR_REACHED }}<input name="reached" maxlength="253" spellcheck="false"></label>
+{{ guard() }}
+<button type="submit">{{ w.PAIR_BACK }}</button>
+</form>
+{% else %}<p class="aside">{{ w.PAIR_BACK_NONE }}</p>{% endif %}
+</section>
+<section class="card narrow">
+<h2>{{ w.ADDRESS_SET }}</h2>
+<p class="notice alarm">{{ w.address_held(count) }}</p>
+<p class="aside">{{ w.ADDRESS_BEFORE }}</p>
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="address">
+<label>{{ w.ADDRESS_LISTEN }}<input name="listen" required maxlength="64" spellcheck="false" value="{{ listen_set or listen_now }}"></label>
+<label>{{ w.ADDRESS_ORIGIN }}<input name="origin" maxlength="300" spellcheck="false" value="{{ (origin_set if origin_set is not none else origin_now) or '' }}"></label>
+{{ guard() }}
+<button type="submit">{{ w.ADDRESS_SET }}</button>
+</form>
+</section>
+<section class="card narrow">
+<h2>{{ w.TRUST_SET }}</h2>
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="trust">
+<label>{{ w.TRUST_HANDED }}<select name="trust"><option value="">{{ w.TRUST_CLEAR }}</option>{% for value in trusts %}<option value="{{ value }}"{% if trust == value %} selected{% endif %}>{{ w.TRUST_WAYS[value] }}</option>{% endfor %}</select></label>
+<label>{{ w.TRUST_AUTHORITY_FIELD }}<textarea name="authority" rows="6" spellcheck="false"></textarea></label>
+{{ guard() }}
+<button type="submit">{{ w.TRUST_SET }}</button>
+</form>
+</section>
+{% if restarts %}
+<section class="card narrow">
+<h2>{{ w.RESTART }}</h2>
+<p class="aside">{{ w.RESTART_SAID }}</p>
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="restart">
+{{ guard() }}
+<button type="submit">{{ w.RESTART }}</button>
+</form>
+</section>
+{% endif %}
+{% endif %}
+<p class="aside">{{ w.INSTALLATION_SHELL_WAY }}</p>
+<p class="aside">{{ w.INSTALLATION_MEASURED }}</p>
+{% endblock %}

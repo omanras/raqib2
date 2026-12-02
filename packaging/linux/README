@@ -172,4 +172,9 @@ the record above does not hold it:
 - the enrolment at install by --token-file against a real console, the restart of a unit by an install run
   again, the stop of a unit by uninstall.sh, and the uninstall with and without --purge;
 - the engine dying or hanging under systemd, and the service's stop of it;
+- ADR-0013: systemd starting the console again after it ends itself with 75 (SuccessExitStatus and
+  RestartForceExitStatus of its unit, and Restart=on-failure under an earlier unit); the closed folder
+  /var/lib/raqib2/console made by the service under the unit's hardening; `raqib2 server forget` run as root on a
+  real machine; a certificate of a real authority brought to the page, a browser, and a fleet of endpoints losing and
+  regaining their console (the tests run a real `server run` on loopback alone);
 - Windows and macOS: nothing here is for them, and nothing of them is measured.

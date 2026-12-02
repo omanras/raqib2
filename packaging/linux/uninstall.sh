@@ -149,6 +149,8 @@ main() {
     if [ -z "$purge" ]; then
         if [ "$role" = server ]; then
             if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
+            # ADR-0013 decision 4: the installation's settings made on the console lie in a closed folder of the state
+            if [ -n "$ours_state" ] && [ -e "$state/console" ]; then say "left with it: the installation's settings made on the console, $state/console - the console's certificate and its key among them, closed to all but the service; --purge removes them"; fi
             if [ -n "$external" ]; then say "left: the database the environment file named, on a server of its own: its store is not removed by this script, with --purge or without; drop it there"; fi
             if [ -n "$made_user" ]; then say "left: the user raqib2 (--purge removes it: an install of ours made it)"; fi
         elif [ -n "$ours_state" ] && [ -e "$state" ]; then

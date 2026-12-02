@@ -158,7 +158,7 @@ def test_init_makes_the_store_and_the_organisation_and_prints_the_code_once_kept
 
 def test_run_listens_on_loopback_alone_without_a_certificate_and_behind_an_origin(tmp_path, capsys, monkeypatch):
     served = []
-    monkeypatch.setattr(web, "serve", lambda application, host, port, cert, key, origin=None: served.append(
+    monkeypatch.setattr(web, "serve", lambda application, host, port, cert, key, origin=None, **_: served.append(
         (type(application).__name__, host, port, cert, key, origin, application.console.origin)))
     at = fx.sqlite_url(tmp_path)
     assert cli.main(["server", "run", "--db", at]) == 2
@@ -204,8 +204,10 @@ def test_run_listens_on_loopback_alone_without_a_certificate_and_behind_an_origi
 
 def test_serve_itself_refuses_an_address_beyond_loopback_without_a_certificate_and_gives_the_log_a_handler(
         tmp_path, monkeypatch):
-    ran = []
-    monkeypatch.setattr(web.uvicorn, "run", lambda application, **kwargs: ran.append(kwargs))
+    ran = []   # ADR-0013: serve() runs uvicorn's own Server over a Config of its own, and gives it no socket here
+    monkeypatch.setattr(web.uvicorn.Server, "run", lambda server, sockets=None: ran.append(
+        {"access_log": server.config.access_log, "server_header": server.config.server_header,
+         "proxy_headers": server.config.proxy_headers, "sockets": sockets}))
     s, _code, application = made(fx.sqlite_url(tmp_path))
     try:
         for host, cert, origin in (("192.0.2.10", None, None), ("192.0.2.10", "c.pem", "https://console.example"),
@@ -219,6 +221,7 @@ def test_serve_itself_refuses_an_address_beyond_loopback_without_a_certificate_a
         mine = [h for h in web.LOG.handlers if getattr(h, "raqib2", False)]
         assert len(mine) == 1 and web.LOG.getEffectiveLevel() == logging.INFO
         assert ran[0]["access_log"] is False and ran[0]["server_header"] is False and ran[0]["proxy_headers"] is False
+        assert ran[0]["sockets"] is None
         written = io.StringIO()
         mine[0].setStream(written)
         client(application).get("/sign-in")
@@ -714,13 +717,17 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     calls = [c for c in store_calls(tree) if c[0] != "route"]
     assert calls and {owner for _f, owner, _m, _a in calls} == {"self.store"}
     may = {   # ADR-0008 A-9: each of the installation's methods, held to the functions that may call it
-        "tenant_signing": {"sign_in", "plain"}, "first_run_open": {"first_run_page", "first_run"},
+        "tenant_signing": {"sign_in", "plain", "whose", "installation_line", "installation_alarm",   # ADR-0013
+                           "endpoints_counted"},
+        "first_run_open": {"first_run_page", "first_run"},
         "first_run_take": {"first_run_page"}, "attempt": {"counted"},
         "attempt_passed": {"first_run_page", "sign_in", "sign_in_code", "guarded"},
-        "provider": {"first_run_page", "plain", "output_private_ok"}, "provider_take": {"first_run_page"},
+        "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line",
+                     "installation_alarm", "endpoints_counted"},   # ADR-0013 decision 1: whose the settings are
+        "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
         "operator": {"sign_in", "own", "provider_page", "keys_unopened"},
-        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
+        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
         "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
         "operator_entries": {"provider_page"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
@@ -729,7 +736,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
         "installation_record_add": {"first_run_page", "sign_in", "sign_in_code", "sign_out", "second_factor",
-                                    "provider_page", "say_unopened"},
+                                    "provider_page", "say_unopened", "installation_line", "installation_alarm"},
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
     }
     assert set(may) <= set(store.INSTALLATION)
@@ -750,6 +757,9 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
                               "customer_code_withdraw", "output_private", "output_private_set"}, (function, method)
         elif function == "output_private_ok":   # ADR-0011 A-4: the tenant its caller names (the page: seat.tenant;
             assert (method, first) == ("output_private", "tenant"), (function, method)   # the timer: its own walk's)
+        elif function in ("installation_line", "installation_alarm", "endpoints_counted"):   # ADR-0013: the one
+            assert (method, first) in {("record_add", "alone"), ("console_finding", "alone"),   # organisation's, or
+                                       ("alarms", "alone"), ("alarms", "customer")}, (function, method)   # each's own
         elif function == "provider_page" and first == "new":
             assert method == "record_add", (function, method)
         else:

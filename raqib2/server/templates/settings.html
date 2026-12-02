@@ -13,11 +13,11 @@
 <dt>{{ w.SETTINGS_OUTPUT }}</dt><dd>{% if output %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
 <dt>{{ w.SETTINGS_GROUPS }}</dt><dd>{{ groups }}</dd>
 </dl>
-<h2>{{ w.SETTINGS_SHELL_SAID }}</h2>
-<table class="accounts settings-shell">
+<h2>{{ w.SETTINGS_INSTALLATION_SAID }}</h2>
+<table class="accounts settings-installation">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
 <tbody>
-{% for what, how in w.SETTINGS_SHELL %}<tr><td>{{ what }}</td><td class="mono">{{ how }}</td></tr>{% endfor %}
+{% for what in w.SETTINGS_INSTALLATION %}<tr><td>{{ what }}</td><td>{% if alone %}<a href="/installation">{{ w.SETTINGS_INSTALLATION_PAGE }}</a>{% else %}{{ w.SETTINGS_INSTALLATION_PROVIDER }}{% endif %}</td></tr>{% endfor %}
 </tbody>
 </table>
 <h2>{{ w.SETTINGS_ALWAYS_SAID }}</h2>

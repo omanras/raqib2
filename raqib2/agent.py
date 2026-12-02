@@ -349,23 +349,51 @@ def transport_for(server, ca=None):
     """The wire: a function (method, url, headers, body) -> (status, body). https verifies the certificate and the
     server's name by the system's own store, or by the file ca; no proxy for plain http (a loopback address); no
     redirect is followed. ADR-0012 C-3: one bound of time over the whole of every request (REQUEST_SECONDS unless
-    given) - the connecting, the handshake, the answer's first line and headers, its body - each wait of the socket
-    within what is left, and a watchdog that shuts the request's socket at the bound whatever the far side does (as
-    the console's output holds its one bound): it is held from the moment it is made, before any handshake."""
+    given) - the connecting, the handshake, the answer's first line and headers, its body - and a watchdog that ends
+    the request's connections at the bound whatever the far side does (as the console's output holds its one bound).
+    E-2: what a request holds is its own (its connections, its lock, its bound; this thread's request alone, never
+    the transport's); each connection is held from the moment it is made, before any handshake, and one made after
+    the bound has passed is ended at once; each wait - the connecting, the handshake, the first line and headers,
+    each read of the body - is given only what is left of the bound; the ending and the closing hold the request's
+    one lock."""
     seen = {}
+    local = threading.local()   # E-2: the request this thread sends - its own
+
+    def hold(sock):
+        """A connection of this thread's request, held for its watchdog; one made after its bound is ended at once."""
+        request = getattr(local, "request", None)
+        if request is None:
+            return
+        with request["lock"]:
+            request["held"].append(sock)
+            late = request["ended"].is_set() or mono() >= request["deadline"]
+        if late:
+            end_socket(sock)
+            raise TimeoutError("a connection was made after the request's bound had passed: ended at once")
+        left_given(sock, request)
+
+    def left_given(sock, request):
+        try:
+            sock.settimeout(max(0.001, request["deadline"] - mono()))
+        except OSError:
+            pass
 
     def recording(base):
         class Recording(base):
-            """ADR-0007 A-5: the connection's own local address, by its socket's word; C-3: its socket held by the
-            request's watchdog from the moment it is made."""
+            """ADR-0007 A-5: the connection's own local address, by its socket's word; C-3, E-2: its socket held by
+            the request's watchdog from the moment it is made, and each of its waits given what is left."""
 
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 made = self._create_connection
 
-                def held(*given, **more):
-                    sock = made(*given, **more)
-                    seen.setdefault("held", []).append(sock.fileno())
+                def held(address, timeout=None, *given, **more):
+                    request = getattr(local, "request", None)
+                    if request is not None:
+                        left = request["deadline"] - mono()
+                        timeout = max(0.001, min(timeout, left) if isinstance(timeout, (int, float)) else left)
+                    sock = made(address, timeout, *given, **more)
+                    hold(sock)
                     return sock
                 self._create_connection = held
 
@@ -375,9 +403,24 @@ def transport_for(server, ca=None):
                     seen["local"] = str(self.sock.getsockname()[0]).split("%")[0] or None
                 except (OSError, IndexError, TypeError, AttributeError):
                     seen["local"] = None
+
+            def getresponse(self):
+                request = getattr(local, "request", None)
+                if request is not None and self.sock is not None:   # E-2: the first line and headers: what is left
+                    left_given(self.sock, request)
+                return super().getresponse()
         return Recording
 
     context = ssl.create_default_context(cafile=ca) if server.startswith("https:") else None
+    if context is not None:
+        class Held(ssl.SSLSocket):
+            """E-2: the request's TLS connection, held by its watchdog before its handshake (the socket it is made
+            from gives its number over to it), and the handshake given what is left of the bound."""
+
+            def do_handshake(self, *given, **more):
+                hold(self)
+                return super().do_handshake(*given, **more)
+        context.sslsocket_class = Held
 
     class Https(urllib.request.HTTPSHandler):
         def do_open(self, http_class, req, **kwargs):
@@ -398,13 +441,19 @@ def transport_for(server, ca=None):
         """most: the bytes of the answer read at most (past them, read as no answer); seconds: the bound of the whole
         request (REQUEST_SECONDS where it is not given) - past it a TimeoutError, whatever stage it was in."""
         seconds = REQUEST_SECONDS if seconds is None else seconds
-        seen["local"], seen["held"] = None, []
-        deadline, ended = mono() + seconds, threading.Event()
+        seen["local"] = None
+        request_ = {"held": [], "lock": threading.Lock(), "ended": threading.Event(), "closed": False,
+                    "deadline": mono() + seconds}
+        local.request = request_
 
         def shut():
-            ended.set()
-            for fd in list(seen.get("held") or []):
-                shut_socket(fd)
+            """The watchdog: under the request's own lock, its own connections ended - never once it is closed."""
+            with request_["lock"]:
+                request_["ended"].set()
+                if request_["closed"]:
+                    return
+                for sock in list(request_["held"]):
+                    end_socket(sock)
         watchdog = threading.Timer(seconds, shut)
         watchdog.daemon = True
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
@@ -416,48 +465,51 @@ def transport_for(server, ca=None):
             except urllib.error.HTTPError as exc:
                 got, status = exc, exc.code
             try:
-                data = read_bounded(got, most, deadline)
+                data = read_bounded(got, most, request_["deadline"], waits=lambda: [
+                    left_given(sock, request_) for sock in list(request_["held"])])
             finally:
-                watchdog.cancel()   # before its socket is closed: a number shut is never another's
-                got.close()
+                watchdog.cancel()
+                with request_["lock"]:   # E-2: the closing and the ending hold one lock
+                    request_["closed"] = True
+                    got.close()
         except (OSError, http.client.HTTPException, ValueError):
-            if ended.is_set() or mono() >= deadline:
+            if request_["ended"].is_set() or mono() >= request_["deadline"]:
                 raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds) from None
             raise
         finally:
             watchdog.cancel()
+            with request_["lock"]:
+                request_["closed"] = True
+            local.request = None
             send.local = seen.get("local")
-        if ended.is_set():
+        if request_["ended"].is_set():
             raise TimeoutError("the request was not answered whole within its bound of %g s" % seconds)
         return status, data
     send.local = None
     return send
 
 
-def shut_socket(fd):
-    """C-3: a request's socket shut by its number, both ways, from the watchdog's thread: whatever waits on it ends.
-    It is not closed here (its own request closes it)."""
-    try:
-        sock = socket.socket(fileno=fd)
-    except (OSError, ValueError):
-        return
+def end_socket(sock):
+    """C-3, E-2: a request's own connection ended, both ways, from the watchdog's thread: whatever waits on it ends.
+    By the socket object itself - one closed since has no number, and nothing of another's is touched; it is not
+    closed here (its own request closes it)."""
     try:
         sock.shutdown(socket.SHUT_RDWR)
-    except OSError:
+    except (OSError, ValueError):
         pass
-    finally:
-        sock.detach()
 
 
-def read_bounded(stream, most, deadline=None):
+def read_bounded(stream, most, deadline=None, waits=None):
     """An answer's bytes, most + 1 at most; with a deadline (mono()'s), read in parts and given up as a TimeoutError
-    once it passes."""
+    once it passes; waits (E-2): called before each part, to give each wait of the socket what is left of it."""
     if deadline is None:
         return stream.read(most + 1)
     data, read = b"", getattr(stream, "read1", None) or stream.read   # read1: what one wait of the socket gives
     while len(data) <= most:
         if mono() > deadline:
             raise TimeoutError("the answer was not read whole within its bound")
+        if waits is not None:
+            waits()
         part = read(min(65536, most + 1 - len(data)))
         if not part:
             break
@@ -1314,7 +1366,7 @@ class Agent:
         if isinstance(beat, bool) or not isinstance(beat, int) or not BEAT_LEAST <= beat <= BEAT_MOST:
             raise Fault("--beat: %d to %d seconds" % (BEAT_LEAST, BEAT_MOST))
         blind = list(blind)
-        problems = [text_problem(policy, WORD, "--policy")] + [text_problem(b, NAME, "--blind") for b in blind]
+        problems = [text_problem(policy, WORD, "the policy's word")] + [text_problem(b, NAME, "--blind") for b in blind]
         if len(blind) > LIST_MOST:
             problems.append("--blind: at most %d" % LIST_MOST)
         problems = [p for p in problems if p]
@@ -1488,7 +1540,7 @@ def main(args):
         if args.agent_command == "run":
             if args.events and agent.state is not None:
                 agent.state["events"] = args.events
-            return agent.run(once=args.once, beat=args.beat, policy=args.policy, blind=args.blind or ())
+            return agent.run(once=args.once, beat=args.beat, blind=args.blind or ())   # ADR-0013 decision 9: no --policy
         if args.agent_command == "status":
             code, lines = agent.status()
             for line in lines:

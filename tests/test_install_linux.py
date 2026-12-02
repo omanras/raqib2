@@ -167,7 +167,8 @@ def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its
     lines = unit.read_text().splitlines()
     assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 server")
     for line in ("User=raqib2", "Group=raqib2", "EnvironmentFile=/etc/raqib2/server.env",
-                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key",
+                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts",
+                 "Restart=on-failure", "SuccessExitStatus=75", "RestartForceExitStatus=75",   # ADR-0013 decision 7
                  "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2", "PrivateTmp=yes",
                  "ProtectHome=yes", "WantedBy=multi-user.target"):
         assert line in lines, line
@@ -194,6 +195,25 @@ def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its
     assert "what was configured is kept as it was" in again.stdout
 
 
+def test_a_run_again_says_the_console_s_own_settings_rule_names_the_way_back_and_uninstall_leaves_them(fx):
+    """ADR-0013 decisions 4, 8: settings made on the console rule over what the install gives the unit."""
+    assert server(fx).returncode == 0
+    console = fx.at("var", "lib", "raqib2", "console")
+    console.mkdir(mode=0o700)
+    (console / "settings.json").write_text("{}")
+    again = server(fx)
+    assert again.returncode == 0, again.stderr
+    assert "the console's own settings, made on its page, are kept in" in again.stdout
+    assert "raqib2.cli server forget --state /var/lib/raqib2, then start raqib2-server.service again" in (
+        again.stdout)
+    # ADR-0013 A-8: the closing lines point to the console's page, not to the unit's address and certificate
+    assert "the console: its address and its certificate are the ones set on its own page" in again.stdout
+    assert "the console: http://127.0.0.1:8443/" not in again.stdout
+    done = fx.run("uninstall.sh", "server")
+    assert done.returncode == 0, done.stderr
+    assert "left with it: the installation's settings made on the console, %s" % console in done.stdout
+
+
 def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_change(fx, tmp_path):
     cert, key = tmp_path / "cert.txt", tmp_path / "secret.txt"
     cert.write_text("a made-up certificate\n")
@@ -202,7 +222,8 @@ def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_chang
     assert done.returncode == 0, done.stderr
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 192.0.2.10:443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key")
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --state "
+            "/var/lib/raqib2 --unit-restarts")
     assert want in unit.read_text().splitlines()
     assert mode(fx.at("etc", "raqib2", "server.key")) == 0o640 and mode(fx.at("etc", "raqib2", "server.crt")) == 0o644
     assert "the console: https://192.0.2.10:443/" in done.stdout
@@ -219,7 +240,7 @@ def test_a_server_behind_the_organisation_s_proxy_says_its_origin_and_refuses_on
     assert done.returncode == 0, done.stderr
     lines = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text().splitlines()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --origin "
-            "https://console.example --factor-key /etc/raqib2/factor.key") in lines
+            "https://console.example --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts") in lines
     assert "the console: https://console.example (the organisation's proxy" in done.stdout
     refused = server(fx, "--origin", "https://console.example/a/path")
     assert refused.returncode == 2 and "scheme and host alone" in refused.stderr
@@ -432,6 +453,7 @@ def test_uninstall_server_names_what_it_leaves_and_purge_removes_each_and_says_i
     assert fx.at("var", "lib", "raqib2", "raqib2.db").is_file()
     assert "left: the state, %s, and the database in it" % fx.at("var", "lib", "raqib2") in done.stdout
     assert "names what is left" in done.stdout
+    assert "left with it: the installation's settings made on the console" not in done.stdout
     purged = fx.run("uninstall.sh", "server", "--purge")
     assert purged.returncode == 0, purged.stderr
     assert not fx.at("var", "lib", "raqib2").exists() and not fx.at("etc", "raqib2", "install-server").exists()
@@ -588,7 +610,8 @@ def test_a_console_other_machines_reach_by_a_certificate_the_system_s_openssl_ma
     assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3651 * 86400)).returncode == 1
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 0.0.0.0:8443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key")
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --state "
+            "/var/lib/raqib2 --unit-restarts")
     assert want in unit.read_text().splitlines()
     mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
     for line in ("wrote /etc/raqib2/server.crt", "wrote /etc/raqib2/server.key", "config tls yes",
@@ -1023,7 +1046,7 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert os.path.islink(str(state / "bundles")) and not (fx.tmp / "elsewhere").exists()
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
-            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key") in unit
+            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts") in unit
     again = server(fx)
     assert again.returncode == 0 and placed.read_bytes() and "wrote /opt/raqib2/bundles" in mark.read_text()
     gone = fx.run("uninstall.sh", "server")
@@ -1266,6 +1289,29 @@ def test_the_script_checks_the_console_and_the_bundle_over_one_connection_and_ru
     assert_installed(lab, done.stdout)
     assert lab.lines("connection ") == ["connection console.example 8443"]   # a second would fail here
     assert lab.lines("served ") == ["served /api/v1/bundle"]
+
+
+def test_the_script_hands_the_organisation_s_own_authority_and_checks_the_console_by_it(lab):
+    """ADR-0013 A-3: the third way - the organisation's own authority written in the script, the console checked by it
+    (and its name, and its fingerprint), and handed to the agent as the file it trusts the console by."""
+    from test_installation import Made
+    authority = Made(names=(), ca=True, cn="Made-up authority", days=365)
+    leaf = Made(names=("console.example",), issuer=authority)
+    lab.cert.write_bytes(leaf.pem())
+    lab.key.write_bytes(leaf.key_pem())
+    lab.configure()
+    lab.facts = dict(lab.machine.certificate_facts(str(lab.cert)), way="authority",
+                     authority=authority.pem().decode("ascii"))
+    done = lab.run("--token-file", str(lab.token_file()))
+    assert done.returncode == 0, done.stdout + done.stderr
+    args = lab.seen["args"].read_text().splitlines()
+    assert args[4:6] == ["--ca", os.path.dirname(args[3]) + "/console.crt"]
+    assert lab.seen["ca"].read_text().strip() == authority.pem().decode("ascii").strip()
+    assert "the agent verifies the console by the organisation's own authority" in done.stdout
+    other = Made(names=(), ca=True, cn="Another authority")   # an authority that did not sign it: refused
+    lab.facts = dict(lab.facts, authority=other.pem().decode("ascii"))
+    refused = lab.run("--token-file", str(lab.token_file()))
+    assert refused.returncode == 2 and "the console is not the one this script was made for" in refused.stderr
 
 
 def test_the_one_command_fetches_the_script_checks_its_digest_and_runs_it(lab):

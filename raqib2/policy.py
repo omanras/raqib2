@@ -581,30 +581,76 @@ def judged_tree(base):
             agent.judged(os.path.join(top, name), 0o755, secret=False)
 
 
-def catalog_home(engine_home):
-    """C-4: the engine's home brought to the catalog as it comes - no overlay file, no rules folder, no measurement
-    of one, and the folders of a placing (every judging's folder) removed. The words of what could not be removed,
+REPARSE, FOLDER_ATTRIBUTE = 0x400, 0x10   # Windows' file attributes: a point of reparse (a link, a junction); a folder
+
+
+def is_link(st):
+    """A link, by its stat: a symbolic link, or on Windows any point of reparse (a junction too)."""
+    return stat.S_ISLNK(st.st_mode) or bool((getattr(st, "st_file_attributes", 0) or 0) & REPARSE)
+
+
+def link_removed(path, system=None, calls=None):
+    """ADR-0012 E-1: a link removed as a link alone, never what it leads to. On Windows a link or a junction to a
+    folder is removed by the call that removes a folder's entry (RemoveDirectory, which takes the point away and not
+    what it points at); every other link, on every system, by unlink, which removes the link itself. system and calls
+    (lstat, rmdir, unlink) are passed in so that both ways are held by tests on one system. The words of a failure,
     or None."""
-    left = []
+    system = agent.SYSTEM if system is None else system
+    calls = calls or {"lstat": os.lstat, "rmdir": os.rmdir, "unlink": os.unlink}
+    try:
+        st = calls["lstat"](path)
+        if not is_link(st):
+            return "not a link"
+        if system == "nt" and (getattr(st, "st_file_attributes", 0) or 0) & FOLDER_ATTRIBUTE:
+            calls["rmdir"](path)
+        else:
+            calls["unlink"](path)
+    except OSError as exc:
+        return type(exc).__name__
+    return None
+
+
+def catalog_home(engine_home, keep=None, system=None, calls=None):
+    """C-4: the engine's home brought to the catalog as it comes - no overlay file, no rules folder, no measurement
+    of one, and the folders of a placing removed, but keep (ADR-0012 E-1: the folder of a judging that is running).
+    E-1: where the engine's folder is itself a link, the link alone is removed - nothing beneath it, never what it
+    leads to. Returns (the words of what could not be removed, or None; the words of a link removed - changed by
+    another - or None)."""
+    left, linked = [], None
     target = os.path.join(engine_home, RAQIB_DIR)
-    for name in (OVERLAY_NAME, MEASURED_NAME, RULES_NAME):
-        path = os.path.join(target, name)
-        if not os.path.lexists(path):
-            continue
-        try:
-            if os.path.isdir(path) and not os.path.islink(path):
-                said = removed_folder(path)
-                if said is not None:
-                    left.append("%s (%s)" % (name, said))
-            else:
-                os.unlink(path)
-        except OSError as exc:
-            left.append("%s (%s)" % (name, type(exc).__name__))
-    for folder in leftovers(engine_home):
+    try:
+        st = os.lstat(target)
+    except OSError:
+        st = None
+    if st is not None and is_link(st):
+        failed = link_removed(target, system, calls)
+        linked = ("the engine's folder %s was a link - changed by another: the link itself %s, never what it leads "
+                  "to" % (RAQIB_DIR, "was removed" if failed is None else "could NOT be removed (%s)" % failed))
+        if failed is not None:
+            left.append("%s (%s)" % (RAQIB_DIR, failed))
+    elif st is not None:
+        for name in (OVERLAY_NAME, MEASURED_NAME, RULES_NAME):
+            path = os.path.join(target, name)
+            if not os.path.lexists(path):
+                continue
+            try:
+                if os.path.isdir(path) and not os.path.islink(path) and not is_link(os.lstat(path)):
+                    said = removed_folder(path)
+                    if said is not None:
+                        left.append("%s (%s)" % (name, said))
+                elif is_link(os.lstat(path)):
+                    failed = link_removed(path, system, calls)
+                    if failed is not None:
+                        left.append("%s (%s)" % (name, failed))
+                else:
+                    os.unlink(path)
+            except OSError as exc:
+                left.append("%s (%s)" % (name, type(exc).__name__))
+    for folder in leftovers(engine_home, keep=keep):
         said = removed_folder(folder)
         if said is not None:
             left.append("%s (%s)" % (os.path.basename(folder), said))
-    return "; ".join(left) or None
+    return "; ".join(left) or None, linked
 
 
 def removed_folder(folder):
