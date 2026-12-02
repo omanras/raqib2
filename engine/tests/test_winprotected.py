@@ -1430,9 +1430,10 @@ def test_f2_the_look_asks_no_right_the_system_weighs_and_the_hold_asks_the_least
         (access, share, disposition, flags)) or 4242
     assert system.look(PLACE) == 4242 and system.hold(PLACE) == 4242
     look, hold = asked
-    # the look: ACCESS_SYSTEM_SECURITY (the audit list), FILE_READ_ATTRIBUTES (the identity); shared every way
-    assert look == (0x01000000 | 0x80, 0x1 | 0x2 | 0x4, 3, 0x00200000 | 0x02000000)
-    assert not look[0] & wp.WEIGHED and not look[0] & 0x20000   # no right of data, no DELETE; no READ_CONTROL
+    # the look: ACCESS_SYSTEM_SECURITY and READ_CONTROL (the descriptor: the machine refused the reading without
+    # READ_CONTROL), FILE_READ_ATTRIBUTES (the identity); shared every way
+    assert look == (0x01000000 | 0x20000 | 0x80, 0x1 | 0x2 | 0x4, 3, 0x00200000 | 0x02000000)
+    assert not look[0] & wp.WEIGHED   # no right of data, no DELETE: nothing the system weighs against another's open
     assert wp.WEIGHED == 0x1 | 0x2 | 0x4 | 0x20 | 0x10000   # FILE_READ_DATA, WRITE_DATA, APPEND_DATA, EXECUTE, DELETE
     # the hold: ACCESS_SYSTEM_SECURITY, READ_CONTROL, FILE_READ_ATTRIBUTES and FILE_READ_DATA; not shared to delete
     assert hold == (0x01000000 | 0x20000 | 0x80 | 0x1, 0x1 | 0x2, 3, 0x00200000 | 0x02000000)

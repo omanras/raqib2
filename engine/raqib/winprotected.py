@@ -16,11 +16,13 @@ rig's fifth part): for P4.2b, a handle of ACCESS_SYSTEM_SECURITY, READ_CONTROL a
 place's identity and audit list, and did not stop a child's rename of it; for P4.2c, the hold with FILE_READ_DATA
 did (exit 1: another process holds it), and clear_held_list left the place and a child with no list and the mark as
 found. The identity through a handle of FILE_READ_ATTRIBUTES alone is measured too: ident() asks it so, and read it
-at every setting. Read in the documents alone, not yet on the machine: that the audit list alone asks
-ACCESS_SYSTEM_SECURITY and not READ_CONTROL (SeQuerySecurityAccessMask: READ_CONTROL is for the owner, the group and
-the access list) - so the look asks READ_CONTROL no more; and that a handle that asks no right of data and no DELETE
-refuses nobody. The rig reads a child's rename of the place and a child's open of it that shares nothing, at a
-round's look and between rounds: not refused.
+at every setting. For P4.2d the look first asked ACCESS_SYSTEM_SECURITY and FILE_READ_ATTRIBUTES alone, and on
+the machine a reading through it of a place's owner, access list and audit list was refused (GetSecurityInfo,
+error 5): the look asks READ_CONTROL again, as the handle measured for P4.2b did. READ_CONTROL is no right of data:
+the system weighs FILE_READ_DATA, _WRITE_DATA, _APPEND_DATA, _EXECUTE and DELETE against another's open, and the
+look asks none of them. Read in the documents alone: that a handle that asks no right of data and no DELETE refuses
+nobody. The rig reads a child's rename of the place and a child's open of it that shares nothing, at a round's look
+and between rounds: not refused.
 
 P4.2c, what GitHub's Windows read and what is only read in the system's documents. Read on the machine (Server 2025,
 the rig's fifth part, for P4.2b): a hold that asked ACCESS_SYSTEM_SECURITY, READ_CONTROL and FILE_READ_ATTRIBUTES
@@ -71,7 +73,7 @@ the entry set, each act told with its label within twenty seconds (a write told 
 close the entry gone, the audit off again by auditpol's own word, the state empty. Read by P4.2b's rig: what the
 paragraph at the top names. Read by P4.2c's rig: the hold's FILE_READ_DATA stopping a rename of the place itself, a
 list set back to none by clear_held_list with its mark as found. NOT measured until the rig's fifth part reads it
-again: the look, without READ_CONTROL, reading the identity and the list and refusing nobody, the mark's own record.
+again: the look reading the identity and the list and refusing nobody, the mark's own record.
 Not measured at all: an organisation's own policy laid over ours, the log filling or turning over, a share, a folder
 of many thousands of entries (the time the system takes to write an inherited entry into each), a machine under
 load, any agent's own reaches, and none of the log's own event numbers of loss.
@@ -178,10 +180,10 @@ SE_SACL_PROTECTED = 0x2000
 # around the setting of the watch's entry and the taking of it back alone
 HOLD_ACCESS = 0x01000000 | 0x20000 | 0x80 | 0x1
 HOLD_SHARE = 0x1 | 0x2
-# F-2 (P4.2d): a round's look - ACCESS_SYSTEM_SECURITY (the audit list) and FILE_READ_ATTRIBUTES (the identity) alone,
-# no right of data and no DELETE, so the system never weighs it against another's open; shared to read, write and
-# delete besides: it refuses nobody
-LOOK_ACCESS = 0x01000000 | 0x80
+# F-2 (P4.2d): a round's look - ACCESS_SYSTEM_SECURITY (the audit list), READ_CONTROL (the rest of the descriptor: the
+# machine refused the reading without it) and FILE_READ_ATTRIBUTES (the identity); no right of data and no DELETE, so
+# the system never weighs it against another's open; shared to read, write and delete besides: it refuses nobody
+LOOK_ACCESS = 0x01000000 | 0x20000 | 0x80
 LOOK_SHARE = 0x1 | 0x2 | 0x4
 WEIGHED = 0x1 | 0x2 | 0x4 | 0x20 | 0x10000     # FILE_READ_DATA, _WRITE_DATA, _APPEND_DATA, _EXECUTE, DELETE
 DIRECTORY, REPARSE = 0x10, 0x400               # FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT
@@ -780,9 +782,9 @@ class System:
 
     def look(self, path):
         """F-2 (P4.2d): one handle on the place for a round's look - its identity and its audit list - that follows
-        no link and asks no right the system weighs against another's open (LOOK_ACCESS: ACCESS_SYSTEM_SECURITY to
-        read the audit list, FILE_READ_ATTRIBUTES for the identity; no right of data, no DELETE), shared to read,
-        write and delete: it refuses nobody. Opened under the privilege; the caller gives it back (release)."""
+        no link and asks no right the system weighs against another's open (LOOK_ACCESS: ACCESS_SYSTEM_SECURITY and
+        READ_CONTROL to read the descriptor, FILE_READ_ATTRIBUTES for the identity; no right of data, no DELETE),
+        shared to read, write and delete: it refuses nobody. Opened under the privilege; the caller gives it back."""
         return self._opened(path, LOOK_ACCESS, LOOK_SHARE)
 
     def _opened(self, path, access, share):
