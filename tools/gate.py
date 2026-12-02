@@ -78,7 +78,7 @@ UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NO
 # modes. Elsewhere the gate says so in a line of its own (tests/conftest.py reads
 # LINUX_ALONE).
 LINUX_ALONE = ("tests/test_service.py", "tests/test_install_linux.py", "tests/test_bundle.py",
-               "tests/test_server_posix.py", "tests/test_agent_posix.py")
+               "tests/test_server_posix.py", "tests/test_agent_posix.py", "tests/test_installation.py")
 
 
 def linux_alone_line(system=None):

@@ -383,5 +383,6 @@ def test_the_line_of_linux_alone_names_each_file_of_its_list_and_the_system_and_
     assert line == ("not seen: the tests that need a POSIX shell and its signals, the server's tests of a fact of "
                     "POSIX (a file's mode) and the agent's judging of its files by their POSIX owner and modes "
                     "(tests/test_service.py, tests/test_install_linux.py, "
-                    "tests/test_bundle.py, tests/test_server_posix.py, tests/test_agent_posix.py) - collected on "
+                    "tests/test_bundle.py, tests/test_server_posix.py, tests/test_agent_posix.py, "
+                    "tests/test_installation.py) - collected on "
                     "Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run on %s" % system)

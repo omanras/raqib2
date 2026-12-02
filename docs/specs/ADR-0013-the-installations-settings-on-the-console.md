@@ -78,3 +78,55 @@ tests run a real console on loopback: a certificate changed while it serves, and
 new one; a pair that does not serve refused; a start with a pair that cannot be loaded falling back, said; an
 address that cannot be listened on falling back, said. Not measured: a real authority's certificate, a browser,
 a fleet of endpoints losing and regaining their console.
+
+## Amendment A (the Table, 2026-12-02) - P3.4 reviewed: NEXT, fifteen findings, none high; ruled
+
+The packet is docs/review/2026-12-02-P3.4.md; the builder's questions are
+docs/review/2026-12-02-P3.4-questions.md. Ruled under D-17; each is the commander's to overrule. P3.4b fixes
+what follows before the merge.
+
+- A-1 (F-1: the second confirmation). It is taken only as the answer to the refusal that said the words: that
+  refusal carries a value made from the act it refused, and the act is done only when that value comes back with
+  it. No first form offers it; the way back's the same.
+- A-2 (F-2, Q2: what the endpoints were handed). The installation keeps every trust it has handed to machines
+  since its first endpoint - which way, and the certificate or authority it stood on; public things alone - and
+  a new certificate is judged by each of them, not by today's setting alone. An installation made before this
+  number counts its unit's own certificate as handed. To change the trust handed to new machines while endpoints
+  are enrolled asks the confirmation, with their count. The server's own store stands in for each machine's, and
+  the page says so.
+- A-3 (Q1: a third way of trust; D-19). The organisation's own authority: its certificate, or several, is given
+  on the page, judged (an authority's, holding now), kept, and handed to new machines as the file their agent
+  trusts the console by. The console's certificate must then be one that authority signed. Without this an
+  organisation whose authority no machine's store knows could not use a certificate of its own.
+- A-4 (F-3, F-4, F-12: the judging). A name, a key or a certificate the library cannot read is refused with its
+  reason, never an error of the page. An RSA key is of 2048 bits at least and 8192 at most. A pair in force that
+  has ended, or ends within thirty days, is said - at a start, and once a day while the console runs - as a line
+  with an alarm; it is still served, since no other is better.
+- A-5 (F-5: an address that binds). An address of a range nothing can connect to (multicast, broadcast, the
+  unspecified one given as a place to reach) is refused. The page says, before the act, that an address that can
+  be listened on may still not be reached, that a wrong origin refuses every post of every page, and names the
+  shell's way back.
+- A-6 (F-6, Q10: forgetting). The command judges what it moves - the state's folder and the console's, whose
+  they are, no link - before it moves anything, writes its note through the folder it holds and not by a path,
+  and says the folder closed only where it is. It moves aside and does not remove.
+- A-7 (F-7, F-8, Q11: requests and keys on the disk). One request waits at a time; a new one removes the one
+  before with its key, and the page says removed. A pair's folder that no setting names is removed at a start,
+  so that a key written to be tried and then refused does not outlive a death between.
+- A-8 (F-9, F-10, F-11, Q3: words). Where the console's settings are there, the install's closing lines point to
+  the console's page for its address and its certificate. Behind a proxy the confirmation says what is true
+  there. With a provider a start's falling back is a line of the installation's record marked as an alarm and
+  shown to its operators, and the page calls it that: a provider's installation has no findings of its own until
+  a task gives it some.
+- A-9 (F-13, F-14, Q14). The agent's words no longer name the flag that is gone; the service's default for
+  Windows stays until a task of the Windows service's own. The endpoints are counted once for a page.
+- A-10 (F-15: tests). Tests hold each thing the packet names as held by none.
+- A-11 (Q4 to Q9, Q12, Q13). Confirmed as built: a proxy's origin rules over the console's own certificate, and
+  what does not fit falls back to the unit's whole; the end asked on the page only where the unit says it starts
+  it again; the handshake through memory, of the very context put in force; force by the server's own context;
+  the host judged by the library's own check; every certificate of a chain holding a day more; the page read by
+  an organisation's analysts and auditors, who can act on nothing there; the alarm for rules changed by another
+  once for each change of its words.
+- A-12 (GitHub's Windows). The tests of the installation's settings are the server's, of a file's mode and of a
+  real console: collected on Linux alone, said by the gate where it is not Linux. Not measured: the unit
+  starting the service again after it ended itself; the closed folder under the unit's own hardening; the
+  command of forgetting run as root; a real authority's certificate; a browser.

@@ -1,30 +1,30 @@
-# HANDOFF - P3.4  the installation's settings on the console  (ADR-0013; 2026-12-02)
+# HANDOFF - P3.4b  the review of P3.4, fixed; P3.3b's fixes, read and fixed  (2026-12-02)
 
-Task: build docs/specs/ADR-0013-the-installations-settings-on-the-console.md, its ten decisions as its
-words say. Read it first, then ADR-0003 (the console; B-3 and B-10 on addresses and the proxy),
-ADR-0005 and ADR-0007 (the install, the trust handed to machines), ADR-0008 (operators, guarded acts,
-the installation's record), CLAUDE.md rules 4 and 11, and the code: raqib2/cli.py (`server run`),
-raqib2/server/web.py (serve, the page of settings), store.py, words.py, machine.py, api.py (the
-beat), packaging/linux/install-server.sh (the unit). Change nothing under engine/.
+Task: fix what was ruled, and nothing else. Read first: docs/review/2026-12-02-P3.4.md (the packet: F-1
+to F-15, G-1 to G-7), then ADR-0013 Amendment A and ADR-0012 Amendment E, which are the law of this
+task: where the packet and a ruling differ, the ruling holds. Change nothing under engine/.
 Scope:
-  raqib2/server/   raqib2/cli.py   raqib2/agent.py and service.py (decision 9's flag alone)
-  tests/   packaging/linux/   README.md
+  raqib2/server/   raqib2/cli.py   tests/   packaging/linux/   README.md
+  raqib2/agent.py  raqib2/service.py  raqib2/policy.py (for ADR-0012 E-1 to E-4, and A-9's words)
 
 Expect:
-  E1 Decisions 1 to 4: whose the settings are, guarded, recorded, unseen by a provider's customer;
-     the certificate both ways (a key and a request made here; a pair given); judged by
-     `cryptography` as decision 3 lists, refused with the reason; kept in a closed folder of the
-     state, outside the database, the key never shown or logged, one before kept.
-  E2 Decision 5: a handshake with itself before force; force for new connections without a restart
-     where it can be; a start that cannot load the pair falls back, with an alarm; a way back.
-  E3 Decision 6: the count of endpoints and the trust handed out said before the act; the new
-     certificate judged by that trust; the second confirmation in words; the trust set there.
-  E4 Decisions 7, 8: the address, the port, the proxy, judged as `server run` judges; force at the
-     next start, offered; the console's settings over the unit's; a listen that fails falls back,
-     with an alarm; the command that forgets them; the unit and the install as they then must be.
-  E5 Decision 9: the alarm for rules changed by another; `--policy` gone from the agent's commands.
-     Decision 10's tests on a real console on loopback, every wait bounded; tenancy held.
+  E1 ADR-0013 A-1, A-2: the confirmation only as the answer to the refusal that said the words, by a
+     value of that act; every trust handed since the first endpoint kept (public things alone), a
+     new certificate judged by each; a change of trust with endpoints enrolled asks, with the count.
+  E2 A-3: the third way - the organisation's own authority, given, judged, kept, handed to new
+     machines by both scripts; the console's certificate then one it signed.
+  E3 A-4, A-5: what the library cannot read refused with its reason; RSA to 8192; a pair ended or
+     ending within thirty days said with an alarm, at a start and once a day; an address nothing
+     can connect to refused; the page's words before the act.
+  E4 A-6, A-7, A-8, A-9: forgetting judges what it moves and notes through what it holds; one
+     request at a time, said removed; a pair's folder no setting names removed at a start; the
+     install's closing lines, the proxy's words, a provider's alarm called what it is; the flag's
+     word gone; the endpoints counted once.
+  E5 A-10: a test for each thing the packet's F-15 names.
+  E6 ADR-0012 E-1 to E-4: a link at the engine's folder removed as a link alone, said; a folder not
+     the service's said once; a running judging's folder left; the bound's three fixes; an owed
+     line carried, the count said once; a document that cannot be held stands; each word its wait.
 
-ASCII. No real name, address or path of this machine in any file; no private key in any file: a test
-makes its keys as it runs. No file of docs/ but your questions. Gate green both ways. Install nothing.
-Questions: docs/review/2026-12-02-P3.4-questions.md. ONE commit: `landed: P3.4 ...` or `STOP: ...`.
+ASCII. No real name, address or path of this machine in any file; no private key in any file. No file of
+docs/ but your questions. No exploit code or attack steps. Gate green both ways. Install nothing.
+Questions: docs/review/2026-12-02-P3.4b-questions.md. ONE commit: `landed: P3.4b ...` or `STOP: ...`.
