@@ -1,5 +1,5 @@
-# A measuring branch, never merged (ADR-0010 decision 8): one job on GitHub's Windows machine that prints what
-# tools/probe_windows.py reads. Asked by hand alone. The Table files what it printed, the runner's names masked.
+# A measuring branch, never merged (ADR-0010 decision 8): jobs on GitHub's throwaway machines that print what the
+# probes under tools/ read. Asked by hand alone. The Table files what they printed, the runners' names masked.
 name: gate
 
 on:
@@ -9,7 +9,15 @@ permissions:
   contents: read
 
 jobs:
-  measure-windows:
+  paths-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: The probe of protected paths, as root
+        run: sudo python3 -I tools/probe_paths_linux.py
+  paths-windows:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -19,5 +27,5 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: The probe
-        run: python tools/probe_windows.py
+      - name: The probe of protected paths
+        run: python -I tools/probe_paths_windows.py
