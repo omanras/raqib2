@@ -1,18 +1,30 @@
-# HANDOFF - none open  (0.17.0 on main: the installation's settings on the console; 2026-12-02)
+# HANDOFF - P4.1  protected paths, watched: the engine on Linux  (ADR-0014; 2026-12-02)
 
-Task: none on main. Do not build here.
-
-Where things stand (docs/DECISIONS.md D-9 to D-20, O-11, O-12; CHANGELOG.md says what each number measured):
-  - main is 0.17.0. D-20 is built: rules and policies go from the console to the endpoints
-    (ADR-0012), and the console's own certificate, address and proxy are set on a page (ADR-0013).
-    Two settings stay the shell's for good: where the database is, and the server's own key.
-  - the gate is read on GitHub's Linux and Windows at every push to main, with the Windows rig.
-  - read on a machine that is not GitHub's through 0.5.0 alone (docs/measurements/).
-
-Next, under D-17, in this order:
-  1. Protected paths, watched (docs/specs/ADR-0014-protected-paths-watched.md): P4.1 to P4.3.
-  2. The status app and the notice to the person (D-6); packages (deb, rpm).
-  3. Phases 3 to 5 of docs/ROADMAP.md.
-
+Task: build ADR-0014's decisions 2, 3, 5, 6 and 7 in the engine, for Linux. Read first
+docs/specs/ADR-0014-protected-paths-watched.md, docs/measurements/2026-12-02-protected-paths.md and
+docs/specs/PROTECTED-PATHS.md; then, in the engine, how a system's own events become lines and are
+joined to an agent's tree: engine/raqib/procevents.py (a helper of the watch's own; its long first
+words are its spec), engine/raqib/host.py (the watch, its lines of source os, its holes),
+engine/raqib/rules/catalog/PERSIST-AUTOSTART.yaml (a rule on a file line). The engine is ours to change
+here (D-9): work in engine/ as its own code is written - measured, bounded, every loss counted and said.
 Scope:
-  (none)
+  engine/   tests/   README.md
+
+Expect:
+  E1 Decision 2: the watch reads the protected places from a file in its home (its form judged; a
+     bad file is a hole, said, nothing of it used); a helper of the watch's own holds the marks.
+  E2 Decision 3: marked folder by folder, a folder made inside marked when told; the marks bounded;
+     a place past the bound, not there, or whose mark cannot be set NOT protected, said.
+  E3 Decisions 2, 5: each reach a line of source os, tool file: what was done, the place's label, the
+     process; placed in an agent's tree by the watch's own record of processes, or marked not
+     placed; a reach by nobody's agent not kept; nothing outside a place kept.
+  E4 Decision 6: PROTECTED-PATH (high) and PROTECTED-PATH-UNPLACED in the catalog, fixtures both ways,
+     by the engine's own fixture runner. Nothing refuses an open (D-1).
+  E5 Decision 7: marks lost, events lost, a file system that gives none - said by the place's label.
+  E6 Tests: units with the kernel's side passed in; a test of the real helper as root where it can
+     (skipped, said, where not root): a child reads, writes, makes, renames, removes in a place and
+     in a folder inside. The engine's own tests hold. The helper's first words are its spec.
+
+ASCII outside docs. No real name, address or path of this machine in any file. No exploit code or attack
+steps. Gate green both ways. Install nothing. No file of docs/ but your questions.
+Questions: docs/review/2026-12-02-P4.1-questions.md. ONE commit: `landed: P4.1 ...` or `STOP: ...`.
