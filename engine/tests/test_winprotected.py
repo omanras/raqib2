@@ -94,7 +94,7 @@ class FakeSystem:
         self.owner, self.dacl, self.refuse, self.inside, self.on_hold, self.stuck = (
             sid("S-1-5-18"), CLOSED, {}, {}, None, None)
         self.on_set = None   # a stand-in for what the system does to the list as it sets it
-        self.clears, self.audit_holds = [], False
+        self.clears, self.audit_holds, self.looked, self.on_look = [], False, [], None
 
     def add(self, path, folder=False, attributes=None, sacl=None, control=0):
         self.serial += 1   # each thing made has an identity of its own, as a volume's index gives
@@ -125,14 +125,22 @@ class FakeSystem:
 
     def hold(self, path):
         self._refused("hold")
-        got = self._name(path)
         self.held.append(path)
-        if self.on_hold is not None:
+        if self.on_hold is not None:   # just before it opens the path
             self.on_hold(len(self.held))
+        got = self._name(path)
         if self.audit_holds and self.audit_policy() & wp.SUCCESS and {wp.ACE_FOLDER, wp.ACE_FILE} & set(
                 wp.own_entries(wp.entries(got["sacl"])[1])):   # P4.2c: the hold asks FILE_READ_DATA, audited
             self.happen(max(self.log_events, default=0) + 1, name=path, pid=self.pid(), mask=0x1,
                         image="C:\\Program Files\\Raqib2\\python.exe")
+        return got
+
+    def look(self, path):   # F-2 (P4.2d): a round's look, asking no right the system weighs: it refuses nobody
+        self._refused("look")
+        got = self._name(path)
+        self.looked.append(path)
+        if self.on_look is not None:
+            self.on_look(len(self.looked))
         return got
 
     def release(self, handle):
@@ -408,7 +416,9 @@ def test_e1_e2_c1_the_entry_is_set_and_read_back_through_one_held_handle_and_bot
     got = f.round()
     assert got["places"] == [{"label": "contracts", "state": "watched", "why": None}] and got["changed"]
     assert system.policy_sets == [wp.SUCCESS | wp.FAILURE]   # success turned on, failure left as it was
-    assert system.held == [PLACE, PLACE] and len(system.released) == 2   # two holds: judged, then set and read back
+    assert system.looked == [PLACE] and system.held == [PLACE] and len(system.released) == 2   # F-2: judged by a look,
+    #                                                                     then held to be set and read back
+    assert wp.HELD_SAID % ("contracts", "setting") in got["said"]   # the moment the hold may refuse, said
     assert wp.entries(system.names[PLACE.lower()]["sacl"])[1] == [other, wp.ACE_FOLDER, FROM_ABOVE]
     assert [s[2] for s in system.sets] == [False]   # its protection as it was
     doc = state(tmp_path)
@@ -419,7 +429,8 @@ def test_e1_e2_c1_the_entry_is_set_and_read_back_through_one_held_handle_and_bot
     assert wp.entries(system.names[PLACE.lower()]["sacl"])[1] == [other, FROM_ABOVE]   # as before, the rest in place
     assert system.policy == wp.FAILURE and system.policy_sets[-1] == wp.FAILURE   # success off, failure as it is
     assert any('entry on the protected place "contracts" removed' in s for s in said) and f.close_holes == []
-    assert state(tmp_path) == {"v": 3, "audit": None, "audits_left": [], "entries": []}
+    assert wp.HELD_SAID % ("contracts", "taking back") in said and system.held == [PLACE, PLACE]
+    assert state(tmp_path) == {"v": 4, "audit": None, "audits_left": [], "entries": []}
     assert system.names[PLACE.lower()]["control"] == 0 and system.clears == []   # its mark as found; a list: kept
 
 
@@ -526,23 +537,134 @@ def test_c5_p42c_the_old_taking_back_by_no_list_is_caught_by_the_mark_kept_as_wi
 
 def test_e1_p42c_the_holds_own_read_is_the_watchs_own_never_a_reach_and_floods_nothing(tmp_path):
     system = FakeSystem(policy=wp.SUCCESS)
-    system.audit_holds = True
-    f, _, _ = feed(tmp_path, system)
+    system.audit_holds = True   # the hold's FILE_READ_DATA told by the watch's entry, where the entry is on
+    system.add("C:\\Data\\Other", folder=True)
+    f, _, path = feed(tmp_path, system, (("contracts", PLACE), ("other", "C:\\Data\\Other")))
     got = f.round()
-    assert got["places"][0]["state"] == "watched"
-    for _ in range(5):
+    assert [p["state"] for p in got["places"]] == ["watched", "watched"]
+    for _ in range(5):   # F-2 (P4.2d): a round only looks - nothing asked that the entry tells, nothing refused
         got = f.round()
-        assert got["reaches"] == [] and got["holes"] == [] and got["places"][0]["state"] == "watched"
-    told = sorted(system.log_events)   # the setting's two holds come before the entry; then one a round
-    assert len(told) == 5 and f.counts["own"] == 5 and f.counts["named"] == 5 and f.mark == max(told)
-    assert all("<Data Name='ProcessId'>0x%x</Data>" % system.pid() in system.log_events[r] for r in told)
-    system.happen(max(told) + 1, name=PLACE + "\\offer.pdf", pid=0x5F, mask=0x1)
+        assert got["reaches"] == [] and got["holes"] == [] and system.log_events == {}
+    path.write_text(json.dumps({"v": 1, "places": [{"label": "contracts", "path": PLACE}]}), encoding="utf-8")
+    got = f.round()   # "other" no longer named: its entry taken back through the hold, which its entry tells
+    assert len(system.log_events) == 1 and wp.HELD_SAID % ("other", "taking back") in got["said"]
+    got = f.round()   # of a place no longer named: read no further; never a reach
+    assert got["reaches"] == [] and f.counts["others"] == 1 and f.counts["named"] == 0
+    assert all("<Data Name='ProcessId'>0x%x</Data>" % system.pid() in t for t in system.log_events.values())
+    system.happen(max(system.log_events) + 1, name=PLACE + "\\offer.pdf", pid=0x5F, mask=0x1)
     got = f.round()
     assert [(r["pid"], r["done"]) for r in got["reaches"]] == [(95, ["read"])]   # another's: told as ever
     f.close()
     assert wp.HOLD_ACCESS == 0x01000000 | 0x20000 | 0x80 | 0x1 and wp.HOLD_SHARE == 0x1 | 0x2
     assert not wp.HOLD_ACCESS & (0x2 | 0x4 | 0x10000 | 0x40000 | 0x80000)   # no write, no delete, no owner, no list
     assert not wp.HOLD_SHARE & 0x4   # no FILE_SHARE_DELETE: a rename or a removal of the place refused while held
+
+
+def test_f2_a_round_only_looks_and_the_hold_the_system_weighs_is_taken_at_a_setting_and_a_taking_back_alone(
+        tmp_path):
+    system = FakeSystem(policy=wp.SUCCESS)
+    f, _, path = feed(tmp_path, system)
+    got = f.round()
+    assert got["places"][0]["state"] == "watched" and system.held == [PLACE] and system.looked == [PLACE]
+    for n in range(6):
+        got = f.round()
+        assert got["places"][0]["state"] == "watched" and not any("was held" in t for t in got["said"])
+    assert system.held == [PLACE] and system.looked == [PLACE] * 7   # six rounds: six looks, no hold
+    path.write_text(json.dumps({"v": 1, "places": []}), encoding="utf-8")
+    got = f.round()   # its taking back: a look to find the very place, then the hold
+    assert system.held == [PLACE, PLACE] and system.looked == [PLACE] * 8
+    assert got["said"].count(wp.HELD_SAID % ("contracts", "taking back")) == 1
+    # a record whose path names another: looked at, never held
+    system = FakeSystem(policy=wp.SUCCESS)
+    f, _, _ = feed(sub(tmp_path, "b"), system)
+    f.round()
+    system.add(PLACE, folder=True)   # another folder at the path now
+    places_file(tmp_path / "b", ())
+    g = wp.Feed(str(tmp_path / "b" / protected.PLACES_NAME), system=system)
+    got = g.round()
+    assert system.held == [PLACE] and any("another folder or file stands at its path" in h[2] for h in got["holes"])
+    assert not any("was held" in t for t in got["said"])
+    g.close()
+    # the code: a round's look (Feed._hold) asks the system's look alone; the hold is asked at a setting
+    # (Feed._protect) and a taking back (Feed._remove), nowhere else
+    tree = ast.parse((ROOT / "raqib" / "winprotected.py").read_text(encoding="ascii"))
+    feed_class = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Feed")
+    asks = {}
+    for fn in feed_class.body:
+        if isinstance(fn, ast.FunctionDef):
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Attribute) and n.attr in ("hold", "look") and isinstance(n.value, ast.Attribute) \
+                        and n.value.attr == "system":
+                    asks.setdefault(n.attr, set()).add(fn.name)
+    assert asks == {"hold": {"_protect", "_remove"}, "look": {"_protect", "_hold", "_remove"}}
+
+
+def test_f3_a_list_is_set_back_only_where_it_is_still_as_the_watch_left_it_else_left_and_said(tmp_path):
+    other = ace(2, 0x40, 0x1, "S-1-5-32-545")
+    theirs = ace(2, 0x40, 0x2, "S-1-5-32-544")
+
+    def marked(handle):   # the taking back: the mark left set where it was clear
+        if len(system.sets) == 2:
+            handle["control"] |= wp.SE_SACL_PROTECTED
+    # a list whose mark was left wrong, changed by another before the next trying: left as it is, said
+    system = FakeSystem(policy=wp.SUCCESS)
+    system.names[PLACE.lower()]["sacl"] = wp.acl(2, [other])
+    f, _, _ = feed(tmp_path, system)
+    f.round()
+    system.on_set = marked
+    f.close()
+    kept = state(tmp_path)["entries"][0]
+    place = system.names[PLACE.lower()]
+    assert kept["as_left"] == {"list": wp.list_digest(place["sacl"]), "protected": True}
+    place["sacl"] = wp.acl(2, [other, theirs])   # another's entry put on it since
+    places_file(tmp_path, ())
+    g = wp.Feed(str(tmp_path / protected.PLACES_NAME), system=system)
+    got = g.round()
+    assert place["sacl"] == wp.acl(2, [other, theirs]) and place["control"] == wp.SE_SACL_PROTECTED   # left
+    assert len(system.sets) == 2 and state(tmp_path)["entries"] == []
+    left = [h[2] for h in got["holes"] if h[1] == "list left"]
+    assert len(left) == 1 and "changed by another since the watch took its entry off" in left[0]
+    assert "there, 2 entries (protected True), where it was found there (protected False)" in left[0]
+    g.close()
+    # a place that had no list, none not set back, another's entry put on the empty list since: left as it is, said
+    system = FakeSystem(policy=wp.SUCCESS)
+    f, _, _ = feed(sub(tmp_path, "c"), system)
+    f.round()
+    system.refuse["clear_held_list"] = wp.Fault("SetKernelObjectSecurity", 5)
+    f.close()
+    place = system.names[PLACE.lower()]
+    assert state(tmp_path / "c")["entries"][0]["as_left"] == {"list": wp.list_digest(wp.acl(2, [])),
+                                                              "protected": False}
+    del system.refuse["clear_held_list"]
+    place["sacl"] = wp.acl(2, [theirs])
+    places_file(tmp_path / "c", ())
+    g = wp.Feed(str(tmp_path / "c" / protected.PLACES_NAME), system=system)
+    got = g.round()
+    assert place["sacl"] == wp.acl(2, [theirs]) and system.clears == [] and state(tmp_path / "c")["entries"] == []
+    assert any(h[1] == "list left" and "where it was found none (protected False)" in h[2] for h in got["holes"])
+    g.close()
+    # the entry gone before the watch took it off: what is there is another's - as found, let go; else left, said
+    for n, (sacl, control, hole) in enumerate(((None, 0, False), (wp.acl(2, []), 0, True),
+                                               (None, wp.SE_SACL_PROTECTED, True))):
+        system = FakeSystem(policy=wp.SUCCESS)
+        f, _, _ = feed(sub(tmp_path, "g%d" % n), system)
+        f.round()
+        system.names[PLACE.lower()].update(sacl=sacl, control=control)   # another took the entry off
+        said = f.close()
+        assert system.names[PLACE.lower()]["sacl"] == sacl and system.names[PLACE.lower()]["control"] == control
+        assert system.clears == [] and len(system.sets) == 1 and state(tmp_path / ("g%d" % n))["entries"] == []
+        assert any("was already gone" in t for t in said)
+        assert any("gone before the watch took it off" in h for h in f.close_holes) is hole
+    # a place that had no list, given another's entry while the watch's was on: the watch's off, theirs left, said
+    system = FakeSystem(policy=wp.SUCCESS)
+    f, _, _ = feed(sub(tmp_path, "t"), system)
+    f.round()
+    place = system.names[PLACE.lower()]
+    place["sacl"] = wp.acl(2, [theirs, wp.ACE_FOLDER])
+    f.close()
+    assert place["sacl"] == wp.acl(2, [theirs]) and place["control"] == 0 and system.clears == []
+    assert any("given entries by another" in h for h in f.close_holes)
+    assert state(tmp_path / "t")["entries"] == []
 
 
 def test_c3_the_audit_found_on_is_left_and_a_setting_changed_since_is_not_the_watchs_to_turn_off(tmp_path):
@@ -652,7 +774,7 @@ def test_c5_a_list_changed_between_the_two_readings_refuses_the_setting(tmp_path
     system = FakeSystem(policy=wp.SUCCESS)
 
     def change(n):
-        if n == 2:   # just before it is set, another writes the list
+        if n == 1:   # the setting's hold: just before it is set, another writes the list
             system.names[PLACE.lower()]["sacl"] = wp.acl(2, [ace(2, 0x40, 0x1, "S-1-5-32-545")])
     system.on_hold = change
     f, _, _ = feed(tmp_path, system)
@@ -678,11 +800,20 @@ def test_c1_the_path_held_to_the_handles_identity_a_place_replaced_is_not_set(tm
     system = FakeSystem(policy=wp.SUCCESS)
 
     def swap(n):
-        if n == 1:   # a rename just as it is held: another folder at the path, the handle on the one before
+        if n == 1:   # a rename just as it is looked at: another folder at the path, the handle on the one before
             system.add(PLACE, folder=True)
-    system.on_hold = swap
+    system.on_look = swap
     f, _, _ = feed(tmp_path, system)
-    assert f.round()["places"][0]["why"] in (wp.MOVED, wp.CHANGED) and system.sets == []
+    assert f.round()["places"][0]["why"] == wp.MOVED and system.sets == [] and system.held == []
+    # F-2: between the look and the setting the place swapped - the setting's hold, held to the look's identity
+    system = FakeSystem(policy=wp.SUCCESS)
+
+    def swapped(n):
+        if n == 1:
+            system.add(PLACE, folder=True)
+    system.on_hold = swapped
+    f, _, _ = feed(sub(tmp_path, "b"), system)
+    assert f.round()["places"][0]["why"] == wp.CHANGED and system.sets == [] and state(tmp_path / "b")["entries"] == []
 
 
 def test_c6_a_place_past_the_bound_of_what_is_inside_it_is_not_protected(tmp_path):
@@ -922,15 +1053,21 @@ def test_e1_no_system_no_privilege_every_place_is_not_protected_and_no_file_make
 
 
 def test_c3_state_files_are_of_their_form_or_not_used():
-    good = {"v": 3, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [{"before": 0, "set": None,
+    good = {"v": 4, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [{"before": 0, "set": None,
                                                                                    "at": None}],
             "entries": [{"path": PLACE, "file": False, "label": "c", "ident": [7, 8], "absent": True,
-                         "protected": False, "at": "x", "left": None}]}
+                         "protected": False, "as_left": None, "at": "x", "left": None}]}
     assert wp.state_ok(good)
     record = good["entries"][0]
-    without_mark = {k: v for k, v in record.items() if k != "protected"}   # P4.2b's form: its mark not kept
-    for bad in ({**good, "v": 1}, {**good, "v": 2, "entries": [without_mark]}, {**good, "audit": {"before": 0}},
+    assert wp.state_ok({**good, "entries": [{**record, "as_left": {"list": "0" * 64, "protected": True}}]})
+    assert wp.state_ok({**good, "entries": [{**record, "as_left": {"list": None, "protected": False}}]})
+    without_mark = {k: v for k, v in record.items() if k not in ("protected", "as_left")}   # P4.2b's form
+    without_left = {k: v for k, v in record.items() if k != "as_left"}   # P4.2c's form: not kept as left
+    for bad in ({**good, "v": 1}, {**good, "v": 2, "entries": [without_mark]},
+                {**good, "v": 3, "entries": [without_left]}, {**good, "audit": {"before": 0}},
                 {**good, "entries": [{**record, "path": "/srv"}]}, {**good, "entries": [{**record, "protected": 0}]},
+                {**good, "entries": [{**record, "as_left": {"list": "x", "protected": True}}]},
+                {**good, "entries": [{**record, "as_left": {"list": None}}]},
                 {**good, "entries": [{**good["entries"][0], "ident": [7]}]},
                 {**good, "entries": [good["entries"][0]] * (wp.RECORDS_MAX + 1)}):
         assert not wp.state_ok(bad), bad
@@ -1050,7 +1187,8 @@ def test_e4_under_the_watch_the_holes_are_said_by_the_label_and_what_the_stop_co
         system.refuse["held_list"] = wp.Fault("GetSecurityInfo", 5)
         w.protected.records.append({"path": "C:\\Data", "key": "c:\\data", "file": False, "label": "old",
                                     "ident": list(system.names["c:\\data"]["ident"]), "absent": False,
-                                    "protected": False, "at": "x", "left": None, "retry_at": None})
+                                    "protected": False, "as_left": None, "at": "x", "left": None,
+                                    "retry_at": None})
         return got
     w.protected.round = last
     text, code = w.finish()
@@ -1283,6 +1421,23 @@ def test_c8_the_place_is_held_and_its_list_read_and_set_through_the_handle_and_w
     answers["CloseHandle"] = lambda *a: 0
     with pytest.raises(wp.Fault):
         system.release(4242)
+
+
+def test_f2_the_look_asks_no_right_the_system_weighs_and_the_hold_asks_the_least_of_them(library):
+    system, calls, answers, last = library
+    asked = []
+    answers["CreateFileW"] = lambda path, access, share, security, disposition, flags, template: asked.append(
+        (access, share, disposition, flags)) or 4242
+    assert system.look(PLACE) == 4242 and system.hold(PLACE) == 4242
+    look, hold = asked
+    # the look: ACCESS_SYSTEM_SECURITY (the audit list), FILE_READ_ATTRIBUTES (the identity); shared every way
+    assert look == (0x01000000 | 0x80, 0x1 | 0x2 | 0x4, 3, 0x00200000 | 0x02000000)
+    assert not look[0] & wp.WEIGHED and not look[0] & 0x20000   # no right of data, no DELETE; no READ_CONTROL
+    assert wp.WEIGHED == 0x1 | 0x2 | 0x4 | 0x20 | 0x10000   # FILE_READ_DATA, WRITE_DATA, APPEND_DATA, EXECUTE, DELETE
+    # the hold: ACCESS_SYSTEM_SECURITY, READ_CONTROL, FILE_READ_ATTRIBUTES and FILE_READ_DATA; not shared to delete
+    assert hold == (0x01000000 | 0x20000 | 0x80 | 0x1, 0x1 | 0x2, 3, 0x00200000 | 0x02000000)
+    assert hold[0] & wp.WEIGHED == 0x1   # the one right the system weighs: the least of them
+    assert calls.count("RevertToSelf") == 2 and calls.index("CreateFileW") < calls.index("RevertToSelf")
 
 
 def test_c8_the_policy_is_read_and_set_by_its_guid_and_what_the_system_gave_is_freed(library):

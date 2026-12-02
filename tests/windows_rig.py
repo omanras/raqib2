@@ -71,13 +71,14 @@ third: the policy taken by the installed service, read from the console's store.
    one of policies taken: ADR-0012 C-6) read for a line of it refused. (C-6: it is judged no sooner than a minute
    after the first was taken, inside the same bound.)
 
-The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2; Amendment C, P4.2b and P4.2c), after the
-first part and before the second, through the bundle's own Python (the installed service's) as the job's
-administrator: the engine's own Windows feed of the protected places (raqib/winprotected.py), with the real system, in
-a child of that Python (PROTECTED_PROGRAM), which ends the feed whatever fails and says what it left.
+The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2; Amendment C, P4.2b and P4.2c; Amendment F,
+P4.2d), after the first part and before the second, through the bundle's own Python (the installed service's) as the
+job's administrator: the engine's own Windows feed of the protected places (raqib/winprotected.py), with the real
+system, in a child of that Python (PROTECTED_PROGRAM), which ends the feed whatever fails and says what it left.
 18. the audit policy's subcategory "File System" read before, by the system's own auditpol (by its GUID, its CSV) and
    by the engine's call; the place's owner, access list and audit list, and a child's (a file in the folder inside,
-   made before), read before by the engine's own calls (the audit list through a held handle);
+   made before), read before by the engine's own calls (the audit list through a handle that refuses nobody, as a
+   round's look reads it);
 19. the place held as the feed holds it (one handle, no link followed, no sharing of delete, and a right of data asked
    so that its sharing is weighed - P4.2c): a child of the bundle's Python asked to rename the place itself (refused,
    as C-1 asks), and a folder above it (what it meets is said: a reading, either answer);
@@ -88,10 +89,14 @@ a child of that Python (PROTECTED_PROGRAM), which ends the feed whatever fails a
    after the entry, of one made before it; a write; a rename; a removal; a listing of the folder - each read back from
    the feed's rounds within ACT_BOUND seconds, and the watch's lines of its reaches (made by the engine's own maker,
    protected.line_pair) read: each of the child's own number, with the place's label, one with the done word expected;
-22. the feed closed (in a finally): its entry removed, the audit put back, its own state empty; then the audit policy
-   read again by auditpol and by the engine's call, and the place's and the child's owner, access list and audit list,
-   each as it was before. Where the program did not reach its close, a second program ends the feed from its state
-   and the rig says what was left."""
+22. F-2 (P4.2d): where the watch does not hold the place - between two rounds, and at a round's look (its handle
+   open) - a child's rename of the place (put back by the rig) and a child's open of it that shares nothing: NOT
+   refused; and what the watch then says of the place (found again by its identity, or NOT protected and marked
+   again, A-3: as the watch says it), and the children's reaches it told;
+23. the feed closed (in a finally): its entry removed, the audit put back, its own state empty; then the audit policy
+   read again by auditpol and by the engine's call, and the place's and the child's owner, access list and audit list
+   - whether each has one at all too (F-3) - each as it was before. Where the program did not reach its close, a
+   second program ends the feed from its state and the rig says what was left."""
 
 import hashlib
 import http.server
@@ -143,7 +148,8 @@ NOT_A_RULE = '{"added":[],"agent":{},"format":1,"overlay":{"NO-SUCH-RULE":{"stat
 RECORD = "policy-record.jsonl"                                  # the endpoint's own record, in its state's folder,
 REFUSED_RECORD = "policy-refused.jsonl"                         # of the policies taken, and apart of those refused
 
-# the fifth part (ADR-0014, P4.2, P4.2b): the engine's Windows feed of the protected places, on the real system
+# the fifth part (ADR-0014, P4.2, P4.2b, P4.2c, P4.2d): the engine's Windows feed of the protected places, on the real
+# system
 FILE_SYSTEM = "{0CCE921D-69AE-11D9-BED3-505054503030}"          # the subcategory "File System", by its GUID
 LABEL = "rig-place"
 ACT_BOUND, FIFTH_BOUND = 20, 600                                # seconds an act's reaches are waited for; the whole
@@ -162,15 +168,40 @@ ACTS = tuple(("%s, %s" % (name, where), code, "%s %s" % (key, what), word)
 # what a child of the bundle's Python is asked while the place is held (C-1): its name, its code, its argument's key
 RENAMES = (("a rename of the place itself", "os.rename(p, p + '-renamed')", "place"),
            ("a rename of the folder above it", "os.rename(p, p + '-renamed')", "above"))
-# run as: python -I -c PROTECTED_PROGRAM <the bundle's app folder> <a home> <the folder> <ACTS> <ACT_BOUND> <RENAMES>;
-# each step a JSON line
+# F-2 (P4.2d): what a child is asked of the place where the watch does not hold it - between rounds, and at a round's
+# look (its handle open): its name, its code, whether it renames (the rig then puts it back). An open that shares
+# nothing: CreateFileW for reading, share 0, of the folder; refused, its exit is 1 with the system's error.
+OPEN_ALONE = ("import ctypes; k = ctypes.WinDLL('kernel32', use_last_error=True);"
+              " k.CreateFileW.restype = ctypes.c_void_p; k.CreateFileW.argtypes = (ctypes.c_wchar_p, ctypes.c_uint32,"
+              " ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p);"
+              " h = k.CreateFileW(p, 0x80000000, 0, None, 3, 0x02000000, None); e = ctypes.get_last_error();"
+              " sys.exit(0 if h not in (None, ctypes.c_void_p(-1).value) and k.CloseHandle(ctypes.c_void_p(h))"
+              " else 'refused: error %d' % e)")
+UNHELD = (("a rename of the place itself", "os.rename(p, p + '-renamed')", True),
+          ("an open of the place that shares nothing", OPEN_ALONE, False))
+WHEN_UNHELD = (("between", "between two rounds"), ("look", "at a round's look, its handle open"))
+# run as: python -I -c PROTECTED_PROGRAM <the bundle's app folder> <a home> <the folder> <ACTS> <ACT_BOUND> <RENAMES>
+# <UNHELD>; each step a JSON line
 PROTECTED_PROGRAM = r'''
 import json, os, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
 from raqib import protected, winprotected as wp
 home, folder = sys.argv[2], sys.argv[3]
-ACTS, BOUND, RENAMES = json.loads(sys.argv[4]), float(sys.argv[5]), json.loads(sys.argv[6])
+ACTS, BOUND, RENAMES, UNHELD = json.loads(sys.argv[4]), float(sys.argv[5]), json.loads(sys.argv[6]), json.loads(
+    sys.argv[7])
 child = os.path.join(folder, "inside", "inside.txt")
+
+
+class Looked(wp.System):
+    # the engine's System; at_look, where given, is done while a round's look holds its handle (F-2)
+    at_look = None
+
+    def look(self, path):
+        handle = super().look(path)
+        todo, self.at_look = self.at_look, None
+        if todo is not None:
+            todo()
+        return handle
 
 
 def say(**kw):
@@ -180,7 +211,7 @@ def say(**kw):
 def lists(system, path):
     # [the owner's SID, the access list, the audit list's control's protection, its own entries, those from above]
     got = system.secured(path, os.path.isdir(path))
-    handle = system.hold(path)
+    handle = system.look(path)   # read as a round reads it: refusing nobody (F-2)
     try:
         control, data = system.held_list(handle)
     finally:
@@ -197,15 +228,24 @@ def tail(path):
     return "(another name: %d characters)" % len(path)
 
 
+def ran(code, path):
+    done = subprocess.Popen([sys.executable, "-I", "-c", "import os, sys; p = sys.argv[1]; " + code, path],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        _, err = done.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        done.kill()
+        _, err = done.communicate(timeout=30)
+    last = (err.strip().splitlines() or [""])[-1]
+    return done.returncode, last[-200:].replace(folder, "<the place>"), done.pid
+
+
 def tried(code, path):
-    done = subprocess.run([sys.executable, "-I", "-c", "import os, sys; p = sys.argv[1]; " + code, path],
-                          capture_output=True, text=True, timeout=60)
-    last = (done.stderr.strip().splitlines() or [""])[-1]
-    return done.returncode, last[-200:].replace(folder, "<the place>")
+    return ran(code, path)[:2]
 
 
 try:
-    system = wp.System()
+    system = Looked()
     say(step="before", policy=system.audit_policy(), place=lists(system, folder), child=lists(system, child),
         mine=bool(system.own_sid()))
 except Exception as exc:
@@ -260,6 +300,51 @@ try:
             lines.append(dict(meta, source=pre["source"], tool=pre["tool"], phases=[pre["phase"], post["phase"]]))
         say(step="act", name=name, pid=child_.pid, code=child_.returncode, holes=got["holes"], lines=lines,
             places=got["places"])
+    for when in ("between", "look"):   # F-2 (P4.2d): where the watch does not hold the place
+        met = []
+
+        def unheld():
+            for name, code, renames in UNHELD:
+                exit, words, pid = ran(code, folder)
+                back = None
+                if renames and exit == 0:   # put back, so the rest of the part still finds it
+                    try:
+                        os.rename(folder + "-renamed", folder)
+                        back = True
+                    except OSError as exc:
+                        back = "%s: %s" % (type(exc).__name__, exc.strerror or exc)
+                met.append({"name": name, "exit": exit, "words": words, "pid": pid, "back": back})
+        if when == "between":
+            unheld()
+        else:
+            system.at_look = unheld
+        pids, states, holes, mine, end = None, [], [], [], time.monotonic() + BOUND
+        while True:
+            got = feed.round()
+            pids = {m["pid"] for m in met}
+            held += got["reaches"]
+            holes += got["holes"]
+            state = [(p["state"], p["why"]) for p in got["places"] if p["label"] == "rig-place"]
+            if state and (not states or states[-1] != list(state[0])):
+                states.append(list(state[0]))
+            mine = [r for r in held if r["pid"] in pids]
+            renamer = {m["pid"] for m in met if m["name"] == UNHELD[0][0]}
+            if (states and states[-1][0] == "watched" and any(r["pid"] in renamer for r in mine)) or \
+                    time.monotonic() >= end:
+                break
+            time.sleep(0.5)
+        time.sleep(1.0)
+        got = feed.round()
+        held += got["reaches"]
+        holes += got["holes"]
+        state = [(p["state"], p["why"]) for p in got["places"] if p["label"] == "rig-place"]
+        if state and (not states or states[-1] != list(state[0])):
+            states.append(list(state[0]))
+        lines = []
+        for i, reach in enumerate(r for r in held if r["pid"] in pids):
+            pre, post = protected.line_pair("host", i + 1, reach, False, unplaced="the rig's child: no agent's")
+            lines.append(dict(pre["input_meta"], path=tail(reach["path"])))
+        say(step="unheld", when=when, met=met, states=states, lines=lines, holes=holes)
 finally:
     said = feed.close()
     state = None
@@ -1044,7 +1129,8 @@ def _same_but(before, now, own=None, above=None):
 
 def fifth_read(steps):
     """[(what, its words, good)] of PROTECTED_PROGRAM's steps: the reading before, the renames while held, the place
-    set, each act's lines, and the close that leaves the audit, the place's and the child's lists as they were."""
+    set, each act's lines, a rename and an open that shares nothing where the place is not held (F-2) and what the
+    watch then says, and the close that leaves the audit, the place's and the child's lists as they were."""
     by = {}
     for step in steps:
         by.setdefault(step["step"], []).append(step)
@@ -1085,6 +1171,25 @@ def fifth_read(steps):
         said.append(("%s, by a child of the bundle's Python: the watch's lines of it, with the label and %r, within"
                      " %d s" % (name, word, ACT_BOUND), "pid %s, exit %s: %s" % (act.get("pid"), act.get("code"), told),
                      act_told(act, word)))
+    for when, where in WHEN_UNHELD:   # F-2 (P4.2d)
+        step = next((u for u in by.get("unheld") or () if u.get("when") == when), {})
+        met = {m.get("name"): m for m in step.get("met") or () if isinstance(m, dict)}
+        for name, _code, renames in UNHELD:
+            m = met.get(name) or {}
+            said.append(("%s, %s, by a child: NOT refused - the watch holds a place so at a setting or a taking back"
+                         " alone (F-2)%s" % (name, where, ", and put back by the rig" if renames else ""),
+                         "exit %s: %s%s" % (m.get("exit"), m.get("words") or "nothing said",
+                                           "; put back: %s" % m.get("back") if renames else ""),
+                         bool(m) and m.get("exit") == 0 and (m.get("back") is True or not renames)))
+        states = step.get("states") or []
+        told = "; ".join("[%s] %s (%s, %s, %s)" % (m.get("label"), m.get("done"), m.get("path"), m.get("kind"),
+                                                    m.get("pid")) for m in step.get("lines") or ()) or "none told"
+        said.append(("what the watch then says of the place, %s: found again by its identity, or NOT protected and"
+                     " marked again (A-3) - read as the watch says it - and the children's reaches it told" % where,
+                     "%s; reaches: %s; holes %s" % (" then ".join("%s%s" % (st[0], " (%s)" % st[1] if st[1] else "")
+                                                                 for st in states) or "nothing said", told,
+                                                    step.get("holes")),
+                     bool(met) and bool(states) and states[-1][0] == "watched"))
     closed = (by.get("closed") or [{}])[0]
     said.append(("the feed closed (in a finally): its entry removed, the audit's setting as before, the place's and the"
                  " child's owner, access list and audit list as before, its own state empty, no hole",
@@ -1095,7 +1200,8 @@ def fifth_read(steps):
                  closed.get("policy") == before["policy"] and _same_but(before["place"], closed.get("place"))
                  and (closed.get("place") or {}).get("had") == before["place"].get("had")
                  and _same_but(before.get("child"), closed.get("child"))
-                 and closed.get("state") == {"v": 3, "audit": None, "audits_left": [], "entries": []}
+                 and (closed.get("child") or {}).get("had") == before["child"].get("had")   # F-3: a list at all
+                 and closed.get("state") == {"v": 4, "audit": None, "audits_left": [], "entries": []}
                  and closed.get("holes") == []))
     return said
 
@@ -1127,7 +1233,8 @@ def fifth_part(top, place, say, run):
     say("the audit policy's subcategory File System before, read by the system's auditpol (its GUID)",
         "exit %d: %s" % before, before[0] == 0)
     done = run([python, "-I", "-c", PROTECTED_PROGRAM, app, home, folder, json.dumps([list(act) for act in ACTS]),
-                str(ACT_BOUND), json.dumps([list(r) for r in RENAMES])], top, FIFTH_BOUND)
+                str(ACT_BOUND), json.dumps([list(r) for r in RENAMES]), json.dumps([list(u) for u in UNHELD])], top,
+               FIFTH_BOUND)
     steps = program_steps(done[1])
     for what, words_, good in fifth_read(steps):
         say(what, words_, good)
