@@ -266,3 +266,11 @@ medium. P3.4b fixes what follows.
   the count of refusals is said once.
 - E-4 (G-6: what stands). A document that cannot be held is a refusal that stands for its word. The waits after
   a fault are each word's own.
+
+## Amendment F (the Table, 2026-12-02) - the endpoint's fixes of P3.4b, read with P4.1's review; ruled
+
+The packet is docs/review/2026-12-02-P4.1.md, its part two (G-6, G-7). P4.1b fixes what follows.
+
+- F-1 (G-6). Where the engine's folder is not the service's own, or is open to others, the endpoint says that
+  the rules in force are not the policy's, as it says rules changed by another, for as long as it stands.
+- F-2 (G-7). The address a request went out from is the request's own, not the transport's.
