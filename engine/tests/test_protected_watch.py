@@ -25,7 +25,8 @@ import make as host_fixtures  # noqa: E402
 CATALOG = discover.load_catalog(discover.CATALOG)
 RULES = engine.load_catalog(ROOT / "raqib" / "rules" / "catalog")
 WALL0 = 1793700000.0
-TREE = (87, "environment-manager", None)   # the linux fixture's candidate; pid 95 (claude) is its process act
+STARTED = "boot+100"   # P4.2b (C-10, G-2): a member with no start known is not believed: the trees are given starts
+TREE = (87, "environment-manager", STARTED)   # the linux fixture's candidate; pid 95 (claude) is its process act
 
 
 @pytest.fixture(autouse=True)
@@ -77,10 +78,14 @@ def answer(reaches=(), places=(("contracts", "watched", None),), counts=None):
                                   "outside": 0, "closed": 0, "marks_left": 0, "folders": 1, "events": {}}}, None)
 
 
-def inventory(given=(), sampled=()):
+def inventory(given=(), sampled=(), started=STARTED):
     inv = host_fixtures.inventory("linux", CATALOG)
-    inv["processes"] = [{"pid": 87, "image": "environment-manager", "started": None},
-                        {"pid": 95, "image": "claude", "started": None}] + [
+    for c in inv["candidates"]:
+        c["started"] = started
+        for a in c.get("acts") or ():
+            a["started"] = started
+    inv["processes"] = [{"pid": 87, "image": "environment-manager", "started": started},
+                        {"pid": 95, "image": "claude", "started": started}] + [
         {"pid": p, "image": "vim", "started": None} for p in sampled]
     if given:
         inv[host.READER_GIVEN] = list(given)
@@ -125,7 +130,7 @@ def test_e3_a_reach_by_a_process_of_an_agents_tree_is_its_line_and_protected_pat
     run(w, clock, 2)
     feed = w.protected_state["feeds"][TREE]
     lines = records(feed.path)
-    assert Path(feed.path).name.endswith("-87-nostart-paths.jsonl") and len(lines) == 2
+    assert "-87-" in Path(feed.path).name and Path(feed.path).name.endswith("-paths.jsonl") and len(lines) == 2
     pre = lines[0]
     assert (pre["source"], pre["tool"], pre["session_id"], pre["phase"]) == ("os", "file", "paths-87", "pre")
     assert pre["input_meta"]["label"] == "contracts" and pre["input_meta"]["placed"] is True
@@ -303,3 +308,31 @@ def test_a4_the_watch_asks_once_more_before_it_stops_its_helper(tmp_path):
     assert [l["input_meta"]["pid"] for l in lines] == [95, 95]   # placed by the last round's record, judged at the end
     assert [f for f in w.source_findings if f["rule_id"] == "PROTECTED-PATH"]
     assert any("at the end, 1 reach(es)" in h["detail"] and "read at the last asking" in h["detail"] for h in w.holes)
+
+
+def test_c10_g3_an_answer_not_of_its_line_is_a_hole_by_the_label_and_no_place_is_watched_until_a_good_one(tmp_path):
+    bad = ({"v": 1, "ask": 1, "reaches": {}, "places": [], "more": False, "counts": {}}, None)
+    w, clock, _ = make(tmp_path, [inventory()] * 3, [[answer(), bad, answer()]])
+    run(w, clock, 3)
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert holes == ['round 2: the protected place "contracts" is NOT protected: %s' % protected.EPISODE_NOT_A_LINE]
+    assert 'round 3: the protected place "contracts" is watched again (from this round; before it, it was not)' in (
+        w.protected_state["said"])
+    w.finish()
+
+
+def test_c10_g4_reaches_waiting_for_a_place_no_longer_named_are_counted_and_said(tmp_path):
+    w, clock, made = make(tmp_path, [inventory()] * 2, [[answer([reach(7777)])], [answer(places=[
+        ("keys", "watched", None)])]])
+    run(w, clock, 1)
+    assert w.protected_state["pending"]
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [{"label": "keys",
+                                                                                  "path": "/srv/keys"}]}),
+                                                  encoding="utf-8")
+    run(w, clock, 1)
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert any('1 reach(es) waiting for the process events\' word, of the protected place(s) "contracts" no longer'
+               ' named this round: not judged' in h for h in holes)
+    assert not w.protected_state["pending"] and w.protected_state["unnamed"] == 1
+    text, _ = w.finish()
+    assert "waiting for the process events' word for a place no longer named, not judged: 1" in text

@@ -138,7 +138,8 @@ MODULES = {"subprocess": STARTS, "os": OTHER_STARTS, "asyncio": OTHER_STARTS}   
 RAQIB_STARTS = {("raqib/discover.py", "run_ss"), ("raqib/doctor.py", "run_version"),
                 ("raqib/hooks/os_sysmon.py", "read_live"), ("raqib/hooks/os_sysmon.py", "read_live_bounded"),
                 ("raqib/notify.py", "run_program"), ("raqib/procevents.py", "start"),
-                ("raqib/service.py", "run_systemctl")}
+                ("raqib/service.py", "run_systemctl"),
+                ("raqib/winprotected.py", "run_wevtutil")}   # Raqib 2, ADR-0014 (P4.2): the Security log's reading
 
 
 def _scan_all(source, filename, modules=MODULES):

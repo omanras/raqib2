@@ -257,3 +257,24 @@ is built it is made exact here, since an endpoint's lines are chained and counte
   where the list is still as the watch left it; where another changed it meanwhile it is left, and said. The rig
   holds whether the child has a list at all, before and after. A record of the form before this one is said and
   not used: no watch of that form was ever merged.
+
+## Amendment D (the Table, 2026-12-02) - P4.2b landed
+
+- D-0 (P4.2b's questions). Confirmed as built: a place held only for the length of a reading or a setting, never
+  from one round to the next; no falling back to a setting by name; of a list's own marks the one of protection
+  held, the others being the system's to compute; an entry a dead watch left on the very folder now named taken
+  over as this watch's; a claim to the audit given up, and said once, where another changed the setting; twenty
+  thousand as the bound of what is inside a place, not measured; a drive whose own name cannot be read NOT
+  protected; a record of an earlier form said and not used; a reach by a member of a tree whose start is not
+  known not placed, on Linux too, which lowers it from the first rule to the second; a rename of a folder above
+  a place, where it goes through, found at the next round by the place's identity.
+- D-1 (the fixes are read once more). P4.2b was not reviewed again by itself. The reviewer of P4.3 reads the
+  holding of a place by its handle, the record of what the watch did and what it never undoes, and when a place
+  is said watched.
+- D-2 (measured, and not). On GitHub's Windows (Server 2025), by the rig's fifth part, as the machine's
+  administrator: the audit read off before; success alone turned on; the watch's one entry set; each act of a
+  child told with the label - reads, a write, a rename, a removal, a listing, in the place and in a folder
+  inside; at the close the entry gone, the folder's lists as before, the audit off again by the system's own
+  word. Not measured: the same as the system's own service (LocalSystem); a whole watch with a place named; an
+  organisation's own audit policy laid over the watch's; the Security log turned over, cleared or full; a place
+  of many thousands of entries; a rename racing the setting; any version of Windows but that one.

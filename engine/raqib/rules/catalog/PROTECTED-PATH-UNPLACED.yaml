@@ -12,11 +12,13 @@ evasion:
   - "a reach waits one round for the process events' word before it is called not placed: one the watch ends before that round is said at the end as not judged, by its label"
   - "a place NOT protected, events lost, a helper that ended, was late or was refused: each is said as a hole by the place's label; what they hid is not a line"
   - "a pid taken again within a second of the reach is not told apart where neither the round's sample nor the newest record gives it another start: the reach may be placed by the process that holds it now (ADR-0014 A-9)"
-  - "Windows and macOS: nothing there is judged by this rule yet (P4.2, D-18)"
+  - "Windows (P4.2): a name the event gives that is not matched to a place (a mix of short and long names, a hard link or a junction outside it, a file opened by its number, letters outside ASCII folded otherwise than the language folds them) is read no further: no line of either rule; a place NOT protected, the Security log turned over, cleared, full or not read, are holes by the label"
+  - "Windows: where no Sysmon tells a process's start, a short process of an agent's tree that ended before the round is not placed: it is this rule's line, not PROTECTED-PATH's (said); so is a short process of the system's own (an indexer's, a scanner's) that reached the place and ended unsampled - not measured"
+  - "macOS: nothing there is judged by this rule yet (D-18)"
 severity: medium
 # Lower than PROTECTED-PATH (decision 6): seen, and not mistaken for an agent's. Not measured on real machines.
 fp_budget: 0.1
-description: "Raqib 2, ADR-0014 decisions 5 and 6 (P4.1): a line of the protected places' feed (source os, tool file, input_meta.label) whose process the watch could not place (input_meta.placed false; input_meta.unplaced says why): the watch's own record of processes does not hold it - it ended before it was known, or its beginning was not heard - after one round's wait for the process events' word. It is not called an agent's and it is not dropped: a line of the watch's record of rounds, a finding of the watch, knocked once a place. Nothing refuses an open (D-1). The sentence names the label, never the path."
+description: "Raqib 2, ADR-0014 decisions 5 and 6 (P4.1): a line of the protected places' feed (source os, tool file, input_meta.label) whose process the watch could not place (input_meta.placed false; input_meta.unplaced says why): the watch's own record of processes does not hold it - it ended before it was known, or its beginning was not heard - after one round's wait for the process events' word. P4.2, Windows: the same line of the Security log's file events, whose record of processes is the round's sample and, where Sysmon is, its events 1. It is not called an agent's and it is not dropped: a line of the watch's record of rounds, a finding of the watch, knocked once a place. Nothing refuses an open (D-1). The sentence names the label, never the path."
 summary: "pid {input_meta.pid}, placed in no tree (input_meta.unplaced says why): {input_meta.done} in the protected place \"{input_meta.label}\" ({input_meta.kind}) at seq {seq}"
 match:
   all:

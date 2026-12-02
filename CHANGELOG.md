@@ -3,6 +3,47 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.19.0 - 2026-12-02
+
+What is new (ADR-0014 decision 4, with its Amendments C, D and F; decisions D-1, D-5, D-9):
+- Protected paths, watched: the engine on Windows (the engine is now 0.19.0+r2.3). Where a place is protected,
+  the watch turns on the audit of the file system if it is off - success alone, the machine's own setting, said
+  - and sets one audit entry of its own on the place, inherited by what is in it, touching no other entry and no
+  access entry at all. It reads the Security log for the file events that name a place and turns each into the
+  same line as on Linux: what was done, the place's label, the process and its program. An event that names no
+  place is read no further and kept nowhere. Nothing refuses, delays or answers an open (D-1).
+- A place is held by one handle while its list is read and set, so that it cannot be swapped for another between
+  the look and the setting. For that moment - and at no other time - another program's open of the place may be
+  refused by the system; a round's look at a place asks nothing the system weighs against anybody (ADR-0014
+  Amendment F, decision D-1). The entry is removed, it alone, when the place is no longer named or the watch
+  ends, and the audit is turned off again only by the run that turned it on. What a watch that died left on is
+  never turned off by a later one - it may have become the organisation's own - and is said at each start.
+- What cannot be watched is said for that place, by its label: a link, a share, a drive's root, a place too
+  large, a list holding entries the watch does not know, the audit turned off by another, the entry gone, the
+  log turned over or not readable. A place is said watched only once the log can tell of it.
+- On Linux (ADR-0014 C-10): a parent read where no beginning of the process was heard is not taken as a record;
+  an answer of the helper's not of its form makes every place NOT protected until the next good one.
+- No place can be named yet: the policy's places and the console's pages are the next number.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment: 1215 tests with SQLite alone and 1312 with PostgreSQL
+  beside it, and the engine's own 4817 passed, 112 skipped, on the branch.
+- On GitHub's runners, on the branch before the merge: green on Linux (1215 tests, the engine's own, and the
+  path helper's real tests as root: 4 passed in 1.01s) and on Windows (1005 tests, and the rig's five parts).
+- Read on GitHub's Windows (Server 2025) by the rig's fifth part, as the machine's administrator, on real
+  folders: the audit off before, success alone turned on, one entry set; a child's reads, write, rename, removal
+  and listing, in the place and in a folder inside, each told with the label; at the close the entry gone, the
+  folder's lists and owner as before, the audit off again by the system's own word; a list set through a held
+  handle reaching what is inside; a rename of the place, and of the folder above it, refused while the place is
+  held. The first build of this was written with no Windows machine and read right at its first run there; the
+  rig then read two faults of the review's fix before anything was merged - the hold did not stop a rename of
+  the place itself, and taking the entry back left the list's mark of protection changed on the folder - and
+  reads both mended.
+- Not measured: the watch as the system's own service with a place named; an AI agent reaching a place; an
+  organisation's audit policy laid over the watch's; a Security log turned over, cleared or full; a rename
+  racing the setting of a list; a place of many thousands of entries; another version of Windows. One review, of
+  P4.2 (REDO, one finding high, fixed); its fixes are read with the next task's review.
+
 ## 0.18.0 - 2026-12-02
 
 What is new (ADR-0014 with its Amendments A and B; ADR-0006 Amendment E; ADR-0013 Amendment C; ADR-0012
