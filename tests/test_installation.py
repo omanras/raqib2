@@ -1441,3 +1441,52 @@ def test_c4_the_authority_s_way_is_offered_only_where_it_covers_the_certificate_
         assert "way" not in console_.facts and "authority" not in console_.facts
     finally:
         s.close()
+
+
+# --- ADR-0014 B-0 (P4.4): a trust kept, let go by a guarded act ------------------------------------------------------
+
+KEPT_OPTION = re.compile(r'<option value="([0-9a-f]{32})">')
+
+
+def test_b0_a_kept_trust_is_let_go_by_a_guarded_act_recorded_never_the_one_in_force_nor_the_last(tmp_path, clock):
+    own = Made()   # made for itself: the trust handed now is it
+    s, tenant, application, c = single(tmp_path, own, endpoints=1)
+    try:
+        state = str(tmp_path / "state")
+        handed = [installation.entry("authority", Made(names=(), ca=True, cn="Authority %d" % n).pem().decode("ascii"),
+                                     "2026-11-%02dT00:00:00.000Z" % (n + 1)) for n in range(installation.HANDED_MOST)]
+        installation.settings_write(state, dict(installation.DEFAULT, handed=handed))
+        page = c.get("/installation")
+        assert escaped(words.TRUST_LET_GO_SAYS) in page.text and "2026-11-16T00:00:00.000Z" in page.text
+        ids = KEPT_OPTION.findall(page.text)
+        assert ids == [web.trust_kept_id(e) for e in handed]   # each listed, with what it stood on and since when
+        assert acted(c, act="trust", trust="store").status_code == 400   # past the bound: neither trust nor pair
+        wrong = c.post("/installation", data={"form": form_of(page), "act": "letgo", "kept": ids[0], "mine": "no"})
+        assert wrong.status_code == 403 and installation.settings_read(state)["handed"] == handed
+        got = acted(c, act="letgo", kept=ids[0])
+        assert got.status_code == 200 and words.TRUST_LET_GONE in notice(got)
+        assert installation.settings_read(state)["handed"] == handed[1:]
+        record = [r["what"] for r in s.record(tenant)]
+        assert words.record_trust_let_go("authority", handed[0]["since"], installation.entry_shown(
+            handed[0])["marks"]) in record
+        asked = acted(c, act="trust", trust="store")   # room again: the change asks its confirmation, as before
+        assert asked.status_code == 409 and CONFIRM.search(asked.text)
+        for kept, said in ((ids[0], words.TRUST_NOT_KEPT), ("0" * 32, words.TRUST_NOT_KEPT)):
+            got = acted(c, act="letgo", kept=kept)
+            assert got.status_code == 400 and said in notice(got)
+        now_ = installation.entry("self", own.pem().decode("ascii"), "2026-12-01T00:00:00.000Z")   # the one in force
+        installation.settings_write(state, dict(installation.DEFAULT, handed=[now_, handed[1]]))
+        page = c.get("/installation").text
+        assert KEPT_OPTION.findall(page) == [web.trust_kept_id(handed[1])]   # the one in force is not offered
+        got = acted(c, act="letgo", kept=web.trust_kept_id(now_))
+        assert got.status_code == 400 and words.TRUST_IN_FORCE in notice(got)
+        installation.settings_write(state, dict(installation.DEFAULT, handed=[handed[1]]))
+        got = acted(c, act="letgo", kept=web.trust_kept_id(handed[1]))
+        assert got.status_code == 400 and words.TRUST_LAST in notice(got)
+        assert installation.settings_read(state)["handed"] == [handed[1]]
+    finally:
+        s.close()
+
+
+def escaped(text):
+    return html.escape(text, quote=True).replace("&#x27;", "&#39;")

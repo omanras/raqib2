@@ -121,7 +121,11 @@ P4.3 (ADR-0014 E-2): a place of the file may say whether the names inside it may
 that does not say it is one whose names may not. The helper is given the label and the path alone; the Feed carries
 each place's word on its reaches ("leave"), and line_pair writes the line of a reach whose names may not leave with
 its label, what was done and file or folder, and no path nor anything made from it. The whole reach, with its path,
-is kept by the watch in a record of its own on the machine (raqib/host.py PROTECTED_KEPT_NAME), never sent."""
+is kept by the watch in a record of its own on the machine (raqib/host.py PROTECTED_KEPT_NAME), never sent.
+
+P4.4 (ADR-0014 C-9, H-0): one vocabulary of what was done for both systems (VOCABULARY: each word one meaning, a
+system's feed saying the words it tells and what it cannot tell apart as that - DONE is Linux's, raqib/winprotected.py
+WIN_DONE Windows'); a label may hold a mark that joins a letter, directly after a letter (label_problem)."""
 from __future__ import annotations
 
 import datetime
@@ -167,10 +171,31 @@ READS_FILE = FAN_OPEN | FAN_ACCESS | FAN_MODIFY | FAN_CLOSE_WRITE
 NAMES_FOLDER = FAN_CREATE | FAN_DELETE | FAN_MOVED_FROM | FAN_MOVED_TO | FAN_DELETE_SELF | FAN_MOVE_SELF | FAN_ONDIR
 NAMES_FILE = FAN_DELETE_SELF | FAN_MOVE_SELF
 assert not (READS_FOLDER | READS_FILE | NAMES_FOLDER | NAMES_FILE) & PERMISSION   # D-1: nothing here answers an open
-DONE = ((FAN_OPEN, "opened"), (FAN_ACCESS, "read"), (FAN_MODIFY, "written"), (FAN_CLOSE_WRITE, "closed after writing"),
-        (FAN_CREATE, "made"), (FAN_MOVED_FROM, "renamed from"), (FAN_MOVED_TO, "renamed to"), (FAN_DELETE, "removed"),
-        (FAN_MOVE_SELF, "renamed"), (FAN_DELETE_SELF, "removed"))
-DONE_WORDS = tuple(sorted({w for _, w in DONE}))
+# P4.4 (ADR-0014 C-9): one vocabulary of what was done, for both systems' feeds. Each word means one thing on each
+# system; a feed says the words it can tell, and what its system cannot tell apart it says as that, in one word of
+# its own ("removed or renamed away"). Of the thing the line names: opened; read (of a folder: its listing); written
+# (an append is a write); closed after writing; made; removed; renamed away (the name it had left by a rename);
+# renamed here (a thing came to this name by a rename); removed or renamed away (which, not told). Of a folder the
+# line names, where the system tells the folder and not the entry: a file, or a folder, made or renamed into it; an
+# entry removed or renamed out of it; and, where it is no longer known whether the thing was a file or a folder,
+# written or a file (or a folder) made or renamed into it. Accessed: an access of none of these.
+OPENED, READ, WRITTEN, CLOSED_WRITTEN = "opened", "read", "written", "closed after writing"
+MADE, REMOVED, RENAMED_AWAY, RENAMED_HERE = "made", "removed", "renamed away", "renamed here"
+REMOVED_OR_RENAMED = "removed or renamed away"
+FILE_INTO, FOLDER_INTO = "a file made or renamed into it", "a folder made or renamed into it"
+ENTRY_OUT = "an entry removed or renamed out of it"
+WRITTEN_OR_FILE_INTO = "written or a file made or renamed into it"
+WRITTEN_OR_FOLDER_INTO = "written or a folder made or renamed into it"
+ACCESSED = "accessed"
+VOCABULARY = (OPENED, READ, WRITTEN, CLOSED_WRITTEN, MADE, REMOVED, RENAMED_AWAY, RENAMED_HERE, REMOVED_OR_RENAMED,
+              FILE_INTO, FOLDER_INTO, ENTRY_OUT, WRITTEN_OR_FILE_INTO, WRITTEN_OR_FOLDER_INTO, ACCESSED)
+# Linux tells each of these apart (measured): an entry made, renamed out or in, or removed is told by its name; the
+# place's own renaming or removal by its mark (FAN_MOVE_SELF, FAN_DELETE_SELF)
+DONE = ((FAN_OPEN, OPENED), (FAN_ACCESS, READ), (FAN_MODIFY, WRITTEN), (FAN_CLOSE_WRITE, CLOSED_WRITTEN),
+        (FAN_CREATE, MADE), (FAN_MOVED_FROM, RENAMED_AWAY), (FAN_MOVED_TO, RENAMED_HERE), (FAN_DELETE, REMOVED),
+        (FAN_MOVE_SELF, RENAMED_AWAY), (FAN_DELETE_SELF, REMOVED))
+DONE_WORDS = tuple(sorted({w for _, w in DONE}))   # the words Linux's helper says: a reach of another is not its
+assert set(DONE_WORDS) <= set(VOCABULARY)
 
 # --- the bounds ------------------------------------------------------------------------------------------------
 PLACES_NAME = "protected.json"   # in the watch's home (raqib/host.py host_dir), written by the agent of Raqib 2
@@ -260,16 +285,26 @@ def words(text, most=300):
 LABEL_MARKS = " -_."   # P4.3b (ADR-0014 G-8): what a label holds beside letters and digits of any script
 
 
+def _joins(c):
+    """P4.4 (ADR-0014 H-0): whether c is a mark that joins a letter - of a Unicode category of combining marks (Mn,
+    Mc, Me), which some scripts cannot be written without."""
+    return unicodedata.category(c)[0] == "M"
+
+
 def label_problem(label):
     """Why `label` is not a place's label, or None: 1 to LABEL_MAX characters; P4.3b (G-8): letters and digits of any
     script (a letter: a character of a Unicode category L*; a digit: of Nd), spaces, hyphens, underscores and full
-    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end. Pure."""
+    stops, and nothing else - no quote, no bracket, no mark of another kind - and no space at either end; P4.4 (H-0):
+    and a mark that joins a letter (_joins) directly after a letter, never elsewhere - not first, not after a digit,
+    a space, a sign or another mark. Pure: the console and every endpoint judge a label alike."""
     if not isinstance(label, str) or not label or len(label) > LABEL_MAX:
         return "a label is text of 1 to %d characters" % LABEL_MAX
     if label != label.strip() or not all(c in LABEL_MARKS or unicodedata.category(c)[0] == "L" or
-                                         unicodedata.category(c) == "Nd" for c in label):
-        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, and no"
-                " space at either end")
+                                         unicodedata.category(c) == "Nd" or
+                                         (_joins(c) and i > 0 and unicodedata.category(label[i - 1])[0] == "L")
+                                         for i, c in enumerate(label)):
+        return ("a label is letters and digits of any script, spaces, hyphens, underscores and full stops, a mark that"
+                " joins a letter directly after a letter, and no space at either end")
     return None
 
 
@@ -589,7 +624,12 @@ def fsid_bytes(f_fsid):
 
 
 def done_of(mask):
-    return [word for bit, word in DONE if mask & bit]
+    """What was done, as the event's mask says it, each word once, in DONE's order (C-9: one vocabulary)."""
+    out = []
+    for bit, word in DONE:
+        if mask & bit and word not in out:
+            out.append(word)
+    return out
 
 
 # --- the system, as a test replaces it --------------------------------------------------------------------------

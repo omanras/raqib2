@@ -35,7 +35,9 @@ gets the one answer and the slowing of A-1, and is not told whether a bundle is 
 (a word chosen from two, never a path); a word it does not know is answered as no bundle.
 
 ADR-0012 decisions 6, 7: a beat may say that its agent takes policies (takes: true) and, with it, the rules its
-engine reported off or refused and a refusal of a policy (said_of takes them, bounded: A-3, what it says of its policy
+engine reported off or refused and a refusal of a policy - ADR-0014 B-0 (P4.4): or, in a field of its own (not_policy),
+that the rules in force are not its policy's, taken in place of the refusal's copy an agent keeps for a console of
+0.20.0 (said_of takes them, bounded: A-3, what it says of its policy
 never costs its beat - a list past its bound cut and the rest counted, a reason past its bound cut and marked, no
 list kept as not said); ADR-0014 E-4: and each of its protected places by its label, watched or NOT protected with the
 watch's reason, and the count of another system's passed over (places_of: bounded, never the cost of the beat; no
@@ -664,6 +666,12 @@ def said_of(given):
         refused = {"policy": word, "why": why, "cut": cut} if word is not None and why is not None else None
     else:
         refused = None
+    not_policy = given.get("not_policy")   # ADR-0014 B-0 (P4.4): the saying in words and a field of its own
+    if isinstance(not_policy, dict):
+        word = text_of(not_policy.get("policy"), store.WORD)
+        why, cut = cut_text(not_policy.get("why"), store.REASON)
+        if word is not None and store.not_the_policys(why):   # read in its own words alone; in place of the copy
+            refused = {"policy": word, "why": why, "cut": cut}   # the beat's refusal holds for a console of 0.20.0
     return {"off": kept, "more": more, "refused": refused}
 
 

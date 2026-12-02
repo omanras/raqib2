@@ -42,6 +42,7 @@
 <dt>{{ w.POLICY_STATE }}</dt><dd>{{ policy_state(policy, w) }}</dd>
 {% if policy.since %}<dt>{{ w.POLICY_SINCE }}</dt><dd class="time">{{ policy.since }}</dd>{% endif %}
 {% if policy.refused %}<dt>{{ w.POLICY_REFUSAL }}</dt><dd><span class="mono">{{ policy.refused.word }}</span> {{ policy.refused.why }}{% if policy.refused.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
+{% if policy.not_policy %}<dt>{{ w.NOT_POLICY_SHOWN }}</dt><dd><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> <span class="mono">{{ policy.not_policy.word }}</span> {{ policy.not_policy.why }}{% if policy.not_policy.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
 {% if policy.at %}<dt>{{ w.POLICY_LAST_SAID }}</dt><dd class="time">{{ policy.at }}</dd>{% endif %}
 </dl>
 {% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
@@ -73,6 +74,32 @@
 {{ guard(w) }}
 <button type="submit">{{ w.MOVE_DO }}</button>
 </form>
+{% endif %}
+</div>
+<div class="card">
+<h2>{{ w.PLACES_ON_ENDPOINT }}</h2>
+{% if places.said is none %}
+<p class="notice alarm">{{ w.PLACES_NOT_SAID }}</p>
+{% elif places.said %}
+<table class="accounts places-said">
+<thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_STATE }}</th><th scope="col">{{ w.PLACE_REASON }}</th></tr></thead>
+<tbody>
+{% for e in places.said %}<tr class="{% if e.state != "watched" %}row-alarm{% endif %}"><td>{{ e.label }}</td><td><span class="state state-{{ w.PLACE_STATE_KEYS[e.state] }}">{{ w.STATES[w.PLACE_STATE_KEYS[e.state]] }}</span></td><td>{{ e.why or "" }}{% if e.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.PLACES_SAID_NONE }}</p>
+{% endif %}
+{% if places.more %}<p class="notice alarm">{{ w.places_more(places.more) }}</p>{% endif %}
+{% if places.other %}<p class="quiet">{{ w.places_other(places.other) }}</p>{% endif %}
+{% if places.unwatched %}
+<h3>{{ w.places_not_watched_there(places.system) }}</h3>
+<table class="accounts places-unwatched">
+<thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_PATH }}</th><th scope="col">{{ w.PLACE_STATE }}</th></tr></thead>
+<tbody>
+{% for u in places.unwatched %}<tr class="row-alarm"><td>{{ u.label }}</td><td class="mono">{{ u.path }}</td><td><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ u.why }}</td></tr>{% endfor %}
+</tbody>
+</table>
 {% endif %}
 </div>
 <div class="card">

@@ -26,14 +26,17 @@ path of that system and whether the names inside it may leave the machine (names
 most the engine's own bound of each system; each system's places are judged by the engine's own judging of a place's
 form (raqib.protected.judge_places, a pure function: Windows' paths by Windows' rules on any system), in form() and so
 in the judging's child too; a document that names no place holds no such key, so that its bytes and its word are as
-they were. A change of a place is a new policy, as any change: the word covers the places. What a page does with
-places (adding, taking away, the reason and the alarm) is P4.4's.
+they were. A change of a place is a new policy, as any change: the word covers the places.
 
 Amendment A-1: Judge runs judge() in a child process of the server's own Python (isolated, no shell), given the
 document on its standard input and answering one JSON line; one at a time - a change that finds one running is
 refused at once, in words of nobody's - and inside a bound: at the bound the child is ended and the act's folder,
 made and removed by the server, removed. A judging ended at its bound is the caller's to say (a finding of the
 tenant's, a line of the server's log); a folder that could not be removed is told to the server's log.
+
+ADR-0014 E-5 (P4.4): a page's act on a place makes the group's next document by place_put (added, or changed in its
+own place) and place_taken; holes() knows places - one taken away, and one whose names are let leave where they were
+kept - so that such a change asks a reason and its finding leaves with an alarm, as a rule turned off does.
 """
 
 import json
@@ -524,15 +527,51 @@ def beat(doc, seconds):
     return dict(doc, agent={} if seconds is None else {"beat": seconds})
 
 
+def places_of(doc):
+    """ADR-0014 E-1: the document's places, each by its system and its label: {(system, label): place}."""
+    return {(p["system"], p["label"]): p for p in doc.get(PLACES) or ()}
+
+
+def place_put(doc, place):
+    """ADR-0014 E-5 (P4.4): a place added after the others, or - one of its system and label named already - changed
+    in its own place: {label, system, path, names_leave}."""
+    key = (place["system"], place["label"])
+    places = [dict(p) for p in doc.get(PLACES) or ()]
+    at = next((i for i, p in enumerate(places) if (p["system"], p["label"]) == key), None)
+    if at is None:
+        places.append(dict(place))
+    else:
+        places[at] = dict(place)
+    return dict(doc, **{PLACES: places})
+
+
+def place_taken(doc, system, label):
+    """ADR-0014 E-5 (P4.4): a place taken away; a document left with none holds no such key (its bytes as before)."""
+    places = [dict(p) for p in doc.get(PLACES) or () if (p["system"], p["label"]) != (system, label)]
+    out = {k: v for k, v in doc.items() if k != PLACES}
+    if places:
+        out[PLACES] = places
+    return out
+
+
 def off_rules(doc):
     return {rule for rule, entry in doc["overlay"].items() if entry.get("status") == "off"}
 
 
 def holes(before, after):
-    """Decision 5: what a change makes a hole of - the rules it turns off and the added rules it takes away; a
-    reason in words is required where it holds any."""
+    """Decision 5: what a change makes a hole of - the rules it turns off and the added rules it takes away; ADR-0014
+    E-5 (P4.4): and each protected place it takes away, and each whose names it lets leave the machine where they
+    were kept (words.place_hole_*); a reason in words is required where it holds any, and its finding leaves with an
+    alarm."""
     gone = {a["id"] for a in before["added"]} - {a["id"] for a in after["added"]}
-    return sorted(off_rules(after) - off_rules(before)) + sorted(gone)
+    out = sorted(off_rules(after) - off_rules(before)) + sorted(gone)
+    was, now = places_of(before), places_of(after)
+    for key in [k for k in was]:   # in the order the document named them before
+        if key not in now:
+            out.append(words.place_hole_gone(key[1], key[0]))
+        elif not was[key]["names_leave"] and now[key]["names_leave"]:
+            out.append(words.place_hole_names(key[1], key[0]))
+    return out
 
 
 def offs(before_offs, before, after, reason):

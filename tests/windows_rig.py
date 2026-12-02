@@ -71,6 +71,18 @@ third: the policy taken by the installed service, read from the console's store.
    one of policies taken: ADR-0012 C-6) read for a line of it refused. (C-6: it is judged no sooner than a minute
    after the first was taken, inside the same bound.)
 
+The rig's sixth part (ADR-0014 E-5, P4.4), where the fourth ran, with the service still installed: a whole watch, as
+the system's own service (LocalSystem), with a place a policy named.
+24. a folder made in the rig's folder; its own audit entries read by the engine's calls (LISTS_PROGRAM, a round's look);
+   a policy naming it (its names kept) made through the console's own page code (group_act: back to the first policy
+   where the fourth part's refused one is in force, then the place added - the confirmation of G-5 given where the
+   page asks it, and said); within POLICY_BOUND seconds the endpoint read from the console's store as holding that
+   policy and saying the place watched (what the watch as LocalSystem says is a reading, said as it is); the folder's
+   own entries then those of before and the watch's one; the audit's setting read;
+25. a policy without the place, by the same code with its reason, its finding carrying an alarm; the endpoint read as
+   holding it and saying no place; the watch's entry gone from the folder, its list as before; the audit policy read
+   by auditpol as it was when the rig began (read then, before the fifth part).
+
 The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2; Amendment C, P4.2b and P4.2c; Amendment F,
 P4.2d), after the first part and before the second, through the bundle's own Python (the installed service's) as the
 job's administrator: the engine's own Windows feed of the protected places (raqib/winprotected.py), with the real
@@ -156,12 +168,13 @@ FILE_SYSTEM = "{0CCE921D-69AE-11D9-BED3-505054503030}"          # the subcategor
 LABEL = "rig-place"
 ACT_BOUND, FIFTH_BOUND = 20, 600                                # seconds an act's reaches are waited for; the whole
 # each act: its name, what the child does to its argument (a path), the argument's name, the done word expected (or
-# words, one of them: an append is told as written and appended, read on GitHub's Windows in P4.2's run)
+# words, one of them) - P4.4 (ADR-0014 C-9): in the one vocabulary of both systems (an append, told by the system as
+# a write and an append, read on GitHub's Windows in P4.2's run, is said as written, once)
 ACTS_OF = (("a read of a file made after the entry", "open(p, 'rb').read()", "after", "read"),
            ("a read of the file made before the entry", "open(p, 'rb').read()", "before", "read"),
-           ("a write", "open(p, 'ab').write(b'x')", "after", "written|appended"),
-           ("a rename", "os.rename(p, p + '.moved')", "after", "removed or renamed"),
-           ("a removal", "os.remove(p + '.moved')", "after", "removed or renamed"),
+           ("a write", "open(p, 'ab').write(b'x')", "after", "written"),
+           ("a rename", "os.rename(p, p + '.moved')", "after", "removed or renamed away"),
+           ("a removal", "os.remove(p + '.moved')", "after", "removed or renamed away"),
            ("a listing of the folder", "os.listdir(p)", "folder", "read"))
 # C-8 (F-6): every act in the place and in the folder inside alike
 ACTS = tuple(("%s, %s" % (name, where), code, "%s %s" % (key, what), word)
@@ -365,6 +378,25 @@ finally:
         after = {"error": "%s: %s" % (type(exc).__name__, " ".join(str(exc).split()))}
     say(step="closed", said=said, holes=feed.close_holes, state=state, counts=feed._counts(), **after)
 '''
+# the sixth part (ADR-0014 E-5, P4.4): a place a policy names, made by the console's own page code, watched by the
+# installed service as the system's own (LocalSystem), then taken away
+SIXTH_LABEL = "rig whole watch"
+# run as: python -I -c LISTS_PROGRAM <the bundle's app folder> <the folder>: the folder's audit list, read by the
+# engine's own calls through a handle that refuses nobody (as a round's look reads it), a JSON line
+LISTS_PROGRAM = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from raqib import winprotected as wp
+system = wp.System()
+handle = system.look(sys.argv[2])
+try:
+    control, data = system.held_list(handle)
+finally:
+    system.release(handle)
+aces = wp.entries(data)[1]
+print(json.dumps({"had": data is not None, "protected": bool(control & wp.SE_SACL_PROTECTED),
+                  "own": [a.hex() for a in wp.own_entries(aces)]}, sort_keys=True), flush=True)
+'''
 # run as: python -I -c CLEANUP_PROGRAM <the bundle's app folder> <the home>: a feed of no place, from the state the
 # program left, ended; its words and the state after it, a JSON line
 CLEANUP_PROGRAM = r'''
@@ -566,6 +598,9 @@ def main():
             "accepted both ways" if judged is cut_judged else "refused, naming BU and its right to write", good)
     print("the rig's first part: %s" % ("as expected" if not failed else "NOT as expected: " + "; ".join(failed)))
     first = len(failed)
+    audit_before = auditpol_read(run, os.path.join(os.environ.get("SystemRoot", ""), "System32"), top)
+    say("the audit policy's subcategory File System as the rig began, read by the system's auditpol (its GUID)",
+        "exit %d: %s" % audit_before, audit_before[0] == 0)
     try:   # ADR-0014 (P4.2): the protected places on the real system, before the service is installed
         fifth_part(top, place, say, run)
     except Exception as exc:   # said, never passed
@@ -579,7 +614,7 @@ def main():
         failed[first:])))
     second = len(failed)
     try:
-        third_part(top, place, say, run, version)
+        third_part(top, place, say, run, version, audit_before)
     finally:
         print("the rig's third part: %s" % ("as expected" if len(failed) == second else "NOT as expected: " +
                                             "; ".join(failed[second:])))
@@ -833,7 +868,7 @@ def answering(port, cert, process=None):
         return False
 
 
-def third_part(top, place, say, run, version):
+def third_part(top, place, say, run, version, audit_before=None):
     """ADR-0010 F-4, G-5, G-7: the console's command for Windows read on the machine's own loopback; an uninstall
     with --purge always at the end, the console ended on every way out, the script's folder looked for on the disk."""
     sys.path[:0] = [p for p in (ROOT, os.path.join(ROOT, "engine")) if p not in sys.path]
@@ -981,8 +1016,14 @@ def third_part(top, place, say, run, version):
                 say("%s, within %d s" % (what, HEARD_BOUND), mask(answer), good)
             if len(rows) == 1:
                 fourth_part(s, tenant, rows[0]["name"], say)
+                try:   # ADR-0014 E-5 (P4.4): a whole watch, as the system's own service, with a place a policy named
+                    sixth_part(s, tenant, rows[0]["name"], top, place, say, run, audit_before)
+                except Exception as exc:   # said, never passed
+                    say("the rig's sixth part", "NOT run to its end: %s (%s)" % (" ".join(str(exc).split())[:300],
+                                                                                type(exc).__name__), False)
             else:
                 say("the rig's fourth part (the policy)", "not run: no one endpoint was read", False)
+                say("the rig's sixth part (a place a policy names)", "not run: no one endpoint was read", False)
     finally:
         done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
         say("at the end, always: uninstall --purge from the unpacked bundle", "exit %d: %s" % (
@@ -1080,6 +1121,140 @@ def fourth_part(s, tenant, name, say):
     got = record_read(os.path.join(state, REFUSED_RECORD), refused, False)   # C-6: refusals in a record apart
     say("the endpoint's own record: a line of %s refused" % refused, "NOT read" if got is None else got[0],
         got is not None and got[1])
+
+
+# --- the sixth part (ADR-0014 E-5 and what C-9 carried, P4.4) --------------------------------------------------------
+
+def places_read(got, label, watched=True):
+    """The console's word, from its store, on what the endpoint said of its protected places (store.policy_states'
+    "places", what it said - never what the console sent): (its words, good) - the place of that label said watched
+    (watched), or said no more, no place at all (watched False)."""
+    places = got.get("places") if isinstance(got, dict) else None
+    listed = places.get("places") if isinstance(places, dict) else None
+    if listed is None:
+        return "it said nothing of its places", False
+    said = "; ".join("[%s] %s%s" % (p.get("label"), p.get("state"), " (%s)" % p.get("why") if p.get("why") else "")
+                     for p in listed) or "no place"
+    if watched:
+        return said, listed == [{"label": label, "state": "watched", "why": None, "cut": False}]
+    return said, listed == []
+
+
+def lists_of(out):
+    """LISTS_PROGRAM's JSON line: {had, protected, own}, or None."""
+    for line in reversed((out or "").splitlines()):
+        try:
+            got = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(got, dict) and isinstance(got.get("own"), list):
+            return got
+    return None
+
+
+def entries_said(got):
+    return "audit list %s (protected %s), own entries %s" % ("there" if got.get("had") else "none", got.get("protected"),
+                                                             ", ".join(got.get("own") or ()) or "none")
+
+
+def entry_read(before, now, present):
+    """Whether a folder's own audit entries are those of before and the watch's one (present), or those of before
+    alone, the list there or not as before (the entry gone)."""
+    if not isinstance(before, dict) or not isinstance(now, dict):
+        return False
+    if present:
+        return now.get("own") == (before.get("own") or []) + [ACE_HEX] and now.get("had") is True
+    return now.get("own") == before.get("own") and now.get("had") == before.get("had") and (
+        now.get("protected") == before.get("protected"))
+
+
+def sixth_part(s, tenant, name, top, place, say, run, audit_before):
+    """ADR-0014 E-5 (P4.4): a policy with one place - a folder the rig makes - made through the console's own page code
+    (its group_act, past the page's guard, judged by the engine in a child of the console's Python before it is kept);
+    the installed service takes it, and its engine's watch, as the system's own service (LocalSystem), sets its entry
+    and says the place watched; the console's store shows it from what the endpoint said; then a policy without the
+    place, by the same code, with its reason: the endpoint says it no more, the entry is gone from the folder, and the
+    audit policy is as it was when the rig began. What the watch says as LocalSystem is a reading, said as it is."""
+    from raqib2.server import store, web
+    system = os.path.join(os.environ.get("SystemRoot", ""), "System32")
+    python, app = os.path.join(top, "python", "python.exe"), os.path.join(top, "app")
+    folder = os.path.realpath(os.path.join(place, "whole", "protected"))   # its long name
+    os.makedirs(os.path.join(folder, "inside"))
+    with open(os.path.join(folder, "inside", "inside.txt"), "wb") as handle:
+        handle.write(b"made before the policy\r\n")
+
+    def lists():
+        code, out, err = run([python, "-I", "-c", LISTS_PROGRAM, app, folder], top, 60)
+        return (lists_of(out) if code == 0 else None), "exit %d %s %s" % (code, out.strip()[-300:], err.strip()[-300:])
+
+    def said_until(test, bound=POLICY_BOUND):
+        end = time.monotonic() + bound
+        while True:
+            got = s.policy_states(tenant, [name]).get(name) or {}
+            words_, good = test(got)
+            if good or time.monotonic() >= end:
+                return words_, good, got
+            time.sleep(3)
+    before, words_ = lists()
+    say("the folder's own audit entries before the policy, read by the engine's calls (a round's look)",
+        entries_said(before) if before else "NOT read: %s" % words_, before is not None)
+    console = web.app(s).console   # the console's own code: a page's act, past its guard
+    seat = web.Seat(tenant, ORGANISATION, "rig-admin", "administrator", None, None)
+    group = next(g for g in s.group_list(tenant) if g["id"] == store.ALL)
+
+    def acted(act, form):
+        try:
+            return console.group_act(seat, group, act, form)
+        except web.Asked as exc:   # G-5: before the first place, the confirmation the refusal asked, said
+            say("before the group's first place the page asked its confirmation", exc.lines[0], True)
+            return console.group_act(seat, group, act, dict(form, confirm=exc.confirm["value"]))
+    try:
+        held, first = s.policy(tenant, store.ALL), s.policy(tenant, store.ALL, 1)
+        if held and first and held["document"] != first["document"]:   # the fourth part's refused one is in force
+            acted("back", {"number": "1", "reason": "the rig: back to the policy its endpoint holds"})
+        acted("place-add", {"label": SIXTH_LABEL, "system": "windows", "path": folder, "names": "kept"})
+        word = s.policy(tenant, store.ALL)["word"]
+        say("a policy naming one place (a folder of the rig's, its names kept) made by the group page's own code",
+            "kept as %s" % word, True)
+    except Exception as exc:   # said, never passed
+        say("a policy naming a place, by the page's own code", "NOT made: %s (%s)" % (
+            " ".join(str(exc).split())[:300], type(exc).__name__), False)
+        return
+    words_, good, got = said_until(lambda got: (lambda w: (w[0], w[1] and (got.get("said") or {}).get(
+        "word") == word))(places_read(got, SIXTH_LABEL)))
+    say("the endpoint said it holds %s and the place watched - read from the console's store, from what the endpoint "
+        "said (its watch as LocalSystem: a reading), within %d s" % (word, POLICY_BOUND), mask(words_, (place,)), good)
+    now, words_ = lists()
+    say("while watched: the folder's own audit entries those of before and the watch's one",
+        entries_said(now) if now else "NOT read: %s" % words_, entry_read(before, now, True))
+    during = auditpol_read(run, system, top)
+    say("while watched: the audit policy's subcategory File System, by auditpol (a reading)", "exit %d: %s" % during,
+        during[0] == 0)
+    try:
+        acted("place-remove", {"place": "windows:" + SIXTH_LABEL, "reason": "the rig: the place taken away"})
+        after = s.policy(tenant, store.ALL)["word"]
+        last = [f for f in s.findings(tenant) if f["kind"] == store.POLICY][-1]
+        say("a policy without the place, by the page's own code, with its reason: its finding carries an alarm",
+            "kept as %s; alarm %s" % (after, last["alarm"]), last["alarm"] == 1)
+    except Exception as exc:
+        say("a policy without the place, by the page's own code", "NOT made: %s (%s)" % (
+            " ".join(str(exc).split())[:300], type(exc).__name__), False)
+        return
+    words_, good, got = said_until(lambda got: (lambda w: (w[0], w[1] and (got.get("said") or {}).get(
+        "word") == after))(places_read(got, SIXTH_LABEL, watched=False)), POLICY_BOUND + 60)
+    say("the endpoint said it holds %s and the place no more, within %d s (the minute after a policy taken, C-6, "
+        "inside it)" % (after, POLICY_BOUND + 60), mask(words_, (place,)), good)
+    end, now = time.monotonic() + 60, None
+    while time.monotonic() < end:
+        now, words_ = lists()
+        if entry_read(before, now, False):
+            break
+        time.sleep(3)
+    say("the watch's entry gone from the folder: its own entries, and whether it has a list, as before",
+        entries_said(now) if now else "NOT read: %s" % words_, entry_read(before, now, False))
+    end_audit = auditpol_read(run, system, top)
+    say("the audit policy's subcategory File System as it was when the rig began, by auditpol",
+        "exit %d: %s" % end_audit, end_audit[0] == 0 and audit_before is not None and end_audit == audit_before)
 
 
 # --- the fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2) ---------------------------------------------

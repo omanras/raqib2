@@ -231,6 +231,28 @@ def test_e1_the_places_file_is_judged_whole_and_a_bad_one_gives_nothing():
         assert places is None and words in why, (doc, why)
 
 
+def test_h0_a_label_takes_a_mark_that_joins_a_letter_directly_after_a_letter_and_nowhere_else():
+    """P4.4 (ADR-0014 H-0): the marks of the Unicode categories Mn, Mc and Me, which some scripts cannot be written
+    without, after a letter alone - judged by the one pure function both sides call."""
+    fatha, virama, vowel_sign_i, enclosing = chr(0x064E), chr(0x094D), chr(0x093F), chr(0x20DD)
+    good = [chr(0x0639) + fatha + chr(0x0642) + chr(0x062F),          # Arabic: a letter, its vowel mark (Mn)
+            chr(0x0915) + virama + chr(0x0937) + vowel_sign_i,        # Devanagari: a virama (Mn), a vowel sign (Mc)
+            "e" + chr(0x0301) + "te 2026",                            # a Latin letter and an accent written apart
+            "x" + enclosing]                                          # an enclosing mark (Me) after a letter
+    for label in good:
+        assert pr.label_problem(label) is None, ascii(label)
+        assert pr.judge_places({"v": 1, "places": [{"label": label, "path": "/srv/a"}]})[1] is None
+    bad = [fatha + chr(0x0639),            # first
+           "1" + chr(0x0301),              # after a digit
+           "a " + chr(0x0301),             # after a space
+           "a-" + chr(0x0301),             # after a sign
+           chr(0x0639) + chr(0x0651) + fatha,   # after another mark (a shadda, then a fatha): not directly after a letter
+           "2" + chr(0x20E3)]              # a keycap (Me) after a digit
+    for label in bad:
+        why = pr.label_problem(label)
+        assert why is not None and "a mark that joins a letter directly after a letter" in why, ascii(label)
+
+
 def test_e1_the_file_is_read_with_no_link_followed_regular_bounded_and_json(tmp_path):
     path = tmp_path / pr.PLACES_NAME
     assert pr.read_places(str(path)) == ([], None, None)   # nobody named a place: nothing, and no hole
@@ -445,8 +467,8 @@ def test_e3_made_renamed_removed_by_name_and_a_folder_made_inside_is_marked_when
           event(pr.FAN_CREATE | pr.FAN_ONDIR, -1, 72, info(2, top, b"made")))
     got = w.take_all()[0]
     assert [(r["path"], r["done"], r["kind"], r["pid"]) for r in got] == [
-        ("/srv/contracts/new.txt", ["made", "renamed from"], "file", 70),
-        ("/srv/contracts/kept.txt", ["renamed to"], "file", 70),
+        ("/srv/contracts/new.txt", ["made", "renamed away"], "file", 70),   # P4.4 (C-9): the one vocabulary
+        ("/srv/contracts/kept.txt", ["renamed here"], "file", 70),
         ("/srv/contracts/old.txt", ["removed"], "file", 71),
         ("/srv/contracts/made", ["made"], "folder", 72)]
     assert {"/srv/contracts/made", "/srv/contracts/made/deeper"} <= {m[3] for m in k.marks}
@@ -497,7 +519,7 @@ def test_e3_a_read_queued_before_a_removal_is_told_while_its_place_is_still_mark
     k.queue[w.names] = [event(pr.FAN_MOVE_SELF, -1, 91, info(pr.INFO_FID, ino))]
     w.take(k.queue[w.names].pop(0), False)   # the names' group first: it reads the reads' group before it acts
     got = w.take_all()[0]
-    assert [(r["done"], r["path"]) for r in got] == [(["opened", "read"], "/srv/keys/moved.key"), (["renamed"],
+    assert [(r["done"], r["path"]) for r in got] == [(["opened", "read"], "/srv/keys/moved.key"), (["renamed away"],
                                                                                                   "/srv/keys/deploy.key")]
 
 

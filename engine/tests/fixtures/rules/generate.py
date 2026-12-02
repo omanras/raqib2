@@ -512,18 +512,26 @@ def protected_doc(path, lines, expect=None):
     print("wrote", path, len(lines))
 
 # PROTECTED-PATH: reaches by processes of an agent's tree - a read, a write, its root's own open; made, renamed,
-# removed, a folder listed, a file place renamed
+# removed, a folder listed, a file place renamed; P4.4 (C-9): and the words of Windows' feed of the one vocabulary
 protected_doc(R + "PROTECTED-PATH/positive-reaches.json", placed("paths-4242", [
     (reach(1, 4300, "contracts", "/srv/contracts/2026/offer.pdf", "file", ["opened", "read"]), "cat", 2),
     (reach(2, 4301, "contracts", "/srv/contracts/2026/offer.pdf", "file",
            ["opened", "written", "closed after writing"]), "python3", 1),
     (reach(3, 4242, "keys", "/srv/keys/deploy.key", "file", ["opened"]), "agent", 0)]), [1, 2, 3])
 protected_doc(R + "PROTECTED-PATH/positive-folder-and-names.json", placed("paths-4242", [
-    (reach(4, 4302, "contracts", "/srv/contracts/new.txt", "file", ["made", "renamed from"]), "sh", 2),
-    (reach(4, 4302, "contracts", "/srv/contracts/kept.txt", "file", ["renamed to"]), "sh", 2),
+    (reach(4, 4302, "contracts", "/srv/contracts/new.txt", "file", ["made", "renamed away"]), "sh", 2),
+    (reach(4, 4302, "contracts", "/srv/contracts/kept.txt", "file", ["renamed here"]), "sh", 2),
     (reach(5, 4303, "contracts", "/srv/contracts/old.txt", "file", ["removed"]), "rm", 2),
     (reach(6, 4304, "contracts", "/srv/contracts/2026", "folder", ["opened", "read"]), "ls", 2),
-    (reach(7, 4305, "a key", "/srv/keys/one.key", "file", ["renamed"]), None, 3)]), [1, 2, 3, 4, 5])
+    (reach(7, 4305, "a key", "/srv/keys/one.key", "file", ["renamed away"]), None, 3),
+    # P4.4 (ADR-0014 C-9): Windows' words of the one vocabulary - a file written, a folder's entry made or renamed
+    # into it, a thing removed or renamed away (which, not told)
+    (dict(reach(8, 4306, "contracts", "C:\\Data\\Contracts\\offer.docx", "file", ["written"]), time_from="logged"),
+     "winword", 1),
+    (dict(reach(8, 4306, "contracts", "C:\\Data\\Contracts", "folder", ["a file made or renamed into it"]),
+          time_from="logged"), "winword", 1),
+    (dict(reach(9, 4307, "contracts", "C:\\Data\\Contracts\\old.docx", "file or folder",
+                ["removed or renamed away"]), time_from="logged"), "cmd", 2)]), [1, 2, 3, 4, 5, 6, 7, 8])
 # Not this rule's: reaches not placed (PROTECTED-PATH-UNPLACED's), an os file line with no label (Sysmon's event 11
 # shape) and a hooks Read of the same path
 protected_doc(R + "PROTECTED-PATH/negative-unplaced.json", unplaced(40, [

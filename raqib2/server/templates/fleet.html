@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import policy_state %}
+{% from "parts.html" import policy_state, places_cell %}
 {% block body %}
 {% if timer %}
 <p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
@@ -12,6 +12,9 @@
 <p class="notice alarm" role="alert"><span class="state state-silent">{{ w.STATES.silent }}</span> {{ w.fleet_silent(alarms.silent, alarms.endpoints) }}</p>
 {% else %}
 <p class="notice calm"><span class="state state-active">{{ w.STATES.active }}</span> {{ w.fleet_heard(alarms.endpoints) }}</p>
+{% endif %}
+{% if unwatched %}
+<p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.fleet_unwatched(unwatched, alarms.endpoints) }}</p>
 {% endif %}
 {% if alarms.broken %}
 <p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.fleet_broken(alarms.broken, alarms.endpoints) }}</p>
@@ -27,7 +30,7 @@
 <table class="fleet">
 <thead><tr>
 <th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HOST }}</th><th scope="col">{{ w.ADDRESS }}</th><th scope="col">{{ w.OS }}</th><th scope="col">{{ w.HEARD }}</th><th scope="col">{{ w.SINCE }}</th>
-<th scope="col">{{ w.BEAT }}</th><th scope="col">{{ w.CHAIN }}</th><th scope="col">{{ w.ENGINE }}</th><th scope="col">{{ w.GROUP }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col">{{ w.BLIND }}</th>
+<th scope="col">{{ w.BEAT }}</th><th scope="col">{{ w.CHAIN }}</th><th scope="col">{{ w.ENGINE }}</th><th scope="col">{{ w.GROUP }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th><th scope="col">{{ w.BLIND }}</th>
 </tr></thead>
 <tbody>
 {% for r in rows %}
@@ -44,6 +47,7 @@
 <td class="mono">{{ r.engine }}</td>
 <td>{% if r.policy.href %}<a href="{{ r.policy.href }}">{{ r.policy.group }}</a>{% elif r.policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</td>
 <td>{{ policy_state(r.policy, w) }}</td>
+<td>{{ places_cell(r.places, w) }}</td>
 <td>{{ r.blind }}</td>
 </tr>
 {% endfor %}

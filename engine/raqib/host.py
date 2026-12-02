@@ -487,8 +487,9 @@ PROTECTED_SAID_MAX = 50             # the feed's own words kept (watched, watche
 PROTECTED_FOLDS_MAX = 1024          # A-11: the kinds of hole folded, by label, at most (past it each is said)
 PROTECTED_OFF = ("the protected places are watched on Linux and on Windows alone by this engine (this system is %s;"
                  " macOS is D-18)")
-PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written, closed after writing, made, renamed,"
-                    " removed; a folder of it read is a listing) by a process of a tree the watch holds - its root, a"
+PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written, closed after writing, made, renamed"
+                    " away, renamed here, removed; a folder of it read is a listing) by a process of a tree the watch"
+                    " holds - its root, a"
                     " process act of it at the round's sample, a child it kept, or a process the process events heard"
                     " begin under one of them - is a line of the tree's own (source os, tool file) and PROTECTED-PATH"
                     " (high); a reach by a process the watch's record of processes does not hold, after one round's"

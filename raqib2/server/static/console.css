@@ -208,6 +208,11 @@ main { padding: 1rem 1.25rem 2rem; }
 .state-refused { color: var(--silent); background: var(--silent-bg); }
 .state-none { color: var(--quiet); background: transparent; }
 .state-lost { color: var(--silent); background: var(--silent-bg); }
+/* ADR-0014 E-4 (P4.4): a protected place, as the endpoint said it */
+.state-watched { color: var(--active); background: var(--active-bg); }
+.state-unprotected { color: var(--silent); background: var(--silent-bg); }
+.state-unwatched { color: var(--silent); background: var(--silent-bg); }
+.state-unsaid { color: var(--never); background: var(--never-bg); }
 
 .sev { font-family: var(--mono); font-size: 0.85em; font-weight: 600; text-transform: uppercase; }
 .sev-high { color: var(--high); }

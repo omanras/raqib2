@@ -1173,6 +1173,127 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
         s_.close()
 
 
+# --- ADR-0014 E-5 on Linux (P4.4): a place a policy names on the console's own page, the engine's real watch ----------
+
+PLACE_LABEL = "e2e place"
+
+
+def test_end_to_end_a_place_named_on_the_console_s_page_is_watched_by_the_service_said_and_shown_then_taken_away(
+        tmp_path, monkeypatch):
+    """A real console (`server run` on loopback), the real service with the engine's real watch and its helper on
+    fanotify: a policy with one place - a folder the test makes - made by the group's page; the service takes it; the
+    engine's watch says the place watched; the console's store and its endpoint page show it from what the endpoint
+    said; then a policy without the place, made by the page with its reason: the endpoint says it no more, its watch
+    holds it no more, and the finding of the act carried its alarm. fanotify is the root's: run as root on Linux
+    alone, skipped with its reason otherwise."""
+    if not sys.platform.startswith("linux"):
+        pytest.skip("the engine's watch of a protected place on Linux needs Linux: not run on %s" % sys.platform)
+    if os.geteuid() != 0:
+        pytest.skip("the engine's watch of a protected place needs root here (fanotify is the root's): not run, so "
+                    "nothing of a whole watch with a place a policy named is measured on this machine")
+    import server_fixtures as fx
+    import test_ingest
+    import test_policy
+    from raqib2.server import store, web, words
+    monkeypatch.setitem(web.SCRYPT, "n", 16)
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    place = tmp_path / "protected"
+    (place / "inside").mkdir(parents=True)
+    (place / "inside" / "a.txt").write_text("made before the policy\n", encoding="ascii")
+    url = fx.sqlite_url(tmp_path)
+    s_, tenant, application, c = test_ingest.console_of(url)   # the console's own pages, in process, on its store
+    _got, token = test_ingest.make_token(c)
+    port = free_port()
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
+           "PYTHONPATH": os.pathsep.join([ROOT, os.path.join(ROOT, "engine")])}
+    with open(str(tmp_path / "console.log"), "wb") as console_log:
+        console = subprocess.Popen([sys.executable, "-m", "raqib2.cli", "server", "run", "--db", url, "--listen",
+                                    "127.0.0.1:%d" % port], stdout=console_log, stderr=subprocess.STDOUT, env=env,
+                                   cwd=str(tmp_path))
+    s = None
+    shift = [0.0, 0.0]   # the wall's clock of the agent, and the service's forward clock, moved on by the test
+    monkeypatch.setattr(agent, "now", lambda: time.time() + shift[0])
+    try:
+        end = time.monotonic() + 60
+        while not answering(port) and console.poll() is None and time.monotonic() < end:
+            time.sleep(0.2)
+        assert answering(port), (tmp_path / "console.log").read_text()
+        home = str(tmp_path / "agent")
+        agent.Agent(home).enrol("http://127.0.0.1:%d" % port, token, name="loop.example")
+        s = service.Supervisor(home, command=[sys.executable, "-I", "-c", ENGINE_WATCH, os.path.join(ROOT, "engine"),
+                                              "watch", "--host", "--no-page", "--no-notify"],
+                               output=subprocess.DEVNULL, out=io.StringIO(), version=lambda: carried.VERSION,
+                               mono=lambda: time.monotonic() + shift[1])
+        s.prepare()
+        s.start()
+
+        def said_until(test, what, bound=120):
+            end = time.monotonic() + bound
+            while time.monotonic() < end:
+                s.look()
+                s.policy_look()
+                s.send(force=True)
+                got = s_.policy_states(tenant, ["loop.example"])["loop.example"]
+                if test(got):
+                    return got
+                time.sleep(0.25)
+            raise AssertionError("%s: not said within %d s: %s" % (what, bound, s.out.getvalue()[-3000:]))
+        said_until(lambda got: (got["places"] or {}).get("places") == [], "its places, none")   # G-5: said
+        page = test_policy.group_page()
+        named = c.post(page, data={"form": test_ingest.form_of(c.get(page)), "mine": test_ingest.PASSWORD,
+                                   "act": "place-add", "label": PLACE_LABEL, "system": "linux", "path": str(place)})
+        assert named.status_code == 200, test_policy.said(named)   # its endpoint said its places: nothing asked
+        word = s_.policy(tenant, store.ALL)["word"]
+        got = said_until(lambda got: got["said"]["word"] == word and (got["places"] or {}).get("places") == [
+            {"label": PLACE_LABEL, "state": "watched", "why": None, "cut": False}], "the place watched")
+        assert got["places"]["other"] == 0
+        with open(os.path.join(service.engine_home(home), policy_.RAQIB_DIR, policy_.HOST_NAME, policy_.PLACES_NAME),
+                  "rb") as handle:   # handed to the watch, the names kept on the machine
+            assert json.loads(handle.read()) == {"v": 1, "places": [{"label": PLACE_LABEL, "names_leave": False,
+                                                                       "path": str(place)}]}
+        state, _words = service.read_state(service.engine_state(home))
+        assert [(p["label"], p["state"]) for p in state["host"]["protected"]["places"]] == [(PLACE_LABEL, "watched")]
+        shown = c.get("/endpoint?name=loop.example").text   # from what it said
+        assert PLACE_LABEL in shown and words.STATES["watched"] in shown
+        assert words.places_not_watched_there("linux") not in shown
+        gone = test_policy.act(c, page, act="place-remove", place="linux:" + PLACE_LABEL,
+                               reason="a test: the place taken away")
+        assert gone.status_code == 200, test_policy.said(gone)
+        after = s_.policy(tenant, store.ALL)["word"]
+        last = [f for f in s_.findings(tenant) if f["kind"] == store.POLICY][-1]
+        assert last["alarm"] == 1 and words.place_hole_gone(PLACE_LABEL, "linux") in last["detail"]
+        shift[0] += service.TAKEN_EVERY + 1   # its beat come
+        shift[1] += service.TAKEN_EVERY + 1   # C-6: and the minute after the policy taken before
+        said_until(lambda got: got["said"]["word"] == after and got["places"]["places"] == [], "the place said no more")
+        with open(os.path.join(service.engine_home(home), policy_.RAQIB_DIR, policy_.HOST_NAME, policy_.PLACES_NAME),
+                  "rb") as handle:
+            assert json.loads(handle.read()) == {"v": 1, "places": []}
+
+        def unwatched():   # the watch that runs holds the place no more
+            state, _words = service.read_state(service.engine_state(home))
+            return state is not None and service.state_pid(state) == s.child.pid and not [
+                p for p in ((state.get("host") or {}).get("protected") or {}).get("places") or ()
+                if p.get("label") == PLACE_LABEL]
+        end = time.monotonic() + 60
+        while not unwatched() and time.monotonic() < end:
+            s.look()
+            time.sleep(0.25)
+        assert unwatched(), s.out.getvalue()[-3000:]
+        assert words.PLACES_SAID_NONE in c.get("/endpoint?name=loop.example").text
+        assert [(line["word"], line["taken"]) for line in policy.record_lines(home)] == [(word, True), (after, True)]
+    finally:
+        if s is not None:
+            s.stop()
+        console.terminate()
+        try:
+            console.wait(30)
+        except subprocess.TimeoutExpired:
+            console.kill()
+            console.wait(30)
+        s_.close()
+
+
 # --- ADR-0012 Amendment E (P3.4b): the engine's own folder, the one bound, the record's lines, what stands -----------
 # Linux alone with the rest of this file (tools/gate.py LINUX_ALONE): links and modes of POSIX, loopback sockets.
 
@@ -1250,35 +1371,72 @@ def test_an_engine_s_folder_not_the_service_s_is_said_once_and_no_policy_is_take
     assert len(said) == 1 and "no policy is taken" in said[0]
     assert s.held["refused"] is None   # not brought to the catalog: nothing of the folder is touched
     assert s.folder_wrong in s.blind_now()
-    for _ in range(2):   # ADR-0012 F-1: said in each beat as rules changed by another, as long as it stands
-        refused = s.policy_said()["refused"]
-        assert refused["policy"] == s.word_held() and store.changed_by_another(refused["why"])
-        assert store.changed_by_another(refused["why"][:200])   # what a beat cut to its bound keeps of it
-        assert "the rules in force are not the policy's" in refused["why"] and "open wider" in refused["why"]
+    for _ in range(2):   # ADR-0012 F-1: said in each beat, as long as it stands
+        said = s.policy_said()
+        refused, own = said["refused"], said["not_policy"]
+        # ADR-0014 B-0 (P4.4): in words and a field of its own, whose opening is true ...
+        assert own["policy"] == s.word_held() and own["why"].startswith(service.NOT_POLICY.split("%s")[0])
+        assert own["why"].startswith(store.NOT_POLICY_SAID) and store.not_the_policys(own["why"][:200])
+        assert "open wider" in own["why"] and not store.changed_by_another(own["why"])
+        # ... and the copy a console of 0.20.0 reads, in the words it turns into its alarm: its reading unbroken
+        assert refused["policy"] == s.word_held() and older_changed_by_another(refused["why"])
+        assert older_changed_by_another(refused["why"][:200])   # what a beat cut to its bound keeps of it
+        assert refused["why"].startswith(store.NOT_POLICY_BEFORE) and not store.changed_by_another(refused["why"])
     s.answered = "p1-0123456789ab"
     s.policy_begin(None)   # no request is made: nothing is taken while it stands
     assert s.judging is None
     os.chmod(target, 0o700)
-    assert "refused" not in s.policy_said() and s.folder_wrong is None   # it no longer stands: no longer said
+    assert "refused" not in s.policy_said() and "not_policy" not in s.policy_said() and s.folder_wrong is None
     assert s.may_start() and s.folder_wrong is None
     os.chmod(target, 0o777)   # a folder opened while the watch runs: said at the next pass, not the next start
-    assert store.changed_by_another(s.policy_said()["refused"]["why"])
+    assert store.not_the_policys(s.policy_said()["not_policy"]["why"])
 
 
-def test_the_console_raises_its_alarm_of_rules_changed_by_another_for_a_folder_not_the_service_s(tmp_path):
+def older_changed_by_another(why):
+    """A console of 0.20.0's own reading (its store.changed_by_another, as that number holds it)."""
+    return isinstance(why, str) and why.startswith("brought to the catalog as it comes: ") and (
+        ": changed by another (" in why)
+
+
+def test_the_console_raises_its_own_alarm_of_rules_not_the_policy_s_for_a_folder_not_the_service_s(tmp_path):
+    """ADR-0014 B-0 (P4.4): the beat as this console's API reads it - the field of its own taken in place of the copy
+    - is an alarm of its own kind, once each time it is said, and never one of rules changed by another; an agent of
+    0.20.0, which said it in the copy's words alone, is read as saying the same."""
     s, _clock, _out, target = placed_home(tmp_path)
     os.chmod(target, 0o777)
     assert s.may_start()
     import server_fixtures as fx
-    refused = dict(s.policy_said()["refused"], cut=False)
+    from raqib2.server import api
+    said = api.said_of(s.policy_said())
+    assert said["refused"]["why"].startswith(store.NOT_POLICY_SAID)   # its own words, not the copy's
+    older = api.said_of({"takes": True, "refused": s.policy_said()["refused"]})   # an agent of 0.20.0's beat
+    assert older["refused"]["why"].startswith(store.NOT_POLICY_BEFORE)
     with store.make(fx.sqlite_url(tmp_path, "console.db")) as console_:
         tenant = store.new_tenant_id()
         console_.tenant_add(tenant, "Alpha organisation", fx.at(0))
         for second in (1, 2):   # said at each beat while it stands: the alarm once
             console_.endpoint_heard(tenant, "ep.example", fx.ENGINE_VERSION, s.word_held(), [], fx.at(second),
-                                    said={"off": None, "more": 0, "refused": refused})
-        alarms = [f for f in console_.findings(tenant) if f["kind"] == store.ANOTHER]
-        assert len(alarms) == 1 and alarms[0]["alarm"] == 1 and "not the policy's" in alarms[0]["detail"]
+                                    said=said)
+        for second in (3, 4):   # an agent of 0.20.0, its own saying: once more, as its own kind
+            console_.endpoint_heard(tenant, "older.example", fx.ENGINE_VERSION, s.word_held(), [], fx.at(second),
+                                    said=older)
+        alarms = [f for f in console_.findings(tenant) if f["kind"] == store.NOT_POLICY]
+        assert [(f["endpoint"], f["alarm"]) for f in alarms] == [("ep.example", 1), ("older.example", 1)]
+        assert all("are not its policy's" in f["detail"] and "open wider" in f["detail"] for f in alarms)
+        assert not [f for f in console_.findings(tenant) if f["kind"] == store.ANOTHER]
+
+
+def test_the_saying_of_rules_not_the_policy_s_is_cut_to_the_beat_s_bound_as_the_refusal_is_and_still_read():
+    """ADR-0014 B-0 (P4.4): a beat past its bound cuts both - the field of its own and the copy - to 200 bytes, in which
+    each is still read as what it says."""
+    why = service.NOT_POLICY % ("x" * 2000)
+    body = {"beat": 60, "blind": [], "gaps": [], "takes": True, "pad": "y" * agent.BEAT_BODY_MOST,
+            "refused": {"policy": "p1-0123456789ab", "why": service.FOLDER_ANOTHER % ("x" * 2000)},
+            "not_policy": {"policy": "p1-0123456789ab", "why": why}}
+    got = agent.fitted(body, "0" * 64)
+    assert len(got["not_policy"]["why"]) == 200 and len(got["refused"]["why"]) == 200
+    assert store.not_the_policys(api.said_of(got)["refused"]["why"])
+    assert older_changed_by_another(got["refused"]["why"])
 
 
 def test_a_return_to_the_catalog_leaves_the_folder_of_a_judging_that_runs(tmp_path):

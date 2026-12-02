@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import policy_state, guard %}
+{% from "parts.html" import policy_state, guard, places_cell %}
 {% block body %}
 {% if lines %}
 <div class="notice {{ tone }}" role="status"><ul class="engine-said">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul></div>
@@ -36,11 +36,12 @@
 </section>
 <h2>{{ w.GROUP_MEMBERS }}</h2>
 <p class="aside">{{ w.POLICY_STATES_SAID }}</p>
+{% if unwatched %}<p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.group_unwatched(unwatched, counted) }}</p>{% endif %}
 {% if members %}
 <table class="accounts members">
-<thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th></tr></thead>
+<thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th></tr></thead>
 <tbody>
-{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at or "" }}</td><td>{{ policy_state(m, w) }}</td></tr>{% endfor %}
+{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at or "" }}</td><td>{{ policy_state(m, w) }}</td><td>{{ places_cell(m.places, w) }}</td></tr>{% endfor %}
 </tbody>
 </table>
 {% else %}
@@ -71,6 +72,24 @@
 <p class="quiet">{{ w.POLICY_ADDED_NONE }}</p>
 {% endif %}
 {% if shown.strange %}<p class="notice alarm">{{ w.POLICY_STRANGE }}: {{ shown.strange|join(", ") }}</p>{% endif %}
+<h2>{{ w.PLACES_TITLE }}</h2>
+{% if places %}
+<table class="accounts places">
+<thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_SYSTEM }}</th><th scope="col">{{ w.PLACE_PATH }}</th><th scope="col">{{ w.PLACE_NAMES }}</th></tr></thead>
+<tbody>
+{% for p in places %}<tr><td>{{ p.label }}</td><td>{{ w.PLACE_SYSTEMS[p.system] }}</td><td class="mono">{{ p.path }}</td><td>{% if p.names_leave %}{{ w.PLACE_NAMES_LEAVE }}{% else %}{{ w.PLACE_NAMES_KEPT }}{% endif %}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="quiet">{{ w.PLACES_NONE }}</p>
+{% endif %}
+<div class="places-said">
+<p class="aside">{{ w.PLACE_WATCHED_SAYS }}</p>
+<p class="aside">{{ w.PLACE_NAMES_SAYS }}</p>
+<p class="aside">{{ w.PLACE_COST_SAYS }}</p>
+<p class="aside">{{ w.PLACE_WINDOWS_SAYS }}</p>
+<p class="aside">{{ w.PLACE_SYSTEMS_SAYS }}</p>
+</div>
 {% if in_force %}
 <h3>{{ w.POLICY_DOCUMENT }}</h3>
 <pre class="document"><code>{{ in_force.document }}</code></pre>
@@ -89,6 +108,64 @@
 {% if older %}<p class="pager"><a href="{{ older }}">{{ w.OLDER }}</a></p>{% endif %}
 {% if may %}
 <section class="pair">
+{% if confirm %}
+<div class="card">
+<h2>{{ w.PLACE_CONFIRM }}</h2>
+<p class="aside">{{ w.PLACE_CONFIRM_SAID }}</p>
+<p class="mono">{{ confirm.said }}</p>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="{{ confirm.act }}">
+<input type="hidden" name="confirm" value="{{ confirm.value }}">
+<input type="hidden" name="label" value="{{ confirm.label }}">
+<input type="hidden" name="system" value="{{ confirm.system }}">
+<input type="hidden" name="path" value="{{ confirm.path }}">
+<input type="hidden" name="names" value="{{ confirm.names }}">
+<label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off" value="{{ confirm.reason }}"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.PLACE_CONFIRM }}</button>
+</form>
+</div>
+{% endif %}
+<div class="card">
+<h2>{{ w.PLACE_ADD }}</h2>
+{% if not places and unsaid %}<p class="notice alarm">{{ w.places_first_asks(unsaid) }}</p>{% endif %}
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="place-add">
+<label>{{ w.PLACE_LABEL }}<input name="label" maxlength="80" autocomplete="off" required></label>
+<label>{{ w.PLACE_SYSTEM }}<select name="system">{% for s in systems %}<option value="{{ s }}">{{ w.PLACE_SYSTEMS[s] }}</option>{% endfor %}</select></label>
+<label>{{ w.PLACE_PATH }}<input name="path" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.PLACE_NAMES }}<select name="names">{% for value, said in names_choices %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.PLACE_ADD_DO }}</button>
+</form>
+</div>
+{% if places %}
+<div class="card">
+<h2>{{ w.PLACE_CHANGE }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="place-change">
+<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}">{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
+<label>{{ w.PLACE_PATH }}<input name="path" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.PLACE_NAMES }}<select name="names">{% for value, said in names_choices %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.PLACE_CHANGE_DO }}</button>
+</form>
+</div>
+<div class="card">
+<h2>{{ w.PLACE_REMOVE }}</h2>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="place-remove">
+<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}">{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
+{{ guard(w) }}
+<button type="submit">{{ w.PLACE_REMOVE_DO }}</button>
+</form>
+</div>
+{% endif %}
 <div class="card">
 <h2>{{ w.POLICY_SWITCH }}</h2>
 <form method="post" action="{{ here }}" class="stack">

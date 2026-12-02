@@ -195,8 +195,12 @@ TAKEN_EVERY = 60                   # C-6: seconds between two policies taken, at
 FOLDER_ANOTHER = ("brought to the catalog as it comes: NOT, for the engine's folder is not this service's own, or is "
                   "open to others - the rules in force are not the policy's: changed by another (%s)")
 # ADR-0012 F-1: what a beat says while the engine's folder is not the service's own, or is open to others: in the
-# words the console turns into its alarm of rules changed by another (store.changed_by_another), within the first
-# 200 bytes a beat cut to its bound keeps of a refusal's reason (agent.fitted)
+# words a console of 0.20.0 turns into its alarm of rules changed by another (store.changed_by_another), within the
+# first 200 bytes a beat cut to its bound keeps of a refusal's reason (agent.fitted). P4.4 (ADR-0014 B-0): kept in the
+# beat's refusal for such a console alone - its reading unbroken; the saying has words and a field of its own
+# (NOT_POLICY, the beat's not_policy), whose opening is true, and a console of this number reads that and no copy.
+NOT_POLICY = ("the rules in force are not the policy's: the engine's folder is not this service's own, or is open to "
+              "others, and no policy is taken while it stands (%s)")
 POLICY_STOP = ("the policy's own stop: the engine's watch was stopped at %s to take the policy %s (it held %s), and "
                "is started again with it - not a death: %s")
 
@@ -562,6 +566,7 @@ class Supervisor:
         # ADR-0012 E-1: the engine's folder not the service's, said once while it stands; E-3: a line owed for a
         # placing completed, carried through a return to the catalog; E-4: the waits after a fault, each word's own
         self.folder_wrong, self.owed, self.faults, self.folder_another = None, None, {}, None
+        self.folder_not_policy = None   # ADR-0014 B-0: the same saying in words of its own
         self.load_policy()
 
     # what it says
@@ -817,8 +822,9 @@ class Supervisor:
                 self.say(words)
                 self.folder_wrong = words
                 self.folder_another = policies.cut(FOLDER_ANOTHER % exc, policies.WHY_MOST)
+                self.folder_not_policy = policies.cut(NOT_POLICY % exc, policies.WHY_MOST)   # ADR-0014 B-0
             return False
-        self.folder_wrong = self.folder_another = None
+        self.folder_wrong = self.folder_another = self.folder_not_policy = None
         return True
 
     def may_start(self):
@@ -878,9 +884,10 @@ class Supervisor:
         reports off (where read: else not said, never none), and a refusal - its engine's or its form's, which
         stands, or (C-4) its home brought to the catalog; or (F-1), judged again at each pass, the engine's folder not
         the service's own or open to others: the rules in force are not the policy's, said as rules changed by
-        another for as long as it stands. ADR-0014 E-4: each protected place of the policy held, of this endpoint's
-        system, by its label - watched, or NOT protected with the watch's own reason (places, places_more past the
-        bound) - and the count of another system's places passed over (places_other)."""
+        another for as long as it stands - and, ADR-0014 B-0 (P4.4), in words and a field of its own (not_policy), the
+        refusal's copy kept for a console of 0.20.0 alone. ADR-0014 E-4: each protected place of the policy held, of
+        this endpoint's system, by its label - watched, or NOT protected with the watch's own reason (places,
+        places_more past the bound) - and the count of another system's places passed over (places_other)."""
         said = {"takes": True}
         if self.off_read[0] is not None:
             said["off"] = self.off_read[0]
@@ -890,7 +897,8 @@ class Supervisor:
             said["places_more"] = more
         refused = self.held["refused"]
         if not self.folder_judged():   # ADR-0012 F-1: the rules in force are not the policy's, for as long as it stands
-            refused = {"policy": self.word_held(), "why": self.folder_another}
+            refused = {"policy": self.word_held(), "why": self.folder_another}   # a console of 0.20.0 reads this
+            said["not_policy"] = {"policy": self.word_held(), "why": self.folder_not_policy}   # ADR-0014 B-0: its own
         if refused is not None:
             said["refused"] = {"policy": refused["policy"], "why": refused["why"]}
         return said

@@ -41,7 +41,8 @@ The engine's host watch reads the places to protect from `~/.raqib/host/protecte
 round; a file not of that form is a hole, said, and nothing of it is used. On Linux a helper process of the watch's
 own (engine/raqib/protected.py, as root) holds fanotify marks folder by folder - never on the whole file system,
 never asking to answer an open: it tells, it refuses nothing (D-1) - and each reach of a place (opened, read,
-written, made, renamed, removed) becomes a line of source os, tool file, with the place's label. The watch places
+written, closed after writing, made, renamed away, renamed here, removed) becomes a line of source os, tool file, with
+the place's label. The watch places
 the process in an agent's tree by its own record of processes: an agent's reach is `PROTECTED-PATH` (high) on that
 tree; one it could not place, after a round's wait, is `PROTECTED-PATH-UNPLACED` (medium); a reach by nobody's
 agent is not kept. A place that is a link or leads through one, is not there, is on a share, passes the bound of
@@ -68,8 +69,8 @@ once the Security log has been read past a mark taken before its entry was set; 
 a share or a substituted drive, a link or reached through one, not there, past the bound of what may be inside it,
 or whose list it cannot leave as it was, is NOT protected; the audit turned off by another, the entry removed by
 another, the log turned over, cleared, full or not read, each is said by the label. The privilege to manage auditing
-is the service's and an elevated administrator's: elsewhere every place is NOT protected, said. Not yet: the
-console's pages of places (P4.4), macOS (D-18). P4.2's rig read every act
+is the service's and an elevated administrator's: elsewhere every place is NOT protected, said. Not yet: macOS
+(D-18). P4.2's rig read every act
 told on GitHub's Windows, P4.2b's the list set through the held handle reach what is inside, P4.2c's the hold refuse
 a rename of the place itself and the place left as it was found; what P4.2d changed (a round's look that refuses
 nobody, the hold at a setting and a taking back alone) is read by the rig's fifth part there again, and until that
@@ -131,7 +132,54 @@ person and for whoever examines the machine: never sent, never in a line, the in
 record. PERSIST-AUTOSTART, the rule of a file made in a Startup folder, passes over a line whose names are kept and
 says nothing of it: a Startup folder inside such a place is not judged by it. What keeping names does not cover: on
 Windows, where Sysmon gives its own lines of a file made, those lines hold their path as they did. Where the policy
-says the names may leave, the line holds the path as before. The engine is 0.19.0+r2.4.
+says the names may leave, the line holds the path as before.
+
+## Protected places on the console (ADR-0014 Amendment E-5, P4.4, and what B-0, C-9, G-5 and H-0 carried)
+
+A group's page lists its policy's places - label, system, whole path, and whether the names inside stay on the
+machine - and its administrator adds one (its names kept unless said), changes one (its path, or its names) or takes
+one away, each a guarded act (the password again, the code where the second factor is on) that makes the group's
+next policy, judged whole by the engine before anything is kept, and a line in the record with what was added,
+changed and taken away. Taking a place away, or letting the names inside it leave where they were kept, asks a
+reason and its finding leaves by the output with an alarm, as turning a rule off does (a way back or a copy that does
+it too). Before a group's first place the page counts the group's endpoints that have not said their places - an agent
+before 0.20.0 says nothing of them and refuses the whole of a policy that names a place, its rules with it - and,
+where there are any, the act is refused in words that say so, with a value: it is done only when that value comes
+back with it (as the Installation page's confirmation). The page says, near its form, what watched means and does
+not (it tells, it does not prevent; a copy made before is outside it; asked and blocked are not built), what still
+leaves where the names are kept, what watching costs (not measured), and, for Windows, that the machine's audit of
+its file system is turned on where a place is protected and that for the moment the watch sets or removes its entry
+another program's open of the place may be refused by the system.
+
+An endpoint's page shows each place it said, by its label - watched, or NOT protected with its reason - and each place
+its group's policy names for its own system that it did not say watched, as not watched there: from what it said,
+never from what the console sent; one that never said its places is shown so. The fleet's page and a group's list of
+endpoints count the endpoints with a place not watched. A finding of PROTECTED-PATH or PROTECTED-PATH-UNPLACED is shown
+with its place's label. Every label, reason and path goes through the pages' escaping; a label is letters of any
+script, and a mark that joins a letter (Unicode's combining marks) directly after a letter (H-0), judged by the
+engine on both sides.
+
+What was done is said in one vocabulary for both systems (C-9): opened, read (of a folder its listing), written (an
+append is a write), closed after writing, made, removed, renamed away, renamed here; where a system cannot tell two
+apart it says that as one - on Windows a removal and a rename are "removed or renamed away", and of a folder the event
+names "a file made or renamed into it", "a folder made or renamed into it", "an entry removed or renamed out of it".
+The engine is 0.19.0+r2.5.
+
+An endpoint whose engine's folder is not its service's own, or is open to others, says that the rules in force are not
+its policy's in words and a field of its own (`not_policy`), which open truly, and the console makes of it an alarm of
+its own kind ("rules not the policy's"), once each time it is said; the same saying is kept in the beat's refusal in
+the words a console of 0.20.0 reads as rules changed by another, so that such a console still raises its alarm, and
+this console reads that copy of an agent of 0.20.0 as the same saying. The Installation page lists the trusts kept,
+each with what it stood on and since when, and lets one go by a guarded act, recorded: the endpoints enrolled under it
+are no longer counted when a new certificate is judged; never the trust handed now, nor the last one kept.
+
+Measured on Linux by a test with a real console on loopback and the real service with the engine's real watch, as
+root: a place named on the group's page is taken, watched by fanotify, said and shown, then taken away and said no
+more. On GitHub's Windows the rig's sixth part reads the same as the system's own service (LocalSystem); until that
+run is read it is not measured, and no machine of the field has run it. Read in the code, not measured: on Windows
+the service ends its watch at a policy's own stop by the system's hard end, so the feed does not close; the next
+watch takes back the entry left on a place no longer named, but leaves the audit of the file system on where the
+ended watch turned it on - kept and said at each start (ADR-0014 C-3), a question to the Table.
 
 ## Signing in (ADR-0008)
 

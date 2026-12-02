@@ -128,6 +128,25 @@
 <button type="submit">{{ w.TRUST_SET }}</button>
 </form>
 </section>
+{% if kept %}
+<section class="card narrow">
+<h2>{{ w.TRUST_LET_GO }}</h2>
+<p class="aside">{{ w.TRUST_LET_GO_SAYS }}</p>
+<table class="accounts kept">
+<thead><tr><th scope="col">{{ w.TRUST_KEPT_STOOD }}</th><th scope="col">{{ w.TRUST_KEPT_SINCE }}</th></tr></thead>
+<tbody>
+{% for k in kept %}<tr><td>{{ w.trust_kept_shown(k.way, k.marks) }}{% if k.in_force %} <span class="quiet">({{ w.TRUST_IN_FORCE }})</span>{% endif %}</td><td class="time">{{ k.since }}</td></tr>{% endfor %}
+</tbody>
+</table>
+<form method="post" action="/installation" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="letgo">
+<label>{{ w.TRUSTS_KEPT }}<select name="kept">{% for k in kept %}{% if not k.in_force %}<option value="{{ k.id }}">{{ w.trust_kept_shown(k.way, k.marks) }} - {{ k.since }}</option>{% endif %}{% endfor %}</select></label>
+{{ guard() }}
+<button type="submit">{{ w.TRUST_LET_GO_DO }}</button>
+</form>
+</section>
+{% endif %}
 {% if restarts %}
 <section class="card narrow">
 <h2>{{ w.RESTART }}</h2>
