@@ -25,13 +25,16 @@ def say(part, what, read):
     print("%s | %s | %s" % (part, what, read), flush=True)
 
 
-def run(command, seconds=60):
-    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds)
+def run(command, seconds=60, env=None):
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds, env=env)
     return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
 def powershell(script):
-    return run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
+    # the system's own PowerShell, without the module path a newer shell above it may have set (it cannot load
+    # its own security module under that path: read on GitHub's machine, 2026-12-02)
+    env = dict((k, v) for k, v in os.environ.items() if k.upper() != "PSMODULEPATH")
+    return run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env)
 
 
 def field(event, name):
@@ -108,7 +111,7 @@ def main():
             "'ContainerInherit, ObjectInherit', 'None', 'Success'); "
             "$acl.AddAuditRule($rule); Set-Acl -LiteralPath $p -AclObject $acl" % (base.replace("'", "''"), EVERYONE))
         say("1", "an audit entry on the folder, for all, inherited by what is in it", "exit %d %s" % (
-            code, text.strip().splitlines()[0][:80] if code else ""))
+            code, " ".join(text.split())[:160].replace(base, "<the folder>") if code else ""))
         os.mkdir(os.path.join(base, "sub"))
         a, b = os.path.join(base, "a.txt"), os.path.join(base, "sub", "b.txt")
         for path in (a, b):
