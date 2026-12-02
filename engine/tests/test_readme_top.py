@@ -953,7 +953,8 @@ def test_e2_the_sample_report_is_the_codes_own(monkeypatch):
     assert code == 1 and text.endswith("RESULT: ALARM (exit 1)\n")
     block = section("What an alarm looks like").split("```text\n", 1)[1].split("```", 1)[0]
     assert block == with_the_cut(text)
-    assert block.count(RULES_CUT % 25) == 1 and "SILENCE-GAP     SILENCE" not in block and "  id  " not in block
+    # Raqib 2, ADR-0014: the catalog gained PROTECTED-PATH and PROTECTED-PATH-UNPLACED (25 rows before)
+    assert block.count(RULES_CUT % 27) == 1 and "SILENCE-GAP     SILENCE" not in block and "  id  " not in block
     findings = re.findall(r"^  \[(\w+)\] (\S+) ", block, re.M)
     assert findings == [("medium", "DESTRUCT-CMD"), ("medium", "NET-TOOL")], findings
     assert '      Bash runs rm at seq 2 (programs ["curl", "bash", "rm"])\n' in block

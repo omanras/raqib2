@@ -37,6 +37,8 @@ CHANGED = {
     "engine/tests/test_report.py": R + "the report's rule lists hold the two rules",
     "engine/tests/test_rules.py": R + "the shipped rule set holds the two rules",
     "engine/tests/test_thresholds.py": R + "the catalog's kinds counted with the two signatures",
+    "engine/README.md": R + "the sample report's count of rules, which the code prints (ADR-0006 E-1; the Table)",
+    "engine/tests/test_readme_top.py": R + "the count of rules the sample report holds (the Table)",
 }
 # The files this repository has added under engine/, each with why.
 ADDED = {
@@ -74,7 +76,9 @@ HISTORY = [
      "engine/tests/test_procevents.py": "268a4354cc9cbd5769b2c0b385aae5492b77b0f628107656579280a1d02bb447",
      "engine/tests/test_report.py": "b3f4c5de05943cdd23fd8637b8011ac58597df56a8820324c17d53932c03e951",
      "engine/tests/test_rules.py": "2ca8ad097dfb799e1433ce79361dacd3eb0f848a7291e0a3d246cfb407a07d12",
-     "engine/tests/test_thresholds.py": "3dae48d5c61117003acc075529885bdd35f0174c0d361268444e937ea6f2d59e"},
+     "engine/tests/test_thresholds.py": "3dae48d5c61117003acc075529885bdd35f0174c0d361268444e937ea6f2d59e",
+     "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
+     "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
 ]
 LINE = "ADDRESS = '%s'" % ".".join(["10", "1", "2", "3"])
 KIND = "an IPv4 address outside the documentation ranges"
@@ -105,7 +109,8 @@ def test_every_file_of_the_base_is_there_and_unchanged_but_those_named_changed()
             assert digest(path) == was, path
     assert set(CHANGED) <= set(held) and not set(ADDED) & set(held)
     assert {"engine/README.md", "engine/docs/GUIDE.md", "engine/tools/event_examples.py",
-            "engine/tools/siem_content.py", "engine/LICENSE"} <= set(held)   # B-1, C-1: brought, unchanged
+            "engine/tools/siem_content.py", "engine/LICENSE"} <= set(held)   # B-1, C-1: brought (the README
+    #                                                                          changed since: ADR-0006 E-1)
 
 
 def test_the_gate_holds_the_lists_fixed_at_the_bringing_and_this_tree_passes_them():

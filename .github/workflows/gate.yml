@@ -71,6 +71,11 @@ jobs:
         run: /usr/bin/python3 -I -c "import ensurepip, sys, venv; print(sys.version, ensurepip.version())"
       - name: The gate
         run: python tools/gate.py
+      # ADR-0014 decision 9: the engine's helper for protected paths holds real marks only as root, and the gate
+      # is not root's here; its tests of the real helper are run once more, as root, on this machine's kernel.
+      - name: The engine's helper for protected paths, as root (ADR-0014)
+        if: success() || failure()
+        run: cd engine && sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider -rs tests/test_protected_helper.py
 
   windows:
     runs-on: windows-latest
