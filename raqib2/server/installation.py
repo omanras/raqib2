@@ -77,7 +77,12 @@ PEM_MOST = 48 * 1024               # the bytes of a chain's text, or a key's, gi
 CHAIN_MOST = 8                     # the certificates of a chain
 NAMES_MOST = 32                    # the names of a request
 FILE_MOST = 64 * 1024              # the bytes of a file of the folder read at most
-SETTINGS_MOST = 16 * 1024
+SETTINGS_MOST = 512 * 1024       # A-2: the trusts handed, each with its certificates, are kept in it
+KEY_PEM_MOST = 8 * 1024            # A-4: a key's text: an RSA key of 8192 bits is some 6.5 KiB of PEM
+RSA_MOST = 8192                    # A-4: an RSA key of 2048 bits at least, 8192 at most
+AUTHORITIES_MOST = 8               # A-3: the authority's certificates given at most
+HANDED_MOST = 16                   # A-2: the trusts handed kept at most (the newest)
+ENDING_DAYS = 30                   # A-4: a pair in force that ends within thirty days is said, with an alarm
 HANDSHAKE_SECONDS = 5              # decision 5: the handshake with itself, bounded
 HANDSHAKE_TURNS = 64
 DAY = 24 * 3600                    # decision 3: holds now and for a day more at least
@@ -85,9 +90,12 @@ ANCHORS_MOST = 2000                # the certificates of this server's own store
 FORGOTTEN_MOST = 16                # the folders moved aside a start looks at
 KINDS = {"ec-p256": "EC P-256", "ec-p384": "EC P-384", "rsa-2048": "RSA 2048", "rsa-3072": "RSA 3072",
          "rsa-4096": "RSA 4096"}  # decision 2, the first way: the keys made here
-TRUSTS = ("self", "store")         # decision 6: the two ways new machines are given what they trust the console by
+TRUSTS = ("self", "store", "authority")   # decision 6 and A-3: the ways new machines are given what they trust the
+                                           # console by - its own certificate, their own store, the organisation's
+                                           # own authority
 DEFAULT = {"format": FORMAT, "pair": None, "before": None, "pending": None, "listen": None, "listen_before": None,
-           "origin": None, "trust": None, "names": None}
+           "origin": None, "trust": None, "names": None, "authority": None, "handed": []}
+NEW_KEYS = ("authority", "handed")   # A-2, A-3: a file of the number before holds neither: read as none
 DNS = re.compile(r"(?=.{1,253}\Z)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\Z")
 
 
@@ -190,10 +198,33 @@ def settings_problem(given):
             return "its origin"
     if given["trust"] is not None and given["trust"] not in TRUSTS:
         return "its trust"
+    if (given["trust"] == "authority") != (given["authority"] is not None):
+        return "its authority"
+    if given["authority"] is not None and not (isinstance(given["authority"], str) and given["authority"].isascii()
+                                               and len(given["authority"]) <= PEM_MOST):
+        return "its authority"
+    handed = given["handed"]
+    if not isinstance(handed, list) or len(handed) > HANDED_MOST or not all(entry_problem(e) is None for e in handed):
+        return "the trusts it handed"
     names = given["names"]
     if names is not None and not (isinstance(names, list) and len(names) <= NAMES_MOST and all(
             isinstance(n, str) and len(n) <= 253 for n in names)):
         return "its names"
+    return None
+
+
+def entry_problem(entry):
+    """A-2: None where entry is a trust handed of its form - {way, pem (the console's certificate for self, the
+    authority's for authority, None for store), since}; public things alone."""
+    if not isinstance(entry, dict) or set(entry) != {"way", "pem", "since"} or entry["way"] not in TRUSTS:
+        return "not of its form"
+    if (entry["pem"] is None) != (entry["way"] == "store"):
+        return "its certificate"
+    if entry["pem"] is not None and not (isinstance(entry["pem"], str) and entry["pem"].isascii()
+                                         and len(entry["pem"]) <= PEM_MOST):
+        return "its certificate"
+    if not isinstance(entry["since"], str) or len(entry["since"]) > 32:
+        return "its time"
     return None
 
 
@@ -210,6 +241,8 @@ def settings_read(state):
         given = json.loads(read(path, SETTINGS_MOST).decode("ascii"))
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise Refused(words.installation_not_ours(path, "not of its form")) from None
+    if isinstance(given, dict) and set(DEFAULT) - set(given) <= set(NEW_KEYS):
+        given = dict({k: DEFAULT[k] for k in NEW_KEYS}, **given)   # a file of the number before: none of them
     problem = settings_problem(given)
     if problem is not None:
         raise Refused(words.installation_not_ours(path, problem))
@@ -264,15 +297,17 @@ def pair_removed(state, pid):
 
 def pairs_swept(state, keep):
     """The folders of pairs no setting names, removed (at most a bounded number): what is kept is the pair in force,
-    the one before it, and a request's key waiting for its certificate."""
+    the one before it, and a request's key waiting for its certificate. Returns how many were removed."""
     pairs = os.path.join(folder_of(state), PAIRS)
     try:
         names = sorted(os.listdir(pairs))[:256]
     except OSError:
-        return
+        return 0
+    removed = 0
     for name in names:
-        if PAIR_ID.match(name) and name not in keep:
-            pair_removed(state, name)
+        if PAIR_ID.match(name) and name not in keep and pair_removed(state, name):
+            removed += 1
+    return removed
 
 
 # --- what is given, judged (decision 3) ----------------------------------------------------------------------------
@@ -291,7 +326,25 @@ def listen_of(text):
         address = ipaddress.ip_address(host)
     except ValueError:
         raise Refused(words.INSTALLATION_LISTEN_WRONG) from None
+    if address.is_multicast or broadcast(address):   # A-5: binds, and nothing can connect to it
+        raise Refused(words.unreachable(str(address)))
     return address, int(port)
+
+
+def broadcast(address):
+    return address.version == 4 and address == ipaddress.IPv4Address("255.255.255.255")
+
+
+def reachable(host):
+    """A-5: a host given as a place to reach - an IP address of a range nothing can connect to (multicast,
+    broadcast, the unspecified one) refused, in words; a name, as it is."""
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return host
+    if address.is_multicast or address.is_unspecified or broadcast(address):
+        raise Refused(words.unreachable(str(address)))
+    return host
 
 
 def listen_text(address, port):
@@ -305,9 +358,15 @@ def origin_of(text):
     if not isinstance(text, str) or len(text) > 300:
         raise Refused(words.INSTALLATION_ORIGIN_WRONG)
     parts = urlsplit(text)
+    try:
+        host = parts.hostname
+        parts.port
+    except ValueError:
+        raise Refused(words.INSTALLATION_ORIGIN_WRONG) from None
     if (parts.scheme != "https" or not parts.netloc or "@" in parts.netloc or parts.path not in ("", "/")
-            or parts.query or parts.fragment):
+            or parts.query or parts.fragment or not host):
         raise Refused(words.INSTALLATION_ORIGIN_WRONG)
+    reachable(host)
     return parts.scheme + "://" + parts.netloc.lower()
 
 
@@ -354,7 +413,7 @@ def key_kind(key):
     """Decision 3: the key's kind in words, where it is RSA of 2048 bits or more, or an elliptic key of P-256 or
     P-384; Refused otherwise."""
     if isinstance(key, rsa.RSAPrivateKey) or isinstance(key, rsa.RSAPublicKey):
-        if key.key_size >= 2048:
+        if 2048 <= key.key_size <= RSA_MOST:
             return "RSA %d" % key.key_size
         raise Refused(words.pair_key_weak("RSA of %d bits" % key.key_size))
     if isinstance(key, (ec.EllipticCurvePrivateKey, ec.EllipticCurvePublicKey)):
@@ -370,8 +429,8 @@ def key_read(data):
     """A private key's PEM as cryptography reads it; Refused in fixed words (never the library's text of it)."""
     if not isinstance(data, (bytes, bytearray)) or not data.strip():
         raise Refused(words.PAIR_KEY_NONE)
-    if len(data) > PEM_MOST:
-        raise Refused(words.pair_too_long("the key", PEM_MOST))
+    if len(data) > KEY_PEM_MOST:   # A-4: before the library reads it, whatever its size would cost
+        raise Refused(words.pair_too_long("the key", KEY_PEM_MOST))
     try:
         return serialization.load_pem_private_key(bytes(data), password=None)
     except TypeError:
@@ -398,17 +457,28 @@ def chain_read(data):
 
 
 def names_read(cert):
-    """The DNS names and the IP addresses of a certificate's subjectAltName, as cryptography reads them."""
+    """The DNS names and the IP addresses of a certificate's subjectAltName, as cryptography reads them; Refused, with
+    its reason, where its extensions cannot be read (A-4)."""
     try:
         san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     except x509.ExtensionNotFound:
         return []
+    except (x509.DuplicateExtension, ValueError, UnsupportedAlgorithm) as exc:
+        raise Refused(words.pair_not_read("its extensions", type(exc).__name__)) from None
     return [str(n) for n in san.get_values_for_type(x509.DNSName)] + [
         str(a) for a in san.get_values_for_type(x509.IPAddress)]
 
 
 def fingerprint(cert):
     return cert.fingerprint(hashes.SHA256()).hex()
+
+
+def public_key(cert):
+    """A-4: a certificate's public key, as the library reads it; Refused, with its reason, where it cannot."""
+    try:
+        return cert.public_key()
+    except (ValueError, UnsupportedAlgorithm, TypeError) as exc:
+        raise Refused(words.pair_not_read("its public key", type(exc).__name__)) from None
 
 
 def judged(chain_pem, key, at):
@@ -418,7 +488,7 @@ def judged(chain_pem, key, at):
     chain = chain_read(chain_pem)
     leaf = chain[0]
     kind = key_kind(key)
-    if leaf.public_key() != key.public_key():
+    if public_key(leaf) != key.public_key():
         raise Refused(words.PAIR_NOT_ITS_KEY)
     for place in range(len(chain) - 1):
         try:
@@ -435,7 +505,8 @@ def judged(chain_pem, key, at):
     if not names:
         raise Refused(words.PAIR_NO_NAMES)
     return {"names": names, "fingerprint": fingerprint(leaf), "self_issued": leaf.issuer == leaf.subject,
-            "not_after": leaf.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind, "chain": len(chain)}
+            "not_after": leaf.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind, "chain": len(chain),
+            "ends": leaf.not_valid_after_utc.timestamp()}
 
 
 def facts_of(cert_path):
@@ -446,12 +517,13 @@ def facts_of(cert_path):
             chain = chain_read(handle.read(PEM_MOST + 1))
         leaf = chain[0]
         try:
-            kind = key_kind(leaf.public_key())
+            kind = key_kind(public_key(leaf))
         except Refused:
             kind = "-"
         return {"names": names_read(leaf), "fingerprint": fingerprint(leaf), "self_issued": leaf.issuer == leaf.subject,
                 "not_after": leaf.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind,
-                "chain": len(chain)}
+                "chain": len(chain), "ends": leaf.not_valid_after_utc.timestamp(),
+                "pem": chain_pem(chain[:1]).decode("ascii")}
     except (OSError, Refused, ValueError):
         return None
 
@@ -523,7 +595,12 @@ def tried(server, anchor_pem, name, seconds=HANDSHAKE_SECONDS, mono=time.monoton
         raise Refused(words.pair_not_served(type(exc).__name__)) from None
     server_in, server_out, client_in, client_out = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
     served = server.wrap_bio(server_in, server_out, server_side=True)
-    asking = client.wrap_bio(client_in, client_out, server_hostname=name)
+    try:   # A-4: a name the library does not take as a server's: refused with its reason
+        asking = client.wrap_bio(client_in, client_out, server_hostname=name)
+    except (ValueError, UnicodeError, TypeError):
+        failed = Refused(words.name_not_taken(str(name)[:80]))
+        failed.kind = "badname"
+        raise failed from None
     done = [False, False]
     deadline = mono() + seconds
     for _turn in range(HANDSHAKE_TURNS):
@@ -606,6 +683,54 @@ def anchors_of_server():
     return found[:ANCHORS_MOST]
 
 
+def authority_read(data, at):
+    """A-3: the organisation's own authority, given on the page - its certificates in PEM, each read by cryptography,
+    each an authority's by its basic constraints and holding now; AUTHORITIES_MOST at most, PEM_MOST bytes at most.
+    Returns (the certificates, their PEM as one text); Refused with the reason."""
+    if not isinstance(data, (bytes, bytearray)) or not data.strip():
+        raise Refused(words.AUTHORITY_NONE)
+    if len(data) > PEM_MOST:
+        raise Refused(words.pair_too_long("the authority's certificates", PEM_MOST))
+    try:
+        certs = x509.load_pem_x509_certificates(bytes(data))
+    except ValueError:
+        raise Refused(words.AUTHORITY_NOT_READ) from None
+    if not certs or len(certs) > AUTHORITIES_MOST:
+        raise Refused(words.authority_most(AUTHORITIES_MOST))
+    now = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+    for place, cert in enumerate(certs, 1):
+        try:
+            constraints = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+        except x509.ExtensionNotFound:
+            constraints = None
+        except (x509.DuplicateExtension, ValueError, UnsupportedAlgorithm) as exc:
+            raise Refused(words.pair_not_read("its extensions", type(exc).__name__)) from None
+        if constraints is None or not constraints.ca:
+            raise Refused(words.authority_not_one(place))
+        if cert.not_valid_before_utc > now or cert.not_valid_after_utc < now:
+            raise Refused(words.authority_not_now(place, cert.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ")))
+        public_key(cert)
+    return certs, chain_pem(certs).decode("ascii")
+
+
+def entry(way, pem, since):
+    """A-2: a trust handed, as the settings keep it: public things alone."""
+    return {"way": way, "pem": pem if way != "store" else None, "since": since}
+
+
+def fingerprints(pem):
+    """The SHA-256 of each certificate of a PEM text, as cryptography reads them ([] where none is read)."""
+    try:
+        return [fingerprint(c) for c in x509.load_pem_x509_certificates(pem.encode("ascii"))] if pem else []
+    except (ValueError, UnicodeError):
+        return []
+
+
+def entry_shown(handed):
+    """A-2: what the page shows of a trust handed - its way, since when, and its certificates' fingerprints."""
+    return {"way": handed["way"], "since": handed["since"], "marks": [f[:16] for f in fingerprints(handed["pem"])]}
+
+
 def subject_of(name):
     try:
         return IPAddress(ipaddress.ip_address(name))
@@ -616,10 +741,19 @@ def subject_of(name):
 def covered(trust, served_pem, chain, name, at, anchors=None):
     """Decision 6: whether the trust handed to the machines covers a new certificate (chain: cryptography's
     certificates, the server's first), reached by name, at the time at (seconds) - judged by cryptography's verifier,
-    by the certificate served now (trust self: what each machine was handed) or by this server's own store of
-    authorities, which stands in for each endpoint's own (store). (covered, the words of what was judged)."""
+    by the certificate each machine was handed (trust self: served_pem), by the organisation's authority handed to
+    them (authority: served_pem holds its certificates, A-3) or by this server's own store of authorities, which
+    stands in for each endpoint's own (store). (covered, the words of what was judged)."""
     now = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
-    if trust == "self":
+    if trust == "authority":
+        try:
+            held = x509.load_pem_x509_certificates(served_pem.encode("ascii")) if served_pem else []
+        except ValueError:
+            held = []
+        if not held:
+            return False, words.TRUST_AUTHORITY_NONE
+        store, said = held, words.TRUST_AUTHORITY_JUDGED
+    elif trust == "self":
         try:
             held = x509.load_pem_x509_certificates(served_pem.encode("ascii")) if served_pem else []
         except ValueError:
@@ -627,7 +761,7 @@ def covered(trust, served_pem, chain, name, at, anchors=None):
         if not held:
             return False, words.TRUST_SELF_NONE
         store, said = [held[0]], words.TRUST_SELF_JUDGED
-    else:
+    else:   # store
         store, said = (anchors or anchors_of_server)(), words.TRUST_STORE_JUDGED
         if not store:
             return False, words.TRUST_STORE_NONE
@@ -635,7 +769,7 @@ def covered(trust, served_pem, chain, name, at, anchors=None):
         subject = subject_of(name)
         verifier = PolicyBuilder().store(Store(store)).time(now).build_server_verifier(subject)
         verifier.verify(chain[0], list(chain[1:]))
-    except (VerificationError, ValueError, TypeError):
+    except (VerificationError, ValueError, TypeError, UnsupportedAlgorithm):
         return False, said
     return True, said
 
@@ -665,6 +799,7 @@ class Started:
     def __init__(self):
         self.sock, self.address, self.port, self.cert, self.key, self.context = None, None, None, None, None, None
         self.source, self.origin, self.settings, self.rules, self.fell = None, None, None, [], []
+        self.swept = 0   # A-7: the pairs' folders no setting named, removed at this start
 
 
 def started(state, unit, bind=bound, load=context):
@@ -678,6 +813,8 @@ def started(state, unit, bind=bound, load=context):
     if state is not None:
         try:
             settings = settings_read(state)
+            if closed(state) is not None:   # A-7: a key written to be tried, and its act ended by a death, goes
+                got.swept = pairs_swept(state, {(settings or DEFAULT)[k] for k in ("pair", "before", "pending")})
         except (Refused, OSError) as exc:
             got.fell.append(words.start_settings_not_read(str(exc) if isinstance(exc, Refused) else type(exc).__name__))
     got.settings = settings
@@ -759,26 +896,55 @@ def stamp(at):
 
 
 def forget(state, at):
-    """Decision 8: the console's settings forgotten - their closed folder moved aside, closed as it was, under a name
-    that says when; a note in it, for the next start to write in the record. Returns the new path, or None where
-    nothing was set on the console."""
-    path = folder_of(state)
-    if not os.path.lexists(path):
-        return None
-    st = os.lstat(path)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-        raise Refused(words.installation_not_ours(path, "not a folder"))
-    aside = os.path.join(state, FORGOTTEN + stamp(at))
-    n = 1
-    while os.path.lexists(aside):
-        n += 1
-        aside = os.path.join(state, "%s%s-%d" % (FORGOTTEN, stamp(at), n))
-    os.rename(path, aside)
-    fd = os.open(os.path.join(aside, FORGOT_NOTE), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                 0o600)
-    os.close(fd)
-    _sync_folder(state)
-    return aside
+    """Decision 8 and A-6: the console's settings forgotten. What it moves is judged first - the state's folder and the
+    console's closed folder in it: folders, no link, the console's of the state's own user - and nothing is moved
+    where either is refused (Refused). The closed folder is moved aside by name within the state's folder held open,
+    under a name that says when, and a note is made in it through the moved folder held open, never by a path, for
+    the next start to write in the record. Returns (the new path, whether it is closed - open to none but its user),
+    or None where nothing was set on the console."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        held = os.open(state, flags)
+    except OSError as exc:
+        raise Refused(words.forget_refused(state, "not a folder that is not a link (%s)" % type(exc).__name__)) from None
+    try:
+        top = os.fstat(held)
+        if not stat.S_ISDIR(top.st_mode) or stat.S_ISLNK(os.lstat(state).st_mode):
+            raise Refused(words.forget_refused(state, "not a folder, or a link"))
+        try:
+            inner = os.stat(FOLDER, dir_fd=held, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        path = os.path.join(state, FOLDER)
+        if stat.S_ISLNK(inner.st_mode) or not stat.S_ISDIR(inner.st_mode):
+            raise Refused(words.forget_refused(path, "a link, or not a folder"))
+        if os.name != "nt" and inner.st_uid != top.st_uid:
+            raise Refused(words.forget_refused(path, "not the state's own user's"))
+        name = FORGOTTEN + stamp(at)
+        n = 1
+        while True:
+            try:
+                os.stat(name, dir_fd=held, follow_symlinks=False)
+            except FileNotFoundError:
+                break
+            n += 1
+            name = "%s%s-%d" % (FORGOTTEN, stamp(at), n)
+        os.rename(FOLDER, name, src_dir_fd=held, dst_dir_fd=held)
+        moved = os.open(name, flags, dir_fd=held)
+        try:
+            again = os.fstat(moved)
+            if (again.st_dev, again.st_ino) != (inner.st_dev, inner.st_ino):
+                raise Refused(words.forget_refused(os.path.join(state, name), "not the folder that was moved"))
+            note = os.open(FORGOT_NOTE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600,
+                           dir_fd=moved)
+            os.close(note)
+            os.fsync(moved)
+        finally:
+            os.close(moved)
+        os.fsync(held)
+    finally:
+        os.close(held)
+    return os.path.join(state, name), not (inner.st_mode & 0o077)
 
 
 def forgotten_unsaid(state):

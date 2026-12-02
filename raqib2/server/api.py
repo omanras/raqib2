@@ -700,6 +700,10 @@ class Timer:
                 self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
             except Exception as exc:
                 LOG.error("the timer: the entered sessions' lapses: a fault of the kind %s", type(exc).__name__)
+            try:   # ADR-0013 A-4: the pair in force ended or ending, said once a day at most
+                self.console.pair_ending(at, daily=True)
+            except Exception as exc:
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
         self.store.operator_factor_pending_clear(before)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)

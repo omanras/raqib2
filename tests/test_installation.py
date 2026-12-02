@@ -15,6 +15,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 import httpx
@@ -36,6 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = "console.example"
 BASE = "https://" + HOST
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
+CONFIRM = re.compile(r'name="confirm" value="([^"]+)"')
 LONG = 600   # seconds: no test waits past this, and each of its waits has a bound of its own below it
 
 
@@ -508,9 +510,16 @@ def test_where_the_trust_handed_out_does_not_cover_it_a_second_confirmation_in_w
         got = acted(c, act="pair", certificate=narrower.pem().decode("ascii"),
                     key=narrower.key_pem().decode("ascii"))
         assert got.status_code == 409 and "It no longer names 127.0.0.1" in notice(got)
+        crafted = acted(c, act="pair", certificate=new.pem().decode("ascii"), key=new.key_pem().decode("ascii"),
+                        silence="accepted", confirm="1.00")   # A-1: no confirmation but the refusal's own value
+        assert crafted.status_code == 409
+        value = CONFIRM.search(crafted.text).group(1)
+        other = acted(c, act="pair", certificate=narrower.pem().decode("ascii"),
+                      key=narrower.key_pem().decode("ascii"), confirm=value)   # a value of another act
+        assert other.status_code == 409
         got = acted(c, act="pair", certificate=new.pem().decode("ascii"), key=new.key_pem().decode("ascii"),
-                    silence="accepted")
-        assert got.status_code == 200
+                    confirm=value)
+        assert got.status_code == 200, notice(got)
         (line,) = [r for r in s.record(tenant) if "the console's certificate" in r["what"]]
         assert "that was confirmed" in line["what"]
     finally:
@@ -695,7 +704,7 @@ def test_a_start_that_fell_back_is_a_finding_with_an_alarm_of_the_one_organisati
         assert any(r["what"] == words.record_start_alarm("the pair could not be loaded")
                    for r in p["store"].installation_record())
         page = html.unescape(p["op"].get("/provider").text)
-        assert "the pair could not be loaded" in page and words.INSTALLATION_START_FELL in page
+        assert "the pair could not be loaded" in page and words.INSTALLATION_START_FELL_RECORD in page
     finally:
         p["store"].close()
 
@@ -965,4 +974,333 @@ def test_a_real_console_ends_itself_for_its_unit_and_one_of_an_earlier_unit_star
         assert any(r["what"] == words.RECORD_RESTART for r in s.record(tenant))
     finally:
         real.end()
+        s.close()
+
+
+# --- P3.4b: ADR-0013 Amendment A ------------------------------------------------------------------------------------
+
+def single(tmp_path, served, endpoints=0, **given):
+    """An installation of one organisation, its administrator signed in, endpoints enrolled, made's pair served."""
+    s = store.make(fx.sqlite_url(tmp_path, "single.db"))
+    tenant = store.new_tenant_id()
+    s.tenant_add(tenant, "Alpha organisation", web.now())
+    add_account(s, tenant, "alpha-admin", "administrator")
+    for n in range(endpoints):
+        s.endpoint_heard(tenant, "ep%d.example" % n, fx.ENGINE_VERSION, "none", [], web.now())
+    application = console(tmp_path, s, served, **given)
+    c = page_of(application)
+    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    return s, tenant, application, c
+
+
+def confirmed(c, got, **data):
+    """A-1: the act again, with the value its refusal carried."""
+    assert got.status_code == 409, notice(got)
+    return acted(c, confirm=CONFIRM.search(got.text).group(1), **data)
+
+
+def test_no_first_form_offers_the_confirmation_and_the_way_back_asks_it_as_the_answer_to_its_refusal(tmp_path, clock):
+    own = Made()
+    s, tenant, application, c = single(tmp_path, own, endpoints=2)
+    try:
+        page = c.get("/installation").text
+        assert 'name="silence"' not in page and 'name="confirm"' not in page   # A-1: never on a first form
+        assert acted(c, act="back").status_code == 400   # no way back kept yet
+        new = Made()
+        first = acted(c, act="pair", certificate=new.pem().decode("ascii"), key=new.key_pem().decode("ascii"))
+        assert 'name="confirm"' in first.text and words.CONFIRM_SAID in html.unescape(first.text)
+        assert key_text(new) not in first.text   # the key is asked again, never shown back
+        assert confirmed(c, first, act="pair", certificate=new.pem().decode("ascii"),
+                         key=new.key_pem().decode("ascii")).status_code == 200
+        back = acted(c, act="back")   # the way back: to the unit's own, which the endpoints may not hold now
+        assert back.status_code == 409 and words.pair_silence(2, words.TRUST_SELF_JUDGED, []) in notice(back)
+        assert confirmed(c, back, act="back").status_code == 200
+        assert installation.settings_read(str(tmp_path / "state"))["pair"] is None
+    finally:
+        s.close()
+
+
+def test_every_trust_handed_since_the_first_endpoint_is_kept_and_judges_each_new_certificate(tmp_path, clock,
+                                                                                              authority, monkeypatch):
+    monkeypatch.setattr(installation, "anchors_of_server", lambda: [authority.cert])
+    own = Made()   # an installation made before this number: endpoints, and no trust kept - its unit's counted
+    s, tenant, application, c = single(tmp_path, own, endpoints=3)
+    try:
+        page = html.unescape(c.get("/installation").text)
+        assert words.TRUSTS_HANDED in page and own.fingerprint()[:16] in page and words.HANDED_UNIT in page
+        asked = acted(c, act="trust", trust="store")   # A-2: a change of trust with endpoints enrolled asks
+        assert asked.status_code == 409 and words.trust_change_asks(3, "store") in notice(asked)
+        assert confirmed(c, asked, act="trust", trust="store").status_code == 200
+        kept = installation.settings_read(str(tmp_path / "state"))
+        assert [e["way"] for e in kept["handed"]] == ["self"] and kept["handed"][0]["pem"] == own.pem().decode("ascii")
+        issued = Made(issuer=authority)   # this server's store covers it; what the endpoints were handed does not
+        got = acted(c, act="pair", certificate=issued.pem().decode("ascii"), key=issued.key_pem().decode("ascii"))
+        assert got.status_code == 409 and words.TRUST_SELF_JUDGED in notice(got)
+        assert confirmed(c, got, act="pair", certificate=issued.pem().decode("ascii"),
+                         key=issued.key_pem().decode("ascii")).status_code == 200
+        handed = installation.settings_read(str(tmp_path / "state"))["handed"]
+        assert [e["way"] for e in handed] == ["self", "store"]
+        assert not any(key_text(own) in json.dumps(e) or key_text(issued) in json.dumps(e) for e in handed)
+    finally:
+        s.close()
+
+
+def test_the_organisation_s_own_authority_is_given_judged_kept_and_handed_by_both_scripts(tmp_path, clock, authority):
+    served = Made(issuer=authority)
+    s, tenant, application, c = single(tmp_path, served)
+    try:
+        refusals = [(Made().pem(), "is not an authority's"),
+                    (Made(names=(), ca=True, cn="Ended", days=-1, starts=-3000).pem(), "does not hold now"),
+                    (Made(names=(), ca=True, cn="Another authority").pem(), words.AUTHORITY_NOT_SIGNED),
+                    (b"not a certificate", words.AUTHORITY_NOT_READ)]
+        for given, said in refusals:
+            got = acted(c, act="trust", trust="authority", authority=given.decode("ascii"))
+            assert got.status_code == 400 and said in notice(got), said
+        got = acted(c, act="trust", trust="authority", authority=authority.pem().decode("ascii"))
+        assert got.status_code == 200, notice(got)
+        facts = application.console.facts
+        assert machine.way_of(facts) == "authority" and facts["authority"] == authority.pem().decode("ascii")
+        bundle_ = {"name": machine.bundle_name(), "digest": "0" * 64, "data": b"a bundle"}
+        script = machine.make(HOST, 8443, facts, bundle_)
+        assert "WAY='authority'" in script and authority.pem().decode("ascii").strip() in script
+        command = machine.command(HOST, 8443, facts, script, "%s.%s" % ("0" * 32, "a" * 32))
+        assert "cadata=__import__('base64').b64decode('%s')" % machine.authority_der(facts["authority"]) in command
+        assert not set(command.split(" && ")[0][len("sudo python3 -I -c "):].strip('"')) & set("$`!" + chr(34))
+        windows = machine.windows_script(HOST, 8443, facts, {"name": machine.windows_name(), "digest": "0" * 64,
+                                                             "data": b"a bundle"}, "%s.%s" % ("0" * 32, "a" * 32))
+        body = [line for line in authority.pem().decode("ascii").splitlines() if not line.startswith("-----")]
+        assert all('echo %s' % line in windows for line in body) and '--cacert "%W%\\console.crt"' in windows
+        assert '--ca "%W%\\console.crt"' in windows and "organisation's own authority" in windows
+        other = Made(issuer=Made(names=(), ca=True, cn="Another authority"))
+        got = acted(c, act="pair", certificate=other.pem().decode("ascii"), key=other.key_pem().decode("ascii"))
+        assert got.status_code == 400 and words.PAIR_NOT_UNDER_AUTHORITY in notice(got)
+        under = Made(issuer=authority)
+        assert acted(c, act="pair", certificate=under.pem().decode("ascii"),
+                     key=under.key_pem().decode("ascii")).status_code == 200
+    finally:
+        s.close()
+
+
+def test_what_the_library_cannot_read_is_refused_with_its_reason_and_rsa_is_bounded(one, authority):
+    c = one["client"]
+    key = ec.generate_private_key(ec.SECP256R1())
+    named = [x509.DNSName(HOST)]
+    built = (x509.CertificateBuilder().subject_name(authority.cert.subject).issuer_name(authority.cert.subject)
+             .public_key(key.public_key()).serial_number(1).not_valid_before(moment(minutes=-5))
+             .not_valid_after(moment(days=30))
+             .add_extension(x509.SubjectAlternativeName(named), critical=False)
+             .add_extension(x509.IssuerAlternativeName(named), critical=False)).sign(authority.key, hashes.SHA256())
+    der = built.public_bytes(serialization.Encoding.DER)   # its second extension made the first's again, by hand:
+    doubled = x509.load_der_x509_certificate(der.replace(b"\x06\x03\x55\x1d\x12", b"\x06\x03\x55\x1d\x11"))
+    got = acted(c, act="pair", certificate=installation.chain_pem([doubled]).decode("ascii"),
+                key=installation.key_pem(key).decode("ascii"))
+    assert got.status_code == 400 and "its extensions (DuplicateExtension)" in notice(got)
+    elsewhere = Made(names=("elsewhere.example",), issuer=authority)
+    got = acted(c, act="pair", certificate=elsewhere.pem().decode("ascii"), key=elsewhere.key_pem().decode("ascii"),
+                reached=".elsewhere.example")
+    assert got.status_code == 400 and "is not a name the library takes" in notice(got)
+    assert acted(c, act="pair", certificate=elsewhere.pem().decode("ascii"), key="x" * 9000).status_code == 400
+    huge = rsa.RSAPublicNumbers(65537, (1 << 8199) | 1).public_key()   # its size alone is judged: 8200 bits
+    with pytest.raises(installation.Refused, match="RSA of 8200 bits"):
+        installation.key_kind(huge)
+    assert installation.key_kind(rsa.RSAPublicNumbers(65537, (1 << 8191) | 1).public_key()) == "RSA 8192"
+
+
+def test_a_pair_ended_or_ending_soon_is_said_with_an_alarm_at_a_start_and_once_a_day(tmp_path, clock, authority):
+    from raqib2.server import api
+    s, tenant, application, c = single(tmp_path, Made(issuer=authority, days=10))
+    try:
+        console_ = application.console
+        console_.started = installation.Started()
+        console_.start_said()
+        timer = api.Timer(s, console_)
+        timer.tick()
+        clock.t += 3600
+        timer.tick()   # the same day: not again
+        ending = [f for f in s.findings(tenant) if f["kind"] == store.CONSOLE_ENDING]
+        assert len(ending) == 1 and ending[0]["alarm"] == 1 and "within thirty days" in ending[0]["detail"]
+        clock.t += 86400
+        timer.tick()
+        assert len([f for f in s.findings(tenant) if f["kind"] == store.CONSOLE_ENDING]) == 2
+        clock.t += 20 * 86400
+        timer.tick()
+        assert "ended at" in [f for f in s.findings(tenant) if f["kind"] == store.CONSOLE_ENDING][-1]["detail"]
+    finally:
+        s.close()
+
+
+def test_an_address_nothing_can_connect_to_is_refused_and_the_page_says_so_before_the_act(one):
+    c = one["client"]
+    assert words.ADDRESS_BEFORE in html.unescape(c.get("/installation").text)
+    group4 = str(ipaddress.IPv4Address(0xE0000001))              # a multicast group of IPv4, made as the test runs
+    group6 = str(ipaddress.IPv6Address((0xFF02 << 112) | 1))      # and one of IPv6
+    for data in (dict(listen="%s:8443" % group4), dict(listen="255.255.255.255:8443"), dict(listen="[%s]:8443" % group6),
+                 dict(listen="127.0.0.1:8443", origin="https://0.0.0.0"),
+                 dict(listen="127.0.0.1:8443", origin="https" + "://" + group4 + ":8443")):
+        got = acted(c, act="address", **data)
+        assert got.status_code == 400 and "nothing can connect to" in notice(got), data
+    elsewhere = Made(names=("elsewhere.example",))
+    got = acted(c, act="pair", certificate=elsewhere.pem().decode("ascii"), key=elsewhere.key_pem().decode("ascii"),
+                reached="0.0.0.0")
+    assert got.status_code == 400 and "nothing can connect to" in notice(got)
+
+
+def test_forget_judges_what_it_moves_and_says_it_closed_only_where_it_is(tmp_path, capsys):
+    state = tmp_path / "state"
+    state.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    os.symlink(str(elsewhere), str(state / installation.FOLDER))   # a link: nothing moved
+    assert cli.main(["server", "forget", "--state", str(state)]) == 2
+    assert "a link, or not a folder - nothing was moved" in capsys.readouterr().err
+    os.unlink(str(state / installation.FOLDER))
+    linked_state = tmp_path / "linked-state"
+    os.symlink(str(state), str(linked_state))
+    installation.settings_write(str(state), dict(installation.DEFAULT, listen="127.0.0.1:9443"))
+    assert cli.main(["server", "forget", "--state", str(linked_state)]) == 2   # the state's folder a link
+    assert os.path.isdir(str(state / installation.FOLDER))
+    os.chmod(str(state / installation.FOLDER), 0o755)
+    assert cli.main(["server", "forget", "--state", str(state)]) == 0
+    assert "NOT closed: it is open to others" in capsys.readouterr().out
+    (aside,) = [n for n in os.listdir(str(state)) if n.startswith(installation.FORGOTTEN)]
+    assert os.path.isfile(str(state / aside / installation.FORGOT_NOTE))
+    s = store.make(fx.sqlite_url(tmp_path))   # A-10: the next start writes the forgetting in the record
+    try:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", web.now())
+        application = web.app(s, started=installation.started(str(state), unit_of(), bind=Bound()),
+                              state=str(state))
+        application.console.start_said()
+        assert any("were forgotten by the server's command" in r["what"] for r in s.record(tenant))
+        assert installation.forgotten_unsaid(str(state)) == []
+    finally:
+        s.close()
+
+
+def test_one_request_waits_at_a_time_and_a_start_removes_a_pair_s_folder_no_setting_names(one):
+    c, state = one["client"], one["state"]
+    assert acted(c, act="request", names=HOST, kind="ec-p256").status_code == 200
+    first = installation.settings_read(state)["pending"]
+    got = acted(c, act="request", names=HOST, kind="ec-p256")
+    assert got.status_code == 200 and words.REQUEST_BEFORE_REMOVED in notice(got)
+    assert not os.path.lexists(installation.pair_folder(state, first))
+    stray, _path = installation.pair_new(state)   # a key written to be tried, and its act ended by a death
+    got = installation.started(state, unit_of(), bind=Bound())
+    assert got.swept == 1 and not os.path.lexists(installation.pair_folder(state, stray))
+    assert os.path.isdir(installation.pair_folder(state, installation.settings_read(state)["pending"]))
+
+
+def test_behind_a_proxy_the_confirmation_says_what_is_true_there(tmp_path, clock):
+    s, tenant, application, c = single(tmp_path, None, endpoints=1, origin="https://proxy.example",
+                                       listen=("127.0.0.1", 8443))
+    try:
+        c = TestClient(application, base_url="https://proxy.example", follow_redirects=False)
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        new = Made(names=("proxy.example",))
+        got = acted(c, act="pair", certificate=new.pem().decode("ascii"), key=new.key_pem().decode("ascii"))
+        assert got.status_code == 409 and words.pair_silence_behind(1, True) in notice(got)
+    finally:
+        s.close()
+
+
+def test_the_endpoints_are_counted_once_for_a_page(one, monkeypatch):
+    calls = []
+    real = web.Console.endpoints_counted
+    monkeypatch.setattr(web.Console, "endpoints_counted", lambda self, at: calls.append(at) or real(self, at))
+    one["client"].get("/installation")
+    assert len(calls) == 1
+    calls.clear()
+    acted(one["client"], act="address", listen="127.0.0.1:9443")
+    assert len(calls) == 2   # the page the form was read from, and the act's own page: once each
+
+
+def test_a_certificate_made_for_itself_handed_and_one_of_an_authority_after_it_clears_that_trust(tmp_path, clock,
+                                                                                                   authority):
+    own = Made()
+    s, tenant, application, c = single(tmp_path, own)
+    try:
+        assert acted(c, act="trust", trust="self").status_code == 200
+        issued = Made(issuer=authority)
+        got = acted(c, act="pair", certificate=issued.pem().decode("ascii"), key=issued.key_pem().decode("ascii"))
+        assert got.status_code == 200 and words.TRUST_SELF_CLEARED in notice(got)
+        assert installation.settings_read(str(tmp_path / "state"))["trust"] is None
+        assert machine.way_of(application.console.facts) == "store"
+        windows = machine.windows_script(HOST, 8443, application.console.facts, {
+            "name": machine.windows_name(), "digest": "0" * 64, "data": b"a bundle"}, "%s.%s" % ("0" * 32, "a" * 32))
+        assert "--system-store" in windows and "--cacert" not in windows   # after the change: no certificate named
+    finally:
+        s.close()
+
+
+def test_two_acts_at_once_are_one_after_the_other(one, monkeypatch):
+    inside, most = [], []
+    real = installation.settings_write
+
+    def slow(state, settings):
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.3)
+        inside.pop()
+        return real(state, settings)
+    monkeypatch.setattr(installation, "settings_write", slow)
+    pages = [one["client"].get("/installation") for _ in range(2)]
+    results = []
+
+    def post(page, port):
+        results.append(one["client"].post("/installation", data={"form": form_of(page), "mine": PASSWORD,
+                                                                 "act": "address",
+                                                                 "listen": "127.0.0.1:%d" % port}).status_code)
+    threads = [threading.Thread(target=post, args=(page, 9440 + n)) for n, page in enumerate(pages)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert results == [200, 200] and max(most) == 1
+
+
+def test_an_entered_operator_acts_and_a_customer_s_analyst_and_auditor_find_nothing(url, clock, capsys, tmp_path,
+                                                                                    authority):
+    from test_server_provider import act as provider_act
+    got = provider_installation(url, clock, capsys)
+    s, op, key = got["store"], got["op"], got["key"]
+    try:
+        (tmp_path / "state").mkdir()
+        got["app"].console.state = str(tmp_path / "state")
+        tenant = s.tenant_named("Alpha organisation")
+        for name, role in (("alpha-analyst", "analyst"), ("alpha-auditor", "auditor")):
+            add_account(s, tenant, name, role)
+            them = page_of(got["app"])
+            assert sign_in(them, "Alpha organisation", name).status_code == 303
+            assert them.get("/installation").status_code == 404 and them.post("/installation", data={
+                "form": "x", "act": "address"}).status_code in (403, 404)
+        inside = provider_act(op, clock, "/provider", key, act="enter", role="administrator", tenant=tenant,
+                              reason="a test of the installation's page")
+        assert inside.status_code == 303
+        done = provider_act(op, clock, "/installation", key, act="address", listen="127.0.0.1:9443")
+        assert done.status_code == 200, notice(done)
+        assert any("the address 127.0.0.1:9443" in r["what"] for r in s.installation_record())
+        assert not any("the address 127.0.0.1:9443" in r["what"] for r in s.record(tenant))   # rule 11
+    finally:
+        s.close()
+
+
+def test_a_real_start_says_in_its_log_that_the_console_s_settings_rule(tmp_path, authority, monkeypatch):
+    url = fx.sqlite_url(tmp_path)
+    s, tenant = made_store(url, monkeypatch)
+    served = Made(issuer=authority)
+    cert, key = served.files(tmp_path, "unit")
+    state = tmp_path / "state"
+    state.mkdir()
+    unit_port, port = free_port(), free_port()
+    installation.settings_write(str(state), dict(installation.DEFAULT, listen="127.0.0.1:%d" % port))
+    real = Real(tmp_path, url, ["--listen", "127.0.0.1:%d" % unit_port, "--cert", cert, "--key", key, "--state",
+                                str(state)])
+    try:
+        assert until(lambda: handshake(port, authority), 60, real.said) == served.fingerprint()
+        said = real.said()
+        assert ("the console's settings rule over the unit's arguments: %s" % words.start_rules_listen(
+            "127.0.0.1:%d" % port, "127.0.0.1:%d" % unit_port)) in said
+        assert handshake(unit_port, authority) is None   # the unit's address is not listened on
+    finally:
+        assert real.end() is not None
         s.close()

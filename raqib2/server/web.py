@@ -485,6 +485,9 @@ class Console:
         self.installation_lock = threading.Lock()
         settings = started.settings if started is not None else None
         self.trust = settings["trust"] if settings else None
+        self.authority = settings["authority"] if settings else None   # A-3: the organisation's own, where set
+        self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
+        self.ending_said = None   # A-4: when the pair in force was last said as ended or ending (the server's clock)
         self.sealer = Fernet(factor_key) if factor_key is not None else None   # A-5: the server's own key
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
@@ -1328,15 +1331,14 @@ class Console:
                     if fetch is None:   # ADR-0010 F-2: Windows - no one-line command (not measured)
                         machine_made["checks"] = words.windows_checks(machine.colons(self.facts["fingerprint"]),
                                                                       self.windows["digest"],
-                                                                      machine.way_of(self.facts) == "self")
+                                                                      machine.way_of(self.facts))
                     else:
                         machine_made.update({
                             "command": machine.command(address, self.listen[1], self.facts, script,
                                                        "%s.%s" % (seat.tenant, fetch)),
                             "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode({"address": address}),
                             "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
-                                                           self.bundle["digest"],
-                                                           machine.way_of(self.facts) == "self")})
+                                                           self.bundle["digest"], machine.way_of(self.facts))})
             elif act == "withdraw":
                 digest = field(form, "token", store.DIGEST)
                 try:
@@ -1374,7 +1376,7 @@ class Console:
         try:
             offered, machine_said = self.machine_offered(), None
             fingerprint = machine.colons(self.facts["fingerprint"])
-            way = words.machine_way(machine.way_of(self.facts) == "self")   # ADR-0013 decision 6: the trust set
+            way = words.machine_way(machine.way_of(self.facts))   # ADR-0013 decision 6, A-3: the trust set
         except machine.Refused as exc:
             offered, machine_said, fingerprint, way = [], getattr(words, exc.args[0]), None, None
         try:   # ADR-0010 F-2, F-3: Windows is offered where this console can make its script, else said why
@@ -1382,7 +1384,7 @@ class Console:
             windows_said = None
         except machine.Refused as exc:
             windows_said = getattr(words, exc.args[0])
-        windows_way = (words.MACHINE_WINDOWS_STORE if windows_said is None and machine.way_of(self.facts) != "self" else
+        windows_way = (words.MACHINE_WINDOWS_STORE if windows_said is None and machine.way_of(self.facts) == "store" else
                        None)   # G-6
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
@@ -1982,14 +1984,19 @@ class Console:
     # ADR-0013: the installation's settings on the console
 
     INSTALLATION_ACTS = ("request", "certificate", "pair", "back", "address", "trust", "restart")
+    CONFIRM_MOST = 15 * 60   # A-1: the seconds a confirmation's value is good for, from the refusal that made it
 
     def facts_read(self):
-        """ADR-0007 A-1 and ADR-0013 decision 6: what the console knows of the certificate it serves, read from its
-        file, with the trust handed to new machines that was set on the console (way), where it holds for that
-        certificate: its own certificate is handed only where it was made for itself."""
+        """ADR-0007 A-1 and ADR-0013 decision 6, A-3: what the console knows of the certificate it serves, read from
+        its file, with the trust handed to new machines that was set on the console (way), where it holds for that
+        certificate: its own certificate is handed only where it was made for itself; the organisation's authority
+        (its certificates with it) where one is set."""
         facts = machine.certificate_facts(self.cert) if self.cert else None
-        if facts is not None and self.trust in installation.TRUSTS and (self.trust == "store" or facts["self_issued"]):
-            facts["way"] = self.trust
+        if facts is not None:
+            if self.trust == "store" or (self.trust == "self" and facts["self_issued"]):
+                facts["way"] = self.trust
+            elif self.trust == "authority" and self.authority:
+                facts["way"], facts["authority"] = "authority", self.authority
         self.facts = facts
 
     def whose(self, seat):
@@ -2013,33 +2020,57 @@ class Console:
         if alone is not None:
             self.store.record_add(alone, who, what, at)
 
-    def installation_alarm(self, said, at):
-        """Decisions 5, 7: a start that fell back - a line of the log, and a finding with an alarm of the one
-        organisation's; with a provider, a line of the installation's own record that says ALARM, shown on the
-        operators' pages (no customer sees anything of it: rule 11)."""
-        LOG.error(words.LOG_START_FELL, said)
+    def installation_alarm(self, said, at, kind=None):
+        """Decisions 5, 7 and A-4: a line with an alarm - a start that fell back, or a pair in force that has ended or
+        ends soon (kind store.CONSOLE_ENDING): a line of the log, and a finding with an alarm of the one
+        organisation's; with a provider, a line of the installation's own record marked as an alarm, shown to its
+        operators (A-8: it has no findings of its own; no customer sees anything of it, rule 11)."""
+        kind = kind or store.CONSOLE
+        LOG.error(words.LOG_START_FELL if kind == store.CONSOLE else words.LOG_PAIR_ENDING, said)
         if self.store.provider() is not None:
-            self.store.installation_record_add(words.SERVER_START, words.record_start_alarm(said), at)
+            self.store.installation_record_add(words.SERVER_START, words.record_start_alarm(said) if (
+                kind == store.CONSOLE) else words.record_alarm(said), at)
             return
         alone = self.store.tenant_signing(None)
         if alone is not None:
-            self.store.console_finding(alone, said, at)
+            self.store.console_finding(alone, said, at, kind=kind)
 
     def start_said(self):
         """Decisions 5, 7 and 8, when it starts to serve: each setting of the console that rules over the unit's
-        arguments, said in the log; each fall-back, a finding with an alarm; a forgetting by the server's command, a
-        line of the record."""
+        arguments, said in the log; each fall-back, a line with an alarm; a forgetting by the server's command, a line
+        of the record; the pairs' folders no setting named, removed (A-7), said; a pair in force that has ended or ends
+        soon, said (A-4)."""
         if self.started is None:
             return
         at = now()
         for line in self.started.rules:
             LOG.info(words.LOG_START_RULES, line)
+        if self.started.swept:
+            LOG.info(words.LOG_SWEPT, self.started.swept)
         for line in self.started.fell:
             self.installation_alarm(line, at)
         if self.state:
             for name, when in installation.forgotten_unsaid(self.state):
                 self.installation_line(words.SERVER_COMMAND, words.record_forgotten(when), at)
                 installation.forgotten_said(self.state, name)
+        self.pair_ending(at)
+
+    def pair_ending(self, at, daily=False):
+        """A-4: the pair in force, where it has ended or ends within installation.ENDING_DAYS, said as a line with an
+        alarm - at a start, and while the console runs once a day at most (daily: the server's timer asks at each
+        tick). It is still served: no other is better. True where it was said."""
+        if not self.cert:
+            return False
+        t = seconds(at)
+        if daily and self.ending_said is not None and t - self.ending_said < 86400:
+            return False
+        facts = installation.facts_of(self.cert)
+        if facts is None or facts["ends"] - t > installation.ENDING_DAYS * 86400:
+            return False
+        self.ending_said = t
+        self.installation_alarm(words.pair_ending(facts["fingerprint"], facts["not_after"], facts["ends"] <= t), at,
+                                kind=store.CONSOLE_ENDING)
+        return True
 
     def endpoints_counted(self, at):
         """Decision 6: the endpoints enrolled in every organisation of the installation - organisation by
@@ -2056,6 +2087,12 @@ class Console:
             if len(listed) < store.BATCH:
                 return count
             after = listed[-1]["name"]
+
+    def endpoints_once(self, memo):
+        """A-9: the endpoints counted once for a page - memo is the request's own."""
+        if "count" not in memo:
+            memo["count"] = self.endpoints_counted(now())
+        return memo["count"]
 
     def listen_now(self):
         """The address and the port it listens on now, as ADDRESS:PORT (the unit's where it was not said)."""
@@ -2075,6 +2112,57 @@ class Console:
         if self.ending is not None:
             self.ending()
 
+    # A-1: the second confirmation, as the answer to the refusal that said its words
+
+    def confirm_value(self, seat, act, what, at=None):
+        """A value made from the act a refusal refused (act, and what it was judged on), the session's, and the time;
+        sealed by a key of this process's own."""
+        stamp = int(seconds(at or now()))
+        said = json.dumps([seat.digest, act, what, stamp], sort_keys=True).encode("utf-8")
+        return "%d.%s" % (stamp, hmac.new(self.confirm_key, said, hashlib.sha256).hexdigest())
+
+    def confirmed(self, form, seat, act, what):
+        """Whether the form carries back the value the refusal of this very act made, within CONFIRM_MOST."""
+        value = field(form, "confirm", 128)
+        stamp, dot, _mac = value.partition(".")
+        if not dot or not SEQ.match(stamp) or not 0 <= seconds(now()) - int(stamp) <= self.CONFIRM_MOST:
+            return False
+        return same(value, self.confirm_value(seat, act, what, written(int(stamp))))
+
+    def ask(self, seat, act, what, said, **kept):
+        """The refusal that asks the confirmation: its words, and the value the act must bring back (A-1)."""
+        refused = installation.Refused(said)
+        refused.status, refused.confirm = 409, dict(kept, act=act, value=self.confirm_value(seat, act, what))
+        return refused
+
+    # A-2: every trust handed since the first endpoint
+
+    def trust_entry(self):
+        """The trust handed to new machines now, as an entry (public things alone); None where no certificate is
+        served (none is handed)."""
+        if not self.facts:
+            return None
+        way = machine.way_of(self.facts)
+        pem = self.facts.get("pem") if way == "self" else self.authority if way == "authority" else None
+        return installation.entry(way, pem, now())
+
+    def trusts_handed(self, settings, count):
+        """A-2: the trusts the installation has handed to machines - those kept; where none is kept and endpoints are
+        enrolled (an installation made before this number), the unit's own certificate, as its way asks - and the one
+        handed now; each once. Empty where no endpoint is enrolled."""
+        if not count:
+            return []
+        entries = list(settings["handed"])
+        if not entries and self.unit["cert"]:
+            facts = installation.facts_of(self.unit["cert"])
+            if facts is not None:
+                entries.append(installation.entry("self" if facts["self_issued"] else "store", facts["pem"],
+                                                  words.HANDED_UNIT))
+        now_ = self.trust_entry()
+        if now_ is not None and (now_["way"], now_["pem"]) not in [(e["way"], e["pem"]) for e in entries]:
+            entries.append(now_)
+        return entries[-installation.HANDED_MOST:]
+
     def installation_page(self, request, form, seat):
         """ADR-0013: the installation's settings - whose (decision 1), the certificate both ways (2), judged (3), kept
         in the closed folder of the state (4), tried and put in force with a way back (5), what the endpoints trust
@@ -2084,7 +2172,7 @@ class Console:
         if whose is None:
             raise HTTPException(404)
         may = whose == "provider" or seat.role in CAN["installation_set"]
-        message, tone, status = None, "calm", 200
+        message, tone, status, confirm, memo = None, "calm", 200, None, {}
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             if not may:
@@ -2101,25 +2189,26 @@ class Console:
                 else:
                     with self.installation_lock:
                         try:
-                            message = self.installation_act(request, form, seat, act)
+                            message = self.installation_act(request, form, seat, act, memo)
                         except installation.Refused as exc:   # its words alone: never a key, never a library's
                             message, tone, status = str(exc), "alarm", getattr(exc, "status", 400)
+                            confirm = getattr(exc, "confirm", None)
                         except OSError as exc:
                             message, tone, status = words.installation_fault(type(exc).__name__), "alarm", 500
                         except store.StoreError:   # done, and its line in the record not written: said as such
                             message, tone, status = words.INSTALLATION_UNRECORDED, "alarm", 500
         return self.page("installation.html", seat, "installation", status, message=message, tone=tone,
-                         **self.installation_shown(whose, may))
+                         confirm=confirm, **self.installation_shown(whose, may, memo))
 
     def installation_settings(self):
         """The settings kept (installation.DEFAULT where none is); Refused where they cannot be believed."""
-        return installation.settings_read(self.state) or dict(installation.DEFAULT)
+        return installation.settings_read(self.state) or dict(installation.DEFAULT, handed=[])
 
-    def installation_act(self, request, form, seat, act):
+    def installation_act(self, request, form, seat, act, memo):
         """One act of the page, its guard passed: the words of success; installation.Refused otherwise."""
         settings = self.installation_settings()
         at = now()
-        if act == "request":   # decision 2, the first way: a key made here, and a request
+        if act == "request":   # decision 2, the first way: a key made here, and a request; A-7: one at a time
             names = installation.names_of(field(form, "names", 8192))
             kind = field(form, "kind", store.WORD)
             key, text = installation.request_made(names, kind)
@@ -2133,18 +2222,18 @@ class Console:
                 raise
             installation.pairs_swept(self.state, {settings["pair"], settings["before"], pid})
             self.installation_line(seat.account, words.record_request(names, installation.KINDS[kind]), at)
-            return words.REQUEST_MADE
+            return words.REQUEST_MADE + (" " + words.REQUEST_BEFORE_REMOVED if settings["pending"] else "")
         if act == "certificate":   # the first way's certificate, for the key made here
             pid = settings["pending"]
             if pid is None:
                 raise installation.Refused(words.REQUEST_NONE_PENDING)
             key = installation.request_key(self.state, pid)
             return self.pair_put(request, form, seat, settings, pid, pem_field(form, "certificate"), key, "kept",
-                                 "the first way: a key made here")
+                                 "the first way: a key made here", memo)
         if act == "pair":   # the second way: a certificate, its chain and its key, given
             key = installation.key_read(pem_field(form, "key"))
             return self.pair_put(request, form, seat, settings, None, pem_field(form, "certificate"), key, "new",
-                                 "the second way: given on the page")
+                                 "the second way: given on the page", memo)
         if act == "back":   # decision 5's way back: the one before in force again
             before = settings["before"]
             if before is None:
@@ -2159,11 +2248,11 @@ class Console:
                 with open(cert_path, "rb") as handle:
                     chain_data = handle.read(installation.PEM_MOST + 1)
                 with open(key_path, "rb") as handle:
-                    key = installation.key_read(handle.read(installation.PEM_MOST + 1))
+                    key = installation.key_read(handle.read(installation.KEY_PEM_MOST + 1))
             except OSError as exc:
                 raise installation.Refused(words.pair_not_loaded(type(exc).__name__)) from None
-            return self.pair_put(request, form, seat, settings, before, chain_data, key, "back", "the way back")
-        if act == "address":   # decision 7: at the next start, judged as `server run` judges
+            return self.pair_put(request, form, seat, settings, before, chain_data, key, "back", "the way back", memo)
+        if act == "address":   # decision 7: at the next start, judged as `server run` judges; A-5
             address, port = installation.listen_of(field(form, "listen", 64).strip())
             typed = field(form, "origin", 300).strip()
             origin = installation.origin_of(typed) if typed else ""
@@ -2177,41 +2266,72 @@ class Console:
             installation.settings_write(self.state, dict(settings, listen=text, listen_before=before, origin=origin))
             self.installation_line(seat.account, words.record_address(text, origin, now_text), at)
             return words.ADDRESS_DONE
-        if act == "trust":   # decision 6: what new machines are given
-            way = field(form, "trust", store.WORD)
-            if way not in installation.TRUSTS + ("",):
-                raise HTTPException(400)
-            if way == "self":
-                facts = [self.facts] + ([installation.facts_of(installation.pair_paths(self.state, settings["pair"])[0])]
-                                        if settings["pair"] else [])
-                if any(f is None or not f["self_issued"] for f in facts):
-                    raise installation.Refused(words.TRUST_SELF_NOT_ITS_OWN)
-            installation.settings_write(self.state, dict(settings, trust=way or None))
-            self.trust = way or None
-            self.facts_read()
-            self.installation_line(seat.account, words.record_trust(way or None), at)
-            return words.TRUST_SET_DONE
+        if act == "trust":   # decision 6, A-2, A-3: what new machines are given
+            return self.trust_set(form, seat, settings, at, memo)
         if not self.restarts or self.ending is None:   # decision 7: the start offered
             raise installation.Refused(words.RESTART_NOT_HERE)
         self.installation_line(seat.account, words.RECORD_RESTART, at)
         self.end_self()
         return words.RESTART_DONE
 
-    def pair_put(self, request, form, seat, settings, pid, chain_data, key, how, said):
+    def trust_set(self, form, seat, settings, at, memo):
+        """Decision 6, A-2, A-3: what new machines are given to trust the console by - set on the page. Its own
+        certificate only for one made for itself; the organisation's own authority (its certificates given here,
+        judged) only where the console's certificate - served, and in force at the next start - is one it signed.
+        With endpoints enrolled a change asks the confirmation, with their count; the trust handed before is kept."""
+        way = field(form, "trust", store.WORD)
+        if way not in installation.TRUSTS + ("",):
+            raise HTTPException(400)
+        certs = [p for p in [self.cert] + ([installation.pair_paths(self.state, settings["pair"])[0]] if (
+            settings["pair"]) else []) if p]
+        authority = None
+        if way == "self":
+            if any((installation.facts_of(p) or {}).get("self_issued") is not True for p in certs) or not certs:
+                raise installation.Refused(words.TRUST_SELF_NOT_ITS_OWN)
+        if way == "authority":
+            _given, authority = installation.authority_read(pem_field(form, "authority"), seconds(at))
+            if not certs:
+                raise installation.Refused(words.AUTHORITY_NO_CERTIFICATE)
+            for path in certs:
+                try:
+                    with open(path, "rb") as handle:
+                        chain = installation.chain_read(handle.read(installation.PEM_MOST + 1))
+                except OSError as exc:
+                    raise installation.Refused(words.pair_not_loaded(type(exc).__name__)) from None
+                names = installation.names_read(chain[0])
+                if not names or not installation.covered("authority", authority, chain, names[0], seconds(at))[0]:
+                    raise installation.Refused(words.AUTHORITY_NOT_SIGNED)
+        count = self.endpoints_once(memo)
+        kept = dict(settings, trust=way or None, authority=authority)
+        if count:   # A-2: endpoints enrolled - asked, with their count; what was handed before is kept
+            what = ["trust", way, installation.fingerprints(authority)]
+            if not self.confirmed(form, seat, "trust", what):
+                raise self.ask(seat, "trust", what, words.trust_change_asks(count, way or None), trust=way,
+                               authority=authority or "")
+            kept["handed"] = self.trusts_handed(settings, count)
+        installation.settings_write(self.state, kept)
+        self.trust, self.authority = kept["trust"], kept["authority"]
+        self.facts_read()
+        self.installation_line(seat.account, words.record_trust(way or None), at)
+        return words.TRUST_SET_DONE
+
+    def pair_put(self, request, form, seat, settings, pid, chain_data, key, how, said, memo):
         """Decisions 3 to 6: a pair - judged by cryptography; its files written whole in its closed folder (how: "new",
         a folder made for it and removed where it is refused; "kept", the certificate written beside the key made
         here, and taken away again where it is refused; "back", the one before, written already, or the unit's own);
-        tried by a handshake of the console with itself, by the name it is reached by; judged by the trust handed
-        out, the second confirmation asked where that does not cover it; and only then kept - the one in force before
-        kept, one back - and put in force: now, for new connections, where the console serves TLS; else at the next
-        start. The words of success; installation.Refused otherwise (.status 409 where the confirmation is asked)."""
+        tried by a handshake of the console with itself, by the name it is reached by; under the organisation's
+        authority, where that is the trust handed, one it signed (A-3); judged by every trust handed since the first
+        endpoint (A-2), the second confirmation asked where one does not cover it and taken only as the answer to
+        that refusal (A-1); and only then kept - the one in force before kept, one back - and put in force: now, for
+        new connections, where the console serves TLS; else at the next start. The words of success;
+        installation.Refused otherwise (.status 409, with .confirm, where the confirmation is asked)."""
         at = seconds(now())
         facts = installation.judged(chain_data, key, at)
         chain = installation.chain_read(chain_data)
-        written = None
+        written_ = None
         if how == "new":
             pid, folder = installation.pair_new(self.state)
-            written = ("folder", pid)
+            written_ = ("folder", pid)
         try:
             if how == "back" and pid == installation.UNIT:
                 cert_path, key_path = self.unit["cert"], self.unit["key"]
@@ -2221,23 +2341,29 @@ class Console:
                 installation.write(key_path, installation.key_pem(key))
             if how in ("new", "kept"):
                 installation.write(cert_path, installation.chain_pem(chain))
-                written = written or ("cert", cert_path)
+                written_ = written_ or ("cert", cert_path)
             made, name = self.pair_tried(request, form, cert_path, key_path, chain)
-            silence = self.pair_trusted(form, chain, name, at)
+            if settings["trust"] == "authority" and not installation.covered(
+                    "authority", settings["authority"], chain, name, at)[0]:
+                raise installation.Refused(words.PAIR_NOT_UNDER_AUTHORITY)
+            count = self.endpoints_once(memo)
+            silence = self.pair_trusted(form, seat, how, chain, name, at, settings, count)
             in_force = settings["pair"] or (installation.UNIT if self.unit["cert"] else None)
             kept = dict(settings, pair=None if pid == installation.UNIT else pid,
                         before=in_force if in_force != pid else settings["before"],
                         pending=None if settings["pending"] == pid else settings["pending"])
+            if count:   # A-2: what was handed until now is kept, to judge every certificate after
+                kept["handed"] = self.trusts_handed(settings, count)
             cleared = kept["trust"] == "self" and not facts["self_issued"]
             if cleared:
                 kept["trust"] = None
             installation.settings_write(self.state, kept)
         except BaseException:
-            if written is not None and written[0] == "folder":
-                installation.pair_removed(self.state, written[1])
-            elif written is not None:
+            if written_ is not None and written_[0] == "folder":
+                installation.pair_removed(self.state, written_[1])
+            elif written_ is not None:
                 try:
-                    os.unlink(written[1])
+                    os.unlink(written_[1])
                 except OSError:
                     pass
             raise
@@ -2255,8 +2381,9 @@ class Console:
 
     def pair_tried(self, request, form, cert_path, key_path, chain):
         """Decision 5 and decision 3's rule of the name: the pair loaded from its files and tried by a handshake with
-        itself by the host the browser reached the console by; where the certificate does not name it, by the name
-        the administrator said in words. (the context, the name it was tried by)."""
+        itself by the host the browser reached the console by; where the certificate does not name it (or the
+        library takes it as no server's name), by the name the administrator said in words - one that can be reached
+        (A-5). (the context, the name it was tried by)."""
         made = installation.context(cert_path, key_path)
         anchor = installation.chain_pem(chain[-1:]).decode("ascii")
         host = self.reached_host(request)
@@ -2265,10 +2392,11 @@ class Console:
             installation.tried(made, anchor, host)
             return made, host
         except installation.Refused as exc:
-            if getattr(exc, "kind", None) != "name":
+            if getattr(exc, "kind", None) not in ("name", "badname"):
                 raise
             if not reached:
                 raise installation.Refused(words.pair_names_not_host(host, installation.names_read(chain[0]))) from None
+        installation.reachable(reached)
         try:
             installation.tried(made, anchor, reached)
         except installation.Refused as exc:
@@ -2277,37 +2405,43 @@ class Console:
             raise
         return made, reached
 
-    def pair_trusted(self, form, chain, name, at):
-        """Decision 6: whether the trust handed to the endpoints covers the new certificate - and it names every name
-        the certificate served now names; where not, the second confirmation, in words, is asked (Refused, 409) unless
-        it was given. Returns whether it was given (silence)."""
-        way = machine.way_of(self.facts) if self.facts else None
-        if way is None:
-            ok, judged_ = False, words.TRUST_SELF_NONE
-        else:
-            ok, judged_ = installation.covered(way, self.facts.get("pem"), chain, name, at)
+    def pair_trusted(self, form, seat, act, chain, name, at, settings, count):
+        """Decision 6, A-1, A-2, A-8: whether every trust handed since the first endpoint covers the new certificate,
+        and it names every name the certificate served now names; where not - or where the console serves no
+        certificate now (behind its proxy, or on loopback alone), said as what is true there - the second confirmation
+        is asked, in words, by a refusal whose value the act must bring back. With no endpoint enrolled nothing is
+        asked. Returns whether it was confirmed."""
+        if not count:
+            return False
+        uncovered = []
+        for handed in self.trusts_handed(settings, count):
+            ok, judged_ = installation.covered(handed["way"], handed["pem"], chain, name, at)
+            if not ok and judged_ not in uncovered:
+                uncovered.append(judged_)
         held = {n.lower() for n in installation.names_read(chain[0])}
         dropped = [n for n in (self.facts or {}).get("names", []) if n.lower() not in held]
-        if ok and not dropped:
+        behind = self.serving is None or self.origin is not None
+        if not uncovered and not dropped and not behind:
             return False
-        if field(form, "silence", 16) != "accepted":
-            refused = installation.Refused(words.pair_silence(self.endpoints_counted(now()), judged_, dropped))
-            refused.status = 409
-            raise refused
-        return True
+        what = [installation.fingerprint(chain[0]), name, uncovered, dropped, behind]
+        if self.confirmed(form, seat, act, what):
+            return True
+        said = (words.pair_silence_behind(count, self.origin is not None) if behind else
+                words.pair_silence(count, "; ".join(uncovered) or words.TRUST_COVERED, dropped))
+        raise self.ask(seat, act, what, said, certificate=installation.chain_pem(chain).decode("ascii"), reached=name)
 
-    def installation_shown(self, whose, may):
+    def installation_shown(self, whose, may, memo):
         """What the page shows: whose, the certificate served now and where it comes from, the one before, a request
-        waiting for its certificate, what rules at the next start, the address, the proxy, the trust handed out with
-        the endpoints' count (decision 6, before any act), and what this start fell back from."""
-        at = now()
+        waiting for its certificate, what rules at the next start, the address, the proxy, the trust handed out now
+        and before with the endpoints' count (decision 6, before any act; counted once, A-9), and what this start
+        fell back from."""
         settings, unread = None, None
         if self.state is not None:
             try:
                 settings = self.installation_settings()
             except (installation.Refused, OSError) as exc:
                 unread = str(exc) if isinstance(exc, installation.Refused) else type(exc).__name__
-        s = settings or installation.DEFAULT
+        s = settings or dict(installation.DEFAULT, handed=[])
         pending = None
         if s["pending"]:
             try:
@@ -2326,12 +2460,14 @@ class Console:
         if s["pair"] and (not self.cert or installation.pair_paths(self.state, s["pair"])[0] != self.cert):
             next_pair = installation.facts_of(installation.pair_paths(self.state, s["pair"])[0])
         way = machine.way_of(self.facts) if self.facts else None
+        count = self.endpoints_once(memo)
+        handed = [installation.entry_shown(e) for e in self.trusts_handed(s, count)]
         return {"whose": whose, "may": may, "state": self.state is not None, "restarts": self.restarts,
                 "served": served, "source": "console" if self.cert and self.cert != self.unit["cert"] else "unit",
                 "before": before, "has_before": s["before"] is not None, "pending": pending, "next_pair": next_pair,
                 "listen_now": self.listen_now(), "listen_set": s["listen"],
                 "origin_now": self.origin, "origin_set": s["origin"], "unit": self.unit, "trust": s["trust"],
-                "way": way, "count": self.endpoints_counted(at), "unread": unread,
+                "way": way, "count": count, "unread": unread, "handed": handed,
                 "fell": self.started.fell if self.started else [], "rules": self.started.rules if self.started else [],
                 "kinds": installation.KINDS, "trusts": installation.TRUSTS}
 

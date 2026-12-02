@@ -724,7 +724,10 @@ EOF
             || fail "raqib2-server.service is not active: journalctl -u raqib2-server.service says why"
         say "raqib2-server.service is enabled and active"
     fi
-    if [ -n "$origin" ]; then
+    if [ -e "$state/console/settings.json" ] || [ -L "$state/console/settings.json" ]; then
+        # ADR-0013 A-8: the console's own settings rule over this unit's: its address and its certificate are theirs
+        say "the console: its address and its certificate are the ones set on its own page (Installation), which rule over what this unit gives it, and its log says them at each start; give each endpoint the trust that page says, not this unit's certificate"
+    elif [ -n "$origin" ]; then
         say "the console: $origin (the organisation's proxy, in front of http://$listen/ on this machine)"
     elif [ -n "$made_for" ]; then
         port=${listen##*:}

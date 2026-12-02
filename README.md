@@ -288,19 +288,29 @@ provider).
   console serves TLS already (uvicorn is given the console's own context, which chooses the pair in force for each new
   connection); else at the next start.
 - What the endpoints trust: before the act the page says how many endpoints are enrolled and what new machines are
-  given (the console's own certificate, pinned, or each machine's own store), and judges the new certificate by it
-  (by the certificate served, or by this server's own store of authorities, standing in for each endpoint's); where it
-  does not cover it, a second confirmation says in words that every endpoint will be silent until it is given the new
-  trust on its own machine. The console sends no trust to an endpoint.
+  given - the console's own certificate, pinned; each machine's own store; or the organisation's own authority, its
+  certificates given on the page, judged (an authority's, holding now) and handed by the Linux and the Windows scripts
+  as the file the agent trusts the console by, the console's certificate then one it signed (Amendment A-3). Every
+  trust handed since the first endpoint is kept (public things alone; an installation of an earlier number counts its
+  unit's certificate as handed), and a new certificate is judged by each of them (by the certificate handed, the
+  authority, or this server's own store of authorities standing in for each endpoint's). Where one does not cover
+  it, or the console serves none now, the act is refused with words that say what follows, and a value: the act is
+  done only when that value comes back with it (A-1). A change of what new machines are given, with endpoints
+  enrolled, asks the same way, with their count. The console sends no trust to an endpoint.
+- What the library cannot read is refused with its reason; an RSA key is of 2048 to 8192 bits; a pair in force that
+  has ended or ends within thirty days is said with an alarm at a start and once a day (A-4). An address nothing can
+  connect to (multicast, broadcast, the unspecified one as a place to reach) is refused (A-5). One request for a
+  certificate waits at a time; a pair's folder no setting names is removed at a start (A-7).
 - The address, the port and the proxy are judged as `server run` judges them and take force at the next start, which
   the page offers: the service ends itself with code 75 and its unit starts it again (`--unit-restarts`). At a start
   the console's settings rule over the unit's arguments, said in its log; a pair that cannot be loaded falls back to
   the one before and then to the unit's own, an address that cannot be listened on to the one before and then to the
   unit's: each fall-back a finding with an alarm (with a provider, a line of the installation's record its operators
   read).
-- The shell's way back, needing no page: `raqib2 server forget --state /var/lib/raqib2` puts the settings made on the
-  console aside, closed as they were; at the next start the unit's arguments rule, and that start writes it in the
-  record. A console started by the unit of an earlier install (no `--state`) starts as before and says on the page
+- The shell's way back, needing no page: `raqib2 server forget --state /var/lib/raqib2` judges the state's folder and
+  the console's (folders, no link, the console's of the state's user) and puts the settings made on the console
+  aside, saying whether the folder is closed; at the next start the unit's arguments rule, and that start writes it
+  in the record. A console started by the unit of an earlier install (no `--state`) starts as before and says on the page
   that nothing can be set there.
 
 Measured by the tests, on loopback, with a real `server run`: a certificate changed while the console serves and the

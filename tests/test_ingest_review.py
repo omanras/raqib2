@@ -409,7 +409,7 @@ def test_making_a_token_asks_the_administrator_s_own_password_and_the_list_is_pa
 def test_the_agent_says_each_fault_in_its_own_words_and_checks_what_the_server_bounds(alpha, clock):
     _g, token = make_token(alpha["client"])
     one, _e = enrolled(alpha["tmp"], alpha["app"], token)
-    for kw, match in (({"policy": "p" * 65}, "--policy"), ({"blind": ["a\tb"]}, "--blind"),
+    for kw, match in (({"policy": "p" * 65}, "the policy's word"), ({"blind": ["a\tb"]}, "--blind"),
                       ({"blind": ["b"] * 65}, "--blind"), ({"beat": 9}, "--beat")):
         before = len(one.transport.said)
         with pytest.raises(agent.Fault, match=match):

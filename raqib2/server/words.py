@@ -433,9 +433,9 @@ REACHED_BY_LOOPBACK = ("This page was reached by a loopback address: open the co
 HOST_NOT_TAKEN = ("This page was reached by a name that is not a name of a machine or an address: no script is made.")
 
 
-def machine_checks(fingerprint, digest, self_issued):
+def machine_checks(fingerprint, digest, way):
     return ("The script refuses the console unless its certificate's SHA-256 fingerprint is %s, and the endpoint's "
-            "bundle unless its SHA-256 is %s. %s" % (fingerprint, digest, machine_way(self_issued)))
+            "bundle unless its SHA-256 is %s. %s" % (fingerprint, digest, machine_way(way)))
 
 
 def record_machine_token(mark, system, address):
@@ -494,8 +494,13 @@ DEVICE_YES = "yes"
 DEVICE_NO = "no"
 
 
-def machine_way(self_issued):
-    if self_issued:
+def machine_way(way):
+    """The trust handed to new machines (ADR-0007 A-3; ADR-0013 decision 6, A-3): True or "self", "authority", else
+    each machine's own store."""
+    if way == "authority":
+        return ("New machines are given the organisation's own authority: the script checks the console by it, by "
+                "its name and by its fingerprint, and hands it to the agent, which verifies the console by it alone.")
+    if way is True or way == "self":
         return ("The certificate this console serves is its own, made for itself: the script checks it by its "
                 "fingerprint alone, and hands it to the agent, which verifies the console by it alone.")
     return ("New machines are given no certificate: the script checks the console by that machine's own store of "
@@ -557,7 +562,11 @@ MACHINE_WINDOWS_MEASURED = ("No one-line command is given for Windows: a command
 
 
 def windows_checks(fingerprint, digest, self_issued=True):
-    if self_issued:
+    if self_issued == "authority":   # ADR-0013 A-3
+        return ("The script names the organisation's own authority to the system's curl as the one it trusts (the "
+                "console's certificate's SHA-256 fingerprint %s), and refuses the Windows bundle unless its SHA-256 is "
+                "%s." % (fingerprint, digest))
+    if self_issued is True or self_issued == "self":
         return ("The script names this console's certificate to the system's curl as the one certificate it trusts "
                 "(its SHA-256 fingerprint %s), and refuses the Windows bundle unless its SHA-256 is %s." % (
                     fingerprint, digest))
@@ -1309,8 +1318,9 @@ REQUEST_KIND = "The key"
 REQUEST_MAKE = "Make the key and the request"
 REQUEST_PENDING = "A request waits for its certificate, for the names"
 REQUEST_TEXT = "The request (PEM), to take to the organisation's authority"
-REQUEST_MADE = ("A key is made and kept on this server, never shown; its request is below. A request made before, and "
-                "its key, were set aside.")
+REQUEST_MADE = "A key is made and kept on this server, never shown; its request is below."
+REQUEST_BEFORE_REMOVED = ("The request made before, and its key, were removed (one request waits at a time): a "
+                          "certificate signed for it can no longer be taken.")
 REQUEST_NONE_PENDING = "No request waits for its certificate: make one first."
 CERTIFICATE_BRING = "The certificate the authority gave, and its chain (PEM, the console's first)"
 CERTIFICATE_TAKE = "Take the certificate"
@@ -1324,7 +1334,8 @@ PAIR_BACK_NONE = "No certificate before is kept: there is no way back on the pag
 PAIR_SILENCE = "I confirm what follows where the trust handed out does not cover the new certificate:"
 TRUST_HANDED = "What new machines are given to trust this console by"
 TRUST_WAYS = {"self": "this console's own certificate, pinned and handed to each machine (a certificate made for itself)",
-              "store": "each machine's own store of authorities: no certificate is handed"}
+              "store": "each machine's own store of authorities: no certificate is handed",
+              "authority": "the organisation's own authority, its certificates given here and handed to each machine"}
 TRUST_DERIVED = "(not set here: as the certificate served asks)"
 TRUST_SET = "Set what new machines are given"
 TRUST_CLEAR = "as the certificate served asks"
@@ -1607,3 +1618,97 @@ def address_held(count):
 LOG_START_UNSAID = "ALARM: what the start fell back from could not be written in the store (%s): the log above says it"
 INSTALLATION_UNRECORDED = ("The act may have been done, and its line in the record could not be written: the database "
                            "did not take it. This page says what is in force now.")
+
+
+# --- ADR-0013 Amendment A -------------------------------------------------------------------------------------------
+TITLES["installation"] = "The installation"
+LOG_PAIR_ENDING = "ALARM: the console's certificate in force: %s"
+LOG_SWEPT = "a start removed %d folder(s) of pairs no setting named: keys written to be tried, and refused (A-7)"
+HANDED_UNIT = "the unit's own"
+TRUST_COVERED = "every trust handed covers it"
+TRUST_AUTHORITY_JUDGED = "judged by the organisation's own authority handed to the machines"
+TRUST_AUTHORITY_NONE = "the organisation's authority handed could not be read"
+TRUSTS_HANDED = ("What the machines were handed, since the first endpoint (each a new certificate is judged by; this "
+                 "server's own store stands in for each machine's own):")
+TRUSTS_HANDED_NONE = "No endpoint is enrolled: no machine holds anything of this console's."
+PAIR_NOT_UNDER_AUTHORITY = ("Refused: the trust handed to new machines is the organisation's own authority, and this "
+                            "certificate is not one it signed; nothing was kept. Set another trust first.")
+AUTHORITY_NONE = "Give the organisation's authority's certificate (PEM); nothing was changed."
+AUTHORITY_NOT_READ = "The authority's certificates could not be read as certificates in PEM; nothing was changed."
+AUTHORITY_NO_CERTIFICATE = ("Refused: this console has no certificate of its own for the authority to have signed; "
+                            "nothing was changed.")
+AUTHORITY_NOT_SIGNED = ("Refused: the console's certificate - served now, or in force at the next start - is not one "
+                        "this authority signed, for its name; nothing was changed.")
+TRUST_AUTHORITY_FIELD = ("The organisation's own authority (PEM: its certificate, or several), where that is what new "
+                         "machines are given")
+CONFIRM_SAID = "The act asks your confirmation, above. Give it here, with the same values:"
+CONFIRM_KEY_AGAIN = "Its key again (PEM, never shown back)"
+CONFIRM_GO = "Confirm, and go on"
+ADDRESS_BEFORE = ("Before the act: an address that can be listened on may still not be reached by anything; a wrong "
+                  "proxy's address refuses every post of every page of this console (its Origin is not this one's). "
+                  "The shell's way back is named below.")
+INSTALLATION_START_FELL_RECORD = ("At this start the console could not take all of its settings, and fell back - each "
+                                  "also a line of the installation's record marked as an alarm (a provider's "
+                                  "installation has no findings of its own):")
+FINDING_KINDS["console certificate ending"] = "the console's certificate in force ended, or ending soon"
+
+
+def pair_ending(fingerprint, not_after, ended):
+    """A-4: the pair in force ended, or ending within thirty days: still served, since no other is better."""
+    if ended:
+        return ("the certificate in force (SHA-256 %s) ended at %s: every endpoint and browser refuses it; it is still "
+                "served, since no other is better - set another on the Installation page" % (fingerprint, not_after))
+    return ("the certificate in force (SHA-256 %s) ends at %s, within thirty days: set another on the Installation "
+            "page before then" % (fingerprint, not_after))
+
+
+def record_alarm(said):
+    return "ALARM: %s" % said
+
+
+def trust_change_asks(count, way):
+    return ("What new machines are given to trust this console by changes to %s. The %d endpoints enrolled keep what "
+            "they were given when each was installed; every certificate after is judged by that as well as by this. "
+            "Nothing was changed: confirm it below to go on." % (TRUST_WAYS[way] if way else TRUST_CLEAR, count))
+
+
+def pair_silence_behind(count, proxy):
+    """A-8: where the console serves no certificate now - behind its proxy, or on loopback alone."""
+    where = ("behind the organisation's proxy, which holds the certificate the %d endpoints and every browser are "
+             "served" % count) if proxy else "on loopback alone, with no certificate"
+    return ("This console serves no certificate now: it stands %s. This certificate is kept and served only once that "
+            "changes - then every endpoint must be given what it trusts this one by, on its own machine (raqib2 agent "
+            "server --server URL --ca FILE) or by installing it again, and until then each will be shown silent. "
+            "Nothing was kept: confirm it below to go on." % where)
+
+
+def pair_not_read(what, kind):
+    return "The certificate could not be read: %s (%s); nothing was kept." % (what, kind)
+
+
+def name_not_taken(name):
+    return ("%r is not a name the library takes as a server's (an empty host, a leading dot, a label over 63 "
+            "characters); nothing was kept." % name)
+
+
+def unreachable(address):
+    return ("%s is an address nothing can connect to (multicast, broadcast, or the unspecified one given as a place to "
+            "reach); nothing was changed." % address)
+
+
+def authority_most(most):
+    return "The organisation's authority: one certificate to %d; nothing was changed." % most
+
+
+def authority_not_one(place):
+    return ("The certificate at place %d is not an authority's (its basic constraints do not say so); nothing was "
+            "changed." % place)
+
+
+def authority_not_now(place, when):
+    return "The authority's certificate at place %d does not hold now (it holds until %s); nothing was changed." % (
+        place, when)
+
+
+def forget_refused(path, why):
+    return "%s: %s - nothing was moved" % (path, why)

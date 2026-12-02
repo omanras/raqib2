@@ -184,6 +184,7 @@ WAITING = "not enrolled: the service runs the engine's watch and waits to be enr
 POLICY_GIVEN = ("the service says the word of the policy this endpoint holds, taken from its console (ADR-0012); a "
                 "word is not given to it (ADR-0013 decision 9)")
 FAULT_FIRST, FAULT_MOST = 30, 3600   # ADR-0012 C-8: the waits before a policy not taken for a fault is tried again
+FAULTS_MOST = 16                     # E-4: the words whose fault's wait is kept, each its own
 REFUSAL_EVERY = 60                 # C-6: seconds between two lines of the record of refusals, at least
 TAKEN_EVERY = 60                   # C-6: seconds between two policies taken, at least
 POLICY_STOP = ("the policy's own stop: the engine's watch was stopped at %s to take the policy %s (it held %s), and "
@@ -547,6 +548,9 @@ class Supervisor:
         self.policy_down, self.catalog_said, self.record_fault, self.fault = None, None, None, None
         self.force_beat, self.policy_said_last, self.off_read, self.taken_mono = False, None, (None, []), None
         self.refusal_line_at, self.refusals_unwritten, self.refusal_pending = None, 0, None   # C-6
+        # ADR-0012 E-1: the engine's folder not the service's, said once while it stands; E-3: a line owed for a
+        # placing completed, carried through a return to the catalog; E-4: the waits after a fault, each word's own
+        self.folder_wrong, self.owed, self.faults = None, None, {}
         self.load_policy()
 
     # what it says
@@ -630,7 +634,16 @@ class Supervisor:
 
     def record_pending(self):
         """C-6: the line of the endpoint's record a placing completed is to have, written where it was not yet -
-        whatever died between; a line that could not be written is written at the next chance (every look)."""
+        whatever died between; a line that could not be written is written at the next chance (every look). E-3: a
+        line carried through a return to the catalog (self.owed) is written first."""
+        if self.owed is not None:
+            try:
+                policies.record(self.home, *self.owed)
+            except (OSError, agent.Fault) as exc:
+                self.record_fault = policies.cut("the endpoint's own record of its policies could not be written (%s): "
+                                                 "it is written at the next chance" % exc, agent.NAME)
+                return
+            self.owed, self.record_fault = None, None
         held = self.held
         if held["recorded"] or held["placing"] is not None or held["why"] is None:
             return
@@ -654,18 +667,22 @@ class Supervisor:
         self.refusal_written(was, word, why, agent.written(self.now()), self.refusals_unwritten)
 
     def refusal_written(self, was, word, why, at, more):
+        said = why
         if more:
-            why = "%s; and %d refusals more since the line before, counted here and not written one by one" % (
+            said = "%s; and %d refusals more since the line before, counted here and not written one by one" % (
                 why, more)
         try:
-            policies.record(self.home, at, was, word, False, why)
+            policies.record(self.home, at, was, word, False, said)
         except (OSError, agent.Fault) as exc:
             self.record_fault = policies.cut("the endpoint's own record of its policies could not be written (%s): "
                                              "it is written at the next chance" % exc, agent.NAME)
-            self.refusal_pending, self.refusals_unwritten = (was, word, why, at), max(more, 1)
+            # E-3: kept as it was given - its words, and the refusals it stands for (itself and those counted) - so
+            # that the count is said once, when it is written
+            self.refusal_pending, self.refusals_unwritten = (was, word, why, at), more + 1
             return
         self.refusal_line_at, self.refusals_unwritten, self.refusal_pending = self.mono(), 0, None
-        self.record_fault = None
+        if self.owed is None:   # E-3: a line owed and carried is still said until it is written
+            self.record_fault = None
 
     def refusals_flush(self):
         """C-6: the latest refusal not yet written, written once a minute is past since the line before."""
@@ -677,10 +694,14 @@ class Supervisor:
     def policy_fault(self, word, words):
         """C-8: a fault of the endpoint's own or of the road - said as what it is, never as its engine's refusal, and
         tried again at growing waits (FAULT_FIRST doubled, at most FAULT_MOST)."""
-        count = self.fault["count"] + 1 if self.fault is not None else 1
+        before = self.faults.get(word)
+        count = before["count"] + 1 if before is not None else 1
         wait = min(FAULT_MOST, FAULT_FIRST * 2 ** min(count - 1, 12))
         self.fault = {"word": word, "count": count, "next": self.mono() + wait, "words": policies.cut(
             "the policy %s could not be taken now: %s; it is tried again in %d s" % (word, words, wait), agent.NAME)}
+        self.faults[word] = self.fault   # E-4: each word's own wait; at most FAULTS_MOST words kept, the newest
+        while len(self.faults) > FAULTS_MOST:
+            self.faults.pop(next(iter(self.faults)))
         self.say(self.fault["words"])
 
     def to_catalog(self, word, why):
@@ -688,7 +709,17 @@ class Supervisor:
         no added rule, the folders of a placing removed), none held, and the watch then started: said in what the
         endpoint cannot see, in its record and as a refusal (one that does not stand), and the group's policy is
         taken anew as any other, after the wait of a fault (C-8). Each time it is found."""
-        left = policies.catalog_home(engine_home(self.home))
+        if self.held["placing"] is None and not self.held["recorded"] and self.held["why"] is not None:
+            self.record_pending()   # E-3: a line owed for a placing completed is written now, or carried
+            if not self.held["recorded"]:
+                held = self.held
+                self.owed = (held["taken"] or agent.written(self.now()), held["was"] or policies.NONE, held["word"],
+                             True, held["why"])
+        keep = os.path.basename(self.judging.folder) if self.judging is not None else None   # E-1: left running
+        left, linked = policies.catalog_home(engine_home(self.home), keep=keep)
+        if linked is not None:
+            why = "%s; %s" % (why, linked)
+            self.say(linked)
         if left is not None:
             why = "%s; NOT removed from the engine's home: %s" % (why, left)
         try:
@@ -730,6 +761,7 @@ class Supervisor:
             return False
         self.held, self.catalog_said, self.fault, self.taken_mono = dict(self.held, placing=None), None, None, (
             self.mono())
+        self.faults.pop(self.held["word"], None)
         left = policies.removed_folder(folder)
         if left is not None:
             self.say("the judging's folder %s could NOT be removed (%s)" % (folder, left))
@@ -753,11 +785,38 @@ class Supervisor:
                                               "of the policy %s: changed by another (%s)" % (
                                                   self.word_held(), "its files differ" if len(found) == 64 else found))
 
+    def folder_judged(self):
+        """ADR-0012 E-1: the engine's folder (.raqib) - where it is a folder, not a link - judged as the agent's other
+        files are; one not the service's, or open to others, is said once as what it is and stands - no policy is
+        taken while it does, and it is not said again at every start. True where it is well (or not there)."""
+        target = os.path.join(engine_home(self.home), policies.RAQIB_DIR)
+        try:
+            st = os.lstat(target)
+        except OSError:
+            st = None
+        if st is None or policies.is_link(st):
+            self.folder_wrong = None
+            return True
+        try:
+            agent.judged(target, 0o755, secret=False)
+        except (agent.Fault, OSError) as exc:
+            words = policies.cut("no policy is taken while the engine's folder is not this service's own, or is "
+                                 "open to others: %s (%s)" % (target, exc), agent.NAME)
+            if words != self.folder_wrong:
+                self.say(words)
+                self.folder_wrong = words
+            return False
+        self.folder_wrong = None
+        return True
+
     def may_start(self):
         """Decision 7, C-4: before every start of the watch - the held file read again and believed, a placing begun
         completed, the engine's home held to what was placed; where any is not, the home is brought to the catalog
-        as it comes. The watch then starts, always: every rule of the catalog judging is not half a policy."""
+        as it comes. The watch then starts, always: every rule of the catalog judging is not half a policy. E-1: an
+        engine's folder not the service's is said once, and stands."""
         self.load_policy()
+        if not self.folder_judged():
+            return True
         if self.unbelieved is not None:
             self.to_catalog(policies.word_in(self.home), "the file of the policy held could not be believed: %s" %
                             self.unbelieved)
@@ -840,16 +899,20 @@ class Supervisor:
         word = self.answered
         if word is None or self.judging is not None or self.stopping or self.held["placing"] is not None:
             return
+        if not self.folder_judged():   # E-1: no policy is taken while the engine's folder is not the service's
+            return
         if word == self.word_held() and self.unbelieved is None:
             if self.held["refused"] is not None and self.held_written(dict(self.held, refused=None)):
                 self.force_beat = True   # its group holds what it holds again: no refusal stands
             self.catalog_said, self.fault = None, None
+            self.faults.pop(word, None)
             return
         refused = self.held["refused"]
         if refused is not None and refused["stands"] and refused["policy"] == word and (
                 refused["engine"] == str(self.version_of())):
             return
-        if self.fault is not None and self.mono() < self.fault["next"]:
+        fault = self.faults.get(word)   # E-4: this word's own wait
+        if fault is not None and self.mono() < fault["next"]:
             return
         if self.floor() is not None:
             return
@@ -933,10 +996,15 @@ class Supervisor:
             policies.judged_tree(staged)
             if policies.digest_of(staged) != got["digest"]:
                 raise OSError("its folder no longer holds what its engine judged")
-            policies.held_bytes(held)   # C-5: a document that could not be held is not taken
         except (OSError, ValueError, agent.Fault) as exc:
             policies.removed_folder(folder)
             self.policy_fault(word, str(exc))
+            return
+        try:
+            policies.held_bytes(held)   # C-5: a document that could not be held is not taken
+        except ValueError as exc:       # E-4: a property of the document - a refusal that stands for its word
+            policies.removed_folder(folder)
+            self.refuse(word, [str(exc)])
             return
         if self.child is not None and self.child.poll() is not None:   # C-7: an end found here is a death
             self.died(self.child.returncode, max(0, int(self.mono() - self.started)))
@@ -976,6 +1044,7 @@ class Supervisor:
         if not self.held_written(dict(self.held, refused=refused)):
             self.held = dict(self.held, refused=refused)
         self.fault = None
+        self.faults.pop(word, None)
         self.recorded_refusal(self.word_held(), word, "refused: %s" % why)
         self.force_beat = True
         self.say("the policy %s is refused by this endpoint, which holds %s: %s" % (word, self.word_held(), why))
@@ -1155,7 +1224,8 @@ class Supervisor:
                 :agent.NAME])
         if self.not_pin:
             blind.append(self.not_pin[:agent.NAME])
-        for words in (self.catalog_said, self.fault and self.fault["words"], self.record_fault, self.floor()):
+        for words in (self.catalog_said, self.fault and self.fault["words"], self.record_fault, self.floor(),
+                      self.folder_wrong):   # ADR-0012 E-1: said while it stands
             if words:   # ADR-0012 C-4, C-6, C-8: the policy's own words
                 blind.append(words[:agent.NAME])
         return blind

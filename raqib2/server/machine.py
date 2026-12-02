@@ -43,11 +43,13 @@ HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 VERSION = re.compile(r"[0-9][0-9A-Za-z.+]{0,40}\Z")
 FETCH_KEY = re.compile(r"[0-9a-f]{32}\.[A-Za-z0-9_-]{32,64}\Z")
 LOOPBACK_NAMES = ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback")
-WAYS = ("self", "store")                  # A-3: by the certificate alone, or by the machine's own store
+WAYS = ("self", "store", "authority")     # A-3: by the certificate alone, or by the machine's own store; ADR-0013 A-3:
+                                          # or by the organisation's own authority, handed as the self-made one is
 CERTIFICATE_MOST = 1024 * 1024
 BUNDLE_MOST = 256 * 1024 * 1024           # the most a bundle may be, read once at the console's start
 SCRIPT_MOST = 64 * 1024
 SAN = b"\x55\x1d\x11"                     # the OID of subjectAltName (id-ce, its seventeenth)
+AUTHORITIES_MOST = 8                      # ADR-0013 A-3: the organisation's authority's certificates handed at most
 
 # The fetch, run by the system's own python3 (-I, a clean environment). No single quote stands in it: the script
 # holds it between single quotes. Its codes: 3 the console refused (its certificate), 4 the bundle refused, 5 the
@@ -58,6 +60,8 @@ host, port, pin, digest, size, way, token_file, cert_out, bundle_out = sys.argv[
 size = int(size)
 if way == "store":
     context = ssl.create_default_context()
+elif way == "authority":
+    context = ssl.create_default_context(cafile=cert_out)
 else:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
@@ -149,6 +153,7 @@ DIGEST='@@DIGEST@@'
 SIZE='@@SIZE@@'
 BUNDLE='@@BUNDLE@@'
 WAY='@@WAY@@'
+AUTHORITY='@@AUTHORITY@@'
 FETCH='@@FETCH@@'
 
 me="raqib2 add-machine"
@@ -238,6 +243,9 @@ main() {
 
     if [ "$WAY" = store ]; then
         say "the console: $SERVER; it is checked by this machine's own store and by the fingerprint written here"
+    elif [ "$WAY" = authority ]; then
+        printf '%s\n' "$AUTHORITY" > "$work/console.crt"
+        say "the console: $SERVER; it is checked by the organisation's own authority written here, its name, and the fingerprint written here"
     else
         say "the console: $SERVER; its certificate, made for itself, is checked by the fingerprint written here"
     fi
@@ -268,6 +276,9 @@ main() {
     if [ "$WAY" = self ]; then
         set -- "$@" --ca "$work/console.crt"
         say "the agent verifies the console by its certificate alone, the one checked here"
+    elif [ "$WAY" = authority ]; then
+        set -- "$@" --ca "$work/console.crt"
+        say "the agent verifies the console by the organisation's own authority, the one written here"
     else
         set -- "$@" --system-store
         say "the agent verifies the console by this machine's own store, as was done here; a certificate an earlier install kept is removed"
@@ -453,18 +464,62 @@ def make(address, port, facts, bundle, version=__version__):
             and isinstance(facts.get("self_issued"), bool)):
         raise Refused("BUNDLE_DIFFERS")
     way = way_of(facts)
+    authority = ""
+    if way == "authority":   # ADR-0013 A-3: its certificates, held to their closed form before they are written
+        lines = authority_lines(facts.get("authority"))
+        if lines is None:
+            raise Refused("BUNDLE_DIFFERS")
+        authority = "\n".join(lines)
     shown = "[%s]" % host if ":" in host else host
     way_said = ("the certificate is the console's own, made for itself: it is checked by its fingerprint alone, and "
                 "handed to the agent, which verifies the console by it alone." if way == "self" else
+                "the certificate is one the organisation's own authority signed: it is checked by that authority, "
+                "written here and handed to the agent, which verifies the console by it, and by its fingerprint."
+                if way == "authority" else
                 "the certificate is checked by this machine's own store of authorities and the console's name, "
                 "and by its fingerprint; the agent verifies the console by that store.")
     text = SCRIPT
     for key, value in (("FETCH", FETCH), ("SERVER", "https" + "://" + "%s:%d" % (shown, port)), ("HOST", host),
                        ("PORT", str(port)), ("FINGERPRINT", facts["fingerprint"]), ("DIGEST", bundle["digest"]),
                        ("SIZE", str(size)), ("BUNDLE", bundle["name"]), ("WAY", way), ("WAY_SAID", way_said),
+                       ("AUTHORITY", authority),
                        ("VERSION", version)):
         text = text.replace("@@%s@@" % key, value)
     return text.replace("$SCRIPT_NAME_SAID", SCRIPT_NAME)
+
+
+def authority_lines(pem):
+    """ADR-0013 A-3: the organisation's authority's certificates as a script writes them - for each, its two marker
+    lines and plain lines of base64 between them, nothing else, AUTHORITIES_MOST at most; else None."""
+    if not isinstance(pem, str) or not pem.isascii() or len(pem) > 48 * 1024:
+        return None
+    lines = [line for line in pem.replace("\r\n", "\n").split("\n") if line]
+    out, inside, count = [], False, 0
+    for line in lines:
+        if line == PEM_BEGIN and not inside:
+            inside, count = True, count + 1
+        elif line == PEM_END and inside:
+            inside = False
+        elif not inside or not BASE64_LINE.match(line):
+            return None
+        out.append(line)
+    if inside or not 0 < count <= AUTHORITIES_MOST:
+        return None
+    return out
+
+
+def authority_der(pem):
+    """The authority's certificates as one DER text, base64 (what the one command's context is given)."""
+    lines = authority_lines(pem) or []
+    blocks, body = [], []
+    for line in lines:
+        if line == PEM_BEGIN:
+            body = []
+        elif line == PEM_END:
+            blocks.append(base64.b64decode("".join(body)))
+        else:
+            body.append(line)
+    return base64.b64encode(b"".join(blocks)).decode("ascii")
 
 
 def way_of(facts):
@@ -484,7 +539,15 @@ def command(address, port, facts, script, key):
             facts["fingerprint"]) or isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         raise Refused("ADDRESS_NOT_OFFERED")
     text = COMMAND
-    for name, value in (("CONTEXT", CONTEXTS[way_of(facts)]), ("HOST", host), ("PORT", str(port)),
+    way = way_of(facts)
+    if way == "authority":   # ADR-0013 A-3: the context verifies by the authority's certificates, carried as base64
+        if authority_lines(facts.get("authority")) is None:
+            raise Refused("ADDRESS_NOT_OFFERED")
+        context = "ssl.create_default_context(cadata=__import__('base64').b64decode('%s'))" % authority_der(
+            facts["authority"])
+    else:
+        context = CONTEXTS[way]
+    for name, value in (("CONTEXT", context), ("HOST", host), ("PORT", str(port)),
                         ("FINGERPRINT", facts["fingerprint"]), ("PATH", SCRIPT_PATH + key),
                         ("MOST", str(SCRIPT_MOST)), ("DIGEST", hashlib.sha256(script.encode("ascii")).hexdigest()),
                         ("TARGET", TARGET)):
@@ -717,8 +780,12 @@ def windows_script(address, port, facts, bundle, token, version=__version__, lat
     if not isinstance(fingerprint, str) or not HEX64.match(fingerprint) or not isinstance(facts.get("self_issued"),
                                                                                           bool):
         raise Refused("WINDOWS_NOT_PLAIN", "the console's certificate was not read")
-    own = way_of(facts) == "self"   # ADR-0013 decision 6: the trust handed to new machines
-    lines = pem_lines(facts.get("pem"), fingerprint) if own else []
+    way = way_of(facts)   # ADR-0013 decision 6 and A-3: the trust handed to new machines
+    own = way in ("self", "authority")
+    if way == "authority":
+        lines = authority_lines(facts.get("authority"))
+    else:
+        lines = pem_lines(facts.get("pem"), fingerprint) if own else []
     if lines is None:
         raise Refused("WINDOWS_NOT_PLAIN", "the certificate is not two marker lines with plain lines of base64 "
                       "between them, of the fingerprint the console serves")
@@ -739,16 +806,23 @@ def windows_script(address, port, facts, bundle, token, version=__version__, lat
     for key, value in (("CERTIFICATE_LINES", "\n".join('>>"%%W%%\\console.crt" echo %s' % line for line in lines)),
                        ("CERTIFICATE_READ", read),
                        ("CACERT", '--cacert "%W%\\console.crt" ' if own else ""),
-                       ("FILES_SAID", "the console's certificate and the token" if own else
+                       ("FILES_SAID", "the organisation's authority and the token" if way == "authority" else
+                        "the console's certificate and the token" if own else
                         "the token - no certificate: this machine's own store judges the console"),
-                       ("FETCH_SAID", "by the certificate written here alone" if own else
+                       ("FETCH_SAID", "by the organisation's authority written here alone" if way == "authority" else
+                        "by the certificate written here alone" if own else
                         "by this machine's own store of authorities"),
-                       ("WAY_SAID", ("The console's certificate - made for itself - is written below and named to curl "
-                                     "and to the install as the one they trust: SHA-256 %s." % colons(fingerprint))
+                       ("WAY_SAID", ("The organisation's own authority is written below and named to curl and to the "
+                                     "install as the one they trust - the console's certificate: SHA-256 %s." % colons(
+                                         fingerprint)) if way == "authority" else
+                        ("The console's certificate - made for itself - is written below and named to curl "
+                         "and to the install as the one they trust: SHA-256 %s." % colons(fingerprint))
                         if own else ("No certificate is named - this machine's own store of authorities judges the "
                                      "console - and the install is told --system-store.")),
                        ("INSTALL_SAID", " with --later: nothing enrolled - a stand of the rig's" if later else
-                        " with the console's address and the token's file" + (" and the certificate's file" if own
+                        " with the console's address and the token's file" + (" and the authority's file" if
+                                                                              way == "authority" else
+                                                                              " and the certificate's file" if own
                                                                               else " - by the system's store")),
                        ("INSTALL", install), ("SERVER", server), ("DIGEST", bundle["digest"]), ("SIZE", str(size)),
                        ("BUNDLE", bundle["name"]), ("TOKEN", token), ("SYSTEM32", SYSTEM32),

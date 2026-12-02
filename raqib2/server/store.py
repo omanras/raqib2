@@ -179,9 +179,11 @@ OUTPUT_KINDS = (OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF)   # ADR-0
 FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, BOUNDED, OTHER_MACHINE, IDENTITY_CHANGED,
                  IDENTITY_LEFT, OUTPUT_FAILING, OUTPUT_WELL, OUTPUT_ASIDE, OUTPUT_OFF,
                  "policy", "judging ended", "group not kept",   # ADR-0012 decision 5, A-1, A-6
-                 "rules changed by another", "console settings")   # ADR-0013 decision 9; decisions 5, 7
+                 "rules changed by another", "console settings",   # ADR-0013 decision 9; decisions 5, 7
+                 "console certificate ending")   # ADR-0013 A-4
 ANOTHER = "rules changed by another"   # ADR-0013 decision 9: an endpoint says its engine's rules were changed by another
 CONSOLE = "console settings"           # ADR-0013 decisions 5, 7: a start of the console that fell back (an alarm)
+CONSOLE_ENDING = "console certificate ending"   # A-4: the pair in force has ended, or ends within thirty days
 # ADR-0013 decision 9: the words in which an endpoint says it (raqib2/service.py: to_catalog, check_placed), read in
 # what it says of a refusal; a test holds them to the agent's own
 CATALOG_SAID = "brought to the catalog as it comes: "
@@ -2707,13 +2709,16 @@ class Store:
                 "made": row.made}
 
     @_written
-    def console_finding(self, tenant, detail, at):
-        """ADR-0013 decisions 5, 7: a start of the console that fell back from its settings - a finding of the
-        organisation's (the installation holds it alone), with an alarm (detail: the server's words). Its number."""
+    def console_finding(self, tenant, detail, at, kind=CONSOLE):
+        """ADR-0013 decisions 5, 7: a start of the console that fell back from its settings - or (A-4, kind
+        CONSOLE_ENDING) the pair in force ended or ending - a finding of the organisation's (the installation holds
+        it alone), with an alarm (detail: the server's words). Its number."""
         _tenant(tenant), _text(detail, REASON, "detail"), _time(at, "at")
+        if kind not in (CONSOLE, CONSOLE_ENDING):
+            raise StoreError("kind: a finding of the console's own settings")
         with self._write() as c:
             self._lock(c, tenant)
-            return self._finding(c, tenant, CONSOLE, None, at, detail=detail, alarm=1)
+            return self._finding(c, tenant, kind, None, at, detail=detail, alarm=1)
 
     @_written
     def judging_ended(self, tenant, detail, at):

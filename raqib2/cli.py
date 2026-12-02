@@ -559,10 +559,11 @@ def server_forget(args):
         print("raqib2 server forget: nothing was set on the console in %s: the unit's arguments rule already"
               % args.state)
         return 0
-    print("raqib2 server forget: the installation's settings made on the console are put aside in %s (closed, the "
-          "service's; it holds the keys made or given there: remove it when they are no longer wanted). The unit's "
-          "arguments rule from the service's next start - systemctl restart raqib2-server.service - which writes it "
-          "in the record." % moved)
+    aside, shut = moved   # A-6: said closed only where it is
+    print("raqib2 server forget: the installation's settings made on the console are put aside in %s (%s; it holds "
+          "the keys made or given there: remove it when they are no longer wanted). The unit's arguments rule from "
+          "the service's next start - systemctl restart raqib2-server.service - which writes it in the record." % (
+              aside, "closed to all but the service's user" if shut else "NOT closed: it is open to others"))
     return 0
 
 

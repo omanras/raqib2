@@ -206,6 +206,9 @@ def test_a_run_again_says_the_console_s_own_settings_rule_names_the_way_back_and
     assert "the console's own settings, made on its page, are kept in" in again.stdout
     assert "raqib2.cli server forget --state /var/lib/raqib2, then start raqib2-server.service again" in (
         again.stdout)
+    # ADR-0013 A-8: the closing lines point to the console's page, not to the unit's address and certificate
+    assert "the console: its address and its certificate are the ones set on its own page" in again.stdout
+    assert "the console: http://127.0.0.1:8443/" not in again.stdout
     done = fx.run("uninstall.sh", "server")
     assert done.returncode == 0, done.stderr
     assert "left with it: the installation's settings made on the console, %s" % console in done.stdout
@@ -1286,6 +1289,29 @@ def test_the_script_checks_the_console_and_the_bundle_over_one_connection_and_ru
     assert_installed(lab, done.stdout)
     assert lab.lines("connection ") == ["connection console.example 8443"]   # a second would fail here
     assert lab.lines("served ") == ["served /api/v1/bundle"]
+
+
+def test_the_script_hands_the_organisation_s_own_authority_and_checks_the_console_by_it(lab):
+    """ADR-0013 A-3: the third way - the organisation's own authority written in the script, the console checked by it
+    (and its name, and its fingerprint), and handed to the agent as the file it trusts the console by."""
+    from test_installation import Made
+    authority = Made(names=(), ca=True, cn="Made-up authority", days=365)
+    leaf = Made(names=("console.example",), issuer=authority)
+    lab.cert.write_bytes(leaf.pem())
+    lab.key.write_bytes(leaf.key_pem())
+    lab.configure()
+    lab.facts = dict(lab.machine.certificate_facts(str(lab.cert)), way="authority",
+                     authority=authority.pem().decode("ascii"))
+    done = lab.run("--token-file", str(lab.token_file()))
+    assert done.returncode == 0, done.stdout + done.stderr
+    args = lab.seen["args"].read_text().splitlines()
+    assert args[4:6] == ["--ca", os.path.dirname(args[3]) + "/console.crt"]
+    assert lab.seen["ca"].read_text().strip() == authority.pem().decode("ascii").strip()
+    assert "the agent verifies the console by the organisation's own authority" in done.stdout
+    other = Made(names=(), ca=True, cn="Another authority")   # an authority that did not sign it: refused
+    lab.facts = dict(lab.facts, authority=other.pem().decode("ascii"))
+    refused = lab.run("--token-file", str(lab.token_file()))
+    assert refused.returncode == 2 and "the console is not the one this script was made for" in refused.stderr
 
 
 def test_the_one_command_fetches_the_script_checks_its_digest_and_runs_it(lab):
