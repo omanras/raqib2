@@ -1,21 +1,27 @@
-# HANDOFF - none open  (0.21.0 on main: protected places on the console; a watch asked to end; 2026-12-03)
+# HANDOFF - P4.5  (the person is told: the notice and the status app; ADR-0015; 2026-12-03)
 
-Task: none on main. Do not build here.
-
-Where things stand (docs/DECISIONS.md D-9 to D-20, O-11, O-12; CHANGELOG.md says what each number measured):
-  - main is 0.21.0. A group's page names its protected places; each endpoint's page shows what the endpoint
-    said of them; a place taken away, a path changed or names let leave asks a reason and raises an alarm.
-    At every stop the service asks its watch to end, so that on Windows the watch's entries and the audit
-    of the file system are put back; the hard end is the last resort and is said. Engine 0.19.0+r2.5.
-  - the gate is read on GitHub's Linux and Windows at every push to main, with the Windows rig's six parts,
-    the path helper's own tests and a whole watch with a place a policy named as root on Linux.
-  - read on a machine that is not GitHub's through 0.5.0 alone (docs/measurements/).
-
-Next, under D-17, in this order:
-  1. P4.5: the status app and the notice to the person (D-6; O-6 on its careful side); the product's
-     children that judge write no bytecode (ADR-0014 J-2); its reviewer reads P4.4b's fixes (J-1).
-  2. Packages (deb, rpm).
-  3. Phases 3 to 5 of docs/ROADMAP.md.
+Task: build ADR-0015, decisions 1 to 9. Read it whole, with D-6, O-6, THREAT_MODEL T-10 and T-16,
+ARCHITECTURE "What the user sees", ADR-0012 (the policy's form) and ADR-0014 G-5, I-2, J-2.
 
 Scope:
-  (none)
+  raqib2/  engine/  tests/  README.md  docs/review/2026-12-03-P4.5-questions.md
+
+What is asked (each by its decision):
+  1. The engine says whose each tree is, by the system's word, kept on the machine alone (1). The engine
+     becomes 0.19.0+r2.6 with its HISTORY entry; its own tests hold that nothing of an owner leaves.
+  2. The policy's setting of what a person is shown, default all and always, in the document only where
+     not the default; the group's page sets it: guarded, a hole where less is shown, the count asked (2).
+  3. The service makes notices for a tree's person under the policy (3), keeps them bounded, and listens:
+     a socket on Linux, a named pipe on Windows; who calls by the system's word; two requests (4, 5).
+  4. The app: a command run as the person - once, or kept running with the engine's notifier (6).
+  5. The beat's three counts and the endpoint's page (7). The judging children write no bytecode (8).
+  6. A test that needs root goes in a file of its own, with no skip; name it in your questions file and
+     the Table adds it to the gate's list and the workflow (do not change tools/ or .github/). The rig
+     gets a seventh part (9). What a system did not give, or you could not measure, is said, not guessed.
+
+Exit: gate green both ways as root; then GitHub's run of the commit. Hard limits: ASCII outside docs/; no
+real name, address, path, account or SID anywhere (a made-up one as the tests already hold); no exploit code
+or attack steps; nothing refuses, delays or blocks another program's act (rule 6); every wait and every
+read bounded; every tenant's data its own; no network call on the capture path (the road is local alone).
+Design questions go to the questions file, never answered locally. One commit: `landed: P4.5 ...` or
+`STOP: P4.5 ...`.
