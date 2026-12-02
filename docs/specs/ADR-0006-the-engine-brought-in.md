@@ -137,3 +137,18 @@ and nothing allowed the gate to pass it (docs/review/2026-11-30-P1.6c-questions.
 - D-4. The three systems' workflow still installs an engine by a pin that is gone, within ten minutes. It is
   changed, with the tests that hold its shape, by the next task; until then its jobs would fail, and no merge
   rests on them.
+
+## Amendment E (the Table, 2026-12-02) - the engine changed a second time (ADR-0014); P4.1's three stops
+
+The builder of P4.1 stopped at three things the gate held and its scope did not reach. Ruled by the Table and
+made by it on the branch.
+
+- E-1 (a document of the engine's that changed). The engine's README shows a report the code prints, and the
+  catalog's two new rules change its count. The README is brought in step and stays a document - read as docs/
+  is - while its digest is the base's or one the Table writes in the gate at such a change; the change is named
+  among the base's changed files with its why.
+- E-2 (the engine's skips). Measured again: 112 as root on Linux, and three more where the run is not root's,
+  since the real path helper's tests need root. The gate holds 112 for root and 115 otherwise.
+- E-3 (the count). The engine's version is 0.19.0+r2.2; the list of what changed at each count holds the second.
+- E-4 (measured as root). GitHub's Linux job runs the path helper's own tests once more as root, after the gate,
+  and a skip there is a failure.

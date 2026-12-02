@@ -151,3 +151,17 @@ what follows before the merge.
   saying so. Not measured: the unit starting the service again; the folder under the unit's hardening;
   forgetting run as root; an authority that is not the tests' own; a browser; any of it on a machine of the
   field.
+
+## Amendment C (the Table, 2026-12-02) - the fixes of P3.4b, read with P4.1's review (B-1); ruled
+
+The packet is docs/review/2026-12-02-P4.1.md, its part two. One finding is a fault of 0.17.0 as merged, and is
+said as that in the next number's changelog. P4.1b fixes what follows.
+
+- C-1 (G-1: the confirmation on the page). In 0.17.0, with endpoints enrolled, the page's form of confirmation
+  for a new certificate (either way) posts a word the page refuses: only the way back can be confirmed there.
+  The confirmation carries the page's own word for the act, and a test posts the form as the page gives it.
+- C-2 (G-2). A confirmation's value is good once, and the count of endpoints it spoke of is in what it is made
+  from.
+- C-3 (G-3, G-4). Past the bound of trusts kept, the change is refused and said; none is dropped. A settings
+  file that its own reader would refuse is not written.
+- C-4 (G-5). The authority's way is offered to new machines only where it covers the certificate served now.

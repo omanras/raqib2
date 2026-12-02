@@ -75,3 +75,53 @@ policy's places, the agent's handing of them, the console's pages, the label kep
 10. Not measured, and said in the product until it is. The false alarms of real machines - a backup, an indexer,
 an antivirus run by an agent's tree is unlikely, but an editor an agent started is an agent's tree and a reach
 by it is a reach. No AI agent has been run against any of this.
+
+## Amendment A (the Table, 2026-12-02) - P4.1 reviewed: REDO, nineteen findings, three high; ruled
+
+The packet is docs/review/2026-12-02-P4.1.md; the builder's stops and questions are
+docs/review/2026-12-02-P4.1-questions.md. Ruled under D-17; each is the commander's to overrule. P4.1b fixes
+what follows; nothing of P4.1 is merged before it.
+
+- A-1 (F-1, high: the engine on Windows). Nothing at the top of the helper's module names what one system alone
+  has, and a watch that is not on Linux does not load it. Held by a test that builds a watch with those names
+  absent, and read on GitHub's Windows, by the rig, before any merge.
+- A-2 (F-2, high: nobody's, or not placed). A reach is nobody's only where the watch's own record shows its
+  process, or a parent of it, standing outside every agent's tree. Where the walk meets a process the record
+  does not hold, the reach is not placed: kept, marked, and never dropped. Records of processes let go at their
+  bound are a hole, said, not a count alone.
+- A-3 (F-3, high: a folder that moved). A folder made inside a place is marked only where its parent is the very
+  folder that told of it, by its identity and not by its path's text. At each asking, each watched place's path
+  is opened again and held to the folder that was marked: where they differ the place is marked again, or said
+  NOT protected.
+- A-4 (F-4, F-12, F-13, F-16: nothing lost without a word). A helper that ended, or was started again, makes
+  every place NOT protected until the new helper's first answer. An answer holding a reach not of its shape is a
+  hole by the label, with the count dropped. Messages not read past the bound of their kinds are counted in one
+  count. The watch asks once more before it stops its helper.
+- A-5 (F-5, F-6: descriptors and memory). Each read is sized to the descriptors the helper may still hold, and
+  the helper raises its own limit to what it is allowed. A header it does not believe ends that reading, every
+  descriptor of it closed, and is a hole. What the helper holds for the watch is bounded, the rest counted by
+  label.
+- A-6 (F-7, Q-6: the file of places). The file and its folder are the watch's user's own and no other may write
+  them, or it is a hole and nothing of it is used. To protect nothing the agent writes a list that is empty; a
+  file that is gone after it named places is a hole by each label.
+- A-7 (F-8: a place past a bound). It is tried again only at a bounded rate, and never under the lock the
+  reading needs: one place too large does not cost the others their watch.
+- A-8 (F-9, F-14: what is not seen, said). A reach whose path the helper cannot hold to a place - a file opened
+  through another view of the file system, as a container's - is counted by the place it may be of and said as
+  not seen, and is named among the rules' evasions with a read through a memory map, an open by a handle, a
+  rename of a folder above a place, and a descriptor passed to another process. The line about a descriptor
+  opened before the mark is corrected. Whether one group of marks that tells by a folder's handle could replace
+  the reading of paths is a measurement of its own, before a later task.
+- A-9 (F-10: a number used again). A member of a tree whose number the round's sample, or the newest record,
+  gives another start did not make the reach.
+- A-10 (F-11, Q-2: the guard of libraries). Loading the program's own symbols is taken at the one place, and
+  only with what is taken from it held to the three calls by name, every word for loading a library counted, and
+  cases made up that must fail.
+- A-11 (F-15, F-17, F-19). The seam itself refuses, by number, a mark of a mount or of a file system and any
+  class but telling. The three tests say what they hold. Holes that repeat for one label are folded. Where the
+  helper's real tests are asked as root, a skip is a failure.
+- A-12 (the builder's questions). Confirmed as built: the rules' class; a place that is not there a hole; a
+  listing told as a read of the folder; places that overlap, the later refused and said; reaches still waiting
+  at the end said as a hole; a packed build refused and said; the whole catalog judging a tree's reaches; a
+  reach's time the helper's reading of it; the bound of the places' line; the budgets said as not measured;
+  marks on a folder renamed out counted, and the kernel's own limit of marks said as what it is.

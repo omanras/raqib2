@@ -143,7 +143,14 @@ FIXED = (ALLOWANCE_DIGEST, ALLOWANCE_LINES, BASE_DIGEST)
 # B-3: the engine's own skips, measured on Linux; more fails the run. 110 on 2026-11-30; 112 on 2026-12-02 as
 # root (ADR-0014: two more files of the catalog, each a skip of the test that needs PyYAML), and three more
 # where the run is not root's (the tests of the real path helper): ADR-0006 Amendment E-2.
+ENGINE_SKIPS_ROOT = 112
 ENGINE_SKIPS_MOST = 115
+
+
+def engine_skips_most(euid=None):
+    """E-2: the bound of the engine's own skips for the user this run is (root's, or another's)."""
+    euid = (os.geteuid() if hasattr(os, "geteuid") else 1) if euid is None else euid
+    return ENGINE_SKIPS_ROOT if euid == 0 else ENGINE_SKIPS_MOST
 LEFT = "engine/LEFT"   # A-3: the engine's tests not brought, and those brought and not run, each with its reason
 
 TITLE_A = "(a) HANDOFF.md is at most 30 lines"
@@ -813,7 +820,7 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     left = read_left(root)
     ids = sum(1 for name, _why in left if "::" in name)
     files = len(left) - ids
-    skips_most = ENGINE_SKIPS_MOST if skips_most is None else skips_most
+    skips_most = engine_skips_most() if skips_most is None else skips_most
     system = sys.platform if system is None else system
     if not system.startswith("linux"):   # ADR-0007 A-8: the gate's own rule, said in its own line
         return ours._replace(unseen=ENGINE_RUN_LINUX_ALONE % (system, files))

@@ -1,30 +1,30 @@
-# HANDOFF - P4.1  protected paths, watched: the engine on Linux  (ADR-0014; 2026-12-02)
+# HANDOFF - P4.1b  the review of P4.1 (REDO), fixed; P3.4b's fixes, read and fixed  (2026-12-02)
 
-Task: build ADR-0014's decisions 2, 3, 5, 6 and 7 in the engine, for Linux. Read first
-docs/specs/ADR-0014-protected-paths-watched.md, docs/measurements/2026-12-02-protected-paths.md and
-docs/specs/PROTECTED-PATHS.md; then, in the engine, how a system's own events become lines and are
-joined to an agent's tree: engine/raqib/procevents.py (a helper of the watch's own; its long first
-words are its spec), engine/raqib/host.py (the watch, its lines of source os, its holes),
-engine/raqib/rules/catalog/PERSIST-AUTOSTART.yaml (a rule on a file line). The engine is ours to change
-here (D-9): work in engine/ as its own code is written - measured, bounded, every loss counted and said.
+Task: fix what was ruled, and nothing else. Read first: docs/review/2026-12-02-P4.1.md (the packet: F-1
+to F-19, G-1 to G-7), then ADR-0014 Amendment A, ADR-0013 Amendment C and ADR-0012 Amendment F, which
+are the law of this task: where the packet and a ruling differ, the ruling holds.
 Scope:
   engine/   tests/   README.md
+  raqib2/server/ (ADR-0013 C-1 to C-4 alone)   raqib2/service.py, raqib2/agent.py (ADR-0012 F-1, F-2)
 
 Expect:
-  E1 Decision 2: the watch reads the protected places from a file in its home (its form judged; a
-     bad file is a hole, said, nothing of it used); a helper of the watch's own holds the marks.
-  E2 Decision 3: marked folder by folder, a folder made inside marked when told; the marks bounded;
-     a place past the bound, not there, or whose mark cannot be set NOT protected, said.
-  E3 Decisions 2, 5: each reach a line of source os, tool file: what was done, the place's label, the
-     process; placed in an agent's tree by the watch's own record of processes, or marked not
-     placed; a reach by nobody's agent not kept; nothing outside a place kept.
-  E4 Decision 6: PROTECTED-PATH (high) and PROTECTED-PATH-UNPLACED in the catalog, fixtures both ways,
-     by the engine's own fixture runner. Nothing refuses an open (D-1).
-  E5 Decision 7: marks lost, events lost, a file system that gives none - said by the place's label.
-  E6 Tests: units with the kernel's side passed in; a test of the real helper as root where it can
-     (skipped, said, where not root): a child reads, writes, makes, renames, removes in a place and
-     in a folder inside. The engine's own tests hold. The helper's first words are its spec.
+  E1 ADR-0014 A-1 (high): nothing at the helper module's top names what one system alone has; a watch
+     not on Linux does not load it; a test builds a watch with those names absent. GitHub's Windows
+     rig read the watch not starting there on your P4.1: it must start.
+  E2 A-2, A-9 (high): nobody's only where the record shows the process or a parent outside every
+     tree, else not placed and kept; records let go at their bound a hole; a number used again.
+  E3 A-3 (high): a folder made inside marked only where its parent is the folder that told of it, by
+     identity; each watched place held again to its marked folder at each asking.
+  E4 A-4, A-5, A-6, A-7: a helper ended or restarted makes every place NOT protected until its first
+     answer; the holes and counts A-4 names; reads sized to the descriptors free, the limit raised,
+     a header not believed ends the reading; what is held bounded; the places file's owner and
+     writers judged, an empty list to protect nothing; a place past a bound tried at a bounded rate.
+  E5 A-8, A-10, A-11: what is not seen counted and said, the evasions corrected and completed; the
+     libraries' guard as ruled; the seam's refusals by number; the three tests; holes folded; with
+     RAQIB_ROOT_TESTS=required in the environment a skip of the helper's real tests is a failure.
+  E6 ADR-0013 C-1 to C-4 (C-1 is a fault of 0.17.0: a test posts the form as the page gives it);
+     ADR-0012 F-1, F-2.
 
-ASCII outside docs. No real name, address or path of this machine in any file. No exploit code or attack
-steps. Gate green both ways. Install nothing. No file of docs/ but your questions.
-Questions: docs/review/2026-12-02-P4.1-questions.md. ONE commit: `landed: P4.1 ...` or `STOP: ...`.
+ASCII outside docs. No real name, address or path of this machine in any file; no private key in any
+file. No exploit code or attack steps. Nothing refuses, delays or answers an open. Gate green both ways.
+Questions: docs/review/2026-12-02-P4.1b-questions.md. ONE commit: `landed: P4.1b ...` or `STOP: ...`.
