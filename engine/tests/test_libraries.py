@@ -1454,6 +1454,8 @@ CTYPES_BOUND = (
      'self.c, self.w = (ctypes, wintypes)'),
     ('raqib/winprotected.py', 'System._policy',
      'c = self.c'),
+    ('raqib/winprotected.py', 'System.clear_held_list',
+     'c = self.c'),
     ('raqib/winprotected.py', 'System.facts',
      'c, w = (self.c, self.w)'),
     ('raqib/winprotected.py', 'System.held_list',
@@ -1523,7 +1525,7 @@ raqib/tray.py _Api.__init__ fn 23
 raqib/ui.py Kernel32.__init__ self.k= 1
 raqib/wininstall.py System._win types.SimpleNamespace(adv=) 1
 raqib/winmanager.py System._win types.SimpleNamespace(adv=) 1
-raqib/winprotected.py System.__init__ fn 27
+raqib/winprotected.py System.__init__ fn 31
 raqib/winservice.py System._win types.SimpleNamespace(adv=) 1
 raqib/winservice.py System._win types.SimpleNamespace(k32=) 1
 """)

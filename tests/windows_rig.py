@@ -71,16 +71,16 @@ third: the policy taken by the installed service, read from the console's store.
    one of policies taken: ADR-0012 C-6) read for a line of it refused. (C-6: it is judged no sooner than a minute
    after the first was taken, inside the same bound.)
 
-The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2; Amendment C, P4.2b), after the first part
-and before the second, through the bundle's own Python (the installed service's) as the job's administrator: the
-engine's own Windows feed of the protected places (raqib/winprotected.py), with the real system, in a child of that
-Python (PROTECTED_PROGRAM), which ends the feed whatever fails and says what it left.
+The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2; Amendment C, P4.2b and P4.2c), after the
+first part and before the second, through the bundle's own Python (the installed service's) as the job's
+administrator: the engine's own Windows feed of the protected places (raqib/winprotected.py), with the real system, in
+a child of that Python (PROTECTED_PROGRAM), which ends the feed whatever fails and says what it left.
 18. the audit policy's subcategory "File System" read before, by the system's own auditpol (by its GUID, its CSV) and
    by the engine's call; the place's owner, access list and audit list, and a child's (a file in the folder inside,
    made before), read before by the engine's own calls (the audit list through a held handle);
-19. the place held as the feed holds it (one handle, no link followed, no sharing of delete): a child of the bundle's
-   Python asked to rename the place itself (refused, as C-1 asks), and a folder above it (what it meets is said: a
-   reading, either answer);
+19. the place held as the feed holds it (one handle, no link followed, no sharing of delete, and a right of data asked
+   so that its sharing is weighed - P4.2c): a child of the bundle's Python asked to rename the place itself (refused,
+   as C-1 asks), and a folder above it (what it meets is said: a reading, either answer);
 20. a places file naming the place written into a home of the rig's own, the feed's first round read: the place
    watched, the audit's success on, the place's own entries those of before and the watch's one, and the child's
    audit list holding the watch's entry as inherited (a list set through a handle reaches what is inside, C-1);
@@ -1095,7 +1095,7 @@ def fifth_read(steps):
                  closed.get("policy") == before["policy"] and _same_but(before["place"], closed.get("place"))
                  and (closed.get("place") or {}).get("had") == before["place"].get("had")
                  and _same_but(before.get("child"), closed.get("child"))
-                 and closed.get("state") == {"v": 2, "audit": None, "audits_left": [], "entries": []}
+                 and closed.get("state") == {"v": 3, "audit": None, "audits_left": [], "entries": []}
                  and closed.get("holes") == []))
     return said
 

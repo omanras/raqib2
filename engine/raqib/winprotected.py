@@ -1,6 +1,25 @@
 """Windows: the protected places, watched (Raqib 2, ADR-0014 decisions 2, 4, 5 and 7 with Amendments A, B and C; tasks
-P4.2 and P4.2b) - the Windows side of the one feed raqib/protected.py is on Linux: one form of the places file, one
-form of the line, one placing, the same two rules.
+P4.2, P4.2b and P4.2c) - the Windows side of the one feed raqib/protected.py is on Linux: one form of the places file,
+one form of the line, one placing, the same two rules.
+
+P4.2c, what GitHub's Windows read and what is only read in the system's documents. Read on the machine (Server 2025,
+the rig's fifth part, for P4.2b): a hold that asked ACCESS_SYSTEM_SECURITY, READ_CONTROL and FILE_READ_ATTRIBUTES
+alone, shared to read and write and not to delete, did NOT stop a child's rename of the place itself; a rename of
+the folder above a held place was refused (access denied); a list set through the held handle reached a file made
+before it in a folder inside; and SetSecurityInfo given no list (NULL) with UNPROTECTED_SACL left the place with
+none and its mark of protection set where it had been clear. Read in the documents alone, not yet on the machine:
+the system weighs a handle's sharing against another's open only where the handle asked one of the rights of data
+(FILE_READ_DATA, FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_EXECUTE, DELETE), and a rename or a removal opens for
+DELETE - so the hold now asks FILE_READ_DATA too (HOLD_ACCESS), and its sharing refuses them while it is held; and a
+descriptor's mark of protection is one of the bits SetSecurityDescriptorControl sets - that SetKernelObjectSecurity
+carries it to the place with the list it gives is not said in so many words, and is read back. So no list (NULL) is
+given to SetSecurityInfo again: the entry is taken off with a list, its mark as found; a place that had no list is
+set back to none, its mark as found, by SetKernelObjectSecurity with a descriptor made to hold none
+(clear_held_list); each read back, and the mark compared with the one found. What the hold now asks may be told by
+the watch's own entry (4663 is documented as written where a right is used; the hold opens and does not list): an
+event of the watch's own process, counted as its own and never a reach, at most one for each hold of a place that
+holds the entry - one a round for each place set, one at a taking back; the two holds of a setting come before the
+entry.
 
 How the system is asked, and why. The audit policy and a folder's audit list are asked of the system's API through
 ctypes (advapi32 and kernel32), every argument typed and every return checked: no program of the system changes one
@@ -28,12 +47,12 @@ had ended. The events were read about one second after the child ended. Of the l
 named the probe's folder and 58 another place. Read again by P4.2's rig on GitHub's Windows, as the job's
 administrator, with this module's API calls of the time (the list read and set by name): success alone turned on,
 the entry set, each act told with its label within twenty seconds (a write told as written and appended), and at the
-close the entry gone, the audit off again by auditpol's own word, the state empty. NOT measured until the rig's
-fifth part reads it again: the list read and set through a held handle (and whether what is set so reaches what is
-inside), what a rename of a folder above a held place meets, a list taken back to none, the mark's own record. Not
-measured at all: an organisation's own policy laid over ours, the log filling or turning over, a share, a folder of
-many thousands of entries (the time the system takes to write an inherited entry into each), a machine under load,
-any agent's own reaches, and none of the log's own event numbers of loss.
+close the entry gone, the audit off again by auditpol's own word, the state empty. Read by P4.2b's rig: what the
+paragraph at the top names. NOT measured until the rig's fifth part reads it again: the hold's FILE_READ_DATA
+stopping a rename of the place itself, a list set back to none by clear_held_list with its mark as found, the mark's
+own record. Not measured at all: an organisation's own policy laid over ours, the log filling or turning over, a
+share, a folder of many thousands of entries (the time the system takes to write an inherited entry into each), a
+machine under load, any agent's own reaches, and none of the log's own event numbers of loss.
 
 The places file (decision 2, A-6) is protected.py's form (judge_places with the system WINDOWS): each path a whole
 path of Windows. It and its folder are read through one handle on the name that does not follow a link, and are
@@ -130,6 +149,11 @@ ACE_FOLDER = ACE_HEAD.pack(AUDIT_ACE, OBJECT_INHERIT | CONTAINER_INHERIT | SUCCE
 ACE_FILE = ACE_HEAD.pack(AUDIT_ACE, SUCCESSFUL, 8 + len(EVERYONE), REACHES) + EVERYONE
 OTHER_KINDS = (0x11, 0x12, 0x13, 0x14, 0x15)   # a label, a resource attribute, a scope, a trust label, a filter
 SE_SACL_PROTECTED = 0x2000
+# C-1 (P4.2c): the hold - ACCESS_SYSTEM_SECURITY, READ_CONTROL, FILE_READ_ATTRIBUTES and FILE_READ_DATA (the least of
+# the rights of data, without which the system never weighs a handle's sharing), shared to read and write, never to
+# delete: an open for DELETE - a rename, a removal - of the place is refused while it is held
+HOLD_ACCESS = 0x01000000 | 0x20000 | 0x80 | 0x1
+HOLD_SHARE = 0x1 | 0x2
 DIRECTORY, REPARSE = 0x10, 0x400               # FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT
 DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE = 2, 3, 4
 PERSISTENT_ACLS = 0x8                          # FILE_PERSISTENT_ACLS: the file system keeps lists
@@ -167,8 +191,9 @@ EITHER = "file or folder"                     # a kind the disk no longer tells 
 
 # --- the watch's own ------------------------------------------------------------------------------------------------
 STATE_NAME = "protected-windows.json"         # in the watch's home, beside the places file: what the watch set
-STATE_VERSION = 2                              # P4.2b: records with the identity set on; claims of watches gone
-RECORD_KEYS = ("path", "file", "label", "ident", "absent", "at", "left")   # a record of an entry, as kept
+STATE_VERSION = 3                              # P4.2b: the identity set on, claims of watches gone; P4.2c: the mark
+RECORD_KEYS = ("path", "file", "label", "ident", "absent", "protected", "at", "left")   # a record of an entry, as kept
+#                                              # protected: the list's mark of protection as it was found (C-5)
 RECORDS_MAX = 4 * protected.PLACES_MAX         # entries kept in the record at most (a record past it: not of its form)
 AUDITS_LEFT_MAX = 16                           # C-3: claims of watches that ended without undoing, kept at most
 ENTRIES_MAX = 20000                            # C-6: files and folders inside a place at most (not measured: the time
@@ -335,7 +360,8 @@ def state_ok(doc):
 
     def record(r):
         return (isinstance(r, dict) and set(r) == set(RECORD_KEYS) and isinstance(r["file"], bool)
-                and isinstance(r["absent"], bool) and protected.windows_path_problem(r["path"]) is None
+                and isinstance(r["absent"], bool) and isinstance(r["protected"], bool)
+                and protected.windows_path_problem(r["path"]) is None
                 and protected.label_problem(r["label"]) is None and isinstance(r["ident"], list)
                 and len(r["ident"]) == 2 and all(protected._num(x) for x in r["ident"])
                 and isinstance(r["at"], str) and (r["left"] is None or isinstance(r["left"], str)))
@@ -574,6 +600,11 @@ class System:
         self.GetTokenInformation = fn(adv, "GetTokenInformation", B, H, ctypes.c_int, P, D, ptr(D))
         self.GetSecurityInfo = fn(adv, "GetSecurityInfo", D, H, ctypes.c_int, D, ptr(P), ptr(P), ptr(P), ptr(P), ptr(P))
         self.SetSecurityInfo = fn(adv, "SetSecurityInfo", D, H, ctypes.c_int, D, P, P, P, P)
+        self.InitializeSecurityDescriptor = fn(adv, "InitializeSecurityDescriptor", B, P, D)
+        self.SetSecurityDescriptorSacl = fn(adv, "SetSecurityDescriptorSacl", B, P, B, P, B)
+        self.SetSecurityDescriptorControl = fn(adv, "SetSecurityDescriptorControl", B, P, wintypes.WORD,
+                                               wintypes.WORD)
+        self.SetKernelObjectSecurity = fn(adv, "SetKernelObjectSecurity", B, H, D, P)
         self.GetSecurityDescriptorControl = fn(adv, "GetSecurityDescriptorControl", B, P, ptr(wintypes.WORD), ptr(D))
         self.IsValidAcl = fn(adv, "IsValidAcl", B, P)
         self.AuditQuerySystemPolicy = fn(adv, "AuditQuerySystemPolicy", wintypes.BOOLEAN, ptr(GUID), wintypes.ULONG,
@@ -677,12 +708,17 @@ class System:
         """One handle on the place itself (C-1): it follows no link (FILE_FLAG_OPEN_REPARSE_POINT, and BACKUP_SEMANTICS
         so that a folder opens), its sharing lets others read and write and never delete or rename it while it is
         held (FILE_SHARE_READ | FILE_SHARE_WRITE, no FILE_SHARE_DELETE), and it may read and set the audit list
-        (ACCESS_SYSTEM_SECURITY, with READ_CONTROL and FILE_READ_ATTRIBUTES): opened under the privilege. The caller
-        gives it back (release). FileNotFoundError where the place is not there; Fault otherwise (32: another holds
-        it so that it may be removed)."""
+        (ACCESS_SYSTEM_SECURITY, with READ_CONTROL and FILE_READ_ATTRIBUTES): opened under the privilege. P4.2c:
+        the system weighs a handle's sharing against another's open only where the handle asked for one of the
+        rights of data - FILE_READ_DATA, FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_EXECUTE or DELETE - (read in the
+        system's documents of IoCheckShareAccess and of CreateFile's sharing; measured on GitHub's Windows: a hold
+        that asked none of them did not stop a child's rename of the place); so it asks FILE_READ_DATA too (a
+        folder's FILE_LIST_DIRECTORY), the least of them: an open for DELETE - a rename, a removal - is then
+        refused while it is held. Asking it may itself be told by the watch's own entry: an event of the watch's own
+        process, counted as its own, never a reach. The caller gives it back (release). FileNotFoundError where the
+        place is not there; Fault otherwise (32: another holds it so that it may be removed)."""
         def call():
-            handle = self.CreateFileW(path, 0x01000000 | 0x20000 | 0x80, 0x1 | 0x2, None, 3, 0x00200000 | 0x02000000,
-                                      None)
+            handle = self.CreateFileW(path, HOLD_ACCESS, HOLD_SHARE, None, 3, 0x00200000 | 0x02000000, None)
             if handle is None or handle == self.invalid:
                 code = self._error()
                 if code in NOT_FOUND:
@@ -728,21 +764,44 @@ class System:
         return self.privileged(call)
 
     def set_held_list(self, handle, data, protect):
-        """The held place's audit list set to these bytes - or to none at all, where data is None - through the held
-        handle (SetSecurityInfo, SACL_SECURITY_INFORMATION and its protection as asked), under the privilege; the
-        system writes what it inherits into what is inside (read by the rig)."""
+        """The held place's audit list set to these bytes through the held handle (SetSecurityInfo,
+        SACL_SECURITY_INFORMATION and its mark of protection as asked), under the privilege; the system writes what
+        it inherits into what is inside (read by the rig: it reached a file made before, in a folder inside). Never
+        no list: measured on GitHub's Windows, one given so (NULL) with UNPROTECTED_SACL left the place with none and
+        its mark of protection set where it was clear (P4.2c): none is set back by clear_held_list."""
+        if data is None:
+            raise ValueError("no list is set through SetSecurityInfo: clear_held_list sets none back")
         c = self.c
-        buf = None
-        if data is not None:
-            buf = c.create_string_buffer(bytes(data), len(data))
-            if not self.IsValidAcl(buf):
-                raise Fault("IsValidAcl", 0, ": the list made is not one the system takes")
+        buf = c.create_string_buffer(bytes(data), len(data))
+        if not self.IsValidAcl(buf):
+            raise Fault("IsValidAcl", 0, ": the list made is not one the system takes")
         info = 0x8 | (0x40000000 if protect else 0x10000000)   # SACL_, PROTECTED_SACL_ / UNPROTECTED_SACL_SECURITY_INFO
 
         def call():
             code = self.SetSecurityInfo(handle, 1, info, None, None, None, buf)
             if code != 0:
                 raise Fault("SetSecurityInfo", code)
+        self.privileged(call)
+
+    def clear_held_list(self, handle, protect):
+        """C-5 (P4.2c): a place that had no audit list set back to none, its mark of protection as it was found:
+        through the held handle, a descriptor made here (InitializeSecurityDescriptor) holding no list
+        (SetSecurityDescriptorSacl, not present) and the mark asked (SetSecurityDescriptorControl, SE_SACL_PROTECTED),
+        set by SACL_SECURITY_INFORMATION alone (SetKernelObjectSecurity), under the privilege. The system carries
+        nothing into what is inside by this call: the watch's entry is taken off by set_held_list first, which
+        does. Not measured: what it leaves is read back by the caller, and read by the rig."""
+        c = self.c
+        sd = c.create_string_buffer(64)   # SECURITY_DESCRIPTOR_MIN_LENGTH: 40 bytes on a 64-bit system, 20 on 32
+        if not self.InitializeSecurityDescriptor(sd, 1):   # SECURITY_DESCRIPTOR_REVISION
+            raise Fault("InitializeSecurityDescriptor", self._error())
+        if not self.SetSecurityDescriptorSacl(sd, False, None, False):
+            raise Fault("SetSecurityDescriptorSacl", self._error())
+        if not self.SetSecurityDescriptorControl(sd, SE_SACL_PROTECTED, SE_SACL_PROTECTED if protect else 0):
+            raise Fault("SetSecurityDescriptorControl", self._error())
+
+        def call():
+            if not self.SetKernelObjectSecurity(handle, 0x8, sd):   # SACL_SECURITY_INFORMATION alone
+                raise Fault("SetKernelObjectSecurity", self._error())
         self.privileged(call)
 
     @staticmethod
@@ -1403,7 +1462,8 @@ class Feed:
             return self._set(place, LOG_FOR_MARK % words(_flat(exc)))
         self._marked_from(mark)
         record = {"path": path, "key": place["key"], "file": place["file"], "label": place["label"],
-                  "ident": list(ident), "absent": data is None, "at": self._stamp(), "left": None, "retry_at": None}
+                  "ident": list(ident), "absent": data is None, "protected": bool(control & SE_SACL_PROTECTED),
+                  "at": self._stamp(), "left": None, "retry_at": None}
         self.records.append(record)
         why = self._state_write()
         if why:
@@ -1429,7 +1489,7 @@ class Feed:
                 return self._set(place, CHANGED)
             asked = None
             try:
-                self.system.set_held_list(handle, with_ours(data, ours), bool(control & SE_SACL_PROTECTED))
+                self.system.set_held_list(handle, with_ours(data, ours), record["protected"])
             except Exception as exc:   # C-2: whether it took is not known: read again below
                 asked = words(_flat(exc))
             try:
@@ -1455,40 +1515,60 @@ class Feed:
                        words(_flat(exc)))
 
     def _take_back(self, handle, record, why):
-        """The watch's entry taken off the held place (the last of its form among its own entries), and the whole
-        list read back as it was before it was set; where the place had no list, none. The record goes where this is
-        done; else it is kept, said, and tried again (C-2)."""
+        """The watch's entry taken off the held place (the last of its form among its own entries) with the list's
+        mark of protection as it was found (C-5, P4.2c), and the whole list read back as it was before the entry -
+        its own entries, those from above, its mark; a place that had no list set back to none (clear_held_list),
+        its mark as found, and read back. The record goes where this is done; else it is kept, said, and tried again
+        (C-2): a place whose entry is gone and whose list is not yet none, or whose mark is not as found, is set back
+        at the next trying."""
         ours = ACE_FILE if record["file"] else ACE_FOLDER
-        ident = tuple(record["ident"])
+        ident, want = tuple(record["ident"]), record["protected"]
+        found = False
         try:
             control, data = self._read_held(handle, ident)
             new, found = without_ours(data, ours)
+            asked = None
             if found:
-                _, aces = entries(data)
-                rest = own_entries(entries(new)[1])
-                target = None if record["absent"] and not entries(new)[1] else new
-                asked = None
                 try:
-                    self.system.set_held_list(handle, target, bool(control & SE_SACL_PROTECTED))
+                    self.system.set_held_list(handle, new, want)   # a list, never none (see set_held_list)
                 except Exception as exc:   # C-2: not known: read again
                     asked = words(_flat(exc))
+                control, data = self._read_held(handle, ident)
+                problem = None
+                if not (data is None and record["absent"] and not entries(new)[1]):   # none already: as it was
+                    # a place that had no list: its mark is set by clear_held_list below, and read after it
+                    problem = read_back(control if record["absent"] else want * SE_SACL_PROTECTED, new, control,
+                                        data, ours, False)
+                if problem is not None:
+                    raise Fault("SetSecurityInfo", 0, ": %s%s" % (problem, " (%s)" % asked if asked else ""))
+            marked = bool(control & SE_SACL_PROTECTED) == want
+            if record["absent"]:   # it had no list: none again, its mark as found
+                if data is not None and entries(data)[1]:
+                    raise Fault("SetSecurityInfo", 0, ": read back, the place holds entries where it had no list")
+                if data is not None or not marked:
+                    try:
+                        self.system.clear_held_list(handle, want)
+                    except Exception as exc:
+                        asked = words(_flat(exc))
+                    control, data = self._read_held(handle, ident)
+                if data is not None:
+                    raise Fault("SetKernelObjectSecurity", 0, ": read back, the place holds a list where it had"
+                                " none%s" % (" (%s)" % asked if asked else ""))
+            elif not found and data is not None and not marked:
+                # the entry taken off at an earlier trying, the mark not then as found: the list as it is, the mark
+                try:
+                    self.system.set_held_list(handle, data, want)
+                except Exception as exc:
+                    asked = words(_flat(exc))
                 after_control, after = self._read_held(handle, ident)
-                if target is None and after is not None and ours in own_entries(entries(after)[1]):
-                    # none could not be set: the entry is still taken off, the list left empty, and that said
-                    self.system.set_held_list(handle, new, bool(control & SE_SACL_PROTECTED))
-                    self._hole(record["label"], "list left empty", 'the protected place "%s" had no audit list and is'
-                               " left with an empty one: none could not be set back (%s)" % (
-                                   words(record["label"], protected.LABEL_MAX), asked or "read back"))
-                    target = new
-                    after_control, after = self._read_held(handle, ident)
-                if target is None and after is not None:
-                    raise Fault("SetSecurityInfo", 0, ": read back, the place holds a list where it had none%s" % (
-                        " (%s)" % asked if asked else ""))
-                if target is not None and (own_entries(entries(after)[1]) != rest
-                                           or inherited_entries(entries(after)[1]) != inherited_entries(aces)
-                                           or (after_control ^ control) & SE_SACL_PROTECTED):
-                    raise Fault("SetSecurityInfo", 0, ": read back, the list is not as it was before the entry%s" % (
-                        " (%s)" % asked if asked else ""))
+                problem = read_back(want * SE_SACL_PROTECTED, data, after_control, after, ours, False)
+                if problem is not None:
+                    raise Fault("SetSecurityInfo", 0, ": %s%s" % (problem, " (%s)" % asked if asked else ""))
+                control, data = after_control, after
+            if bool(control & SE_SACL_PROTECTED) != want:
+                raise Fault("SetKernelObjectSecurity" if record["absent"] else "SetSecurityInfo", 0,
+                            ": read back, the list's mark of protection is %s, not as it was found (%s)%s" % (
+                                bool(control & SE_SACL_PROTECTED), want, " (%s)" % asked if asked else ""))
         except Exception as exc:
             record.update(left="%s; %s" % (why, words(_flat(exc))), retry_at=self._now() + RETRY_SECONDS)
             self._hole(record["label"], "entry left", ENTRY_LEFT % (words(record["label"], protected.LABEL_MAX),

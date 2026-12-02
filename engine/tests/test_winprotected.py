@@ -1,7 +1,8 @@
-"""Raqib 2, ADR-0014 decisions 2, 4, 5 and 7 on Windows (tasks P4.2 and P4.2b, Amendment C): the Windows side of the
-protected places' feed, its system passed in (a FakeSystem holds the audit policy, the places held by handle with
-their audit lists, the disk's names and the Security log, and answers as Windows does: 0 leaves the audit's setting
-alone, NONE turns it off), run on Linux; and the real System's own order of calls, a stand in the library's place.
+"""Raqib 2, ADR-0014 decisions 2, 4, 5 and 7 on Windows (tasks P4.2, P4.2b and P4.2c, Amendment C): the Windows side
+of the protected places' feed, its system passed in (a FakeSystem holds the audit policy, the places held by handle
+with their audit lists and the lists' mark of protection, the disk's names and the Security log, and answers as Windows
+does: 0 leaves the audit's setting alone, NONE turns it off; a list set sets the mark as asked, no list given leaves
+none and the mark set), run on Linux; and the real System's own order of calls, a stand in the library's place.
 What only Windows tells - the calls' effects, the privilege on the thread's own token, wevtutil's answers, the names
 the events give, what a held handle stops - is read by tests/windows_rig.py on GitHub's Windows."""
 import ast
@@ -72,7 +73,12 @@ def event_xml(rid, eid=4663, name=PLACE + "\\offer.pdf", pid=95, image="C:\\Prog
 class FakeSystem:
     """The system as winprotected.System answers. names: lower path -> the object there ({"attributes", "ident",
     "control", "sacl"}); a handle holds the object it was opened on, whatever stands at the path later. The audit's
-    setting: 0 leaves it as it is, NONE turns both off, else the bits given (as Windows reads its own value)."""
+    setting: 0 leaves it as it is, NONE turns both off, else the bits given (as Windows reads its own value). The list's
+    mark of protection (SE_SACL_PROTECTED in "control") is kept by the object whether it has a list or none, as Windows
+    keeps it: a list set through SetSecurityInfo sets the mark as its flags ask, and none given there (NULL) leaves no
+    list and the mark set whatever was asked - as GitHub's Windows read it for P4.2b (P4.2c); a descriptor of no list
+    set by SetKernelObjectSecurity (clear_held_list) leaves none and the mark it holds. audit_holds: a hold of a place
+    holding the watch's entry, with the audit's success on, is told in the log as the watch's own read of it."""
 
     def __init__(self, policy=0):
         self.policy, self.forced = policy, None    # forced: what the policy reads back whatever is set (another's)
@@ -88,6 +94,7 @@ class FakeSystem:
         self.owner, self.dacl, self.refuse, self.inside, self.on_hold, self.stuck = (
             sid("S-1-5-18"), CLOSED, {}, {}, None, None)
         self.on_set = None   # a stand-in for what the system does to the list as it sets it
+        self.clears, self.audit_holds = [], False
 
     def add(self, path, folder=False, attributes=None, sacl=None, control=0):
         self.serial += 1   # each thing made has an identity of its own, as a volume's index gives
@@ -122,6 +129,10 @@ class FakeSystem:
         self.held.append(path)
         if self.on_hold is not None:
             self.on_hold(len(self.held))
+        if self.audit_holds and self.audit_policy() & wp.SUCCESS and {wp.ACE_FOLDER, wp.ACE_FILE} & set(
+                wp.own_entries(wp.entries(got["sacl"])[1])):   # P4.2c: the hold asks FILE_READ_DATA, audited
+            self.happen(max(self.log_events, default=0) + 1, name=path, pid=self.pid(), mask=0x1,
+                        image="C:\\Program Files\\Raqib2\\python.exe")
         return got
 
     def release(self, handle):
@@ -140,8 +151,16 @@ class FakeSystem:
             wp.entries(data)
         self.sets.append((handle["ident"], None if data is None else bytes(data), protect))
         handle["sacl"] = None if data is None else bytes(data)
+        handle["control"] = handle["control"] & ~wp.SE_SACL_PROTECTED | (
+            wp.SE_SACL_PROTECTED if protect or data is None else 0)   # NULL: none, the mark set (read, P4.2b)
         if self.on_set is not None:
             self.on_set(handle)
+
+    def clear_held_list(self, handle, protect):
+        self._refused("clear_held_list")
+        self.clears.append((handle["ident"], protect))
+        handle["sacl"] = None
+        handle["control"] = handle["control"] & ~wp.SE_SACL_PROTECTED | (wp.SE_SACL_PROTECTED if protect else 0)
 
     def count(self, path, most):
         return self.inside.get(path.lower(), 0)
@@ -400,7 +419,8 @@ def test_e1_e2_c1_the_entry_is_set_and_read_back_through_one_held_handle_and_bot
     assert wp.entries(system.names[PLACE.lower()]["sacl"])[1] == [other, FROM_ABOVE]   # as before, the rest in place
     assert system.policy == wp.FAILURE and system.policy_sets[-1] == wp.FAILURE   # success off, failure as it is
     assert any('entry on the protected place "contracts" removed' in s for s in said) and f.close_holes == []
-    assert state(tmp_path) == {"v": 2, "audit": None, "audits_left": [], "entries": []}
+    assert state(tmp_path) == {"v": 3, "audit": None, "audits_left": [], "entries": []}
+    assert system.names[PLACE.lower()]["control"] == 0 and system.clears == []   # its mark as found; a list: kept
 
 
 def test_c8_the_value_that_turns_the_audit_off_is_none_never_the_value_that_leaves_it_alone(tmp_path):
@@ -413,30 +433,116 @@ def test_c8_the_value_that_turns_the_audit_off_is_none_never_the_value_that_leav
 
 def test_c5_a_folder_that_had_no_list_is_left_with_none_and_the_list_is_judged_before_the_audit_is_turned_on(
         tmp_path):
-    system = FakeSystem(policy=0)
-    assert system.names[PLACE.lower()]["sacl"] is None
-    f, _, _ = feed(tmp_path, system)
-    f.round()
-    f.close()
-    assert system.names[PLACE.lower()]["sacl"] is None and system.sets[-1][1] is None   # none, not an empty list
-    system = FakeSystem(policy=0)   # where none cannot be set back: the entry still comes off, an empty list said
-    f, _, _ = feed(sub(tmp_path, "n"), system)
-    f.round()
-    real = system.set_held_list
-
-    def no_none(handle, data, protect):
-        if data is None:
-            raise wp.Fault("SetSecurityInfo", 87)
-        real(handle, data, protect)
-    system.set_held_list = no_none
-    f.close()
-    assert system.names[PLACE.lower()]["sacl"] == wp.acl(2, []) and ours_in(system) == 0
-    assert any("left with an empty one" in h for h in f.close_holes) and state(tmp_path / "n")["entries"] == []
-    system = FakeSystem(policy=0)
+    for n, mark in enumerate((0, wp.SE_SACL_PROTECTED)):   # P4.2c: none, its mark of protection clear and set
+        system = FakeSystem(policy=0)
+        system.names[PLACE.lower()]["control"] = mark
+        f, _, _ = feed(sub(tmp_path, "m%d" % n), system)
+        f.round()
+        kept = state(tmp_path / ("m%d" % n))["entries"][0]
+        f.close()
+        place = system.names[PLACE.lower()]
+        assert place["sacl"] is None and place["control"] == mark, (mark, place)   # none, the mark as it was found
+        assert kept.get("protected") is bool(mark)   # the mark found, kept in the record before the entry is set
+        assert all(data is not None and protect is bool(mark) for _, data, protect in system.sets)   # never NULL
+        assert system.sets[-1][1] == wp.acl(2, []) and system.clears == [(place["ident"], bool(mark))]
+        assert f.close_holes == [] and state(tmp_path / ("m%d" % n))["entries"] == []
+    system = FakeSystem(policy=wp.SUCCESS)
     system.names[PLACE.lower()]["sacl"] = wp.acl(2, [struct.pack("<BBHI", 0x11, 0, 20, 1) + wp.EVERYONE])
     f, _, _ = feed(sub(tmp_path, "b"), system)
     assert f.round()["places"][0]["why"] == wp.OTHER_KIND % 0x11
     assert system.policy_sets == [] and system.sets == []   # judged first: the audit not turned on for nothing
+
+
+def test_c5_p42c_the_mark_of_protection_is_left_as_found_read_back_and_set_back_at_the_next_trying(tmp_path):
+    other = ace(2, 0x40, 0x1, "S-1-5-32-545")
+    for n, mark in enumerate((0, wp.SE_SACL_PROTECTED)):   # a place that had a list: the list and its mark as found
+        system = FakeSystem(policy=wp.SUCCESS)
+        system.names[PLACE.lower()].update(sacl=wp.acl(2, [other]), control=mark)
+        f, _, _ = feed(sub(tmp_path, "h%d" % n), system)
+        f.round()
+        f.close()
+        place = system.names[PLACE.lower()]
+        assert place["sacl"] == wp.acl(2, [other]) and place["control"] == mark and system.clears == []
+        assert [protect for _, _, protect in system.sets] == [bool(mark)] * 2 and f.close_holes == []
+    # none could not be set back: the entry is off, the record kept and said; the next watch sets none back
+    system = FakeSystem(policy=wp.SUCCESS)
+    f, _, _ = feed(sub(tmp_path, "c"), system)
+    f.round()
+    system.refuse["clear_held_list"] = wp.Fault("SetKernelObjectSecurity", 5)
+    f.close()
+    place = system.names[PLACE.lower()]
+    assert place["sacl"] == wp.acl(2, []) and ours_in(system) == 0   # the entry taken off; an empty list left
+    assert any("is not taken back" in h and "SetKernelObjectSecurity" in h for h in f.close_holes)
+    assert state(tmp_path / "c")["entries"][0]["left"]
+    del system.refuse["clear_held_list"]
+    places_file(tmp_path / "c", ())
+    g = wp.Feed(str(tmp_path / "c" / protected.PLACES_NAME), system=system)
+    got = g.round()
+    assert any("was already gone" in s for s in got["said"]) and place["sacl"] is None and place["control"] == 0
+    assert state(tmp_path / "c")["entries"] == [] and len(system.clears) == 1   # the one refused: not recorded
+    g.close()
+    # a system that leaves the mark otherwise than asked: read back, said, kept, and set back at the next trying
+    system = FakeSystem(policy=wp.SUCCESS)
+    system.names[PLACE.lower()]["sacl"] = wp.acl(2, [other])
+    f, _, _ = feed(sub(tmp_path, "w"), system)
+    f.round()
+
+    def marked(handle):   # the taking back: the mark left set where it was clear
+        if len(system.sets) == 2:
+            handle["control"] |= wp.SE_SACL_PROTECTED
+    system.on_set = marked
+    f.close()
+    place = system.names[PLACE.lower()]
+    assert any("is not taken back" in h and "protection is not as it was" in h for h in f.close_holes)
+    assert ours_in(system) == 0 and place["control"] == wp.SE_SACL_PROTECTED and state(tmp_path / "w")["entries"]
+    places_file(tmp_path / "w", ())
+    g = wp.Feed(str(tmp_path / "w" / protected.PLACES_NAME), system=system)
+    got = g.round()
+    assert place["sacl"] == wp.acl(2, [other]) and place["control"] == 0 and system.sets[-1][2] is False
+    assert state(tmp_path / "w")["entries"] == [] and any("was already gone" in s for s in got["said"])
+    g.close()
+    system = FakeSystem(policy=wp.SUCCESS)   # a place that had no list, the mark left set by the empty list: set back
+    f, _, _ = feed(sub(tmp_path, "e"), system)
+    f.round()
+    system.on_set = marked
+    f.close()
+    place = system.names[PLACE.lower()]
+    assert place["sacl"] is None and place["control"] == 0 and f.close_holes == [] and system.clears[-1][1] is False
+
+
+def test_c5_p42c_the_old_taking_back_by_no_list_is_caught_by_the_mark_kept_as_windows_keeps_it(tmp_path):
+    """P4.2b took the entry back from a place that had no list by giving SetSecurityInfo none (NULL): the fake, as
+    Windows, leaves none and the mark set; a feed that did so would leave the mark changed - the line asks it not."""
+    system = FakeSystem(policy=wp.SUCCESS)
+    handle = system.hold(PLACE)
+    system.set_held_list(handle, wp.with_ours(None, wp.ACE_FOLDER), False)
+    system.set_held_list(handle, None, False)   # what P4.2b's taking back asked
+    assert handle["sacl"] is None and handle["control"] == wp.SE_SACL_PROTECTED   # read on GitHub's Windows
+    system.clear_held_list(handle, False)   # what P4.2c's asks
+    assert handle["sacl"] is None and handle["control"] == 0
+    with pytest.raises(ValueError):
+        wp.System.set_held_list(object(), 1, None, False)   # the real System never gives SetSecurityInfo none
+
+
+def test_e1_p42c_the_holds_own_read_is_the_watchs_own_never_a_reach_and_floods_nothing(tmp_path):
+    system = FakeSystem(policy=wp.SUCCESS)
+    system.audit_holds = True
+    f, _, _ = feed(tmp_path, system)
+    got = f.round()
+    assert got["places"][0]["state"] == "watched"
+    for _ in range(5):
+        got = f.round()
+        assert got["reaches"] == [] and got["holes"] == [] and got["places"][0]["state"] == "watched"
+    told = sorted(system.log_events)   # the setting's two holds come before the entry; then one a round
+    assert len(told) == 5 and f.counts["own"] == 5 and f.counts["named"] == 5 and f.mark == max(told)
+    assert all("<Data Name='ProcessId'>0x%x</Data>" % system.pid() in system.log_events[r] for r in told)
+    system.happen(max(told) + 1, name=PLACE + "\\offer.pdf", pid=0x5F, mask=0x1)
+    got = f.round()
+    assert [(r["pid"], r["done"]) for r in got["reaches"]] == [(95, ["read"])]   # another's: told as ever
+    f.close()
+    assert wp.HOLD_ACCESS == 0x01000000 | 0x20000 | 0x80 | 0x1 and wp.HOLD_SHARE == 0x1 | 0x2
+    assert not wp.HOLD_ACCESS & (0x2 | 0x4 | 0x10000 | 0x40000 | 0x80000)   # no write, no delete, no owner, no list
+    assert not wp.HOLD_SHARE & 0x4   # no FILE_SHARE_DELETE: a rename or a removal of the place refused while held
 
 
 def test_c3_the_audit_found_on_is_left_and_a_setting_changed_since_is_not_the_watchs_to_turn_off(tmp_path):
@@ -816,13 +922,15 @@ def test_e1_no_system_no_privilege_every_place_is_not_protected_and_no_file_make
 
 
 def test_c3_state_files_are_of_their_form_or_not_used():
-    good = {"v": 2, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [{"before": 0, "set": None,
+    good = {"v": 3, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [{"before": 0, "set": None,
                                                                                    "at": None}],
-            "entries": [{"path": PLACE, "file": False, "label": "c", "ident": [7, 8], "absent": True, "at": "x",
-                         "left": None}]}
+            "entries": [{"path": PLACE, "file": False, "label": "c", "ident": [7, 8], "absent": True,
+                         "protected": False, "at": "x", "left": None}]}
     assert wp.state_ok(good)
-    for bad in ({**good, "v": 1}, {**good, "audit": {"before": 0}}, {**good, "entries": [{**good["entries"][0],
-                                                                                          "path": "/srv"}]},
+    record = good["entries"][0]
+    without_mark = {k: v for k, v in record.items() if k != "protected"}   # P4.2b's form: its mark not kept
+    for bad in ({**good, "v": 1}, {**good, "v": 2, "entries": [without_mark]}, {**good, "audit": {"before": 0}},
+                {**good, "entries": [{**record, "path": "/srv"}]}, {**good, "entries": [{**record, "protected": 0}]},
                 {**good, "entries": [{**good["entries"][0], "ident": [7]}]},
                 {**good, "entries": [good["entries"][0]] * (wp.RECORDS_MAX + 1)}):
         assert not wp.state_ok(bad), bad
@@ -941,8 +1049,8 @@ def test_e4_under_the_watch_the_holes_are_said_by_the_label_and_what_the_stop_co
         got = real()
         system.refuse["held_list"] = wp.Fault("GetSecurityInfo", 5)
         w.protected.records.append({"path": "C:\\Data", "key": "c:\\data", "file": False, "label": "old",
-                                    "ident": list(system.names["c:\\data"]["ident"]), "absent": False, "at": "x",
-                                    "left": None, "retry_at": None})
+                                    "ident": list(system.names["c:\\data"]["ident"]), "absent": False,
+                                    "protected": False, "at": "x", "left": None, "retry_at": None})
         return got
     w.protected.round = last
     text, code = w.finish()
@@ -958,7 +1066,12 @@ def test_a1_the_windows_module_names_nothing_of_one_system_at_its_top_and_start_
     tree = ast.parse(text)
     calls = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert not calls & {"AddAccessAllowedAce", "SetSecurityDescriptorDacl", "SetFileSecurityW",
-                        "SetNamedSecurityInfoW", "GetNamedSecurityInfoW"}   # C-1: no list read or set by name
+                        "SetNamedSecurityInfoW", "GetNamedSecurityInfoW", "SetSecurityDescriptorOwner",
+                        "SetSecurityDescriptorGroup"}   # C-1: no list read or set by name; no access list, no owner
+    kernel = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "SetKernelObjectSecurity"]
+    assert len(kernel) == 1 and isinstance(kernel[0].args[1], ast.Constant) and kernel[0].args[1].value == 0x8
+    #                                      P4.2c: none set back by SACL_SECURITY_INFORMATION alone, never another part
     sets = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
             and n.func.attr.startswith("Set") and n.func.attr.endswith("SecurityInfo")]
     assert [n.func.attr for n in sets] == ["SetSecurityInfo"]   # one setting call: its owner, group and access
@@ -1089,8 +1202,9 @@ def test_c8_the_place_is_held_and_its_list_read_and_set_through_the_handle_and_w
         return 4242
     answers["CreateFileW"] = create
     assert system.hold(PLACE) == 4242
-    assert held == {"path": PLACE, "access": 0x01000000 | 0x20000 | 0x80, "share": 0x1 | 0x2, "disposition": 3,
-                    "flags": 0x00200000 | 0x02000000}   # no FILE_SHARE_DELETE; no link followed; the audit list
+    assert held == {"path": PLACE, "access": 0x01000000 | 0x20000 | 0x80 | 0x1, "share": 0x1 | 0x2,
+                    "disposition": 3, "flags": 0x00200000 | 0x02000000}   # no FILE_SHARE_DELETE, weighed (P4.2c: a
+    #                                       right of data asked, FILE_READ_DATA); no link followed; the audit list
     assert calls.index("CreateFileW") < calls.index("RevertToSelf")   # opened under the privilege
     del calls[:]
     memory = []
@@ -1124,8 +1238,48 @@ def test_c8_the_place_is_held_and_its_list_read_and_set_through_the_handle_and_w
                                                                                          None)
     assert seen[0][4:6] == (None, None) and seen[0][6] is not None
     del calls[:], seen[:]
-    system.set_held_list(4242, None, False)   # a folder that had no list: none set back (C-5)
-    assert "IsValidAcl" not in calls and seen[0] == (4242, 1, 0x8 | 0x10000000, None, None, None, None)
+    with pytest.raises(ValueError):   # P4.2c: never none through SetSecurityInfo (NULL: the mark set, measured)
+        system.set_held_list(4242, None, False)
+    assert calls == [] and seen == []
+    made = {}
+
+    def init(sd, revision):
+        made.update(sd=sd, revision=revision)
+        return 1
+
+    def sacl(sd, present, data, defaulted):
+        made.update(sacl=(sd is made["sd"], present, data, defaulted))
+        return 1
+
+    def control(sd, interest, bits):
+        made.setdefault("control", []).append((sd is made["sd"], interest, bits))
+        return 1
+
+    def kernel(handle, info, sd):
+        made.update(kernel=(handle, info, sd is made["sd"]))
+        return 1
+    answers.update(InitializeSecurityDescriptor=init, SetSecurityDescriptorSacl=sacl,
+                   SetSecurityDescriptorControl=control, SetKernelObjectSecurity=kernel)
+    for protect in (False, True):   # a folder that had no list: none set back, its mark as found (C-5, P4.2c)
+        del calls[:]
+        system.clear_held_list(4242, protect)
+        assert calls.index("InitializeSecurityDescriptor") < calls.index("SetSecurityDescriptorSacl") < \
+            calls.index("SetSecurityDescriptorControl") < calls.index("ImpersonateSelf") < \
+            calls.index("SetKernelObjectSecurity") < calls.index("RevertToSelf")
+        assert made["revision"] == 1 and made["sacl"] == (True, False, None, False)   # no list, not defaulted
+        assert made["control"][-1] == (True, wp.SE_SACL_PROTECTED, wp.SE_SACL_PROTECTED if protect else 0)
+        assert made["kernel"] == (4242, 0x8, True)   # SACL_SECURITY_INFORMATION alone: no owner, group or access
+    del calls[:]
+    answers["SetKernelObjectSecurity"] = lambda *a: last.update(error=5) or 0
+    with pytest.raises(wp.Fault) as got:
+        system.clear_held_list(4242, False)
+    assert got.value.code == 5 and calls[-1] == "RevertToSelf"
+    answers["SetSecurityDescriptorControl"] = lambda *a: last.update(error=87) or 0
+    del calls[:]
+    with pytest.raises(wp.Fault):
+        system.clear_held_list(4242, False)
+    assert "SetKernelObjectSecurity" not in calls and "ImpersonateSelf" not in calls   # nothing set at all
+    last["error"] = 0
     answers["CloseHandle"] = lambda *a: 0
     with pytest.raises(wp.Fault):
         system.release(4242)

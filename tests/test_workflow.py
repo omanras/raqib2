@@ -278,7 +278,7 @@ def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_ba
                         "placed": False, "phases": ["pre", "post"]}]} for i, (name, _c, _w, word) in
             enumerate(windows_rig.ACTS)]
     closed = {"step": "closed", "policy": 0, "place": lists, "child": lists, "holes": [], "said": [],
-              "state": {"v": 2, "audit": None, "audits_left": [], "entries": []}}
+              "state": {"v": 3, "audit": None, "audits_left": [], "entries": []}}
     out = "\n".join(json.dumps(s) for s in [before, renames, put] + acts + [closed]) + "\nnot a step\n"
     said = windows_rig.fifth_read(windows_rig.program_steps(out))
     assert len(said) == 6 + len(windows_rig.ACTS) and all(good for _w, _s, good in said), said
@@ -295,8 +295,11 @@ def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_ba
     for key, value in (("label", "x"), ("pid", 7), ("tool", "process"), ("phases", ["pre"]), ("time_from", "read")):
         assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, **{key: value})]), "removed or renamed"), key
     for left in (dict(closed, policy=1), dict(closed, place=dict(lists, had=True)), dict(closed, holes=["x"]),
-                 dict(closed, state={"v": 2, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [],
-                                     "entries": []})):
+                 dict(closed, place=dict(lists, protected=True)),   # P4.2c: what GitHub's Windows read of P4.2b
+                 dict(closed, child=dict(lists, protected=True)),   # the child's mark too, by the same comparison
+                 dict(closed, state={"v": 3, "audit": {"before": 0, "set": 1, "at": "x"}, "audits_left": [],
+                                     "entries": []}),
+                 dict(closed, state={"v": 2, "audit": None, "audits_left": [], "entries": []})):
         assert not windows_rig.fifth_read([before, renames, put] + acts + [left])[-1][2], left
     if os.name == "nt":   # there the program would change the machine: the rig alone runs it, as the administrator
         return
