@@ -82,9 +82,13 @@ def test_one_job_per_system_linux_and_windows_and_none_for_macos():
 
 def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
     # a job's own key stands four spaces in; a step's condition eight: the Windows job's two (ADR-0010 B-8) and
-    # the Linux job's one, the engine's path helper as root (ADR-0014 decision 9)
+    # the Linux job's two as root: the engine's path helper (ADR-0014 decision 9) and the tests of the gate's
+    # ROOT_ALONE, a whole watch with a place a policy named (ADR-0014 I-1)
     assert not [line for line in LINES if line.startswith("    if:")]
-    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 3
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 4
+    whole = [line.strip() for line in LINES if "tests/test_whole_watch.py" in line]
+    assert whole == ['run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider '
+                     '-rs tests/test_whole_watch.py']
 
 
 def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_job():

@@ -1,30 +1,27 @@
-# HANDOFF - P4.4  protected places on the console; a whole watch read by the rig  (2026-12-02)
+# HANDOFF - P4.4b  (the fixes of P4.4's review: ADR-0014 Amendment I; 2026-12-03)
 
-Task: build ADR-0014 Amendment E's E-5 and what its Amendments B-0, C-9, G-5 and H-0 carried here. Read
-docs/specs/ADR-0014-protected-paths-watched.md whole, ADR-0012 (a group's page, guarded acts, a reason,
-the record, the alarm that leaves), ADR-0013 (the installation's page, the trusts kept), and the code:
-raqib2/server/web.py, templates/group.html, endpoint.html, fleet.html, installation.html, words.py,
-store.py, policy.py, api.py; tests/windows_rig.py and the Linux test of a real console in tests/.
+Task: fix what ADR-0014 Amendment I rules (I-1 to I-10), on this branch, over 70d4ff1. Read Amendment I whole,
+the packet docs/review/2026-12-02-P4.4.md, and ADR-0010 C-5 with ADR-0014 C-3 and F-2.
+
 Scope:
-  raqib2/server/   raqib2/policy.py  raqib2/service.py  raqib2/agent.py   engine/   raqib2/engine.py
-  tests/   README.md
+  raqib2/server/  raqib2/policy.py  raqib2/service.py  raqib2/agent.py  raqib2/wininstall.py  raqib2/winsvc.py
+  engine/  raqib2/engine.py  tests/  README.md  docs/review/2026-12-03-P4.4b-questions.md
 
-Expect:
-  E1 E-5: on a group's page its places - added, changed, taken away by guarded acts, each recorded; a
-     place taken away, or its names let leave, asks a reason and leaves with an alarm; before a
-     group's first place the page says how many of its endpoints do not yet say their places (G-5)
-     and asks it in words; the page's words on what watched means and costs, and on Windows' audit.
-  E2 E-4, rule 4: for each endpoint the places it said, by label - watched, or NOT protected and why;
-     a place the policy names that an endpoint does not say watched shown as not watched there;
-     the fleet's page counts it. A finding of a protected place shown by its label. All escaped.
-  E3 Carried: words and a line of their own for rules in force that are not the policy's (B-0); a
-     guarded act on the installation's page that lets a kept trust go, with its words (B-0); one
-     vocabulary of what was done for both systems (C-9; the engine's count moves if its lines
-     change); marks that join a letter taken in a label after a letter (H-0).
-  E4 The rig, and a Linux test with a real console: a policy with a place made on the console's own
-     pages; the installed service takes it; its watch says the place watched; the console shows it
-     from what the endpoint said; a place taken away is gone and said. On Windows as the system's.
+What is asked (each by its ruling):
+  1. I-1: the Linux test of a whole watch moves to tests/test_whole_watch.py, alone, with no skip in it; it
+     passes as root where another user owns the tree (GitHub's step runs it by sudo in the runner's checkout).
+     tools/gate.py, tests/conftest.py's list and .github/ are the Table's and are done: do not change them.
+  2. I-2: on every stop the service asks its watch to end and waits within a bound; the watch closes its
+     feeds (entries taken back, the audit off where C-3 lets it); the hard end only past the bound, said with
+     what it leaves. Windows above all; uninstall says what may be left. The page's and README's words true.
+     The rig's sixth part then reads the audit as it was; its other readings by I-8.
+  3. I-3 a path changed is a hole. I-4 watched only under the very policy in force. I-5 an endpoint of a
+     system no place is named for. I-6 a label's marks (run of four, composed form, marks that show nothing,
+     the count of endpoints before the engine that takes them). I-7 the value holds the organisation; a way
+     back, a copy and letting a trust go ask. I-8 and I-9 the smaller things and words. I-10 the four of
+     part two. The engine stays 0.19.0+r2.5 (not merged yet): its fifth HISTORY entry is made true again.
 
-ASCII outside docs. No real name, address, path or SID of a machine in any file. No exploit code or
-attack steps. Nothing refuses, delays or answers an open. Gate green both ways. Install nothing.
-Questions: docs/review/2026-12-02-P4.4-questions.md. ONE commit: `landed: P4.4 ...` or `STOP: ...`.
+Exit: gate green both ways as root; then GitHub's run of the commit: Linux green with the new root step, the
+rig's six parts as expected. Hard limits as before: ASCII outside docs/; no real name, address, path or SID;
+no exploit code; nothing refuses, delays or blocks another program's act (rule 6); every wait bounded;
+every tenant's data its own. One commit: `landed: P4.4b ...` or `STOP: P4.4b ...`.

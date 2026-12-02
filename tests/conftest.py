@@ -10,6 +10,8 @@ import gate
 
 # ADR-0005 A-9: collected on Linux alone; the gate says so in its own line of what was not seen.
 collect_ignore = [] if gate.linux_alone_line() is None else [path.split("/", 1)[1] for path in gate.LINUX_ALONE]
+# ADR-0014 I-1: collected as root on Linux alone; the gate says so in its own line of what was not seen.
+collect_ignore += [] if gate.root_alone_line() is None else [path.split("/", 1)[1] for path in gate.ROOT_ALONE]
 from raqib2 import agent, engine
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -76,6 +76,11 @@ jobs:
       - name: The engine's helper for protected paths, as root (ADR-0014)
         if: success() || failure()
         run: cd engine && sudo env PYTHONDONTWRITEBYTECODE=1 RAQIB_ROOT_TESTS=required "$(command -v python)" -m pytest -q -p no:cacheprovider -rs tests/test_protected_helper.py
+      # ADR-0014 I-1: a whole watch with a place a policy named needs root (the engine's watch holds real marks as
+      # root alone); the gate, not root's here, does not collect it and says so. It is run here, as root.
+      - name: A whole watch with a place a policy named, as root (ADR-0014 I-1)
+        if: success() || failure()
+        run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider -rs tests/test_whole_watch.py
 
   windows:
     runs-on: windows-latest

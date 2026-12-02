@@ -36,8 +36,10 @@ def check_lines(lines):
 
 def said_last(system):
     """The lines the gate prints after A-10's and before its verdict on `system`: the line of openssl where this
-    machine has none, then the line of the tests collected on Linux alone where the system is not Linux."""
-    return [line for line in (gate.openssl_line(), gate.linux_alone_line(system)) if line is not None]
+    machine has none, then the line of the tests collected on Linux alone where the system is not Linux, then the
+    line of the tests collected as root alone where this run is not root's on Linux (ADR-0014 I-1)."""
+    return [line for line in (gate.openssl_line(), gate.linux_alone_line(system), gate.root_alone_line(system))
+            if line is not None]
 
 
 def unseen_of(lines, system):
@@ -369,6 +371,22 @@ def test_the_line_of_openssl_word_for_word_where_there_is_none_and_none_where_th
     os.chmod(str(there), 0o755)
     assert gate.openssl_line(str(there)) is None
     assert gate.OPENSSL == "/usr/bin/openssl"
+
+
+@pytest.mark.parametrize("system, euid, said", [("linux", 0, False), ("linux", 1001, True), ("win32", 0, True),
+                                                ("win32", 1, True), ("darwin", 0, True)])
+def test_the_line_of_root_alone_names_each_file_of_its_list_and_is_none_for_root_on_linux_alone(system, euid, said):
+    # ADR-0014 I-1: a test that needs root is not collected elsewhere, never skipped, and the gate says so
+    line = gate.root_alone_line(system, euid)
+    assert gate.ROOT_ALONE == ("tests/test_whole_watch.py",)
+    if not said:
+        assert line is None
+        return
+    assert line == ("not seen: the tests that need root on Linux, a whole watch with a place a policy named "
+                    "(tests/test_whole_watch.py) - collected as root on Linux alone (ADR-0014 I-1), not run by this "
+                    "run's user on %s; the workflow runs them as root on GitHub's Linux in a step of their own"
+                    % system)
+    assert not set(gate.ROOT_ALONE) & set(gate.LINUX_ALONE)
 
 
 @pytest.mark.parametrize("system", SYSTEMS + ["darwin"])

@@ -91,6 +91,23 @@ def linux_alone_line(system=None):
             "Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run on %s"
             % (", ".join(LINUX_ALONE), system))
 
+# ADR-0014 I-1: a test of this repository that can only run as root (the engine's watch of a protected place holds
+# real marks as root alone) is in a file of this list: collected on Linux as root alone, never skipped. Elsewhere
+# the gate says so in a line of its own; on GitHub's Linux the workflow runs these files as root in a step of
+# their own (tests/conftest.py reads ROOT_ALONE).
+ROOT_ALONE = ("tests/test_whole_watch.py",)
+
+
+def root_alone_line(system=None, euid=None):
+    """The line of what was not seen where this run is not root's on Linux; None where it is."""
+    system = sys.platform if system is None else system
+    euid = (os.geteuid() if hasattr(os, "geteuid") else 1) if euid is None else euid
+    if system.startswith("linux") and euid == 0:
+        return None
+    return ("not seen: the tests that need root on Linux, a whole watch with a place a policy named (%s) - collected "
+            "as root on Linux alone (ADR-0014 I-1), not run by this run's user on %s; the workflow runs them as "
+            "root on GitHub's Linux in a step of their own" % (", ".join(ROOT_ALONE), system))
+
 OPENSSL = "/usr/bin/openssl"   # ADR-0005 C-8: the system's own, which install-server.sh --self-signed takes
 
 
@@ -952,6 +969,8 @@ def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git
         lines.append(openssl_line())
     if linux_alone_line() is not None:
         lines.append(linux_alone_line())
+    if root_alone_line() is not None:
+        lines.append(root_alone_line())
     green = all(result.ok for result in results)
     lines.append("GATE: GREEN" if green else "GATE: RED")
     return (0 if green else 1), lines
