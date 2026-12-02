@@ -516,9 +516,10 @@ def test_at_a_stop_on_windows_a_child_that_takes_the_asking_ends_closed_and_noth
             path = service.ask_path(str(tmp_path))
             if self.code is None and os.path.exists(path):
                 with open(path, encoding="ascii") as handle:
-                    if json.load(handle) == {"v": 1, "pid": self.pid}:
-                        os.remove(path)
-                        self.code = self.returncode = 0
+                    asked = json.load(handle)
+                if asked == {"v": 1, "pid": self.pid}:   # removed once closed: Windows refuses it of an open file
+                    os.remove(path)
+                    self.code = self.returncode = 0
             return self.code
 
         def terminate(self):
