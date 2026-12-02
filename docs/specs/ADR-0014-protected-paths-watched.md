@@ -144,3 +144,56 @@ what follows; nothing of P4.1 is merged before it.
   and each is told. On GitHub's Windows the rig read the engine's watch starting and serving as before. Not
   measured: any file system but ext4; a share; a place of thousands of folders; a machine under load; an AI
   agent's own reaches; a false alarm of real work. Nobody can name a place yet: P4.3.
+
+## Amendment C (the Table, 2026-12-02) - P4.2 reviewed: REDO, fourteen findings, one high; ruled
+
+The packet is docs/review/2026-12-02-P4.2.md; the builder's questions are
+docs/review/2026-12-02-P4.2-questions.md. The reviewer held every call of the system's to its written form and
+named none wrong; nothing of it had run on Windows when it was read. Ruled under D-17; each is the commander's
+to overrule. P4.2b fixes what follows; nothing of P4.2 is merged before it and before the rig's reading.
+
+- C-1 (F-1, high: the place between the look and the setting). A place is held, from before its list is read
+  until after what was set is read back, by one handle that follows no link and lets nobody rename or remove it
+  meanwhile; the list is read and set through that handle and not by the place's name; and the path is held to
+  that handle's identity once more before the place is said watched. Whether a handle so held stops a rename of
+  a folder above it, and whether a list set through a handle reaches what is inside, are read by the rig before
+  this is trusted.
+- C-2 (F-2, F-3: what was done is not forgotten). What could not be undone stays in the watch's record, is tried
+  again, and is said until it is done. Where it is not known whether a setting took, the record is kept and the
+  setting read again.
+- C-3 (F-4, Q-12, Q-13: whose the audit is). The watch turns the audit off again only in the run that turned it
+  on, and only where every reading of it since showed what the watch set. A record found from a watch that ended
+  without undoing is not undone: the setting may have become another's - an organisation's own policy laid over
+  it - and to turn it off would be to turn off theirs. It is left, kept in the record, and said at each start.
+  This leaves an audit on after a watch that died; that is the lesser fault, and said.
+- C-4 (F-5: watched only when it can be told). A place is watched only once a mark of the log taken before its
+  entry was set has been read; while the log cannot be read every place is NOT protected, by its label, for as
+  long as that stands.
+- C-5 (F-7, F-8, F-9, Q-6: the entry, it alone). The list is judged before the audit is turned on. The place's
+  identity is kept in the record and held before an entry is removed. The list is read again, through the held
+  handle, just before it is set, and a change since refuses the setting. A folder that had no list is left with
+  none. What is read back is the whole of it: the entries that came from above, and the list's own marks.
+- C-6 (Q-7: a place too large). As on Linux, a place past a named bound of what is inside it is NOT protected,
+  said: the system's own carrying of an entry into everything inside is not left without a bound.
+- C-7 (F-10, F-11, F-14, Q-11). The log's own words for audits lost and for a fault of its service are asked
+  with the others, and the mark's own record is held so that a log cleared and filled again is told. Where the
+  thread cannot end what it took on for a call, the feed ends and every place is NOT protected, said. A drive
+  that stands for another place is NOT protected, said; places are held apart in every form of their names;
+  names outside ASCII folded as the language folds them, not as the file system does, are named among the
+  evasions. None of the log's own event numbers is measured, and that is said.
+- C-8 (F-6, F-12, F-13: the tests and the rig). The rig asks every act in the folder inside as in the place; it
+  ends the feed whatever fails, and says what was left; it reads the place's access list and owner, and one
+  child's lists, before and after. The stand for the system says what Windows says (the word for a setting left
+  alone is not the word for off), and the value passed to turn the audit off is held. The real calls' own order
+  - what is given back on every way out - is held by a test with a stand in the library's place.
+- C-9 (the builder's questions). Confirmed as built: the shared form, placing and line stay in the one module,
+  and Amendment A-1's second half is read as: off Linux no helper is built; success alone turned on; an entry
+  removed, or the audit turned off, by another is said and not set again; a list holding kinds of entry the
+  watch does not know is left alone, its place NOT protected; a drive's root NOT protected by the watch; the
+  audit of processes not turned on; the places' file judged as owned by the system or its administrators.
+  Carried: one vocabulary of what was done for both systems, and a whole watch as the system's own service with
+  a place named, both with P4.3.
+- C-10 (part two, G-1 to G-4: P4.1b's fixes). A parent read where no beginning of the process was heard is not a
+  record of its parent: the reach is not placed. A member of a tree with no start known is not believed for a
+  number alone. An answer of the helper's that is not of its form is a hole, and every place NOT protected until
+  the next good one. Reaches waiting for a place no longer named that round are counted and said.
