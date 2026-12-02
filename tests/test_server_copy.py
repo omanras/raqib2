@@ -36,7 +36,9 @@ def source(tmp_path, name="source.db"):
         word = s.policy_add(tenant, group, 1, '{"added":[],"agent":{"beat":90},"format":1,"overlay":{}}', fx.at(47),
                             (who, "alpha act policy"))["word"]
         s.endpoint_heard(tenant, filled[0]["endpoint"], fx.ENGINE_VERSION, word, [], fx.at(48),
-                         said={"off": [], "more": 0, "refused": None})
+                         said={"off": [], "more": 0, "refused": None},
+                         places={"places": [{"label": "alpha-place", "state": "watched", "why": None, "cut": False}],
+                                 "more": 0, "other": 0})   # ADR-0014 E-4: carried whole
     return at, filled
 
 
@@ -83,6 +85,7 @@ AGREED = [
     "members: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "policies: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "policy_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "places_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0014
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -112,8 +115,8 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[0] == STILL
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
-                        "chains, outputs, output_private, groups, members, policies, policy_said; batches of at most "
-                        "%d rows" % store.BATCH)
+                        "chains, outputs, output_private, groups, members, policies, policy_said, places_said; "
+                        "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
     with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:

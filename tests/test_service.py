@@ -1034,7 +1034,8 @@ def test_this_agent_s_beat_is_taken_by_a_console_that_knows_nothing_of_policies(
     clock.t += agent.POLL
     s.send()
     beat = [given for path, given in sent if path == "beat"][-1]
-    assert set(beat) - BEAT_READ_0_14_0 == {"takes", "off"} and beat["off"]
+    assert set(beat) - BEAT_READ_0_14_0 == {"takes", "off", "places", "places_other"} and beat["off"]   # ADR-0014
+    assert beat["places"] == [] and beat["places_other"] == 0   # E-4: a policy that names no place
     import test_ingest
     import server_fixtures as fx
     from raqib2.server import store, web
@@ -1202,8 +1203,13 @@ def test_an_engine_s_folder_that_is_a_link_is_removed_as_a_link_alone_and_said_a
     os.rename(target, str(tmp_path / "placed-aside"))
     os.symlink(str(elsewhere), target)
     assert s.may_start()
-    assert not os.path.lexists(target)   # the link itself is gone ...
+    assert not os.path.islink(target)   # the link itself is gone ...
+    assert os.listdir(target) == [policy_.HOST_NAME] and os.listdir(os.path.join(target, policy_.HOST_NAME)) == [
+        policy_.PLACES_NAME]   # ADR-0014 E-3: in its place the engine's folder, holding an empty list of places alone
+    with open(os.path.join(target, policy_.HOST_NAME, policy_.PLACES_NAME), "rb") as handle:
+        assert json.loads(handle.read()) == {"v": 1, "places": []}
     assert (elsewhere / policy_.RULES_NAME / "a-rule").read_text() == "held elsewhere\n"   # ... never what it led to
+    assert sorted(os.listdir(str(elsewhere))) == sorted([policy_.OVERLAY_NAME, policy_.RULES_NAME])   # none written there
     assert (elsewhere / policy_.OVERLAY_NAME).exists()
     why = s.held["refused"]["why"]
     assert "changed by another" in why and "was a link - changed by another: the link itself was removed" in why
@@ -1333,7 +1339,8 @@ def test_a_document_that_cannot_be_held_is_a_refusal_that_stands_and_each_word_h
     folder = policy_.folder_new(service.engine_home(s.home))
     agent.home_made(folder)
     staged = os.path.join(folder, policy_.RAQIB_DIR)
-    got = {"answer": "judged", "digest": policy_.digest_of(staged), "applied": [], "off": [], "added": []}
+    got = {"answer": "judged", "digest": policy_.digest_of(staged), "applied": [], "off": [], "added": [],
+           "places": 0, "other": 0}   # ADR-0014 E-3: answer_of's form
     word = "p4-0123456789ab"
 
     def too_long(held):
@@ -1436,3 +1443,131 @@ def test_a_connection_made_after_the_bound_has_passed_is_ended_at_once(monkeypat
         assert time.monotonic() - start < 6 and len(made) == 1   # not the 30 s each wait was given before
     finally:
         quiet.close()
+
+
+# --- ADR-0014 Amendment E (P4.3): the policy's protected places handed to the engine's watch, and said ------------
+
+PLACES = [{"label": "contracts", "system": "linux", "path": "/srv/contracts"},
+          {"label": "contracts-w", "system": "windows", "path": "C:\\Data\\Contracts", "names_leave": True}]
+PLACED = dict(TAKEN, places=PLACES)
+
+
+def places_file(home):
+    return os.path.join(service.engine_home(home), policy.RAQIB_DIR, policy.HOST_NAME, policy.PLACES_NAME)
+
+
+def places_in(home):
+    with open(places_file(home), "rb") as handle:
+        return json.loads(handle.read())
+
+
+def engine_said_places(s, clock, places, file=None):
+    """The engine's own state of the running child, with what its watch says of the protected places."""
+    path = service.engine_state(s.home)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "pid": s.child.pid, "heartbeat": agent.written(clock.t), "finished": False,
+                   "stale_after_seconds": 30, "rules_overlay": {"off": [], "refused": [], "hole": None},
+                   "host": {"protected": {"file": file, "places": places}}}, handle)
+
+
+def test_p43_e3_a_policy_s_places_of_this_system_are_written_for_the_watch_whole_before_it_starts_again(tmp_path):
+    word, text = made(PLACED)
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.prepare()
+    s.start()
+    assert until(lambda: "ready" in lines_of(log))
+    s.send(force=True)
+    first = console.beats()[0]
+    assert first["places"] == [] and first["places_other"] == 0   # none held yet: no place
+    judged_by_now(s)
+    assert s.held["word"] == word and s.child is None and s.policy_down == word   # stopped for the policy
+    assert places_in(s.home) == {"v": 1, "places": [{"label": "contracts", "names_leave": False,
+                                                     "path": "/srv/contracts"}]}   # before the watch starts again
+    assert stat.S_IMODE(os.stat(places_file(s.home)).st_mode) == 0o600
+    assert [p for p in os.listdir(os.path.dirname(places_file(s.home))) if p.endswith(".new")] == []
+    places, why, _ident = host_places(places_file(s.home))
+    assert why is None and places == [{"label": "contracts", "path": "/srv/contracts", "names_leave": False}]
+    (line,) = policy.record_lines(s.home)
+    assert "protected places handed to its watch: 1; of another system, passed over: 1" in line["why"]
+    clock.t += 31
+    s.look()
+    assert s.child is not None and s.deaths == 0
+    assert until(lambda: lines_of(log).count("ready") == 2)
+    clock.t += agent.POLL
+    s.send()   # E-4: said from what the watch says - here nothing yet: NOT protected, said so
+    said = console.beats()[-1]
+    assert said["places"] == [{"label": "contracts", "state": "not protected", "why": (
+        "the engine's watch says nothing of it: the engine's state is not the running watch's (the engine's state is "
+        "not there)")}] and said["places_other"] == 1
+    engine_said_places(s, clock, [{"label": "contracts", "state": "watched", "why": None}])
+    clock.t += agent.POLL
+    s.send()
+    assert console.beats()[-1]["places"] == [{"label": "contracts", "state": "watched", "why": None}]
+    engine_said_places(s, clock, [{"label": "contracts", "state": "not protected", "why": "not there (ENOENT)"}])
+    beats = len(console.beats())
+    clock.t += agent.POLL
+    s.send()   # a place no longer watched forces a beat in the pass that reads it
+    assert len(console.beats()) == beats + 1
+    assert console.beats()[-1]["places"][0] == {"label": "contracts", "state": "not protected",
+                                                "why": "not there (ENOENT)"}
+    s.stop()
+
+
+def host_places(path):
+    from raqib import protected
+    return protected.read_places(path)
+
+
+def test_p43_e3_a_place_this_endpoint_s_engine_refuses_refuses_the_policy_whole(tmp_path):
+    word, text = made(dict(TAKEN, places=[{"label": "contracts", "system": "linux", "path": "srv/contracts"}]))
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.prepare()
+    s.send(force=True)
+    judged_by_now(s)
+    assert s.held["word"] == "none" and s.held["refused"]["policy"] == word and s.held["refused"]["stands"] is True
+    assert "its protected places of linux" in s.held["refused"]["why"] and "a whole path of Linux" in (
+        s.held["refused"]["why"])
+    assert not os.path.lexists(places_file(s.home))   # nothing of it taken: not its rules, not its places
+    assert not os.path.lexists(os.path.join(service.engine_home(s.home), ".raqib", "rules.d"))
+    s.stop()
+
+
+def test_p43_e3_the_places_are_in_the_placing_s_journal_and_a_change_by_another_brings_an_empty_list(
+        tmp_path, monkeypatch):
+    word, text = made(PLACED)
+    console = Console(word, text)
+    home = enrolled_home(tmp_path)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+    s.prepare()
+    s.send(force=True)
+    broken_off(s, monkeypatch)   # the held file names the folder; nothing of it placed yet
+    assert not os.path.lexists(places_file(home))
+    staged = os.path.join(service.engine_home(home), policy.read_held(home)["placing"], policy.RAQIB_DIR,
+                          policy.HOST_NAME, policy.PLACES_NAME)
+    assert os.path.isfile(staged)
+    s.stop()
+    again, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+    assert again.run(ticks=1) == 0   # its start completes the placing - the places among it - then starts the watch
+    assert places_in(home)["places"][0]["label"] == "contracts" and not os.path.lexists(staged)
+    assert policy.read_held(home)["placing"] is None
+    for change in ("another's place", "gone"):   # E-3, C-4: found each time; no place watched under rules not held
+        held = policy.read_held(home)
+        if change == "gone":
+            os.remove(places_file(home))
+        else:
+            agent.write_private(places_file(home), json.dumps({"v": 1, "places": [
+                {"label": "elsewhere", "path": "/srv/elsewhere"}]}).encode("ascii"))
+        third, clock, out, log = supervisor(tmp_path, "well", transport=console, home=home)
+        assert third.may_start() and third.held["word"] == "none" and "changed by another" in third.held["refused"][
+            "why"]
+        assert places_in(home) == {"v": 1, "places": []}, change
+        assert third.places_now() == ([], 0, 0)   # none held: no place said
+        clock.t = third.fault["next"] + agent.TIMEOUT
+        third.send(force=True)
+        judged_by_now(third)
+        assert third.held["word"] == word and places_in(home)["places"][0]["label"] == "contracts"
+        assert held["word"] == word
+        third.stop()

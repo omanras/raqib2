@@ -49,7 +49,7 @@ agent holds no more than a batch in memory and asks again after a wait that grow
 part; a wait the server asks is kept. What the server bounds is checked before anything is sent (A-11).
 
 ADR-0012 decision 7: a beat may carry what the endpoint's service says of its policy (step's said: takes, off,
-refused) - `agent run` alone says none of it, as before; the word its answer names is kept in Agent.answered (None
+refused; ADR-0014 E-4: places, places_more, places_other) - `agent run` alone says none of it, as before; the word its answer names is kept in Agent.answered (None
 where it names none: keep what is held). A request may be bounded in its answer's bytes and in its whole time (send's
 most and seconds: the policy's document). The policy held and the endpoint's own record (POLICY_HELD, POLICY_RECORD)
 are private files of the home, judged at every load as its others; raqib2/policy.py and raqib2/service.py take it.
@@ -878,6 +878,11 @@ def token_of(token=None, token_file=None, environ=None):
 BEAT_BODY_MOST = 64 * 1024 + 32 * 1024   # ADR-0012 C-9: the server's bound on a beat's body (ADR-0004 A-11)
 POLICY_CUT = ("what this endpoint says of its policy was cut to the beat's bound: %d of the rules its engine reports "
               "off left out of this beat")
+# ADR-0014 E-4: and of its protected places (each said by its label in every beat): cut after the rules off and the
+# refusal's reason, before the identity and the gaps
+PLACES_CUT = ("what this endpoint says of its protected places was cut to the beat's bound: %d of them left out of "
+              "this beat")
+PLACES_CUT_ROOM = 256   # the bytes its line and the count beside the places take at most
 
 
 def size_of(body):
@@ -886,12 +891,18 @@ def size_of(body):
 
 def fitted(body, digest):
     """ADR-0012 C-9: a beat held to the server's bound before it is sent - what it says of its policy cut first (the
-    rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes), and the
-    cut said in what the endpoint cannot see; then the identity said by its digest; then the gaps, from the last
-    (those not sent wait for the next beat)."""
+    rules off, from the last; where none is left, no list said; a refusal's reason to its first 200 bytes; ADR-0014
+    E-4: then its protected places, from the last - where none is left, no list said - the count left out said beside
+    them, places_more), and each cut said in what the endpoint cannot see; then the identity said by its digest; then
+    the gaps, from the last (those not sent wait for the next beat)."""
     if size_of(body) <= BEAT_BODY_MOST:
         return body
     body = dict(body)
+    given, cuts = list(body.get("blind") or []), []
+
+    def said(line):   # each cut said, the list of what cannot be seen kept to its bound with them
+        cuts.append(line)
+        body["blind"] = given[:LIST_MOST - len(cuts)] + cuts
     off, cut = list(body.get("off") or []), 0
     while off and size_of(dict(body, off=off)) > BEAT_BODY_MOST:
         off.pop()
@@ -901,11 +912,21 @@ def fitted(body, digest):
             body["off"] = off
         else:
             body.pop("off", None)   # a list emptied by its bound is not "none off": it is not said
-        blind = list(body.get("blind") or [])
-        blind = blind[:LIST_MOST - 1] + [POLICY_CUT % cut]
-        body["blind"] = blind
+        said(POLICY_CUT % cut)
     if size_of(body) > BEAT_BODY_MOST and isinstance(body.get("refused"), dict):
         body["refused"] = dict(body["refused"], why=str(body["refused"].get("why"))[:200])
+    places, cut = list(body.get("places") or []), 0   # ADR-0014 E-4: room kept for the words of the cut itself
+    while places and size_of(dict(body, places=places)) + PLACES_CUT_ROOM > BEAT_BODY_MOST:
+        places.pop()
+        cut += 1
+    if cut:
+        if places:
+            body["places"] = places
+            body["places_more"] = int(body.get("places_more") or 0) + cut
+        else:   # a list emptied by its bound is not "no place": it is not said
+            body.pop("places", None)
+            body.pop("places_more", None)
+        said(PLACES_CUT % cut)
     if size_of(body) > BEAT_BODY_MOST and "identity" in body:
         body.pop("identity")
         body["identity_digest"] = digest

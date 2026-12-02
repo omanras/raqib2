@@ -72,6 +72,16 @@ FORMS = [
     dict(TAKEN, added=[{k: v for k, v in MADE_UP.items() if k != "quiet"}]),
     dict(TAKEN, added=[dict(MADE_UP, id="R-%d" % n) for n in range(policy.ADDED_MOST + 1)]),
     dict(TAKEN, added=[dict(MADE_UP, title="t" * (policy.TEXT_MOST + 1))]), "not a document", [], None,
+    # ADR-0014 E-1: the places, of their shape (whether a place is of a place's form is the engine's: below)
+    dict(TAKEN, places=[]), dict(TAKEN, places=[{"label": "keys", "system": "linux", "path": "/srv/keys"},
+                                                {"label": "keys", "system": "windows", "path": "C:\\Keys",
+                                                 "names_leave": True}]),
+    dict(TAKEN, places={}), dict(TAKEN, places=[{"label": "k", "system": "macos", "path": "/k"}]),
+    dict(TAKEN, places=[{"label": "k", "system": "linux", "path": "/k", "names_leave": "yes"}]),
+    dict(TAKEN, places=[{"label": "k", "system": "linux", "path": "/k", "names": True}]),
+    dict(TAKEN, places=[{"label": "k", "system": "linux"}]), dict(TAKEN, places=[{"label": 7, "system": "linux",
+                                                                                  "path": "/k"}]),
+    dict(TAKEN, places=[{"label": "k%d" % n, "system": "linux", "path": "/k%d" % n} for n in range(129)]),
 ]
 
 
@@ -130,7 +140,10 @@ def test_a_policy_is_judged_by_the_endpoint_s_own_engine_in_a_child_of_its_own_i
     got = ended(judge)
     staged = os.path.join(folder, policy.RAQIB_DIR)
     assert got == {"answer": "judged", "applied": ["NET-TOOL off (since -)"], "off": ["NET-TOOL"],
-                   "added": ["MADE-UP-TOOL"], "overlay": True, "digest": policy.digest_of(staged)}   # C-4
+                   "added": ["MADE-UP-TOOL"], "overlay": True, "digest": policy.digest_of(staged),   # C-4
+                   "places": 0, "other": 0}   # ADR-0014 E-3: no place - an empty list staged
+    with open(os.path.join(staged, policy.HOST_NAME, policy.PLACES_NAME), "rb") as handle:
+        assert json.loads(handle.read()) == {"v": 1, "places": []}
     policy.judged_tree(staged)   # C-10: what the child wrote is the agent's own, nobody else's to write
     if os.name != "nt":   # its mask: nobody else may read it either
         assert oct(os.stat(os.path.join(staged, policy.OVERLAY_NAME)).st_mode & 0o777) == "0o600"

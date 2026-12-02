@@ -21,6 +21,14 @@ words of its own - and nothing is kept. A place beginning with ~ is refused befo
 endpoint's engine has a home of its own that is no person's. At most ADDED_MOST rules are added; the count of a
 rule's names or places is the engine's to bound, on what was typed, and the stored answers hold them as typed (A-5).
 
+ADR-0014 E-1 (P4.3): the document may hold `places` - each a label, the system it is of (linux or windows), its whole
+path of that system and whether the names inside it may leave the machine (names_leave; not said: they may not) - at
+most the engine's own bound of each system; each system's places are judged by the engine's own judging of a place's
+form (raqib.protected.judge_places, a pure function: Windows' paths by Windows' rules on any system), in form() and so
+in the judging's child too; a document that names no place holds no such key, so that its bytes and its word are as
+they were. A change of a place is a new policy, as any change: the word covers the places. What a page does with
+places (adding, taking away, the reason and the alarm) is P4.4's.
+
 Amendment A-1: Judge runs judge() in a child process of the server's own Python (isolated, no shell), given the
 document on its standard input and answering one JSON line; one at a time - a change that finds one running is
 refused at once, in words of nobody's - and inside a bound: at the bound the child is ended and the act's folder,
@@ -37,7 +45,7 @@ import sys
 import tempfile
 import threading
 
-from raqib import overlay, ruleform
+from raqib import overlay, protected, ruleform
 from raqib.rules import engine
 
 from raqib2 import agent
@@ -45,6 +53,12 @@ from raqib2.server import store, words
 
 FORMAT = 1                     # decision 2: the format's number
 KEYS = ("added", "agent", "format", "overlay")
+PLACES = "places"              # ADR-0014 E-1: a key of the document where it names a place; none: not there at all
+PLACE_KEYS = ("label", "names_leave", "path", "system")   # a place: its label, its system, its whole path, its names
+SYSTEMS = ("linux", "windows")   # the systems a place is of, and the engine's word for each (judge_places)
+ENGINE_SYSTEM = {"linux": None, "windows": protected.WINDOWS}
+PLACES_MOST = protected.PLACES_MAX   # E-1: a system's places, at most: the engine's own bound for one machine
+PLACE_TEXT_MOST = 16384        # the bytes of a label or a path judged of its shape here; the engine judges each finer
 ENTRY_KEYS = ("status", "thresholds")              # the engine's overlay entry, but its time (since)
 STATUSES = ("on", "off")                           # the engine's own two words (overlay.WORDS)
 ADDED_KEYS = ("fires", "id", "quiet", "severity", "title", "values", "when")   # the engine's form's answers
@@ -102,10 +116,48 @@ def _keys(given, known, what, all_=False):
     return given
 
 
+def places_form(given):
+    """ADR-0014 E-1: a document's protected places - a list of at most PLACES_MOST of each system, each {label, system
+    (linux or windows), path, names_leave (true or false; not said: false - the names inside may not leave the
+    machine)}, no key it does not know - each system's places judged by the engine's own judging of a place's form
+    (raqib.protected.judge_places: a label's form, a whole path of that system by that system's rules on any system,
+    no label and no path twice, at most its bound), no judging of the console's own beside it; made anew, each with
+    its names_leave said. Refused where any is not."""
+    if not isinstance(given, list) or len(given) > PLACES_MOST * len(SYSTEMS):
+        raise Refused([words.policy_places_most(PLACES_MOST)])
+    out = []
+    for n, place in enumerate(given, 1):
+        what = words.policy_place(n)
+        _keys(place, PLACE_KEYS, what)
+        if not {"label", "path", "system"} <= set(place):
+            raise Refused([words.policy_key_missing(what, sorted({"label", "path", "system"} - set(place)))])
+        if place["system"] not in SYSTEMS:
+            raise Refused([words.policy_form_wrong(words.policy_place_system(n, SYSTEMS))])
+        leave = place.get("names_leave", False)
+        if not isinstance(leave, bool):
+            raise Refused([words.policy_form_wrong(words.policy_place_names(n))])
+        for key in ("label", "path"):   # of its kind and bounded; its form is the engine's to judge
+            _text(place[key], what, most=PLACE_TEXT_MOST, empty_ok=True)
+        out.append({"label": place["label"], "names_leave": leave, "path": place["path"], "system": place["system"]})
+    for system in SYSTEMS:
+        mine = [{"label": p["label"], "path": p["path"], protected.NAMES_LEAVE: p["names_leave"]} for p in out
+                if p["system"] == system]
+        if not mine:
+            continue
+        _got, why = protected.judge_places({"v": protected.PLACES_VERSION, "places": mine}, ENGINE_SYSTEM[system])
+        if why is not None:
+            raise Refused([words.policy_places_refused(system, why)])
+    return out
+
+
 def form(doc):
     """Decision 2: the document judged of its form alone - every key known, of its kind and bounded - and made
-    anew (a copy): Refused where it is not. What it holds is the engine's to judge (judge())."""
-    _keys(doc, KEYS, words.POLICY_THE_DOCUMENT, all_=True)
+    anew (a copy): Refused where it is not. What it holds is the engine's to judge (judge()). ADR-0014 E-1: its
+    protected places, where it names any (places_form, by the engine's judging of a place); a document that names
+    none holds no such key, so that the bytes and the word of every document made before are as they were."""
+    _keys(doc, KEYS + (PLACES,), words.POLICY_THE_DOCUMENT)
+    if not set(KEYS) <= set(doc):
+        raise Refused([words.policy_key_missing(words.POLICY_THE_DOCUMENT, sorted(set(KEYS) - set(doc)))])
     if _count(doc["format"], FORMAT, FORMAT, words.POLICY_FORMAT) != FORMAT:
         raise Refused([words.policy_form_wrong(words.POLICY_FORMAT)])
     entries = doc["overlay"]
@@ -148,7 +200,11 @@ def form(doc):
     agent_ = dict(_keys(doc["agent"], AGENT_KEYS, words.POLICY_AGENT))
     if "beat" in agent_:
         _count(agent_["beat"], agent.BEAT_LEAST, agent.BEAT_MOST, words.POLICY_AGENT)
-    return {"added": added, "agent": agent_, "format": FORMAT, "overlay": overlay_}
+    out = {"added": added, "agent": agent_, "format": FORMAT, "overlay": overlay_}
+    places = places_form(doc.get(PLACES, []))
+    if places:
+        out[PLACES] = places
+    return out
 
 
 def read(text):
@@ -508,6 +564,16 @@ def changes(before, after):
             said.append(words.policy_rule_removed(rid))
     if before["agent"].get("beat") != after["agent"].get("beat"):
         said.append(words.policy_beat(after["agent"].get("beat")))
+    was = {(p["system"], p["label"]): p for p in before.get(PLACES) or ()}   # ADR-0014 E-1: its places
+    now = {(p["system"], p["label"]): p for p in after.get(PLACES) or ()}
+    for key in [(p["system"], p["label"]) for p in after.get(PLACES) or ()]:
+        if key not in was:
+            said.append(words.policy_place_added(key[1], key[0], now[key]["path"], now[key]["names_leave"]))
+        elif was[key] != now[key]:
+            said.append(words.policy_place_changed(key[1], key[0], now[key]["path"], now[key]["names_leave"]))
+    for key in [(p["system"], p["label"]) for p in before.get(PLACES) or ()]:
+        if key not in now:
+            said.append(words.policy_place_removed(key[1], key[0]))
     return said
 
 

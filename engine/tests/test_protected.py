@@ -4,6 +4,7 @@ memory, its marks and its descriptors; no fanotify call is made here (tests/test
 root)."""
 import ast
 import errno
+import hashlib
 import io
 import json
 import os
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from raqib import procevents, protected as pr  # noqa: E402
+from raqib.hooks import common  # noqa: E402
 from raqib.rules import engine, fixtures, trace  # noqa: E402
 
 DEV = pr.device(8, 1)     # A-1: no name one system alone has is read at this file's top (os.makedev is Unix's)
@@ -198,7 +200,7 @@ def states(w):
 
 def test_e1_the_places_file_is_judged_whole_and_a_bad_one_gives_nothing():
     good = {"v": 1, "places": [{"label": "contracts", "path": "/srv/contracts"}, {"label": "a key", "path": "/k"}]}
-    assert pr.judge_places(good) == (good["places"], None)
+    assert pr.judge_places(good) == ([dict(p, names_leave=False) for p in good["places"]], None)   # P4.3: not said
     bad = [([], "an object of two keys"), ({"v": 2, "places": []}, "its v is 1"),
            ({"v": True, "places": []}, "its v is 1"), ({"v": 1, "places": {}}, "a list of at most 64"),
            ({"v": 1, "places": [{"label": "x", "path": "/a"}] * 2}, "named twice"),
@@ -211,6 +213,8 @@ def test_e1_the_places_file_is_judged_whole_and_a_bad_one_gives_nothing():
            ({"v": 1, "places": [{"label": "x", "path": "/a\0b"}]}, "no zero byte"),
            ({"v": 1, "places": [{"label": "x", "path": "/" + "a" * 4096}]}, "at most 4096 bytes"),
            ({"v": 1, "places": [{"label": "x", "path": "/a", "more": 1}]}, "two keys, label and path"),
+           ({"v": 1, "places": [{"label": "x", "path": "/a", "names_leave": 1}]}, "names_leave is true or false"),
+           ({"v": 1, "places": [{"label": "x", "path": "/a", "names_leave": None}]}, "names_leave is true or false"),
            ({"v": 1, "places": [{"label": "x", "path": "/a"}], "extra": 1}, "an object of two keys"),
            ({"v": 1, "places": [{"label": str(i), "path": "/p%d" % i} for i in range(65)]}, "at most 64")]
     for doc, words in bad:
@@ -223,7 +227,8 @@ def test_e1_the_file_is_read_with_no_link_followed_regular_bounded_and_json(tmp_
     assert pr.read_places(str(path)) == ([], None, None)   # nobody named a place: nothing, and no hole
     path.write_text(json.dumps({"v": 1, "places": [{"label": "keys", "path": "/srv/keys"}]}), encoding="utf-8")
     places, why, ident = pr.read_places(str(path))
-    assert places == [{"label": "keys", "path": "/srv/keys"}] and why is None and ident[1] == path.stat().st_ino
+    assert places == [{"label": "keys", "path": "/srv/keys", "names_leave": False}] and why is None and (
+        ident[1] == path.stat().st_ino)
     other = tmp_path / "other.json"
     path.rename(other)
     path.symlink_to(other)
@@ -643,8 +648,10 @@ def test_e1_the_feed_reads_the_file_starts_one_helper_and_starts_another_when_th
              "kind": "file", "done": ["read"]}
     f, made, path = feed_with(tmp_path, [[answer([reach]), answer()], [answer(places=[("keys", "watched", None)])]])
     got = f.round()
-    assert got["reaches"] == [reach] and got["places"] == [{"label": "contracts", "state": "watched", "why": None}]
+    assert got["reaches"] == [dict(reach, leave=False)] and got["places"] == [   # P4.3: names kept, not said
+        {"label": "contracts", "state": "watched", "why": None}]
     assert len(made) == 1 and made[0].line.startswith("places ") and got["changed"]
+    assert json.loads(made[0].line[len("places "):]) == [{"label": "contracts", "path": "/srv/contracts"}]
     assert f.round()["changed"] is False and len(made) == 1
     path.write_text(json.dumps({"v": 1, "places": [{"label": "keys", "path": "/srv/keys"}]}), encoding="utf-8")
     got = f.round()
@@ -674,7 +681,7 @@ def test_e5_a_refused_helper_is_final_an_ended_one_is_started_again_once_and_eve
     f, made, _ = feed_with(tmp_path, [[({"v": 1, "ask": 1, "reaches": [{"pid": "x"}, dict(good, done=["eaten"]), good],
                                          "places": [], "more": False, "counts": {}}, None)]])
     got = f.round()
-    assert got["episode"] is None and got["reaches"] == [good]
+    assert got["episode"] is None and got["reaches"] == [dict(good, leave=False)]
     assert got["dropped"] == {pr.UNLABELLED: 1, "contracts": 1}
     f, made, _ = feed_with(tmp_path, [[answer(), ({"v": 1, "ask": 1, "reaches": {}, "places": [], "more": False,
                                                    "counts": {}}, None), answer()]])
@@ -771,7 +778,7 @@ def test_e2_a9_a_member_whose_number_the_sample_or_the_newest_record_gives_anoth
 
 def test_e3_the_lines_are_os_file_lines_sound_ascii_with_the_label_and_the_path_redacted():
     reach = {"at": pr.stamp(1795000000.25), "boot": 1.0, "pid": 7, "label": "keys", "kind": "file",
-             "path": "/srv/keys/sk-ant-api03-" + "a" * 90 + ".txt", "done": ["opened", "read"]}
+             "path": "/srv/keys/sk-ant-api03-" + "a" * 90 + ".txt", "done": ["opened", "read"], "leave": True}
     pre, post = pr.line_pair("paths-4242", 3, reach, True, image="cat", depth=1)
     assert pre["source"] == "os" and pre["tool"] == "file" and pre["phase"] == "pre" and post["ok"] is True
     assert pre["ts"] == "2026-11-18T11:06:40.250Z" and pre["seq"] == post["seq"] == 3
@@ -782,6 +789,39 @@ def test_e3_the_lines_are_os_file_lines_sound_ascii_with_the_label_and_the_path_
         assert trace.strict_problem(line) is None and json.dumps(line).isascii()
     un = pr.line_pair("host", 9, reach, False, unplaced=pr.UNKNOWN_WORDS)[0]["input_meta"]
     assert un["placed"] is False and un["unplaced"] == pr.UNKNOWN_WORDS and "depth" not in un
+
+
+def test_p43_e2_where_the_names_may_not_leave_the_line_holds_no_path_nor_anything_made_from_it():
+    """ADR-0014 E-2: a reach whose place's names may not leave (its word not said: the careful default, or said
+    false) is a line of its label, what was done and file or folder, and no path, no digest of it, no length, no last
+    part; where they may leave, the line is as before. Both rules fire on either by the label."""
+    path = "/srv/keys/2026/deploy-key-of-host.example.pem"
+    base = {"at": pr.stamp(1795000000.25), "boot": 1.0, "pid": 7, "label": "keys", "kind": "file", "path": path,
+            "done": ["opened", "read"]}
+    rules = [r for r in engine.load_catalog(ROOT / "raqib" / "rules" / "catalog")
+             if r.id in ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")]
+    made = [common.canonical_sha256({"path": path}), hashlib.sha256(path.encode()).hexdigest()]
+    for reach in (base, dict(base, leave=False)):
+        for placed, rid in ((True, "PROTECTED-PATH"), (False, "PROTECTED-PATH-UNPLACED")):
+            pre, post = pr.line_pair("paths-4242" if placed else "host", 3, reach, placed, image="cat", depth=1,
+                                     unplaced=None if placed else pr.UNKNOWN_WORDS)
+            text = json.dumps([pre, post], sort_keys=True)
+            for part in (path, "deploy-key", "2026/", ".pem", str(len(path))) + tuple(made):
+                assert part not in text, part
+            assert "path" not in pre["input_meta"] and pre["input_meta"]["names"] == pr.NAMES_KEPT
+            assert (pre["input_meta"]["label"], pre["input_meta"]["done"], pre["input_meta"]["kind"]) == (
+                "keys", "opened, read", "file")
+            assert trace.strict_problem(pre) is None and trace.strict_problem(post) is None
+            assert pre["input_sha256"] == post["input_sha256"] and len(pre["input_sha256"]) == 64
+            found, _ = engine.evaluate(rules, [pre, post])
+            assert [f["rule_id"] for f in found] == [rid] and "keys" in found[0]["summary"]
+    other = pr.line_pair("host", 4, dict(base, done=["removed"]), False, unplaced=pr.UNKNOWN_WORDS)[0]
+    assert other["input_sha256"] != pr.line_pair("host", 3, base, False, unplaced=pr.UNKNOWN_WORDS)[0]["input_sha256"]
+    pre = pr.line_pair("paths-4242", 3, dict(base, leave=True), True, image="cat", depth=1)[0]
+    assert pre["input_meta"]["path"] == path and "names" not in pre["input_meta"] and pre["input_sha256"] == made[0]
+    assert pr.leaving([base], [{"label": "keys", "path": "/srv/keys", "names_leave": True}])[0]["leave"] is True
+    assert pr.leaving([base], [{"label": "keys", "path": "/srv/keys", "names_leave": False}])[0]["leave"] is False
+    assert pr.leaving([base], [{"label": "other", "path": "/srv/o", "names_leave": True}])[0]["leave"] is False
 
 
 def test_e4_the_two_rules_fire_both_ways_on_their_fixtures_by_the_engines_own_runner():

@@ -68,12 +68,48 @@ once the Security log has been read past a mark taken before its entry was set; 
 a share or a substituted drive, a link or reached through one, not there, past the bound of what may be inside it,
 or whose list it cannot leave as it was, is NOT protected; the audit turned off by another, the entry removed by
 another, the log turned over, cleared, full or not read, each is said by the label. The privilege to manage auditing
-is the service's and an elevated administrator's: elsewhere every place is NOT protected, said. Not yet: the agent
-writing the file from the group's policy and the console's pages (P4.3), macOS (D-18). P4.2's rig read every act
+is the service's and an elevated administrator's: elsewhere every place is NOT protected, said. Not yet: the
+console's pages of places (P4.4), macOS (D-18). P4.2's rig read every act
 told on GitHub's Windows, P4.2b's the list set through the held handle reach what is inside, P4.2c's the hold refuse
 a rename of the place itself and the place left as it was found; what P4.2d changed (a round's look that refuses
 nobody, the hold at a setting and a taking back alone) is read by the rig's fifth part there again, and until that
 run is read it is not measured.
+
+## The policy's protected places, and the names kept on the machine (ADR-0014 Amendment E, P4.3)
+
+A group's policy may name protected places beside its rules: `"places": [{"label": "contracts", "system": "linux",
+"path": "/srv/contracts", "names_leave": false}]` - for each a label, the system it is of (linux or windows), its whole
+path of that system, and whether the names inside it may leave the machine (false where not said). Each system's
+places are judged by the engine's own judging of its file of places, on the console and again on the endpoint - a
+label's form, a whole path of that system by that system's rules on any system (no `~`, nothing relative), no label
+and no path twice, at most 64 of each system - and a place it refuses refuses the policy whole. The policy's word
+covers its places: a change of a place is a new policy. A document that names no place holds no `places` key, so
+every policy kept before keeps its bytes and its word.
+
+The endpoint hands the places of its own system to its engine's watch in the same taking as the rules: the judging's
+child writes the engine's file of places (`.raqib/host/protected.json` in the engine's home, every `names_leave`
+said; no place: an empty list) in the staged folder, the agent's own and closed, and the placing - the journal that
+never lets a watch start on half a policy - puts it in place in one step before the watch is started again. Places of
+another system are passed over, counted in the record's line and in every beat. A return to the catalog writes an
+empty list: no place is watched under rules the endpoint does not hold; a file of places found other than what was
+placed is a change by another, as for the rules. Each beat says each place by its label, as the engine that runs says
+it - watched, or NOT protected with the watch's own reason; one the watch does not say is NOT protected, said so -
+bounded (64 places, a reason cut at 200 bytes and marked); where the beat must be cut, the places are cut after the
+rules off and the refusal's reason, and before the identity and the gaps, the cut said. The console keeps what each
+endpoint last said of its places (the store's fifth schema, a table beside what it said of its policy), per
+endpoint, for the pages of P4.4; an agent of 0.19.0 says none of it and is shown as not having said, and a console of
+0.19.0 reads this agent's beat as before (the fields it adds are ones it does not read).
+
+Where the names inside a place may not leave, the engine's line of a reach holds the label, what was done and file or
+folder - and no path, nor anything made from it (no digest, no length, no last part): `input_meta.names` says it
+stays on the machine. Both rules fire on such a line by its label, so what is sent, counted and chained is the very
+line that was written. The whole reach, with its path, is kept in a record of the watch's own on the machine,
+`protected-reaches.jsonl` in its home (one line a reach, naming the line written of it; appended, bounded at 8 MiB
+and turned over once into `.1`; made 0600, and not written to where it is a link, another's, or open to others -
+said, by the label), for the person and for whoever examines the machine: never sent, never in a line, the
+inventory, the state or a round's record. A rule of the catalog that reads a file's path (PERSIST-AUTOSTART) cannot
+judge such a line, and the watch says so. Where the policy says the names may leave, the line holds the path as
+before. The engine is 0.19.0+r2.4.
 
 ## Signing in (ADR-0008)
 

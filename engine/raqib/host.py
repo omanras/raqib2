@@ -499,6 +499,11 @@ PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written
                     " reach's time is when the helper read it, not the act's; nothing here refuses an open (D-1)")
 
 
+# P4.3 (ADR-0014 E-2): the whole of each reach whose names may not leave the machine - its path with it - kept in a
+# record of the watch's own in its home, never sent, never in a line, the inventory, the state or a round's record
+PROTECTED_KEPT_NAME = "protected-reaches.jsonl"
+PROTECTED_KEPT_MOST = 8 << 20       # its bytes, past which it is turned over once (the one older file, OLDER_SUFFIX)
+PROTECTED_KEPT_VERSION = 1
 PROTECTED_OFF_LINUX = "off: not Linux"   # A-1: what start() gives a watch off Linux - raqib.protected is never loaded
 PROTECTED_PLACES_NAME = "protected.json"  # raqib/protected.py PLACES_NAME: here, so a watch off Linux need not load it
 
@@ -2565,7 +2570,7 @@ class HostWatch:
                                 "unwritten": 0, "procs": {}, "procs_forgot": 0, "counts": None, "rounds": 0,
                                 "answered": 0, "feeds": {}, "seq": 0, "late": False, "left_end": 0, "said": [],
                                 "said_more": 0, "folds": {}, "procs_said": 0, "members": {}, "sampled": {},
-                                "ended_said": 0}
+                                "ended_said": 0, "kept": 0, "kept_unwritten": 0, "kept_turned": 0}
         self.protected_off = protected == PROTECTED_OFF_LINUX
         self.protected_off_said = False
         if protected is not None and not self.protected_off:
@@ -4323,10 +4328,11 @@ class HostWatch:
                                          sorted({'"%s"' % _safe(r["label"]) for r, _, _ in items})), _safe(why)))
                 continue
             seq = self.file_seq.get(feed.path, 0)
-            out = []
+            out, kept = [], []
             for reach, depth, image in items:
                 seq += 1
                 out += protected.line_pair(PROTECTED_SESSION % key[0], seq, reach, True, image=image, depth=depth)
+                kept.append((reach, PROTECTED_SESSION % key[0], seq, True))
             try:
                 self._append(feed.path, out)
                 self.file_seq[feed.path] = seq
@@ -4336,6 +4342,8 @@ class HostWatch:
                 self._protected_hole(now, n, "tree %s: %d reach(es) of the protected places are not written (cannot"
                                      " append to %s: %s): not judged" % (tree_word(key), len(items), _safe(feed.path),
                                                                          _safe(getattr(exc, "strerror", None) or exc)))
+                continue
+            self._protected_keep(now, n, kept)   # P4.3 (E-2): the names kept on the machine, for the lines written
         return unplaced
 
     def _protected_unplaced(self, now, n, ts, sample, unplaced, lines):
@@ -4343,14 +4351,16 @@ class HostWatch:
         (PROTECTED-PATH-UNPLACED), findings of the watch. Returns the findings fired ("RULE label")."""
         from raqib import protected
         st = self.protected_state
-        mine = []
+        mine, kept = [], []
         for reach, why in unplaced:
             self.seq += 1
             pair = protected.line_pair(SESSION, self.seq, reach, False, unplaced=why,
                                        extra={"round": n, "run": self.run, "sample": sample})
             lines += pair
             mine += pair
+            kept.append((reach, SESSION, self.seq, False))
         st["unplaced"] += len(unplaced)
+        self._protected_keep(now, n, kept)   # P4.3 (E-2): the names kept on the machine
         if not self.protected_rules:   # the catalog holds neither rule: what they would judge is not judged
             self._protected_hole(now, n, "rule(s) %s not in the catalog: %d reach(es) not placed are not judged" % (
                 ", ".join(PROTECTED_RULES), len(unplaced)))
@@ -4375,6 +4385,72 @@ class HostWatch:
             if note["status"] != "disabled":
                 self._protected_hole(now, n, "rule %s %s: %s" % (note["rule_id"], note["status"], note["detail"]))
         return fired
+
+    def _protected_keep(self, now, n, items):
+        """P4.3 (ADR-0014 E-2): the whole of each reach whose names may not leave the machine - its path with it - in
+        the watch's own record on the machine (PROTECTED_KEPT_NAME in its home), for the person and for whoever
+        examines the machine: one line a reach, naming the line written of it (its session and seq; placed or not).
+        Appended; bounded (PROTECTED_KEPT_MOST: turned over once into the one older file, said); its user's own alone
+        (made 0600 where the system has modes; a file that is a link, not a regular file, another's or open to others
+        is not written to). Never sent, and never in a line, the inventory, the state or a round's record. What could
+        not be kept is a hole, by the labels, with the count. items: [(reach, session, seq, placed)]."""
+        from raqib import protected
+        mine = [x for x in items if not protected.names_leave(x[0])]
+        if not mine:
+            return
+        st = self.protected_state
+        data = b"".join(json.dumps({"v": PROTECTED_KEPT_VERSION, "run": self.run, "round": n, "session_id": sid,
+                                    "seq": seq, "placed": bool(placed),
+                                    "reach": {k: v for k, v in reach.items() if k != "leave"}},
+                                   sort_keys=True, ensure_ascii=True).encode("ascii") + b"\n"
+                        for reach, sid, seq, placed in mine)
+        path = os.path.join(self.dir, PROTECTED_KEPT_NAME)
+        try:
+            why = self._protected_kept_write(path, data)
+        except OSError as exc:
+            why = "%s: %s" % (type(exc).__name__, exc.strerror or exc)
+        if why is None:
+            st["kept"] += len(mine)
+            return
+        st["kept_unwritten"] += len(mine)
+        labels = ", ".join(sorted({'"%s"' % _safe(r["label"]) for r, _s, _q, _p in mine}))
+        self._protected_hole(now, n, "%d reach(es) of the protected place(s) %s, whose names may not leave the machine,"
+                             " could not be kept in the watch's own record %s (%s): their lines are written, the path"
+                             " of each is kept nowhere" % (len(mine), labels, _safe(path), _safe(why)),
+                             fold=(None, "kept"))
+
+    def _protected_kept_write(self, path, data):
+        """P4.3: data appended to the record of the reaches kept, turned over first where it would pass its bound;
+        None, or why not (OSError raised by a call is the caller's)."""
+        st = self.protected_state
+        try:
+            held = os.lstat(path)
+        except FileNotFoundError:
+            held = None
+        if held is not None:
+            if not stat.S_ISREG(held.st_mode) or getattr(held, "st_file_attributes", 0) & 0x400:
+                return "it is a link, or not a regular file: it is not written to"
+            if held.st_size and held.st_size + len(data) > PROTECTED_KEPT_MOST:
+                os.replace(path, path + OLDER_SUFFIX)
+                st["kept_turned"] += 1
+                self._protected_said("the record of the reaches kept on this machine was turned over at %d bytes, past"
+                                     " its bound of %d: %s is now %s, and the one before it is dropped" % (
+                                         held.st_size, PROTECTED_KEPT_MOST, _safe(path), _safe(path + OLDER_SUFFIX)))
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            got = os.fstat(fd)
+            if not stat.S_ISREG(got.st_mode):
+                return "it is not a regular file: it is not written to"
+            if os.name != "nt" and hasattr(os, "geteuid") and (got.st_uid != os.geteuid() or got.st_mode & 0o077):
+                return ("it is not the watch's user's own, or others may read or write it (mode %04o): it is not"
+                        " written to" % stat.S_IMODE(got.st_mode))
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+        finally:
+            os.close(fd)
+        return None
 
     def _protected_last(self, now):
         """A-4: the watch asks its helper once more before it stops it: the reaches read since the last round are
@@ -4402,6 +4478,8 @@ class HostWatch:
         return {"file": st["file"], "places": [{"label": p["label"], "state": p["state"], "why": p.get("why")}
                                                for p in st["places"].values()],
                 "placed": st["placed"], "unplaced": st["unplaced"], "nobody": st["nobody"],
+                "kept": {"record": PROTECTED_KEPT_NAME, "written": st["kept"], "unwritten": st["kept_unwritten"],
+                         "turned": st["kept_turned"]},   # P4.3 (E-2): counts alone, never a path of a reach
                 "pending": len(st["pending"]), "unwritten": st["unwritten"], "episode": st["episode"],
                 "counts": st["counts"], "said": list(st["said"]), "said_more": st["said_more"]}
 
@@ -4427,6 +4505,11 @@ class HostWatch:
                    " not placed (lines of the record): %d; by nobody's agent, not kept: %d; not written: %d" % (
                        st["rounds"], getattr(feed, "WHO", "the helper"), st["answered"], st["placed"], st["unplaced"],
                        st["nobody"], st["unwritten"]))
+        if st["kept"] or st["kept_unwritten"] or st["kept_turned"]:   # P4.3 (E-2)
+            out.append("  reaches whose names may not leave the machine, their lines holding no path, kept whole in %s"
+                       " (this machine's alone, never sent): %d; not kept: %d; the record turned over: %d time(s)" % (
+                           _safe(os.path.join(self.dir, PROTECTED_KEPT_NAME)), st["kept"], st["kept_unwritten"],
+                           st["kept_turned"]))
         if st["left_end"]:
             out.append("  waiting for the process events' word at the end, not judged: %d" % st["left_end"])
         if st.get("unnamed"):   # P4.2b (C-10, G-4)

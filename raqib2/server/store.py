@@ -19,8 +19,9 @@ of how far it was sent and the state of its failures. Version 4 (ADR-0012) adds 
 a tenant's groups (GROUPS: the group `all` is every tenant's from its making, ALL, and has no row), an endpoint's
 group (MEMBERS: an endpoint with no row is in `all`), each group's policies, never changed (POLICIES: a change is the
 group's next one; the one of the highest number is in force; none: the word `none`), and what an endpoint last said of
-its policy (POLICY_SAID). Each act on a group, a policy or an endpoint's group is a line in the tenant's record and a
-finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
+its policy (POLICY_SAID). Version 5 (ADR-0014 E-4) adds one table and changes nothing held: what an endpoint last
+said of its protected places, by their labels (PLACES_SAID). Each act on a group, a policy or an endpoint's group is a
+line in the tenant's record and a finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
 where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
 read alone (endpoint_policy); a group not kept said by a finding (GROUP_LOST), never `all`'s; a judging ended at its
 bound a finding (JUDGING). ADR-0011 C-1: a finding that speaks of the output is never sent by it (OUTPUT_KINDS).
@@ -97,7 +98,8 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 4           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012)
+VERSION = 5           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+#                       5: ADR-0014 E-4, what an endpoint said of its protected places)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
@@ -106,15 +108,16 @@ WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written fo
 # decision 4: a copy's order; ADR-0009 C-1: the runs' counts, their values and the heads of the engine's runs too
 ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private",   # ADR-0011: the output (arrives off, A-7), its address's allowance
-         "groups", "members", "policies", "policy_said")   # ADR-0012: groups, an endpoint's, policies, what it said
+         "groups", "members", "policies", "policy_said",   # ADR-0012: groups, an endpoint's, policies, what it said
+         "places_said")   # ADR-0014 E-4: what an endpoint said of its protected places
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq", "accounts": "key",
         "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
         "output_private": "tenant", "groups": "id", "members": "endpoint_key", "policies": ("group_id", "number"),
-        "policy_said": "endpoint_key"}   # a tuple: paged by its columns
+        "policy_said": "endpoint_key", "places_said": "endpoint_key"}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
-         "policy_said")   # A-4: row by row; events by count
+         "policy_said", "places_said")   # A-4: row by row; events by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -222,6 +225,10 @@ POLICY_MOST = 1024 * 1024   # decision 2: the bytes of a policy's document
 POLICY_WORD = re.compile(r"p([1-9][0-9]{0,17})-([0-9a-f]{12})\Z")   # decision 3: p<number>-<12 hex digits>
 POLICY_KINDS = ("change", "back", "copy")   # decision 3: a change; a way back; a policy copied from another group
 SAID_OFF_MOST = 128    # A-3: the rules an endpoint's engine reported off or refused, as one beat says them, kept
+# ADR-0014 E-4: the protected places an endpoint says, by their labels, kept at most (the engine's own bound for one
+# machine), a label's bytes at most (80 characters of the engine's, each four bytes at most), and their two states
+PLACES_SAID_MOST, PLACE_LABEL_MOST = 64, 320
+PLACE_STATES = ("watched", "not protected")
 SAID_WHY_MOST = NAME   # A-3: the bytes of the reason of one of them, kept; past it cut and marked cut
 POLICY = "policy"      # decision 5, A-4: a finding of the server's own for each act (an alarm where a rule goes off)
 JUDGING = "judging ended"   # A-1: a judging of the tenant's policy ended at its bound (no alarm)
@@ -601,10 +608,21 @@ POLICY_SAID = Table(
     Column("refused_cut", Integer, nullable=False, default=0),   # A-3: 1 - that reason was cut at REASON bytes
     PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_policy_said_pk"))
 
+PLACES_SAID = Table(
+    "raqib2_places_said", metadata,                      # ADR-0014 E-4 (version 5): what an endpoint last said of its
+    Column("tenant", Unicode(32), nullable=False),       # protected places, beside what it said of its policy
+    Column("endpoint_key", Unicode(DIGEST), nullable=False),
+    Column("places", LONG_TEXT),                         # a JSON list of {label, state, why, cut} (at most
+                                                         # PLACES_SAID_MOST; None: its last beat said no list)
+    Column("more", Integer, nullable=False, default=0),  # places it said past the bound, or not of their form
+    Column("other", Integer, nullable=False, default=0),   # places of another system it passed over, as it said
+    Column("at", Unicode(TIME), nullable=False),         # its last beat
+    PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_places_said_pk"))
+
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
-          "policies": POLICIES, "policy_said": POLICY_SAID}
+          "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
@@ -814,6 +832,15 @@ def _step_3(c):
 
 
 STEPS[3] = _step_3
+
+
+def _step_4(c):
+    """Version 4 to 5 (ADR-0014 E-4): the table of what an endpoint said of its protected places, made; nothing held
+    is changed: an endpoint that said nothing of them has no row, and is shown as not having said."""
+    PLACES_SAID.create(c, checkfirst=True)
+
+
+STEPS[4] = _step_4
 
 
 def chain_value(before, digest):
@@ -1307,6 +1334,34 @@ def _said(said):
         refused = {"policy": _text(refused["policy"], WORD, "policy"), "why": _text(refused["why"], REASON, "why"),
                    "cut": refused["cut"] is True}
     return {"off": off, "more": more, "refused": refused}
+
+
+def _places(places):
+    """ADR-0014 E-4: what an endpoint's agent said of its protected places, as the API took it - None (its beat said
+    nothing of them: an agent before P4.3, or one that takes no policy), or {places: None (no list) or [{label, state
+    (PLACE_STATES), why (None where watched), cut}] (at most PLACES_SAID_MOST; a label at most PLACE_LABEL_MOST bytes,
+    a reason at most SAID_WHY_MOST bytes, cut: it was cut), more: those past the bound or not of their form, other: of
+    another system, passed over}."""
+    if places is None:
+        return None
+    if not isinstance(places, dict) or set(places) != {"places", "more", "other"}:
+        raise StoreError("places: {places, more, other}, what an endpoint said of its protected places")
+    listed = places["places"]
+    if listed is not None:
+        if not isinstance(listed, (list, tuple)) or len(listed) > PLACES_SAID_MOST:
+            raise StoreError("places: at most %d places" % PLACES_SAID_MOST)
+        kept = []
+        for e in listed:
+            if not isinstance(e, dict) or set(e) != {"label", "state", "why", "cut"} or e["state"] not in PLACE_STATES:
+                raise StoreError("places: a place is {label, state, why, cut}")
+            kept.append({"label": _text(e["label"], PLACE_LABEL_MOST, "label"), "state": e["state"],
+                         "why": None if e["why"] is None else _text(e["why"], SAID_WHY_MOST, "why"),
+                         "cut": e["cut"] is True})
+        listed = kept
+    for key in ("more", "other"):
+        if isinstance(places[key], bool) or not isinstance(places[key], int) or not 0 <= places[key] <= BIGGEST:
+            raise StoreError("places: %s, a count" % key)
+    return {"places": listed, "more": places["more"], "other": places["other"]}
 
 
 def changed_by_another(why):
@@ -2618,9 +2673,11 @@ class Store:
         return out
 
     @staticmethod
-    def _state(member, group, said, endpoint=None):
+    def _state(member, group, said, endpoint=None, places=None):
         """Decisions 6, 7, A-6: one endpoint's group and the policy in force there, and what it said of its own. A
-        group not kept is said so (kept False), with no policy: nothing falls back to `all`."""
+        group not kept is said so (kept False), with no policy: nothing falls back to `all`. ADR-0014 E-4: places -
+        what it last said of its protected places: None where it never said a beat this store kept them of (no row),
+        else {places: None (its last beat said no list: not said) or [{label, state, why, cut}], more, other, at}."""
         out = {"group": member.group_id if member is not None else ALL, "kept": group is not None,
                "group_name": group["name"] if group is not None else None,
                "number": group["number"] if group is not None else 0,
@@ -2632,7 +2689,10 @@ class Store:
                "said": None if said is None else {
                    "takes": bool(said.takes), "word": said.word, "since": said.since, "at": said.at,
                    "off": json.loads(said.off) if said.off is not None else None, "more": said.more,
-                   "refused_word": said.refused_word, "refused": said.refused, "refused_cut": bool(said.refused_cut)}}
+                   "refused_word": said.refused_word, "refused": said.refused, "refused_cut": bool(said.refused_cut)},
+               "places": None if places is None else {
+                   "places": json.loads(places.places) if places.places is not None else None, "more": places.more,
+                   "other": places.other, "at": places.at}}
         return out
 
     @_guarded
@@ -2657,12 +2717,14 @@ class Store:
                 MEMBERS.c.tenant == tenant, MEMBERS.c.endpoint_key.in_(list(held))))}
             said = {row.endpoint_key: row for row in c.execute(select(POLICY_SAID).where(
                 POLICY_SAID.c.tenant == tenant, POLICY_SAID.c.endpoint_key.in_(list(held))))}
+            places = {row.endpoint_key: row for row in c.execute(select(PLACES_SAID).where(
+                PLACES_SAID.c.tenant == tenant, PLACES_SAID.c.endpoint_key.in_(list(held))))}
             groups = {g["id"]: g for g in self._group_rows(c, tenant)}
         out = {}
         for key, row in held.items():
             member = members.get(key)
             out[row.name] = self._state(member, groups.get(member.group_id if member is not None else ALL), said.get(
-                key), row)
+                key), row, places.get(key))
         return out
 
     @_guarded
@@ -2733,13 +2795,16 @@ class Store:
 
     @_written
     def endpoint_heard(self, tenant, name, engine, policy, blind, at, beat=None, waiting=None, more=False,
-                       file=None, identity=None, origin=None, identity_digest=None, local=None, left=(), said=None):
+                       file=None, identity=None, origin=None, identity_digest=None, local=None, left=(), said=None,
+                       places=None):
         """The tenant's endpoint by the name it gave: its engine's and policy's versions, what it cannot see (a
         list of texts), when the server heard it (at, the server's clock) and the beat it said, in seconds (None:
         it said none now - the beat it said last is kept, BEAT where it never said one); held, or held anew. The
         moment after which it is silent is written with it (A-5). ADR-0012 decision 6: said - what its agent said of
         its policy beside its word (_said: it takes policies, the rules its engine reported off, a refusal), kept
-        whole in place of the last; None: its agent says nothing of policies (taking none)."""
+        whole in place of the last; None: its agent says nothing of policies (taking none). ADR-0014 E-4: places -
+        what it said of its protected places (_places), kept in place of the last; None: its beat said nothing of
+        them, kept as not said where it said them before (a row of an endpoint that never did is not made)."""
         _tenant(tenant), _text(name, NAME, "name"), _text(engine, WORD, "engine"), _text(policy, WORD, "policy")
         _time(at, "at")
         beat = _beat(beat)
@@ -2756,14 +2821,35 @@ class Store:
         identity, origin, local = _identity(identity), _origin(origin), _origin(local)
         if identity_digest is not None:
             _hex(identity_digest, "identity_digest")
-        said = _said(said)
+        said, places = _said(said), _places(places)
         with self._write() as c:
             self._lock(c, tenant)
             self._hear(c, tenant, name, at, engine=engine, policy=policy, blind=blind, beat=beat, waiting=waiting,
                        more=1 if more else 0, file=file, identity=identity, origin=origin,
                        identity_digest=identity_digest, local=local, left=_left(left))
             self._said_put(c, tenant, name, policy, at, said)
+            self._places_put(c, tenant, name, at, places)
             self._group_kept(c, tenant, name, at)
+
+    def _places_put(self, c, tenant, name, at, places):
+        """ADR-0014 E-4, inside a tenant's write: what the endpoint said of its protected places, in place of the last,
+        written again only where it changed (the moment alone else). A beat that says nothing of them after one that
+        did is kept as not said (places None); an endpoint that never said them has no row: shown as not having
+        said."""
+        where = and_(PLACES_SAID.c.tenant == tenant, PLACES_SAID.c.endpoint_key == name_key(name))
+        held = c.execute(select(PLACES_SAID).where(where)).first()
+        values = {"places": None, "more": 0, "other": 0, "at": at} if places is None else {
+            "places": json.dumps(places["places"], ensure_ascii=True, sort_keys=True)
+            if places["places"] is not None else None, "more": places["more"], "other": places["other"], "at": at}
+        if held is None:
+            if places is not None:
+                c.execute(insert(PLACES_SAID).values(tenant=tenant, endpoint_key=name_key(name), **values))
+            return
+        whole = held._mapping
+        if all(whole[key] == value for key, value in values.items() if key != "at"):
+            c.execute(update(PLACES_SAID).where(where).values(at=at))
+        else:
+            c.execute(update(PLACES_SAID).where(where).values(**values))
 
     def _group_kept(self, c, tenant, name, at):
         """A-6, inside a tenant's write: where the endpoint's group is not one the store keeps, a finding with an

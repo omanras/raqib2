@@ -82,7 +82,8 @@ The places file (decision 2, A-6) is protected.py's form (judge_places with the 
 path of Windows. It and its folder are read through one handle on the name that does not follow a link, and are
 used only where their owner is the system, the administrators or the watch's own user, and no entry of their access
 lists in force lets another write them (list_problem): A-6 on Windows. An empty list protects nothing; a file gone
-after it named places is a hole by each label.
+after it named places is a hole by each label. P4.3 (ADR-0014 E-2): a place's names_leave is carried on each of its
+reaches ("leave"), and the line of a reach whose names may not leave holds no path (protected.line_pair).
 
 The watch's own state (STATE_NAME, in its home, judged as the places file is; P4.2b, Amendment C) holds what it set
 on the machine and has not taken back: its claim on the audit, the claims of watches that ended without undoing, and
@@ -1206,9 +1207,11 @@ class Feed:
             key = p["path"].lower()
             old = kept.get(key)
             if old is not None and old["label"] == p["label"]:
+                old["leave"] = p[protected.NAMES_LEAVE] is True   # P4.3 (E-2): the place's word as the file says it now
                 now.append(old)
                 continue
-            now.append({"label": p["label"], "path": p["path"], "key": key, "state": protected.NOT_PROTECTED,
+            now.append({"label": p["label"], "path": p["path"], "leave": p[protected.NAMES_LEAVE] is True,
+                        "key": key, "state": protected.NOT_PROTECTED,
                         "why": "not set yet", "since": self._stamp(), "file": None, "set": False, "record": None,
                         "ident": None, "prefixes": [plain(p["path"]).lower()], "retry_at": None, "held": False,
                         "mark": None, "marked": False, "ready": False})
@@ -1936,7 +1939,8 @@ class Feed:
             image = discover.image_name(image) if image and image != "-" else None
             out["reaches"].append({"at": protected.stamp(when), "boot": None, "pid": pid, "label": place["label"],
                                    "path": name, "kind": self._kind(place, rest), "done": done_of(mask),
-                                   "image": words(image, 80) if image else None, "time_from": "logged"})
+                                   "image": words(image, 80) if image else None, "time_from": "logged",
+                                   "leave": place.get("leave") is True})   # P4.3 (E-2): whether its names may leave
         return top, top_time, count, seen_mark
 
     def _kind(self, place, rest):

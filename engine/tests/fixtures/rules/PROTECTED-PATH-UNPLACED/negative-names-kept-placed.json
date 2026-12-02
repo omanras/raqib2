@@ -1,0 +1,92 @@
+{
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "opened, read",
+    "image": "cat",
+    "kind": "file",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4304,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "5ab8fac1dcaf40d29dca1de8197f5b6fa999fa393636af894f548c7ec28e1c7c",
+   "phase": "pre",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:12.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 2,
+    "done": "opened, read",
+    "image": "cat",
+    "kind": "file",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4304,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "5ab8fac1dcaf40d29dca1de8197f5b6fa999fa393636af894f548c7ec28e1c7c",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 1,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:12.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "removed",
+    "image": "rm",
+    "kind": "folder",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4305,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "4e2132fedbb4adefc5059f4d75a6074bc12671b23e2068c3808af8d12a3e1e57",
+   "phase": "pre",
+   "seq": 2,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:13.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "depth": 1,
+    "done": "removed",
+    "image": "rm",
+    "kind": "folder",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 4305,
+    "placed": true,
+    "time_from": "read"
+   },
+   "input_sha256": "4e2132fedbb4adefc5059f4d75a6074bc12671b23e2068c3808af8d12a3e1e57",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 2,
+   "session_id": "paths-4242",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:13.250Z"
+  }
+ ]
+}

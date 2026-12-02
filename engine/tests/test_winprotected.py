@@ -278,7 +278,8 @@ def test_e2_the_places_file_is_one_form_its_paths_whole_paths_of_windows_written
     assert protected.judge_places(doc, protected.WINDOWS) == (None, "place 2: a label or a path named twice")
     assert protected.judge_places(doc)[1].startswith("place 1: a path is a whole path of Linux")   # Linux's as before
     doc["places"].pop()
-    assert protected.judge_places(doc, protected.WINDOWS) == ([{"label": "a", "path": "C:\\Data"}], None)
+    assert protected.judge_places(doc, protected.WINDOWS) == ([{"label": "a", "path": "C:\\Data", "names_leave": False}],
+                                                              None)
 
 
 # --- SIDs and lists -------------------------------------------------------------------------------------------
@@ -1468,3 +1469,29 @@ def test_c8_the_policy_is_read_and_set_by_its_guid_and_what_the_system_gave_is_f
     with pytest.raises(wp.Fault):
         system.audit_policy()
     assert len(freed) == 3   # freed though the answer was of another subcategory
+
+
+def test_p43_e2_a_windows_place_s_word_rides_on_its_reaches_and_a_line_of_names_kept_holds_no_path(tmp_path):
+    """ADR-0014 E-2 on Windows: a place of the file whose names may not leave (not said, or said false) gives reaches
+    whose lines hold no path, kept whole in the watch's own record; one that says they may leave, lines as before."""
+    system = FakeSystem(policy=0)
+    system.other(1)
+    w, clock = watch(tmp_path, system)
+    run(w, clock, 1)
+    system.happen(w.protected.mark + 1, name=PLACE + "\\offer.pdf", pid=95, mask=0x1)
+    run(w, clock, 2)
+    (pre, _post) = records(w.protected_state["feeds"][TREE].path)
+    assert "path" not in pre["input_meta"] and pre["input_meta"]["names"] == protected.NAMES_KEPT
+    assert "offer" not in json.dumps(pre) and [f["rule_id"] for f in w.source_findings] == ["PROTECTED-PATH"]
+    kept = [json.loads(x) for x in Path(w.dir, host.PROTECTED_KEPT_NAME).read_text(encoding="ascii").splitlines()]
+    assert [(k["reach"]["path"], k["reach"]["pid"], k["placed"]) for k in kept] == [(PLACE + "\\offer.pdf", 95, True)]
+    Path(w.dir, protected.PLACES_NAME).write_text(json.dumps({"v": 1, "places": [
+        {"label": "contracts", "path": PLACE, "names_leave": True}]}), encoding="utf-8")
+    run(w, clock, 1)
+    assert w.protected.places[0]["leave"] is True   # the same place, its word as the file says it now
+    system.happen(w.protected.mark + 1, name=PLACE + "\\offer.pdf", pid=95, mask=0x2)
+    run(w, clock, 2)
+    lines = records(w.protected_state["feeds"][TREE].path)
+    assert lines[-2]["input_meta"]["path"] == PLACE + "\\offer.pdf" and "names" not in lines[-2]["input_meta"]
+    assert len(Path(w.dir, host.PROTECTED_KEPT_NAME).read_text(encoding="ascii").splitlines()) == 1
+    w.finish()

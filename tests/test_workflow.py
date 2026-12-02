@@ -275,7 +275,7 @@ def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_ba
     acts = [{"step": "act", "name": name, "pid": 100 + i, "code": 0, "holes": [],
              "lines": [{"label": "rig-place", "done": "read, " + word.split("|")[-1], "kind": "file", "image": "python",
                         "pid": 100 + i, "time_from": "logged", "path": "\\a", "source": "os", "tool": "file",
-                        "placed": False, "phases": ["pre", "post"]}]} for i, (name, _c, _w, word) in
+                        "placed": False, "phases": ["pre", "post"], "kept": True}]} for i, (name, _c, _w, word) in
             enumerate(windows_rig.ACTS)]
     closed = {"step": "closed", "policy": 0, "place": lists, "child": lists, "holes": [], "said": [],
               "state": {"v": 4, "audit": None, "audits_left": [], "entries": []}}
@@ -320,7 +320,8 @@ def test_the_rig_s_fifth_part_reads_the_engine_s_windows_feed_and_what_it_put_ba
     assert not windows_rig.act_told(dict(acts[2], lines=[dict(one, done="read", pid=102)]), "written|appended")
     assert windows_rig.act_told(dict(acts[2], lines=[dict(one, done="appended", pid=102)]), "written|appended")
     assert not windows_rig.act_told(dict(acts[3], lines=[]), "removed or renamed")
-    for key, value in (("label", "x"), ("pid", 7), ("tool", "process"), ("phases", ["pre"]), ("time_from", "read")):
+    for key, value in (("label", "x"), ("pid", 7), ("tool", "process"), ("phases", ["pre"]), ("time_from", "read"),
+                       ("kept", False)):   # P4.3 (E-2): a line that holds the path of a place of names kept
         assert not windows_rig.act_told(dict(acts[3], lines=[dict(one, **{key: value})]), "removed or renamed"), key
     for left in (dict(closed, policy=1), dict(closed, place=dict(lists, had=True)), dict(closed, holes=["x"]),
                  dict(closed, child=dict(lists, had=True)),   # F-3: whether the child has a list at all

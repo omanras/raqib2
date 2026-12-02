@@ -1,0 +1,54 @@
+{
+ "lines": [
+  {
+   "cwd": "host",
+   "input_meta": {
+    "done": "opened, written",
+    "image": null,
+    "kind": "file",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 5102,
+    "placed": false,
+    "round": 3,
+    "run": "2026-12-02T09:00:00.000Z-4100",
+    "sample": "live",
+    "time_from": "read",
+    "unplaced": "the watch's record of processes does not hold it: it ended before it was known, or its beginning was not heard"
+   },
+   "input_sha256": "ce4e895f67031c6f8f5f459e3b19e562d4a32ec888088e673be0e8b4faa86cee",
+   "phase": "pre",
+   "seq": 50,
+   "session_id": "host",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:14.250Z"
+  },
+  {
+   "cwd": "host",
+   "input_meta": {
+    "done": "opened, written",
+    "image": null,
+    "kind": "file",
+    "label": "keys",
+    "names": "kept on the machine",
+    "pid": 5102,
+    "placed": false,
+    "round": 3,
+    "run": "2026-12-02T09:00:00.000Z-4100",
+    "sample": "live",
+    "time_from": "read",
+    "unplaced": "the watch's record of processes does not hold it: it ended before it was known, or its beginning was not heard"
+   },
+   "input_sha256": "ce4e895f67031c6f8f5f459e3b19e562d4a32ec888088e673be0e8b4faa86cee",
+   "ok": true,
+   "output_meta": {},
+   "phase": "post",
+   "seq": 50,
+   "session_id": "host",
+   "source": "os",
+   "tool": "file",
+   "ts": "2026-12-02T09:00:14.250Z"
+  }
+ ]
+}

@@ -115,7 +115,13 @@ Everything of the system goes through a Kernel a test replaces.
 
 P4.2 (Windows): the places' form (judge_places, with the system WINDOWS), the placing (place(): a start that is a UTC
 time held as the ticks are) and the line (line_pair) are Windows' too: raqib/winprotected.py reads them from here, and
-nothing of the helper - its Kernel, its Watcher, its serve() - is built there."""
+nothing of the helper - its Kernel, its Watcher, its serve() - is built there.
+
+P4.3 (ADR-0014 E-2): a place of the file may say whether the names inside it may leave the machine (names_leave); one
+that does not say it is one whose names may not. The helper is given the label and the path alone; the Feed carries
+each place's word on its reaches ("leave"), and line_pair writes the line of a reach whose names may not leave with
+its label, what was done and file or folder, and no path nor anything made from it. The whole reach, with its path,
+is kept by the watch in a record of its own on the machine (raqib/host.py PROTECTED_KEPT_NAME), never sent."""
 from __future__ import annotations
 
 import datetime
@@ -246,6 +252,9 @@ def label_problem(label):
 
 
 WINDOWS = "win32"   # P4.2: the system whose places are whole paths of Windows (raqib/winprotected.py reads them)
+# P4.3 (ADR-0014 E-2): a place's word whether the names inside it may leave the machine; not said: they may not
+NAMES_LEAVE, NAMES_LEAVE_DEFAULT = "names_leave", False
+PLACE_KEYS = ({"label", "path"}, {"label", "path", NAMES_LEAVE})
 NOT_IN_A_NAME = '<>:"/\\|?*'   # characters no part of a Windows path holds (the system's own rule for names)
 
 
@@ -298,11 +307,14 @@ def path_problem(path, system=None):
 
 
 def judge_places(doc, system=None):
-    """(places, None) of a places document, each {"label", "path"}, in its order; or (None, why it is not of its
-    form): {"v": 1, "places": [{"label": text, "path": a whole path}, ...]}, no other key, at most PLACES_MAX
-    places, no label and no path twice. Nothing of a document that is not of its form is used. P4.2: system
-    WINDOWS: one form of the file, each path a whole path of Windows (windows_path_problem), two paths the same
-    where they differ in case alone (the system's own names are so compared)."""
+    """(places, None) of a places document, each {"label", "path", "names_leave"}, in its order; or (None, why it is
+    not of its form): {"v": 1, "places": [{"label": text, "path": a whole path, "names_leave": true or false}, ...]},
+    no other key, at most PLACES_MAX places, no label and no path twice. Nothing of a document that is not of its form
+    is used. P4.2: system WINDOWS: one form of the file, each path a whole path of Windows (windows_path_problem), two
+    paths the same where they differ in case alone (the system's own names are so compared). P4.3 (ADR-0014 E-2): a
+    place's names_leave says whether the names inside it may leave the machine; a place that does not say it (a file
+    of the form before) is one whose names may not (NAMES_LEAVE_DEFAULT): the careful default. A pure function: the
+    console of Raqib 2 and its endpoint judge a policy's places by it, on any system."""
     if not isinstance(doc, dict) or set(doc) != {"v", "places"}:
         return None, "it is an object of two keys, v and places"
     if doc["v"] != PLACES_VERSION or isinstance(doc["v"], bool):
@@ -312,8 +324,11 @@ def judge_places(doc, system=None):
         return None, "its places are a list of at most %d" % PLACES_MAX
     out, labels, paths = [], set(), set()
     for i, p in enumerate(places, start=1):
-        if not isinstance(p, dict) or set(p) != {"label", "path"}:
-            return None, "place %d: an object of two keys, label and path" % i
+        if not isinstance(p, dict) or set(p) not in PLACE_KEYS:
+            return None, "place %d: an object of two keys, label and path, and names_leave where it is said" % i
+        leave = p.get(NAMES_LEAVE, NAMES_LEAVE_DEFAULT)
+        if not isinstance(leave, bool):
+            return None, "place %d: its names_leave is true or false" % i
         why = label_problem(p["label"]) or path_problem(p["path"], system)
         if why:
             return None, "place %d: %s" % (i, why)
@@ -322,7 +337,7 @@ def judge_places(doc, system=None):
             return None, "place %d: a label or a path named twice" % i
         labels.add(p["label"])
         paths.add(key)
-        out.append({"label": p["label"], "path": p["path"]})
+        out.append({"label": p["label"], "path": p["path"], NAMES_LEAVE: leave})
     return out, None
 
 
@@ -397,7 +412,7 @@ def places_line(places):
     JSON list, at most PLACES_BYTES_MAX bytes; a place that would pass it is left out, said by its label."""
     kept, left = [], []
     size = len(b"places []\n")
-    for p in places:
+    for p in ({"label": p["label"], "path": p["path"]} for p in places):   # P4.3: the helper is given no more
         cost = len(json.dumps(p, ensure_ascii=True, sort_keys=True)) + 2
         if size + cost > PLACES_BYTES_MAX:
             left.append((p["label"], PAST_BYTES))
@@ -1447,6 +1462,13 @@ def reach_ok(r):
             and r["done"] and all(d in DONE_WORDS for d in r["done"]))
 
 
+def leaving(reaches, places):
+    """P4.3 (ADR-0014 E-2): each reach with its place's word whether the names inside it may leave the machine
+    ("leave"), read from the places file at the round it was told: True only where the place says so."""
+    leave = {p["label"]: p.get(NAMES_LEAVE) is True for p in places}
+    return [dict(r, leave=leave.get(r.get("label"), False)) for r in reaches]
+
+
 def place_ok(p):
     return (isinstance(p, dict) and isinstance(p.get("label"), str) and p.get("state") in (WATCHED, NOT_PROTECTED)
             and (p.get("why") is None or isinstance(p.get("why"), str)))
@@ -1603,8 +1625,9 @@ class Feed:
                     dropped[label] = dropped.get(label, 0) + 1
             self.states = [{"label": p["label"], "state": p["state"], "why": p.get("why")} for p in places
                            if p["label"] in known]
-            out.update(places=list(self.states), reaches=[r for r in reaches if reach_ok(r) and r["label"] in known],
-                       counts=counts, more=answer.get("more"), dropped=dropped)
+            out.update(places=list(self.states), reaches=leaving(
+                [r for r in reaches if reach_ok(r) and r["label"] in known], self.places),
+                counts=counts, more=answer.get("more"), dropped=dropped)
             ended = counts.get("ended")
             if isinstance(ended, str) and ended:   # A-4: its marks go with it: every place NOT protected
                 episode = self._ended("its reading ended: %s" % words(ended))
@@ -1770,25 +1793,45 @@ def reach_time(reach):
         return None
 
 
+NAMES_KEPT = "kept on the machine"   # P4.3 (E-2): a line's input_meta.names where the names inside may not leave
+
+
+def names_leave(reach):
+    """P4.3 (ADR-0014 E-2): whether the names inside the reach's place may leave the machine - only where its place
+    said so (the feed's "leave"); a reach that does not say it is one whose names may not (the careful default)."""
+    return reach.get("leave") is True
+
+
 def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, extra=None):
     """The two lines (pre, post) of one reach, as the engine's os file lines are (raqib/hooks/os_sysmon.py: one seq,
     tool file, source os, the path redacted as the hook redacts it and only its hash beside it): input_meta {"path",
     "label", "done" (words joined by ", "), "kind", "pid", "placed", "image", "depth", "time_from": "read"} - and
     "unplaced", why, on a reach not placed. The time is when the helper read the event (the kernel's event has
     none). P4.2: a reach of Windows carries its own time_from ("logged": the Security log's time of the event) and
-    the program its event names (its "image"), the line's image where the placing gives none."""
+    the program its event names (its "image"), the line's image where the placing gives none. P4.3 (ADR-0014 E-2):
+    where the names inside the place may not leave the machine (names_leave), the line holds no path, nor anything
+    made from it - no digest, no length, no last part: input_meta.names says NAMES_KEPT, and input_sha256 is the
+    digest of what the line itself holds of the reach (its label, what was done, file or folder, the process and the
+    time), so that one act is still one act; the whole reach is kept in the watch's own record (raqib/host.py)."""
     from raqib.hooks import common
     at = reach_time(reach)
-    meta = {"path": common.redact(reach["path"]), "label": reach["label"], "done": ", ".join(reach["done"]),
+    leave = names_leave(reach)
+    meta = {"label": reach["label"], "done": ", ".join(reach["done"]),
             "kind": reach["kind"], "pid": reach["pid"], "placed": bool(placed),
             "image": image if image is not None else reach.get("image"), "time_from": reach.get("time_from") or "read"}
+    if leave:
+        meta["path"] = common.redact(reach["path"])
+    else:
+        meta["names"] = NAMES_KEPT
     if placed:
         meta["depth"] = depth
     else:
         meta["unplaced"] = unplaced
     if extra:
         meta.update(extra)
-    digest = common.canonical_sha256({"path": reach["path"]})
+    digest = common.canonical_sha256({"path": reach["path"]}) if leave else common.canonical_sha256({
+        "label": reach["label"], "done": list(reach["done"]), "kind": reach["kind"], "pid": reach["pid"],
+        "at": reach["at"], "names": NAMES_KEPT})
     base = {"ts": iso_ms(at) if at is not None else reach["at"], "seq": seq, "session_id": sid, "cwd": CWD,
             "source": SOURCE, "tool": TOOL, "input_sha256": digest}
     return [dict(base, phase="pre", input_meta=dict(meta)),

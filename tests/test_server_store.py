@@ -110,7 +110,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 4
+        assert s.version == store.VERSION == 5
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -126,21 +126,21 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
-    steps = []
-    monkeypatch.setattr(store, "VERSION", 6)
-    monkeypatch.setattr(store, "STEPS", {5: lambda c: steps.append(5)})
-    with pytest.raises(store.StoreError, match="no step moves a schema of version 4"):
+    steps, now = [], store.VERSION   # the database is made at this store's version (5: ADR-0014 E-4)
+    monkeypatch.setattr(store, "VERSION", now + 2)
+    monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
+    with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
         store.open(url)
-    monkeypatch.setattr(store, "STEPS", {4: lambda c: steps.append(4), 5: lambda c: steps.append(5)})
+    monkeypatch.setattr(store, "STEPS", {now: lambda c: steps.append(now), now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     assert steps == []
     with store.open(url) as s:
-        assert s.version == 6
-    assert steps == [4, 5]
+        assert s.version == now + 2
+    assert steps == [now, now + 1]
     with store.open(url) as s:
-        assert s.version == 6
-    assert steps == [4, 5]
+        assert s.version == now + 2
+    assert steps == [now, now + 1]
 
 
 # --- A-2: a database the store cannot use ------------------------------------------------------------------------
@@ -955,7 +955,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.policy_add(first, store.ALL, 1, alpha_doc, fx.at(44), (who, "alpha act all"))
         s.endpoint_heard(first, a["endpoint"], fx.ENGINE_VERSION, alpha_word, [], fx.at(45), said={
             "off": [{"rule": "ALPHA-RULE", "why": "alpha off", "cut": False}], "more": 0,
-            "refused": {"policy": "p9-alpha", "why": "alpha no", "cut": False}})
+            "refused": {"policy": "p9-alpha", "why": "alpha no", "cut": False}}, places={   # ADR-0014 E-4
+            "places": [{"label": "alpha-place", "state": "not protected", "why": "alpha unwatched", "cut": False}],
+            "more": 0, "other": 1})
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -968,7 +970,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
-                               "alpha no", alpha_word, alpha_doc]
+                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched"]
         walked = set()
 
         def walk(name, call):
@@ -1110,7 +1112,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
