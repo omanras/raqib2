@@ -1,0 +1,159 @@
+"""ADR-0015 decision 9 (P4.5): the road on Linux as root - the socket in a folder of root's own, callers of other numbers
+each answered with its own notices alone by the kernel's word of who calls, and the app's check that its other end is
+the system's. Collected as root on Linux alone once the Table names this file in the gate's list (tools/gate.py
+ROOT_ALONE, read by tests/conftest.py); it holds no skip. The callers are children of this test made to run as made-up
+numbers that hold no account; each imports raqib2/notice.py (the standard library alone) from a copy of its own in a
+folder anyone may read, so that nothing of the checkout's owner is asked."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+from raqib2 import notice
+
+ALICE, BOB, NOBODY_HERE = 4321, 4322, 4323   # made-up numbers, no account's
+TREES = {"101:claude:2026-12-03T10:00:01.000000Z": "uid:%d" % ALICE,
+         "202:codex:2026-12-03T10:00:02.000000Z": "uid:%d" % BOB}
+CLIENT = ("import json, sys; sys.path.insert(0, sys.argv[1]); import notice\n"
+          "try:\n"
+          "    print(json.dumps({'answer': notice.ask_socket(sys.argv[3].encode('ascii') + b'\\n', sys.argv[2])}))\n"
+          "except notice.NotBelieved as exc:\n"
+          "    print(json.dumps({'not believed': str(exc)}))\n"
+          "except notice.NotAnswered as exc:\n"
+          "    print(json.dumps({'not answered': str(exc)}))\n")
+LISTENER = ("import os, socket, sys; s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.bind(sys.argv[1]); "
+            "os.chmod(sys.argv[1], 0o666); s.listen(4); print('listening', flush=True)\n"
+            "while True:\n"
+            "    c, _ = s.accept(); c.sendall(b'{\"v\": 1, \"answer\": \"state\", \"service\": \"runs\"}\\n'); c.close()\n")
+
+
+def python():
+    return os.path.realpath(sys.executable)
+
+
+def ask_as(uid, code, folder, request="notices 0"):
+    done = subprocess.run([python(), "-I", "-B", "-c", CLIENT, code, folder, request], user=uid, group=uid,
+                          extra_groups=[], capture_output=True, text=True, timeout=60, cwd="/")
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def findings(path):
+    with open(path, "a", encoding="ascii") as handle:
+        for n, (tree, image) in enumerate(((t, t.split(":")[1]) for t in TREES), 1):
+            handle.write(json.dumps({"kind": "finding", "alarm": True, "about": "finding:%d" % n, "severity": "high",
+                                     "time": "2026-12-03T10:00:05.000Z", "rule": {"id": "NEW-AGENT"},
+                                     "summary": "a sentence no notice holds", "watch": {"run": "r1"},
+                                     "subject": {"tree": tree, "image": image}}) + "\n")
+
+
+def test_as_root_each_caller_of_another_number_is_answered_with_its_own_alone_and_the_app_believes_the_system(
+        tmp_path):
+    assert os.geteuid() == 0
+    base = tempfile.mkdtemp()
+    os.chmod(base, 0o755)
+    try:
+        code = os.path.join(base, "code")
+        os.mkdir(code)
+        os.chmod(code, 0o755)
+        shutil.copy(notice.__file__, os.path.join(code, "notice.py"))
+        os.chmod(os.path.join(code, "notice.py"), 0o644)
+        events, owners = str(tmp_path / "events.jsonl"), str(tmp_path / notice.OWNERS_NAME)
+        open(events, "w").close()
+        maker = notice.Maker(events, owners, titles={"NEW-AGENT": "An agent tree appears on the host"})
+        maker.look(dict(notice.DEFAULT))
+        with open(owners, "w", encoding="ascii") as handle:
+            json.dump({"v": 1, "run": "r1", "trees": {k: {"owner": v} for k, v in TREES.items()}}, handle)
+        findings(events)
+        maker.look(dict(notice.DEFAULT))
+        assert maker.counted()["made"] == 2
+        folder = os.path.join(base, "run")
+        road = notice.Road(lambda caller, request: maker.answer(caller, request, notice.DEFAULT,
+                                                                {"watch": "running"}), folder=folder)
+        assert road.open() is None
+        try:
+            info, sock = os.lstat(folder), os.lstat(road.path())
+            assert (info.st_uid, info.st_mode & 0o777, sock.st_uid, sock.st_mode & 0o777) == (0, 0o755, 0, 0o666)
+            alice = ask_as(ALICE, code, folder)["answer"]
+            bob = ask_as(BOB, code, folder)["answer"]
+            assert [(n["rule"], n["agent"]) for n in alice["notices"]] == [("NEW-AGENT", "claude")]
+            assert [(n["rule"], n["agent"]) for n in bob["notices"]] == [("NEW-AGENT", "codex")]
+            assert "codex" not in json.dumps(alice) and "claude" not in json.dumps(bob)
+            assert ask_as(NOBODY_HERE, code, folder)["answer"]["notices"] == []
+            state = ask_as(BOB, code, folder, "state")["answer"]
+            assert state["service"] == "runs" and state["since"] == maker.since and state["newest"] == 2
+            assert road.counts["answered"] == 4
+        finally:
+            road.close()
+        # the app's check: a folder another owns; then a folder and a socket made root's by root, whose listening end
+        # is another's - each not believed, nothing it says taken
+        fake = os.path.join(base, "fake")
+        os.mkdir(fake)
+        os.chmod(fake, 0o755)
+        os.chown(fake, ALICE, ALICE)
+        listener = subprocess.Popen([python(), "-I", "-B", "-c", LISTENER, os.path.join(fake, notice.SOCKET_NAME)],
+                                    user=ALICE, group=ALICE, extra_groups=[], stdout=subprocess.PIPE, text=True,
+                                    cwd="/")
+        try:
+            assert listener.stdout.readline().strip() == "listening"
+            got = ask_as(BOB, code, fake, "state")
+            assert "is not the system's own" in got["not believed"]
+            os.lchown(os.path.join(fake, notice.SOCKET_NAME), 0, 0)
+            os.chown(fake, 0, 0)
+            got = ask_as(BOB, code, fake, "state")
+            assert got == {"not believed": "the listening end is not the system's own account (it is another's)"}
+        finally:
+            listener.kill()
+            listener.wait(30)
+        end = time.monotonic() + 5
+        while os.path.lexists(os.path.join(folder, notice.SOCKET_NAME)) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert not os.path.lexists(os.path.join(folder, notice.SOCKET_NAME))   # closed, removed
+        got = ask_as(ALICE, code, folder, "state")
+        assert "there is no socket" in got["not answered"]
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def test_as_root_the_service_s_folder_is_made_root_s_and_never_taken_where_another_owns_it(tmp_path):
+    base = tempfile.mkdtemp()
+    try:
+        folder = os.path.join(base, "run")
+        os.mkdir(folder)
+        os.chmod(folder, 0o755)
+        os.chown(folder, ALICE, ALICE)
+        road = notice.Road(lambda caller, request: {}, folder=folder)
+        assert "is not the service's own" in road.open() and not os.path.lexists(road.path())
+        os.chown(folder, 0, 0)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as other:   # a socket another left: not ours to take
+            other.bind(road.path())
+        os.lchown(road.path(), ALICE, ALICE)
+        assert "is not a socket of the service's own" in road.open() and os.lstat(road.path()).st_uid == ALICE
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def test_as_root_the_engine_reads_a_process_s_owner_from_the_kernel_with_its_start_and_root_s_is_no_person():
+    """ADR-0015 decision 1, on this machine's own /proc: a child run as a made-up number is that number's; this
+    process, root's, is the system's (no person); a process number the start does not match is not read."""
+    from raqib import discover, owner
+    read = owner.linux_reader()
+    child = subprocess.Popen([python(), "-I", "-c", "import time; time.sleep(30)"], user=ALICE, group=ALICE,
+                             extra_groups=[], cwd="/")
+    try:
+        end = time.monotonic() + 10
+        while time.monotonic() < end and os.stat("/proc/%d" % child.pid).st_uid != ALICE:
+            time.sleep(0.02)
+        started = discover.proc_start_times([child.pid])[0][child.pid]
+        assert read(child.pid, started) == ("uid:%d" % ALICE, None)
+        assert read(child.pid, "2026-01-01T00:00:00.000000Z") == (None, owner.UNREAD)
+        mine = discover.proc_start_times([os.getpid()])[0][os.getpid()]
+        assert read(os.getpid(), mine) == (None, owner.SYSTEM)
+    finally:
+        child.kill()
+        child.wait(30)

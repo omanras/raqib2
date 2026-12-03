@@ -1,7 +1,7 @@
 """The endpoint's one service (ADR-0005 decisions 1 and 2, Amendment A-3, A-4, A-8): `raqib2 agent service --home
 DIR`, a supervisor, the standard library alone.
 
-It runs the engine's own host watch as its child - the engine's own command, `python -I -m raqib watch --host
+It runs the engine's own host watch as its child - the engine's own command, `python -I -B -m raqib watch --host
 --no-page --no-notify`, by the interpreter it runs under (its bundle's engine is installed beside raqib2), with HOME
 the folder ENGINE_DIR inside the agent's home, so that the engine writes under DIR/engine/.raqib/host/ its event
 file events.jsonl (which the sender reads) and its state rounds.jsonl.watch.json (its own heartbeat, written on
@@ -80,6 +80,16 @@ not closed, and what it may leave said). It says so: on its output, in its file,
 kind "service stopped". It never judges, and stops nothing but its own child (D-1). Not enrolled, it runs the engine
 all the same (the engine's file is the queue).
 
+ADR-0015 (P4.5), the person is told (raqib2/notice.py holds the form, the notice, the road and the app): at every
+tick the engine's new findings are made into notices for their trees' people (notices_look: the policy held says what
+a person is shown; the engine's own file of whose each tree is says whose) or counted - made, not made by the policy's
+word, not made for no person known - and the counts alone travel in every beat (notices). The road (road_look): on
+Linux a socket in notice.RUN_DIR, on Windows the pipe notice.PIPE_NAME, opened at the start and again where it could
+not be or failed, every notice.ROAD_AGAIN seconds; while it is not open that is said in every beat as what the
+endpoint cannot see. It answers each caller with its own notices alone (road_answer), refuses, delays and blocks
+nothing of another program's, and its fault never ends the watch or the sending. A supervisor given no road (a
+test's) opens none.
+
 now(), mono() and sleep() are replaced by a test, with a child of the tests' own.
 """
 
@@ -96,13 +106,14 @@ import time
 
 from raqib2 import agent
 from raqib2 import engine as carried
+from raqib2 import notice
 from raqib2 import policy as policies
 
 ENGINE_DIR = "engine"          # the engine's home, inside the agent's home (decision 1)
 SERVICE = agent.SERVICE        # what the supervisor last said of its child, for status
 RECORD_MOST = 32 << 20   # ADR-0006 decision 4: the bound of the engine's record of rounds the service gives its flag
 RECORD_FLAG = ("--record-most", str(RECORD_MOST))   # B-6: given only to the engine its bundle carried
-ENGINE_COMMAND = ("-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify")   # the engine's own
+ENGINE_COMMAND = ("-I", "-B", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify")   # the engine's own
 ENGINE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 STATE_PARTS = (".raqib", "host", "rounds.jsonl.watch.json")   # the engine's own state, with its heartbeat
 STATE_MOST = 1 << 20           # bytes of the engine's state read at most
@@ -229,10 +240,10 @@ def windows_engine(home, code=None, executable=None, environ=None):
     the folder of our code and the word `engine` (packaging/windows/__main__.py runs the engine's own command line
     for it), with ENGINE_COMMAND's words of the watch and the record's flag; HOME and USERPROFILE the engine's home
     (Python reads USERPROFILE for a home on Windows), with the system's root and its folder where the environment
-    names a whole path of a drive for it, and LANG. D-10: the system's own names for its folders, each where the
+    names a whole path of a drive for it, and LANG; ADR-0015 decision 8: writing no bytecode (-B). D-10: the system's own names for its folders, each where the
     environment gives a whole path of a drive (a drive, a plain value) for it - SystemDrive, ProgramData, windir,
     ComSpec, PATHEXT - and TEMP and TMP a folder inside the engine's home, made closed by the service."""
-    command = [executable or sys.executable, "-I", code or agent.CODE, "engine"] + list(
+    command = [executable or sys.executable, "-I", "-B", code or agent.CODE, "engine"] + list(
         ENGINE_COMMAND[ENGINE_COMMAND.index("watch"):]) + list(RECORD_FLAG)
     place = engine_home(home)
     env = {"HOME": place, "USERPROFILE": place, "LANG": "C.UTF-8", "TEMP": engine_temp(home),
@@ -363,6 +374,11 @@ def engine_events(home):
 def engine_state(home):
     """The engine's own state under its home, with its heartbeat: HOME/.raqib/host/rounds.jsonl.watch.json."""
     return os.path.join(engine_home(home), *STATE_PARTS)
+
+
+def owners_path(home):
+    """ADR-0015 decision 1: the engine's own file of whose each tree is: HOME/.raqib/host/owners.json."""
+    return os.path.join(engine_home(home), ".raqib", "host", notice.OWNERS_NAME)
 
 
 def ask_path(home):
@@ -601,7 +617,7 @@ class Supervisor:
 
     def __init__(self, home, command=None, environ=None, output=None, transport=None, now=None, sleep=None,
                  out=None, beat=agent.BEAT, policy="none", blind=(), mono=None, version=None, job=None,
-                 errors=None, judge_command=None, judge_seconds=None, fetch_seconds=None):
+                 errors=None, judge_command=None, judge_seconds=None, fetch_seconds=None, road=None):
         if policy != policies.NONE:   # ADR-0012 decision 7: the word said is the one held
             raise agent.Fault(POLICY_GIVEN)
         self.home = home
@@ -637,6 +653,10 @@ class Supervisor:
         self.folder_wrong, self.owed, self.faults, self.folder_another = None, None, {}, None
         self.folder_not_policy = None   # ADR-0014 B-0: the same saying in words of its own
         self.ask_by_signal = not HARD_END   # ADR-0014 I-2: on POSIX SIGTERM asks beside the file (a test sets it)
+        # ADR-0015 (P4.5): the notices made for a tree's person, and the road the status app calls by - a folder on
+        # Linux (notice.RUN_DIR), the pipe's name on Windows; None: no road is opened (a test's supervisor)
+        self.maker = notice.Maker(engine_events(home), owners_path(home), now=self.now, mono=self.mono)
+        self.road_where, self.road, self.road_why, self.road_at, self.road_said = road, None, None, None, False
         self.load_policy()
 
     # what it says
@@ -972,6 +992,64 @@ class Supervisor:
         if refused is not None:
             said["refused"] = {"policy": refused["policy"], "why": refused["why"]}
         return said
+
+    # ADR-0015 (P4.5): the person is told
+
+    def setting_now(self):
+        """Decision 2: what the policy held shows a person (the default where it says nothing, or holds none)."""
+        return notice.setting_of(self.held["document"]) if self.held["document"] is not None else dict(
+            notice.DEFAULT)
+
+    def notices_look(self):
+        """Decision 3: the engine's new findings made into notices for their trees' people, or counted; a fault said
+        once, as a hole, never the watch's end."""
+        doc = self.held["document"]
+        was = self.maker.fault
+        self.maker.look(self.setting_now(), notice.added_titles(doc) if doc is not None else {})
+        if self.maker.fault and self.maker.fault != was:
+            self.say(self.maker.fault)
+
+    def road_answer(self, caller, request):
+        """Decisions 4, 5: one request answered for its caller (the system's word of who calls), from the notices
+        kept; the policy read at the answer."""
+        return self.maker.answer(caller, request, self.setting_now(), {"watch": self.word()})
+
+    def road_look(self):
+        """Decision 4: the road opened where it is not, or failed - at most every notice.ROAD_AGAIN seconds; what
+        stands in its way said once at each change, and in every beat while it stands (rule 4)."""
+        if self.road_where is None or self.stopping:
+            return
+        if self.road is not None and self.road.failed is None:
+            return
+        if self.road is not None:   # it failed: said, closed, and opened again at once
+            why, road, self.road = self.road.failed, self.road, None
+            road.close()
+            self.road_why = why
+        elif self.road_at is not None and self.mono() - self.road_at < notice.ROAD_AGAIN:
+            return
+        self.road_at = self.mono()
+        road = notice.Road(self.road_answer, folder=self.road_where, pipe=self.road_where if agent.SYSTEM == "nt"
+                           else None)
+        why = road.open()
+        if why is None:
+            self.road, self.road_why = road, None
+        else:
+            self.road_why = why
+        said = self.road_why
+        if said != self.road_said:
+            self.road_said = said
+            self.say("the road to the person at the machine is open (%s)" % self.road_where if said is None else
+                     "the road to the person at the machine is NOT open: %s; no notice reaches a person, and it is "
+                     "tried again every %d s" % (said, notice.ROAD_AGAIN))
+
+    def road_close(self):
+        if self.road is not None:
+            road, self.road = self.road, None
+            road.close()
+
+    def notices_said(self):
+        """Decision 7: what the beat carries of the notices - counts alone, since the service's start."""
+        return self.maker.counted()
 
     def floor(self):
         """C-6: the policy the console names, kept waiting for a minute after the one taken before - words, or None."""
@@ -1375,8 +1453,10 @@ class Supervisor:
                 :agent.NAME])
         if self.not_pin:
             blind.append(self.not_pin[:agent.NAME])
+        road = ("the road to the person at the machine is not open (%s): no notice reaches a person" % self.road_why
+                if self.road_where is not None and self.road_why else None)   # ADR-0015 decision 4: a hole
         for words in (self.catalog_said, self.fault and self.fault["words"], self.record_fault, self.floor(),
-                      self.folder_wrong):   # ADR-0012 E-1: said while it stands
+                      self.folder_wrong, road, self.maker.fault):   # ADR-0012 E-1: said while it stands
             if words:   # ADR-0012 C-4, C-6, C-8: the policy's own words
                 blind.append(words[:agent.NAME])
         return blind
@@ -1443,7 +1523,7 @@ class Supervisor:
             return self.mono() < deadline
         try:
             said, asked = a.step(self.beat_now(), self.word_held(), blind, batches=BATCHES, before=before,
-                                 said=said_now)
+                                 said=dict(said_now, notices=self.notices_said()))   # ADR-0015 decision 7
         except agent.Withdrawn:
             self.note(agent.NOT_ENROLLED)
             self.send_at = self.mono() + UNENROLLED_LOOK
@@ -1493,6 +1573,8 @@ class Supervisor:
             while not self.stopping and (ticks is None or done < ticks):
                 found = self.look()
                 self.policy_look()   # ADR-0012 decision 7: a judging looked at, never waited for
+                self.notices_look()   # ADR-0015 decision 3: the person told, never waited for
+                self.road_look()
                 force, self.cut = found or self.cut, False   # C-1: a policy's beat waits for the pass's own time
                 self.send(force=force)
                 done += 1
@@ -1504,6 +1586,7 @@ class Supervisor:
 
     def stop(self):
         self.stopping = True
+        self.road_close()   # ADR-0015 decision 4: the road closed first; nothing of it waits for another program
         if self.judging is not None:   # ADR-0012: the agent's own judging child ended; nothing of it taken
             judging, self.judging = self.judging, None
             judging.end()
@@ -1522,7 +1605,7 @@ def main(args):
     """`raqib2 agent service --home DIR [--beat S] [--blind TEXT]` (ADR-0013 decision 9: no --policy)."""
     try:
         agent.Agent.check(args.beat, policies.NONE, args.blind or ())
-        supervisor = Supervisor(args.home, beat=args.beat, blind=args.blind or ())
+        supervisor = Supervisor(args.home, beat=args.beat, blind=args.blind or (), road=notice.RUN_DIR)
         supervisor.prepare()
     except (agent.Fault, OSError) as exc:
         print("raqib2 agent service: refused: %s" % exc, file=sys.stderr)

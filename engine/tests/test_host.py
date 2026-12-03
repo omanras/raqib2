@@ -424,7 +424,8 @@ def test_e5_watch_host_from_the_cli_registers_a_host_row_and_serves(tmp_path, mo
     assert sorted(p.name for p in _home.iterdir()) == [".raqib"]
     assert sorted(p.name for p in (_home / ".raqib").iterdir()) == ["host", "watches.json"]
     assert sorted(p.name for p in (_home / ".raqib" / "host").iterdir()) == [   # M10.2: the events beside the record
-        "events.jsonl", "inventory.json", "rounds.jsonl", "rounds.jsonl.watch.json", "sources"]   # M7.2b: the sources
+        "events.jsonl", "inventory.json", "owners.json", "rounds.jsonl", "rounds.jsonl.watch.json",   # Raqib 2,
+        "sources"]   # M7.2b: the sources; ADR-0015 decision 1 (P4.5): whose each tree is, in the watch's home alone
 
 
 def test_e5_a_host_row_on_another_watch_page_is_judged_like_any_row(tmp_path, _home):

@@ -28,6 +28,9 @@ WINDOWS = {os.path.join(ROOT, "raqib2", name) for name in ("winsvc.py", "wininst
 # ADR-0012 decision 7: the endpoint judges a policy again by its own engine - in the judging's child alone, whose
 # function (raqib2/policy.py judged) imports the engine's overlay and form; the agent's own process imports none of it
 POLICY = os.path.join(ROOT, "raqib2", "policy.py")
+# ADR-0015 decision 6: the status app kept running hands each notice to the system's notifier through the engine's own
+# (raqib.notify), imported in engine_notifier() alone; nothing else of raqib2/notice.py names the engine
+NOTICE = os.path.join(ROOT, "raqib2", "notice.py")
 
 
 def extra(name):
@@ -65,7 +68,7 @@ def test_only_the_standard_library_is_imported_but_by_the_server(folder):
     assert paths
     for path in paths:
         allowed = server_modules() | {ENGINE} if path.startswith(SERVER) else {ENGINE} if path in WINDOWS | {
-            POLICY} else set()
+            POLICY, NOTICE} else set()
         for name in imported(path):
             assert name in sys.stdlib_module_names or name in OURS or name in allowed, (path, name)
 
@@ -81,8 +84,13 @@ def test_the_endpoint_s_policy_imports_the_engine_in_the_judging_s_child_alone()
     holders = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(
         ENGINE in list(imported_of(n)) for n in ast.walk(f) if isinstance(n, (ast.Import, ast.ImportFrom)))]
     assert holders == ["judged"]
+    with open(NOTICE, "rb") as handle:   # ADR-0015 decision 6: the engine's notifier, in the app's own function alone
+        tree = ast.parse(handle.read())
+    assert [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(
+        ENGINE in list(imported_of(n)) for n in ast.walk(f) if isinstance(n, (ast.Import, ast.ImportFrom)))] == [
+        "engine_notifier"]
     for path in python_files("raqib2"):
-        if not path.startswith(SERVER) and path not in WINDOWS | {POLICY}:
+        if not path.startswith(SERVER) and path not in WINDOWS | {POLICY, NOTICE}:
             assert ENGINE not in set(imported(path)), path
 
 

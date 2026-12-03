@@ -107,6 +107,17 @@
 {% endif %}
 </div>
 <div class="card">
+<h2>{{ w.NOTICES_ENDPOINT }}</h2>
+<p class="aside">{{ w.NOTICES_ENDPOINT_SAYS }}</p>
+{% if notices is none %}
+<p class="notice alarm notices-unsaid">{{ w.NOTICES_UNSAID }}</p>
+{% else %}
+<p class="notices-made">{{ w.notices_made(notices.made, notices.since or "-") }}</p>
+<p class="notices-policy">{{ w.notices_policy(notices.policy) }}</p>
+<p class="notices-nobody {% if notices.nobody %}notice alarm{% else %}quiet{% endif %}"{% if notices.nobody %} role="alert"{% endif %}>{{ w.notices_nobody(notices.nobody) }}</p>
+{% endif %}
+</div>
+<div class="card">
 <h2>{{ w.CANNOT_SEE }}</h2>
 {% if about.blind %}
 <p>{{ about.blind_count }}</p>

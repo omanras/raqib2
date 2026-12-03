@@ -266,7 +266,7 @@ def test_the_loop_runs_its_child_and_its_sender_and_ends_with_its_stop(tmp_path)
 def test_the_child_is_the_engine_s_own_host_watch_its_home_inside_the_agent_s(tmp_path):
     home = str(tmp_path / "agent")
     s = service.Supervisor(home)
-    assert s.command == [sys.executable, "-I", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify",
+    assert s.command == [sys.executable, "-I", "-B", "-m", "raqib", "watch", "--host", "--no-page", "--no-notify",
                          "--record-most", str(32 * 1024 * 1024)]
     assert s.environ == {"HOME": os.path.join(home, "engine"), "PATH": service.ENGINE_PATH, "LANG": "C.UTF-8"}
     assert service.engine_events(home) == os.path.join(host.host_dir(os.path.join(home, "engine")), eventlog.NAME)
@@ -1039,8 +1039,9 @@ def test_this_agent_s_beat_is_taken_by_a_console_that_knows_nothing_of_policies(
     clock.t += agent.POLL
     s.send()
     beat = [given for path, given in sent if path == "beat"][-1]
-    assert set(beat) - BEAT_READ_0_14_0 == {"takes", "off", "places", "places_other"} and beat["off"]   # ADR-0014
+    assert set(beat) - BEAT_READ_0_14_0 == {"takes", "off", "places", "places_other", "notices"} and beat["off"]
     assert beat["places"] == [] and beat["places_other"] == 0   # E-4: a policy that names no place
+    assert set(beat["notices"]) == {"made", "policy", "nobody", "since"}   # ADR-0015 decision 7: counts alone
     import test_ingest
     import server_fixtures as fx
     from raqib2.server import store, web
@@ -1618,3 +1619,134 @@ def test_p43_e3_the_places_are_in_the_placing_s_journal_and_a_change_by_another_
         assert third.held["word"] == word and places_in(home)["places"][0]["label"] == "contracts"
         assert held["word"] == word
         third.stop()
+
+
+# --- ADR-0015 (P4.5): the road on Linux, a socket; the test's own user stands for the system's (root: tests/
+# test_notice_root.py holds it with callers of other numbers) -----------------------------------------------------
+
+from raqib2 import notice   # noqa: E402
+
+OWNER_TREE = "101:claude:2026-12-03T10:00:01.000000Z"
+
+
+def road_of(tmp_path, answer=None):
+    folder = str(tmp_path / "run")
+    calls = []
+
+    def answered(caller, request):
+        calls.append((caller, request))
+        return {"v": 1, "answer": request[0], "service": "runs", "since": "s", "caller": caller}
+    road = notice.Road(answer or answered, folder=folder)
+    return road, folder, calls
+
+
+def test_the_road_is_a_socket_in_a_folder_of_the_service_s_own_and_each_caller_is_the_kernel_s_word(tmp_path):
+    road, folder, calls = road_of(tmp_path)
+    assert road.open() is None
+    try:
+        assert os.stat(folder).st_mode & 0o777 == 0o755 and os.stat(road.path()).st_mode & 0o777 == 0o666
+        got = notice.ask_socket(b"notices 5\n", folder, root=os.geteuid())
+        assert got["caller"] == "uid:%d" % os.getuid() and calls == [("uid:%d" % os.getuid(), ("notices", 5))]
+        for other in (b"run /bin/sh\n", b"state", b"x" * 100):   # closed unanswered, counted
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                conn.settimeout(10)
+                conn.connect(road.path())
+                conn.sendall(other)
+                if not other.endswith(b"\n") and len(other) < 64:
+                    conn.shutdown(socket.SHUT_WR)
+                try:   # closed unanswered: its end, or (past the line's bound, unread bytes left) a reset
+                    assert conn.recv(100) == b""
+                except ConnectionResetError:
+                    pass
+        assert until(lambda: road.counts["refused"] == 3) and len(calls) == 1
+        with pytest.raises(notice.NotBelieved, match="is not the system's own"):   # another's: not believed
+            notice.ask_socket(b"state\n", folder, root=os.geteuid() + 1)
+    finally:
+        road.close()
+    assert not os.path.lexists(road.path())
+
+
+def test_a_folder_others_may_write_or_a_thing_not_a_socket_is_never_taken_and_the_app_does_not_believe_it(tmp_path):
+    road, folder, _calls = road_of(tmp_path)
+    os.mkdir(folder)
+    os.chmod(folder, 0o777)
+    assert "is not the service's own, or others may write it" in road.open()
+    with pytest.raises(notice.NotBelieved, match="others may write it"):
+        notice.ask_socket(b"state\n", folder, root=os.geteuid())
+    os.chmod(folder, 0o755)
+    with open(os.path.join(folder, notice.SOCKET_NAME), "w") as handle:
+        handle.write("a file of another's\n")
+    assert "is there and is not a socket of the service's own" in road.open()
+    with pytest.raises(notice.NotBelieved, match="is not a socket of the system's own"):
+        notice.ask_socket(b"state\n", folder, root=os.geteuid())
+    os.remove(os.path.join(folder, notice.SOCKET_NAME))
+    with pytest.raises(notice.NotAnswered, match="there is no socket"):
+        notice.ask_socket(b"state\n", folder, root=os.geteuid())
+    with pytest.raises(notice.NotAnswered, match="there is no folder"):
+        notice.ask_socket(b"state\n", str(tmp_path / "none"), root=os.geteuid())
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)   # one an earlier run left: the service's own, removed
+    stale.bind(os.path.join(folder, notice.SOCKET_NAME))
+    stale.close()
+    assert road.open() is None
+    road.close()
+
+
+def test_the_callers_at_once_and_the_seconds_each_may_take_are_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(notice, "CALLER_SECONDS", 1)
+    road, folder, calls = road_of(tmp_path)
+    assert road.open() is None
+    held = []
+    try:
+        for _ in range(notice.CALLERS_MOST):   # each says nothing: each holds a place until its bound
+            conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            conn.connect(road.path())
+            held.append(conn)
+        time.sleep(0.3)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as late:
+            late.settimeout(10)
+            late.connect(road.path())
+            assert late.recv(10) == b""   # closed at once
+        assert until(lambda: road.counts["busy"] >= 1)
+        assert until(lambda: road.counts["slow"] == notice.CALLERS_MOST)   # each ended at its bound
+        assert notice.ask_socket(b"state\n", folder, root=os.geteuid())["answer"] == "state"
+    finally:
+        for conn in held:
+            conn.close()
+        road.close()
+
+
+def test_the_service_makes_notices_answers_its_people_and_says_its_counts_and_a_road_not_open(tmp_path):
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    os.makedirs(os.path.join(service.engine_home(s.home), ".raqib", "host"))
+    events = service.engine_events(s.home)
+    with open(events, "w", encoding="ascii") as handle:
+        handle.write("{}\n")
+    s.notices_look()   # the start: what is found from now on
+    with open(service.owners_path(s.home), "w", encoding="ascii") as handle:
+        json.dump({"v": 1, "run": "r1", "trees": {OWNER_TREE: {"owner": "uid:4321"}}}, handle)
+    line = {"kind": "finding", "alarm": True, "about": "finding:1", "severity": "high", "time": "t",
+            "rule": {"id": "NEW-AGENT"}, "summary": "claude ran something", "watch": {"run": "r1"},
+            "subject": {"tree": OWNER_TREE, "image": "claude"}}
+    with open(events, "a", encoding="ascii") as handle:
+        handle.write(json.dumps(line) + "\n" + json.dumps(dict(line, about="finding:2", subject={})) + "\n")
+    s.notices_look()
+    assert s.notices_said() == {"made": 1, "policy": 0, "nobody": 1, "since": s.maker.since}
+    got = s.road_answer("uid:4321", ("notices", 0))
+    assert [n["rule"] for n in got["notices"]] == ["NEW-AGENT"] and got["notices"][0]["words"]
+    assert s.road_answer("uid:1", ("notices", 0))["notices"] == []
+    s.road_look()
+    try:
+        assert s.road is not None and s.road_why is None and "the road to the person at the machine is open" in \
+            out.getvalue()
+        assert notice.ask_socket(b"state\n", s.road_where, root=os.geteuid())["watch"] == "not running"
+    finally:
+        s.road_close()
+    os.chmod(s.road_where, 0o777)
+    s.road_at = None
+    s.road_look()
+    assert s.road is None and "NOT open" in out.getvalue()
+    assert any(line.startswith("the road to the person at the machine is not open") for line in s.own_blind())
+    clock.t += 1
+    s.road_look()   # not again before ROAD_AGAIN; said once
+    assert out.getvalue().count("NOT open") == 1

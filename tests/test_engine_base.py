@@ -27,6 +27,7 @@ R4 = "Raqib 2, ADR-0014 E-2 (P4.3): "   # the fourth count's: the names inside a
 R4b = "P4.3b (ADR-0014 G): "   # its fixes, in the same count
 R5 = "P4.4 (ADR-0014 C-9, H-0): "   # the fifth count's: one vocabulary of what was done; a label's joining marks
 R5b = "P4.4b (ADR-0014 I): "   # its fixes, in the same count
+R6 = "P4.5 (ADR-0015 decision 1): "   # the sixth count's: whose each tree is, kept on the machine alone
 # The files of the base this repository has changed, each with the ADR that names the change.
 CHANGED = {
     "engine/raqib/__init__.py": "ADR-0006 decision 3: the version says the base and this repository's count",
@@ -41,7 +42,9 @@ CHANGED = {
                             " line ended; " + R5 + "the words of what is judged of a protected place in the one"
                             " vocabulary of both systems; " + R5b + "I-2: the watch asked to end by its service - a"
                             " file in its own home naming its process number, looked at between its ticks, a stale one"
-                            " removed and said - and ended as at a person's interrupt, its feeds closed",
+                            " removed and said - and ended as at a person's interrupt, its feeds closed; " + R6 + "the owner of each tree's first"
+                            " process read once by the system's own word (raqib/owner.py), kept in the watch's own home"
+                            " (owners.json) and in nothing it writes or says, a file not written said by its kind",
     "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
     "engine/raqib/event.py": "ADR-0006 decision 3 and B-4: the version of this build read as its base's numbers",
     "engine/tests/fixtures/rules/generate.py": R + "the two rules' fixtures written by the generator; " + R4 +
@@ -58,6 +61,7 @@ CHANGED = {
     "I-2: the watch's Running given the asking beside its environment, the statement held as it now is",
     "engine/tests/test_own_env.py": R3 + "the Security log's reading (wevtutil) among the starts that name their"
     " environment",
+    "engine/tests/test_host.py": R6 + "the watch's home holds the file of whose each tree is (owners.json)",
     "engine/tests/test_winservice.py": R3 + "the drive's two calls declared by the Windows feed's own System too",
     "engine/tests/test_procevents.py": R + "the protected places' helper imports procevents for its Helper",
     "engine/tests/test_report.py": R + "the report's rule lists hold the two rules",
@@ -126,6 +130,10 @@ ADDED = {
     " and no secret name in anything the host's watch writes or sends for the Linux feed",
     "engine/tests/test_asked_stop.py": R5b + "I-2: the asking read, a stale one removed and said, and a real watch"
     " ended by it as at a person's interrupt, with no signal",
+    "engine/raqib/owner.py": R6 + "whose each tree is: the readers of Linux (/proc, the real user id) and of Windows (the"
+    " token's user, through the engine's own calls), the system's own accounts no person, the file of the owners",
+    "engine/tests/test_owner.py": R6 + "the readers by stand-ins, and a watch that keeps each owner in its home alone:"
+    " nothing of an owner in its events, state, inventory, record, output or errors",
 }
 # B-7: for each count of changes the engine's version says, the digests of the changed files at that count. A change
 # of an engine file is a new count: the version, this list and raqib2/engine.py move together.
@@ -197,7 +205,26 @@ HISTORY = [
      "engine/tests/test_rules.py": "2ca8ad097dfb799e1433ce79361dacd3eb0f848a7291e0a3d246cfb407a07d12",
      "engine/tests/test_thresholds.py": "3dae48d5c61117003acc075529885bdd35f0174c0d361268444e937ea6f2d59e",
      "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
-     "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"}
+     "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
+    {"engine/raqib/__init__.py": "0db19a189ed9ba7f32fce23b8efd497be4564c0ca9c35052b89f9e31ccbe4b0d",
+     "engine/raqib/host.py": "9410b008a9aee39b62c53d7c25809ca4689be662e40f63f189761da4c718f60b",
+     "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
+     "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",
+     "engine/tests/fixtures/rules/generate.py": "1ad60f8bf80d765873ee76c317b78f0330be3dc43a48a5c4a5ad588310e7ad30",
+     "engine/raqib/rules/catalog/PERSIST-AUTOSTART.yaml": "b234e5830336e5c1ab395b8423a5930b02455c42af386cc7e0b874467002c79b",
+     "engine/tests/test_behaviour_rules.py": "2b9467fba758bf70b8ffa0d043f090b533b1d670d48479f5a091699dabfcc383",
+     "engine/tests/test_event.py": "1fb20f35a7afa49841ca6dbee7f77a4b81ee6bcd137c4b16f05ecaeaabc44c06",
+     "engine/tests/test_field_run.py": "73e4ac0f576a313d5b7ed0662ab70073c59af0ebce1c21e351e83a6273d14066",
+     "engine/tests/test_libraries.py": "70938e69ea65c27db3cb7d98a2e1dde466592264ba1d57e63a0005e321eecae2",
+     "engine/tests/test_own_env.py": "8d995118096d2486c1fbdf38bc920d959be6346f158c67f8089c685d4977435b",
+     "engine/tests/test_winservice.py": "ef33c1efb8e854be2184dc08b6f8220a2fa7f05d1dfc1b3da3f34c1a905e670f",
+     "engine/tests/test_procevents.py": "b036d12c1fd929b6df28f13349f3e29ac98905fc70384426156bff63222960ea",
+     "engine/tests/test_report.py": "b3f4c5de05943cdd23fd8637b8011ac58597df56a8820324c17d53932c03e951",
+     "engine/tests/test_rules.py": "2ca8ad097dfb799e1433ce79361dacd3eb0f848a7291e0a3d246cfb407a07d12",
+     "engine/tests/test_thresholds.py": "3dae48d5c61117003acc075529885bdd35f0174c0d361268444e937ea6f2d59e",
+     "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
+     "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581",
+     "engine/tests/test_host.py": "89e3628c64e2b5afaba72713c4e6a4bf0c8dd25b23c4495d7294e782a6046f9f"}
 ]
 LINE = "ADDRESS = '%s'" % ".".join(["10", "1", "2", "3"])
 KIND = "an IPv4 address outside the documentation ranges"
@@ -342,7 +369,7 @@ def test_b7_the_count_in_the_version_moves_with_the_digests_of_the_changed_files
 
 def test_the_engine_imported_is_the_tree_s_and_its_version_says_the_base_and_the_count():
     assert os.path.dirname(os.path.abspath(raqib.__file__)) == os.path.join(ENGINE, "raqib")
-    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.5"
+    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.6"
     assert engine.COMMIT == "5ed39bd2a619bf5585da7fc131891926ed43b02a" and engine.REPOSITORY.endswith("/raqib")
     assert gate.read_words(ROOT) == (engine.REPOSITORY, engine.COMMIT, engine.VERSION)
 

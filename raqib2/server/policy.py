@@ -37,6 +37,12 @@ tenant's, a line of the server's log); a folder that could not be removed is tol
 ADR-0014 E-5 (P4.4): a page's act on a place makes the group's next document by place_put (added, or changed in its
 own place) and place_taken; holes() knows places - one taken away, and one whose names are let leave where they were
 kept - so that such a change asks a reason and its finding leaves with an alarm, as a rule turned off does.
+
+ADR-0015 decision 2 (P4.5): the document may hold `notices` - what a person is shown: {level (all, high or none),
+places_always} - only where the setting is not the default (all, and always), judged by raqib2/notice.py's form_of;
+notices_set() makes the next document from the page's choice. holes() knows it: a lower level, or a reach of a
+protected place no longer always shown, is a hole - it asks a reason, is a line of the record with who chose it, and
+its finding leaves with an alarm.
 """
 
 import json
@@ -51,13 +57,14 @@ import threading
 from raqib import overlay, protected, ruleform
 from raqib.rules import engine
 
-from raqib2 import agent
+from raqib2 import agent, notice
 from raqib2 import policy as placing   # ADR-0014 G-4: one bound of a system's places, the endpoint's own words of it
 from raqib2.server import store, words
 
 FORMAT = 1                     # decision 2: the format's number
 KEYS = ("added", "agent", "format", "overlay")
 PLACES = "places"              # ADR-0014 E-1: a key of the document where it names a place; none: not there at all
+NOTICES = notice.NOTICES       # ADR-0015 decision 2: what a person is shown, in the document only where not the default
 PLACE_KEYS = ("label", "names_leave", "path", "system")   # a place: its label, its system, its whole path, its names
 SYSTEMS = ("linux", "windows")   # the systems a place is of, and the engine's word for each (judge_places)
 ENGINE_SYSTEM = {"linux": None, "windows": protected.WINDOWS}
@@ -161,7 +168,7 @@ def form(doc):
     anew (a copy): Refused where it is not. What it holds is the engine's to judge (judge()). ADR-0014 E-1: its
     protected places, where it names any (places_form, by the engine's judging of a place); a document that names
     none holds no such key, so that the bytes and the word of every document made before are as they were."""
-    _keys(doc, KEYS + (PLACES,), words.POLICY_THE_DOCUMENT)
+    _keys(doc, KEYS + (PLACES, NOTICES), words.POLICY_THE_DOCUMENT)
     if not set(KEYS) <= set(doc):
         raise Refused([words.policy_key_missing(words.POLICY_THE_DOCUMENT, sorted(set(KEYS) - set(doc)))])
     if _count(doc["format"], FORMAT, FORMAT, words.POLICY_FORMAT) != FORMAT:
@@ -210,6 +217,28 @@ def form(doc):
     places = places_form(doc.get(PLACES, []))
     if places:
         out[PLACES] = places
+    if NOTICES in doc:   # ADR-0015 decision 2: what a person is shown - the key held only where not the default
+        try:
+            setting = notice.form_of(doc[NOTICES])
+        except ValueError:
+            raise Refused([words.policy_form_wrong(words.NOTICES_WHAT)]) from None
+        if setting != notice.DEFAULT:
+            out[NOTICES] = setting
+    return out
+
+
+def setting_of(doc):
+    """ADR-0015 decision 2: what the document says a person is shown (the default where it says nothing)."""
+    return notice.setting_of(doc)
+
+
+def notices_set(doc, level, places_always):
+    """ADR-0015 decision 2: the document with what a person is shown set - the key held only where it is not the
+    default, so that a document set back to the default is byte for byte one that never named it."""
+    setting = notice.form_of({"level": level, "places_always": places_always})
+    out = {k: v for k, v in doc.items() if k != NOTICES}
+    if setting != notice.DEFAULT:
+        out[NOTICES] = setting
     return out
 
 
@@ -327,8 +356,9 @@ def code_folders():
 
 
 def child_command(folders):
-    """A-1: the child's command - the server's own interpreter, isolated, no shell."""
-    return [sys.executable, "-I", "-c", BOOT] + list(folders)
+    """A-1: the child's command - the server's own interpreter, isolated, no shell; ADR-0015 decision 8 (P4.5): it
+    writes no bytecode beside the code it judges (-B)."""
+    return [sys.executable, "-I", "-B", "-c", BOOT] + list(folders)   # ADR-0015 decision 8: no bytecode written
 
 
 def child_environment(home):
@@ -574,6 +604,9 @@ def holes(before, after):
             out.append(words.place_hole_path(key[1], key[0], was[key]["path"]))
         if not was[key]["names_leave"] and now[key]["names_leave"]:
             out.append(words.place_hole_names(key[1], key[0]))
+    shown_before, shown_after = setting_of(before), setting_of(after)   # ADR-0015 decision 2: showing a person less
+    for what in notice.less(shown_before, shown_after):
+        out.append(words.notices_hole(what, shown_before, shown_after))
     return out
 
 
@@ -619,6 +652,8 @@ def changes(before, after):
     for key in [(p["system"], p["label"]) for p in before.get(PLACES) or ()]:
         if key not in now:
             said.append(words.policy_place_removed(key[1], key[0]))
+    if setting_of(before) != setting_of(after):   # ADR-0015 decision 2
+        said.append(words.notices_changed(setting_of(after)))
     return said
 
 

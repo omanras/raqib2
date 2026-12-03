@@ -218,6 +218,65 @@ the part; until that run is read it is not measured, and no machine of the field
 measured: on Linux the root of a file system mounted other than the first is not refused by name as `/` is - it is
 taken as a place, and the bound of folders marked usually leaves it NOT protected, said by its label (I-10).
 
+## The person is told: the notice and the status app (ADR-0015, P4.5)
+
+The person at a machine is told of each finding of an AI agent's tree that is theirs - the founding order's "a status
+the end user can see" (D-6). O-6 is not settled: its careful side is built, under D-17, and is the commander's to
+overrule.
+
+- **Whose a tree is** (decision 1). The engine (0.19.0+r2.6) reads, once, the owner of each tree's first process by the
+  system's own word - on Linux the real user id in `/proc/PID/status`, on Windows the identifier of the user of the
+  process's token - believed only where the process read is the very one the tree is keyed by (its start). A tree of
+  one of the system's own accounts (Linux: below `UID_MIN` of `/etc/login.defs`, 1000 where it says none, `nobody`,
+  systemd's dynamic users; Windows: every identifier but an account of a machine, a domain or a directory in the
+  cloud), or whose owner could not be read, has no person. It is kept in the watch's own closed home alone
+  (`owners.json`): it is in no event, no beat, no line that leaves, and no log; the engine's own tests hold it.
+- **What a person is shown** (decision 2). A group's page sets it - a guarded act: the level (every finding, high
+  alone, none) and whether a reach of a protected place is always shown. The default is every finding, and always; the
+  policy's document holds the key `notices` only where the setting is not the default. Showing less is a hole: it asks
+  a reason, is a line of the record with who chose it, and its finding carries an alarm. An agent of 0.21.0 or before
+  refuses the whole of a policy that holds the key: before a group's first setting that is not the default, the page
+  counts its endpoints that have not said what they told their people, and asks in words.
+- **A notice** (decision 3): its number, when, the level, the rule's id and its own short words (the engine's
+  catalog's title), the agent as the engine names it, and a place by its label alone - never a path, a command, a
+  destination or a name inside a place. The endpoint's service makes them from the engine's own event file and its
+  file of owners, and keeps at most 100 for a person, in memory alone.
+- **The road** (decisions 4, 5). On Linux a socket, `/run/raqib2/notices.sock`, in a folder of root's own that no other
+  can write; on Windows a named pipe, `\\.\pipe\raqib2-notices`, made as its first instance, owned by the system's
+  account, its list letting signed-in users read and write it and no more, callers from the network refused. Who calls
+  is the system's word alone (the kernel's `SO_PEERCRED`; the caller's token), and each caller is answered with the
+  notices of its own trees. What is read is one line of two requests, `state` and `notices N`, at most 64 bytes;
+  anything else is closed unanswered and counted. At most 8 callers at once, 5 seconds each, 64 KiB an answer. The
+  state says to anyone that the service runs, since when and when it last looked; under a policy that shows nothing
+  it says one fixed line - "what is found on this machine is not shown here" - and nothing of findings or of the
+  policy. There is no hidden mode. The road refuses, delays and blocks nothing of another program's; a fault in it
+  never ends the watch or the sending, is said as a hole in every beat, and the road is opened again every minute.
+- **The app** (decision 6): `raqib2 status` (on Windows, `python\python.exe app status` from the installed folder), run
+  as the person, with no right. Before it believes a word it checks by the system's word that the other end is the
+  system's: on Linux the folder's and the socket's owner (root) and that no other can write the folder, and the
+  listening end's own account (root); on Windows the pipe's owner (the system). Once, it prints the state and what is
+  new, and ends 0 answered, 1 not answered, 3 not believed - a service that does not answer is never said as
+  "nothing found". With `--keep` it looks every 5 seconds and hands each new notice to the system's own notifier
+  through the engine's, and where the session has none it says so in a line. It keeps the number it read up to in
+  `~/.raqib2/notices-read.json`.
+- **Left, and said** (T-10): a program of the same user - an AI agent among them - can drive the app, change the
+  number it read up to, or hide a notice; any program in a session can show a window that looks like ours. The
+  finding is on the endpoint's record and on the server first, whatever the app shows.
+- **What the console is told** (decision 7): counts alone, in the beat - notices made for a person, findings not shown
+  by the policy's word, findings told to nobody for no person known - shown on the endpoint's page, the last a line of
+  its own. No account's number or identifier leaves the machine.
+- **The judging children** (decision 8): the console's and the endpoint's children that judge a policy, and the
+  engine's watch the service starts, write no bytecode beside the code they judge (`-B`).
+- **On Linux, not yet open under the installed unit.** The agent's unit is hardened with `ProtectSystem=strict`, which
+  leaves `/run` read-only to the service: until the unit gives it its folder (asked of the Table), the service says in
+  every beat that the road to the person is not open, and no notice reaches a person there.
+- **Measured, and not** (decision 9). On Linux, by the tests as root: the socket in a folder of root's own, callers of
+  other numbers each answered with its own notices alone, the app's check refusing a folder another owns and a
+  listening end of another account, and the owner of a real process read from `/proc`. On GitHub's Windows, by the
+  rig's seventh part, with the service run by the system: the pipe, its owner as the app reads it, the state, and a
+  notice of a stand-in tree of the runner's own - read on GitHub's run of the commit. Not measured: a second person on
+  Windows; a notice seen on a real desktop of either system; a machine with many people signed in.
+
 ## Signing in (ADR-0008)
 
 Each organisation has a short sign-in suffix of its own - small letters, digits and hyphens, one in the

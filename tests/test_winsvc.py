@@ -462,7 +462,7 @@ def test_on_windows_the_engine_s_watch_is_the_bundle_s_interpreter_given_our_cod
     command, env = service.windows_engine("C:\\ProgramData\\Raqib2", code="C:\\Program Files\\Raqib2\\app",
                                           executable="C:\\Program Files\\Raqib2\\python\\python.exe",
                                           environ={"SystemRoot": "C:\\Windows", "PATH": "C:\\elsewhere"})
-    assert command == ["C:\\Program Files\\Raqib2\\python\\python.exe", "-I", "C:\\Program Files\\Raqib2\\app",
+    assert command == ["C:\\Program Files\\Raqib2\\python\\python.exe", "-I", "-B", "C:\\Program Files\\Raqib2\\app",
                        "engine", "watch", "--host", "--no-page", "--no-notify", "--record-most", str(32 << 20)]
     place = os.path.join("C:\\ProgramData\\Raqib2", service.ENGINE_DIR)
     temp = os.path.join(place, service.TEMP_DIR)

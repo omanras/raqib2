@@ -47,7 +47,7 @@ import traceback
 
 from raqib import winmanager, winservice
 
-from raqib2 import agent, service, winlist
+from raqib2 import agent, notice, service, winlist
 
 NAME = "Raqib2Agent"
 DISPLAY = "Raqib 2 agent"
@@ -412,7 +412,8 @@ def build_supervisor(home, out, beat=agent.BEAT, policy="none", blind=()):
     command, environ = service.windows_engine(home)
     return service.Supervisor(home, command=command, environ=environ, output=subprocess.DEVNULL, out=out,
                               beat=beat, policy=policy, blind=blind,
-                              errors=os.path.join(service.engine_home(home), service.ERRORS_NAME))
+                              errors=os.path.join(service.engine_home(home), service.ERRORS_NAME),
+                              road=notice.PIPE_NAME)   # ADR-0015 decision 4: the pipe the status app calls by
 
 
 class Runner:

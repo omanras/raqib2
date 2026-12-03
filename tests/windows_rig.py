@@ -88,6 +88,20 @@ installed: a whole watch, as the system's own service (LocalSystem), with a plac
    it was just before the part. On every way out of the part (a step that failed, an error) the folder's entry and
    the audit are read and said all the same (I-8).
 
+The rig's seventh part (ADR-0015 decision 9, P4.5), after the sixth, the service still installed and run by the
+system (LocalSystem), the rig's own user (the runner's, an administrator) standing for the person:
+26. the pipe read by the bundle's own code as that user (OWNER_PROGRAM: notice.WindowsPipes, as the app opens it,
+   asking no more than the pipe's list gives and letting the service identify it alone): its owner as the app reads
+   it (the system's, S-1-5-18, expected), and the state it answers - the service runs, since when;
+27. `app status`, once, through the bundle's own Python: its code (0, answered) and its lines, masked;
+28. a stand-in of an AI agent's tree of the runner's own (STAND_IN: the bundle's Python, which talks to a loopback
+   listener of the rig's own and starts a child, as an agent's tree does - a plain program, nothing more); within
+   NOTICE_BOUND seconds `app status` read again until it says a notice of a rule of a new tree (NEW-AGENT or
+   NEW-AGENT-UNKNOWN) for that user, its lines read for no path; and the console's store read for the endpoint's
+   counts, at least one notice made. On every way out the stand-in's whole tree is ended (taskkill /T /F) and the
+   listener closed, and that is said. Not read here: a second person on Windows, a notice seen on a real desktop, a
+   machine with many people signed in.
+
 The rig's fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2; Amendment C, P4.2b and P4.2c; Amendment F,
 P4.2d), after the first part and before the second, through the bundle's own Python (the installed service's) as the
 job's administrator: the engine's own Windows feed of the protected places (raqib/winprotected.py), with the real
@@ -1030,9 +1044,15 @@ def third_part(top, place, say, run, version):
                 except Exception as exc:   # said, never passed
                     say("the rig's sixth part", "NOT run to its end: %s (%s)" % (" ".join(str(exc).split())[:300],
                                                                                 type(exc).__name__), False)
+                try:   # ADR-0015 (P4.5): the person is told - the pipe, its owner, the state, a notice of one's own
+                    seventh_part(s, tenant, rows[0]["name"], top, say, run)
+                except Exception as exc:   # said, never passed
+                    say("the rig's seventh part", "NOT run to its end: %s (%s)" % (" ".join(str(exc).split())[:300],
+                                                                                  type(exc).__name__), False)
             else:
                 say("the rig's fourth part (the policy)", "not run: no one endpoint was read", False)
                 say("the rig's sixth part (a place a policy names)", "not run: no one endpoint was read", False)
+                say("the rig's seventh part (the person is told)", "not run: no one endpoint was read", False)
     finally:
         done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
         say("at the end, always: uninstall --purge from the unpacked bundle", "exit %d: %s" % (
@@ -1321,6 +1341,122 @@ def sixth_part(s, tenant, name, top, place, say, run, password):
     finally:
         if not ended["said"]:   # I-8 (F-8): on every way out, what was left is said
             at_the_end("on the part's way out, before its end")
+
+
+# --- the seventh part (ADR-0015 decision 9, P4.5) -------------------------------------------------------------------
+
+NOTICE_BOUND = 240             # seconds a notice of the stand-in's tree is waited for at most
+NEW_TREE_RULES = ("NEW-AGENT", "NEW-AGENT-UNKNOWN")
+# run as: python -I -c OWNER_PROGRAM <the bundle's app folder>: the pipe opened as the app opens it, its owner by the
+# system's word, and the state it answers - one JSON line
+OWNER_PROGRAM = ("import json, sys, time; sys.path.insert(0, sys.argv[1]); from raqib2 import notice\n"
+                 "out = {}\n"
+                 "try:\n"
+                 "    pipes = notice.WindowsPipes(); handle = pipes.opened(notice.PIPE_NAME, time.monotonic() + 10)\n"
+                 "    try:\n"
+                 "        out['owner'] = pipes.owner(handle)\n"
+                 "    finally:\n"
+                 "        pipes.close(handle)\n"
+                 "    out['state'] = notice.ask_pipe(b'state\\n')\n"
+                 "except Exception as exc:\n"
+                 "    out['fault'] = '%s: %s' % (type(exc).__name__, exc)\n"
+                 "print(json.dumps(out))\n")
+# run as: python -I -c STAND_IN <port>: a plain program standing for an agent's tree - it talks to the rig's own
+# listener on loopback and starts a child, then waits; ended whole by the rig
+STAND_IN = ("import socket, subprocess, sys, time; c = socket.create_connection(('127.0.0.1', int(sys.argv[1])), 10); "
+            "child = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(600)']); "
+            "print('standing', child.pid, flush=True); time.sleep(600)")
+
+
+def owner_read(out):
+    """OWNER_PROGRAM's line: (the owner as the app reads it, the state's words, good) - good where the owner is the
+    system's and the state says that the service runs."""
+    try:
+        got = json.loads((out or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None, "no line of its form: %s" % (out or "nothing").strip()[-200:], False
+    if not isinstance(got, dict) or "fault" in got:
+        return None, "a fault: %s" % (got.get("fault") if isinstance(got, dict) else got), False
+    state = got.get("state") if isinstance(got.get("state"), dict) else {}
+    words_ = "the service %s since %s; it last looked at %s" % (state.get("service"), state.get("since"),
+                                                                state.get("looked"))
+    return got.get("owner"), words_, got.get("owner") == "S-1-5-18" and state.get("service") == "runs"
+
+
+def notices_read(out):
+    """`app status`'s lines: the notices of a rule of a new tree, and the lines that hold what looks like a path."""
+    lines = (out or "").splitlines()
+    new = [line for line in lines if re.search(r"notice [0-9]+ at .*\] (%s)\b" % "|".join(NEW_TREE_RULES), line)]
+    pathy = [line for line in lines if re.search(r"[A-Za-z]:\\|\\\\|/[A-Za-z]+/", line)]
+    return new, pathy
+
+
+def seventh_part(s, tenant, name, top, say, run):
+    """ADR-0015 decision 9 (P4.5): the service as the system's own, read by the rig's own user standing for the person:
+    the pipe and its owner as the app reads it, the state, `app status` once, and a notice of a stand-in tree of that
+    user's own - its words without a path - and the endpoint's counts in the console's store. On every way out the
+    stand-in's tree is ended and the listener closed, and that is said."""
+    python, app = os.path.join(top, "python", "python.exe"), os.path.join(top, "app")
+    system = os.path.join(os.environ.get("SystemRoot", ""), "System32")
+    code, out, err = run([python, "-I", "-c", OWNER_PROGRAM, app], top, 60)
+    owner, words_, good = owner_read(out)
+    say("the pipe opened as the app opens it: its owner as the app reads it, and the state it answers",
+        "exit %d; owner %s; %s %s" % (code, owner, words_, err.strip()[-300:]), code == 0 and good)
+    code, out, err = run([python, "app", "status"], top, 60)
+    say("app status, once, as the runner's own user: answered (0), the state said",
+        "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip()[-300:]),
+        code == 0 and "the service runs since" in out)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    listener.settimeout(1)
+    talked, stop = [], threading.Event()
+
+    def accept():
+        while not stop.is_set():
+            try:
+                conn, _addr = listener.accept()
+            except OSError:
+                continue
+            talked.append(conn)
+    threading.Thread(target=accept, daemon=True).start()
+    stand = subprocess.Popen([python, "-I", "-c", STAND_IN, str(listener.getsockname()[1])], cwd=top,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        first = stand.stdout.readline().strip()
+        say("a stand-in of an agent's tree of the runner's own: it talks to a loopback listener and has a child",
+            "%s; pid %s; talked %d" % (first or "it said nothing", stand.pid, len(talked)), first.startswith("standing"))
+        end, new, pathy, out = time.monotonic() + NOTICE_BOUND, [], [], ""
+        while time.monotonic() < end:
+            code, out, err = run([python, "app", "status"], top, 60)
+            new, pathy = notices_read(out)
+            if new:
+                break
+            time.sleep(5)
+        say("within %d s, app status says a notice of a new tree for the runner's own user, and no line holds a path"
+            % NOTICE_BOUND, " ; ".join(new) if new else "NONE: %s" % " ; ".join(out.splitlines()[-6:]),
+            bool(new) and not pathy)
+        end, counts = time.monotonic() + POLICY_BOUND, None
+        while time.monotonic() < end:
+            counts = s.notices_said(tenant, name)
+            if counts and counts["made"] >= 1:
+                break
+            time.sleep(3)
+        say("the console's store: the endpoint's counts of notices, from its beat (counts alone)",
+            json.dumps(counts, sort_keys=True), bool(counts) and counts["made"] >= 1)
+    finally:
+        done = run([os.path.join(system, "taskkill.exe"), "/PID", str(stand.pid), "/T", "/F"], top, 60)
+        try:
+            stand.wait(30)
+        except subprocess.TimeoutExpired:
+            pass
+        stop.set()
+        listener.close()
+        for conn in talked:
+            conn.close()
+        say("on the part's way out: the stand-in's whole tree ended by taskkill /T /F, the listener closed",
+            "exit %d; the stand-in %s" % (done[0], "ended" if stand.poll() is not None else "NOT seen ended"),
+            stand.poll() is not None)
 
 
 # --- the fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2) ---------------------------------------------

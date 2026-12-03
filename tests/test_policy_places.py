@@ -320,7 +320,7 @@ def test_e4_the_schema_moves_from_4_to_5_without_loss(url, tmp_path):
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     with store.open(url) as s:
-        assert s.version == store.VERSION == 5 and "raqib2_places_said" in fx.held_tables(url)
+        assert s.version == store.VERSION == 6 and "raqib2_places_said" in fx.held_tables(url)
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         assert s.policy_states(a["tenant"], [a["endpoint"]])[a["endpoint"]] == state and state["places"] is None
 

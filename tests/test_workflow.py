@@ -492,3 +492,22 @@ def test_each_file_collected_as_root_alone_is_in_the_tree_and_holds_no_skip():
         assert "def test_" in text, path
         with open(os.path.join(ROOT, ".github", "workflows", "gate.yml"), encoding="ascii") as handle:
             assert "-rs %s" % path in handle.read(), path   # the workflow's step runs it, as root
+
+
+def test_the_rig_s_seventh_part_reads_the_pipe_s_owner_the_state_and_a_notice_with_no_path():
+    """ADR-0015 decision 9 (P4.5): the seventh part's readings, held here; the part runs on GitHub's Windows alone."""
+    import windows_rig
+    state = {"v": 1, "answer": "state", "service": "runs", "since": "2026-12-03T10:00:00.000Z", "looked": None}
+    assert windows_rig.owner_read(json.dumps({"owner": "S-1-5-18", "state": state}) + "\n")[2] is True
+    for wrong in ({"owner": "S-1-5-32-544", "state": state}, {"owner": "S-1-5-18", "state": {}},
+                  {"fault": "OSError: CreateFileW answered 2"}):
+        assert windows_rig.owner_read(json.dumps(wrong))[2] is False
+    assert windows_rig.owner_read("")[2] is False
+    out = ("raqib2 status: notice 4 at 2026-12-03T10:00:05.000Z: [medium] NEW-AGENT-UNKNOWN - An unknown agent tree "
+           "appears on the host; the agent python.exe\nraqib2 status: 1 new; read up to 4\n")
+    new, pathy = windows_rig.notices_read(out)
+    assert len(new) == 1 and pathy == []
+    _new, pathy = windows_rig.notices_read(out + "raqib2 status: notice 5 at t: [high] NEW-AGENT; C:\\Users\\user\n")
+    assert len(pathy) == 1
+    assert windows_rig.notices_read("raqib2 status: notice 6 at t: [high] NET-TOOL - Tool call\n") == ([], [])
+    assert "taskkill" not in windows_rig.STAND_IN and "notice.ask_pipe" in windows_rig.OWNER_PROGRAM

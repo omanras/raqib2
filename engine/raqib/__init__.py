@@ -1,2 +1,2 @@
 """Raqib: external watcher for AI agents."""
-__version__ = "0.19.0+r2.5"
+__version__ = "0.19.0+r2.6"
