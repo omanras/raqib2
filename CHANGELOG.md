@@ -3,6 +3,48 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.22.0 - 2026-12-03
+
+What is new (ADR-0015 with Amendments A and B; decisions D-1, D-6, D-20; O-6 on its careful side, under D-17):
+- The person is told. A finding of an AI agent's tree is made a notice for the person whose tree it is: its
+  number, when, the level, the rule and its short words, the agent, and a place by its label alone - never a
+  path, a command or a destination. `raqib2 status`, run as the person with no right, says the state once, or
+  stays and hands each new notice to the system's own notifier.
+- The road between the two. The service listens on a socket in a folder of root's own (Linux) or a named pipe
+  the system's account alone can make (Windows), takes who calls from the system's word alone, and answers each
+  person with their own notices, numbered on their own. The command checks that the other end is the system's
+  before it believes a word, and says "not answered" and "not believed" as themselves, never as nothing found.
+  Two requests of a fixed list; every count, wait and answer bounded; the road changes nothing on the machine.
+- What a person is shown is the group's policy: all, high only, or none, and whether a reach of a protected
+  place is always shown. The default is all. Showing less asks a reason, is recorded with who chose it, and
+  raises an alarm. There is no hidden mode: the state - that the service runs, and since when - is always given;
+  under a policy that shows none the answer holds one fixed line and nothing of findings or the policy.
+- Whose a tree is - the owner of its first process, by the system's word - is kept on the machine alone, in the
+  watch's closed home; no account's number or identifier is in any event, beat or log. The console is told
+  counts alone: notices made, not made by the policy's word, not made for no person known, and what the road
+  counted. A tree run as root, an agent under sudo among them, has no person and is counted.
+- From the review of the last number's fixes: a label refuses every character that shows nothing; an asking of a
+  stop that cannot be removed is said once and counted; on Linux, what is left of the watch's own helpers after
+  a hard end is ended and said; the product's children that judge write no bytecode. The engine is 0.19.0+r2.6.
+
+Measured, and not:
+- The gate, on Linux in the Table's own environment, as root: 1341 passed (SQLite) and 1452 (PostgreSQL) on the
+  branch; the engine's own 4858 passed, 112 skipped.
+- On GitHub's runners, on the branch before the merge: green on both at the last commit of the branch (P4.5c) -
+  Linux 1336 passed, with three steps as root (the engine's path helper, a whole watch with a place a policy
+  named, the road to the person: a caller of another number answered with its own alone, the app's check, the
+  watch's helpers ended after a hard end); Windows 1115 passed, with the rig's seventh part, the service run by
+  the system: the pipe, its owner as the command reads it, its own list as the system says it, a caller that
+  opens and leaves and the state answered after it, a notice of a new tree of the runner's own with no path in
+  it, the counts in the console's store. Before it, P4.5b's commit was red once and green once on that one
+  reading (B-5).
+- Known, and next: a line of a tree's own feed can raise a false finding of a protected place's reach (read in
+  the engine's code, not run); it cannot hide one. The engine's change is the next task's (ADR-0015 B-2).
+- Not measured: a notice seen on a real desktop of either system; a second person on Windows; that a person who
+  is no administrator cannot make the pipe; many people signed in; the unit's folder for the socket under a real
+  systemd. The command's start at sign-in and its icon come with the packages. One review, of P4.5 (NEXT, ten
+  findings, none high, fixed); its fixes are read with the next task's review.
+
 ## 0.21.0 - 2026-12-03
 
 What is new (ADR-0014 Amendments E, I and J; ADR-0012, ADR-0013; decisions D-1, D-5, D-20):

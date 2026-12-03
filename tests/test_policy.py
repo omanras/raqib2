@@ -77,7 +77,7 @@ def test_the_schema_moves_from_3_to_4_without_loss_and_every_endpoint_is_then_in
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     with store.open(url) as s:
-        assert s.version == store.VERSION == 5
+        assert s.version == store.VERSION == 6
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         (everyone,) = s.group_list(a["tenant"])
         assert (everyone["id"], everyone["name"], everyone["endpoints"], everyone["word"]) == (
@@ -341,7 +341,7 @@ def test_the_engine_judges_in_a_child_of_the_server_s_own_python_in_a_folder_clo
     base = tmp_path / "judging"
     base.mkdir()
     command = policy.child_command(policy.code_folders())
-    assert command[:3] == [policy.sys.executable, "-I", "-c"] and "shell" not in policy.Judge.run.__code__.co_names
+    assert command[:4] == [policy.sys.executable, "-I", "-B", "-c"] and "shell" not in policy.Judge.run.__code__.co_names
     doc = policy.added(policy.switched(policy.empty(), "NET-TOOL", "off"), dict(TF, values=["terraform"]))
     judged, engine_said = policy.Judge(base=str(base))(doc)
     assert judged["added"][0]["title"] == "A program is run: terraform" and "NET-TOOL off (since -)" in engine_said[

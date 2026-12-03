@@ -135,3 +135,33 @@ def test_a_real_watch_asked_by_its_file_ends_closed_within_its_bound_and_writes_
     with open(state, encoding="ascii") as handle:
         assert json.load(handle)["status"] == "finished"
     assert not os.path.lexists(os.path.join(host.host_dir(home), host.STOP_ASKED_NAME))
+
+
+def test_an_asking_that_stays_is_said_once_for_its_reason_its_repeats_counted_and_bounded(tmp_path, monkeypatch):
+    """P4.5b (ADR-0015 A-9, G-1): one not obeyed that cannot be removed is said once for that file and reason; each
+    time it is found again after that is counted; at most STOP_ASKED_KEPT reasons are kept, the rest counted."""
+    path = str(tmp_path / host.STOP_ASKED_NAME)
+    asking(path, 99)
+    asked = host.StopAsked(path, pid=4242)
+    monkeypatch.setattr(asked, "_removed", lambda: "PermissionError")   # a home the watch may no longer write
+    for _ in range(50):
+        assert asked.look() is None
+    words = asked.said()
+    assert len(words) == 1 and "it could NOT be removed (PermissionError)" in words[0] and asked.counted() == 49
+    assert asked.said() == []
+    monkeypatch.setattr(host, "STOP_ASKED_KEPT", 2)
+    for reason in ("OSError", "IsADirectoryError", "BlockingIOError"):   # past the bound: counted, not said
+        monkeypatch.setattr(asked, "_removed", lambda reason=reason: reason)
+        asked.look()
+    assert len(asked.said()) == 1 and asked.counted() == 51 and len(asked.stuck) == 2   # 49, and two past it
+
+
+def test_an_asking_not_obeyed_is_said_by_its_kind_and_never_by_an_owner_s_number(tmp_path):
+    """P4.5b (ADR-0015 A-9, G-2): ADR-0015 decision 7 - no account's number leaves the machine."""
+    path = str(tmp_path / host.STOP_ASKED_NAME)
+    asking(path, 4242)
+    asked = host.StopAsked(path, pid=4242, owner=987654)   # the file is not of this owner
+    assert asked.look() is None
+    words = asked.said()[0]
+    assert "(another's)" in words and "987654" not in words and str(os.stat(str(tmp_path)).st_uid) not in words.split(
+        "pid")[0]

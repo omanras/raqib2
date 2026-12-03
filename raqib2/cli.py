@@ -14,6 +14,7 @@ cannot be taken of them falls back, each fall-back said with an alarm; where the
 with installation.END, for its unit to start it again (said to it by --unit-restarts). `server forget --state DIR`, the
 shell's way back: the settings made on the console put aside, so that the unit's arguments rule again (decision 8).
 Decision 9: the agent's --policy word, which no longer set anything, is out of its command line.
+ADR-0015 decision 6: `raqib2 status [--keep]`, the person's status app (raqib2/notice.py), run as the person.
 
 Standard library only when it is imported: the server's modules, and their dependencies, are imported by the
 command that needs them, so that `raqib2 --version` runs where only the standard library is. Every command that
@@ -206,7 +207,26 @@ def parser():
     judge.add_argument("path", metavar="PATH", help="the file or the folder")
     judge.add_argument("--secret", action="store_true", help="nobody else may read it either")
     judge.add_argument("--home", **home)
+    status = commands.add_parser(   # ADR-0015 decision 6: the status app, run as the person, with no right
+        "status", help="the person's status app: what the endpoint's service found on this machine for you",
+        description="Ask the endpoint's service, as the person signed in, with no right: whether it runs, since when "
+                    "and when it last looked, and the notices of what was found in the AI agents' trees that are "
+                    "yours. The other end is believed only where the system says it is the system's own. Ends 0 "
+                    "answered, 1 not answered, 3 not believed. A program of your own user can drive this app, change "
+                    "the number it read up to or hide a notice: a finding is on the endpoint's record and on the "
+                    "server first, whatever this shows.")
+    status.add_argument("--keep", action="store_true",
+                        help="keep running: look every few seconds and hand each new notice to the system's notifier")
+    status.add_argument("--road", metavar="FOLDER", dest="socket_folder",
+                        help="Linux: the folder of the service's socket (default /run/raqib2); its owner and the "
+                             "socket's are judged all the same")
     return top
+
+
+def status_main(args):
+    """ADR-0015 decision 6: `raqib2 status [--keep]`, the standard library alone (the engine's notifier, kept)."""
+    from raqib2 import notice
+    return notice.main(args)
 
 
 def agent_main(args):
@@ -587,6 +607,8 @@ def main(argv=None):
         return server_forget(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
         return server_own_command(args)
+    if args.command == "status":
+        return status_main(args)
     if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server", "judge",
                                                          "install", "uninstall"):
         return agent_main(args)

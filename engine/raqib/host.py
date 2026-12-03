@@ -165,6 +165,7 @@ import time
 import traceback
 
 from raqib import discover, eventlog, notify, overlay, ui
+from raqib import owner as owner_mod   # Raqib 2, ADR-0015 decision 1 (P4.5)
 from raqib.hooks import common
 from raqib.rules import cross, engine, silence, trace
 
@@ -506,6 +507,7 @@ PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written
 PROTECTED_KEPT_NAME = "protected-reaches.jsonl"
 PROTECTED_KEPT_MOST = 8 << 20       # its bytes, past which it is turned over once (the one older file, OLDER_SUFFIX)
 PROTECTED_KEPT_VERSION = 1
+OWNERS_HOLE = "owners"   # Raqib 2, ADR-0015 decision 1: the file of whose each tree is not written (said by its kind)
 PROTECTED_OFF_LINUX = "off: not Linux"   # A-1: what start() gives a watch off Linux - raqib.protected is never loaded
 PROTECTED_PLACES_NAME = "protected.json"  # raqib/protected.py PLACES_NAME: here, so a watch off Linux need not load it
 
@@ -2424,8 +2426,11 @@ class HostWatch:
                  out=None, err=None, clock=None, wall=None, home=None, platform=None, deadline=None, run=None,
                  attach_hooks=False, sysmon=None, installer=None, os_follow=None, source_every=None, suspect=None,
                  suspect_threshold=None, suspect_timeout=SUSPECT_TIMEOUT, suspect_every=None, beat=None,
-                 event_host=None, tracing=None, record_most=None, protected=None):
-        """Raqib 2, ADR-0014 (P4.1): protected is the factory of the protected places' helper's client (raqib/
+                 event_host=None, tracing=None, record_most=None, protected=None, owner=None):
+        """Raqib 2, ADR-0015 decision 1 (P4.5): owner is the reader of a tree's owner (raqib/owner.py; start() gives
+        the system's own on Linux and Windows) - each tree's, read once when the watch first holds it, kept in the
+        watch's own home (owners.json) and in nothing else it writes or says - or None: no owner is read.
+        Raqib 2, ADR-0014 (P4.1): protected is the factory of the protected places' helper's client (raqib/
         protected.py; protected_client on Linux, which start() gives), PROTECTED_OFF_LINUX (start() off Linux, A-1:
         raqib.protected is not loaded; a places file in the home is said, once, as not read), a maker of a whole feed
         (feed_maker: P4.2, Windows' - protected_windows, which start() gives on Windows - or a test's), or None: no
@@ -2686,6 +2691,10 @@ class HostWatch:
         except OSError as exc:
             raise HostError("cannot create %s: %s" % (self.dir, exc.strerror or exc))
         self.seq = self.first_seq = self._resume()
+        # Raqib 2, ADR-0015 decision 1 (P4.5): whose each tree is, kept in the watch's own home alone
+        self.owners = None if owner is None else owner_mod.Owners(os.path.join(self.dir, owner_mod.OWNERS_NAME), owner,
+                                                                   self.run)
+        self.owners_fault = None
         before = before_hole(held, self.state_path)   # ADR-0013 AH-1, AI-2, AI-3: once, at the start
         if before is not None:
             self._hole(self.t0, *before)
@@ -3334,6 +3343,8 @@ class HostWatch:
                                                first_round=n, first_seen=ts, history=False, sampled=False,
                                                candidate_round=None, knocked=None, rounds_seen=0,
                                                last_sampled_at=None)   # AC-6 (A9): None until a sample shows it
+                if self.owners is not None:   # Raqib 2, ADR-0015 decision 1: its owner, read once, kept apart
+                    self.owners.tree(key)
             elif key not in self.present and key not in self.quiet:   # M7.8: a quiet tree that talks again is not back
                 last = utc_time(t.get("seen_last"))
                 if t["brief"] and key in self.gone_at and last is not None and last < self.gone_at[key]:
@@ -3381,6 +3392,7 @@ class HostWatch:
                     entry.pop(k, None)
             if not candidate_before and t["class"] == "candidate" and not history and not channel_now:
                 (benign_new if t["benign"] else new).append(tree_word(key))
+        self._owners_write(now, n)   # Raqib 2, ADR-0015 decision 1: before any event of the round is written
         # M7.8 (ADR-0007 P-2): gone means the root process is not in the round's process sample; a tree seen before
         # whose root is in it and that does not talk now is quiet: listed, its source kept, neither gone nor back
         left = (self.present | self.quiet) - set(current)
@@ -4069,6 +4081,19 @@ class HostWatch:
         return out
 
     # --- Raqib 2, ADR-0014 decisions 2, 3, 5, 6 and 7 (P4.1): the protected places --------------------------------
+
+    def _owners_write(self, now, n):
+        """Raqib 2, ADR-0015 decision 1 (P4.5): the file of whose each tree is, written where it changed; a fault said
+        by its kind alone (a hole, nothing of an owner in it), once for each kind in a row: said again only where it
+        comes back after the file was written, or comes of another kind (P4.5b, A-8: the words and the code agree)."""
+        if self.owners is None:
+            return
+        fault = self.owners.write()
+        if fault != self.owners_fault:
+            if fault is not None:
+                self._hole(now, OWNERS_HOLE, "round %d: the file of whose each tree is could not be written (%s): a"
+                           " finding of a tree may not be told to its person" % (n, fault), round_=n)
+            self.owners_fault = fault
 
     def _protected_hole(self, now, n, text, fold=None):
         """A hole of the protected places; A-11: one that repeats for one label (its `fold`: the label and the kind of
@@ -7020,6 +7045,7 @@ class Running:
 # run, left), that cannot be read or is not of its form is never obeyed: it is removed and said. On POSIX a file not
 # of the watch's own user, or that another may write, is not obeyed either. It asks; it refuses nothing of anybody.
 STOP_ASKED_NAME = "stop-asked.json"
+STOP_ASKED_KEPT = 16   # P4.5b (ADR-0015 A-9, G-1): the reasons of an asking that stays, each said once, kept
 STOP_ASKED_MOST = 256   # the bytes of it read at most
 STOP_ASKED_VERSION = 1
 
@@ -7035,6 +7061,9 @@ class StopAsked:
         self.owner = (os.geteuid() if hasattr(os, "geteuid") else None) if owner is None else owner
         self.unsaid = []
         self.early = False   # an asking of this very process found at its start, before its loop
+        # P4.5b (ADR-0015 A-9, G-1): an asking not obeyed that could not be removed is said once for its reason, and
+        # each time it is found again after that is counted (at most STOP_ASKED_KEPT reasons; the rest counted in one)
+        self.stuck, self.stuck_more = {}, 0
 
     def _read(self):
         """(its pid, None) or (None, why it is not obeyed)."""
@@ -7049,9 +7078,9 @@ class StopAsked:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
                 return None, "it is not a regular file"
-            if self.owner is not None and (st.st_uid != self.owner or st.st_mode & 0o022):
-                return None, "it is not the watch's user's own alone (owner %d, mode %04o)" % (
-                    st.st_uid, stat.S_IMODE(st.st_mode))
+            if self.owner is not None and (st.st_uid != self.owner or st.st_mode & 0o022):   # P4.5b (ADR-0015
+                return None, "it is not the watch's user's own alone (%s)" % (   # A-9, G-2): by its kind, no number
+                    "another's" if st.st_uid != self.owner else "others may write it")
             data = os.read(fd, STOP_ASKED_MOST + 1)
         except OSError as exc:
             return None, "it cannot be read (%s)" % _why_errno(exc)
@@ -7085,10 +7114,26 @@ class StopAsked:
         if pid == self.pid:
             return "its service asked it to end (%s)%s" % (
                 STOP_ASKED_NAME, "" if left is None else "; the asking could NOT be removed (%s)" % left)
+        why = why or ("it names another watch (pid %d), not this one (pid %d): an asking left by an earlier run" % (
+            pid, self.pid))
+        if left is not None:   # G-1: one that stays is said once for that reason, and found again only counted
+            key = (why, left)
+            if key in self.stuck:
+                self.stuck[key] += 1
+                return None
+            if len(self.stuck) >= STOP_ASKED_KEPT:
+                self.stuck_more += 1
+                return None
+            self.stuck[key] = 0
         self.unsaid.append("a stop asked by %s was not obeyed: %s; %s" % (
-            STOP_ASKED_NAME, why or "it names another watch (pid %d), not this one (pid %d): an asking left by an"
-            " earlier run" % (pid, self.pid), "removed" if left is None else "it could NOT be removed (%s)" % left))
+            STOP_ASKED_NAME, why, "removed" if left is None else "it could NOT be removed (%s): it is said once, and "
+            "each time it is found again is counted" % left))
         return None
+
+    def counted(self):
+        """G-1: how many times an asking that stays was found again after it was said (its reasons kept, and those
+        past STOP_ASKED_KEPT)."""
+        return sum(self.stuck.values()) + self.stuck_more
 
     def said(self):
         out, self.unsaid = self.unsaid, []
@@ -7104,7 +7149,7 @@ def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=
           out=None, err=None, environ=None, home=None, refresh=None, reader=None, platform=None, attach_hooks=False,
           sysmon=None, installer=None, os_follow=None, suspect=None, suspect_threshold=None,
           suspect_timeout=SUSPECT_TIMEOUT, suspect_every=None, beat=None, event_host=None, tracing=None,
-          no_page=False, record_most=None, protected=None):
+          no_page=False, record_most=None, protected=None, owner=None):
     """Everything before the loop: the notifier, the HostWatch, the page
     server and the registry row (raqib/watch.py's, reused). attach_hooks:
     the person's --attach-hooks (or the window's checkbox), False by
@@ -7118,6 +7163,7 @@ def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=
     environ = os.environ if environ is None else environ
     refresh = ui.REFRESH_DEFAULT if refresh is None else ui.check_refresh(refresh)
     platform = platform or sys.platform
+    live = reader is None   # Raqib 2, ADR-0015 decision 1: an owner is read of the live reader's trees alone
     reader = reader or live_reader(catalog, window, platform)
     if tracing is None and sys.platform == "win32":   # M7.21b (BO-2): never Windows' API off Windows
         tracing = tracing_reader
@@ -7127,6 +7173,9 @@ def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=
         protected = protected_client if sys.platform.startswith("linux") and platform.startswith("linux") \
             else protected_windows if sys.platform == "win32" and platform == "win32" \
             else PROTECTED_OFF_LINUX   # elsewhere (A-1) no module of it is loaded, and a places file is said as not read
+    if owner is None and live:   # Raqib 2, ADR-0015 decision 1: whose each tree is, by the system of the live reader
+        owner = owner_mod.reader(platform) if sys.platform == platform or (   # alone (a stand-in's trees are no
+            sys.platform.startswith("linux") and platform.startswith("linux")) else None   # process of this system)
     notifier = notify.Notifier(HOST, enabled=not no_notify, reason="--no-notify" if no_notify else None,
                                environ=environ, stderr=err, host=True,
                                tmp_root=os.path.join(home, ".raqib", "tmp") if home else None)
@@ -7136,7 +7185,7 @@ def start(catalog, rules, every=EVERY_DEFAULT, window=0.0, rounds=None, no_open=
                             sysmon=sysmon, installer=installer, os_follow=os_follow, suspect=suspect,
                             suspect_threshold=suspect_threshold, suspect_timeout=suspect_timeout,
                             suspect_every=suspect_every, beat=beat, event_host=event_host, tracing=tracing,
-                            record_most=record_most, protected=protected)
+                            record_most=record_most, protected=protected, owner=owner)
     except HostError as exc:
         notifier.close()
         raise watch.WatchError(str(exc))
@@ -7296,6 +7345,10 @@ def loop(running, stop=None, stops=None):
 
 def conclude(running, crash):
     watcher, out = running.watcher, running.out
+    asked = getattr(running, "asked", None)   # P4.5b (ADR-0015 A-9, G-1): an asking that stayed, its count said once
+    if asked is not None and asked.counted():
+        out.write("raqib watch --host: an asking of a stop that was not obeyed and could not be removed was found "
+                  "again %d time(s) after it was said\n" % asked.counted())
     text, code = watcher.finish(status="crashed" if crash else "finished", error=crash)
     try:
         hole = watcher.unregister()

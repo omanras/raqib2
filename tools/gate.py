@@ -95,7 +95,7 @@ def linux_alone_line(system=None):
 # real marks as root alone) is in a file of this list: collected on Linux as root alone, never skipped. Elsewhere
 # the gate says so in a line of its own; on GitHub's Linux the workflow runs these files as root in a step of
 # their own (tests/conftest.py reads ROOT_ALONE).
-ROOT_ALONE = ("tests/test_whole_watch.py",)
+ROOT_ALONE = ("tests/test_whole_watch.py", "tests/test_notice_root.py")
 
 
 def root_alone_line(system=None, euid=None):
@@ -104,9 +104,9 @@ def root_alone_line(system=None, euid=None):
     euid = (os.geteuid() if hasattr(os, "geteuid") else 1) if euid is None else euid
     if system.startswith("linux") and euid == 0:
         return None
-    return ("not seen: the tests that need root on Linux, a whole watch with a place a policy named (%s) - collected "
-            "as root on Linux alone (ADR-0014 I-1), not run by this run's user on %s; the workflow runs them as "
-            "root on GitHub's Linux in a step of their own" % (", ".join(ROOT_ALONE), system))
+    return ("not seen: the tests that need root on Linux (%s) - collected as root on "
+            "Linux alone (ADR-0014 I-1, ADR-0015 decision 9), not run by this run's user on %s; the workflow runs "
+            "each as root on GitHub's Linux in a step of its own" % (", ".join(ROOT_ALONE), system))
 
 OPENSSL = "/usr/bin/openssl"   # ADR-0005 C-8: the system's own, which install-server.sh --self-signed takes
 

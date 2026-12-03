@@ -307,6 +307,7 @@ def test_an_endpoint_install_enrols_by_its_token_file_and_writes_its_unit_its_ho
     assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 agent")
     for line in ("ExecStart=/opt/raqib2/agent/bin/python -I -m raqib2.cli agent service --home /var/lib/raqib2-agent",
                  "KillMode=mixed", "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2-agent",
+                 "RuntimeDirectory=raqib2", "RuntimeDirectoryMode=0755",
                  "ReadOnlyPaths=/proc", "PrivateTmp=yes", "ProtectHome=read-only",
                  "CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH"):
         assert line in lines, line

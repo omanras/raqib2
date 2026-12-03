@@ -639,12 +639,12 @@ def test_the_client_hands_its_places_first_and_a_packed_raqib_is_refused():
     proc = Proc()
     c = pr.Client("places []\n", popen=lambda argv, **kw: proc, thread=NoThread)
     assert c.start() is None and proc.stdin.getvalue() == b"places []\n"
-    assert pr.Client("places []\n", argv=None, popen=lambda *a, **k: proc).argv[:3][1:] == ["-I", "-c"]
+    assert pr.Client("places []\n", argv=None, popen=lambda *a, **k: proc).argv[1:4] == ["-I", "-B", "-c"]
     frozen = pr.Client("places []\n", argv=None)
     frozen.frozen = True
     assert frozen.start() == pr.FROZEN
     assert pr.command(frozen=True) is None and pr.command(executable="py", path=["/x", "rel"], frozen=False) == [
-        "py", "-I", "-c", pr.SERVE_PROGRAM, '["/x"]']
+        "py", "-I", "-B", "-c", pr.SERVE_PROGRAM, '["/x"]']
     assert pr.Client._answer({"v": 1, "ask": 2, "reaches": [], "places": [], "more": False, "counts": {}}, 2)
     assert not pr.Client._answer({"v": 1, "ask": 2, "processes": []}, 2)
 
@@ -1296,3 +1296,18 @@ def test_p43b_g6_the_rule_of_a_startup_folder_passes_over_a_line_whose_names_are
     (rule,) = [r for r in rules if r.id == "PERSIST-AUTOSTART"]
     assert any("input_meta.names" in e and "a Startup folder inside such a place is not judged" in e
                for e in rule.evasion)
+
+
+def test_p45b_a_label_refuses_every_character_that_shows_nothing_by_itself():
+    """P4.5b (ADR-0015 A-9, G-3): Unicode's Default_Ignorable_Code_Point, as the engine holds it - the list itself, and
+    each of its characters refused in a label after a letter, whatever its category (Mn, Lo, Cf)."""
+    assert pr.DEFAULT_IGNORABLE == (
+        (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+        (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+    assert len(pr.SHOWS_NOTHING) == sum(b - a + 1 for a, b in pr.DEFAULT_IGNORABLE)
+    for code in (0x180B, 0x180F, 0x17B4, 0x17B5, 0x115F, 0x1160, 0x3164, 0xFFA0, 0x034F, 0xFE0F, 0xE0100, 0x200B,
+                 0x00AD, 0x2064):
+        assert pr.label_problem("keys" + chr(code)) is not None, hex(code)
+        assert pr.label_problem("ke" + chr(code) + "ys") is not None, hex(code)
+    assert pr.label_problem("keys") is None and pr.label_problem("\u0639\u064e\u0642\u062f") is None

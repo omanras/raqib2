@@ -82,6 +82,13 @@ FORMS = [
     dict(TAKEN, places=[{"label": "k", "system": "linux"}]), dict(TAKEN, places=[{"label": 7, "system": "linux",
                                                                                   "path": "/k"}]),
     dict(TAKEN, places=[{"label": "k%d" % n, "system": "linux", "path": "/k%d" % n} for n in range(129)]),
+    # ADR-0015 decision 2: what a person is shown - held only where not the default, of its form or refused whole
+    dict(TAKEN, notices={"level": "high", "places_always": True}), dict(TAKEN, notices={"level": "none",
+                                                                                         "places_always": False}),
+    dict(TAKEN, notices={"level": "all", "places_always": True}), dict(TAKEN, notices={"level": "some",
+                                                                                        "places_always": True}),
+    dict(TAKEN, notices={"level": "high"}), dict(TAKEN, notices={"level": "high", "places_always": "yes"}),
+    dict(TAKEN, notices={"level": "high", "places_always": True, "hidden": True}), dict(TAKEN, notices=None),
 ]
 
 
@@ -136,7 +143,7 @@ def test_a_policy_is_judged_by_the_endpoint_s_own_engine_in_a_child_of_its_own_i
     assert os.path.dirname(folder) == service.engine_home(home) and policy.FOLDER_NAME.match(os.path.basename(folder))
     if os.name != "nt":   # a fact of POSIX: the folder is closed to every other user
         assert oct(os.stat(folder).st_mode & 0o777) == "0o700"
-    assert judge.command[:3] == [sys.executable, "-I", "-c"] and judge.command[4] == folder
+    assert judge.command[:4] == [sys.executable, "-I", "-B", "-c"] and judge.command[5] == folder   # ADR-0015 decision 8
     got = ended(judge)
     staged = os.path.join(folder, policy.RAQIB_DIR)
     assert got == {"answer": "judged", "applied": ["NET-TOOL off (since -)"], "off": ["NET-TOOL"],

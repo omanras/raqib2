@@ -72,6 +72,8 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from raqib import event
+
 from raqib2 import agent as wire
 from raqib2.server import machine, store, web, words
 
@@ -500,6 +502,7 @@ class Api:
         takes = given.get("takes") is True   # ADR-0012 A-3: what it says of its policy never costs its beat
         policy_said = said_of(given) if takes else None
         places = places_of(given) if takes else None   # ADR-0014 E-4: and of its places: never the cost of its beat
+        notices = notices_of(given) if takes else None   # ADR-0015 decision 7: what it told its person, in counts
         identity, left, said_digest, kept = None, [], None, None
         if "identity" in given:   # A-4: whole, at enrolment and when it changes; a part not of its form left out
             identity, left = identity_of(given["identity"])
@@ -519,7 +522,7 @@ class Api:
             self.store.endpoint_heard(seat.tenant, seat.endpoint, engine, policy, blind, at, beat=beat,
                                       waiting=waiting, more=more, file=file or "", identity=identity,
                                       origin=origin_of(self.console.source(request)), identity_digest=said_digest,
-                                      local=local, left=left, said=policy_said, places=places)
+                                      local=local, left=left, said=policy_said, places=places, notices=notices)
             for detail in said:
                 self.store.gap_add(seat.tenant, seat.endpoint, detail, at)
         except store.Conflict:
@@ -699,6 +702,27 @@ def places_of(given):
             continue
         kept.append({"label": label, "state": state, "why": why, "cut": cut})
     return {"places": kept, "more": min(more, store.BIGGEST), "other": count_of(given.get("places_other", 0)) or 0}
+
+
+def notices_of(given):
+    """ADR-0015 decision 7: what an agent that takes policies said it told the person at the machine - counts alone,
+    never the cost of its beat: None where it said nothing of it, or not of its form; else {made, policy, nobody,
+    since (its service's start, None where not of the written form), before (P4.5b, A-7: None where not said), road
+    (A-4: what its road counted, each of store.ROAD_COUNTS, or None)} - nothing of who called."""
+    said = given.get("notices")
+    if not isinstance(said, dict):
+        return None
+    counts = {key: count_of(said.get(key)) for key in ("made", "policy", "nobody")}
+    if any(value is None or value > store.BIGGEST for value in counts.values()):
+        return None
+    since = said.get("since")
+    before = count_of(said.get("before"))   # P4.5b (A-7): None where not said
+    road = given.get("road")   # P4.5b (A-4): what its road counted - counts alone, or None
+    road = {key: count_of(road.get(key)) for key in store.ROAD_COUNTS} if isinstance(road, dict) else None
+    if road is not None and any(value is None for value in road.values()):
+        road = None
+    return dict(counts, since=since if isinstance(since, str) and event.instant(since) else None, before=before,
+                road=road)
 
 
 def origin_of(text):

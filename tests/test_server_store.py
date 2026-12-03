@@ -110,7 +110,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 5
+        assert s.version == store.VERSION == 6   # 6: ADR-0015 decision 7
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -126,7 +126,7 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
-    steps, now = [], store.VERSION   # the database is made at this store's version (5: ADR-0014 E-4)
+    steps, now = [], store.VERSION   # the database is made at this store's version (6: ADR-0015 decision 7)
     monkeypatch.setattr(store, "VERSION", now + 2)
     monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
@@ -888,6 +888,8 @@ WALK = {
     "policies": "the second's own history, none of the first's", "policy": "the second's own policy, or none",
     "policy_states": "the second's own endpoints: the first's name finds nothing",
     "places_overview": "the second's own endpoints and what each said of its places (ADR-0014 E-4, P4.4)",
+    "notices_said": "the second's own endpoint's counts: the first's name finds nothing (ADR-0015 decision 7)",
+    "notices_unsaid": "the second's own endpoints counted, none of the first's (ADR-0015 decision 2)",
     # ADR-0012 Amendment A, ADR-0011 Amendment C
     "endpoint_policy": "the second's own endpoint alone: the first's name finds nothing",
     "policy_worded": "the second's own policy of a word: the first's word finds nothing",
@@ -959,7 +961,10 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             "off": [{"rule": "ALPHA-RULE", "why": "alpha off", "cut": False}], "more": 0,
             "refused": {"policy": "p9-alpha", "why": "alpha no", "cut": False}}, places={   # ADR-0014 E-4
             "places": [{"label": "alpha-place", "state": "not protected", "why": "alpha unwatched", "cut": False}],
-            "more": 0, "other": 1})
+            "more": 0, "other": 1}, notices={"made": 7771, "policy": 7772, "nobody": 7773,   # ADR-0015 decision 7
+                                             "since": fx.at(45), "before": 7774, "road": dict(   # P4.5b: A-7, A-4
+                                                 answered=7775, refused=7776, busy=7777, slow=7778, gone=7779,
+                                                 fault=7780)})
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -972,7 +977,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
-                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched"]
+                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "7771", "7772",
+                               "7773", "7774", "7775", "7780"]
         walked = set()
 
         def walk(name, call):
@@ -1019,7 +1025,12 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                    "policy_worded": walk("policy_worded", lambda: s.policy_worded(b, alpha_word)),
                    "places_overview": walk("places_overview", lambda: s.places_overview(b) + s.places_overview(
                        b, group=alpha_group) + s.places_overview(b, group=store.ALL)),
+                   "notices_said": walk("notices_said", lambda: [s.notices_said(b, a["endpoint"]), s.notices_said(
+                       b, "beta-endpoint.example")]),
+                   "notices_unsaid": walk("notices_unsaid", lambda: [s.notices_unsaid(b, store.ALL), s.notices_unsaid(
+                       b, alpha_group)]),
                    "output_findings": walk("output_findings", lambda: s.output_findings(b))}
+            assert got["notices_said"][0] is None
             assert got["endpoint_policy"][0] is None and got["policy_worded"] is None
             assert got["group_list"][0]["id"] == store.ALL and [g["name"] for g in got["group_list"]] == ["all"]
             assert got["policy"][1] is None and a["endpoint"] not in got["policy_states"]
@@ -1116,7 +1127,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]

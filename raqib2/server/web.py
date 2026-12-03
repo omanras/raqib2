@@ -1258,7 +1258,8 @@ class Console:
                          runs_more=runs_more, policy=shown_policy, movable=movable, said_most=store.SAID_OFF_MOST,
                          places=places, move_said=self.move_said(seat, places) if movable else None,
                          groups=self.store.group_list(seat.tenant) if movable else [],
-                         here="/endpoint?" + urllib.parse.urlencode(base))
+                         here="/endpoint?" + urllib.parse.urlencode(base),
+                         notices=self.store.notices_said(seat.tenant, name))   # ADR-0015 decision 7: its counts
 
     def move_said(self, seat, places):
         """ADR-0014 I-7 (P4.4b): on the move's form of an endpoint that does not say its places, the groups offered
@@ -1843,7 +1844,8 @@ class Console:
         return words.group_made(name), "calm", 200
 
     GROUP_ACTS = ("rename", "remove", "switch", "threshold", "add", "remove-rule", "beat", "back", "copy",
-                  "place-add", "place-change", "place-remove")   # ADR-0014 E-5 (P4.4): a group's protected places
+                  "place-add", "place-change", "place-remove",   # ADR-0014 E-5 (P4.4): a group's protected places
+                  "notices")   # ADR-0015 decision 2 (P4.5): what a person is shown
 
     def group_page(self, request, form, seat):
         """Decisions 1 to 6: one group - its endpoints and what each said of its policy, when, and whether it is
@@ -1914,7 +1916,8 @@ class Console:
                          others=[g for g in self.store.group_list(seat.tenant) if g["id"] != group["id"]],
                          here="/group?" + urllib.parse.urlencode({"id": group["id"]}), forms=policy.choices(),
                          rules=sorted(set(r["id"] for r in policy.catalog()) | set(a["id"] for a in doc["added"])),
-                         beat_least=agent.BEAT_LEAST, beat_most=agent.BEAT_MOST, all_id=store.ALL)
+                         beat_least=agent.BEAT_LEAST, beat_most=agent.BEAT_MOST, all_id=store.ALL,
+                         notices=policy.setting_of(doc))   # ADR-0015 decision 2
 
     def group_of(self, seat, gid):
         group = next((g for g in self.store.group_list(seat.tenant) if g["id"] == gid), None) if (
@@ -1986,6 +1989,12 @@ class Console:
             new = policy.removed(doc, rid)
         elif act in ("place-add", "place-change", "place-remove"):   # ADR-0014 E-5 (P4.4)
             new = self.place_act(seat, group, act, form, doc, word, reason)
+        elif act == "notices":   # ADR-0015 decision 2: what a person is shown; less than before is a hole
+            level = whole(form, "level", 8, words.NOTICES_LEVEL).strip()
+            places = whole(form, "places", 8, words.NOTICES_PLACES).strip()
+            if level not in dict(words.NOTICE_LEVELS) or places not in dict(words.NOTICE_PLACES):
+                raise policy.Refused([words.NOTICES_WRONG])
+            new = policy.notices_set(doc, level, places == "always")
         else:
             value = whole(form, "beat", 8, words.POLICY_BEAT).strip()
             if value and not SEQ.match(value):
@@ -2040,6 +2049,11 @@ class Console:
             if older:
                 asks.append(words.labels_marks_asks(older, marked))
                 counts.append(["before", older])
+        if policy.NOTICES not in before and policy.NOTICES in formed:   # ADR-0015 decision 2, as G-5 asks
+            unsaid = self.store.notices_unsaid(seat.tenant, group["id"])
+            if unsaid:
+                asks.append(words.notices_first_asks(unsaid))
+                counts.append(["notices", unsaid])
         if not asks:
             return
         what = ["policy", group["id"], in_force["word"] if in_force is not None else store.NO_POLICY,
@@ -2047,7 +2061,8 @@ class Console:
         if self.confirmed(form, seat, "policy", what, counts):
             return
         asked = Asked(asks)
-        asked.confirm = {"value": self.confirm_value(seat, "policy", what, counts),
+        asked.confirm = {"notices": [c[0] for c in counts] == ["notices"],   # P4.5b (A-10, Q-4): its own words
+                         "value": self.confirm_value(seat, "policy", what, counts),
                          "fields": [(k, v) for k, v in sorted((form or {}).items()) if isinstance(v, str) and k not in (
                              "form", "mine", "code", "confirm", "reason")],
                          "reason": field(form, "reason", store.REASON + 1)}

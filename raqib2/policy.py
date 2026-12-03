@@ -15,7 +15,7 @@ bytes the console answers must make the word the beat named (made()), else nothi
 is the engine's catalog as it comes: the empty document, taken with no request.
 
 The judging (decision 7): Judging runs the document's judging in a child process of the agent's own interpreter
-(child_command: -I -c, the folders of this code and of the engine given; on Windows no console window), its
+(child_command: -I -B -c, the folders of this code and of the engine given; on Windows no console window), its
 working folder the judging's folder - made closed by the caller inside the engine's home - holding the document
 (DOCUMENT) and, at its end, the child's answer (ANSWER). In the child (judged()): each added rule made again from its
 answers by the engine's form (ruleform.build), its files written through the engine's own path check
@@ -62,7 +62,12 @@ one step, inside the same journal as the rules, before the watch starts again; d
 places found other than what was placed is a change by another; a return to the catalog writes an empty list. The
 places of another system are passed over and counted (the judged answer's `other`). E-4: places_said() reads, from the
 engine's own state, each place of the policy held by its label: watched, or NOT protected with the watch's own
-reason."""
+reason.
+
+ADR-0015 decision 2 (P4.5): a document may hold `notices` - what a person is shown: {level (all, high or none),
+places_always (whether a reach of a protected place is always shown)} - only where the setting is not the default
+(all, and always), so that the bytes and the word of every document made before are as they were; its form is
+raqib2/notice.py's (form_of), and a key of it this form does not know refuses the document whole, as every key."""
 
 import hashlib
 import importlib.util
@@ -76,12 +81,13 @@ import subprocess
 import sys
 import time
 
-from raqib2 import agent
+from raqib2 import agent, notice
 
 FORMAT = 1                     # decision 2: the format's number
 NONE = "none"                  # decision 3: the word of a group that never had a policy: the catalog as it comes
 KEYS = ("added", "agent", "format", "overlay")
 PLACES = "places"              # ADR-0014 E-1: a key of the document where it names a place; none: not there at all
+NOTICES = "notices"            # ADR-0015 decision 2: what a person is shown, where it is not the default (notice.py)
 PLACE_KEYS = ("label", "names_leave", "path", "system")   # a place: its label, its system, its whole path, its names
 SYSTEMS = ("linux", "windows")   # the systems a place is of
 PLACES_MOST = 64               # E-1: a system's places, at most: the engine's own bound for one machine (PLACES_MAX)
@@ -217,7 +223,7 @@ def form(doc):
     and bounded - and made anew (a copy); Refused where it is not. What it holds is the engine's to judge. ADR-0014
     E-1: places, where the document names any (places_form); a document that names none holds no such key, so that
     the bytes of every document made before it are as they were."""
-    _keys(doc, KEYS + (PLACES,), "the document")
+    _keys(doc, KEYS + (PLACES, NOTICES), "the document")
     if not set(KEYS) <= set(doc):
         raise Refused(["the policy's document: the document lacks %s: the whole document is refused" % (
             ", ".join(sorted(set(KEYS) - set(doc))))])
@@ -267,6 +273,13 @@ def form(doc):
     places = places_form(doc.get(PLACES, []))
     if places:
         out[PLACES] = places
+    if NOTICES in doc:   # ADR-0015 decision 2: what a person is shown, where it is not the default
+        try:
+            setting = notice.form_of(doc[NOTICES])
+        except ValueError as exc:
+            raise Refused([_wrong("%s (%s)" % (NOTICES, exc))]) from None
+        if setting != notice.DEFAULT:
+            out[NOTICES] = setting
     return out
 
 
@@ -354,8 +367,9 @@ def code_folders():
 
 
 def child_command(folder, folders, executable=None):
-    """The judging's child: the agent's own interpreter, isolated, no shell."""
-    return [executable or sys.executable, "-I", "-c", BOOT, folder] + list(folders)
+    """The judging's child: the agent's own interpreter, isolated, no shell; ADR-0015 decision 8 (P4.5): writing no
+    bytecode beside the code it judges (-B)."""
+    return [executable or sys.executable, "-I", "-B", "-c", BOOT, folder] + list(folders)
 
 
 def _said(text, folder):

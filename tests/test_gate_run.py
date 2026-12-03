@@ -378,14 +378,14 @@ def test_the_line_of_openssl_word_for_word_where_there_is_none_and_none_where_th
 def test_the_line_of_root_alone_names_each_file_of_its_list_and_is_none_for_root_on_linux_alone(system, euid, said):
     # ADR-0014 I-1: a test that needs root is not collected elsewhere, never skipped, and the gate says so
     line = gate.root_alone_line(system, euid)
-    assert gate.ROOT_ALONE == ("tests/test_whole_watch.py",)
+    assert gate.ROOT_ALONE == ("tests/test_whole_watch.py", "tests/test_notice_root.py")
     if not said:
         assert line is None
         return
-    assert line == ("not seen: the tests that need root on Linux, a whole watch with a place a policy named "
-                    "(tests/test_whole_watch.py) - collected as root on Linux alone (ADR-0014 I-1), not run by this "
-                    "run's user on %s; the workflow runs them as root on GitHub's Linux in a step of their own"
-                    % system)
+    assert line == ("not seen: the tests that need root on Linux (tests/test_whole_watch.py, "
+                    "tests/test_notice_root.py) - collected as root on Linux alone (ADR-0014 I-1, ADR-0015 decision "
+                    "9), not run by this run's user on %s; the workflow runs each as root on GitHub's Linux in a "
+                    "step of its own" % system)
     assert not set(gate.ROOT_ALONE) & set(gate.LINUX_ALONE)
 
 

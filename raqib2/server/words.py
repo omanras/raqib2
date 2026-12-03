@@ -1994,3 +1994,100 @@ def move_unsaid_says(groups):
     return ("It says nothing of its protected places: an agent before 0.20.0 refuses the whole of a policy that names "
             "a place, its rules with it. %d of the groups offered name places: %s." % (
                 len(groups), ", ".join(groups) or "none"))
+
+
+# ADR-0015 (P4.5): what the person at a machine is shown, on the group's page; what an endpoint told, on its own
+NOTICES_WHAT = "what a person is shown"
+NOTICE_LEVELS = (("all", "every finding"), ("high", "findings of high severity alone"), ("none", "no finding"))
+NOTICE_PLACES = (("always", "always"), ("level", "by the level alone"))
+NOTICES_SET = "What a person is shown"
+NOTICES_LEVEL = "Findings shown to the person at the machine"
+NOTICES_PLACES = "A reach of a protected place"
+NOTICES_SET_DO = "Set what a person is shown"
+NOTICES_SAYS = ("The person at a machine is told, by the status app the endpoint carries (`raqib2 status`), of each "
+                "finding of an AI agent's tree that is theirs - by the system's own word of whose a tree is, kept on "
+                "the machine alone: never a path, a command, a destination or a name inside a place, and a place by "
+                "its label alone. The default is every finding, and a reach of a protected place always. Showing "
+                "less is a hole: it asks a reason, is a line of the record with who chose it, and carries an alarm. "
+                "The app always says that the service runs, since when, and when it last looked: there is no hidden "
+                "mode. Where nothing is shown, it says one fixed line - that what is found on this machine is not "
+                "shown there - and nothing of findings or of the policy.")
+NOTICES_LESS_SAYS = ("A setting that shows less holds at once: a notice kept on a machine that it would not show is no "
+                     "longer given, and what a person was already shown stays shown.")
+NOTICES_CONFIRM = "Set it all the same"
+NOTICES_CONFIRM_SAID = ("The act asks your confirmation, above. Give it here: the same setting of what a person is "
+                        "shown, as it was given, is made all the same.")
+NOTICES_WRONG = ("What a person is shown: a level of all, high or none, and a reach of a protected place always or by "
+                 "the level. Nothing was kept.")
+
+
+def notices_said(setting):
+    """What a policy shows a person, in words."""
+    level = dict(NOTICE_LEVELS).get(setting["level"], setting["level"])
+    return "%s; a reach of a protected place %s" % (level, "always" if setting["places_always"] else
+                                                    "by the level alone")
+
+
+def notices_changed(setting):
+    """A change of what a person is shown, for the record and the output."""
+    return "what a person is shown set: %s" % notices_said(setting)
+
+
+def notices_hole(what, before, after):
+    """Showing a person less (ADR-0015 decision 2): said among what a change turns off or removes."""
+    if what == "level":
+        return "the showing to the person at the machine of %s (now %s)" % (
+            dict(NOTICE_LEVELS)[before["level"]], dict(NOTICE_LEVELS)[after["level"]])
+    return "the showing to the person at the machine of every reach of a protected place"
+
+
+def notices_first_asks(count):
+    """ADR-0015 decision 2, as ADR-0014 G-5: before a group's first setting of what a person is shown that is not the
+    default, its endpoints that have not said what they told their people."""
+    return ("This is the group's first setting of what a person is shown that is not the default, and %d of its "
+            "endpoints %s not said what %s told %s people: an agent of 0.21.0 or before refuses the whole of a policy "
+            "that holds it - its rules with it - and keeps the one it held, until it is installed anew. Nothing was "
+            "kept: confirm it below to go on." % (count, "has" if count == 1 else "have", "it" if count == 1 else
+                                                  "they", "its" if count == 1 else "their"))
+
+
+NOTICES_ENDPOINT = "Notices to the person at the machine"
+NOTICES_ENDPOINT_SAYS = ("Counts alone, as the endpoint said them in its beat, since its service's start: no account's "
+                         "number or identifier leaves the machine.")
+NOTICES_UNSAID = ("This endpoint has not said what it told the person at the machine: an agent of 0.21.0 or before says "
+                  "nothing of it.")
+
+
+def notices_made(count, since):
+    return "%d notice%s made for the person whose tree it was, since %s" % (count, "" if count == 1 else "s", since)
+
+
+def notices_policy(count):
+    return "%d finding%s not shown by the policy's word" % (count, "" if count == 1 else "s")
+
+
+def notices_before(count):
+    """P4.5b (A-7): findings a watch wrote before its service first looked - not made into notices for that reason."""
+    return ("%d finding%s written before the service first looked: not made into notices for that reason" % (
+        count, "" if count == 1 else "s"))
+
+
+NOTICES_BEFORE_UNSAID = "Findings written before the service first looked: not said by this endpoint."
+ROAD_HEADING = "The road the status app calls by"
+ROAD_SAYS = ("Counts alone, since the service's start, with nothing of who called; any person of the machine can "
+             "make them, so none of them raises an alarm.")
+ROAD_UNSAID = "What its road counted: not said by this endpoint."
+
+
+def road_said(road):
+    """P4.5b (A-4): what an endpoint's road counted, in words."""
+    return ("%d answered; %d refused, not of the fixed list; %d turned away, past the callers at once; %d past their "
+            "seconds; %d gone before they were taken; %d ended by a fault of the service's own" % (
+                road["answered"], road["refused"], road["busy"], road["slow"], road["gone"], road["fault"]))
+
+
+def notices_nobody(count):
+    """Rule 4: a line of its own - a finding no person was told of, for no person was known."""
+    return ("%d finding%s told to nobody: no person was known for %s - a tree of the system's own accounts, one whose "
+            "owner could not be read, or no tree at all" % (count, "" if count == 1 else "s",
+                                                           "it" if count == 1 else "them"))
