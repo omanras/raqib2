@@ -633,6 +633,8 @@ PLACES_SAID = Table(
     Column("at", Unicode(TIME), nullable=False),         # its last beat
     PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_places_said_pk"))
 
+ROAD_COUNTS = ("answered", "refused", "busy", "slow", "gone", "fault")   # P4.5b (A-4): an endpoint's road's
+
 NOTICES_SAID = Table(
     "raqib2_notices_said", metadata,                     # ADR-0015 decision 7 (version 6): what an endpoint last said
     Column("tenant", Unicode(32), nullable=False),       # it told the person at the machine - counts alone, since its
@@ -640,6 +642,10 @@ NOTICES_SAID = Table(
     Column("made", BigInteger, nullable=False),          # notices made for a person
     Column("policy", BigInteger, nullable=False),        # findings not shown by the policy's word
     Column("nobody", BigInteger, nullable=False),        # findings told to nobody: no person known (rule 4)
+    Column("before", BigInteger),                        # P4.5b (A-7): written before its service first looked (None:
+                                                         # not said)
+    *[Column("road_%s" % key, BigInteger) for key in ROAD_COUNTS],   # P4.5b (A-4): what its road counted (None: not
+                                                                     # said)
     Column("since", Unicode(TIME)),                      # its service's start, as it said it (None: not of its form)
     Column("at", Unicode(TIME), nullable=False),         # its last beat that said it
     PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_notices_said_pk"))
@@ -1376,14 +1382,22 @@ def _notices(notices):
     or None}."""
     if notices is None:
         return None
-    if not isinstance(notices, dict) or set(notices) != {"made", "policy", "nobody", "since"}:
-        raise StoreError("notices: {made, policy, nobody, since}, what an endpoint told its person")
-    for key in ("made", "policy", "nobody"):
+    if not isinstance(notices, dict) or set(notices) != {"made", "policy", "nobody", "since", "before", "road"}:
+        raise StoreError("notices: {made, policy, nobody, since, before, road}, what an endpoint told its person")
+    for key in ("made", "policy", "nobody", "before"):
+        if notices[key] is None and key == "before":
+            continue
         if isinstance(notices[key], bool) or not isinstance(notices[key], int) or not 0 <= notices[key] <= BIGGEST:
             raise StoreError("notices: %s, a count" % key)
     if notices["since"] is not None:
         _time(notices["since"], "since")
-    return dict(notices)
+    road = notices["road"]
+    if road is not None and (not isinstance(road, dict) or set(road) != set(ROAD_COUNTS) or any(
+            isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= BIGGEST for v in road.values())):
+        raise StoreError("notices: road, {%s}, counts alone" % ", ".join(ROAD_COUNTS))
+    out = {k: v for k, v in notices.items() if k != "road"}
+    out.update({"road_%s" % key: (road or {}).get(key) for key in ROAD_COUNTS})
+    return out
 
 
 def _places(places):
@@ -2939,14 +2953,17 @@ class Store:
     @_guarded
     def notices_said(self, tenant, name):
         """ADR-0015 decision 7: what one of the tenant's endpoints last said it told the person at the machine -
-        {made, policy, nobody, since, at} - or None where it never said it."""
+        {made, policy, nobody, since, at, before (A-7), road (A-4: its counts, or None)} - or None where it never said
+        it."""
         _tenant(tenant), _text(name, NAME, "name")
         with self._read() as c:
             row = c.execute(select(NOTICES_SAID).where(NOTICES_SAID.c.tenant == tenant,
                                                        NOTICES_SAID.c.endpoint_key == name_key(name))).first()
         if row is None:
             return None
-        return {"made": row.made, "policy": row.policy, "nobody": row.nobody, "since": row.since, "at": row.at}
+        road = {key: getattr(row, "road_%s" % key) for key in ROAD_COUNTS}
+        return {"made": row.made, "policy": row.policy, "nobody": row.nobody, "since": row.since, "at": row.at,
+                "before": row.before, "road": None if any(v is None for v in road.values()) else road}
 
     @_guarded
     def notices_unsaid(self, tenant, group):

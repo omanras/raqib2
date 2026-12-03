@@ -286,9 +286,17 @@ LABEL_MARKS = " -_."   # P4.3b (ADR-0014 G-8): what a label holds beside letters
 
 
 MARKS_RUN_MAX = 4   # P4.4b (ADR-0014 I-6): the marks that join a letter, in one run directly after a letter, at most
-# P4.4b (I-6): marks that show nothing - the selectors of a variant (U+FE00..U+FE0F, U+E0100..U+E01EF) and the joiner
-# of graphemes (U+034F) - are of the category Mn and are refused: two labels would look alike and be two places
-SHOWS_NOTHING = frozenset([0x034F] + list(range(0xFE00, 0xFE10)) + list(range(0xE0100, 0xE01F0)))
+# P4.4b (I-6), P4.5b (ADR-0015 A-9, G-3): every character that shows nothing by itself is refused in a label - two labels
+# would look alike and be two places: Unicode's own property Default_Ignorable_Code_Point (DerivedCoreProperties.txt,
+# its ranges as Unicode 15.1 and 16.0 give them; Python's unicodedata holds no such property, so the list is the
+# engine's, and a test holds it). Among them the marks that show nothing (the selectors of a variant, the joiner of
+# graphemes, Mongolian's free variation selectors, Khmer's two invisible vowels) and the letters that show nothing
+# (the Hangul fillers); the rest are of the category Cf, refused already as no letter, digit or mark.
+DEFAULT_IGNORABLE = ((0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5),
+                     (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164),
+                     (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+                     (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+SHOWS_NOTHING = frozenset(c for first, last in DEFAULT_IGNORABLE for c in range(first, last + 1))
 
 
 def _joins(c):
@@ -309,6 +317,9 @@ def label_problem(label):
         return "a label is text of 1 to %d characters" % LABEL_MAX
     run, after_letter, good = 0, False, label == label.strip()
     for c in label:
+        if ord(c) in SHOWS_NOTHING:   # P4.5b (G-3): whatever its category, a character that shows nothing by itself
+            good = False
+            break
         category = unicodedata.category(c)
         if category[0] == "M":
             run += 1
@@ -1557,7 +1568,7 @@ def command(executable=None, path=None, frozen=None):
         return None
     executable = sys.executable if executable is None else executable
     path = [p for p in (sys.path if path is None else path) if isinstance(p, str) and os.path.isabs(p)]
-    return [executable, "-I", "-c", SERVE_PROGRAM, json.dumps(path)]
+    return [executable, "-I", "-B", "-c", SERVE_PROGRAM, json.dumps(path)]   # Raqib 2, P4.5b (A-10): no bytecode
 
 
 class Client(procevents.Helper):

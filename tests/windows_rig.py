@@ -1346,15 +1346,20 @@ def sixth_part(s, tenant, name, top, place, say, run, password):
 # --- the seventh part (ADR-0015 decision 9, P4.5) -------------------------------------------------------------------
 
 NOTICE_BOUND = 240             # seconds a notice of the stand-in's tree is waited for at most
+FIRST_BOUND = 30               # P4.5b (A-8): seconds the stand-in's first line is waited for at most
 NEW_TREE_RULES = ("NEW-AGENT", "NEW-AGENT-UNKNOWN")
 # run as: python -I -c OWNER_PROGRAM <the bundle's app folder>: the pipe opened as the app opens it, its owner by the
 # system's word, and the state it answers - one JSON line
 OWNER_PROGRAM = ("import json, sys, time; sys.path.insert(0, sys.argv[1]); from raqib2 import notice\n"
                  "out = {}\n"
                  "try:\n"
-                 "    pipes = notice.WindowsPipes(); handle = pipes.opened(notice.PIPE_NAME, time.monotonic() + 10)\n"
+                 "    pipes = notice.WindowsPipes()\n"
+                 "    pipes.close(pipes.opened(notice.PIPE_NAME, time.monotonic() + 10))\n"   # A-1: opened, closed
+                 "    out['gone'] = 'opened and closed once, nothing asked'\n"
+                 "    handle = pipes.opened(notice.PIPE_NAME, time.monotonic() + 10)\n"
                  "    try:\n"
                  "        out['owner'] = pipes.owner(handle)\n"
+                 "        out['list'] = pipes.list_text(handle)\n"   # A-8: who may do what, as the system says it
                  "    finally:\n"
                  "        pipes.close(handle)\n"
                  "    out['state'] = notice.ask_pipe(b'state\\n')\n"
@@ -1366,6 +1371,15 @@ OWNER_PROGRAM = ("import json, sys, time; sys.path.insert(0, sys.argv[1]); from 
 STAND_IN = ("import socket, subprocess, sys, time; c = socket.create_connection(('127.0.0.1', int(sys.argv[1])), 10); "
             "child = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(600)']); "
             "print('standing', child.pid, flush=True); time.sleep(600)")
+
+
+def list_of(out):
+    """OWNER_PROGRAM's line: the pipe's descriptor as the system said it, or None."""
+    try:
+        got = json.loads((out or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+    return got.get("list") if isinstance(got, dict) else None
 
 
 def owner_read(out):
@@ -1383,12 +1397,37 @@ def owner_read(out):
     return got.get("owner"), words_, got.get("owner") == "S-1-5-18" and state.get("service") == "runs"
 
 
+def pipe_list_read(text):
+    """P4.5b (ADR-0015 A-8): the pipe's own descriptor as the system says it (its string form): (words, good) - good
+    where its owner is the system's, its list protected, and it holds two entries alone: the system all, and the
+    signed-in users 0x0012008b (read, write, read attributes and the list, wait - no instance, no attribute written)."""
+    if not isinstance(text, str) or not text:
+        return "the list was not read", False
+    found = re.match(r"O:([A-Z]{2}|S-[0-9-]+)(?:G:(?:[A-Z]{2}|S-[0-9-]+))?D:([A-Z]*)((?:\([^)]*\))*)\Z", text)
+    if found is None:
+        return "not of the form read: %s" % text[:200], False
+    owner, flags, aces = found.group(1), found.group(2), re.findall(r"\(([^)]*)\)", found.group(3))
+    entries = sorted((a.split(";")[0], a.split(";")[2], a.split(";")[5]) for a in aces if a.count(";") == 5)
+    good = owner == "SY" and "P" in flags and entries == sorted([("A", "FA", "SY"), ("A", "0x12008b", "AU")])
+    return "owner %s; list %s: %s" % (owner, "protected" if "P" in flags else "NOT protected",
+                                      "; ".join("%s %s %s" % e for e in entries) or "no entry"), good
+
+
 def notices_read(out):
     """`app status`'s lines: the notices of a rule of a new tree, and the lines that hold what looks like a path."""
     lines = (out or "").splitlines()
     new = [line for line in lines if re.search(r"notice [0-9]+ at .*\] (%s)\b" % "|".join(NEW_TREE_RULES), line)]
     pathy = [line for line in lines if re.search(r"[A-Za-z]:\\|\\\\|/[A-Za-z]+/", line)]
     return new, pathy
+
+
+def first_line(stream, bound):
+    """P4.5b (A-8): a stream's first line, read within a bound (a thread of its own reads it); "" past the bound."""
+    got = []
+    reader = threading.Thread(target=lambda: got.append(stream.readline()), daemon=True)
+    reader.start()
+    reader.join(bound)
+    return got[0].strip() if got else ""
 
 
 def seventh_part(s, tenant, name, top, say, run):
@@ -1400,17 +1439,18 @@ def seventh_part(s, tenant, name, top, say, run):
     system = os.path.join(os.environ.get("SystemRoot", ""), "System32")
     code, out, err = run([python, "-I", "-c", OWNER_PROGRAM, app], top, 60)
     owner, words_, good = owner_read(out)
-    say("the pipe opened as the app opens it: its owner as the app reads it, and the state it answers",
-        "exit %d; owner %s; %s %s" % (code, owner, words_, err.strip()[-300:]), code == 0 and good)
+    say("the pipe opened and closed once with nothing asked (A-1), then opened as the app opens it: its owner as the "
+        "app reads it, and the state it answers after", "exit %d; owner %s; %s %s" % (code, owner, words_,
+                                                                                    err.strip()[-300:]),
+        code == 0 and good)
+    listed, good = pipe_list_read(list_of(out))
+    say("the pipe's own list of who may do what, as the system says it (A-8; that a person who is no administrator "
+        "cannot make an instance is not measured: the runner is an administrator)", listed, good)
     code, out, err = run([python, "app", "status"], top, 60)
     say("app status, once, as the runner's own user: answered (0), the state said",
         "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip()[-300:]),
         code == 0 and "the service runs since" in out)
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(4)
-    listener.settimeout(1)
-    talked, stop = [], threading.Event()
+    listener, stand, talked, stop = None, None, [], threading.Event()
 
     def accept():
         while not stop.is_set():
@@ -1419,13 +1459,18 @@ def seventh_part(s, tenant, name, top, say, run):
             except OSError:
                 continue
             talked.append(conn)
-    threading.Thread(target=accept, daemon=True).start()
-    stand = subprocess.Popen([python, "-I", "-c", STAND_IN, str(listener.getsockname()[1])], cwd=top,
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    try:
-        first = stand.stdout.readline().strip()
-        say("a stand-in of an agent's tree of the runner's own: it talks to a loopback listener and has a child",
-            "%s; pid %s; talked %d" % (first or "it said nothing", stand.pid, len(talked)), first.startswith("standing"))
+    try:   # A-8 (F-10): everything the part opens is opened inside, and closed and said on every way out
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
+        listener.settimeout(1)
+        threading.Thread(target=accept, daemon=True).start()
+        stand = subprocess.Popen([python, "-I", "-c", STAND_IN, str(listener.getsockname()[1])], cwd=top,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        first = first_line(stand.stdout, FIRST_BOUND)
+        say("a stand-in of an agent's tree of the runner's own: it talks to a loopback listener and has a child (its "
+            "first line read within %d s)" % FIRST_BOUND, "%s; pid %s; talked %d" % (
+                first or "it said nothing", stand.pid, len(talked)), first.startswith("standing"))
         end, new, pathy, out = time.monotonic() + NOTICE_BOUND, [], [], ""
         while time.monotonic() < end:
             code, out, err = run([python, "app", "status"], top, 60)
@@ -1442,21 +1487,28 @@ def seventh_part(s, tenant, name, top, say, run):
             if counts and counts["made"] >= 1:
                 break
             time.sleep(3)
-        say("the console's store: the endpoint's counts of notices, from its beat (counts alone)",
-            json.dumps(counts, sort_keys=True), bool(counts) and counts["made"] >= 1)
+        say("the console's store: the endpoint's counts of notices and of its road, from its beat (counts alone; "
+            "the caller gone or refused above among them)", json.dumps(counts, sort_keys=True),
+            bool(counts) and counts["made"] >= 1 and bool(counts.get("road")) and counts["road"]["answered"] >= 1
+            and counts["road"]["gone"] + counts["road"]["refused"] >= 1)
     finally:
-        done = run([os.path.join(system, "taskkill.exe"), "/PID", str(stand.pid), "/T", "/F"], top, 60)
-        try:
-            stand.wait(30)
-        except subprocess.TimeoutExpired:
-            pass
+        done = (run([os.path.join(system, "taskkill.exe"), "/PID", str(stand.pid), "/T", "/F"], top, 60)
+                if stand is not None else (0, "", ""))
+        if stand is not None:
+            try:
+                stand.wait(30)
+            except subprocess.TimeoutExpired:
+                pass
         stop.set()
-        listener.close()
+        if listener is not None:
+            listener.close()
         for conn in talked:
             conn.close()
         say("on the part's way out: the stand-in's whole tree ended by taskkill /T /F, the listener closed",
-            "exit %d; the stand-in %s" % (done[0], "ended" if stand.poll() is not None else "NOT seen ended"),
-            stand.poll() is not None)
+            "the stand-in %s; the listener %s" % (
+                "never started" if stand is None else "ended (taskkill exit %d)" % done[0] if stand.poll() is not None
+                else "NOT seen ended (taskkill exit %d)" % done[0], "closed" if listener is not None else "never made"),
+            stand is None or stand.poll() is not None)
 
 
 # --- the fifth part (ADR-0014 decisions 2, 4, 5 and 7 on Windows, P4.2) ---------------------------------------------

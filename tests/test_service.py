@@ -279,15 +279,23 @@ def test_the_child_is_the_engine_s_own_host_watch_its_home_inside_the_agent_s(tm
 
 
 def test_the_supervisor_signals_nothing_but_its_own_child():
+    """And (P4.5b, ADR-0015 A-9, G-4) the group its own child leads - its helpers, the product's own children - in
+    group_ended alone, called with the child's own number alone."""
     with open(service.__file__, encoding="ascii") as handle:
         source = handle.read()
     tree = ast.parse(source)
+    grouped = next(f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == "group_ended")
+    inside = {id(node) for node in ast.walk(grouped)}
     calls = [node.func for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func,
                                                                                             ast.Attribute)]
     for func in calls:
         assert func.attr not in ("kill", "killpg", "terminate", "send_signal", "pthread_kill") or (
-            isinstance(func.value, ast.Name) and func.value.id == "child"), ast.dump(func)
-    assert "os.kill" not in source and "killpg" not in source
+            isinstance(func.value, ast.Name) and func.value.id == "child") or (
+            func.attr == "killpg" and id(func) in inside), ast.dump(func)
+    assert "os.kill(" not in source and source.count("killpg") == 1
+    uses = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "group_ended"]
+    assert len(uses) == 1 and ast.unparse(uses[0].args[0]) == "child.pid"
 
 
 def test_the_service_refuses_a_beat_out_of_bounds_and_a_home_open_wider_than_its_own(tmp_path, capsys):
@@ -1041,7 +1049,7 @@ def test_this_agent_s_beat_is_taken_by_a_console_that_knows_nothing_of_policies(
     beat = [given for path, given in sent if path == "beat"][-1]
     assert set(beat) - BEAT_READ_0_14_0 == {"takes", "off", "places", "places_other", "notices"} and beat["off"]
     assert beat["places"] == [] and beat["places_other"] == 0   # E-4: a policy that names no place
-    assert set(beat["notices"]) == {"made", "policy", "nobody", "since"}   # ADR-0015 decision 7: counts alone
+    assert set(beat["notices"]) == {"made", "policy", "nobody", "before", "since"}   # ADR-0015 decision 7, A-7
     import test_ingest
     import server_fixtures as fx
     from raqib2.server import store, web
@@ -1731,7 +1739,7 @@ def test_the_service_makes_notices_answers_its_people_and_says_its_counts_and_a_
     with open(events, "a", encoding="ascii") as handle:
         handle.write(json.dumps(line) + "\n" + json.dumps(dict(line, about="finding:2", subject={})) + "\n")
     s.notices_look()
-    assert s.notices_said() == {"made": 1, "policy": 0, "nobody": 1, "since": s.maker.since}
+    assert s.notices_said() == {"made": 1, "policy": 0, "nobody": 1, "before": 0, "since": s.maker.since}
     got = s.road_answer("uid:4321", ("notices", 0))
     assert [n["rule"] for n in got["notices"]] == ["NEW-AGENT"] and got["notices"][0]["words"]
     assert s.road_answer("uid:1", ("notices", 0))["notices"] == []
@@ -1750,3 +1758,46 @@ def test_the_service_makes_notices_answers_its_people_and_says_its_counts_and_a_
     clock.t += 1
     s.road_look()   # not again before ROAD_AGAIN; said once
     assert out.getvalue().count("NOT open") == 1
+
+
+def test_p45b_the_road_s_counts_leave_in_the_beat_a_caller_s_fault_is_a_hole_and_the_loop_s_pause_is_said(tmp_path):
+    """ADR-0015 A-4: counts alone, since the service's start, carried across a road opened again; a caller's fault of
+    any kind said as a hole (no alarm); G-5: the policy's stop's words carry the loop's pause and its length."""
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    assert s.road_counted() is None   # a test's supervisor: no road
+    s.road_where = str(tmp_path / "run")
+    s.road_look()
+    try:
+        assert s.road is not None
+        assert notice.ask_socket(b"state\n", s.road_where, root=os.geteuid())["service"] == "runs"
+        assert until(lambda: s.road_counted()["answered"] == 1)
+        s.road.faulted(RuntimeError("a fault of the answer"))
+        line = [x for x in s.own_blind() if x.startswith("the road to the person: 1 caller(s) ended by a fault")]
+        assert line and "(the last: RuntimeError)" in line[0]
+        assert "a caller's thread ended by a fault of the service's own (RuntimeError)" in out.getvalue()
+        s.road_close()   # its counts carried
+        assert s.road_counted() == {"answered": 1, "refused": 0, "busy": 0, "slow": 0, "gone": 0, "fault": 1}
+    finally:
+        s.road_close()
+    assert "%d s for it" in service.POLICY_STOP and "no beat, no sending and no look at notices" in \
+        service.POLICY_STOP
+    words = service.POLICY_STOP % ("t", "p2-aaaaaaaaaaaa", "none", 45, "stopped")
+    assert "the service's loop paused 45 s for it" in words
+
+
+def test_p45b_after_a_hard_end_the_group_of_the_watch_is_looked_at_and_its_helpers_ended(tmp_path):
+    """G-4 (its words; the real helper's end is read as root in tests/test_notice_root.py)."""
+    proc = tmp_path / "proc"
+    for pid, group in ((10, 10), (11, 10), (12, 99)):
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text("%d (py) S 1 %d %d 0 0" % (pid, group, group), encoding="ascii")
+    assert sorted(service.group_members(10, str(proc))) == [10, 11] and service.group_members(5, str(proc)) == []
+    ended = []
+
+    def kill():
+        ended.append(10)
+        for pid in (10, 11):
+            (proc / str(pid) / "stat").unlink()
+    words = service.group_ended(10, sleep=lambda s: None, mono=time.monotonic, proc=str(proc), kill=kill)
+    assert ended == [10] and words.startswith("2 helper(s) of its own left in its group") and "NOT" not in words
+    assert service.group_ended(10, proc=str(proc), kill=kill) == "no helper of its own was left in its group"

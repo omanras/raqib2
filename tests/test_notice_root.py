@@ -86,7 +86,8 @@ def test_as_root_each_caller_of_another_number_is_answered_with_its_own_alone_an
             assert "codex" not in json.dumps(alice) and "claude" not in json.dumps(bob)
             assert ask_as(NOBODY_HERE, code, folder)["answer"]["notices"] == []
             state = ask_as(BOB, code, folder, "state")["answer"]
-            assert state["service"] == "runs" and state["since"] == maker.since and state["newest"] == 2
+            assert state["service"] == "runs" and state["since"] == maker.since and state["newest"] == 1   # A-3
+            assert alice["notices"][0]["n"] == bob["notices"][0]["n"] == 1   # each person's own numbers, from one
             assert road.counts["answered"] == 4
         finally:
             road.close()
@@ -157,3 +158,49 @@ def test_as_root_the_engine_reads_a_process_s_owner_from_the_kernel_with_its_sta
     finally:
         child.kill()
         child.wait(30)
+
+
+def test_as_root_after_a_hard_end_of_the_watch_its_own_helper_is_looked_for_in_its_group_ended_and_said(tmp_path,
+                                                                                                         monkeypatch):
+    """P4.5b (ADR-0015 A-9, G-4): the real engine's watch with a place, its helper on the kernel's marks (root alone);
+    the watch not let close (no asking waited for): killed, and its own group - its helpers, the product's own children,
+    no other program's - looked at, ended and said; nothing of the group left."""
+    import io
+    from raqib2 import agent, service
+    from raqib2 import engine as carried
+    from raqib2 import policy as policy_
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    watch = ("import sys; sys.path[:0] = [sys.argv[1]]; from raqib import cli; sys.exit(cli.main(sys.argv[2:]))")
+    place = tmp_path / "protected"
+    place.mkdir()
+    home = str(tmp_path / "agent")
+    s = service.Supervisor(home, command=[sys.executable, "-I", "-B", "-c", watch, os.path.join(root, "engine"),
+                                          "watch", "--host", "--no-page", "--no-notify"],
+                           output=subprocess.DEVNULL, out=io.StringIO(), version=lambda: carried.VERSION)
+    s.prepare()
+    host = os.path.join(service.engine_home(home), policy_.RAQIB_DIR, policy_.HOST_NAME)
+    os.makedirs(host, 0o700, exist_ok=True)
+    agent.write_private(os.path.join(host, policy_.PLACES_NAME), json.dumps(
+        {"v": 1, "places": [{"label": "g4 place", "names_leave": False, "path": str(place)}]}).encode("ascii"))
+    s.start()
+    try:
+        end = time.monotonic() + 120
+        while time.monotonic() < end:
+            state, _words = service.read_state(service.engine_state(home))
+            places = ((state or {}).get("host") or {}).get("protected") or {}
+            if [(p.get("label"), p.get("state")) for p in places.get("places") or ()] == [("g4 place", "watched")]:
+                break
+            time.sleep(0.25)
+        group = s.child.pid
+        members = service.group_members(group)
+        assert group in members and len(members) >= 2, (members, s.out.getvalue()[-2000:])   # the watch and its helper
+        monkeypatch.setattr(service, "ASK_WAIT", 0)   # not let close: its hard end
+        s.ask_by_signal = False
+        words = s.end_child()
+        assert "it was killed (SIGKILL)" in words, words
+        assert ("helper(s) of its own left in its group" in words and "were ended with it" in words
+                and "NOT seen ended" not in words) or "no helper of its own was left in its group" in words, words
+        assert service.group_members(group) == []   # nothing of its group is left
+    finally:
+        if s.child is not None:
+            s.end_child()

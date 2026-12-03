@@ -4084,7 +4084,8 @@ class HostWatch:
 
     def _owners_write(self, now, n):
         """Raqib 2, ADR-0015 decision 1 (P4.5): the file of whose each tree is, written where it changed; a fault said
-        once by its kind alone (a hole, nothing of an owner in it), and once more when it is mended."""
+        by its kind alone (a hole, nothing of an owner in it), once for each kind in a row: said again only where it
+        comes back after the file was written, or comes of another kind (P4.5b, A-8: the words and the code agree)."""
         if self.owners is None:
             return
         fault = self.owners.write()
@@ -7044,6 +7045,7 @@ class Running:
 # run, left), that cannot be read or is not of its form is never obeyed: it is removed and said. On POSIX a file not
 # of the watch's own user, or that another may write, is not obeyed either. It asks; it refuses nothing of anybody.
 STOP_ASKED_NAME = "stop-asked.json"
+STOP_ASKED_KEPT = 16   # P4.5b (ADR-0015 A-9, G-1): the reasons of an asking that stays, each said once, kept
 STOP_ASKED_MOST = 256   # the bytes of it read at most
 STOP_ASKED_VERSION = 1
 
@@ -7059,6 +7061,9 @@ class StopAsked:
         self.owner = (os.geteuid() if hasattr(os, "geteuid") else None) if owner is None else owner
         self.unsaid = []
         self.early = False   # an asking of this very process found at its start, before its loop
+        # P4.5b (ADR-0015 A-9, G-1): an asking not obeyed that could not be removed is said once for its reason, and
+        # each time it is found again after that is counted (at most STOP_ASKED_KEPT reasons; the rest counted in one)
+        self.stuck, self.stuck_more = {}, 0
 
     def _read(self):
         """(its pid, None) or (None, why it is not obeyed)."""
@@ -7073,9 +7078,9 @@ class StopAsked:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
                 return None, "it is not a regular file"
-            if self.owner is not None and (st.st_uid != self.owner or st.st_mode & 0o022):
-                return None, "it is not the watch's user's own alone (owner %d, mode %04o)" % (
-                    st.st_uid, stat.S_IMODE(st.st_mode))
+            if self.owner is not None and (st.st_uid != self.owner or st.st_mode & 0o022):   # P4.5b (ADR-0015
+                return None, "it is not the watch's user's own alone (%s)" % (   # A-9, G-2): by its kind, no number
+                    "another's" if st.st_uid != self.owner else "others may write it")
             data = os.read(fd, STOP_ASKED_MOST + 1)
         except OSError as exc:
             return None, "it cannot be read (%s)" % _why_errno(exc)
@@ -7109,10 +7114,26 @@ class StopAsked:
         if pid == self.pid:
             return "its service asked it to end (%s)%s" % (
                 STOP_ASKED_NAME, "" if left is None else "; the asking could NOT be removed (%s)" % left)
+        why = why or ("it names another watch (pid %d), not this one (pid %d): an asking left by an earlier run" % (
+            pid, self.pid))
+        if left is not None:   # G-1: one that stays is said once for that reason, and found again only counted
+            key = (why, left)
+            if key in self.stuck:
+                self.stuck[key] += 1
+                return None
+            if len(self.stuck) >= STOP_ASKED_KEPT:
+                self.stuck_more += 1
+                return None
+            self.stuck[key] = 0
         self.unsaid.append("a stop asked by %s was not obeyed: %s; %s" % (
-            STOP_ASKED_NAME, why or "it names another watch (pid %d), not this one (pid %d): an asking left by an"
-            " earlier run" % (pid, self.pid), "removed" if left is None else "it could NOT be removed (%s)" % left))
+            STOP_ASKED_NAME, why, "removed" if left is None else "it could NOT be removed (%s): it is said once, and "
+            "each time it is found again is counted" % left))
         return None
+
+    def counted(self):
+        """G-1: how many times an asking that stays was found again after it was said (its reasons kept, and those
+        past STOP_ASKED_KEPT)."""
+        return sum(self.stuck.values()) + self.stuck_more
 
     def said(self):
         out, self.unsaid = self.unsaid, []
@@ -7324,6 +7345,10 @@ def loop(running, stop=None, stops=None):
 
 def conclude(running, crash):
     watcher, out = running.watcher, running.out
+    asked = getattr(running, "asked", None)   # P4.5b (ADR-0015 A-9, G-1): an asking that stayed, its count said once
+    if asked is not None and asked.counted():
+        out.write("raqib watch --host: an asking of a stop that was not obeyed and could not be removed was found "
+                  "again %d time(s) after it was said\n" % asked.counted())
     text, code = watcher.finish(status="crashed" if crash else "finished", error=crash)
     try:
         hole = watcher.unregister()

@@ -7,14 +7,21 @@ the last a line of its own."""
 
 import html
 import json
+import re
 
 from raqib2 import notice
 from raqib2.server import api, policy as console_policy, store, web, words
 from test_ingest import PASSWORD, clock, console_of, enrolled, form_of, make_token, raw, url  # noqa: F401
 from test_policy import escaped, group_page, said
-from test_policy_places import CONFIRM, confirm_form, in_force, last_act
+from test_policy_places import CONFIRM, in_force, last_act
 
 SINCE = "2026-12-03T10:00:00.000Z"
+
+
+def confirm_form(page):
+    """The confirmation's form as the page gives it (P4.5b, A-10: the card's own words): its hidden values."""
+    part = page.split(escaped(words.NOTICES_CONFIRM_SAID))[1].split("</form>")[0]
+    return {k: html.unescape(v) for k, v in re.findall(r'<input type="hidden" name="([a-z_]+)" value="([^"]*)"', part)}
 
 
 def act(c, page, **data):
@@ -23,6 +30,8 @@ def act(c, page, **data):
 
 def heard(s, tenant, name, notices=None):
     """An endpoint heard; notices: the counts it said (None: an agent of 0.21.0 or before says nothing of them)."""
+    if notices is not None:
+        notices = dict({"before": None, "road": None}, **notices)
     s.endpoint_heard(tenant, name, "0.19.0+r2.6", "none", [], web.now(), said={"off": [], "more": 0, "refused": None},
                      notices=notices)
 
@@ -32,6 +41,7 @@ def test_what_a_person_is_shown_is_set_by_a_guarded_act_held_only_where_not_the_
     try:
         page = c.get(group_page())
         assert escaped(words.NOTICES_SAYS) in page.text and escaped(words.notices_said(notice.DEFAULT)) in page.text
+        assert escaped(words.NOTICES_LESS_SAYS) in page.text   # P4.5b (A-5): what showing less does, said
         refused = c.post(group_page(), data={"form": form_of(page), "mine": "not it", "act": "notices",
                                              "level": "high", "places": "always"})
         assert refused.status_code == 403 and s.policy(tenant, store.ALL) is None   # guarded
@@ -72,6 +82,7 @@ def test_before_a_group_s_first_setting_not_the_default_its_endpoints_that_say_n
         setting = {"act": "notices", "level": "high", "places": "always", "reason": "a trial"}
         asked = act(c, group_page(), **setting)
         assert asked.status_code == 409 and escaped(words.notices_first_asks(1)) in asked.text
+        assert asked.text.count(escaped(words.NOTICES_CONFIRM)) == 2 and escaped(words.PLACE_CONFIRM) not in asked.text
         assert s.policy(tenant, store.ALL) is None   # nothing kept
         value = html.unescape(CONFIRM.search(asked.text).group(1))
         other = act(c, group_page(), confirm=value, **dict(setting, level="none"))   # another act's value
@@ -92,18 +103,24 @@ def test_the_beat_s_three_counts_are_kept_and_shown_the_last_a_line_of_its_own_a
         _got, token = make_token(c)
         one, _events = enrolled(tmp_path, application, token, name="wire.example")
         beat = {"beat": 60, "engine": "0.19.0+r2.6", "policy": "none", "blind": [], "waiting": 0, "more": False,
-                "gaps": [], "takes": True, "notices": {"made": 5, "policy": 0, "nobody": 1, "since": SINCE}}
+                "gaps": [], "takes": True, "notices": {"made": 5, "policy": 0, "nobody": 1, "since": SINCE, "before": 2},
+                "road": {"answered": 9, "refused": 2, "busy": 1, "slow": 3, "gone": 4, "fault": 1}}
         got = raw(application, "beat", beat, credential=one.credential())
         assert got.status_code == 200 and got.json()["word"] == "heard"
         assert s.notices_said(tenant, "wire.example") == {"made": 5, "policy": 0, "nobody": 1, "since": SINCE,
-                                                         "at": s.notices_said(tenant, "wire.example")["at"]}
+                                                         "at": s.notices_said(tenant, "wire.example")["at"],
+                                                         "before": 2, "road": {"answered": 9, "refused": 2, "busy": 1, "slow": 3, "gone": 4, "fault": 1}}
+        page = c.get("/endpoint?name=wire.example").text   # A-4, A-7: counts alone, no alarm of a count
+        road = words.road_said({"answered": 9, "refused": 2, "busy": 1, "slow": 3, "gone": 4, "fault": 1})
+        assert escaped(words.notices_before(2)) in page and '<p class="road-said">%s</p>' % escaped(road) in page
         heard(s, tenant, "quiet.example")
         page = c.get("/endpoint?name=quiet.example").text
-        assert escaped(words.NOTICES_UNSAID) in page and "notices-made" not in page
+        assert escaped(words.NOTICES_UNSAID) in page and "notices-made" not in page and "road-said" not in page
         heard(s, tenant, "told.example", notices={"made": 3, "policy": 1, "nobody": 2, "since": SINCE})
         page = c.get("/endpoint?name=told.example").text
         assert escaped(words.notices_made(3, SINCE)) in page and escaped(words.notices_policy(1)) in page
         assert 'class="notices-nobody notice alarm" role="alert">%s' % escaped(words.notices_nobody(2)) in page
+        assert escaped(words.ROAD_UNSAID) in page and escaped(words.NOTICES_BEFORE_UNSAID) in page
         heard(s, tenant, "told.example")   # a beat that says nothing of them keeps the last
         assert s.notices_said(tenant, "told.example")["made"] == 3
         heard(s, tenant, "told.example", notices={"made": 4, "policy": 1, "nobody": 0, "since": SINCE})
@@ -116,10 +133,16 @@ def test_the_beat_s_three_counts_are_kept_and_shown_the_last_a_line_of_its_own_a
 
 def test_the_beat_s_reading_of_the_counts_takes_its_form_alone_and_never_costs_the_beat():
     assert api.notices_of({"notices": {"made": 1, "policy": 2, "nobody": 3, "since": SINCE}}) == {
-        "made": 1, "policy": 2, "nobody": 3, "since": SINCE}
+        "made": 1, "policy": 2, "nobody": 3, "since": SINCE, "before": None, "road": None}
+    road = {"answered": 1, "refused": 2, "busy": 3, "slow": 4, "gone": 5, "fault": 6}
+    assert api.notices_of({"notices": {"made": 1, "policy": 2, "nobody": 3, "since": SINCE, "before": 7},
+                           "road": dict(road, caller="uid:1")}) == {   # A-4: counts alone, nothing of who called
+        "made": 1, "policy": 2, "nobody": 3, "since": SINCE, "before": 7, "road": road}
+    assert api.notices_of({"notices": {"made": 1, "policy": 2, "nobody": 3}, "road": dict(road, fault=-1)})[
+        "road"] is None
     assert api.notices_of({"notices": {"made": 1, "policy": 2, "nobody": 3, "since": "yesterday"}})["since"] is None
     for wrong in ({}, {"notices": []}, {"notices": {"made": -1, "policy": 0, "nobody": 0}},
                   {"notices": {"made": True, "policy": 0, "nobody": 0}}, {"notices": {"made": 1, "policy": 0}}):
         assert api.notices_of(wrong) is None
     assert set(api.notices_of({"notices": {"made": 1, "policy": 2, "nobody": 3, "since": SINCE, "owner": "uid:1"}})
-               ) == {"made", "policy", "nobody", "since"}   # nothing else is kept of what it says
+               ) == {"made", "policy", "nobody", "since", "before", "road"}   # nothing else is kept of what it says

@@ -120,17 +120,27 @@ def test_a_place_is_its_label_alone_read_at_the_end_of_the_engine_s_own_sentence
         assert notice.place_of(said) is None
 
 
-def test_a_notice_holds_its_parts_bounded_and_never_a_path_a_command_or_a_destination():
+def test_a_notice_holds_its_parts_bounded_and_never_a_path_a_command_or_a_destination(tmp_path):
     e = event(5, path=SECRET_PATH, image="claude" + "x" * 300)
     got = notice.notice_of(e, 9, {"NEW-AGENT": "An agent tree appears on the host"})
     assert set(got) == {"n", "at", "level", "rule", "words", "agent"} and got["n"] == 9 and got["level"] == "high"
     assert got["words"] == "An agent tree appears on the host" and len(got["agent"]) == notice.AGENT_MOST
     assert SECRET_PATH not in json.dumps(got) and "curl" not in json.dumps(got)
-    reach = event(6, rule="PROTECTED-PATH", summary='node (pid 7) of the tree: read in the protected place "keys" '
-                                                     '(file) at seq 3')
-    assert notice.notice_of(reach, 1, {})["place"] == "keys" and notice.notice_of(reach, 1, {})["words"] is None
-    unread = event(7, rule="PROTECTED-PATH", summary="the line holds %s" % SECRET_PATH)
-    assert notice.notice_of(unread, 1, {})["place"] == notice.PLACE_UNREAD
+    feeds = str(tmp_path / "home" / ".raqib" / "host" / "sources")   # P4.5b (A-6): the watch's own feeds
+    os.makedirs(feeds)
+    reach = dict(event(6, kind="source-finding", rule="PROTECTED-PATH", summary='node (pid 7) of the tree: read in '
+                                                                              'the protected place "keys" (file) at seq 3'),
+                 evidence={"source": "os", "trace": os.path.join(feeds, "r1-101-t-paths.jsonl")})
+    assert notice.notice_of(reach, 1, {}, feeds)["place"] == "keys" and notice.notice_of(reach, 1, {}, feeds)[
+        "words"] is None
+    for other in ({"source": "hooks", "trace": os.path.join(feeds, "r1-101-t-paths.jsonl")},   # a tree's hooks feed
+                  {"source": "os", "trace": os.path.join(str(tmp_path), "r1-101-t-paths.jsonl")},   # another folder
+                  {"source": "os", "trace": os.path.join(feeds, "r1-101-t.jsonl")}, {}):   # another feed; none
+        assert notice.notice_of(dict(reach, evidence=other), 1, {}, feeds)["place"] == notice.PLACE_UNREAD, other
+    assert notice.notice_of(dict(reach, kind="finding"), 1, {}, feeds)["place"] == notice.PLACE_UNREAD
+    assert notice.notice_of(reach, 1, {})["place"] == notice.PLACE_UNREAD   # no folder of feeds known: not believed
+    unread = dict(reach, summary="the line holds %s" % SECRET_PATH)
+    assert notice.notice_of(unread, 1, {}, feeds)["place"] == notice.PLACE_UNREAD
 
 
 def test_the_rule_s_own_words_are_the_engine_s_catalog_s_titles_and_the_form_s_for_a_rule_added():
@@ -154,10 +164,11 @@ def test_findings_after_the_start_are_made_for_their_tree_s_person_or_counted(tm
               event(8, kind="source-finding", rule="PROTECTED-PATH", tree=TREE_A,
                     summary='a (pid 1) of the tree: read in the protected place "keys" (file) at seq 3'))
     m.look(dict(notice.DEFAULT))
-    assert m.counted() == {"made": 3, "policy": 0, "nobody": 2, "since": notice.written(1793700000.0)}
+    assert m.counted() == {"made": 3, "policy": 0, "nobody": 2, "before": 1, "since": notice.written(1793700000.0)}
     kept = {owner: [n["rule"] for n in held["kept"]] for owner, held in m.persons.items()}
     assert kept == {ALICE: ["NEW-AGENT", "PROTECTED-PATH"], BOB: ["NEW-AGENT"]}
-    assert [n["n"] for n in m.persons[ALICE]["kept"]] == [1, 3] and m.looked
+    assert [n["n"] for n in m.persons[ALICE]["kept"]] == [1, 2] and m.looked   # A-3: each person's own numbers
+    assert [n["n"] for n in m.persons[BOB]["kept"]] == [1]
     files.add(event(9, severity="medium", rule="NET-TOOL"), event(10, severity="high"))
     m.look({"level": "high", "places_always": True})
     assert m.counted()["policy"] == 1 and m.counted()["made"] == 4
@@ -203,7 +214,7 @@ def test_a_person_s_notices_and_the_persons_are_bounded(tmp_path, monkeypatch):
     files.add(*[event(10 + n, tree="%d:a:x" % n) for n in range(len(owners))])
     m.look(dict(notice.DEFAULT))
     assert list(m.persons) == ["uid:5000", "uid:5002"] and m.counted()["made"] == 11   # the one told least lately out
-    assert [n["n"] for n in m.persons["uid:5000"]["kept"]] == [8, 9, 10] and m.persons["uid:5000"]["dropped"] == 6
+    assert [n["n"] for n in m.persons["uid:5000"]["kept"]] == [7, 8, 9] and m.persons["uid:5000"]["dropped"] == 6
 
 
 def test_a_fault_of_a_look_is_kept_in_words_and_never_raised(tmp_path, monkeypatch):
@@ -237,8 +248,8 @@ def test_each_caller_is_answered_with_its_own_notices_alone_and_the_state_to_any
     m = answered(tmp_path)
     facts = {"watch": "running"}
     alice = m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)
-    assert [n["n"] for n in alice["notices"]] == [1, 3] and alice["more"] == 0 and alice["dropped"] == 0
-    assert m.answer(ALICE, ("notices", 1), notice.DEFAULT, facts)["notices"][0]["n"] == 3
+    assert [n["n"] for n in alice["notices"]] == [1, 2] and alice["more"] == 0 and alice["dropped"] == 0
+    assert m.answer(ALICE, ("notices", 1), notice.DEFAULT, facts)["notices"][0]["n"] == 2
     bob = m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)
     assert [n["agent"] for n in bob["notices"]] == ["codex"] and "claude" not in json.dumps(bob)
     for caller in (None, "uid:9999"):
@@ -246,7 +257,8 @@ def test_each_caller_is_answered_with_its_own_notices_alone_and_the_state_to_any
     state = m.answer(None, ("state",), notice.DEFAULT, facts)
     assert state == {"v": 1, "answer": "state", "service": "runs", "since": m.since, "looked": m.looked,
                      "watch": "running", "shown": "all", "places_always": True, "newest": 0}
-    assert m.answer(ALICE, ("state",), notice.DEFAULT, facts)["newest"] == 3
+    assert m.answer(ALICE, ("state",), notice.DEFAULT, facts)["newest"] == 2   # A-3: nothing of BOB's in it
+    assert m.answer(BOB, ("state",), notice.DEFAULT, facts)["newest"] == 1
     assert SECRET_PATH not in json.dumps([alice, bob, state])
 
 
@@ -412,19 +424,20 @@ def test_once_the_state_and_what_is_new_and_a_code_for_answered_not_answered_not
     assert app.once() == notice.ANSWERED
     said = out.getvalue()
     assert "the service runs since %s" % m.since in said and "shown here: every finding" in said
-    assert said.count("notice ") == 2 and "notice 3 at" in said and "2 new; read up to 3" in said
-    assert notice.read_upto(home) == (m.since, 3)
+    assert said.count("notice ") == 2 and "notice 2 at" in said and "2 new; read up to 2" in said
+    assert notice.read_upto(home) == (m.since, 2) and "started again" not in said
     if os.name == "posix":
         assert os.stat(os.path.join(home, notice.READ_DIR, notice.READ_NAME)).st_mode & 0o777 == 0o600
     out.truncate(0)
     out.seek(0)
-    assert notice.App(out=out, home=home, asker=stand).once() == notice.ANSWERED and "0 new; read up to 3" in \
+    assert notice.App(out=out, home=home, asker=stand).once() == notice.ANSWERED and "0 new; read up to 2" in \
         out.getvalue()
-    notice.keep_upto("another start", 3, home)   # the service started again: its numbers begin again
+    notice.keep_upto("another start", 2, home)   # the service started again: its numbers begin again
     out.truncate(0)
     out.seek(0)
     notice.App(out=out, home=home, asker=stand).once()
-    assert "2 new; read up to 3" in out.getvalue()
+    assert "2 new; read up to 2" in out.getvalue()
+    assert "the service started again at %s: earlier notices are not kept" % m.since in out.getvalue()   # A-10
     stand.fail = notice.NotAnswered("there is no socket")
     out.truncate(0)
     out.seek(0)
@@ -453,19 +466,26 @@ class Notifier:
         self.calls.append((event, where, subject))
         return "sent"
 
+    def tick(self, now):
+        return []
+
+    def close(self):
+        self.calls.append("closed")
+
 
 def test_kept_running_each_new_notice_goes_to_the_notifier_and_a_change_of_the_road_is_said_once(tmp_path):
     m = answered(tmp_path)
     stand, out, notifier = Service(m), io.StringIO(), Notifier()
     app = notice.App(out=out, home=str(tmp_path / "person"), asker=stand, notifier=notifier, sleep=lambda s: None)
     app.kept(looks=1)
-    assert [c[0] for c in notifier.calls] == ["NEW-AGENT", "NEW-AGENT"] and notifier.calls[0][2] == "claude"
+    assert [c[0] for c in notifier.calls] == ["NEW-AGENT", "NEW-AGENT", "c"] and notifier.calls[0][2] == "claude"
+    assert notifier.calls[-1] == "closed"   # A-2: closed at the app's end
     stand.fail = notice.NotAnswered("there is no socket")
     app.kept(looks=3)
     assert out.getvalue().count("NOT ANSWERED") == 1   # once at the change, never at each look
     stand.fail = None
     app.kept(looks=2)
-    assert out.getvalue().count("the service runs since") == 2 and len(notifier.calls) == 2
+    assert out.getvalue().count("the service runs since") == 2 and len([c for c in notifier.calls if c != "closed"]) == 2
 
     class Terminal:
         backend, reason = "terminal", "no /usr/bin/notify-send"
@@ -490,3 +510,151 @@ def test_the_children_that_judge_write_no_bytecode_beside_the_code_they_judge():
     assert service.ENGINE_COMMAND[:2] == ("-I", "-B")
     assert service.windows_engine("C:\\x", code="C:\\code", executable="python.exe")[0][:3] == [
         "python.exe", "-I", "-B"]
+
+
+# --- P4.5b: the fixes of ADR-0015 Amendment A --------------------------------------------------------------------
+
+def test_a5_an_answer_is_made_under_the_policy_in_force_when_it_is_made(tmp_path):
+    m, files, clock = maker(tmp_path)
+    files.owned({TREE_A: ALICE})
+    files.add(event(2, severity="medium", rule="NET-TOOL"), event(3, severity="high"))
+    m.look(dict(notice.DEFAULT))
+    high = {"level": "high", "places_always": True}
+    got = m.answer(ALICE, ("notices", 0), high, {"watch": "running"})
+    assert [n["rule"] for n in got["notices"]] == ["NEW-AGENT"]   # the medium one, kept from before, not given
+    assert m.answer(ALICE, ("state",), {"level": "none", "places_always": True}, {})["newest"] == 0
+    assert [n["rule"] for n in m.answer(ALICE, ("notices", 0), notice.DEFAULT, {})["notices"]] == ["NET-TOOL",
+                                                                                                  "NEW-AGENT"]
+
+
+def test_a7_findings_written_before_the_first_look_by_a_watch_still_running_are_counted_and_never_made(tmp_path):
+    files = Files(tmp_path)
+    files.add(event(1, run="ended"), {"kind": "watch", "state": "end", "about": "watch", "watch": {"run": "ended"}},
+              event(2, run="running"), event(3, run="running"), event(3, run="running"), event(4, run="running",
+                                                                                              alarm=False))
+    m = notice.Maker(files.events, files.owners, titles={})
+    m.look(dict(notice.DEFAULT))
+    assert m.counted()["before"] == 2 and m.counted()["made"] == 0   # an ended run's: an earlier service's to tell
+    files.owned({TREE_A: ALICE}, run="running")
+    files.add(event(3, run="running"))   # said again after the look: never made, it was passed over
+    m.look(dict(notice.DEFAULT))
+    assert m.counted()["made"] == 0 and not m.pending
+
+
+def test_a1_a_caller_gone_before_it_is_taken_is_counted_and_one_instance_of_ours_always_stands(tmp_path):
+    assert notice.gone(232) and notice.gone(109) and not notice.gone(5) and not notice.gone(None)
+    m = answered(tmp_path)
+    callers = queue.Queue()
+
+    class Gone(Pipes):
+        def connected(self, handle, stop):
+            got = super().connected(handle, stop)
+            if got and self.made[handle]["caller"].get("gone"):
+                self.closed_before_following = len(self.made)
+                return None
+            return got
+    stand = Gone(callers)
+    road = notice.Road(lambda caller, request: m.answer(caller, request, notice.DEFAULT, {"watch": "running"}),
+                       system="nt", pipes=lambda: stand)
+    assert road.open() is None
+    for _ in range(3):
+        callers.put({"gone": True, "request": b"", "sid": None})
+    callers.put({"request": b"state\n", "sid": None})
+    end = time.monotonic() + 10
+    while road.counts["answered"] < 1 and time.monotonic() < end:
+        time.sleep(0.02)
+    road.close()
+    road.thread.join(5)
+    assert road.counted() == dict(road.counted(), gone=3, answered=1, fault=0) and road.failed is None
+    for gone_handle in (0, 1, 2):   # each gone instance closed only after the next of ours was made
+        assert stand.closed.index(gone_handle) < len(stand.closed) and stand.made[gone_handle + 1]["first"] is False
+
+
+def test_a4_a_caller_s_fault_of_any_kind_is_counted_with_its_kind_and_the_road_goes_on(tmp_path):
+    callers = queue.Queue()
+
+    class Faulty(Pipes):
+        def caller(self, handle):
+            if self.made[handle]["caller"].get("revert"):
+                raise SystemExit("the service's thread could not take back its own token")
+            return super().caller(handle)
+    stand = Faulty(callers)
+
+    def answer(caller, request):
+        if request == ("notices", 7):
+            raise RuntimeError("a fault of the answer")
+        return {"v": 1, "answer": request[0], "service": "runs"}
+    road = notice.Road(answer, system="nt", pipes=lambda: stand)
+    assert road.open() is None
+    callers.put({"request": b"notices 7\n", "sid": None})
+    callers.put({"request": b"state\n", "sid": None, "revert": True})
+    callers.put({"request": b"state\n", "sid": None})
+    end = time.monotonic() + 10
+    while (road.counts["fault"] < 2 or road.counts["answered"] < 1) and time.monotonic() < end:
+        time.sleep(0.02)
+    road.close()
+    road.thread.join(5)
+    assert road.counted() == {"answered": 1, "refused": 0, "busy": 0, "slow": 0, "gone": 0, "fault": 2}
+    assert road.fault_kind in ("RuntimeError", "SystemExit") and road.failed is None
+    assert sorted(stand.closed) == [0, 1, 2, 3]   # the instance of a thread that ended by a fault closed too
+
+
+def test_a2_each_notice_is_handed_to_the_engine_s_own_notifier_none_folded_and_left_and_it_is_closed(tmp_path):
+    from raqib import notify
+    m, files, clock = maker(tmp_path)
+    files.owned({TREE_A: ALICE})
+    files.add(event(2), event(3), event(4))   # three of one rule at one look
+    m.look(dict(notice.DEFAULT))
+    shown_ = []
+
+    def runner(argv, env, timeout):
+        shown_.append(argv)
+        return (0, None) if len(shown_) != 2 else (1, "notify-send exited 1")
+    real = notify.Notifier("raqib2", host=True, environ={}, platform="linux", runner=runner, isfile=lambda p: True,
+                           tmp_root=str(tmp_path / "notifier"))
+    assert real.backend == "notify-send"
+    out = io.StringIO()
+    notice.App(out=out, home=str(tmp_path / "person"), asker=Service(m), notifier=real, mono=lambda: 5.0,
+               sleep=lambda s: None).kept(looks=1)
+    assert len(shown_) == 3 and real.counts["folded"] == 0   # each handed on: none folded into another and left
+    assert "notice 2 was not shown by the system's notifier: failed (notify-send: notify-send exited 1)" in \
+        out.getvalue()
+    assert real.tmpdir is None and not os.listdir(str(tmp_path / "notifier"))   # closed: its files removed
+
+
+def test_a8_the_pipe_is_made_first_of_ours_owned_by_the_system_its_list_given_and_no_remote_caller():
+    import ctypes
+    import ctypes.wintypes as wintypes
+    made = {}
+
+    class Calls(notice.WindowsPipes):
+        def __init__(self):   # the system's calls stood in for; the structures the system's own
+            self.c, self.w, self.invalid = ctypes, wintypes, ctypes.c_void_p(-1).value
+            self.Overlapped, self.Attributes = notice.pipe_structures(ctypes, wintypes)
+
+        def ConvertStringSecurityDescriptorToSecurityDescriptorW(self, text, revision, out, size):
+            made["list"], made["revision"] = text, revision
+            ctypes.cast(out, ctypes.POINTER(ctypes.c_void_p))[0] = 0x1234
+            return 1
+
+        def CreateNamedPipeW(self, name, mode, pipe_mode, most, out_size, in_size, timeout, attributes):
+            got = ctypes.cast(attributes, ctypes.POINTER(self.Attributes))[0]
+            made.update(name=name, mode=mode, pipe_mode=pipe_mode, most=most, descriptor=got.lpSecurityDescriptor,
+                        inherit=got.bInheritHandle)
+            return 0x99
+
+        def LocalFree(self, pointer):
+            made["freed"] = True
+
+        def CreateFileW(self, name, rights, share, attributes, disposition, flags, template):
+            made.update(open_rights=rights, open_flags=flags, share=share)
+            return 0x77
+    calls = Calls()
+    assert calls.make(notice.PIPE_NAME, first=True) == 0x99
+    assert made["list"] == notice.PIPE_LIST and made["revision"] == 1 and made["descriptor"] == 0x1234
+    assert made["mode"] == 0x3 | 0x40000000 | 0x00080000 and made["pipe_mode"] == 0x8 and not made["inherit"]
+    assert made["name"] == "\\\\.\\pipe\\raqib2-notices" and made["most"] == notice.CALLERS_MOST + 2 and made["freed"]
+    calls.make(notice.PIPE_NAME, first=False)
+    assert made["mode"] == 0x3 | 0x40000000   # a following instance of ours: no first flag
+    assert calls.opened(notice.PIPE_NAME, time.monotonic() + 1) == 0x77
+    assert made["open_rights"] == 0x0012008B and made["open_flags"] == 0x40000000 | 0x00110000 and made["share"] == 0

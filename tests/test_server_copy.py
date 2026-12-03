@@ -39,7 +39,8 @@ def source(tmp_path, name="source.db"):
                          said={"off": [], "more": 0, "refused": None},
                          places={"places": [{"label": "alpha-place", "state": "watched", "why": None, "cut": False}],
                                  "more": 0, "other": 0},   # ADR-0014 E-4: carried whole
-                         notices={"made": 3, "policy": 1, "nobody": 2, "since": fx.at(40)})   # ADR-0015: carried whole
+                         notices={"made": 3, "policy": 1, "nobody": 2, "since": fx.at(40), "before": 1,
+                                  "road": dict(answered=4, refused=1, busy=0, slow=2, gone=1, fault=0)})   # ADR-0015: carried whole
     return at, filled
 
 

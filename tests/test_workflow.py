@@ -514,3 +514,23 @@ def test_the_rig_s_seventh_part_reads_the_pipe_s_owner_the_state_and_a_notice_wi
     assert len(pathy) == 1
     assert windows_rig.notices_read("raqib2 status: notice 6 at t: [high] NET-TOOL - Tool call\n") == ([], [])
     assert "taskkill" not in windows_rig.STAND_IN and "notice.ask_pipe" in windows_rig.OWNER_PROGRAM
+
+
+def test_p45b_the_rig_s_seventh_part_reads_the_pipe_s_own_list_and_its_first_line_within_a_bound():
+    """ADR-0015 A-8: the pipe's list judged as the system says it; the stand-in's first line read within a bound."""
+    import io
+    import windows_rig
+    assert windows_rig.pipe_list_read("O:SYG:SYD:P(A;;FA;;;SY)(A;;0x12008b;;;AU)")[1] is True
+    for wrong in ("O:BAG:SYD:P(A;;FA;;;SY)(A;;0x12008b;;;AU)", "O:SYG:SYD:(A;;FA;;;SY)(A;;0x12008b;;;AU)",
+                  "O:SYG:SYD:P(A;;FA;;;SY)(A;;0x12019f;;;AU)", "O:SYG:SYD:P(A;;FA;;;SY)(A;;0x12008b;;;AU)(A;;FA;;;WD)",
+                  None, "", "not a descriptor"):
+        assert windows_rig.pipe_list_read(wrong)[1] is False, wrong
+    assert windows_rig.list_of(json.dumps({"list": "O:SY"}) + "\n") == "O:SY" and windows_rig.list_of("") is None
+
+    class Never:
+        def readline(self):
+            import time
+            time.sleep(5)
+            return "late\n"
+    assert windows_rig.first_line(io.StringIO("standing 7\n"), 5) == "standing 7"
+    assert windows_rig.first_line(Never(), 0.2) == ""

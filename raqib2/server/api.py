@@ -707,7 +707,8 @@ def places_of(given):
 def notices_of(given):
     """ADR-0015 decision 7: what an agent that takes policies said it told the person at the machine - counts alone,
     never the cost of its beat: None where it said nothing of it, or not of its form; else {made, policy, nobody,
-    since (its service's start, None where not of the written form)}."""
+    since (its service's start, None where not of the written form), before (P4.5b, A-7: None where not said), road
+    (A-4: what its road counted, each of store.ROAD_COUNTS, or None)} - nothing of who called."""
     said = given.get("notices")
     if not isinstance(said, dict):
         return None
@@ -715,7 +716,13 @@ def notices_of(given):
     if any(value is None or value > store.BIGGEST for value in counts.values()):
         return None
     since = said.get("since")
-    return dict(counts, since=since if isinstance(since, str) and event.instant(since) else None)
+    before = count_of(said.get("before"))   # P4.5b (A-7): None where not said
+    road = given.get("road")   # P4.5b (A-4): what its road counted - counts alone, or None
+    road = {key: count_of(road.get(key)) for key in store.ROAD_COUNTS} if isinstance(road, dict) else None
+    if road is not None and any(value is None for value in road.values()):
+        road = None
+    return dict(counts, since=since if isinstance(since, str) and event.instant(since) else None, before=before,
+                road=road)
 
 
 def origin_of(text):

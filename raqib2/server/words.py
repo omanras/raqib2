@@ -2012,6 +2012,11 @@ NOTICES_SAYS = ("The person at a machine is told, by the status app the endpoint
                 "The app always says that the service runs, since when, and when it last looked: there is no hidden "
                 "mode. Where nothing is shown, it says one fixed line - that what is found on this machine is not "
                 "shown there - and nothing of findings or of the policy.")
+NOTICES_LESS_SAYS = ("A setting that shows less holds at once: a notice kept on a machine that it would not show is no "
+                     "longer given, and what a person was already shown stays shown.")
+NOTICES_CONFIRM = "Set it all the same"
+NOTICES_CONFIRM_SAID = ("The act asks your confirmation, above. Give it here: the same setting of what a person is "
+                        "shown, as it was given, is made all the same.")
 NOTICES_WRONG = ("What a person is shown: a level of all, high or none, and a reach of a protected place always or by "
                  "the level. Nothing was kept.")
 
@@ -2059,6 +2064,26 @@ def notices_made(count, since):
 
 def notices_policy(count):
     return "%d finding%s not shown by the policy's word" % (count, "" if count == 1 else "s")
+
+
+def notices_before(count):
+    """P4.5b (A-7): findings a watch wrote before its service first looked - not made into notices for that reason."""
+    return ("%d finding%s written before the service first looked: not made into notices for that reason" % (
+        count, "" if count == 1 else "s"))
+
+
+NOTICES_BEFORE_UNSAID = "Findings written before the service first looked: not said by this endpoint."
+ROAD_HEADING = "The road the status app calls by"
+ROAD_SAYS = ("Counts alone, since the service's start, with nothing of who called; any person of the machine can "
+             "make them, so none of them raises an alarm.")
+ROAD_UNSAID = "What its road counted: not said by this endpoint."
+
+
+def road_said(road):
+    """P4.5b (A-4): what an endpoint's road counted, in words."""
+    return ("%d answered; %d refused, not of the fixed list; %d turned away, past the callers at once; %d past their "
+            "seconds; %d gone before they were taken; %d ended by a fault of the service's own" % (
+                road["answered"], road["refused"], road["busy"], road["slow"], road["gone"], road["fault"]))
 
 
 def notices_nobody(count):

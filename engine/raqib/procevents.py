@@ -1011,7 +1011,7 @@ def command(executable=None, path=None, frozen=None):
     if bool(getattr(sys, "frozen", False)) if frozen is None else frozen:
         return [executable, WORD]
     path = [p for p in (sys.path if path is None else path) if isinstance(p, str) and os.path.isabs(p)]
-    return [executable, "-I", "-c", SERVE_PROGRAM, json.dumps(path)]
+    return [executable, "-I", "-B", "-c", SERVE_PROGRAM, json.dumps(path)]   # Raqib 2, P4.5b (A-10): no bytecode
 
 
 def _pump(out, lines, stop, line_max=LINE_MAX):

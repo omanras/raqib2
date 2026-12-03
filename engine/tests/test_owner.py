@@ -149,11 +149,16 @@ def test_a_watch_keeps_each_tree_s_owner_in_its_own_home_and_nothing_of_an_owner
     assert doc["run"] == w.run and doc["trees"] and set(doc["trees"]) == {host.tree_word(tuple(t["key"]))
                                                                           for t in w.trees.values()}
     assert all(v == {"owner": "uid:%d" % UID} for v in doc["trees"].values())
-    said = [w.out.getvalue(), w.err.getvalue()]
-    for path in sorted(base.iterdir()):
-        if path.name != owner.OWNERS_NAME and path.is_file():
-            said.append(path.read_text(encoding="ascii", errors="replace"))
-    assert len(said) >= 6 and (base / "events.jsonl").exists()   # the events, the state, the inventory, the record
+    said, read = [w.out.getvalue(), w.err.getvalue()], []
+    for top, _folders, names in os.walk(str(tmp_path / "home")):   # P4.5b (A-8): every file under the home, deep
+        for name in names:
+            path = os.path.join(top, name)
+            if path != str(base / owner.OWNERS_NAME):
+                read.append(os.path.relpath(path, str(tmp_path / "home")))
+                with open(path, "rb") as handle:
+                    said.append(handle.read().decode("ascii", "replace"))
+    assert {".raqib/host/events.jsonl", ".raqib/host/inventory.json", ".raqib/host/rounds.jsonl",
+            ".raqib/host/rounds.jsonl.watch.json"} <= {r.replace(os.sep, "/") for r in read}
     for text in said:
         assert str(UID) not in text and owner.OWNERS_NAME not in text
 

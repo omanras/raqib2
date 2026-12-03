@@ -2061,7 +2061,8 @@ class Console:
         if self.confirmed(form, seat, "policy", what, counts):
             return
         asked = Asked(asks)
-        asked.confirm = {"value": self.confirm_value(seat, "policy", what, counts),
+        asked.confirm = {"notices": [c[0] for c in counts] == ["notices"],   # P4.5b (A-10, Q-4): its own words
+                         "value": self.confirm_value(seat, "policy", what, counts),
                          "fields": [(k, v) for k, v in sorted((form or {}).items()) if isinstance(v, str) and k not in (
                              "form", "mine", "code", "confirm", "reason")],
                          "reason": field(form, "reason", store.REASON + 1)}

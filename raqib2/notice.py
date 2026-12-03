@@ -79,6 +79,8 @@ NOTICE_MOST = 1024             # the bytes of a notice as JSON, at most
 KEPT_MOST = 100                # a person's notices kept
 PERSONS_MOST = 256             # the persons kept; past it, the one told least lately is left out
 SEEN_MOST = 8192               # the findings (run, about) remembered as told
+NUMBERS_MOST = 4096            # P4.5b (A-3): the persons whose own count of notices is remembered
+REACHES_TAG = "-paths.jsonl"   # P4.5b (A-6): the watch's own feed of reaches, in its sources (raqib.host PROTECTED_TAG)
 PENDING_MOST = 256             # the findings waiting for their tree's owner to be said
 PENDING_SECONDS = 30           # the wait for a tree's owner to be said, past which it is no person known
 READ_MOST = 4 << 20            # the bytes of the event file read at one look
@@ -96,6 +98,7 @@ SOCKET_NAME = "notices.sock"
 PIPE_NAME = "\\\\.\\pipe\\raqib2-notices"   # Windows
 SYSTEM_SID = "S-1-5-18"        # the system's own account, which alone may own the pipe
 ROAD_AGAIN = 60                # seconds before a road that could not be opened, or failed, is tried again
+ROAD_COUNTS = ("answered", "refused", "busy", "slow", "gone", "fault")   # P4.5b (A-4): what the road counts
 ANSWERED, NOT_ANSWERED, NOT_BELIEVED = 0, 1, 3   # decision 6: the app's codes (2: argparse's, a wrong command)
 EVERY = 5                      # decision 6: the seconds between two looks of the app kept running
 READ_DIR, READ_NAME = ".raqib2", "notices-read.json"   # the number read up to, in the person's own folder
@@ -217,9 +220,23 @@ def added_titles(doc):
     return out
 
 
-def notice_of(event, n, titles):
+def own_feed(event, reaches):
+    """P4.5b (A-6): whether a finding names the watch's own feed of reaches as its evidence - a source finding whose
+    source is os and whose file is a feed of reaches directly in the watch's own folder of feeds (reaches); a line of
+    any other feed (a tree's hooks, written in the person's own space) is never believed for a place's label."""
+    evidence = event.get("evidence") if isinstance(event.get("evidence"), dict) else {}
+    trace = evidence.get("trace")
+    if event.get("kind") != "source-finding" or evidence.get("source") != "os" or not isinstance(trace, str) or (
+            not reaches or not trace.endswith(REACHES_TAG)):
+        return False
+    folder = os.path.normcase(os.path.realpath(os.path.dirname(trace)))
+    return folder == os.path.normcase(os.path.realpath(reaches))
+
+
+def notice_of(event, n, titles, reaches=None):
     """A notice of a finding's event: {n, at, level, rule, words, agent, place} - each part bounded; never a path,
-    a command, a destination or a name inside a place."""
+    a command, a destination or a name inside a place. A place's label is taken from the watch's own feed of reaches
+    alone (own_feed, reaches: its folder of feeds); else it is said as a place whose label could not be believed."""
     rule = event.get("rule") if isinstance(event.get("rule"), dict) else {}
     subject = event.get("subject") if isinstance(event.get("subject"), dict) else {}
     rid = printable(rule.get("id"), RULE_MOST) or "?"
@@ -227,7 +244,8 @@ def notice_of(event, n, titles):
            "rule": rid, "words": titles.get(rid),
            "agent": printable(subject.get("agent") or subject.get("image"), AGENT_MOST)}
     if rid in PLACE_RULES:
-        out["place"] = printable(place_of(event.get("summary")), PLACE_MOST) or PLACE_UNREAD
+        label = place_of(event.get("summary")) if own_feed(event, reaches) else None
+        out["place"] = printable(label, PLACE_MOST) or PLACE_UNREAD
     return out
 
 
@@ -238,14 +256,17 @@ class Maker:
 
     def __init__(self, events_path, owners_path, now=None, mono=None, titles=None):
         self.events_path, self.owners_path = events_path, owners_path
+        # P4.5b (A-6): the watch's own folder of its trees' feeds; a reach's label is believed from its feed alone
+        self.reaches = os.path.join(os.path.dirname(owners_path), "sources")
         self.now, self.mono = now or time.time, mono or time.monotonic
         self.lock = threading.Lock()
         self.cursor, self.partial, self.long_line = None, b"", False
         self.seen = collections.OrderedDict()
         self.pending = collections.deque()
         self.persons = collections.OrderedDict()   # owner -> {"kept": deque of notices, "dropped": count}
-        self.n = 0
-        self.counts = {"made": 0, "policy": 0, "nobody": 0}
+        self.numbers = collections.OrderedDict()   # P4.5b (A-3): owner -> that person's own last number
+        # A-7: before - findings of a watch still running at the service's first look, written before it: not made
+        self.counts = {"made": 0, "policy": 0, "nobody": 0, "before": 0}
         self.lines_passed = 0   # lines not read (past LINE_MOST, or not of an event's form)
         self.since = written(self.now())
         self.looked = None
@@ -296,8 +317,10 @@ class Maker:
         with handle:
             info = os.fstat(handle.fileno())
             ident = (info.st_dev, info.st_ino)
-            if self.cursor is None:   # the service's start: what is found from now on
-                self.cursor = (ident, info.st_size)
+            if self.cursor is None:   # the service's start: what is found from now on; A-7: what is passed over,
+                self.cursor = (ident, info.st_size)   # counted
+                handle.seek(max(0, info.st_size - READ_MOST))
+                self._passed_over(handle.read(READ_MOST), info.st_size > READ_MOST)
                 return []
             if self.cursor == ("absent",) or self.cursor[0] != ident or info.st_size < self.cursor[1]:
                 self.cursor, self.partial, self.long_line = (ident, 0), b"", False   # a new file: all of it new
@@ -318,6 +341,35 @@ class Maker:
             if line.strip():
                 out.append(line)
         return out
+
+    def _passed_over(self, data, cut):
+        """P4.5b (A-7): at the service's first look, the findings with an alarm (once for each run and about) of each run
+        in the last READ_MOST bytes of the file that has not said its end - a watch still running - counted as written
+        before the service looked, and not made into notices for that reason; remembered as seen."""
+        lines = data.split(b"\n")
+        if cut and lines:
+            lines = lines[1:]   # the first, cut by the bound, passed over
+        runs, ended = {}, set()
+        for line in lines:
+            try:
+                event = json.loads(line.decode("ascii")) if line.strip() and len(line) <= LINE_MOST else None
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                event = None
+            if not isinstance(event, dict):
+                continue
+            run = str((event.get("watch") if isinstance(event.get("watch"), dict) else {}).get("run"))
+            if event.get("kind") == "watch" and event.get("state") == "end":
+                ended.add(run)
+            elif event.get("kind") in FINDINGS and event.get("alarm") is True:
+                runs.setdefault(run, set()).add(str(event.get("about")))
+        for run, abouts in runs.items():
+            if run in ended:
+                continue
+            for about in sorted(abouts):
+                self.seen[(run, about)] = True
+                self.counts["before"] += 1
+        while len(self.seen) > SEEN_MOST:
+            self.seen.popitem(last=False)
 
     def look(self, setting, added=None):
         """One look: the new findings made into notices, or counted. Never raises: a fault is kept in self.fault
@@ -380,8 +432,11 @@ class Maker:
         if owner is None:
             self.counts["nobody"] += 1
             return
-        self.n += 1
-        notice = notice_of(event, self.n, titles)
+        number = self.numbers.pop(owner, 0) + 1   # A-3: the person's own, from one, since the service's start
+        self.numbers[owner] = number
+        while len(self.numbers) > NUMBERS_MOST:
+            self.numbers.popitem(last=False)
+        notice = notice_of(event, number, titles, self.reaches)
         held = self.persons.pop(owner, None) or {"kept": collections.deque(), "dropped": 0}
         held["kept"].append(notice)
         while len(held["kept"]) > KEPT_MOST:
@@ -404,7 +459,9 @@ class Maker:
                 out["not_shown"] = NOT_SHOWN
                 return out
             held = self.persons.get(caller) if caller is not None else None
-            kept = list(held["kept"]) if held else []
+            # P4.5b (A-5): under the policy in force when the answer is made - a notice kept from before a lowering
+            # that it would not show is not given
+            kept = [n for n in held["kept"] if shown(setting, n.get("rule"), n.get("level"))] if held else []
             if request[0] == "state":
                 out.update(shown=setting["level"], places_always=setting["places_always"],
                            newest=kept[-1]["n"] if kept else 0)
@@ -457,13 +514,28 @@ class Road:
         self.pipes = pipes or WindowsPipes   # Windows: the system's calls (a test's stand-in where given)
         self.euid = euid
         self.slots = threading.BoundedSemaphore(CALLERS_MOST)
-        self.counts = {"answered": 0, "refused": 0, "busy": 0, "slow": 0}
+        # P4.5b (A-1, A-4): what the road counted - answered; refused (not of the fixed list); busy (past the callers
+        # at once); slow (past its seconds); gone (a caller that left before it was taken); fault (a caller's thread
+        # ended by a fault of the service's own, of any kind: its kind kept in fault_kind and said as a hole)
+        self.counts = {key: 0 for key in ROAD_COUNTS}
+        self.fault_kind = None
         self.lock = threading.Lock()
         self.listener, self.thread, self.stopping, self.failed = None, None, False, None
 
     def count(self, what):
         with self.lock:
             self.counts[what] += 1
+
+    def counted(self):
+        """A-4: the road's counts, since it was made - counts alone, nothing of who called."""
+        with self.lock:
+            return dict(self.counts)
+
+    def faulted(self, exc):
+        """A-4: a caller's thread ended by a fault of any kind - counted, its kind kept (said by the service)."""
+        with self.lock:
+            self.counts["fault"] += 1
+            self.fault_kind = type(exc).__name__
 
     def path(self):
         return os.path.join(self.folder, SOCKET_NAME)
@@ -550,6 +622,8 @@ class Road:
             self.count("answered")
         except (OSError, ValueError):
             self.count("slow")
+        except Exception as exc:   # A-4: a fault of any kind, counted and said - never silent
+            self.faulted(exc)
         finally:
             try:
                 conn.close()
@@ -595,10 +669,14 @@ class Road:
         pipes, handle = self.listener
         try:
             while not self.stopping:
-                if not pipes.connected(handle, lambda: self.stopping):
+                got = pipes.connected(handle, lambda: self.stopping)
+                if got is False:
                     continue
                 following = pipes.make(self.pipe_name, first=False)   # one of ours stands while this one answers
-                if not self.slots.acquire(blocking=False):
+                if got is None:   # A-1: a caller that left before it was taken: one gone, never the road's failure
+                    self.count("gone")
+                    pipes.close(handle)
+                elif not self.slots.acquire(blocking=False):
                     self.count("busy")
                     pipes.close(handle)
                 else:
@@ -630,6 +708,10 @@ class Road:
             self.count("answered")
         except OSError:
             self.count("slow")
+        except BaseException as exc:   # A-4: of any kind - the SystemExit of a thread that could not revert among
+            self.faulted(exc)          # them, which still ends this thread after its instance is closed
+            if not isinstance(exc, Exception):
+                raise
         finally:
             pipes.close(handle)
             self.slots.release()
@@ -661,6 +743,12 @@ WAIT_TIMEOUT, WAIT_OBJECT_0 = 0x102, 0
 NOT_FOUND, PIPE_BUSY = 2, 231
 
 
+def gone(code):
+    """P4.5b (A-1): whether the system's code of a connect says a caller left before it was taken (as CPython's own
+    listener of pipes takes ERROR_NO_DATA): ERROR_NO_DATA (232), ERROR_BROKEN_PIPE (109)."""
+    return code in (NO_MORE, BROKEN_PIPE)
+
+
 class WindowsPipes:
     """The pipe's calls through ctypes, each with its argtypes and restype; overlapped I/O, every wait bounded."""
 
@@ -671,14 +759,7 @@ class WindowsPipes:
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         adv = ctypes.WinDLL("advapi32", use_last_error=True)
         H, D, B, P = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, ctypes.c_void_p
-
-        class Overlapped(ctypes.Structure):
-            _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t), ("Offset", D),
-                        ("OffsetHigh", D), ("hEvent", H)]
-
-        class Attributes(ctypes.Structure):
-            _fields_ = [("nLength", D), ("lpSecurityDescriptor", P), ("bInheritHandle", B)]
-        self.Overlapped, self.Attributes = Overlapped, Attributes
+        Overlapped, Attributes = self.Overlapped, self.Attributes = pipe_structures(ctypes, wintypes)
 
         def fn(dll, name, restype, *argtypes):
             f = getattr(dll, name)
@@ -707,6 +788,8 @@ class WindowsPipes:
         self.ConvertSidToStringSidW = fn(adv, "ConvertSidToStringSidW", B, P, ptr(wintypes.LPWSTR))
         self.GetSecurityInfo = fn(adv, "GetSecurityInfo", D, H, ctypes.c_int, D, ptr(P), ptr(P), ptr(P), ptr(P),
                                   ptr(P))
+        self.ConvertSecurityDescriptorToStringSecurityDescriptorW = fn(   # P4.5b (A-8): the rig reads the list
+            adv, "ConvertSecurityDescriptorToStringSecurityDescriptorW", B, P, D, D, ptr(wintypes.LPWSTR), ptr(D))
         self.invalid = ctypes.c_void_p(-1).value
 
     def error(self, call):
@@ -769,13 +852,18 @@ class WindowsPipes:
             self.CloseHandle(ov.hEvent)
 
     def connected(self, handle, stop):
-        """A caller connected to this instance (True), or the stop asked (False)."""
+        """A caller connected to this instance (True), the stop asked (False), or (P4.5b, A-1) a caller that opened
+        the pipe and left before it was taken (None: ERROR_NO_DATA, or the pipe broken) - one caller gone."""
         ov = self._overlapped()
         started = self.ConnectNamedPipe(handle, self.c.byref(ov))
         try:
             self._finish(handle, ov, started, "ConnectNamedPipe", None, stop)
         except TimeoutError:
             return False
+        except OSError as exc:
+            if gone(getattr(exc, "winerror", None)):
+                return None
+            raise
         return True
 
     def read(self, handle, most, until):
@@ -876,9 +964,40 @@ class WindowsPipes:
         finally:
             self.LocalFree(descriptor)
 
+    def list_text(self, handle):
+        """P4.5b (A-8): the owner and the list of who may do what of the object the handle is of, as the system says
+        it (its descriptor's string form), or None."""
+        c, w = self.c, self.w
+        descriptor = c.c_void_p()
+        if self.GetSecurityInfo(handle, 6, 0x1 | 0x4, None, None, None, None, c.byref(descriptor)) != 0:   # owner
+            return None   # and the list (DACL)
+        try:
+            text = w.LPWSTR()
+            if not self.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, 0x1 | 0x4, c.byref(text),
+                                                                              None):
+                return None
+            try:
+                return text.value
+            finally:
+                self.LocalFree(text)
+        finally:
+            self.LocalFree(descriptor)
+
     def close(self, handle):
         if handle:
             self.CloseHandle(handle)
+
+
+def pipe_structures(ctypes, wintypes):
+    """The system's OVERLAPPED and SECURITY_ATTRIBUTES, as ctypes structures."""
+    class Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t), ("Offset", wintypes.DWORD),
+                    ("OffsetHigh", wintypes.DWORD), ("hEvent", wintypes.HANDLE)]
+
+    class Attributes(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
+                    ("bInheritHandle", wintypes.BOOL)]
+    return Overlapped, Attributes
 
 
 # --- decision 6: the app ------------------------------------------------------------------------------------------
@@ -1074,8 +1193,12 @@ class App:
         try:
             state = self.asker(b"state\n")
             since, upto = read_upto(self.home)
-            if since != state.get("since"):
-                upto = 0   # another start of the service: its numbers begin again
+            again = None
+            if since is not None and since != state.get("since") and not state.get("not_shown"):
+                again = "the service started again at %s: earlier notices are not kept" % (
+                    printable(state.get("since"), 32) or "?")   # P4.5b (A-10, Q-6): said, its numbers begin again
+            if since != state.get("since") or (isinstance(state.get("newest"), int) and state["newest"] < upto):
+                upto = 0   # another start of the service, or (A-3) your own numbers begun again: read from the first
             got = self.asker(("notices %d\n" % upto).encode("ascii")) if not state.get("not_shown") else state
         except NotBelieved as exc:
             self.changed(("not believed", str(exc)), "NOT BELIEVED: the other end is not the system's service (%s):"
@@ -1087,6 +1210,8 @@ class App:
             return NOT_ANSWERED, []
         lines = state_lines(state)
         self.changed(("answered", tuple(lines[1:])), None, lines)
+        if again:
+            self.say(again)
         notices = [n for n in got.get("notices") or () if isinstance(n, dict) and isinstance(n.get("n"), int)]
         for notice in notices:
             self.say(notice_line(notice))
@@ -1130,16 +1255,38 @@ class App:
                 _code, notices = self.look(keep=True)
                 for notice in notices:
                     if notifier is not None:
-                        where = "%s%s" % (notice.get("level"), ", place %s" % notice["place"] if notice.get(
-                            "place") else "")
-                        notifier.notify(str(notice.get("rule")), where, self.mono(), limit_id=str(notice.get("rule")),
-                                        subject=notice.get("agent"))
+                        self.handed(notifier, notice)
+                if notifier is not None:   # P4.5b (A-2): what the notifier folded, handed on in its time
+                    for event, count, status in notifier.tick(self.mono()) or ():
+                        if status != "sent":
+                            self.say("%d notice(s) of %s held back by the system's notifier were not shown by it "
+                                     "(%s)" % (count, printable(event, RULE_MOST), status))
                 done += 1
                 if looks is None or done < looks:
                     self.sleep(EVERY)
         except KeyboardInterrupt:
             pass
+        finally:
+            if notifier is not None:   # A-2: closed at the app's end (its files of text removed)
+                try:
+                    notifier.close()
+                except Exception as exc:   # said, never the app's end
+                    self.say("the system's notifier could not be closed (%s)" % type(exc).__name__)
         return ANSWERED
+
+    def handed(self, notifier, notice):
+        """P4.5b (A-2): one notice handed to the system's notifier under a limit of its own, so that no notice is folded
+        into another and left; what the notifier answered, where it is not shown, said in a line."""
+        rule = str(notice.get("rule"))
+        where = "%s%s" % (notice.get("level"), ", place %s" % notice["place"] if notice.get("place") else "")
+        status = notifier.notify(rule, where, self.mono(), limit_id="%s %s" % (rule, notice.get("n")),
+                                 subject=notice.get("agent"))
+        if status != "sent":
+            holes = getattr(notifier, "holes", None) or [{}]
+            said = printable((holes[-1] or {}).get("detail"), 200) if status == "failed" else None
+            self.say("notice %s was not shown by the system's notifier: %s%s" % (
+                notice.get("n"), status, " (%s)" % said if said else ""))
+        return status
 
 
 def engine_notifier():

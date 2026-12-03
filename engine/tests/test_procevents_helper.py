@@ -150,13 +150,14 @@ def test_e5_the_command_is_this_interpreter_always_minus_i_and_a_constant_progra
     path = ["", "/a b", "rel/x", "/c\"';$(x)", 7]
     # M14.1c (ADR-0007 BY-6): always -I, never -P alone, whether the watch runs isolated or not
     assert procevents.command("/x/py", path=path) == [
-        "/x/py", "-I", "-c", procevents.SERVE_PROGRAM, json.dumps(["/a b", "/c\"';$(x)"])]
-    assert procevents.command("/x/py", path=["/a"]) == ["/x/py", "-I", "-c", procevents.SERVE_PROGRAM, '["/a"]']
+        "/x/py", "-I", "-B", "-c", procevents.SERVE_PROGRAM, json.dumps(["/a b", "/c\"';$(x)"])]   # Raqib 2: -B
+    assert procevents.command("/x/py", path=["/a"]) == ["/x/py", "-I", "-B", "-c", procevents.SERVE_PROGRAM,
+                                                         '["/a"]']
     assert procevents.SERVE_PROGRAM == ("import json, sys; sys.path[:] = json.loads(sys.argv[1]); from raqib import"
                                         " procevents; sys.exit(procevents.main(['--serve']))")
     got = procevents.command()
-    assert got[:4] == [sys.executable, "-I", "-c", procevents.SERVE_PROGRAM] and "-P" not in got
-    assert json.loads(got[4]) == [p for p in sys.path if os.path.isabs(p)]
+    assert got[:5] == [sys.executable, "-I", "-B", "-c", procevents.SERVE_PROGRAM] and "-P" not in got
+    assert json.loads(got[5]) == [p for p in sys.path if os.path.isabs(p)]
 
 
 # --- M17.2a (ADR-0007 CG-1): a Raqib packed with its own runtime ---------------------------------------------------
@@ -172,11 +173,12 @@ def test_cg1_not_packed_the_command_is_todays_byte_for_byte(frozen, monkeypatch)
         monkeypatch.setattr(sys, "frozen", frozen, raising=False)
     path = ["", "/a b", "rel/x", "/c\"';$(x)", 7]
     assert procevents.command("/x/py", path=path) == [
-        "/x/py", "-I", "-c", TODAYS_PROGRAM, '["/a b", "/c\\"\';$(x)"]']
-    assert procevents.command() == [sys.executable, "-I", "-c", TODAYS_PROGRAM,
+        "/x/py", "-I", "-B", "-c", TODAYS_PROGRAM, '["/a b", "/c\\"\';$(x)"]']
+    assert procevents.command() == [sys.executable, "-I", "-B", "-c", TODAYS_PROGRAM,   # Raqib 2: -B
                                     json.dumps([p for p in sys.path if isinstance(p, str) and os.path.isabs(p)])]
     assert procevents.Helper(popen=lambda a, **k: None).argv == procevents.command()
-    assert procevents.command("/x/py", path=["/a"], frozen=False) == ["/x/py", "-I", "-c", TODAYS_PROGRAM, '["/a"]']
+    assert procevents.command("/x/py", path=["/a"], frozen=False) == ["/x/py", "-I", "-B", "-c", TODAYS_PROGRAM,
+                                                                       '["/a"]']
 
 
 @pytest.mark.parametrize("frozen", [True, 1, "console_exe"])
@@ -187,7 +189,7 @@ def test_cg1_packed_the_helper_is_the_same_program_and_the_one_word_alone(frozen
     assert procevents.command() == ["/opt/raqib.example/raqib", procevents.WORD]
     assert procevents.command("/x/raqib", path=["/a", "/b"]) == ["/x/raqib", procevents.WORD]   # no path given
     assert procevents.Helper(popen=lambda a, **k: None).argv == ["/opt/raqib.example/raqib", procevents.WORD]
-    assert procevents.command("/x/py", path=["/a"], frozen=False)[1:3] == ["-I", "-c"]   # the argument decides
+    assert procevents.command("/x/py", path=["/a"], frozen=False)[1:4] == ["-I", "-B", "-c"]   # the argument decides
 
 
 def test_cg1_the_word_alone_serves_as_serve_does_and_with_more_is_a_usage_error_that_does_not_name_it(monkeypatch):
@@ -758,6 +760,6 @@ def test_ci1_plain_the_helper_is_given_the_watchs_environment_value_for_value_an
     else:
         h = procevents.Helper(popen=FakePopen, thread=lambda **k: threading.Thread(target=lambda: None))
     assert h.start() is None and h.proc.args == procevents.command()
-    assert h.proc.args[1:4] == ["-I", "-c", TODAYS_PROGRAM]
+    assert h.proc.args[1:5] == ["-I", "-B", "-c", TODAYS_PROGRAM]
     env = h.proc.kw["env"]
     assert env == dict(os.environ) and env is not os.environ and env["LD_LIBRARY_PATH_ORIG"]

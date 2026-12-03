@@ -962,7 +962,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             "refused": {"policy": "p9-alpha", "why": "alpha no", "cut": False}}, places={   # ADR-0014 E-4
             "places": [{"label": "alpha-place", "state": "not protected", "why": "alpha unwatched", "cut": False}],
             "more": 0, "other": 1}, notices={"made": 7771, "policy": 7772, "nobody": 7773,   # ADR-0015 decision 7
-                                             "since": fx.at(45)})
+                                             "since": fx.at(45), "before": 7774, "road": dict(   # P4.5b: A-7, A-4
+                                                 answered=7775, refused=7776, busy=7777, slow=7778, gone=7779,
+                                                 fault=7780)})
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -976,7 +978,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
                                "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "7771", "7772",
-                               "7773"]
+                               "7773", "7774", "7775", "7780"]
         walked = set()
 
         def walk(name, call):

@@ -113,8 +113,8 @@
 <section class="pair">
 {% if confirm %}
 <div class="card">
-<h2>{{ w.PLACE_CONFIRM }}</h2>
-<p class="aside">{{ w.PLACE_CONFIRM_SAID }}</p>
+<h2>{% if confirm.notices %}{{ w.NOTICES_CONFIRM }}{% else %}{{ w.PLACE_CONFIRM }}{% endif %}</h2>
+<p class="aside">{% if confirm.notices %}{{ w.NOTICES_CONFIRM_SAID }}{% else %}{{ w.PLACE_CONFIRM_SAID }}{% endif %}</p>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="confirm" value="{{ confirm.value }}">
@@ -123,7 +123,7 @@
 <label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off" value="{{ confirm.reason }}"></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.PLACE_CONFIRM }}</button>
+<button type="submit">{% if confirm.notices %}{{ w.NOTICES_CONFIRM }}{% else %}{{ w.PLACE_CONFIRM }}{% endif %}</button>
 </form>
 </div>
 {% endif %}
@@ -223,6 +223,7 @@
 <div class="card">
 <h2>{{ w.NOTICES_SET }}</h2>
 <p class="aside">{{ w.NOTICES_SAYS }}</p>
+<p class="aside">{{ w.NOTICES_LESS_SAYS }}</p>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="notices">

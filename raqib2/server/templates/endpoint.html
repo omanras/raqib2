@@ -115,6 +115,10 @@
 <p class="notices-made">{{ w.notices_made(notices.made, notices.since or "-") }}</p>
 <p class="notices-policy">{{ w.notices_policy(notices.policy) }}</p>
 <p class="notices-nobody {% if notices.nobody %}notice alarm{% else %}quiet{% endif %}"{% if notices.nobody %} role="alert"{% endif %}>{{ w.notices_nobody(notices.nobody) }}</p>
+{% if notices.before is none %}<p class="quiet notices-before">{{ w.NOTICES_BEFORE_UNSAID }}</p>{% else %}<p class="notices-before">{{ w.notices_before(notices.before) }}</p>{% endif %}
+<h3>{{ w.ROAD_HEADING }}</h3>
+<p class="aside">{{ w.ROAD_SAYS }}</p>
+{% if notices.road is none %}<p class="quiet road-said">{{ w.ROAD_UNSAID }}</p>{% else %}<p class="road-said">{{ w.road_said(notices.road) }}</p>{% endif %}
 {% endif %}
 </div>
 <div class="card">
