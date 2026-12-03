@@ -85,10 +85,13 @@ def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own
     # the Linux job's two as root: the engine's path helper (ADR-0014 decision 9) and the tests of the gate's
     # ROOT_ALONE, a whole watch with a place a policy named (ADR-0014 I-1)
     assert not [line for line in LINES if line.startswith("    if:")]
-    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 4
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 5
     whole = [line.strip() for line in LINES if "tests/test_whole_watch.py" in line]
     assert whole == ['run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider '
                      '-rs tests/test_whole_watch.py']
+    road = [line.strip() for line in LINES if "tests/test_notice_root.py" in line]   # ADR-0015 decision 9
+    assert road == ['run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider '
+                    '-rs tests/test_notice_root.py']
 
 
 def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_job():

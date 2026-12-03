@@ -81,6 +81,11 @@ jobs:
       - name: A whole watch with a place a policy named, as root (ADR-0014 I-1)
         if: success() || failure()
         run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider -rs tests/test_whole_watch.py
+      # ADR-0015 decision 9: the road to the person - the socket, a caller answered with its own alone, the app's
+      # check of the other end - needs root; not collected by the gate here, and said. It is run here, as root.
+      - name: The road to the person, as root (ADR-0015 decision 9)
+        if: success() || failure()
+        run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider -rs tests/test_notice_root.py
 
   windows:
     runs-on: windows-latest

@@ -301,6 +301,10 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/raqib2-agent
+# ADR-0015 decision 4: the folder of root's own the service makes its listening end in, for a person's status
+# app; the system makes it at each start and takes it away at each stop. Not measured on a real machine yet.
+RuntimeDirectory=raqib2
+RuntimeDirectoryMode=0755
 # /proc is read-only to the service: it reads every process's entries there and writes none.
 ReadOnlyPaths=/proc
 # Not ProtectHome=yes: the engine reads what every user's processes hold under their homes; read-only.
