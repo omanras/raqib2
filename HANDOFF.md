@@ -1,27 +1,28 @@
-# HANDOFF - P4.5  (the person is told: the notice and the status app; ADR-0015; 2026-12-03)
+# HANDOFF - P4.5b  (the fixes of P4.5's review: ADR-0015 Amendment A; 2026-12-03)
 
-Task: build ADR-0015, decisions 1 to 9. Read it whole, with D-6, O-6, THREAT_MODEL T-10 and T-16,
-ARCHITECTURE "What the user sees", ADR-0012 (the policy's form) and ADR-0014 G-5, I-2, J-2.
+Task: fix what ADR-0015 Amendment A rules (A-1 to A-10), on this branch. Read Amendment A whole and the
+packet docs/review/2026-12-03-P4.5.md (its findings F-1 to F-10 and G-1 to G-5, by file and line).
 
 Scope:
-  raqib2/  engine/  tests/  README.md  docs/review/2026-12-03-P4.5-questions.md
+  raqib2/  engine/  tests/  README.md  docs/review/2026-12-03-P4.5b-questions.md
 
-What is asked (each by its decision):
-  1. The engine says whose each tree is, by the system's word, kept on the machine alone (1). The engine
-     becomes 0.19.0+r2.6 with its HISTORY entry; its own tests hold that nothing of an owner leaves.
-  2. The policy's setting of what a person is shown, default all and always, in the document only where
-     not the default; the group's page sets it: guarded, a hole where less is shown, the count asked (2).
-  3. The service makes notices for a tree's person under the policy (3), keeps them bounded, and listens:
-     a socket on Linux, a named pipe on Windows; who calls by the system's word; two requests (4, 5).
-  4. The app: a command run as the person - once, or kept running with the engine's notifier (6).
-  5. The beat's three counts and the endpoint's page (7). The judging children write no bytecode (8).
-  6. A test that needs root goes in a file of its own, with no skip; name it in your questions file and
-     the Table adds it to the gate's list and the workflow (do not change tools/ or .github/). The rig
-     gets a seventh part (9). What a system did not give, or you could not measure, is said, not guessed.
+What is asked (each by its ruling):
+  1. A-1: a caller gone before it is taken is a caller gone, never the road's failure; one instance of
+     ours always stands; the rig opens and closes the pipe once and reads the state after.
+  2. A-2 each notice's fate said; the notifier closed. A-3 each person's notices numbered on their own.
+  3. A-4: the road's counts in the beat and on the endpoint's page, counts alone; a caller's thread's
+     fault of any kind counted and said. No alarm from a count.
+  4. A-5 an answer under the policy in force when it is made; the page's words. A-6 a label only from
+     the watch's own feed. A-7 what was passed over at the first look counted and said.
+  5. A-8: the words; the three tests hold the thing itself; the rig's seventh part closes what it opened,
+     bounds its first read, and reads the pipe's own list (a machine's identifiers masked).
+  6. A-9: G-1 said once and counted; G-2 no owner's number in words; G-3 a label refuses every character
+     that shows nothing (the engine's list, held by a test); G-4 the watch's helper after a hard end on
+     Linux, read as root in a root-alone file already listed; G-5 the loop's pause said.
+  7. A-10: README's words of Q-2; the card's own button word; the app's line at a service started
+     again; the engine's own helpers without bytecode. The engine stays 0.19.0+r2.6 (not merged yet).
 
-Exit: gate green both ways as root; then GitHub's run of the commit. Hard limits: ASCII outside docs/; no
-real name, address, path, account or SID anywhere (a made-up one as the tests already hold); no exploit code
-or attack steps; nothing refuses, delays or blocks another program's act (rule 6); every wait and every
-read bounded; every tenant's data its own; no network call on the capture path (the road is local alone).
-Design questions go to the questions file, never answered locally. One commit: `landed: P4.5 ...` or
-`STOP: P4.5 ...`.
+Exit: gate green both ways as root; then GitHub's run of the commit. Hard limits as before: ASCII outside
+docs/; no real name, address, path, account or SID; no exploit code or attack steps; nothing refuses,
+delays or blocks another program's act (rule 6); every wait and read bounded; every tenant's data its own.
+tools/, .github/, packaging/ are the Table's. One commit: `landed: P4.5b ...` or `STOP: P4.5b ...`.
