@@ -132,6 +132,7 @@ system, in a child of that Python (PROTECTED_PROGRAM), which ends the feed whate
    - whether each has one at all too (F-3) - each as it was before. Where the program did not reach its close, a
    second program ends the feed from its state and the rig says what was left."""
 
+import calendar
 import hashlib
 import http.server
 import json
@@ -1430,6 +1431,97 @@ def first_line(stream, bound):
     return got[0].strip() if got else ""
 
 
+WATCH_BOUND = 120              # P4.5c: seconds the watch the service now runs is waited for, before the stand-in
+JSON_MOST = 4 << 20            # P4.5c: the bytes of the engine's state, its owners' file and the service's file read
+
+
+def json_file(path, most=JSON_MOST):
+    """A JSON object read from a file within a bound, or None (not there, past its bound, not of its form)."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(most + 1)
+        got = json.loads(data.decode("ascii")) if len(data) <= most else None
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def instant(text):
+    """Seconds of the wall's clock of a time as the engine and the agent write it (ISO UTC, a fraction, Z), or None."""
+    found = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{1,6})?Z", text) if isinstance(text, str) else None
+    if found is None:
+        return None
+    return calendar.timegm(time.strptime(found.group(1), "%Y-%m-%dT%H:%M:%S")) + float(found.group(2) or 0)
+
+
+def watch_ready(state, service_said, said_word, in_force, now, stale=30):
+    """P4.5c (HANDOFF item 1): whether the stand-in may be started - (good, words). Good where the engine's own state
+    is the watch the service now runs (its pid the service's child's, the service saying it runs), not ended, its
+    heartbeat fresh (within the state's own staleness), started before now, a round done since its start; and the
+    endpoint's said policy the one in force. Words: what was read, nothing of a path."""
+    if not isinstance(state, dict):
+        return False, "the engine's state was not read"
+    host = state.get("host") if isinstance(state.get("host"), dict) else {}
+    pid, child = state.get("pid"), (service_said or {}).get("pid")
+    started, beat = instant(state.get("started")), instant(state.get("heartbeat"))
+    limit = state.get("stale_after_seconds") if isinstance(state.get("stale_after_seconds"), (int, float)) else stale
+    checks = [("the service's own child", isinstance(pid, int) and pid == child
+               and (service_said or {}).get("engine") == "running"),
+              ("not ended", not state.get("finished")),
+              ("its heartbeat fresh", beat is not None and 0 <= now - beat <= limit),
+              ("started before now", started is not None and started < now),
+              ("a round done since its start", isinstance(host.get("applied"), int) and host["applied"] >= 1),
+              ("the endpoint's said policy the one in force", bool(said_word) and said_word == in_force)]
+    words = ("the watch pid %s (the service's child: pid %s) of run %s, started %s, rounds done %s, its heartbeat %s; "
+             "the endpoint says %s, in force %s: %s" % (
+                 pid, child, state.get("run"), state.get("started"), host.get("applied"),
+                 "%d s old" % (now - beat) if beat is not None else "not read", said_word, in_force,
+                 "; ".join("%s %s" % (what, "yes" if ok else "NO") for what, ok in checks)))
+    return all(ok for _what, ok in checks), words
+
+
+def why_no_notice(state, owners, stand_pid, began, counts):
+    """P4.5c (HANDOFF item 2): why no notice came, from the engine's own state, its owners' file and the service's
+    counts - the watch's run, start and rounds; its trees and its findings by rule; for the stand-in's process whether
+    a tree holds it, as what, whether as history, whether it began before the watch; whether its owner is a person,
+    the system's, or unread; the counts made, policy, nobody, before. No path, no account's identifier, no name of a
+    machine: a tree's program's name alone, and an owner by its kind."""
+    if not isinstance(state, dict):
+        return "the engine's state was not read; the service's counts: %s" % counts_said(counts)
+    host = state.get("host") if isinstance(state.get("host"), dict) else {}
+    trees = [t for t in host.get("trees") or () if isinstance(t, dict)]
+    rules = {}
+    for f in host.get("findings") or ():
+        if isinstance(f, dict):
+            rules[str(f.get("rule_id"))] = rules.get(str(f.get("rule_id")), 0) + 1
+    mine = [t for t in trees if t.get("pid") == stand_pid]
+    started = instant(state.get("started"))
+    held = []
+    for t in mine:
+        held.append("a tree of %s as %s, history %s, first seen in round %s, a candidate from round %s, benign %s" % (
+            t.get("image"), t.get("class"), t.get("history"), t.get("first_round"), t.get("candidate_round"),
+            t.get("benign")))
+    owner = "no entry"
+    for word, entry in ((owners or {}).get("trees") or {}).items():
+        if isinstance(word, str) and word.startswith("%s:" % stand_pid) and isinstance(entry, dict):
+            owner = "a person" if entry.get("owner") else {"system": "the system's", "unread": "unread"}.get(
+                entry.get("none"), "not of its form")
+    order = ("not known" if started is None or began is None else
+             "before the watch's start" if began < started else "after the watch's start")
+    return ("the watch of run %s, started %s, rounds done %s; its trees: %d; its findings by rule: %s; the stand-in "
+            "(pid %s) began %s; %s; its owner, by the watch's own file: %s; the service's counts: %s" % (
+                state.get("run"), state.get("started"), host.get("applied"), len(trees),
+                ", ".join("%s %d" % kv for kv in sorted(rules.items())) or "none", stand_pid, order,
+                "; ".join(held) or "no tree holds it", owner, counts_said(counts)))
+
+
+def counts_said(counts):
+    if not isinstance(counts, dict):
+        return "not said"
+    return "made %s, policy %s, nobody %s, before %s" % tuple(counts.get(k) for k in ("made", "policy", "nobody",
+                                                                                     "before"))
+
+
 def seventh_part(s, tenant, name, top, say, run):
     """ADR-0015 decision 9 (P4.5): the service as the system's own, read by the rig's own user standing for the person:
     the pipe and its owner as the app reads it, the state, `app status` once, and a notice of a stand-in tree of that
@@ -1450,7 +1542,21 @@ def seventh_part(s, tenant, name, top, say, run):
     say("app status, once, as the runner's own user: answered (0), the state said",
         "exit %d: %s %s" % (code, " ; ".join(out.splitlines()), err.strip()[-300:]),
         code == 0 and "the service runs since" in out)
-    listener, stand, talked, stop = None, None, [], threading.Event()
+    from raqib2 import agent, service as endpoint_service
+    home = os.path.join(os.environ.get("ProgramData", ""), "Raqib2")   # the installed service's state
+    end, ready, words_ = time.monotonic() + WATCH_BOUND, False, ""
+    while True:   # P4.5c (item 1): the stand-in only once the watch the service now runs has begun and looked
+        said = (s.policy_states(tenant, [name]).get(name) or {})
+        ready, words_ = watch_ready(json_file(endpoint_service.engine_state(home)),
+                                    json_file(os.path.join(home, agent.SERVICE)),
+                                    (said.get("said") or {}).get("word"), said.get("word"), time.time())
+        if ready or time.monotonic() >= end:
+            break
+        time.sleep(2)
+    say("before the stand-in, within %d s: the watch the service now runs, not ended, its heartbeat fresh, started "
+        "before now, a round done since; the endpoint's said policy the one in force (else said, and the part goes "
+        "on)" % WATCH_BOUND, words_, ready)
+    listener, stand, talked, stop, began = None, None, [], threading.Event(), None
 
     def accept():
         while not stop.is_set():
@@ -1465,6 +1571,7 @@ def seventh_part(s, tenant, name, top, say, run):
         listener.listen(4)
         listener.settimeout(1)
         threading.Thread(target=accept, daemon=True).start()
+        began = time.time()
         stand = subprocess.Popen([python, "-I", "-c", STAND_IN, str(listener.getsockname()[1])], cwd=top,
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         first = first_line(stand.stdout, FIRST_BOUND)
@@ -1481,6 +1588,11 @@ def seventh_part(s, tenant, name, top, say, run):
         say("within %d s, app status says a notice of a new tree for the runner's own user, and no line holds a path"
             % NOTICE_BOUND, " ; ".join(new) if new else "NONE: %s" % " ; ".join(out.splitlines()[-6:]),
             bool(new) and not pathy)
+        if not new:   # P4.5c (item 2): why, from the engine's own state and the service's counts
+            say("why no notice came, from the engine's own state, its file of owners and the service's counts",
+                why_no_notice(json_file(endpoint_service.engine_state(home)),
+                              json_file(endpoint_service.owners_path(home)), stand.pid, began,
+                              s.notices_said(tenant, name)), True)   # said; the reading above is the one not met
         end, counts = time.monotonic() + POLICY_BOUND, None
         while time.monotonic() < end:
             counts = s.notices_said(tenant, name)

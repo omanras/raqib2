@@ -534,3 +534,45 @@ def test_p45b_the_rig_s_seventh_part_reads_the_pipe_s_own_list_and_its_first_lin
             return "late\n"
     assert windows_rig.first_line(io.StringIO("standing 7\n"), 5) == "standing 7"
     assert windows_rig.first_line(Never(), 0.2) == ""
+
+
+def test_p45c_the_seventh_part_waits_for_the_watch_the_service_now_runs_and_says_why_no_notice_came():
+    """P4.5c (HANDOFF items 1 to 3): the readiness the part waits for, and its words of why no notice came, read from
+    stand-ins of the engine's state, its owners' file, the service's file and its counts; nothing of a path, an
+    account's identifier or a machine's name in what is said."""
+    import windows_rig
+    now = windows_rig.instant("2026-12-03T10:01:00.000Z")
+    state = {"pid": 4242, "run": "2026-12-03T10:00:00.000Z-4242", "started": "2026-12-03T10:00:00.000Z",
+             "heartbeat": "2026-12-03T10:00:55.000Z", "stale_after_seconds": 30, "finished": False,
+             "host": {"applied": 3, "trees": [
+                 {"pid": 77, "image": "python.exe", "class": "candidate", "history": True, "first_round": 1,
+                  "candidate_round": 1, "benign": False, "exe": "C:\\Users\\user\\python.exe", "cwd": "C:\\x"},
+                 {"pid": 9, "image": "agent.exe", "class": "candidate", "history": False}],
+                 "findings": [{"rule_id": "NEW-AGENT-UNKNOWN"}, {"rule_id": "NEW-AGENT-UNKNOWN"}, {"rule_id": "X"}]}}
+    service_said = {"pid": 4242, "engine": "running"}
+    good, words = windows_rig.watch_ready(state, service_said, "p3-aaaaaaaaaaaa", "p3-aaaaaaaaaaaa", now)
+    assert good and "rounds done 3" in words and "its heartbeat 5 s old" in words and " NO" not in words
+    for change, what in (({"pid": 1}, "the service's own child NO"), ({"finished": True}, "not ended NO"),
+                         ({"heartbeat": "2026-12-03T09:59:00.000Z"}, "its heartbeat fresh NO"),
+                         ({"started": "2026-12-03T10:02:00.000Z"}, "started before now NO"),
+                         ({"host": {"applied": 0}}, "a round done since its start NO")):
+        got, said = windows_rig.watch_ready(dict(state, **change), service_said, "p3-a", "p3-a", now)
+        assert not got and what in said, change
+    assert not windows_rig.watch_ready(state, dict(service_said, engine="not running"), "p3-a", "p3-a", now)[0]
+    assert not windows_rig.watch_ready(state, service_said, "p2-b", "p3-a", now)[0]
+    assert windows_rig.watch_ready(None, service_said, "p3-a", "p3-a", now) == (False, "the engine's state was not read")
+    owners = {"v": 1, "run": state["run"], "trees": {
+        "77:python.exe:2026-12-03T09:59:59.000000Z": {"owner": "sid:S-1-5-21-1000000001-1000000002-1000000003-1001"},
+        "9:agent.exe:-": {"none": "system"}}}
+    counts = {"made": 2, "policy": 0, "nobody": 0, "before": 0, "since": "s", "at": "t"}
+    words = windows_rig.why_no_notice(state, owners, 77, windows_rig.instant("2026-12-03T09:59:59.000Z"), counts)
+    assert "rounds done 3" in words and "its trees: 2" in words and "NEW-AGENT-UNKNOWN 2, X 1" in words
+    assert "began before the watch's start" in words and "as candidate, history True, first seen in round 1" in words
+    assert "its owner, by the watch's own file: a person" in words and "made 2, policy 0, nobody 0, before 0" in words
+    assert "S-1-5-21" not in words and "Users" not in words and "C:" not in words   # no identifier, no path
+    words = windows_rig.why_no_notice(state, owners, 9, now, counts)
+    assert "the system's" in words and "after the watch's start" in words
+    words = windows_rig.why_no_notice(state, {}, 55, None, None)
+    assert "no tree holds it" in words and "no entry" in words and "began not known" in words and "not said" in words
+    assert windows_rig.why_no_notice(None, None, 1, None, counts).startswith("the engine's state was not read")
+    assert windows_rig.instant("not a time") is None and windows_rig.json_file("no such file here") is None
