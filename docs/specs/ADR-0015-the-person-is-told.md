@@ -167,3 +167,36 @@ what follows before the merge; its fixes are read with the next task's review.
   pipe; a second person on Windows; a notice seen on a real desktop of either system; a machine with many people
   signed in; a caller gone before the connect on a real machine; the unit's folder for the socket under a real
   systemd.
+
+## Amendment C (the Table, 2026-12-08) - what P4.6 builds
+
+Ruled under D-17; each is the commander's to overrule.
+
+- C-0 (the order). The packages (deb, rpm) are a task of their own, after this one. This one closes what 0.22.0
+  left open in the engine and the service, and starts the status command at sign-in.
+- C-1 (the reaches' rules on the watch's own feed alone: B-2). The engine judges the rules of a protected
+  place's reach only on what came from the watch's own feed of reaches. A line of a tree's own feed - a file in
+  the person's own space - that holds what those rules match is not judged by them: it is counted, and said in a
+  note of its own with the count and nothing of the line, never a finding of a reach. Whether such a line should
+  be a finding of its own kind is not ruled here; it is said among what is not judged. The engine becomes
+  0.19.0+r2.7; its own tests hold both sides.
+- C-2 (what B-2 carried). A road that failed for a reason other than a caller gone is tried again at each tick
+  while the callers' instances drain, within the bounds it has. The count of an asking's repeats is in the
+  watch's state as well as its last note. The look for what is left of the watch's own group on Linux is made
+  after every end of the watch, not a hard end alone; what was found and ended is said.
+- C-3 (the start at sign-in). The agent's install writes one entry that starts `raqib2 status --keep` as the
+  person at sign-in, and its uninstall takes it away: on Linux a desktop entry in the system's own autostart
+  folder, root's and not writable by another; on Windows one value under the machine's own Run key, its command
+  whole and quoted, naming the bundle's own interpreter without a console window and the bundle's app. The
+  install says the entry it wrote; the uninstall says it took it away, or that it was not there. A person can
+  end the command; nothing brings it back before the next sign-in, and that is said. Whether it starts at sign-
+  in is the installer's choice in this number (a flag to leave it out); from the console later (D-20).
+- C-4 (the icon). On Windows the kept command shows the engine's own tray icon where the session has one: its
+  tip says the state in a line; its menu shows the state, the last notices, and ends the command. Under a policy
+  that shows none the icon is there and says the one fixed line (O-6's careful side: no hidden mode). Where the
+  session gives no tray the command goes on without one and says so. On Linux there is no icon in this number:
+  no one way serves the desktops, and that is said.
+- C-5 (measured, and not). To be read on GitHub's Linux as root: the entry written by the install and taken away
+  by the uninstall, as the installers' tests already read the unit. On GitHub's Windows by the rig: the Run
+  value as the system holds it - whole, quoted - and gone after the uninstall. Not measured: a real sign-in on
+  either system, the icon seen, a notice seen; they wait for a machine with a desktop.
