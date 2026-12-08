@@ -691,27 +691,38 @@ lines - JSON (`application/x-ndjson`) or CEF's text (`text/plain; charset=us-asc
 path given in its address. A receiver's address is judged as a collector's is, with a path of letters, digits and
 `. _ ~ -` (no `.` or `..` part) and no query, name-and-password or fragment: no credential is ever in an address. Its
 secret is sent as `Authorization: Bearer`, sealed as the collector's token is, never shown again, never in a log, the
-record or words kept. Any 2xx moves the marks; 400, 413, 415 or 422 is a refusal of the batch for its form: sent one
-by one and what is refused set aside, as today; anything else is the output's failure, as ADR-0011 rules for both
-kinds and every form. TLS is checked against the system's store or the organisation's own certificates; nothing turns
+record or words kept; whatever of a secret a destination says back - whole, or cut by a read's bound or a cut of its
+words - is taken out before the words are cut and after (Amendment A-1). Any 2xx moves the marks; 400, 413 or 422 is a
+refusal of a line for its form: a batch so refused is sent one by one and a line refused alone is set aside, as today;
+415 and any other answer are the output's failure, and so is a batch sent one by one of which no line is taken - no
+mark moves and nothing is set aside (A-3) - as ADR-0011 rules for both kinds and every form. A change of the address
+(its name, port or path), of the kind of destination or of the trust is taken only with the token or the secret
+entered again in the same act - the collector's too: a secret is never sent where it was not entered for (A-4). TLS is checked against the system's store or the organisation's own certificates; nothing turns
 the check off. Syslog is not built: it gives no word that a line was taken.
 
 Three streams leave, each in its own order, merged by the server's time: the alarm lines and breaks, the server's own
 findings, and the administrators' record - each line's order, when, who, what, its digest and the digest before it,
 never its chained line (which names the store's own number of the organisation), so that a break in what was
-received can be seen outside the console. Every line in every form carries a key that stays the same, its stream and
-its order number (`alarm:12`, `finding:3`, `record:7`): a line may arrive twice, and a receiver drops a line whose key
-it holds. No pass of sending writes a record line. A change of the output's address, form, kind of destination or path,
-or its turning off, is kept with the destination before it (its secret sealed) and first sent, as its own record line
-in the form before, to that destination by the timer's next pass, in one call within the call's one bound; then the
-change takes effect - nothing leaves by the new settings before. Where the destination before did not take it, an
-alarm of the server's own (`output change not told`) says so, and leaves by the output as it is now. A second such
-change while one waits is refused with words (409). What was not read, what was cut, the characters replaced and the
-lines sent as a Base Event are counted on the page, never as a failure.
+received can be seen outside the console. In OCSF and CEF every line carries a key that stays the same, its stream and
+its order number (`alarm:12`, `finding:3`, `record:7`; OCSF's `unmapped.raqib2.key`, CEF's `externalId`); the present
+form carries in its place, as before, its stream (`raqib2`: alarm, finding or record) and its order number (`seq`). A
+line may arrive twice, and a receiver drops a line whose key it holds. No pass of sending writes a record line but one:
+the answer to a trial a person asked, its one line (ADR-0011 A-5). A change of the output's address, form, kind of
+destination, path or trust, or its turning off, is kept with the destination before it (its secret sealed) and first
+sent, as its own record line in the form before, to that destination in one call within the call's one bound, at the
+server timer's next pass for that organisation - a tick every 30 seconds, and a pass may wait behind others (at most
+8 at once); no time is promised beyond that. Until then nothing leaves by the new settings, a trial among it (asking
+one is refused in words), and turning the output off or another change of its destination is refused (409). Then the
+change takes effect, whether or not it was taken; where the destination before did not take it, an alarm of the
+server's own (`output change not told`) says so, and leaves by the output as it is now. A new secret and a collector's
+own index, source and source type are not told first. What was not read, what was cut, the characters replaced and
+the lines sent as a Base Event are counted on the page, never as a failure, since the output was turned on or its
+form last changed, and the page says since when.
 
 The reader (`raqib2/server/forms.py`, `read()`) takes from a kept line only the keys the engine's contract names
 (`raqib.event` KEYS, PARTS, TYPES), each only where the engine's own check of its type takes it (and, for `kind` and
-`severity`, one of the engine's own words). A key of another type, or one the line's kind requires and lacks, is left
+`severity`, one of the engine's own words; for `time`, the console's one written form in ASCII digits alone, as the
+console reads it - A-5; every form frames a line at a collector by that time, else the receipt's - A-7). A key of another type, or one the line's kind requires and lacks, is left
 out and named among what was not read - never sent as empty, nought or a made-up value. A line that is no JSON object,
 or came as its digest alone, has nothing read (`line`).
 
@@ -778,8 +789,13 @@ labelled `cs1` techniques (as declared, comma-joined, or "declared none"; absent
 `cs3` digest (finds the whole line on the console: CEF does not carry it), `cs4` event id, `cs5` break, `cs6` digest
 before (the record), `cn1` replaced, `cn2` cut. The header's fields escape `\` and `|`, the extension's values `\` and
 `=`, by the form's own rules; every control (a newline and a carriage return among them) and every character outside
-ASCII is replaced by `?` and counted; each value is cut at its bound and each line at 16 KiB, the free texts first,
-what is cut ending `...[cut]` and counted.
+ASCII is replaced by `?` and counted; each value is bounded after its escapes, never cut inside one, and each line at
+16 KiB, the free texts first, what is cut ending `...[cut]` and counted (A-6). The bounds of `dvchost` (100) and
+`deviceExternalId` (255) are the form's dictionary's as known here, not checked against its document. A whole number
+(`spid`; OCSF's `evidences[].process.pid` and `metadata.sequence`) is sent only within the forms' range (0 to
+2147483647, integer_t and CEF's Integer as known here); past it, a line's key is left out and named as not read. Every
+kind the engine's contract names has its fixed name; a kind this console has no name for is sent as "a kept line of a
+kind this console has no name for", `kind` named as not read and counted - no kind stops an output (A-9).
 
 Measured here on SQLite and PostgreSQL, with the collector's and a receiver's stand of the tests' own over TLS on the
 loopback (`tests/test_forms.py`, `tests/test_output.py`): each form's grammar read back by parsers of the standard

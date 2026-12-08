@@ -58,7 +58,8 @@ TRUST_CERTIFICATES = 16    # decision 1: the certificates a trust given may hold
 SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial",   # our names
                "record": "raqib2:record",   # ADR-0019 decision 6: the record's lines, in the present form
                store.FORM_OCSF: "raqib2:ocsf", store.FORM_CEF: "raqib2:cef"}   # and every line of the new forms
-RECEIVER_EVENT_CODES = (400, 413, 415, 422)   # ADR-0019 decision 7: a receiver's refusal of a batch for its form
+RECEIVER_EVENT_CODES = (400, 413, 422)   # ADR-0019 decision 7, A-3: a receiver's refusal of a line for its form
+#                                          (415 and every other refusal are the destination's: the output's failure)
 CONTENT_TYPES = {store.FORM_PRESENT: "application/x-ndjson", store.FORM_OCSF: "application/x-ndjson",
                  store.FORM_CEF: "text/plain; charset=us-ascii"}   # decision 7: a receiver's lines, by form
 OWNER = "@output"          # A-5: a sealed token's owner beside its tenant - a name no account can have (no @)
@@ -255,6 +256,24 @@ def plain(text, most=SAID_MOST):
     return "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in str(text)[:most])
 
 
+def unsaid(text, secret):
+    """ADR-0019 A-1: words of another's with a destination's secret taken out - each whole saying of it, and an end
+    that is a beginning of it (where the words were cut there, by a read's bound or by a cut of words)."""
+    if not secret or text is None:
+        return text
+    text = text.replace(secret, words.OUTPUT_TOKEN_WORD)   # its words hold a space, which no secret holds
+    for k in range(min(len(secret) - 1, len(text)), 0, -1):
+        if text.endswith(secret[:k]):
+            return text[:-k]
+    return text
+
+
+def said_of(text, secret, most):
+    """ADR-0019 A-1: words of another's made plain and bounded, the secret taken out before the cut, and an end the
+    cut left that is a beginning of it taken out after: no whole or part of it at the cut, wherever it was said."""
+    return unsaid(plain(unsaid(str(text), secret), most), secret)
+
+
 def seconds_of(at):
     """The collector's time: seconds since 1970, with its fraction, of a time in the one written form."""
     return store.millis(at) / 1000.0
@@ -306,7 +325,8 @@ def alarm_event(line_row, host, output_row):
         body["broken"], body["reason"] = line_row["broken"], line_row["reason"]
     own = body["line"].get("time") if isinstance(body["line"], dict) else None
     out = _framed(body, "alarm", host, output_row)
-    out["time"] = seconds_of(own if isinstance(own, str) and event.instant(own) else line_row["received"])
+    out["time"] = seconds_of(own if isinstance(own, str) and store.TIME_FORM.match(own) and event.instant(own)
+                             else line_row["received"])   # ADR-0019 A-5: the console's one form, ASCII digits alone
     return out
 
 
@@ -361,8 +381,7 @@ def made(which, row, host, output_row):
     else:
         body, counts = (forms.cef_alarm(row, host) if which == 0 else forms.cef_finding(row, host) if which == 1
                         else forms.cef_record(row))
-        own = row.get("received") if which == 0 else row.get("at")
-        seconds = seconds_of(own)
+        seconds = seconds_of(forms.line_time(row) if which == 0 else row["at"])   # A-7: one framing time
     if output_row["kind"] == store.KIND_RECEIVER:
         return (encoded(body) if form == store.FORM_OCSF else body.encode("ascii")), counts
     framed = _framed(body, form, host if which != 2 else None, output_row)
@@ -464,10 +483,11 @@ def https_post(host, port, context, path, body, headers, address=None, deadline=
                 pass
 
 
-def answer_judged(status, data):
+def answer_judged(status, data, secret=None):
     """Decision 5 and A-1: success is 200 with the collector's code 0, and nothing else. A 400 for what an event is
     (REFUSED_CODES) is the event's ("event"); the index refused is the setting's; anything else the output's
-    ("failure"). (kind, words) - kind "ok", "event" or "failure"."""
+    ("failure"). (kind, words) - kind "ok", "event" or "failure". ADR-0019 A-1: the secret is taken out of each part
+    of the collector's words before it is cut (said_of)."""
     try:
         said = json.loads(data[:ANSWER_MOST].decode("utf-8"))
     except Exception:
@@ -476,8 +496,8 @@ def answer_judged(status, data):
     code = said.get("code")
     if status == 200 and code == 0 and not isinstance(code, bool):
         return "ok", None
-    text = plain(said.get("text", ""), ANSWER_MOST) if "text" in said else None
-    told = words.output_answered(status, text, plain(code, 12) if code is not None else None)
+    text = said_of(said.get("text", ""), secret, ANSWER_MOST) if "text" in said else None
+    told = words.output_answered(status, text, said_of(code, secret, 12) if code is not None else None)
     if status == 400 and code == INDEX_CODE:
         return "failure", words.OUTPUT_INDEX_REFUSED + "; " + told
     if status == 400 and code in REFUSED_CODES:
@@ -487,11 +507,12 @@ def answer_judged(status, data):
     return "failure", told
 
 
-def receiver_answer_judged(status, data):
-    """ADR-0019 decision 7: a receiver's answer - any success (2xx) moves the marks; a refusal of the batch for its
-    form (RECEIVER_EVENT_CODES) is the event's, sent one by one and set aside as a collector's is; anything else the
-    output's failure. Its words are its own, plain and bounded."""
-    told = words.output_receiver_answered(status, plain(data[:SAID_MOST].decode("utf-8", "replace")) or None)
+def receiver_answer_judged(status, data, secret=None):
+    """ADR-0019 decision 7: a receiver's answer - any success (2xx) moves the marks; a refusal of a line for its form
+    (RECEIVER_EVENT_CODES; A-3: never 415, which is the destination's) is the line's, sent one by one and set aside as
+    a collector's is; anything else the output's failure. Its words are its own, plain and bounded, the secret taken
+    out before the cut and after it (A-1)."""
+    told = words.output_receiver_answered(status, said_of(data.decode("utf-8", "replace"), secret, SAID_MOST) or None)
     if 200 <= status < 300:
         return "ok", None
     if status in RECEIVER_EVENT_CODES:
@@ -522,8 +543,8 @@ class Sender:
         ("failure", words) for a fault - its kind - or an address refused. A-5: the token's text is taken out of
         every word kept."""
         kind, said = self._send(events)
-        if said is not None:
-            said = said.replace(self.token, words.OUTPUT_TOKEN_WORD)[:SAID_MOST * 2]
+        if said is not None:   # ADR-0019 A-1: out before the cut, and an end the cut left that begins it out after
+            said = said_of(said, self.token, SAID_MOST * 2)
         return kind, said
 
     def _send(self, events):
@@ -554,7 +575,8 @@ class Sender:
             return "failure", words.output_fault("TLS", type(exc).__name__)
         except (OSError, http.client.HTTPException, ValueError) as exc:
             return "failure", words.output_fault("connection", type(exc).__name__)
-        return (answer_judged if self.kind == store.KIND_COLLECTOR else receiver_answer_judged)(status, data)
+        return (answer_judged if self.kind == store.KIND_COLLECTOR else receiver_answer_judged)(status, data,
+                                                                                               self.token)
 
 
 # --- decisions 4 and 5, A-1, A-2, A-7: the timer's sending ---------------------------------------------------
@@ -655,11 +677,11 @@ class Outputs:
 
     def batches(self, tenant, asides):
         row = self.store.output(tenant)
-        if row is not None and row["trial_asked"] is not None:
-            self.trial(tenant, row)
+        if row is not None and row["told"] is not None:   # ADR-0019 decision 6, A-2: the destination before, first -
+            self.tell(tenant, row)                        # before a trial too: nothing goes by the new before
             row = self.store.output(tenant)
-        if row is not None and row["told"] is not None:   # ADR-0019 decision 6: the destination before, first
-            self.tell(tenant, row)
+        if row is not None and row["trial_asked"] is not None and row["told"] is None:
+            self.trial(tenant, row)
         begun, sent = time.monotonic(), 0
         for n in range(PASS_BATCHES):
             if self.stop.is_set() or (n and time.monotonic() - begun > PASS_SECONDS):
@@ -702,7 +724,7 @@ class Outputs:
         event is taken; from it on, the marks move once, at the batch's end (or before a failure), in the same write
         as the finding that says them, written first. The count done, or None where the pass ends (a failure of the
         output, or set anew)."""
-        done, marks, start = 0, list(marks), None
+        done, marks, start, taken = 0, list(marks), None, 0
         asides = asides if asides is not None else []
         carried = []   # ADR-0019 decision 9: the counts of what was taken, moved with the marks that pass it
         for which, seq, line, counts in batch:
@@ -719,12 +741,18 @@ class Outputs:
                 start = tuple(marks) if start is None else start
             else:
                 carried.append(counts)
+                taken += 1
             if start is None:
                 if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings,
                                               counts=summed(carried)):
                     return None
                 carried = []
             marks, done = to, done + 1
+        if len(batch) > 1 and not taken:   # ADR-0019 A-3: a destination that takes no line of a batch is failing,
+            what, seq, told = asides[0]     # not fed lines each at fault: no mark moves, nothing is set aside
+            del asides[:]
+            self.store.output_failed(tenant, words.output_all_refused(len(batch), told), self.clock())
+            return None
         if start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
             return None
         return done

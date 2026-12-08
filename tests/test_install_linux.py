@@ -1807,3 +1807,26 @@ def test_an_interrupt_before_the_store_s_move_ended_well_puts_the_code_before_ba
 def _set_form(url, version):
     """The store's form written by hand, as one who holds the database could (sfx.tamper)."""
     sfx.tamper(url, lambda st: st.update(st.SCHEMA).values(version=version))
+
+
+def test_an_end_with_the_service_stopped_for_the_move_and_not_started_again_says_so_in_words():
+    """ADR-0019 A-10 (G-7): an end of the installer after the service was stopped for the store's move and before
+    the move began, or after the move ended well and before the start, says in words that the service is stopped and
+    how to start it. Under a root of a test no service is stopped (no systemctl is called), so the function the EXIT
+    trap runs is run here by itself with each state, and its place in the script is read."""
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        text = handle.read()
+    body = re.search(r"^ended_stopped\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    for stopped, restarted, said, speaks in (("1", "", "", True), ("1", "1", "", False), ("", "", "", False),
+                                             ("1", "", "1", False)):
+        script = body + "venv=/opt/raqib2/server stopped=%s restarted=%s said_stopped=%s\nended_stopped\n" % (
+            stopped, restarted, said)
+        got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0 and ("raqib2-server.service stopped for the store's move and not started again: "
+                                        "it is stopped now" in got.stderr) is speaks, (stopped, restarted, said)
+    assert "ended_back; ended_stopped;" in text   # the EXIT trap runs it, after the code before is put back
+    stop, moving, ended, restart = (text.index("        stopped=1\n"), text.index('then moving=1; fi'),
+                                    text.index('if [ "$moved" = 0 ]; then moving=""; fi'),
+                                    text.index("        restarted=1"))
+    assert stop < moving < ended < restart   # both windows lie between the stop and the start again
+    assert text.index("system systemctl restart raqib2-server.service") < restart

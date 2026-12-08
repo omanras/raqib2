@@ -766,6 +766,9 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         elif function in ("installation_line", "installation_alarm", "endpoints_counted"):   # ADR-0013: the one
             assert (method, first) in {("record_add", "alone"), ("console_finding", "alone"),   # organisation's, or
                                        ("alarms", "alone"), ("alarms", "customer")}, (function, method)   # each's own
+        elif function in ("provider_report_asked", "provider_daily_written") and first == "customer":   # ADR-0018
+            # decision 6 (T-7), ADR-0019 A-10 (G-2): a line a day in each customer read, and the ones a fault left
+            assert method == "record_daily", (function, method)
         elif function == "provider_report_asked" and first == "customer":   # ADR-0018 decision 6: T-7, a line a
             assert method == "record_daily", (function, method)               # day in each customer read
         elif function == "provider_page" and first == "new":

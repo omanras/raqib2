@@ -563,6 +563,9 @@ class Console:
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.outputs = output.Outputs(s, self.output_token, lambda: now(),   # ADR-0011: the timer's sending
                                       private_ok=self.output_private_ok)
+        # ADR-0019 A-10 (G-2): the daily lines of a provider's reading not written for a fault, written at the next
+        # reading (held here, in this process: a stop of the server loses them - said)
+        self.provider_unwritten, self.provider_unwritten_lock = [], threading.Lock()
         # ADR-0012 decision 4, A-1: the engine's judging of a policy - a child process, one at a time, bounded; a
         # folder of its act not removed is said in the log (A-5)
         self.judge = policy.Judge(left=lambda path, said: LOG.error(words.LOG_POLICY_FOLDER_LEFT, path, said),
@@ -1782,6 +1785,9 @@ class Console:
                                         probe=True)   # A-6: an operator's reading, under the hour's bound
         if refused:
             return None, refused, 429
+        left = self.provider_daily_written()   # A-10 (G-2): what a fault left unwritten, first
+        if left:
+            return None, left, 503
         busy = self.makings.start(PROVIDER_MAKER)
         if busy:
             return None, busy, 503
@@ -1800,13 +1806,33 @@ class Console:
                 return None, words.REPORT_FAULT, 503
             if refused:
                 return None, refused, 429
-            for customer in got["read"]:   # T-7: in each customer's own record, one line a day of each operator
-                self.store.record_daily(customer, seat.account, words.record_provider_read(seat.operator,
-                                                                                           span.said()), at,
-                                        words.PROVIDER_READ)
         except store.StoreError:
             return None, words.REPORT_FAULT, 503
+        lines = [(customer, seat.account, words.record_provider_read(seat.operator, span.said()), at)
+                 for customer in got["read"]]   # T-7: in each customer's own record, one line a day of each operator
+        with self.provider_unwritten_lock:
+            self.provider_unwritten.extend(lines)
+        left = self.provider_daily_written()
+        if left:   # A-10 (G-2): a fault partway, said; the report is not shown until every line is written
+            return None, left, 503
         return got, None, 200
+
+    def provider_daily_written(self):
+        """ADR-0019 A-10 (G-2): the daily lines of the provider's readings that wait, each written in its customer's own
+        record (record_daily: once a day of each operator); at a fault the rest wait for the next reading. None where
+        none waits; else the page's words."""
+        with self.provider_unwritten_lock:
+            waiting = list(self.provider_unwritten)
+            for n, (customer, account, what, at) in enumerate(waiting):
+                try:
+                    self.store.record_daily(customer, account, what, at, words.PROVIDER_READ)
+                except store.StoreError:
+                    LOG.error("a line of the provider's reading was not written in a customer's record: a fault of the "
+                              "kind StoreError; it is written at the next reading")
+                    self.provider_unwritten[:] = waiting[n:]
+                    return words.provider_daily_unwritten(n, len(waiting))
+            self.provider_unwritten[:] = []
+        return None
 
     def provider_report_values(self, params):
         held = self.store.provider_time()
@@ -2149,11 +2175,17 @@ class Console:
                     message, tone, status = words.OUTPUT_TRIAL_NONE, "alarm", 400
                 elif refused:
                     message, tone, status = refused[0], "alarm", refused[1]
-                elif self.store.output_trial_ask(seat.tenant, now(), (seat.account, words.record_output(
-                        [words.RECORD_TRIAL_ASKED]))):
-                    message = words.OUTPUT_TRIAL_ASKED
                 else:
-                    message, tone, status = words.OUTPUT_TRIAL_WAITS, "alarm", 409
+                    try:
+                        asked = self.store.output_trial_ask(seat.tenant, now(), (seat.account, words.record_output(
+                            [words.RECORD_TRIAL_ASKED])))
+                    except store.Waits:   # ADR-0019 A-2: no trial while a change is being told
+                        message, tone, status = words.OUTPUT_TRIAL_TOLD, "alarm", 409
+                    else:
+                        if asked:
+                            message = words.OUTPUT_TRIAL_ASKED
+                        else:
+                            message, tone, status = words.OUTPUT_TRIAL_WAITS, "alarm", 409
             elif act != "set":
                 raise HTTPException(400)
             elif self.sealer is None:
@@ -2174,6 +2206,8 @@ class Console:
                             message = words.OUTPUT_SET
                         except store.Waits:   # ADR-0019 decision 6: one change of the destination told at a time
                             message, tone, status = words.OUTPUT_WAITS_TOLD, "alarm", 409
+                        except store.SecretNeeded:   # ADR-0019 A-4: a secret goes only where it was entered for
+                            message, tone, status = words.OUTPUT_SECRET_AGAIN, "alarm", 400
         row = self.store.output(seat.tenant)
         return self.page("output.html", seat, "output", status, row=output_shown(row), may=may,
                          sealed=self.sealer is not None, message=message, tone=tone, forms=store.OUTPUT_FORMS,
@@ -3525,7 +3559,7 @@ def output_shown(row):
             "form": row["form"], "kind": row["kind"], "path": row["path"] or "",
             "form_said": words.FORM_WORDS[row["form"]], "kind_said": words.KIND_WORDS[row["kind"]],
             "told_seq": row["told_seq"], "told_at": row["told_at"], "told_answer": row["told_answer"] or "",
-            "counted": words.output_counted(*(row[k] for k in store.OUTPUT_COUNTS))}
+            "counted": words.output_counted(*(row[k] for k in store.OUTPUT_COUNTS), since=row["counted_since"])}
 
 
 def finding_shown(row):

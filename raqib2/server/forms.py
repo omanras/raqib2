@@ -49,21 +49,26 @@ MAPPED = ("kind", "rev", "time", "severity", "alarm", "id", "about", "hole.kind"
 BASE_MAPPED = ("time", "severity", "id", "summary", "watch.version")   # C-11: a Base Event's kinds - its kind
 #                                                     in the namespace, with the rest
 CEF_VENDOR, CEF_PRODUCT = "Raqib", "Raqib 2"
+UNKNOWN_KIND = "kind not known"   # A-9: the fixed name of a kind of the contract that has no name here
 # decision 4: the name of each kind, its own fixed words - never a text an agent chose
 CEF_NAMES = {"finding": "a finding of the engine's rules", "source-finding": "a finding of the engine's sources",
              "note": "a note of the engine's", "tree": "a tree of processes the engine watches",
              "hole": "a hole or a blind spot in what the engine saw", "knock": "a knock the engine said",
              "heartbeat": "the engine's heartbeat", "watch": "the engine's watch began or ended",
              NOT_READ_LINE: "a kept line that is no event", "break": "a break of a chain, its line on the endpoint",
-             "record": "an act in the administrators' record", "trial": "a trial event of the output"}
+             "record": "an act in the administrators' record", "trial": "a trial event of the output",
+             UNKNOWN_KIND: "a kept line of a kind this console has no name for"}
 # decision 4: the fixed keys, in their order, each with its bound in characters (the form's own dictionary's, or
 # lower), and the label of a custom one
-CEF_KEYS = (("rt", 20, None), ("cat", 16, None), ("externalId", 40, None), ("deviceExternalId", store.NAME, None),
-            ("dvchost", store.NAME, None), ("suser", store.NAME, None), ("sproc", 1023, None), ("spid", 20, None),
+CEF_KEYS = (("rt", 20, None), ("cat", 16, None), ("externalId", 40, None), ("deviceExternalId", 255, None),
+            ("dvchost", 100, None), ("suser", store.NAME, None), ("sproc", 1023, None), ("spid", 20, None),
             ("msg", 1023, None), ("cs1", store.REASON, "techniques"), ("cs2", store.REASON, "not read"),
             ("cs3", 64, "digest"), ("cs4", store.NAME, "event id"), ("cs5", store.REASON, "break"),
             ("cs6", 64, "digest before"), ("cn1", 20, "replaced"), ("cn2", 20, "cut"))
-CEF_LINE_MOST = 16 * 1024   # decision 4: a line's bound, in characters
+CEF_LINE_MOST = 16 * 1024   # decision 4: a line's bound, in characters (A-6: each bound held after its escapes;
+#                             dvchost's 100 and deviceExternalId's 255 are the form's dictionary's as known here, not
+#                             checked against its own document)
+INT_MOST = 2 ** 31 - 1      # A-6: a whole number's range in CEF's Integer and OCSF's integer_t, as known here
 CEF_SIGNATURE_MOST = 64     # the class's bound in the header
 CUT_MARK = "...[cut]"       # decision 4: the mark of a value cut
 COUNTS_ROOM = 48            # what the two counts and their labels may add to a line once a value is cut
@@ -98,7 +103,21 @@ def _typed(key, value):
         return value in event.KINDS
     if key == "severity":
         return value in ENGINE_LEVELS
+    if key == "time":   # A-5: the console's one form, in ASCII digits alone (ADR-0016 A-2)
+        return bool(store.TIME_FORM.match(value))
     return True
+
+
+def line_time(row):
+    """A-5, A-7: a kept line's time as every form frames it - its own where read in the console's one form, else its
+    receipt's."""
+    got, _not_read = read(row["line"])
+    return got.get("time") or row["received"]
+
+
+def whole(value):
+    """A-6: a whole number within the forms' range, else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= INT_MOST else None
 
 
 def read(raw):
@@ -169,7 +188,9 @@ def _nest(target, dotted, value):
 
 def _metadata(stream, seq, product, version, uid=None):
     out = {"version": OCSF_VERSION, "product": {"name": product, "vendor_name": "Raqib"},
-           "log_name": stream, "sequence": seq, "profiles": ["datetime"]}
+           "log_name": stream, "profiles": ["datetime"]}
+    if whole(seq) is not None:   # A-6: integer_t; past its range left out (the key in unmapped.raqib2 holds it)
+        out["sequence"] = seq
     if version is not None:
         out["product"]["version"] = version
     if uid is not None:
@@ -203,6 +224,9 @@ def ocsf_line(row, host):
     """Decision 3: one kept line (an alarm's line, or a break) as one OCSF 1.3.0 object, by the engine's ruled mapping
     (C-11). Returns (the object, its counts: unread, based)."""
     got, not_read = read(row["line"])
+    if "subject.pid" in got and whole(got["subject.pid"]) is None:   # A-6: past the form's range: not read
+        del got["subject.pid"]
+        not_read = sorted(set(not_read) | {"subject.pid"})
     kind = got.get("kind")
     detection = kind in DETECTION_KINDS
     title = got.get("hole.kind") if kind == "hole" else got.get("rule.id")
@@ -342,11 +366,19 @@ def value_escaped(text):
     return text.replace("\\", "\\\\").replace("=", "\\=")
 
 
-def _cut(text, most, tally):
-    if len(text) <= most:
-        return text
+def _cut(escaped, most, tally):
+    """A-6: an escaped text bounded after its escapes - cut where it passes most, never inside an escape, the cut
+    marked and counted."""
+    if len(escaped) <= most:
+        return escaped
+    room, at = max(most - len(CUT_MARK), 0), 0
+    while at < len(escaped):
+        step = 2 if escaped[at] == "\\" else 1
+        if at + step > room:
+            break
+        at += step
     tally["cut"] += 1
-    return text[:max(most - len(CUT_MARK), 0)] + CUT_MARK
+    return escaped[:at] + CUT_MARK
 
 
 def cef_line(signature, name, severity, values):
@@ -354,24 +386,24 @@ def cef_line(signature, name, severity, values):
     given (values: {key: value}, in CEF_KEYS' order), each made plain, bounded and escaped; the line bounded, its
     message cut first where it is past its bound. Returns (the line, its counts: cut, replaced)."""
     tally = {"cut": 0, "replaced": 0}
-    head = [_cut(_plain(part, tally), most, tally) for part, most in (
+    head = [_cut(header_escaped(_plain(part, tally)), most, tally) for part, most in (
         (CEF_VENDOR, 64), (CEF_PRODUCT, 64), (__version__, 32), (signature, CEF_SIGNATURE_MOST), (name, 128),
         (severity, 16))]
-    plain = {}
+    plain = {}   # each value plain, escaped, then bounded (A-6)
     for key, most, _label in CEF_KEYS:
         if values.get(key) is not None:
-            plain[key] = _cut(_plain(values[key], tally), most, tally)
+            plain[key] = _cut(value_escaped(_plain(values[key], tally)), most, tally)
 
     def made(counted):
         pairs = []
         for key, _most, label in CEF_KEYS:
-            value = counted.get(key) if key in ("cn1", "cn2") else plain.get(key)
-            if value is None:
+            value = str(counted[key]) if key in ("cn1", "cn2") and counted.get(key) else plain.get(key)
+            if value is None or key in ("cn1", "cn2") and not counted.get(key):
                 continue
             if label is not None:
                 pairs.append("%sLabel=%s" % (key, value_escaped(label)))
-            pairs.append("%s=%s" % (key, value_escaped(str(value))))
-        return "CEF:0|%s|%s" % ("|".join(header_escaped(part) for part in head), " ".join(pairs))
+            pairs.append("%s=%s" % (key, value))
+        return "CEF:0|%s|%s" % ("|".join(head), " ".join(pairs))
 
     def counts():
         return {"cn1": tally["replaced"] or None, "cn2": tally["cut"] or None}
@@ -382,9 +414,7 @@ def cef_line(signature, name, severity, values):
         if over <= 0:
             break
         if key in plain and len(plain[key]) > len(CUT_MARK):
-            room = max(len(plain[key]) - over - len(CUT_MARK) - COUNTS_ROOM, 0)
-            plain[key] = plain[key][:room] + CUT_MARK
-            tally["cut"] += 1
+            plain[key] = _cut(plain[key], max(len(plain[key]) - over - COUNTS_ROOM, len(CUT_MARK)), tally)
             line = made(counts())
     if len(line) > CEF_LINE_MOST:   # never: the fixed keys' bounds hold it; said, never sent past its bound
         raise ValueError("a CEF line past its bound")
@@ -394,7 +424,17 @@ def cef_line(signature, name, severity, values):
 def cef_alarm(row, host):
     """Decision 4: one kept line in CEF: its class the rule's id, else the kind; its name the kind's own words."""
     got, not_read = read(row["line"])
-    kind = got.get("kind") or (NOT_READ_LINE if row["line"] else "break")
+    if "subject.pid" in got and whole(got["subject.pid"]) is None:   # A-6: past CEF's Integer: not read
+        del got["subject.pid"]
+        not_read = sorted(set(not_read) | {"subject.pid"})
+    if not row["line"]:
+        kind = "break"
+    elif got.get("kind") in CEF_NAMES and got["kind"] not in (NOT_READ_LINE, "break", UNKNOWN_KIND):
+        kind = got["kind"]
+    elif not_read == [NOT_READ_LINE]:
+        kind = NOT_READ_LINE
+    else:   # A-9: a line of a kind not read, or of the contract with no name here: a fixed name, and counted
+        kind, not_read = UNKNOWN_KIND, sorted(set(not_read) | {"kind"})
     declared = techniques(got)
     values = {"rt": store.millis(got.get("time") or row["received"]), "cat": "alarm",
               "externalId": key_of("alarm", row["seq"]), "deviceExternalId": row["endpoint"], "dvchost": host,

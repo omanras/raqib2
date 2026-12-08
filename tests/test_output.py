@@ -122,7 +122,8 @@ def test_one_post_with_the_token_s_header_and_one_object_per_event_each_line_onc
         assert [e["event"]["seq"] for e in record] == [r["seq"] for r in s.record(tenant)] and all(
             set(e["event"]) == {"raqib2", "seq", "at", "who", "what", "digest", "prev"} and "host" not in e and
             e["sourcetype"] == "raqib2:record" for e in record)
-        assert [e["time"] for e in got] == sorted(e["time"] for e in got)   # three streams merged by the time
+        server = [e["event"]["received"] if e["event"]["raqib2"] == "alarm" else e["event"]["at"] for e in got]
+        assert server == sorted(server)   # three streams merged by the server's time (ADR-0019 A-9)
         assert sorted(e["event"]["seq"] for e in got if e["event"]["raqib2"] == "alarm") == [e["seq"] for e in events]
         for one in got:
             assert set(one) <= {"time", "host", "source", "sourcetype", "index", "event"} and isinstance(
@@ -837,14 +838,14 @@ def test_the_events_set_aside_in_one_pass_make_one_finding_with_their_count_and_
         tenant = a["tenant"]
         refused = (400, {"text": "Event field is blank", "code": 13})   # C-4: a blank event is the event's
         total = sent_total(s, tenant)
-        stand = Stand(*[refused] * (total + 1))   # the batch, then every event alone: each refused for what it is
-        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        stand = Stand(refused, SUCCESS, *[refused] * total)   # the batch, then each alone: the first taken, every
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})   # other refused for what it is
         assert sender.offer(tenant, fx.at(51)) is True and len(stand.calls) == 1 + total
         (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
-        first = json.loads(stand.calls[1]["body"])["event"]
+        first = json.loads(stand.calls[2]["body"])["event"]
         what = "alarm line" if first["raqib2"] == "alarm" else "finding"
-        assert aside["detail"] == words.output_aside_said(total, what, first["seq"], "the collector answered 400, code "
-                                                          "13: Event field is blank")
+        assert aside["detail"] == words.output_aside_said(total - 1, what, first["seq"], "the collector answered 400, "
+                                                          "code 13: Event field is blank")
         assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}   # and the aside finding is not sent
         assert sender.offer(tenant, fx.at(52)) is False and len(stand.calls) == 1 + total
 
@@ -961,7 +962,7 @@ def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_neve
         tenant = a["tenant"]
         refused = (400, {"text": "Event field is blank", "code": 13})
         total = sent_total(s, tenant)
-        stand = Stand(*[refused] * (total + 1))
+        stand = Stand(refused, SUCCESS, *[refused] * total)   # the first alone taken (ADR-0019 A-3)
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
         real = s._finding
 
@@ -970,13 +971,13 @@ def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_neve
                 raise store.StoreError("the finding could not be written (a test)")
             return real(c, tenant_, kind, *args, **kwargs)
         monkeypatch.setattr(s, "_finding", no_aside)
-        marks = (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"])
         assert sender.offer(tenant, fx.at(51)) is True
-        assert (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"]) == marks   # nothing moved
+        marks = (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"])   # past the first, taken
+        assert marks != (0, 0) and s.output(tenant)["failures"] == 1
         assert [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE] == []
         monkeypatch.setattr(s, "_finding", real)
-        stand.answers = [refused] * (total + 1)
+        stand.answers = [refused] + [SUCCESS] + [refused] * total
         sender.run(tenant)   # the next pass (its wait aside: the pass itself, as the timer begins it)
         (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
-        assert aside["detail"].startswith("the collector refused %d event" % total)
+        assert aside["detail"].startswith("the collector refused %d event" % (total - 2))
         assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}

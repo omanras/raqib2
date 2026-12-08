@@ -947,21 +947,35 @@ OUTPUT_KINDS_SAID = {
                  "of success moves the marks; a batch refused for its form (400, 413, 415, 422) is sent one by one "
                  "and what is refused is set aside. An index, a source and a source type are a collector's alone."),
 }
-OUTPUT_KEY_SAID = ("Every line in every form carries a key that stays the same - its stream (alarm, finding or "
-                   "record) and its order number; a line may arrive twice, and a receiver drops a line whose key it "
-                   "holds already.")
+OUTPUT_KEY_SAID = ("In OCSF and in CEF every line carries a key that stays the same - its stream and its order "
+                   "number, as alarm:12, finding:3 or record:7 (OCSF's unmapped.raqib2.key, CEF's externalId); the "
+                   "present form carries in its place its stream (raqib2: alarm, finding or record) and its order "
+                   "number (seq), as before. A line may arrive twice, and a receiver drops a line whose key it holds "
+                   "already.")
 OUTPUT_RECORD_SAID = ("The administrators' record leaves too, as a third stream: each line's order, when, who, what, "
                       "its digest and the digest before it, so that a break in what was received can be seen outside "
-                      "this console; its chained line is not sent. A change of the output's address, form, kind of "
-                      "destination or path, or its turning off, is first sent as its own line of the record to the "
-                      "destination before, by one bounded call; then it takes effect - where the destination before "
-                      "did not take it, an alarm of the server's own says so and leaves by the output as it is now.")
+                      "this console; its chained line is not sent. No pass of sending writes a line of it, but one: "
+                      "the answer to a trial a person asked (ADR-0011 A-5). A change of the output's address, form, "
+                      "kind of destination, path or trust, or its turning off, is kept with the destination before "
+                      "and sent first, as its own line of the record, to that destination, in one call within the "
+                      "call's bound, at the server timer's next pass for this organisation (a tick every 30 seconds; "
+                      "a pass may wait behind others, at most 8 at once). Until then nothing leaves by the new "
+                      "settings, a trial among it, and turning the output off or another change of its destination "
+                      "is refused. Then the change takes effect, whether or not it was taken - where it was not, an "
+                      "alarm of the server's own says so and leaves by the output as it is now. A new secret and a "
+                      "collector's own index, source and source type are not told first.")
 OUTPUT_RECEIVER_WRONG = ("The receiver's address is not one the output takes: https, a host name or an address, a port "
                          "from 1 to 65535, and a path of letters, digits and . _ ~ - - no query, user or fragment.")
 OUTPUT_SECRET = "Token, or a receiver's secret"
 OUTPUT_PATH_SHOWN = "Path"
 OUTPUT_WAITS_TOLD = ("A change of the output's destination waits to be told to the destination before; the server's "
-                     "timer sends it within a minute. Set it again then.")
+                     "timer sends it at its next pass for this organisation. Until then turning the output off and "
+                     "another change of its destination are refused; set it again then.")
+OUTPUT_SECRET_AGAIN = ("Enter the token or the secret again: a change of the address (its name, port or path), of the "
+                       "kind of destination or of the trust would send the one held to a destination it was not "
+                       "entered for. Nothing was changed.")
+OUTPUT_TRIAL_TOLD = ("A change of the output is being told to the destination before; a trial is not sent by the "
+                     "new settings before that. Ask it again when the change has been told.")
 OUTPUT_TOLD_WAITING = "A change waits to be told to the destination before (the record's line)"
 OUTPUT_TOLD_LAST = "The last change told to the destination before"
 OUTPUT_TOLD_TAKEN = "taken by the destination before"
@@ -969,6 +983,11 @@ OUTPUT_TOLD_GONE = "the change's line of the record was not found"
 OUTPUT_COUNTED = "Counted in what was sent"
 OUTPUT_COUNTS_NOT_FAILURE = ("What was not read, cut or replaced is counted, never a failure: the line still leaves, "
                              "and the console holds it whole.")
+
+
+def output_all_refused(count, said):
+    """ADR-0019 A-3: a batch sent one by one of which no line was taken - the output's failure, nothing set aside."""
+    return "the destination took none of %d lines sent one by one: %s" % (count, said)
 
 
 def output_told_not(said):
@@ -984,9 +1003,11 @@ def output_receiver_answered(status, text):
     return said
 
 
-def output_counted(unread, cut, replaced, based):
+def output_counted(unread, cut, replaced, based, since=None):
+    """ADR-0019 decision 9, A-8: the counts of what was sent, and since when they were counted."""
     return ("%d lines with a key not read; %d values cut; %d characters replaced; %d lines sent as a Base Event for "
-            "what their class lacked" % (unread, cut, replaced, based))
+            "what their class lacked - since %s" % (unread, cut, replaced, based, since or
+                                                    "the store's tenth form (its step)"))
 
 
 def record_private(allowed, operator):
@@ -2869,6 +2890,13 @@ def record_provider_read(operator, span):
 
 READING_PROVIDER_MADE = "made the provider's report "   # A-6: an operator's readings, in the installation's record
 READING_PROVIDER_TAKEN = "took the provider's report "
+
+
+def provider_daily_unwritten(written, waiting):
+    """ADR-0019 A-10 (G-2): a fault partway through the lines a reading writes in each customer's record."""
+    return ("The store failed while the line of this reading was written in each customer's own record: %d of %d were "
+            "written; the rest are written at the next reading, before its report is made. Nothing of the report is "
+            "shown until then." % (written, waiting))
 
 
 def record_provider_report(span, read, others, file=False, said=None):

@@ -128,6 +128,26 @@ def test_a_silence_begun_in_the_span_and_judged_after_it_and_an_absence_judged_a
         assert seen["blind"] == 60 and seen["past"] == 0
 
 
+def test_a_silence_heard_again_inside_the_span_ends_there_whenever_it_was_judged(url):
+    """ADR-0019 A-10 (G-4): a silence judged before the span and one judged inside it, each heard again inside the
+    span, end at the hearing; neither is said to run to the span's end."""
+    day = span("day", DAY, DAY, zone="UTC", week=0, now="2026-11-29T01:00:00.000Z")
+    with store.open(url) as s:
+        for heard, judged, again, minutes_ in (("2026-11-27T23:00:00.000Z", "2026-11-27T23:10:00.000Z",
+                                                "2026-11-28T00:30:00.000Z", 30),
+                                               ("2026-11-28T10:00:00.000Z", "2026-11-28T10:10:00.000Z",
+                                                "2026-11-28T11:00:00.000Z", 60)):
+            tenant = store.new_tenant_id()
+            s.tenant_add(tenant, "Organisation heard %s" % heard[:13], "2026-11-27T00:00:00.000Z")
+            s.endpoint_heard(tenant, "quiet.example", fx.ENGINE_VERSION, "p-1", [], heard)
+            s.silences(tenant, judged)
+            assert [f["kind"] for f in s.findings(tenant) if f["kind"] == store.SILENT]
+            s.endpoint_heard(tenant, "quiet.example", fx.ENGINE_VERSION, "p-1", [], again)
+            assert [f for f in s.findings(tenant) if f["kind"] == store.HEARD_AGAIN]
+            seen = report.Sight(s, tenant, day, store.millis("2026-11-29T01:00:00.000Z")).of(day.low, day.high)
+            assert seen["silent"] == 1 and seen["silent_minutes"] == minutes_, (heard, seen)
+
+
 def test_a_refusal_at_the_bound_reads_the_same_whatever_the_second_tenant_holds(url, tmp_path, monkeypatch):
     """A-9 (F-13), decision 5: the words of a span past its bound are the first's own, the same before and after the
     second is filled past the bound many times over."""
@@ -407,7 +427,9 @@ def test_the_file_is_quoted_utf_8_with_its_head_and_a_cell_that_would_begin_a_fo
 # ADR-0018 A-1 (F-1): the forms a cell may open with, written here as themselves - never read from the code's own list
 SIGNS = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20", "\ufe66", "\ufe62", "\ufe63", "\ufe6b",
          "\u2212")
-BLANKS = ("", " ", "  ", "\u00a0", "\u3000", "\u2003", "\u2009", "\u200b", "\ufeff", "\u2060", " \u00a0\u3000")
+BLANKS = ("", " ", "  ", "\u00a0", "\u3000", "\u2003", "\u2009", "\u200b", "\ufeff", "\u2060", " \u00a0\u3000",
+          "\x1c", "\x1d", "\x1e", "\x1f",   # ADR-0019 A-10 (G-1): the separators, the soft hyphen, the old vowel
+          "\u00ad", "\u180e", "\x1f\u00ad\u180e ")   # separator, each alone and together
 OPENINGS = ("\t", "\r", "\n", "\r\n", "\u2028", "\u2029", "\u0085", "\x0b", "\x0c")
 
 
@@ -437,7 +459,12 @@ def test_no_cell_opens_with_a_sign_after_any_leading_blank_or_in_a_wide_form_and
     rows = list(csv.reader(io.StringIO(report.file_of(made)[0].decode("utf-8"), newline="")))
     cells = [c for r in rows[rows.index(["t"]) + 2:] for c in r]
     assert len(cells) == len(SIGNS) * len(BLANKS) and all(c.startswith("'") for c in cells)
-    assert [words.FILE_CELLS, words.file_cells(len(cells), 0, "'")] in rows
+    counted = {"replaced": 0, "marked": 0}   # the separators among the blanks are controls: replaced, and counted
+    for blank in BLANKS:
+        for sign in SIGNS:
+            report.cleaned(blank + sign + "plain", counted)
+    assert counted["replaced"] == len(SIGNS) * 5 and [words.FILE_CELLS, words.file_cells(
+        len(cells), counted["replaced"], "'")] in rows
 
 
 def test_two_tenants_of_the_same_names_rules_programs_and_case_numbers_each_count_their_own(url, tmp_path):
@@ -748,3 +775,67 @@ def test_the_page_names_the_report_routes_and_the_pinned_paths_hold_them():
     assert web.CAN["time_set"] == ("administrator",) and report.KINDS == (
         "sight", "alarms", "endpoints", "places", "acts", "cases")
     assert inspect.signature(store.Store.report_cut).parameters["part"].default is inspect.Parameter.empty
+
+
+def test_the_provider_s_fault_and_a_fault_partway_through_its_daily_lines_are_said_and_the_rest_written_next(
+        url, clock, capsys, monkeypatch):
+    """ADR-0019 A-10 (G-2): the provider's report that the store fails while it is made is said in words, the reading
+    still in the installation's record; a fault while its daily lines are written in the customers' records is said
+    in words, and what was not written is written at the next reading."""
+    p = provider_installation(url, clock, capsys)
+    s, op = p["store"], p["op"]
+    try:
+        tenant = s.tenant_named("Alpha organisation")
+        real = report.provider_made
+
+        def failing(*a, **k):
+            raise store.StoreError("a made-up fault")
+        monkeypatch.setattr(report, "provider_made", failing)
+        got = op.get("/provider/reports?span=day&on=%s" % DAY)
+        assert got.status_code == 503 and escaped(words.REPORT_FAULT) in got.text
+        assert words.REPORT_FAULT in s.installation_record(newest=True, limit=1)[0]["what"]
+        monkeypatch.setattr(report, "provider_made", real)
+        before = len(s.record(tenant, limit=store.BATCH))
+        written = s.record_daily
+        monkeypatch.setattr(s, "record_daily", lambda *a, **k: failing())
+        got = op.get("/provider/reports?span=day&on=%s" % DAY)
+        assert got.status_code == 503 and "were written; the rest are written at the next reading" in got.text
+        assert not [r for r in s.record(tenant, limit=store.BATCH)[before:] if r["what"].startswith(words.PROVIDER_READ)]
+        monkeypatch.setattr(s, "record_daily", written)
+        got = op.get("/provider/reports?span=day&on=%s" % DAY)
+        assert got.status_code == 200 and "Alpha organisation" in got.text
+        lines = [r for r in s.record(tenant, limit=store.BATCH)[before:] if r["what"].startswith(words.PROVIDER_READ)]
+        assert len(lines) == 1   # the line that waited, written; once a day of each operator
+    finally:
+        s.close()
+
+
+def test_a_rule_a_program_and_a_group_named_in_the_console_s_own_words_never_fold_into_its_own_rows(url, tmp_path):
+    """ADR-0019 A-10 (G-5), from end to end: a line whose rule and program are named in the console's own words for
+    what was not read, and a group named as the console names a group not kept - each named row stays apart from the
+    console's own row of the same words."""
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Named organisation", when(0))
+        s.endpoint_heard(tenant, "named-endpoint.example", fx.ENGINE_VERSION, "p-1", [], when(0))
+        lines = fx.engine_lines(tmp_path / "named.jsonl", "named-run", "named-host.example", 60.0, [
+            ("finding", when(1), {"summary": "s", "path": "/srv/a", "rule": words.LINE_NOT_READ,
+                                  "image": words.LINE_NOT_READ}),
+            ("finding", when(2), {"summary": "s", "path": "/srv/b", "rule": "PLAIN-RULE"})])
+        for i, line in enumerate(lines):
+            s.take(tenant, "named-endpoint.example", line, when(1 + i))
+        group = store.new_tenant_id()
+        s.group_add(tenant, group, words.GROUP_NOT_KEPT, when(3), ("w", "a group made"))
+        s.endpoint_move(tenant, "named-endpoint.example", group, when(3), ("w", "an endpoint moved"))
+        got = report.made(s, tenant, "alarms", span(), store.millis(NOW), "o", "w", NOW)
+        programs = table(got, words.REPORT_BY_PROGRAM)["rows"]
+        assert [words.LINE_NOT_READ, 1, words.REPORT_ROW_NAMED] in programs   # the program named so, as it came
+        assert [words.LINE_NOT_READ, 1, words.REPORT_ROW_FIXED] in programs   # the console's own row, apart
+        rules = table(got, words.REPORT_BY_RULE)["rows"]
+        assert [words.LINE_NOT_READ, 1, words.REPORT_ROW_FIXED] in rules and ["PLAIN-RULE", 1,
+                                                                             words.REPORT_ROW_NAMED] in rules
+        assert not [r for r in rules if r[0] == words.LINE_NOT_READ and r[2] == words.REPORT_ROW_NAMED]   # a rule
+        groups = [t for k in report.KINDS for t in report.made(s, tenant, k, span(), store.millis(NOW), "o", "w",
+                                                                 NOW)["tables"] if t["title"] == words.REPORT_BY_GROUP]
+        assert groups and [words.GROUP_NOT_KEPT, 2, words.REPORT_ROW_NAMED] in groups[0]["rows"]
+        assert not [r for r in groups[0]["rows"] if r[0] == words.GROUP_NOT_KEPT and r[2] == words.REPORT_ROW_FIXED]

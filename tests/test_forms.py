@@ -388,8 +388,9 @@ def test_cef_s_levels_techniques_declared_none_and_not_read_and_the_line_s_bound
 def formed(s, tenant, who, at, **given):
     """The tenant's output set anew with the shape given (its token kept), as its administrator would."""
     row = s.output(tenant)
+    again = {"token": fx.SEALED_KEY} if set(given) & {"address", "kind", "path", "trust"} else {}   # A-4
     settings = fx.output_settings(**dict({"address": row["address"], "token": None, "form": row["form"],
-                                          "kind": row["kind"], "path": row["path"]}, **given))
+                                          "kind": row["kind"], "path": row["path"]}, **dict(again, **given)))
     return s.output_set(tenant, settings, at, (who, "%s set %s" % (who, sorted(given.items()))))
 
 
@@ -414,8 +415,8 @@ def test_the_record_leaves_as_a_third_stream_and_its_links_are_seen_from_what_wa
         assert tenant not in json.dumps(got) and all("line" not in r for r in record)   # never its chained line
         keys = [one["unmapped"]["raqib2"]["key"] for one in got]
         assert len(keys) == len(set(keys)) and all(re.fullmatch(r"(alarm|finding|record):[0-9]+", k) for k in keys)
-        times = [one["time"] for one in got]
-        assert times == sorted(times)   # three streams, each in its own order, merged by the server's time
+        server = [one["unmapped"]["raqib2"].get("received") or one["time_dt"] for one in got]
+        assert server == sorted(server)   # three streams, each in its own order, merged by the server's time
         assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}
         assert s.output(tenant)["unread"] >= 1   # the line that is no event: counted, never a failure
 
@@ -435,7 +436,7 @@ def test_a_change_of_the_destination_is_told_first_to_the_one_before_and_where_n
         row = formed(s, tenant, a["who"], fx.at(52), address="https://beta-collector.example:8088",
                      form=store.FORM_CEF)
         assert row["told"]["address"] == "https://collector.example:8088" and row["told_seq"] == s.record(
-            tenant, newest=True, limit=1)[0]["seq"] and "token" not in words.output_counted(0, 0, 0, 0)
+            tenant, newest=True, limit=1)[0]["seq"]
         with pytest.raises(store.Waits):   # one change of the destination waits at a time
             formed(s, tenant, a["who"], fx.at(53), address="https://third.example:8088")
         formed(s, tenant, a["who"], fx.at(53), index="main")   # another setting is taken; the one before still waits
@@ -471,8 +472,9 @@ def test_a_change_of_the_destination_is_told_first_to_the_one_before_and_where_n
 def test_a_receiver_over_real_tls_takes_lines_of_json_or_of_cef_its_secret_in_a_header(url, tmp_path, monkeypatch):
     monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])   # the test's own loopback, taken here
     monkeypatch.setattr(output, "own_address", lambda address: False)
-    refused = (415, {"text": "not this form"})
-    server, authority, seen = tls_stand(tmp_path, [refused, SUCCESS, refused])
+    refused = (422, {"text": "not this form"})   # a line's refusal for its form (A-3: never 415)
+    answers = [refused, SUCCESS, refused]
+    server, authority, seen = tls_stand(tmp_path, answers)
     try:
         with store.open(url) as s:
             a = filled(s, tmp_path)
@@ -495,7 +497,7 @@ def test_a_receiver_over_real_tls_takes_lines_of_json_or_of_cef_its_secret_in_a_
             assert len(set(keys)) == len(keys) and "finding:%d" % untold["seq"] in keys   # it leaves by the new
             assert len([k for k in keys if k.startswith("alarm:")]) == len(s.output_events(tenant))
             (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
-            assert "the receiver answered 415: " in aside["detail"] and s.output(tenant)["failures"] == 0
+            assert "the receiver answered 422: " in aside["detail"] and s.output(tenant)["failures"] == 0
             row = s.output(tenant)
             assert row["waiting"] == {"events": 0, "findings": 0, "record": 0} and row["unread"] == 0   # set aside:
             assert "alarm line 5" in aside["detail"]   # the line that is no event, which alone was not read
@@ -511,6 +513,15 @@ def test_a_receiver_over_real_tls_takes_lines_of_json_or_of_cef_its_secret_in_a_
             objects = [json.loads(line) for line in seen[1]["body"].decode("ascii").splitlines()]
             assert objects and all(one["metadata"]["version"] == "1.3.0" for one in objects)
             assert s.output(tenant)["told_answer"] == words.OUTPUT_TOLD_TAKEN
+            s.gap_add(tenant, a["endpoint"], "a gap after", fx.at(57))
+            marks = (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"], s.output(tenant)["record_mark"])
+            answers.append((415, {"text": "unsupported media type"}))   # ADR-0019 A-3: the destination's, not a
+            seen.clear()                                                  # line's: the output's failure
+            assert sender.offer(tenant, fx.at(58)) is True and len(seen) == 1
+            row = s.output(tenant)
+            assert row["failures"] == 1 and "the receiver answered 415" in row["failure"]
+            assert (row["events_mark"], row["findings_mark"], row["record_mark"]) == marks   # no mark moved
+            assert len([f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]) == 1   # none set aside
     finally:
         server.shutdown()
         server.server_close()
@@ -571,13 +582,26 @@ def test_the_page_sets_each_form_and_kind_says_what_each_leaves_and_never_shows_
     assert "form ocsf" in line and "kind of destination receiver" in line and "path /ingest/raqib" in line
     assert TOKEN not in line
     got = set_output(c, clock, token="", address="https://receiver.example:8443/elsewhere", kind="receiver",
-                     line_form="cef")
+                     line_form="cef")   # ADR-0019 A-4: a new path without the secret entered again
+    assert got.status_code == 400 and escaped(words.OUTPUT_SECRET_AGAIN) in got.text
+    assert s.output(tenant)["path"] == "/ingest/raqib" and s.output(tenant)["told"] is None
+    for change in (dict(address="https://other.example:8443/ingest/raqib"), dict(kind="collector",
+                   address="https://receiver.example:8443"), dict(trust=authority_text())):
+        got = set_output(c, clock, token="", **dict(dict(address="https://receiver.example:8443/ingest/raqib",
+                                                         kind="receiver", line_form="ocsf"), **change))
+        assert got.status_code == 400 and escaped(words.OUTPUT_SECRET_AGAIN) in got.text, change
+    got = set_output(c, clock, address="https://receiver.example:8443/elsewhere", kind="receiver", line_form="cef")
     assert got.status_code == 200 and s.output(tenant)["told"]["path"] == "/ingest/raqib"
     page = c.get("/output")
     assert escaped(words.OUTPUT_TOLD_WAITING) in page.text and TOKEN not in page.text
-    got = set_output(c, clock, token="", address="https://receiver.example:8443/third", kind="receiver",
-                     line_form="cef")
+    got = set_output(c, clock, address="https://receiver.example:8443/third", kind="receiver", line_form="cef")
     assert got.status_code == 409 and escaped(words.OUTPUT_WAITS_TOLD) in got.text
+    got = set_output(c, clock, token="", address="https://receiver.example:8443/elsewhere", kind="receiver",
+                     line_form="cef", enabled=None)   # turned off while a change waits: refused too (A-8)
+    assert got.status_code == 409 and s.output(tenant)["enabled"] == 1
+    got = act(c, clock, "/output", act="trial")   # ADR-0019 A-2: no trial while the change is told
+    assert got.status_code == 409 and escaped(words.OUTPUT_TRIAL_TOLD) in got.text
+    assert s.output(tenant)["trial_asked"] is None
     assert s.output(tenant)["path"] == "/elsewhere"
     assert set_output(c, clock, line_form="xml").status_code == 400
     s.close()
@@ -607,3 +631,272 @@ def test_the_trial_leaves_in_the_output_s_form():
     assert present["event"] == {"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}
     assert output.trial_made(at, dict(row, form="raqib2", kind="receiver")) == output.trial_made(
         at, dict(row, form="raqib2", kind="collector"))   # one present form, to either kind
+
+
+# --- ADR-0019 Amendment A ------------------------------------------------------------------------------------------
+
+SECRET, OTHER_SECRET = "Qz7Kp2Vx9Lm4Wn8R", "Hj3Tb6Yc1Fd5Gs0P"   # made up; no window of four of either is in any word
+
+
+def no_part(text, secret=SECRET):
+    """A-1: no part of the secret - no four of its characters together - in the text."""
+    return not any(secret[i:i + 4] in text for i in range(len(secret) - 3))
+
+
+def test_a_secret_said_back_is_out_of_the_words_before_the_cut_at_it_and_across_it():
+    """A-1 (F-1): a receiver's and a collector's words, the secret said back before the cut, ending at it, across it,
+    and at the end of what the read's own bound let in."""
+    most = output.SAID_MOST
+    bodies = {"before": "x" * 10 + "Bearer " + SECRET + "y" * 300,
+              "at": "x" * (most - len(SECRET)) + SECRET + "tail",
+              "across": "x" * (most - 6) + SECRET + "tail",
+              "read's end": "x" * (output.ANSWER_MOST - 7) + SECRET[:7]}
+    for where, body in bodies.items():
+        kind, said = output.receiver_answer_judged(422, body.encode("ascii"), SECRET)
+        assert kind == "event" and no_part(said) and said.startswith("the receiver answered 422"), where
+        stand = Stand((422, body.encode("ascii")))
+        sender = output.Sender("https://receiver.example:8443", SECRET, transport=stand, resolver=resolver,
+                               kind="receiver", path="/in", form="cef")
+        kind, said = sender.send([b"CEF:0|a line"])
+        assert kind == "event" and no_part(said), where
+    composed = output.SAID_MOST * 2 - len("the collector answered 403, code 4: ")
+    for text in ("x" * (composed - 5) + SECRET, "x" * (composed - len(SECRET)) + SECRET, SECRET + "x" * 900):
+        stand = Stand((403, {"text": text, "code": 4}))
+        kind, said = output.Sender("https://collector.example:8088", SECRET, transport=stand,
+                                   resolver=resolver).send([{"event": {}}])
+        assert kind == "failure" and no_part(said) and said.startswith("the collector answered 403, code 4: ")
+    kind, said = output.answer_judged(403, json.dumps({"text": "t", "code": "abc" + SECRET}).encode(), SECRET)
+    assert said.startswith("the collector answered 403, code abc") and no_part(said)   # out before its cut at 12
+
+
+def test_no_part_of_a_secret_said_back_is_kept_shown_or_sent_by_another_destination(url, clock):
+    """A-1: the page, the finding of a line set aside, the answer kept for a change told, and what leaves by another
+    destination - a receiver that says its secret back across the cut each time."""
+    s, tenant, application, c = console(url)
+    outputs_ = application.console.outputs
+    stands = {"receiver.example": Stand(), "other.example": Stand()}
+    outputs_.transport = lambda host, port, context, path, body, headers, **given: stands[host](
+        host, port, context, path, body, headers, **given)
+    outputs_.resolver, outputs_.threaded = resolver, False
+    across = ("x" * (output.SAID_MOST - 6) + SECRET + "tail").encode("ascii")
+    at = ("x" * (output.SAID_MOST - len(SECRET)) + SECRET + "tail").encode("ascii")
+    assert set_output(c, clock, address="https://receiver.example:8443/in", kind="receiver", line_form="cef",
+                      token=SECRET).status_code == 200
+    stands["receiver.example"].answers = [(422, across)]   # its one line alone, refused: set aside
+    assert outputs_.offer(tenant, web_now()) is True
+    (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
+    assert "the receiver answered 422" in aside["detail"] and no_part(aside["detail"])
+    s.record_add(tenant, "alpha-admin", "an act to send", web_now())
+    stands["receiver.example"].answers = [(503, at)]
+    assert outputs_.offer(tenant, web_now()) is True
+    row = s.output(tenant)
+    assert "the receiver answered 503" in row["failure"] and no_part(row["failure"])
+    assert no_part(c.get("/output").text)
+    stands["receiver.example"].answers = [(503, across)]   # the change told: not taken, its words said back
+    assert set_output(c, clock, address="https://other.example:8443/in", kind="receiver", line_form="ocsf",
+                      token=OTHER_SECRET).status_code == 200
+    assert outputs_.offer(tenant, web_now()) is True
+    row = s.output(tenant)
+    assert "503" in row["told_answer"] and no_part(row["told_answer"])
+    (untold,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_UNTOLD]
+    assert no_part(untold["detail"])
+    sent = b"".join(call["body"] for call in stands["other.example"].calls).decode("ascii")
+    assert "finding:%d" % untold["seq"] in sent and no_part(sent)   # it leaves by the other: no part of the first's
+    assert no_part(c.get("/output").text) and no_part(repr(s.record(tenant)) + repr(s.findings(tenant)))
+    s.close()
+
+
+def authority_text():
+    """A certificate authority's PEM text of the tests' own (made at the call)."""
+    import tempfile
+    import pathlib
+    from test_output import certificates
+    with tempfile.TemporaryDirectory() as folder:
+        return certificates(pathlib.Path(folder))[0]
+
+
+def web_now():
+    from raqib2.server import web
+    return web.now()
+
+
+def test_three_streams_are_merged_by_receipt_where_the_lines_own_times_are_in_another_order(url, tmp_path):
+    """A-9 (F-9): lines whose own times run backwards against their receipt leave by their receipt."""
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        made = [event.line(dict(engine_finding(), time="2026-11-28T09:%02d:00.000Z" % (59 - i), n=10 + i,
+                                id="run-1:%d" % (10 + i))).encode("ascii") for i in range(3)]
+        for i, line in enumerate(made):   # received in order, their own times backwards; kept as breaks
+            s.take(tenant, a["endpoint"], line, fx.at(40 + i))
+        stand = Stand()
+        assert outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN}).offer(tenant, fx.at(51)) is True
+        got = [json.loads(part)["event"] for call in stand.calls for part in call["body"].split(b"\n")]
+        late = [e for e in got if e["raqib2"] == "alarm" and isinstance(e["line"], dict) and e["line"]["n"] >= 10]
+        assert [e["line"]["time"] for e in late] == sorted((e["line"]["time"] for e in late), reverse=True)
+        server = [e["received"] if e["raqib2"] == "alarm" else e["at"] for e in got]
+        assert server == sorted(server) and [e["seq"] for e in late] == sorted(e["seq"] for e in late)
+
+
+def test_the_present_form_s_bytes_on_the_wire_through_the_making_and_the_sending():
+    """A-9 (F-9): the golden bytes, made by made() and sent by the Sender, are what the collector receives."""
+    stand = Stand()
+    row = dict(PLAIN, form="raqib2", kind="collector")
+    lines = [output.made(0, one, "alpha-host.example", row)[0] for one in ROWS] + [
+        output.made(1, one, "alpha-host.example" if one["endpoint"] else None, row)[0] for one in FINDINGS]
+    sender = output.Sender("https://collector.example:8088", TOKEN, transport=stand, resolver=resolver)
+    assert sender.send(lines) == ("ok", None)
+    assert stand.calls[0]["body"] == b"\n".join([PRESENT[0], PRESENT[2], PRESENT[4]] + PRESENT_FINDINGS)
+
+
+def test_a_trial_asked_before_a_change_waits_until_the_change_is_told(url, tmp_path):
+    """A-2 (F-2): a trial asked, then the destination changed: the pass tells the one before first; asked while a
+    change waits, a trial is refused."""
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        first, second = Stand(), Stand()
+        route = lambda host, port, context, path, body, headers, **given: (   # noqa: E731
+            first if host == "collector.example" else second)(host, port, context, path, body, headers, **given)
+        sender = outputs(s, route, {(tenant, fx.SEALED_KEY): TOKEN})
+        assert sender.offer(tenant, fx.at(51))
+        assert s.output_trial_ask(tenant, fx.at(52), (a["who"], "trial asked")) is True
+        formed(s, tenant, a["who"], fx.at(53), address="https://beta-collector.example:8088")
+        assert s.output_trial_ask(tenant, fx.at(53), (a["who"], "another")) is False   # one waits already
+        calls = len(first.calls)
+        assert sender.offer(tenant, fx.at(54)) is True
+        assert len(first.calls) == calls + 1 and json.loads(first.calls[-1]["body"])["event"]["raqib2"] == "record"
+        trial = [json.loads(c["body"]) for c in second.calls if b'"raqib2":"trial"' in c["body"]]
+        assert len(trial) == 1 and s.output(tenant)["trial_asked"] is None   # sent after, by the new
+        formed(s, tenant, a["who"], fx.at(55), address="https://collector.example:8088")
+        with pytest.raises(store.Waits):   # asked while a change waits: refused, nothing written
+            s.output_trial_ask(tenant, fx.at(56), (a["who"], "a trial"))
+        assert s.output(tenant)["trial_asked"] is None
+
+
+def test_a_receiver_s_certificate_outside_its_trust_and_its_redirect_are_refused(tmp_path, monkeypatch):
+    """A-9: over real TLS on the loopback - a receiver whose certificate its trust does not hold is refused; an
+    answer of 3xx is not followed."""
+    monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])
+    monkeypatch.setattr(output, "own_address", lambda address: False)
+    server, authority, seen = tls_stand(tmp_path, [(302, {"text": "moved"})])
+    try:
+        address = "https://127.0.0.1:%d" % server.server_address[1]
+        other = tmp_path / "other"
+        other.mkdir()
+        from test_output import certificates
+        foreign = output.trust_judged(certificates(other)[0])
+        kind, said = output.Sender(address, SECRET, foreign, kind="receiver", path="/in", form="cef").send([b"x"])
+        assert kind == "failure" and "not trusted" in said and seen == []
+        kind, said = output.Sender(address, SECRET, output.trust_judged(authority), kind="receiver", path="/in",
+                                   form="cef").send([b"x"])
+        assert kind == "failure" and said.startswith("the receiver answered 302") and "not followed" in said
+        assert [r["path"] for r in seen] == ["/in"]   # nothing at the place it pointed to
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_receiver_s_5xx_is_counted_to_failing_and_moves_no_mark(url, tmp_path):
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        formed(s, tenant, a["who"], fx.at(51), address="https://receiver.example:8443", kind="receiver",
+               path="/in", form="ocsf")
+        moments = iter(["2026-11-28T10:%02d:00.000Z" % m for m in (52, 53, 55)] +
+                       ["2026-11-28T11:%02d:00.000Z" % m for m in (0, 15, 30)])
+        stand = Stand(*[(503, b"busy")] * 6)
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN}, clock_=lambda: next(moments))
+        marks = None
+        for _ in range(5):
+            row = s.output(tenant)
+            marks = marks or (row["events_mark"], row["findings_mark"], row["record_mark"])
+            assert sender.offer(tenant, fx.at(52) if not row["next_try"] else output_written(row["next_try"]))
+        row = s.output(tenant)
+        assert row["failures"] >= 4 and "the receiver answered 503: busy" in row["failure"]
+        assert (row["events_mark"], row["findings_mark"], row["record_mark"]) == marks
+        (failing,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_FAILING]
+        assert failing["alarm"] == 1
+
+
+def output_written(millis):
+    from raqib2.server import web
+    return web.written(millis / 1000.0)
+
+
+def test_a_moved_tenth_form_is_the_same_as_a_fresh_one(url, tmp_path):
+    """A-9: the table the step makes on a store held before is the table a new store makes."""
+    store.open(url).close()
+
+    def shape():
+        engine = store._engine(url)
+        try:
+            seen = store.inspect(engine)   # the store's own reader of a database's tables
+            return ([(c["name"], str(c["type"]), c["nullable"]) for c in seen.get_columns("raqib2_output_form")],
+                    seen.get_pk_constraint("raqib2_output_form")["constrained_columns"])
+        finally:
+            engine.dispose()
+    fresh = shape()
+    fx.older(url, 9)
+    assert fx.moved(url) == [(9, 10, None)] and shape() == fresh
+
+
+def test_every_kind_of_the_engine_s_contract_has_its_cef_name_and_no_kind_stops_an_output(url, tmp_path,
+                                                                                          monkeypatch):
+    """A-9: each kind event.KINDS names has its fixed words; a kind not known is sent under a fixed name and
+    counted, and the pass goes on."""
+    assert set(event.KINDS) <= set(forms.CEF_NAMES)
+    other = raw(dict(engine_finding(), kind="a-kind-to-come"))
+    line, counts = forms.cef_alarm(alarm_row(other), None)
+    head, pairs = cef_parsed(line)
+    assert head[5] == forms.CEF_NAMES[forms.UNKNOWN_KIND] and "kind" in pairs["not read"] and counts["unread"] == 1
+    monkeypatch.setattr(event, "KINDS", event.KINDS + ("a-kind-to-come",))   # the contract grown, the names not
+    line, counts = forms.cef_alarm(alarm_row(other), None)
+    assert cef_parsed(line)[0][5] == forms.CEF_NAMES[forms.UNKNOWN_KIND] and counts["unread"] == 1
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        formed(s, tenant, a["who"], fx.at(50), form=store.FORM_CEF)
+        s.take(tenant, a["endpoint"], other, fx.at(51))
+        stand = Stand()
+        assert outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN}).offer(tenant, fx.at(52)) is True
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}
+        assert s.output(tenant)["unread"] >= 1
+
+
+def test_a_line_s_time_is_read_by_the_console_s_one_form_in_every_form_that_leaves():
+    """A-5 (F-5): a time in digits of another script is not read - by the console, the reader, OCSF, CEF and the
+    present form's framing alike."""
+    other = "".join(chr(0x0660 + int(ch)) if ch.isdigit() else ch for ch in "2026-11-28T10:00:03.000Z")
+    for when, read in (("2026-11-28T10:00:03.000Z", True), (other, False)):
+        line = raw(dict(engine_finding(), time=when))
+        assert (store.taken(line)["time"] is not None) is read
+        assert ("time" in forms.read(line)[0]) is read and ("time" in forms.read(line)[1]) is not read
+        row = alarm_row(line)
+        assert forms.line_time(row) == (when if read else row["received"])
+        made, _ = forms.ocsf_line(row, None)
+        assert made["time_dt"] == forms.line_time(row)
+        assert cef_parsed(forms.cef_alarm(row, None)[0])[1]["rt"] == str(store.millis(forms.line_time(row)))
+        assert output.alarm_event(row, None, PLAIN)["time"] == store.millis(forms.line_time(row)) / 1000.0
+        framed = json.loads(output.made(0, row, None, dict(PLAIN, form="cef", kind="collector"))[0])
+        assert framed["time"] == store.millis(forms.line_time(row)) / 1000.0   # A-7: one framing time
+
+
+def test_cef_s_bounds_hold_after_the_escapes_and_a_whole_number_is_one_or_is_left_out():
+    """A-6 (F-6): a value of escapes cut after them, never inside one; a program's number past the form's range
+    left out and counted; the host's name at the dictionary's bound."""
+    full = "=" * 2000
+    line, counts = forms.cef_alarm(alarm_row(raw(engine_finding(summary=full))), "h" * 300 + ".example")
+    head, pairs = cef_parsed(line)
+    escaped = forms.value_escaped(pairs["msg"])
+    assert len(escaped) <= 1023 and pairs["msg"].endswith(forms.CUT_MARK) and set(pairs["msg"][:-8]) == {"="}
+    assert len(pairs["dvchost"]) == 100 and counts["cut"] == 2
+    big = raw(engine_finding(pid=2 ** 40))
+    line, counts = forms.cef_alarm(alarm_row(big), None)
+    pairs = cef_parsed(line)[1]
+    assert "spid" not in pairs and "subject.pid" in pairs["not read"] and counts["unread"] == 1
+    made, counts = forms.ocsf_line(alarm_row(big), None)
+    assert made["evidences"] == [{"process": {"name": "curl"}}] and "subject.pid" in made["unmapped"]["raqib2"][
+        "not_read"] and counts["unread"] == 1
+    made, _ = forms.ocsf_line(alarm_row(raw(engine_finding()), seq=2 ** 40), None)
+    assert "sequence" not in made["metadata"] and made["unmapped"]["raqib2"]["seq"] == 2 ** 40

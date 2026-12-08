@@ -703,7 +703,8 @@ OUTPUT_FORM = Table(
     Column("cut", BigInteger, nullable=False),
     Column("replaced", BigInteger, nullable=False),
     Column("based", BigInteger, nullable=False),
-    PrimaryKeyConstraint("tenant", name="raqib2_output_form_pk"))
+    Column("counted_since", Unicode(TIME)),              # A-8: when the counts began (turned on, or the form changed;
+    PrimaryKeyConstraint("tenant", name="raqib2_output_form_pk"))   # None: since the tenth form's step)
 
 GROUPS = Table(
     "raqib2_groups", metadata,                           # ADR-0012 decision 1 (version 4): a tenant's group but `all`
@@ -957,6 +958,12 @@ class Closed(StoreError):
 class Waits(StoreError):
     """ADR-0019 decision 6: a change of the output's destination waits already to be told to the destination before;
     another such change is taken after the timer's pass has told it. Nothing was written."""
+
+
+class SecretNeeded(StoreError):
+    """ADR-0019 A-4: a change of the output's address (its name, port or path), its kind of destination or the
+    authority it trusts, with no secret entered in the same act: the secret held is never sent to a destination it
+    was not entered for. Nothing was written."""
 
 
 class Bound(StoreError):
@@ -1285,7 +1292,7 @@ STEPS[9] = _step_9
 def _form_row(tenant, form, kind, path, record_mark):
     """ADR-0019: an output's row of its form, nothing waiting to be told, its counts nought."""
     return dict({"tenant": tenant, "form": form, "kind": kind, "path": path, "record_mark": record_mark,
-                 "told": None, "told_seq": None, "told_at": None, "told_answer": None},
+                 "told": None, "told_seq": None, "told_at": None, "told_answer": None, "counted_since": None},
                 **dict.fromkeys(OUTPUT_COUNTS, 0))
 
 
@@ -1593,13 +1600,13 @@ def _output_settings(settings):
 
 
 def _told(held, form, given):
-    """ADR-0019 decision 6: the destination before a change of the output's address, form, kind of destination or
-    path, or its turning off (TOLD: its secret sealed as it was held) - None where there is nothing to tell: no
+    """ADR-0019 decision 6: the destination before a change of the output's address, form, kind of destination,
+    path or trust (A-8), or its turning off (TOLD: its secret sealed as it was held) - None where there is nothing to tell: no
     output before, an output that was off (nothing was being sent there), or another change."""
     if held is None or form is None or not held.enabled:
         return None
-    changed = (given["address"], given["form"], given["kind"], given["path"]) != (
-        held.address, form.form, form.kind, form.path)
+    changed = (given["address"], given["form"], given["kind"], given["path"], given["trust"]) != (
+        held.address, form.form, form.kind, form.path, held.trust)   # A-8: a change of the trust is told too
     if not changed and given["enabled"]:
         return None
     return {"address": held.address, "kind": form.kind, "form": form.form, "path": form.path, "token": held.token,
@@ -3076,6 +3083,10 @@ class Store:
             form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
             if held is not None and form is None:
                 raise StoreError("the output's form is not kept: the store is moved forward by %s" % MOVE_COMMAND)
+            if held is not None and given["token"] is None and (   # ADR-0019 A-4: the secret entered again
+                    given["address"], given["kind"], given["path"], given["trust"]) != (
+                    held.address, form.kind, form.path, held.trust):
+                raise SecretNeeded("a change of the address, the kind of destination or the trust, with no secret")
             told = _told(held, form, given)   # ADR-0019 decision 6: the destination before, where it is to be told
             if told is not None and form.told is not None:
                 raise Waits("a change of the output's destination waits to be told to the destination before")
@@ -3095,7 +3106,7 @@ class Store:
                               said=0)
                 kept = dict(record_mark=0 if given["beginning"] else (   # ADR-0019 decision 6: the record's mark
                     c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0),
-                    **dict.fromkeys(OUTPUT_COUNTS, 0))
+                    counted_since=at, **dict.fromkeys(OUTPUT_COUNTS, 0))
             elif not given["enabled"] and was:
                 if held.failures:   # A-7: said as what it is, never as well
                     self._finding(c, tenant, OUTPUT_OFF, None, at, alarm=1, detail=_cut(
@@ -3110,6 +3121,8 @@ class Store:
                 c.execute(insert(OUTPUTS).values(**values))
             else:
                 c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(**values))
+            if form is not None and given["form"] != form.form:   # A-8: the counts begin again at a change of form
+                kept = dict(kept, counted_since=at, **dict.fromkeys(OUTPUT_COUNTS, 0))
             line = self._record_entry(c, tenant, who, what, at)
             shape = {"form": given["form"], "kind": given["kind"], "path": given["path"]}
             if told is not None:   # decision 6: told first, by the timer's next pass, as this act's own line
@@ -3180,10 +3193,11 @@ class Store:
                 return False
             if not taken:
                 before = json.loads(form.told)
-                self._finding(c, tenant, OUTPUT_UNTOLD, None, at, alarm=1, detail=_cut(
-                    "the change of the output in the record's line %d was not taken by the destination before (%s "
-                    "%s%s, in the form %s): %s; the change took effect all the same" % (
-                        seq, before["kind"], before["address"], before["path"] or "", before["form"], answer)))
+                self._finding(c, tenant, OUTPUT_UNTOLD, None, at, alarm=1, detail=_cut(   # A-1: the answer
+                    "the change of the output in the record's line %d was not taken by the destination before: %s; "
+                    "the change took effect all the same (the destination before: %s %s%s, in the form %s)" % (
+                        seq, answer, before["kind"], before["address"], before["path"] or "", before["form"])))
+#                   first, whole: a cut falls on the address, which holds no credential
             c.execute(update(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant).values(
                 told=None, told_seq=None, told_at=at, told_answer=answer))
             return True
@@ -3235,7 +3249,8 @@ class Store:
     @_written
     def output_trial_ask(self, tenant, at, entry):
         """A-2: a trial asked on the page, for the timer to send - at most one waiting; with entry in the record.
-        Returns False where one waits already, or no output is set."""
+        Returns False where one waits already, or no output is set. ADR-0019 A-2: Waits where a change of the
+        output waits to be told - nothing, a trial among it, goes by the new settings before; nothing is written."""
         _tenant(tenant), _time(at, "at")
         who, what = _entry(entry)
         with self._write() as c:
@@ -3243,6 +3258,8 @@ class Store:
             held = c.execute(select(OUTPUTS.c.trial_asked).where(OUTPUTS.c.tenant == tenant)).first()
             if held is None or held.trial_asked is not None:
                 return False
+            if c.execute(select(OUTPUT_FORM.c.told).where(OUTPUT_FORM.c.tenant == tenant)).scalar() is not None:
+                raise Waits("a change of the output waits to be told to the destination before")
             c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(trial_asked=at, trial_by=who))
             self._record_entry(c, tenant, who, what, at)
             return True

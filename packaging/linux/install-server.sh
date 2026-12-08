@@ -113,12 +113,20 @@ ended_back() {
     if [ -n "$old" ]; then
         mv -- "$old" "$venv"
         old=""
-        if [ -n "${stopped-}" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; else left="the unit is left as it was"; fi
+        if [ -n "${stopped-}" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; said_stopped=1; else left="the unit is left as it was"; fi
         printf '%s\n' "install-server.sh: the run ended before the store's move ended well: the code before is put back in $venv and $left, over the store as the move left it (its form is read by raqib2 server upgrade-store --check)" >&2
     else
         printf '%s\n' "install-server.sh: the run ended before the store's move ended well: there was no code before to put back, so this number's is taken away from $venv" >&2
     fi
     moving=""
+}
+# ended_stopped: ADR-0019 A-10 (G-7), run by the EXIT trap after ended_back - where the run ends with the service
+# stopped for the store's move and not started again (before the move began, or after it ended well and before the
+# start), it is said in words, with how to start it; the service is not started from here
+ended_stopped() {
+    if [ -z "${stopped-}" ] || [ -n "${restarted-}" ] || [ -n "${said_stopped-}" ]; then return 0; fi
+    printf '%s\n' "install-server.sh: the run ended with raqib2-server.service stopped for the store's move and not started again: it is stopped now - start it by systemd's own command once the code in $venv and the store's form agree (raqib2 server upgrade-store --check reads the form)" >&2
+    said_stopped=1
 }
 # store_said VENV [--check]: raqib2 server upgrade-store of the code in VENV on the store, by the service's own user at
 # the real root, the database's URL on its input (ADR-0017 A-1); its code is its word (0, 3 older, 4 none, else refused)
@@ -295,7 +303,7 @@ main() {
     # ADR-0018 A-10 (G-1): from the new code's placing until the store's move has ended well (moving), any end of the
     # run - an interrupt among them - puts the code before back (or, where there was none, takes this number's away)
     moving=""
-    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi; ended_back; if [ -n "$old" ]; then if [ -e "$venv" ]; then rm -rf -- "$old"; else mv -- "$old" "$venv"; fi; fi' EXIT
+    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi; ended_back; ended_stopped; if [ -n "$old" ]; then if [ -e "$venv" ]; then rm -rf -- "$old"; else mv -- "$old" "$venv"; fi; fi' EXIT
     trap 'exit 130' INT TERM HUP
     b="$work/bundle"
     cp -RP -- "$here/." "$b" || refuse "the bundle could not be copied from $here"
@@ -529,7 +537,7 @@ main() {
         3) say "the store is of an older form: it is moved forward after the new code is in place and before the unit starts (raqib2 server upgrade-store); the move cannot be undone, and the number before will not open the store again" ;;
         *) refuse "this number cannot take the store (its words are above): nothing was replaced - the code, the unit and the store are as they were" ;;
     esac
-    stopped=""
+    stopped="" restarted="" said_stopped=""
     if [ "$form" = 3 ] && [ -z "$no_systemd" ] && system systemctl is-active --quiet raqib2-server.service; then
         system systemctl stop raqib2-server.service
         stopped=1
@@ -554,7 +562,7 @@ main() {
             if [ -n "$old" ]; then
                 mv -- "$old" "$venv"
                 old=""
-                if [ -n "$stopped" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; else left="the unit is left as it was"; fi
+                if [ -n "$stopped" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; said_stopped=1; else left="the unit is left as it was"; fi
                 fail "the store's move failed (its words are above): the code before is put back in $venv and $left - start it once the store is mended or restored from the backup taken before; nothing else was written"
             fi
             fail "the store's move failed (its words are above): there was no code before to put back, so this number's is taken away from $venv; no unit is written"
@@ -808,6 +816,7 @@ EOF
         system systemctl enable raqib2-server.service
         # restart, not start: a run again replaces the virtual environment, and what runs must be it.
         system systemctl restart raqib2-server.service
+        restarted=1   # ADR-0019 A-10 (G-7): started again; an end from here says nothing of a stop for the move
         system systemctl is-active --quiet raqib2-server.service \
             || fail "raqib2-server.service is not active: journalctl -u raqib2-server.service says why"
         say "raqib2-server.service is enabled and active"
