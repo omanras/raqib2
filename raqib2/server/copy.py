@@ -146,7 +146,10 @@ def _code_open(code):
 
 
 def _arrived(table, rows):
-    """ADR-0011 A-7: an output arrives off, its marks at the copy's now: compared but for those."""
+    """ADR-0011 A-7: an output arrives off, its marks at the copy's now: compared but for those. ADR-0019: its form's
+    row too - the record's mark at the copy's now, and no change waiting to be told."""
+    if table == "output_form":
+        return [{k: v for k, v in row.items() if k not in ("record_mark", "told", "told_seq")} for row in rows]
     if table != "outputs":
         return rows
     return [{k: v for k, v in row.items() if k not in store.OUTPUT_ARRIVES and not k.endswith("_mark")}
@@ -195,8 +198,9 @@ def _compare(source, target, tenants, copied, say, batch):
         say("%s (the installation's own): %d rows copied; the source holds %d, the target %d; every row compared "
             "whole: %s" % (table, copied[table], len(mine), len(theirs_), "the same" if same else "NOT THE SAME"))
         agree = agree and same
-    say("outputs to a collector: each arrives off, its marks at the copy's now - two consoles never send the same "
-        "events; it is turned on again on the console that is to send (ADR-0011 A-7)")
+    say("outputs: each arrives off, its marks at the copy's now - its record's too, and no change waits to be told - "
+        "two consoles never send the same events; it is turned on again on the console that is to send (ADR-0011 "
+        "A-7, ADR-0019)")
     runs = alike = 0
     for tenant in again:
         mine, other = source.copy_heads(tenant), target.copy_heads(tenant)

@@ -37,7 +37,7 @@ def test_the_server_s_run_never_moves_a_store_and_names_the_one_command_that_doe
     fx.older(url, 6)
     assert cli.main(["server", "run", "--db", url]) == 2
     said = capsys.readouterr().err
-    assert "raqib2 server run: refused: the store is of the form 6, older than this number's (9): nothing was " \
+    assert "raqib2 server run: refused: the store is of the form 6, older than this number's (10): nothing was " \
            "changed. It is moved forward by `raqib2 server upgrade-store` alone" in said
     assert served == [] and store.form_of(url) == 6 and "raqib2_event_fields" not in fx.held_tables(url)
     for command in (["server", "operator-code", "--db", url], ["server", "factor-reset", "--db", url, "--account",
@@ -57,7 +57,7 @@ def test_the_move_names_the_database_says_it_cannot_be_undone_and_each_step_and_
     fx.older(url, 6)
     assert cli.main(["server", "upgrade-store", "--db", url, "--check"]) == cli.CHECK_OLDER
     checked = capsys.readouterr().out
-    assert "holds a store of the form 6, older than this number's (9): it is to be moved forward by raqib2 server " \
+    assert "holds a store of the form 6, older than this number's (10): it is to be moved forward by raqib2 server " \
            "upgrade-store, which cannot be undone; nothing was changed" in checked and store.form_of(url) == 6
     assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 0
     said = capsys.readouterr().out.splitlines()
@@ -73,7 +73,10 @@ def test_the_move_names_the_database_says_it_cannot_be_undone_and_each_step_and_
     assert re.fullmatch(r"raqib2 server upgrade-store: the form 8 to 9: the indexes of the reports by time, and the "
                         r"tables of each organisation's own time and the provider's \(ADR-0018\), in [0-9]+\.[0-9] s",
                         said[3]), said[3]
-    assert said[4].endswith("holds a store of this number's form (9): the console may start") and len(said) == 5
+    assert re.fullmatch(r"raqib2 server upgrade-store: the form 9 to 10: the table of the output's form, its kind of "
+                        r"destination, its path and the record's mark, an output held before keeping the present form, "
+                        r"its record sent from now \(ADR-0019\), in [0-9]+\.[0-9] s", said[4]), said[4]
+    assert said[5].endswith("holds a store of this number's form (10): the console may start") and len(said) == 6
     assert "password" not in "\n".join(said) and "secret" not in "\n".join(said)
     with store.open(url) as s:
         after = fx.everything(s, s.tenant_named("Alpha organisation"))
@@ -125,10 +128,11 @@ def test_the_move_changes_a_store_only_with_its_flag_and_without_it_says_what_it
     assert said[1] == ("raqib2 server upgrade-store: would move the form 7 to 8: the tables of cases, their items, "
                        "notes and acts (ADR-0017)")
     assert said[2].startswith("raqib2 server upgrade-store: would move the form 8 to 9: the indexes of the reports")
-    assert "nothing was changed. The move cannot be undone" in said[3] and "--cannot-be-undone" in said[3]
+    assert said[3].startswith("raqib2 server upgrade-store: would move the form 9 to 10: the table of the output's form")
+    assert "nothing was changed. The move cannot be undone" in said[4] and "--cannot-be-undone" in said[4]
     assert store.form_of(url) == 7 and sorted(fx.held_tables(url)) == tables
     assert cli.main(["server", "upgrade-store", "--db", url, "--cannot-be-undone"]) == 0
-    assert store.form_of(url) == store.VERSION == 9
+    assert store.form_of(url) == store.VERSION == 10
     assert "raqib2_tenant_time" in fx.held_tables(url) and "raqib2_provider_time" in fx.held_tables(url)
     with store.open(url) as s:
         tenant = s.tenant_named("Alpha organisation")

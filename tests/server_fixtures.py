@@ -35,7 +35,8 @@ def output_settings(address="https://collector.example:8088", token=SEALED_KEY, 
                     **given):
     """ADR-0011: an output's settings as the store takes them (the token as the console seals it)."""
     settings = {"address": address, "token": token, "index": None, "source": None, "sourcetype": None,
-                "trust": None, "enabled": enabled, "beginning": beginning}
+                "trust": None, "enabled": enabled, "beginning": beginning,
+                "form": "raqib2", "kind": "collector", "path": None}   # ADR-0019: the present form, a collector
     settings.update(given)
     return settings
 
@@ -104,7 +105,7 @@ def database(param, tmp_path):
 STEP_TABLES = {1: ("RUN_VALUES", "CHAINS"), 2: ("OUTPUTS", "OUTPUT_PRIVATE"),
                3: ("GROUPS", "MEMBERS", "POLICIES", "POLICY_SAID"), 4: ("PLACES_SAID",), 5: ("NOTICES_SAID",),
                6: ("EVENT_FIELDS",), 7: ("CASES", "CASE_ITEMS", "CASE_NOTES", "CASE_ACTS"),
-               8: ("TENANT_TIME", "PROVIDER_TIME")}
+               8: ("TENANT_TIME", "PROVIDER_TIME"), 9: ("OUTPUT_FORM",)}
 
 
 def older(url, version):

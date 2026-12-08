@@ -32,7 +32,10 @@ tenant's cases (CASES), the items each holds by their keys in the tenant (CASE_I
 acts, each by its line of the record (CASE_ACTS); a case is never deleted. Version 9 (ADR-0018 decisions 9 and 11, P6.1)
 adds two tables and four indexes and changes nothing held: each organisation's own time - its zone, by its name in the
 common list, and the day its week begins (TENANT_TIME: no row is UTC and Monday) - and the provider's own (PROVIDER_TIME,
-the installation's), and the indexes by time the reports read by (NINTH_INDEXES). What is kept stays in the server's
+the installation's), and the indexes by time the reports read by (NINTH_INDEXES). Version 10 (ADR-0019 decision 11,
+P6.2) adds one table and changes nothing held: beside each output, its form, its kind of destination, a receiver's path,
+the administrators' record's own mark, the destination before a change while it waits to be told, and the counts of
+what was not read, cut or replaced (OUTPUT_FORM); an output held before keeps the present form. What is kept stays in the server's
 one time (T-21): the zone decides only where a report's day, week and month begin. Each act on a group, a policy or an endpoint's group is a
 line in the tenant's record and a finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
 where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
@@ -112,12 +115,13 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 9           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+VERSION = 10          # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
 #                       it said it told the person at the machine, in counts; 7: ADR-0016 decisions 1 and 7, the five
 #                       things read from each kept line, and the indexes of the timeline and the search; 8: ADR-0017
 #                       decision 1, cases - their items, notes and acts; 9: ADR-0018 decisions 9 and 11, the indexes
-#                       of the reports by time, and each organisation's own time and the provider's)
+#                       of the reports by time, and each organisation's own time and the provider's; 10: ADR-0019
+#                       decision 11, the output's form, its kind of destination, its path and the record's mark)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 MOVE_COMMAND = "raqib2 server upgrade-store"   # ADR-0017 A-1: the one command that moves a store forward (move())
 # ADR-0017 A-1: what each step makes, in the words the move says
@@ -129,7 +133,9 @@ STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the 
                 "the search (ADR-0016)",
              7: "the tables of cases, their items, notes and acts (ADR-0017)",
              8: "the indexes of the reports by time, and the tables of each organisation's own time and the "
-                "provider's (ADR-0018)"}
+                "provider's (ADR-0018)",
+             9: "the table of the output's form, its kind of destination, its path and the record's mark, an output "
+                "held before keeping the present form, its record sent from now (ADR-0019)"}
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
@@ -142,7 +148,8 @@ ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", 
          "notices_said",   # ADR-0015 decision 7: what it said it told its person, in counts
          "event_fields",   # ADR-0016 decision 1: the five things read from each kept line, as held
          "cases", "case_items", "case_notes", "case_acts",   # ADR-0017 decision 1: cases, their items, notes and acts
-         "tenant_time")   # ADR-0018 decision 11: each organisation's own time
+         "tenant_time",   # ADR-0018 decision 11: each organisation's own time
+         "output_form")   # ADR-0019 decision 11: the output's form, kind, path and the record's mark (arrives as A-7)
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields": "seq", "record": "seq",
         "accounts": "key", "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
@@ -150,12 +157,12 @@ KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields"
         "policy_said": "endpoint_key", "places_said": "endpoint_key",
         "notices_said": "endpoint_key", "cases": "number", "case_items": ("case_number", "kind", "ref"),
         "case_notes": ("case_number", "n"), "case_acts": ("case_number", "n"),
-        "tenant_time": "tenant"}   # a tuple: paged by its columns
+        "tenant_time": "tenant", "output_form": "tenant"}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
          "policy_said", "places_said", "notices_said",
          "cases", "case_items", "case_notes", "case_acts",
-         "tenant_time")   # A-4: row by row; events (and what was read from each, ADR-0016) by count
+         "tenant_time", "output_form")   # A-4: row by row; events (and what was read from each, ADR-0016) by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -269,6 +276,21 @@ OUTPUT_WAITS = (60, 120, 300, 900)   # decision 5: seconds before the next try a
 OUTPUT_FAILING_AFTER = 15 * 60       # decision 5: failing this long, in seconds, is a finding of the server's own
 OUTPUT_ARRIVES = {"enabled": 0, "failures": 0, "failing_since": None, "said": 0, "next_try": 0, "trial_asked": None,
                   "trial_by": None}   # A-7: how a copy's output arrives (and its marks at the copy's now)
+# ADR-0019: the output's form (decision 1: the present one, OCSF as JSON, CEF as text; an output that exists keeps the
+# present one), its kind of destination (decision 7: today's collector, or a receiver of an HTTPS POST), a receiver's
+# path of plain characters (no query, name-and-password or fragment), and the record's own mark (decision 6)
+FORM_PRESENT, FORM_OCSF, FORM_CEF = "raqib2", "ocsf", "cef"
+OUTPUT_FORMS = (FORM_PRESENT, FORM_OCSF, FORM_CEF)
+KIND_COLLECTOR, KIND_RECEIVER = "collector", "receiver"
+DESTINATION_KINDS = (KIND_COLLECTOR, KIND_RECEIVER)
+OUTPUT_PATH = re.compile(r"(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,63}){1,16}\Z")   # each part plain, never . or ..
+OUTPUT_UNTOLD = "output change not told"   # decision 6: the destination before did not take the change's line - an
+#                                            alarm that leaves by the new (not one of OUTPUT_KINDS)
+FINDING_KINDS += (OUTPUT_UNTOLD,)
+TOLD = ("address", "kind", "form", "path", "token", "trust", "index", "source", "sourcetype")   # decision 6: what is
+#                                            kept of the destination before until it is told (its secret sealed)
+OUTPUT_COUNTS = ("unread", "cut", "replaced", "based")   # decision 9: counts of what was sent - lines with a key not
+#                       read, values cut, characters replaced, lines sent as a Base Event for what the class lacked
 # ADR-0012: groups and policies
 ALL = "0" * 32         # decision 1: the id of the group `all`, every tenant's from its making (no row; never removed)
 ALL_NAME = "all"       # its name, which no other group of the tenant can take
@@ -665,6 +687,24 @@ OUTPUT_PRIVATE = Table(
     Column("by", Unicode(NAME), nullable=False),
     PrimaryKeyConstraint("tenant", name="raqib2_output_private_pk"))
 
+OUTPUT_FORM = Table(
+    "raqib2_output_form", metadata,                      # ADR-0019 decision 11 (version 10): beside each output's
+    Column("tenant", Unicode(32), nullable=False),       # row, one of its form, its kind and the record's mark
+    Column("form", Unicode(WORD), nullable=False),       # decision 1: one of OUTPUT_FORMS
+    Column("kind", Unicode(WORD), nullable=False),       # decision 7: one of DESTINATION_KINDS
+    Column("path", Unicode(NAME)),                       # a receiver's path (OUTPUT_PATH); None for a collector
+    Column("record_mark", BigInteger, nullable=False),   # decision 6: the last line of the record sent
+    Column("told", LONG_TEXT),                           # decision 6: the destination before (TOLD, as JSON, its
+                                                         # secret sealed), kept until the timer's pass tells it
+    Column("told_seq", BigInteger),                      # the record's line of the change that waits to be told
+    Column("told_at", Unicode(TIME)),                    # the last telling, and what came of it (plain words)
+    Column("told_answer", Unicode(REASON)),
+    Column("unread", BigInteger, nullable=False),        # decision 9: OUTPUT_COUNTS, of what was sent with success
+    Column("cut", BigInteger, nullable=False),
+    Column("replaced", BigInteger, nullable=False),
+    Column("based", BigInteger, nullable=False),
+    PrimaryKeyConstraint("tenant", name="raqib2_output_form_pk"))
+
 GROUPS = Table(
     "raqib2_groups", metadata,                           # ADR-0012 decision 1 (version 4): a tenant's group but `all`
     Column("tenant", Unicode(32), nullable=False),
@@ -864,7 +904,7 @@ TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record"
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
           "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID,
           "event_fields": EVENT_FIELDS, "cases": CASES, "case_items": CASE_ITEMS, "case_notes": CASE_NOTES,
-          "case_acts": CASE_ACTS, "tenant_time": TENANT_TIME}
+          "case_acts": CASE_ACTS, "tenant_time": TENANT_TIME, "output_form": OUTPUT_FORM}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name,   # the tables of no tenant, by intent (ADR-0008)
@@ -912,6 +952,11 @@ class Stale(StoreError):
 
 class Closed(StoreError):
     """ADR-0017 decision 1: the case is closed - it takes nothing more and is not opened again; nothing was written."""
+
+
+class Waits(StoreError):
+    """ADR-0019 decision 6: a change of the output's destination waits already to be told to the destination before;
+    another such change is taken after the timer's pass has told it. Nothing was written."""
 
 
 class Bound(StoreError):
@@ -1213,6 +1258,37 @@ def _step_8(c):
 STEPS[8] = _step_8
 
 
+def _step_9(c):
+    """Version 9 to 10 (ADR-0019 decision 11): the table of the output's form, its kind of destination, its path and
+    the record's mark, made; each output held before given its row - the present form, today's collector, no path, and
+    the record's mark at its last line now, so that the record leaves from the move on and what an administrator did
+    before it is not sent unasked - tenant by tenant (FILL_TENANTS a read; no query across tenants, D-10). Nothing held
+    is changed."""
+    OUTPUT_FORM.create(c, checkfirst=True)
+    after = None
+    while True:
+        tenants = list(c.execute(select(OUTPUTS.c.tenant).where(
+            *([OUTPUTS.c.tenant > after] if after is not None else [])).order_by(OUTPUTS.c.tenant)
+            .limit(FILL_TENANTS)).scalars())
+        for tenant in tenants:
+            if c.execute(select(OUTPUT_FORM.c.tenant).where(OUTPUT_FORM.c.tenant == tenant)).first() is None:
+                top = c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0
+                c.execute(insert(OUTPUT_FORM).values(**_form_row(tenant, FORM_PRESENT, KIND_COLLECTOR, None, top)))
+        if len(tenants) < FILL_TENANTS:
+            return None
+        after = tenants[-1]
+
+
+STEPS[9] = _step_9
+
+
+def _form_row(tenant, form, kind, path, record_mark):
+    """ADR-0019: an output's row of its form, nothing waiting to be told, its counts nought."""
+    return dict({"tenant": tenant, "form": form, "kind": kind, "path": path, "record_mark": record_mark,
+                 "told": None, "told_seq": None, "told_at": None, "told_answer": None},
+                **dict.fromkeys(OUTPUT_COUNTS, 0))
+
+
 def _fill(c):
     """ADR-0016 decision 1: the five things of every line held that has none written, tenant by tenant (FILL_TENANTS
     tenants a read), FILL_BATCH lines at a time, each batch one bounded read (_fill_batch); returns how many lines
@@ -1482,7 +1558,8 @@ def _suffix(suffix):
 
 def _output_settings(settings):
     """ADR-0011 decisions 1, 6: an output's settings as the store keeps them, each judged; anything else refused."""
-    names = {"address", "token", "index", "source", "sourcetype", "trust", "enabled", "beginning"}
+    names = {"address", "token", "index", "source", "sourcetype", "trust", "enabled", "beginning",
+             "form", "kind", "path"}   # ADR-0019 decisions 1 and 7
     if not isinstance(settings, dict) or set(settings) != names:
         raise StoreError("settings: %s, and nothing else" % ", ".join(sorted(names)))
     address = settings["address"]
@@ -1502,7 +1579,31 @@ def _output_settings(settings):
     for name in ("enabled", "beginning"):
         if not isinstance(settings[name], bool):
             raise StoreError("%s: a yes or a no" % name)
+    if settings["form"] not in OUTPUT_FORMS:
+        raise StoreError("form: one of %s" % ", ".join(OUTPUT_FORMS))
+    if settings["kind"] not in DESTINATION_KINDS:
+        raise StoreError("kind: one of %s" % ", ".join(DESTINATION_KINDS))
+    path = settings["path"]
+    if settings["kind"] == KIND_COLLECTOR and path is not None:
+        raise StoreError("path: none for a collector (its path is the sender's own)")
+    if settings["kind"] == KIND_RECEIVER and (not isinstance(path, str) or len(path) > NAME or not (
+            path == "/" or OUTPUT_PATH.match(path))):
+        raise StoreError("path: a receiver's path - / and parts of letters, digits and . _ ~ -, never . or ..")
     return dict(settings)
+
+
+def _told(held, form, given):
+    """ADR-0019 decision 6: the destination before a change of the output's address, form, kind of destination or
+    path, or its turning off (TOLD: its secret sealed as it was held) - None where there is nothing to tell: no
+    output before, an output that was off (nothing was being sent there), or another change."""
+    if held is None or form is None or not held.enabled:
+        return None
+    changed = (given["address"], given["form"], given["kind"], given["path"]) != (
+        held.address, form.form, form.kind, form.path)
+    if not changed and given["enabled"]:
+        return None
+    return {"address": held.address, "kind": form.kind, "form": form.form, "path": form.path, "token": held.token,
+            "trust": held.trust, "index": held.target_index, "source": held.source, "sourcetype": held.sourcetype}
 
 
 def _sent_findings(tenant, after):
@@ -1519,10 +1620,11 @@ def _sent_events(tenant, after):
 
 
 def _marks(marks, what):
-    if not isinstance(marks, (list, tuple)) or len(marks) != 2:
-        raise StoreError("%s: (the events' mark, the findings' mark)" % what)
+    """ADR-0019 decision 6: (the events' mark, the findings' mark, the record's mark)."""
+    if not isinstance(marks, (list, tuple)) or len(marks) != 3:
+        raise StoreError("%s: (the events' mark, the findings' mark, the record's mark)" % what)
     if any(m is None or isinstance(m, bool) or not isinstance(m, int) or not 0 <= m <= BIGGEST for m in marks):
-        raise StoreError("%s: (the events' mark, the findings' mark), each a seq" % what)
+        raise StoreError("%s: (the events' mark, the findings' mark, the record's mark), each a seq" % what)
     return tuple(marks)
 
 
@@ -2890,12 +2992,19 @@ class Store:
             row = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
             if row is None:
                 return None
+            form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
+            if form is None:   # ADR-0019 decision 11: every output has its row from the tenth form's step on
+                raise StoreError("the output's form is not kept: the store is moved forward by %s" % MOVE_COMMAND)
             out = dict(row._mapping)
+            out.update({k: v for k, v in form._mapping.items() if k != "tenant"})
+            out["told"] = json.loads(form.told) if form.told else None
             out["waiting"] = None if not row.enabled else {   # A-7: while off, what waits is not counted
                 "events": c.execute(select(func.count()).select_from(EVENTS).where(
                     *_sent_events(tenant, row.events_mark))).scalar_one(),
                 "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
-                    *_sent_findings(tenant, row.findings_mark))).scalar_one()}
+                    *_sent_findings(tenant, row.findings_mark))).scalar_one(),
+                "record": c.execute(select(func.count()).select_from(RECORD).where(   # ADR-0019 decision 6
+                    RECORD.c.tenant == tenant, RECORD.c.seq > form.record_mark)).scalar_one()}
         return out
 
     @_guarded
@@ -2921,6 +3030,20 @@ class Store:
             return [dict(row._mapping) for row in c.execute(
                 select(FINDINGS).where(*_sent_findings(tenant, after)).order_by(FINDINGS.c.seq).limit(limit))]
 
+    @_guarded
+    def output_record(self, tenant, after=0, limit=BATCH, upto=None):
+        """ADR-0019 decision 6: the tenant's administrators' record as the output sends it, in order, after the seq
+        given (and at most upto, where given), at most limit - each line's order, when, who, what, its digest and the
+        digest before it; never its chained line, which names the store's own number of the organisation."""
+        _tenant(tenant), _limit(limit), _seq(upto, "upto")
+        if _seq(after, "after") is None:
+            raise StoreError("after: a seq")
+        where = [RECORD.c.tenant == tenant, RECORD.c.seq > after] + ([RECORD.c.seq <= upto] if upto is not None else [])
+        with self._read() as c:
+            return [dict(row._mapping) for row in c.execute(
+                select(RECORD.c.seq, RECORD.c.at, RECORD.c.who, RECORD.c.what, RECORD.c.digest, RECORD.c.prev)
+                .where(*where).order_by(RECORD.c.seq).limit(limit))]
+
     @_written
     def output_aside(self, tenant, count, detail, at):
         """ADR-0011 C-1: the events set aside in one pass of the output, said in one finding of its own (detail: their
@@ -2938,7 +3061,10 @@ class Store:
         holds the token). settings: address (OUTPUT_ADDRESS), token (sealed by the console; None keeps the one held),
         index, source, sourcetype (None or OUTPUT_FIELD_TEXT), trust (None: the system's store; else certificates'
         text), enabled, beginning. Turned on from off it sends what lies past the last line held now - or from the
-        first where beginning - and is tried at once. Returns output()."""
+        first where beginning - and is tried at once. ADR-0019: form, kind and path too (decisions 1, 7), and the
+        record's mark beside the others (decision 6); a change of the address, form, kind or path, or the turning off,
+        of an output that was on keeps the destination before (TOLD) and this act's record line, for the timer's next
+        pass to tell first - and a second such change while one waits is Waits, nothing written. Returns output()."""
         _tenant(tenant), _time(at, "at")
         who, what = _entry(entry)
         given = _output_settings(settings)
@@ -2947,6 +3073,12 @@ class Store:
             held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
             if given["token"] is None and held is None:
                 raise StoreError("token: an output is first set with its token")
+            form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
+            if held is not None and form is None:
+                raise StoreError("the output's form is not kept: the store is moved forward by %s" % MOVE_COMMAND)
+            told = _told(held, form, given)   # ADR-0019 decision 6: the destination before, where it is to be told
+            if told is not None and form.told is not None:
+                raise Waits("a change of the output's destination waits to be told to the destination before")
             values = {"address": given["address"], "target_index": given["index"], "source": given["source"],
                       "sourcetype": given["sourcetype"], "trust": given["trust"], "set_at": at, "set_by": who,
                       "enabled": 1 if given["enabled"] else 0, "next_try": 0,
@@ -2954,12 +3086,16 @@ class Store:
             if given["token"] is not None:
                 values.update(token=given["token"], token_at=at)
             was = held is not None and held.enabled
+            kept = {}
             if given["enabled"] and not was:
                 top = {table: 0 if given["beginning"] else (
                     c.execute(select(func.max(table.c.seq)).where(table.c.tenant == tenant)).scalar() or 0)
                     for table in (EVENTS, FINDINGS)}
                 values.update(events_mark=top[EVENTS], findings_mark=top[FINDINGS], failures=0, failing_since=None,
                               said=0)
+                kept = dict(record_mark=0 if given["beginning"] else (   # ADR-0019 decision 6: the record's mark
+                    c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0),
+                    **dict.fromkeys(OUTPUT_COUNTS, 0))
             elif not given["enabled"] and was:
                 if held.failures:   # A-7: said as what it is, never as well
                     self._finding(c, tenant, OUTPUT_OFF, None, at, alarm=1, detail=_cut(
@@ -2974,21 +3110,35 @@ class Store:
                 c.execute(insert(OUTPUTS).values(**values))
             else:
                 c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(**values))
-            self._record_entry(c, tenant, who, what, at)
+            line = self._record_entry(c, tenant, who, what, at)
+            shape = {"form": given["form"], "kind": given["kind"], "path": given["path"]}
+            if told is not None:   # decision 6: told first, by the timer's next pass, as this act's own line
+                shape.update(told=json.dumps(told, sort_keys=True), told_seq=line["seq"])
+            if form is None:
+                c.execute(insert(OUTPUT_FORM).values(**dict(_form_row(tenant, given["form"], given["kind"],
+                                                                      given["path"], 0), **dict(shape, **kept))))
+            else:
+                c.execute(update(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant).values(**shape, **kept))
         return self.output(tenant)
 
     @_written
-    def output_sent(self, tenant, marks, to, at, settings, aside=None):
+    def output_sent(self, tenant, marks, to, at, settings, aside=None, counts=None):
         """Decision 4: the collector said success for the whole batch read past marks ((events, findings), as
         output() gave them) under the settings counted (A-7): the marks move to `to`, where they and the settings
         are those still and the output is on (else nothing moves: False). Its failures in a row end; where its
         failing was written, a finding says it is well again. An event the collector refused for what it is passes
         the mark the same way (A-1); it stays in the store, and the pass says it in one finding - aside: (its count,
-        its words), written in this same write before the marks move (ADR-0012 C-13)."""
+        its words), written in this same write before the marks move (ADR-0012 C-13). ADR-0019: the marks are three -
+        the events', the findings' and the record's (decision 6); counts adds to OUTPUT_COUNTS what the batch carried
+        (decision 9); nothing moves while a change waits to be told."""
         _tenant(tenant), _time(at, "at"), _seq(settings, "settings")
         marks, to = _marks(marks, "marks"), _marks(to, "to")
-        if to[0] < marks[0] or to[1] < marks[1]:
+        if any(t < m for t, m in zip(to, marks)):
             raise StoreError("to: marks at or past the marks the batch was read from")
+        counts = dict(counts or {})
+        if set(counts) - set(OUTPUT_COUNTS) or any(
+                isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= BIGGEST for n in counts.values()):
+            raise StoreError("counts: of %s, each a count" % ", ".join(OUTPUT_COUNTS))
         if aside is not None:
             count, detail = aside
             _text(detail, REASON, "detail")
@@ -2997,8 +3147,10 @@ class Store:
         with self._write() as c:
             self._lock(c, tenant)
             held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
-            if held is None or not held.enabled or (held.events_mark, held.findings_mark) != marks or (
-                    held.settings != settings):
+            form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
+            if held is None or form is None or not held.enabled or (
+                    held.events_mark, held.findings_mark, form.record_mark) != marks or (
+                    held.settings != settings) or form.told is not None:
                 return False
             if aside is not None:   # C-13: the finding first, in the write that moves the marks past them
                 self._finding(c, tenant, OUTPUT_ASIDE, None, at, detail=aside[1])
@@ -3009,6 +3161,31 @@ class Store:
             c.execute(update(OUTPUTS).where(OUTPUTS.c.tenant == tenant).values(
                 events_mark=to[0], findings_mark=to[1], failures=0, failing_since=None, said=0, next_try=0,
                 sent_at=at))
+            c.execute(update(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant).values(
+                record_mark=to[2], **{k: getattr(form, k) + counts.get(k, 0) for k in OUTPUT_COUNTS}))
+            return True
+
+    @_written
+    def output_told(self, tenant, seq, at, answer, taken):
+        """ADR-0019 decision 6: the change of the output at the record's line seq was sent to the destination before
+        by the timer's one bounded pass - taken, or not (answer: what came of it, in plain words of this tenant's own).
+        The destination before is let go either way, so that the change takes effect; where it was not taken, an alarm
+        of the server's own says so (OUTPUT_UNTOLD), and it leaves by the output as it is now. No record line is
+        written (no pass of sending writes one). Returns False where that change waits no more."""
+        _tenant(tenant), _seq(seq, "seq"), _time(at, "at"), _text(answer, REASON, "answer")
+        with self._write() as c:
+            self._lock(c, tenant)
+            form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
+            if form is None or form.told is None or form.told_seq != seq:
+                return False
+            if not taken:
+                before = json.loads(form.told)
+                self._finding(c, tenant, OUTPUT_UNTOLD, None, at, alarm=1, detail=_cut(
+                    "the change of the output in the record's line %d was not taken by the destination before (%s "
+                    "%s%s, in the form %s): %s; the change took effect all the same" % (
+                        seq, before["kind"], before["address"], before["path"] or "", before["form"], answer)))
+            c.execute(update(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant).values(
+                told=None, told_seq=None, told_at=at, told_answer=answer))
             return True
 
     @_written
@@ -5631,6 +5808,9 @@ class Store:
                 tops = [c.execute(select(func.max(x.c.seq)).where(x.c.tenant == tenant)).scalar() or 0
                         for x in (EVENTS, FINDINGS)]
                 rows = [dict(row, **dict(OUTPUT_ARRIVES, events_mark=tops[0], findings_mark=tops[1])) for row in rows]
+            if table == "output_form":   # ADR-0019: the record's mark at now too, and nothing waits to be told
+                top = c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0
+                rows = [dict(row, record_mark=top, told=None, told_seq=None) for row in rows]
             if rows:
                 c.execute(insert(t), rows)
         return len(rows)

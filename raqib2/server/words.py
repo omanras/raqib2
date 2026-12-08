@@ -171,6 +171,7 @@ FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap
                  "output well": "the output to the collector well again",
                  "output set aside": "an event the collector refused, set aside",   # ADR-0011 A-1
                  "output off while failing": "the output to the collector turned off while failing",   # A-7
+                 "output change not told": "a change of the output not taken by the destination before",   # ADR-0019
                  "policy": "a group, a policy or an endpoint's group changed",   # ADR-0012 decision 5
                  "judging ended": "a policy's judging ended at its bound",       # A-1
                  "group not kept": "an endpoint in a group the console does not keep"}   # A-6
@@ -814,7 +815,8 @@ OUTPUT_NONE = "No output is set."
 OUTPUT_ON = "On"
 OUTPUT_OFF = "Off"
 OUTPUT_STATE = "State"
-OUTPUT_ADDRESS = "Collector's address (https, a host name or an address, and its port)"
+OUTPUT_ADDRESS = ("Address (https, a host name or an address, and its port; a receiver's with its path, a "
+                  "collector's without)")
 OUTPUT_TOKEN = "Token"
 OUTPUT_TOKEN_KEEP = "Token (left empty: the one set is kept)"
 OUTPUT_INDEX = "Index (optional)"
@@ -859,12 +861,14 @@ def output_token_at(at):
     return "A token is set (%s); it is never shown again." % at
 
 
-def output_waiting(events, findings):
-    return "%d alarm lines and %d findings of the server's own" % (events, findings)
+def output_waiting(events, findings, record=None):
+    said = "%d alarm lines and %d findings of the server's own" % (events, findings)
+    return said if record is None else "%s, and %d lines of the administrators' record" % (said, record)
 
 
-def output_from(events, findings):
-    return "after alarm line %d and finding %d" % (events, findings)
+def output_from(events, findings, record=None):
+    said = "after alarm line %d and finding %d" % (events, findings)
+    return said if record is None else "%s, and the record's line %d" % (said, record)
 
 
 def output_answered(status, text, code):
@@ -911,6 +915,78 @@ def record_trial(sent, said):
     if not sent:
         return "a trial event not sent: %s" % said
     return "a trial event sent; the collector answered: %s" % ("success" if said is None else said)
+
+
+# ADR-0019: the forms that leave, the kinds of destination, the record's stream and the change told first
+FORM_WORDS = {"raqib2": "Raqib 2's own (the present form: JSON)", "ocsf": "OCSF 1.3.0 (JSON)", "cef": "CEF (text)"}
+KIND_WORDS = {"collector": "a Splunk HTTP event collector", "receiver": "a receiver of an HTTPS POST"}
+OUTPUT_FORM = "Form"
+OUTPUT_KIND = "Kind of destination"
+OUTPUT_FORMS_SAID = {
+    "raqib2": ("Raqib 2's own: each line whole as the server keeps it (a command, and a secret in it, as it is), the "
+               "endpoint's name and host name, the kind; each finding of the server's own with its words; each line "
+               "of the administrators' record."),
+    "ocsf": ("OCSF 1.3.0, as JSON: the engine's findings, a source's findings and holes as Detection Findings, other "
+             "kinds as Base Events, by the engine's own mapping (README); the line whole in raw_data - a command, "
+             "and a secret in it, leave there as they do today; the server's own findings as Detection Findings by "
+             "their kind and number; the record's lines as Base Events. A line that lacks what the class requires "
+             "leaves as a Base Event with the gap named; a level not read is Unknown; a time not read is the time "
+             "of receipt, said as such. Not checked against the standard's own files or its validator."),
+    "cef": ("CEF, as text: the product and its number, a class (the rule's id, else the kind), the kind's own words, "
+            "a level by one fixed table; fixed keys for the time, the endpoint, the program and its number, the "
+            "event's id, the summary (a command in it, and a secret, as it is), the techniques as declared, what was "
+            "not read, and the line's digest, which finds the whole line on this console - CEF does not carry the "
+            "whole line. A control or a character outside ASCII is replaced and counted; each value and each line "
+            "has a bound, and what is cut is marked and counted."),
+}
+OUTPUT_KINDS_SAID = {
+    "collector": ("A collector takes every form as its events, at its own path, its token in its own header."),
+    "receiver": ("A receiver takes an HTTPS POST of lines - JSON, or CEF's text - at the path given in its address "
+                 "(no query, name-and-password or fragment: no credential is ever in an address); its secret is "
+                 "sent in a header (Authorization: Bearer), sealed as a token is and never shown again. Any answer "
+                 "of success moves the marks; a batch refused for its form (400, 413, 415, 422) is sent one by one "
+                 "and what is refused is set aside. An index, a source and a source type are a collector's alone."),
+}
+OUTPUT_KEY_SAID = ("Every line in every form carries a key that stays the same - its stream (alarm, finding or "
+                   "record) and its order number; a line may arrive twice, and a receiver drops a line whose key it "
+                   "holds already.")
+OUTPUT_RECORD_SAID = ("The administrators' record leaves too, as a third stream: each line's order, when, who, what, "
+                      "its digest and the digest before it, so that a break in what was received can be seen outside "
+                      "this console; its chained line is not sent. A change of the output's address, form, kind of "
+                      "destination or path, or its turning off, is first sent as its own line of the record to the "
+                      "destination before, by one bounded call; then it takes effect - where the destination before "
+                      "did not take it, an alarm of the server's own says so and leaves by the output as it is now.")
+OUTPUT_RECEIVER_WRONG = ("The receiver's address is not one the output takes: https, a host name or an address, a port "
+                         "from 1 to 65535, and a path of letters, digits and . _ ~ - - no query, user or fragment.")
+OUTPUT_SECRET = "Token, or a receiver's secret"
+OUTPUT_PATH_SHOWN = "Path"
+OUTPUT_WAITS_TOLD = ("A change of the output's destination waits to be told to the destination before; the server's "
+                     "timer sends it within a minute. Set it again then.")
+OUTPUT_TOLD_WAITING = "A change waits to be told to the destination before (the record's line)"
+OUTPUT_TOLD_LAST = "The last change told to the destination before"
+OUTPUT_TOLD_TAKEN = "taken by the destination before"
+OUTPUT_TOLD_GONE = "the change's line of the record was not found"
+OUTPUT_COUNTED = "Counted in what was sent"
+OUTPUT_COUNTS_NOT_FAILURE = ("What was not read, cut or replaced is counted, never a failure: the line still leaves, "
+                             "and the console holds it whole.")
+
+
+def output_told_not(said):
+    return "not taken by the destination before: %s" % said
+
+
+def output_receiver_answered(status, text):
+    said = "the receiver answered %d" % status
+    if text:
+        said += ": %s" % text
+    if status in (301, 302, 303, 307, 308):
+        said += " (a redirect: not followed)"
+    return said
+
+
+def output_counted(unread, cut, replaced, based):
+    return ("%d lines with a key not read; %d values cut; %d characters replaced; %d lines sent as a Base Event for "
+            "what their class lacked" % (unread, cut, replaced, based))
 
 
 def record_private(allowed, operator):

@@ -111,7 +111,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 9   # 9: ADR-0018 decisions 9 and 11
+        assert s.version == store.VERSION == 10   # 10: ADR-0019 decision 11
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -184,7 +184,7 @@ def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is
     assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
     said = capsys.readouterr().err
     assert store.form_of(url) == store.VERSION - 1
-    left = "raqib2_tenant_time" in fx.held_tables(url)
+    left = "raqib2_output_form" in fx.held_tables(url)   # the last step's own table (ADR-0019 decision 11)
     if store.kind(url) == "sqlite":
         assert left and "may have left tables or indexes it had made" in said   # as measured
     else:
@@ -562,6 +562,7 @@ def test_the_record_is_chained_as_events_are_and_only_added_to(url):
         assert [n for n in public if "record" in n] == ["installation_record", "installation_record_add",
                                                         "installation_record_check",
                                                         "installation_record_reading",   # ADR-0018 A-6
+                                                        "output_record",   # ADR-0019 decision 6: read, to be sent
                                                         "record", "record_add",
                                                         "record_check",   # ADR-0008 A-7: the installation's own
                                                         "record_daily",   # ADR-0018 decision 6: once a day
@@ -630,7 +631,8 @@ def writers(r, tenant, filled, other):
         "operator_factor_use": lambda: r.operator_factor_use("op", step=1),
         "tenant_factor": lambda: r.tenant_factor(tenant, True, fx.at(0), ("admin", "an act")),
         "output_set": lambda: r.output_set(tenant, fx.output_settings(), fx.at(0), ("admin", "an act")),   # ADR-0011
-        "output_sent": lambda: r.output_sent(tenant, (0, 0), (1, 1), fx.at(0), 1),
+        "output_sent": lambda: r.output_sent(tenant, (0, 0, 0), (1, 1, 1), fx.at(0), 1),
+        "output_told": lambda: r.output_told(tenant, 1, fx.at(0), "told", True),   # ADR-0019 decision 6
         "output_failed": lambda: r.output_failed(tenant, "refused", fx.at(0)),
         "output_failing": lambda: r.output_failing(tenant, fx.at(0)),   # ADR-0011 A-2, A-4, A-6
         "output_trial_ask": lambda: r.output_trial_ask(tenant, fx.at(0), ("admin", "an act")),
@@ -968,6 +970,9 @@ WALK = {
     "output_events": "the second's own lines that are sent (A-3)", "output_failing": "the second's own finding (A-6)",
     "output_trial_ask": "the second's own trial (A-2)", "output_trial_done": "the second's own trial's answer",
     "output_private": "the second's own allowance (A-4)", "output_private_set": "the second's own allowance",
+    # ADR-0019 decision 6
+    "output_record": "the second's own record's lines the output sends: none of the first's",
+    "output_told": "the second's own change waiting to be told: the first's is never let go",
     # ADR-0012
     "group_list": "the second's own groups: `all`, never the first's", "group_add": "the second's group of the first's name",
     "group_rename": "the first's group, named under the second, is unknown", "group_remove": "the first's, unknown",
@@ -1295,7 +1300,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0] and (
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0] and (
             full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
@@ -1382,12 +1387,17 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                           store.StoreError(), store.StoreError)   # none set: nothing counted
         got = walk("output_set", lambda: s.output_set(b, fx.output_settings("https://beta-collector.example:8088"),
                                                       fx.at(58), ("beta-admin", "beta output set")))
-        held = (got["events_mark"], got["findings_mark"])
-        assert got["tenant"] == b and held == (s.events(b, newest=True, limit=1)[0]["seq"],
-                                               s.findings(b, newest=True, limit=1)[0]["seq"])   # from now
+        held = (got["events_mark"], got["findings_mark"], got["record_mark"])
+        assert got["tenant"] == b and held[:2] == (s.events(b, newest=True, limit=1)[0]["seq"],
+                                                   s.findings(b, newest=True, limit=1)[0]["seq"])   # from now
+        sent = walk("output_record", lambda: s.output_record(b, after=held[2]))   # ADR-0019: the act's own line
+        assert [r["what"] for r in sent] == ["beta output set"] and set(sent[0]) == {"seq", "at", "who", "what",
+                                                                                   "digest", "prev"}
+        to = held[:2] + (sent[0]["seq"],)
+        assert walk("output_told", lambda: s.output_told(b, sent[0]["seq"], fx.at(59), "told", False)) is False
         assert walk("output_failed", lambda: s.output_failed(b, "beta refused", fx.at(59)))["failures"] == 1
-        assert walk("output_sent", lambda: s.output_sent(b, held, held, fx.at(59), got["settings"])) is True
-        assert walk("output", lambda: s.output(b))["waiting"] == {"events": 0, "findings": 0}
+        assert walk("output_sent", lambda: s.output_sent(b, held, to, fx.at(59), got["settings"])) is True
+        assert walk("output", lambda: s.output(b))["waiting"] == {"events": 0, "findings": 0, "record": 0}
         assert walk("output_events", lambda: s.output_events(b)) == [] and len(s.events(b)) == 1   # A-3: its one
         # line is the watch's own, of no alarm: not sent; the first's, held too, are never the second's
         assert walk("output_failing", lambda: s.output_failing(b, fx.at(59))) is False

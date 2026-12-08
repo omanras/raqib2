@@ -13,6 +13,14 @@ Amendment C: a finding that speaks of the output is never sent by it, and the ev
 finding (C-1); an address the server's own system answers for and all of 0.0.0.0/8 are refused, an IPv6 address that
 carries an IPv4 one judged as both, and no default takes a private network's address (C-2); a blank event, its
 indexed fields and one event too large are the event's (C-4); the TLS handshake is within the one bound (C-5).
+
+ADR-0019: each output has a form - the present one (unchanged, byte for byte), OCSF 1.3.0 or CEF, made in forms.py -
+and a kind of destination: today's collector, which takes every form as its events, or a receiver of an HTTPS POST,
+lines of JSON or of CEF, its secret in a header (decision 7). Three streams leave, each in its own order, merged by
+the server's time: alarm lines, the server's findings, and the administrators' record (decision 6), each line keyed by
+its stream and order number (decision 8). A change of the output's destination is first sent, as its own record
+line, to the destination before, by one bounded call; then it takes effect, and where it was not taken an alarm of the
+server's says so (decision 6). Failure is ADR-0011's, unchanged, for both kinds and every form (decision 9).
 """
 
 import base64
@@ -29,7 +37,7 @@ import threading
 import time
 
 from raqib import event
-from raqib2.server import store, words
+from raqib2.server import forms, store, words
 
 SCHEME = "https://"   # decision 6: https alone
 PATH = "/services/collector/event"   # the collector's own path: the sender's, never the caller's
@@ -47,7 +55,12 @@ REFUSED_CODES = (5, 6, 12, 13, 15)   # A-1, C-4: a 400 for what an event is (no 
                                      # a blank event, its indexed fields); and a 413 (TOO_LARGE), sent one by one
 INDEX_CODE = 7             # a 400 for the index: the output's setting, never an event's
 TRUST_CERTIFICATES = 16    # decision 1: the certificates a trust given may hold at most
-SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial"}   # our names
+SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial",   # our names
+               "record": "raqib2:record",   # ADR-0019 decision 6: the record's lines, in the present form
+               store.FORM_OCSF: "raqib2:ocsf", store.FORM_CEF: "raqib2:cef"}   # and every line of the new forms
+RECEIVER_EVENT_CODES = (400, 413, 415, 422)   # ADR-0019 decision 7: a receiver's refusal of a batch for its form
+CONTENT_TYPES = {store.FORM_PRESENT: "application/x-ndjson", store.FORM_OCSF: "application/x-ndjson",
+                 store.FORM_CEF: "text/plain; charset=us-ascii"}   # decision 7: a receiver's lines, by form
 OWNER = "@output"          # A-5: a sealed token's owner beside its tenant - a name no account can have (no @)
 TOKEN = re.compile(r"[\x21-\x7e]{8,128}\Z")   # a collector's token as typed: printable ASCII, no space
 PEM = re.compile(r"-----BEGIN CERTIFICATE-----\n([A-Za-z0-9+/=\n]{1,8192}?)-----END CERTIFICATE-----")
@@ -175,6 +188,27 @@ def address_judged(typed, private_ok=False):
     return address
 
 
+def receiver_judged(typed, private_ok=False):
+    """ADR-0019 decision 7: a receiver's address as typed - https://receiver.example:8443/a/path - judged as a
+    collector's is (address_judged), with a path of plain characters (store.OUTPUT_PATH; "/" where none is typed) and
+    no query, name-and-password or fragment: (the address as the store keeps it, its path); else Refused."""
+    text = typed.strip() if isinstance(typed, str) else ""
+    if any(ch in text for ch in "?#@\\") or not text.isascii():
+        raise Refused(words.OUTPUT_RECEIVER_WRONG)
+    rest = text[8:] if text[:8].lower() == SCHEME else text
+    if "://" in rest:
+        raise Refused(words.OUTPUT_RECEIVER_WRONG)
+    slash = rest.find("/")
+    head, path = (rest, "/") if slash < 0 else (rest[:slash], rest[slash:])
+    if path != "/" and (len(path) > store.NAME or not store.OUTPUT_PATH.match(path)):
+        raise Refused(words.OUTPUT_RECEIVER_WRONG)
+    try:
+        return address_judged(head, private_ok), path
+    except Refused as exc:
+        said = words.OUTPUT_RECEIVER_WRONG if exc.args[0] == words.OUTPUT_ADDRESS_WRONG else exc.args[0]
+        raise Refused(said) from None
+
+
 def token_judged(typed):
     """Decision 2: a collector's token as typed (printable ASCII, no space, 8 to 128 characters); else Refused."""
     if not isinstance(typed, str) or not TOKEN.match(typed):
@@ -292,8 +326,48 @@ def finding_event(finding_row, host, output_row):
     return out
 
 
+def record_event(record_row, output_row):
+    """ADR-0019 decision 6: one line of the administrators' record in the present form - its order, when, who, what,
+    its digest and the digest before it; never its chained line, which names the store's own number of the
+    organisation."""
+    body = {"raqib2": "record", "seq": record_row["seq"], "at": record_row["at"], "who": record_row["who"],
+            "what": record_row["what"], "digest": record_row["digest"], "prev": record_row["prev"]}
+    out = _framed(body, "record", None, output_row)
+    out["time"] = seconds_of(record_row["at"])
+    return out
+
+
 def encoded(one):
     return json.dumps(one, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+STREAM_OF = {0: "alarm", 1: "finding", 2: "record"}   # which stream a line of a batch is of, by its place in it
+
+
+def made(which, row, host, output_row):
+    """ADR-0019: one line of a stream (which: 0 an alarm line or a break, 1 a finding of the server's own, 2 a line of
+    the record) in the output's form, for its kind of destination - (its bytes, its counts). The present form is
+    today's, unchanged; a collector takes OCSF's object or CEF's text as its event, framed as today's (its time, the
+    endpoint's host name, an index, a source and a source type where set); a receiver takes the line itself."""
+    form = output_row["form"]
+    if form == store.FORM_PRESENT:
+        one = (alarm_event(row, host, output_row) if which == 0 else finding_event(row, host, output_row)
+               if which == 1 else record_event(row, output_row))
+        return encoded(one), {}
+    if form == store.FORM_OCSF:
+        body, counts = (forms.ocsf_line(row, host) if which == 0 else forms.ocsf_finding(row, host) if which == 1
+                        else forms.ocsf_record(row))
+        seconds = body["time"] / 1000.0
+    else:
+        body, counts = (forms.cef_alarm(row, host) if which == 0 else forms.cef_finding(row, host) if which == 1
+                        else forms.cef_record(row))
+        own = row.get("received") if which == 0 else row.get("at")
+        seconds = seconds_of(own)
+    if output_row["kind"] == store.KIND_RECEIVER:
+        return (encoded(body) if form == store.FORM_OCSF else body.encode("ascii")), counts
+    framed = _framed(body, form, host if which != 2 else None, output_row)
+    framed["time"] = seconds
+    return encoded(framed), counts
 
 
 # --- decision 6 and A-2, A-4: the connection -------------------------------------------------------------------------
@@ -413,13 +487,26 @@ def answer_judged(status, data):
     return "failure", told
 
 
+def receiver_answer_judged(status, data):
+    """ADR-0019 decision 7: a receiver's answer - any success (2xx) moves the marks; a refusal of the batch for its
+    form (RECEIVER_EVENT_CODES) is the event's, sent one by one and set aside as a collector's is; anything else the
+    output's failure. Its words are its own, plain and bounded."""
+    told = words.output_receiver_answered(status, plain(data[:SAID_MOST].decode("utf-8", "replace")) or None)
+    if 200 <= status < 300:
+        return "ok", None
+    if status in RECEIVER_EVENT_CODES:
+        return "event", told
+    return "failure", told
+
+
 class Sender:
     """Decision 6, A-2, A-4: the events to one collector - address (as the store keeps it), its token in plain,
     its trust - through a transport (https_post; the tests' seam, so that no test needs the network). The name is
     found once at each sending (resolver), every address it answers with judged (private_ok: a private network's
     taken), and the connection made to an address judged."""
 
-    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=False):
+    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=False,
+                 kind=store.KIND_COLLECTOR, path=None, form=store.FORM_PRESENT):
         found = store.OUTPUT_ADDRESS.match(address)
         if found is None:
             raise ValueError("an address as the store keeps it")
@@ -427,6 +514,8 @@ class Sender:
         self.token, self.trust = token, trust
         self.transport, self.resolver = transport or https_post, resolver or resolve
         self.private_ok = private_ok
+        self.kind, self.form = kind, form   # ADR-0019 decision 7: a receiver's path, its secret in a header
+        self.path = PATH if kind == store.KIND_COLLECTOR else (path or "/")
 
     def send(self, events):
         """One POST of the events, one JSON object after another: (kind, words) as answer_judged() says, or
@@ -438,8 +527,13 @@ class Sender:
         return kind, said
 
     def _send(self, events):
-        body = b"\n".join(encoded(one) for one in events)
-        headers = {"Authorization": "Splunk " + self.token, "Content-Type": "application/json"}
+        lines = [one if isinstance(one, bytes) else encoded(one) for one in events]
+        if self.kind == store.KIND_COLLECTOR:
+            body = b"\n".join(lines)
+            headers = {"Authorization": "Splunk " + self.token, "Content-Type": "application/json"}
+        else:   # ADR-0019 decision 7: lines, each ended; the secret in a header
+            body = b"".join(line + b"\n" for line in lines)
+            headers = {"Authorization": "Bearer " + self.token, "Content-Type": CONTENT_TYPES[self.form]}
         deadline = time.monotonic() + CALL_SECONDS
         try:
             addresses = self.resolver(self.host, self.port, deadline - time.monotonic())
@@ -450,8 +544,8 @@ class Sender:
                 if refused:
                     return "failure", refused
             context = context_of(self.trust)
-            status, data = self.transport(self.host, self.port, context, PATH, body, headers, address=addresses[0],
-                                          deadline=deadline)
+            status, data = self.transport(self.host, self.port, context, self.path, body, headers,
+                                          address=addresses[0], deadline=deadline)
         except ssl.SSLCertVerificationError as exc:
             return "failure", words.output_untrusted(plain(getattr(exc, "verify_message", "") or ""))
         except (socket.timeout, TimeoutError):
@@ -460,7 +554,7 @@ class Sender:
             return "failure", words.output_fault("TLS", type(exc).__name__)
         except (OSError, http.client.HTTPException, ValueError) as exc:
             return "failure", words.output_fault("connection", type(exc).__name__)
-        return answer_judged(status, data)
+        return (answer_judged if self.kind == store.KIND_COLLECTOR else receiver_answer_judged)(status, data)
 
 
 # --- decisions 4 and 5, A-1, A-2, A-7: the timer's sending ---------------------------------------------------
@@ -490,9 +584,11 @@ class Outputs:
             return None
         if row["trial_asked"] is not None:
             return store.millis(row["trial_asked"])
+        if row["told"] is not None:   # ADR-0019 decision 6: a change waits to be told, whether it is on or off
+            return store.millis(row["set_at"])
         if not row["enabled"] or row["next_try"] > store.millis(at):
             return None
-        if not row["waiting"]["events"] and not row["waiting"]["findings"]:
+        if not any(row["waiting"].values()):
             return None
         return row["next_try"] or store.millis(row["sent_at"] or row["set_at"])
 
@@ -546,7 +642,8 @@ class Outputs:
         return not any(thread.is_alive() for thread in threads)
 
     def sender(self, tenant, row, token):
-        return Sender(row["address"], token, row["trust"], self.transport, self.resolver, self.private_ok(tenant))
+        return Sender(row["address"], token, row["trust"], self.transport, self.resolver, self.private_ok(tenant),
+                      kind=row["kind"], path=row["path"], form=row["form"])
 
     def step(self, tenant):
         """One tenant's pass: a trial asked (A-2), then its batches past its marks, one after another, until none
@@ -560,12 +657,15 @@ class Outputs:
         row = self.store.output(tenant)
         if row is not None and row["trial_asked"] is not None:
             self.trial(tenant, row)
+            row = self.store.output(tenant)
+        if row is not None and row["told"] is not None:   # ADR-0019 decision 6: the destination before, first
+            self.tell(tenant, row)
         begun, sent = time.monotonic(), 0
         for n in range(PASS_BATCHES):
             if self.stop.is_set() or (n and time.monotonic() - begun > PASS_SECONDS):
                 break
             row = self.store.output(tenant)
-            if row is None or not row["enabled"]:
+            if row is None or not row["enabled"] or row["told"] is not None:   # a change since: told first, next pass
                 break
             batch, to = self.batch(tenant, row)
             if not batch:
@@ -575,10 +675,11 @@ class Outputs:
                 self.store.output_failed(tenant, words.OUTPUT_KEY_UNOPENED, self.clock())
                 break
             sender = self.sender(tenant, row, token)
-            marks, settings = (row["events_mark"], row["findings_mark"]), row["settings"]
-            kind, said = sender.send([made for _which, _seq, made in batch])
+            marks, settings = (row["events_mark"], row["findings_mark"], row["record_mark"]), row["settings"]
+            kind, said = sender.send([line for _which, _seq, line, _counts in batch])
             if kind == "ok":
-                if not self.store.output_sent(tenant, marks, to, self.clock(), settings):
+                if not self.store.output_sent(tenant, marks, to, self.clock(), settings,
+                                              counts=summed(counts for _w, _s, _l, counts in batch)):
                     break   # set anew while it was sent: the next pass reads it as it is
                 sent += len(batch)
             elif kind == "event":
@@ -603,30 +704,36 @@ class Outputs:
         output, or set anew)."""
         done, marks, start = 0, list(marks), None
         asides = asides if asides is not None else []
-        for which, seq, made in batch:
-            kind, told = ("event", said) if said is not None else sender.send([made])
+        carried = []   # ADR-0019 decision 9: the counts of what was taken, moved with the marks that pass it
+        for which, seq, line, counts in batch:
+            kind, told = ("event", said) if said is not None else sender.send([line])
             to = list(marks)
             to[which] = seq
             if kind not in ("event", "ok"):
-                if start is not None and not self.passed(tenant, start, marks, settings, asides):
+                if start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
                     return None
                 self.store.output_failed(tenant, told, self.clock())
                 return None
             if kind == "event":
-                asides.append(("alarm line" if which == 0 else "finding", seq, told))
+                asides.append((ASIDE_WHAT[which], seq, told))
                 start = tuple(marks) if start is None else start
-            if start is None and not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings):
-                return None
+            else:
+                carried.append(counts)
+            if start is None:
+                if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings,
+                                              counts=summed(carried)):
+                    return None
+                carried = []
             marks, done = to, done + 1
-        if start is not None and not self.passed(tenant, start, marks, settings, asides):
+        if start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
             return None
         return done
 
-    def passed(self, tenant, start, marks, settings, asides):
+    def passed(self, tenant, start, marks, settings, asides, carried=()):
         """C-13: the marks moved past the events set aside, in one write with the finding that says them."""
         what, seq, told = asides[0]
         return self.store.output_sent(tenant, start, tuple(marks), self.clock(), settings, aside=(
-            len(asides), words.output_aside_said(len(asides), what, seq, told)))
+            len(asides), words.output_aside_said(len(asides), what, seq, told)), counts=summed(carried))
 
     def batch(self, tenant, row):
         """Decision 4 and A-3: what lies past the marks - the events the output sends and the findings, merged by
@@ -634,20 +741,22 @@ class Outputs:
         ([(0 for an event or 1 for a finding, its seq, the event made)], the marks it reaches)."""
         events = self.store.output_events(tenant, after=row["events_mark"], limit=BATCH_EVENTS)
         findings = self.store.output_findings(tenant, after=row["findings_mark"], limit=BATCH_EVENTS)   # C-1
+        record = self.store.output_record(tenant, after=row["record_mark"], limit=BATCH_EVENTS)   # ADR-0019 dec. 6
         merged = heapq.merge([(e["received"], 0, e["seq"], e) for e in events],
-                             [(f["at"], 1, f["seq"], f) for f in findings], key=lambda one: one[:3])
+                             [(f["at"], 1, f["seq"], f) for f in findings],
+                             [(r["at"], 2, r["seq"], r) for r in record], key=lambda one: one[:3])
         hosts, batch, size = {}, [], 0
-        marks = [row["events_mark"], row["findings_mark"]]
+        marks = [row["events_mark"], row["findings_mark"], row["record_mark"]]
         for _at, which, seq, one in merged:
-            name = one["endpoint"]
+            name = one.get("endpoint")
             if name is not None and name not in hosts:
                 held = self.store.endpoint(tenant, name)
                 hosts[name] = (held or {}).get("host") or name
-            made = (alarm_event if which == 0 else finding_event)(one, hosts.get(name), row)
-            length = len(encoded(made)) + 1
+            line, counts = made(which, one, hosts.get(name), row)
+            length = len(line) + 1   # decision 8: the bounds of today, for each form after it is made
             if batch and (len(batch) >= BATCH_EVENTS or size + length > BATCH_BYTES):
                 break
-            batch.append((which, seq, made))
+            batch.append((which, seq, line, counts))
             size += length
             marks[which] = seq
         return batch, tuple(marks)
@@ -661,10 +770,57 @@ class Outputs:
             what = words.record_trial(False, said)
         else:
             at = self.clock()
-            one = _framed({"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}, "trial", None, row)
-            one["time"] = seconds_of(at)
-            kind, said = self.sender(tenant, row, token).send([one])
+            kind, said = self.sender(tenant, row, token).send([trial_made(at, row)])
             what = words.record_trial(True, said)
         answer = words.OUTPUT_TRIAL_OK if kind == "ok" else words.output_trial_failed(said)
         self.store.output_trial_done(tenant, row["trial_asked"], answer[:store.REASON], self.clock(),
                                      words.record_output([what]))
+
+    def tell(self, tenant, row):
+        """ADR-0019 decision 6: the change of the output, as its own line of the record, sent first to the destination
+        before (row["told"]: its address, kind, form, path, sealed secret and trust) by one call within its one bound;
+        then the change takes effect - whether or not it was taken: where it was not, an alarm of the server's own
+        says so and leaves by the output as it is now. No record line is written here."""
+        before, seq = row["told"], row["told_seq"]
+        token = self.opener(tenant, before["token"])
+        lines = self.store.output_record(tenant, after=seq - 1, limit=1, upto=seq)
+        if token is None:
+            kind, said = "failure", words.OUTPUT_KEY_UNOPENED
+        elif not lines:
+            kind, said = "failure", words.OUTPUT_TOLD_GONE
+        else:
+            shape = {"form": before["form"], "kind": before["kind"], "path": before["path"],
+                     "target_index": before["index"], "source": before["source"], "sourcetype": before["sourcetype"]}
+            line, _counts = made(2, lines[0], None, shape)
+            sender = Sender(before["address"], token, before["trust"], self.transport, self.resolver,
+                            self.private_ok(tenant), kind=before["kind"], path=before["path"], form=before["form"])
+            kind, said = sender.send([line])
+        answer = words.OUTPUT_TOLD_TAKEN if kind == "ok" else words.output_told_not(said)
+        self.store.output_told(tenant, seq, self.clock(), answer[:store.REASON], kind == "ok")
+
+
+ASIDE_WHAT = {0: "alarm line", 1: "finding", 2: "record line"}   # A-1, ADR-0019: what an event set aside was
+
+
+def summed(counts):
+    """ADR-0019 decision 9: the counts of the lines given, added up."""
+    out = dict.fromkeys(store.OUTPUT_COUNTS, 0)
+    for one in counts:
+        for key in out:
+            out[key] += one.get(key, 0)
+    return out
+
+
+def trial_made(at, row):
+    """ADR-0011 decision 7, ADR-0019: the trial in the output's form - one event that holds no line of any endpoint,
+    framed for a collector as today's (the present form's is today's, unchanged), the line itself for a receiver."""
+    form = row["form"]
+    if form == store.FORM_PRESENT:   # the present form's own object, to a collector and a receiver alike
+        body, kind = {"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}, "trial"
+    else:
+        body, kind = (forms.ocsf_trial(at) if form == store.FORM_OCSF else forms.cef_trial(at)), form
+    if row["kind"] == store.KIND_RECEIVER and form != store.FORM_PRESENT:
+        return encoded(body) if isinstance(body, dict) else body.encode("ascii")
+    one = _framed(body, kind, None, row)
+    one["time"] = seconds_of(at)
+    return encoded(one)

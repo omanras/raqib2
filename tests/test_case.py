@@ -79,7 +79,7 @@ def test_the_eighth_form_keys_every_table_of_a_case_by_tenant_first_and_is_copie
         assert [c.name for c in table.primary_key.columns][0] == "tenant", table.name
         name = [k for k, v in store.TABLES.items() if v is table][0]
         assert name in store.ORDER and name in store.SMALL and name in store.KEYS
-    assert store.VERSION == 9 and 7 in store.STEPS and 8 in store.STEPS
+    assert store.VERSION == 10 and 7 in store.STEPS and 8 in store.STEPS and 9 in store.STEPS
     assert store.CASE_LINES_MOST == 2000 and store.CASE_FINDINGS_MOST == 2000 and store.CASE_RUNS_MOST == 500
     assert store.CASE_BYTES_MOST == 48 * 1024 * 1024 and store.CASE_EXPORTED in store.FINDING_KINDS
 
@@ -92,9 +92,9 @@ def test_a_store_of_the_seventh_form_is_moved_forward_and_nothing_held_changes(u
     for opening in (store.open_source, store.open):
         with pytest.raises(store.Older):
             opening(url)
-    assert fx.moved(url) == [(7, 8, None), (8, 9, None)]
+    assert fx.moved(url) == [(7, 8, None), (8, 9, None), (9, 10, None)]
     with store.open(url) as s:
-        assert s.version == 9 and s.cases(a["tenant"]) == []
+        assert s.version == 10 and s.cases(a["tenant"]) == []
         after = fx.everything(s, a["tenant"])
         assert {k: v for k, v in after.items() if k not in ("counts", "rows")} == {
             k: v for k, v in before.items() if k not in ("counts", "rows")}

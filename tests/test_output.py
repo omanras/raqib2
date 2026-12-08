@@ -87,6 +87,12 @@ def filled(s, tmp_path, word="alpha", beginning=True, token=fx.SEALED_KEY, addre
     return a
 
 
+def sent_total(s, tenant):
+    """ADR-0019 decision 6: what an output turned on from the beginning sends - its alarm lines, the server's findings
+    and the lines of the administrators' record."""
+    return len(s.output_events(tenant)) + len(s.findings(tenant)) + len(s.output_record(tenant))
+
+
 def outputs(s, transport, tokens, clock_=None):
     return output.Outputs(s, lambda tenant, sealed: tokens.get((tenant, sealed)), clock_ or Times(),
                           transport=transport, threaded=False, resolver=resolver)
@@ -112,6 +118,11 @@ def test_one_post_with_the_token_s_header_and_one_object_per_event_each_line_onc
         assert [e["event"]["raqib2"] for e in got].count("alarm") == len(events) >= 2
         assert not [e for e in got if e["event"].get("kind") == "watch" and not e["event"].get("broken")]
         assert [e["event"]["raqib2"] for e in got].count("finding") == len(findings) >= 1
+        record = [e for e in got if e["event"]["raqib2"] == "record"]   # ADR-0019 decision 6: the third stream
+        assert [e["event"]["seq"] for e in record] == [r["seq"] for r in s.record(tenant)] and all(
+            set(e["event"]) == {"raqib2", "seq", "at", "who", "what", "digest", "prev"} and "host" not in e and
+            e["sourcetype"] == "raqib2:record" for e in record)
+        assert [e["time"] for e in got] == sorted(e["time"] for e in got)   # three streams merged by the time
         assert sorted(e["event"]["seq"] for e in got if e["event"]["raqib2"] == "alarm") == [e["seq"] for e in events]
         for one in got:
             assert set(one) <= {"time", "host", "source", "sourcetype", "index", "event"} and isinstance(
@@ -127,7 +138,7 @@ def test_one_post_with_the_token_s_header_and_one_object_per_event_each_line_onc
         gap = [e for e in got if e["event"]["raqib2"] == "finding"][0]
         assert gap["sourcetype"] == "raqib2:finding" and "alpha gap detail" in gap["event"]["words"]
         assert tenant not in json.dumps(got)   # the finding's line, which names its tenant, is not sent
-        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}
         assert sender.offer(tenant, fx.at(52)) is False and len(stand.calls) == 1   # once each
 
 
@@ -152,14 +163,15 @@ def test_turned_on_it_starts_from_now_unless_from_the_beginning(url, tmp_path):
         a = filled(s, tmp_path, beginning=False)
         tenant, stand = a["tenant"], Stand()
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}
-        assert sender.offer(tenant, fx.at(51)) is False and stand.calls == []   # what was kept before is not sent
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 1}   # the act that turned it
         s.gap_add(tenant, a["endpoint"], "a gap after", fx.at(52))
         assert sender.offer(tenant, fx.at(53)) is True
-        assert [e["event"]["kind"] for e in stand.events()] == [store.GAP] and len(stand.calls) == 1
+        assert [e["event"].get("kind") for e in stand.events()] == [None, store.GAP] and len(stand.calls) == 1
+        assert stand.events()[0]["event"]["what"] == "alpha act output"   # the act that turned it on, from now
         s.output_set(tenant, fx.output_settings(token=None, enabled=False), fx.at(54), (a["who"], "off"))
         s.output_set(tenant, fx.output_settings(token=None, beginning=True), fx.at(55), (a["who"], "on"))
-        assert s.output(tenant)["waiting"] == {"events": len(s.output_events(tenant)), "findings": 2}
+        assert s.output(tenant)["waiting"] == {"events": len(s.output_events(tenant)), "findings": 2,
+                                               "record": len(s.record(tenant))}
 
 
 # --- decisions 4 and 5: the mark, the same batch again, the failures --------------------------------------------
@@ -203,7 +215,7 @@ def test_each_failure_is_kept_said_counted_and_the_mark_moves_on_success_alone(u
         assert TOKEN not in repr(s.output(tenant)) + repr(s.findings(tenant))
         assert sender.offer(tenant, web.written(s.output(tenant)["next_try"] / 1000.0)) is True   # success at last
         row = s.output(tenant)
-        assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0} and row["sent_at"]
+        assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0, "record": 0} and row["sent_at"]
         assert stand.calls[-1]["body"].startswith(stand.calls[0]["body"])   # the same batch again
 
 
@@ -249,7 +261,7 @@ def test_batches_are_bounded_by_a_count_and_by_bytes(url, tmp_path, monkeypatch)
         tenant, stand = a["tenant"], Stand()
         monkeypatch.setattr(output, "BATCH_EVENTS", 2)
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        total = sent_total(s, tenant)
         assert sender.offer(tenant, fx.at(51))
         assert [len(c["body"].split(b"\n")) for c in stand.calls] == [2] * (total // 2) + [1] * (total % 2)
         monkeypatch.setattr(output, "BATCH_EVENTS", 100)
@@ -257,8 +269,10 @@ def test_batches_are_bounded_by_a_count_and_by_bytes(url, tmp_path, monkeypatch)
         s.output_set(tenant, fx.output_settings(token=None, enabled=False), fx.at(52), (a["who"], "off"))
         s.output_set(tenant, fx.output_settings(token=None, beginning=True), fx.at(53), (a["who"], "on"))
         stand.calls.clear()
-        assert sender.offer(tenant, fx.at(54))
-        assert len(stand.calls) == min(output.PASS_BATCHES, total) and all(
+        total = sent_total(s, tenant)
+        assert sender.offer(tenant, fx.at(54))   # ADR-0019 decision 6: its turning off told first, by one call
+        assert json.loads(stand.calls[0]["body"])["event"]["what"] == "off"
+        assert len(stand.calls) == 1 + min(output.PASS_BATCHES, total) and all(
             len(c["body"].split(b"\n")) == 1 for c in stand.calls)
 
 
@@ -288,9 +302,9 @@ def test_two_tenants_two_collectors_neither_s_events_at_the_other_s_and_a_failin
         timer.tick()
         assert time.monotonic() - begun < 5   # the tick does not wait for a collector
         deadline = time.monotonic() + 20
-        while s.output(b["tenant"])["waiting"] != {"events": 0, "findings": 0} and time.monotonic() < deadline:
+        while s.output(b["tenant"])["waiting"] != {"events": 0, "findings": 0, "record": 0} and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert s.output(b["tenant"])["waiting"] == {"events": 0, "findings": 0}   # alpha's is still held
+        assert s.output(b["tenant"])["waiting"] == {"events": 0, "findings": 0, "record": 0}   # alpha's is still held
         while not alpha.calls and time.monotonic() < deadline:   # read on GitHub's Windows: its thread may begin
             time.sleep(0.05)                                       # after the other's pass ended - awaited, bounded
         assert len(alpha.calls) == 1 and s.output(a["tenant"])["events_mark"] == 0
@@ -553,7 +567,8 @@ def tls_stand(tmp_path, answers, slow=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            seen.append({"path": self.path, "authorization": self.headers.get("Authorization"), "body": body})
+            seen.append({"path": self.path, "authorization": self.headers.get("Authorization"), "body": body,
+                         "type": self.headers.get("Content-Type")})   # ADR-0019: a receiver's lines, by form
             status, said = answers.pop(0) if answers else SUCCESS
             data = json.dumps(said).encode("ascii")
             self.send_response(status)
@@ -647,11 +662,11 @@ def test_an_event_the_collector_refuses_for_what_it_is_is_sent_alone_then_set_as
         refused = (400, {"text": "Invalid data format", "code": 6})
         stand = Stand(refused, SUCCESS, refused)   # the batch, then one by one: the first taken, the second refused
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        total = sent_total(s, tenant)
         assert sender.offer(tenant, fx.at(51)) is True
         assert [len(c["body"].split(b"\n")) for c in stand.calls] == [total] + [1] * total   # C-1: its finding not sent
         row = s.output(tenant)
-        assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0}
+        assert row["failures"] == 0 and row["waiting"] == {"events": 0, "findings": 0, "record": 0}
         assert store.OUTPUT_ASIDE not in [json.loads(c["body"].split(b"\n")[0])["event"].get("kind")
                                           for c in stand.calls]
         (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
@@ -741,7 +756,8 @@ def test_a_mark_moves_only_under_the_settings_the_batch_was_read_under_and_passe
         row = s.output(tenants[0])
         marks = (row["events_mark"], row["findings_mark"])
         s.output_set(tenants[0], fx.output_settings(token=None, beginning=True), fx.at(52), ("admin", "set again"))
-        assert s.output_sent(tenants[0], marks, (99, 99), fx.at(53), row["settings"]) is False   # older settings
+        assert s.output_sent(tenants[0], marks + (row["record_mark"],), (99, 99, 99), fx.at(53),
+                             row["settings"]) is False   # older settings
         assert s.output(tenants[0])["events_mark"] == marks[0]
         stand = Stand()
         sender = outputs(s, stand, {(t, fx.SEALED_KEY): TOKEN for t in tenants})
@@ -802,7 +818,7 @@ def test_a_finding_of_the_output_s_own_is_never_sent_by_it(url, tmp_path):
         a = filled(s, tmp_path)
         tenant, stand = a["tenant"], Stand()
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        assert sender.offer(tenant, fx.at(51)) and s.output(tenant)["waiting"] == {"events": 0, "findings": 0}
+        assert sender.offer(tenant, fx.at(51)) and s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}
         s.output_failed(tenant, "the connection failed (a test)", fx.at(52))
         assert s.output_failing(tenant, "2026-11-28T11:10:00.000Z")   # the output's failing, a finding of its own
         s.output_aside(tenant, 2, words.output_aside_said(2, "finding", 3, "told"), fx.at(53))
@@ -810,7 +826,7 @@ def test_a_finding_of_the_output_s_own_is_never_sent_by_it(url, tmp_path):
         assert store.OUTPUT_FAILING in held and store.OUTPUT_ASIDE in held
         assert s.output_findings(tenant, after=0) == [f for f in s.findings(tenant) if f["kind"] not in
                                                        store.OUTPUT_KINDS]
-        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}   # nothing waits: those are never sent
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}   # nothing waits: those are never sent
         calls = len(stand.calls)
         assert sender.offer(tenant, "2026-11-28T11:30:00.000Z") is False and len(stand.calls) == calls
 
@@ -820,7 +836,7 @@ def test_the_events_set_aside_in_one_pass_make_one_finding_with_their_count_and_
         a = filled(s, tmp_path)
         tenant = a["tenant"]
         refused = (400, {"text": "Event field is blank", "code": 13})   # C-4: a blank event is the event's
-        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        total = sent_total(s, tenant)
         stand = Stand(*[refused] * (total + 1))   # the batch, then every event alone: each refused for what it is
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
         assert sender.offer(tenant, fx.at(51)) is True and len(stand.calls) == 1 + total
@@ -829,7 +845,7 @@ def test_the_events_set_aside_in_one_pass_make_one_finding_with_their_count_and_
         what = "alarm line" if first["raqib2"] == "alarm" else "finding"
         assert aside["detail"] == words.output_aside_said(total, what, first["seq"], "the collector answered 400, code "
                                                           "13: Event field is blank")
-        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}   # and the aside finding is not sent
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}   # and the aside finding is not sent
         assert sender.offer(tenant, fx.at(52)) is False and len(stand.calls) == 1 + total
 
 
@@ -839,7 +855,7 @@ def test_one_event_too_large_alone_is_set_aside_and_a_batch_too_large_is_sent_on
     with store.open(url) as s:
         a = filled(s, tmp_path)
         tenant = a["tenant"]
-        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        total = sent_total(s, tenant)
         large = (413, {"text": "Content too large", "code": 27})
         stand = Stand(large, large)   # the batch, then the first alone: too large; the rest taken
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
@@ -944,7 +960,7 @@ def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_neve
         a = filled(s, tmp_path)
         tenant = a["tenant"]
         refused = (400, {"text": "Event field is blank", "code": 13})
-        total = len(s.output_events(tenant)) + len(s.findings(tenant))
+        total = sent_total(s, tenant)
         stand = Stand(*[refused] * (total + 1))
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
         real = s._finding
@@ -963,4 +979,4 @@ def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_neve
         sender.run(tenant)   # the next pass (its wait aside: the pass itself, as the timer begins it)
         (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
         assert aside["detail"].startswith("the collector refused %d event" % total)
-        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0}
+        assert s.output(tenant)["waiting"] == {"events": 0, "findings": 0, "record": 0}

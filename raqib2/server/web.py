@@ -2168,20 +2168,33 @@ class Console:
                     except output.Refused as exc:
                         message, tone, status = exc.args[0], "alarm", 400
                     else:
-                        self.store.output_set(seat.tenant, settings, now(), (seat.account, words.record_output(
-                            output_changes(held, settings))))
-                        message = words.OUTPUT_SET
+                        try:
+                            self.store.output_set(seat.tenant, settings, now(), (seat.account, words.record_output(
+                                output_changes(held, settings))))
+                            message = words.OUTPUT_SET
+                        except store.Waits:   # ADR-0019 decision 6: one change of the destination told at a time
+                            message, tone, status = words.OUTPUT_WAITS_TOLD, "alarm", 409
         row = self.store.output(seat.tenant)
         return self.page("output.html", seat, "output", status, row=output_shown(row), may=may,
-                         sealed=self.sealer is not None, message=message, tone=tone)
+                         sealed=self.sealer is not None, message=message, tone=tone, forms=store.OUTPUT_FORMS,
+                         kinds=store.DESTINATION_KINDS)
 
     def output_settings(self, form, held, tenant):
         """Decisions 1, 2, 6: the page's settings, each judged; the token sealed at once, bound to its tenant."""
+        shape = field(form, "line_form", store.WORD) or store.FORM_PRESENT   # ADR-0019 decisions 1, 7
+        kind = field(form, "kind", store.WORD) or store.KIND_COLLECTOR
+        if shape not in store.OUTPUT_FORMS or kind not in store.DESTINATION_KINDS:
+            raise HTTPException(400)
         typed = field(form, "token", 128)
         token = self.seal_as([tenant, output.OWNER], output.token_judged(typed)) if typed else None
         if token is None and held is None:
             raise output.Refused(words.OUTPUT_TOKEN_NEEDED)
-        return {"address": output.address_judged(field(form, "address", store.NAME), self.output_private_ok(tenant)),
+        private_ok = self.output_private_ok(tenant)
+        if kind == store.KIND_RECEIVER:
+            address, path = output.receiver_judged(field(form, "address", 2 * store.NAME), private_ok)
+        else:
+            address, path = output.address_judged(field(form, "address", store.NAME), private_ok), None
+        return {"address": address, "path": path, "form": shape, "kind": kind,
                 "token": token,
                 "index": output.field_judged(field(form, "index", store.OUTPUT_FIELD)),
                 "source": output.field_judged(field(form, "source", store.OUTPUT_FIELD)),
@@ -3480,6 +3493,9 @@ def output_changes(held, settings):
                                ("source", "source", "source"), ("source type", "sourcetype", "sourcetype")):
         if settings[name] != held.get(column):
             changes.append("%s %s" % (word, settings[name] if settings[name] is not None else "none"))
+    for word, name in (("form", "form"), ("kind of destination", "kind"), ("path", "path")):   # ADR-0019
+        if settings[name] != held.get(name, {"form": store.FORM_PRESENT, "kind": store.KIND_COLLECTOR}.get(name)):
+            changes.append("%s %s" % (word, settings[name] if settings[name] is not None else "none"))
     if settings["token"] is not None:
         changes.append("the token set anew")
     if settings["trust"] != held.get("trust"):
@@ -3502,9 +3518,14 @@ def output_shown(row):
             "sent_at": row["sent_at"], "failures": row["failures"], "failure": row["failure"] or "",
             "failed_at": row["failed_at"], "failing_since": row["failing_since"],
             "next_try": written(row["next_try"] / 1000.0) if row["next_try"] else None,
-            "waiting": words.output_waiting(row["waiting"]["events"], row["waiting"]["findings"]) if row["waiting"]
-            else words.OUTPUT_WAITING_OFF,
-            "from": words.output_from(row["events_mark"], row["findings_mark"])}
+            "waiting": words.output_waiting(row["waiting"]["events"], row["waiting"]["findings"],
+                                            row["waiting"]["record"]) if row["waiting"] else words.OUTPUT_WAITING_OFF,
+            "from": words.output_from(row["events_mark"], row["findings_mark"], row["record_mark"]),
+            # ADR-0019: its form, kind and path; a change waiting to be told; the counts of what was sent
+            "form": row["form"], "kind": row["kind"], "path": row["path"] or "",
+            "form_said": words.FORM_WORDS[row["form"]], "kind_said": words.KIND_WORDS[row["kind"]],
+            "told_seq": row["told_seq"], "told_at": row["told_at"], "told_answer": row["told_answer"] or "",
+            "counted": words.output_counted(*(row[k] for k in store.OUTPUT_COUNTS))}
 
 
 def finding_shown(row):

@@ -680,6 +680,114 @@ written from Splunk's published protocol, in process and over real TLS on loopba
 C-13): the reading of the server's own address - the address its system would send from to reach one - for an
 address that is not loopback; the tests read it on loopback alone.
 
+## What leaves, in the forms other systems read: OCSF, CEF, the record (ADR-0019, P6.2)
+
+Each organisation's output has a form, chosen on its Output page as a guarded act: Raqib 2's own (the present form,
+JSON, byte for byte as before - an output held before keeps it), OCSF 1.3.0 as JSON, or CEF as text. It goes to one of
+two kinds of destination: today's Splunk collector, which takes every form as its events (an OCSF object, or a CEF
+line, as the event of the collector's own framing: its time, the endpoint's host name, an index, a source and a source
+type where set - `raqib2:ocsf`, `raqib2:cef`, `raqib2:record` where not), or a receiver of an HTTPS POST, which takes
+lines - JSON (`application/x-ndjson`) or CEF's text (`text/plain; charset=us-ascii`), each ended by a newline - at the
+path given in its address. A receiver's address is judged as a collector's is, with a path of letters, digits and
+`. _ ~ -` (no `.` or `..` part) and no query, name-and-password or fragment: no credential is ever in an address. Its
+secret is sent as `Authorization: Bearer`, sealed as the collector's token is, never shown again, never in a log, the
+record or words kept. Any 2xx moves the marks; 400, 413, 415 or 422 is a refusal of the batch for its form: sent one
+by one and what is refused set aside, as today; anything else is the output's failure, as ADR-0011 rules for both
+kinds and every form. TLS is checked against the system's store or the organisation's own certificates; nothing turns
+the check off. Syslog is not built: it gives no word that a line was taken.
+
+Three streams leave, each in its own order, merged by the server's time: the alarm lines and breaks, the server's own
+findings, and the administrators' record - each line's order, when, who, what, its digest and the digest before it,
+never its chained line (which names the store's own number of the organisation), so that a break in what was
+received can be seen outside the console. Every line in every form carries a key that stays the same, its stream and
+its order number (`alarm:12`, `finding:3`, `record:7`): a line may arrive twice, and a receiver drops a line whose key
+it holds. No pass of sending writes a record line. A change of the output's address, form, kind of destination or path,
+or its turning off, is kept with the destination before it (its secret sealed) and first sent, as its own record line
+in the form before, to that destination by the timer's next pass, in one call within the call's one bound; then the
+change takes effect - nothing leaves by the new settings before. Where the destination before did not take it, an
+alarm of the server's own (`output change not told`) says so, and leaves by the output as it is now. A second such
+change while one waits is refused with words (409). What was not read, what was cut, the characters replaced and the
+lines sent as a Base Event are counted on the page, never as a failure.
+
+The reader (`raqib2/server/forms.py`, `read()`) takes from a kept line only the keys the engine's contract names
+(`raqib.event` KEYS, PARTS, TYPES), each only where the engine's own check of its type takes it (and, for `kind` and
+`severity`, one of the engine's own words). A key of another type, or one the line's kind requires and lacks, is left
+out and named among what was not read - never sent as empty, nought or a made-up value. A line that is no JSON object,
+or came as its digest alone, has nothing read (`line`).
+
+Levels, one fixed table for both forms:
+
+| level | OCSF `severity_id` (`severity`) | CEF severity |
+| --- | --- | --- |
+| high | 4 (High) | 8 |
+| medium | 3 (Medium) | 5 |
+| low | 2 (Low) | 3 |
+| info | 1 (Informational) | 1 |
+| hole | 3 (Medium) | 5 |
+| not read | 0 (Unknown) | Unknown |
+| a finding of the server's own: an alarm / another | 3 / 1 | 5 / 1 |
+| a line of the record | 1 (Informational) | 1 |
+
+OCSF, version 1.3.0 (pinned). The engine's findings, a source's findings and holes are Detection Findings
+(`class_uid` 2004, `category_uid` 2; `activity_id` 1 Create at rev 1, 2 Update after; `type_uid` 200400 +
+`activity_id`); every other kind is a Base Event (`class_uid` 0, `category_uid` 0, `activity_id` 0, `type_uid` 0) - the
+engine's own ruled mapping (its tests' C11 and C11_SENTENCES), as built:
+
+| the engine's key | Detection Finding | Base Event |
+| --- | --- | --- |
+| `kind` | `class_uid`, `category_uid` (and their names) | `unmapped.raqib.kind` |
+| `rev` | `activity_id`, `type_uid` | `unmapped.raqib.rev` |
+| `time` | `time` (epoch ms), `time_dt` (as given) | the same |
+| `severity` | `severity_id`, `severity` | the same |
+| `alarm` | `is_alert` | `unmapped.raqib.alarm` |
+| `id` | `metadata.uid` | the same |
+| `about` (with `watch.run`) | `finding_info.uid` and `metadata.correlation_uid`: `<watch.run>/<about>` | `unmapped.raqib.about` |
+| `hole.kind` (a hole) | `finding_info.title` | `unmapped.raqib.hole.kind` |
+| `summary` | `message`, `finding_info.desc` | `message` |
+| `rule.id` | `finding_info.analytic.uid` (`type_id` 1, Rule), `finding_info.title` | `unmapped.raqib.rule.id` |
+| `rule.class` | `unmapped.raqib.rule.class` | the same |
+| `rule.attack` | `finding_info.attacks[].technique.uid` (`[]` where declared none) | `unmapped.raqib.rule.attack` |
+| `subject.pid` | `evidences[].process.pid` | `unmapped.raqib.subject.pid` |
+| `subject.image` | `evidences[].process.name` | `unmapped.raqib.subject.image` |
+| `watch.host` | `device.hostname` (`type_id` 0, Unknown; profile `host`) | `unmapped.raqib.watch.host` |
+| `watch.version` | `metadata.product.version` (`name` and `vendor_name` "Raqib") | the same |
+| `knocked.status` | `status_detail` | `unmapped.raqib.knocked.status` |
+| every other key read | `unmapped.raqib.<key>` | the same |
+| the line whole | `raw_data` | `raw_data` |
+
+Beside them, always: `metadata.version` "1.3.0", `metadata.log_name` the stream, `metadata.sequence` its order number,
+`metadata.profiles` (`datetime`, and `host` where `device` is given), and `unmapped.raqib2`: the key, the stream, the
+order number, the endpoint's enrolled name and host name, the time of receipt, the line's digest, what was not read,
+a break as what it is, and - where the line's own time was not read - that `time` is the time of receipt. A finding,
+a source's finding or a hole that lacks what the class requires (its `rev`, its `about` and `watch.run`, its title:
+`rule.id`, or `hole.kind` for a hole) is sent as a Base Event with its raw data whole and the gap named
+(`unmapped.raqib2.gap`), never with a filler. A line that is no event, or a break that came as its digest alone, is a
+Base Event of level Unknown at the time of receipt. The server's own findings are Detection Findings by their kind and
+order number (`finding_info.uid` `finding:<n>`, `finding_info.title` the kind's words, `message` its words,
+`is_alert`, `device.hostname` where an endpoint's; product "Raqib 2" and its number); the record's lines are Base
+Events (`message` what was done; who, when, the digest and the digest before in `unmapped.raqib2`). A line's command,
+and a secret in it, leaves in `raw_data` as it does in the present form (O-7 is not settled here).
+
+CEF: `CEF:0|Raqib|Raqib 2|<its number>|<class>|<name>|<severity>|<extension>`. The class is the rule's id, else the
+kind (`line` for a line that is no event, `break` for one of its digest alone, a server's finding's kind, `record`,
+`trial`); the name is the kind's own fixed words, never a text an agent chose. The fixed keys, in their order, each
+with its bound: `rt` the line's own time (else the time of receipt, and `time` named as not read), `cat` the stream,
+`externalId` the key, `deviceExternalId` the endpoint's enrolled name, `dvchost` its host name, `suser` who (the
+record), `sproc` and `spid` the program and its number, `msg` the summary (a finding's words; the record's what), and
+labelled `cs1` techniques (as declared, comma-joined, or "declared none"; absent where not read), `cs2` not read,
+`cs3` digest (finds the whole line on the console: CEF does not carry it), `cs4` event id, `cs5` break, `cs6` digest
+before (the record), `cn1` replaced, `cn2` cut. The header's fields escape `\` and `|`, the extension's values `\` and
+`=`, by the form's own rules; every control (a newline and a carriage return among them) and every character outside
+ASCII is replaced by `?` and counted; each value is cut at its bound and each line at 16 KiB, the free texts first,
+what is cut ending `...[cut]` and counted.
+
+Measured here on SQLite and PostgreSQL, with the collector's and a receiver's stand of the tests' own over TLS on the
+loopback (`tests/test_forms.py`, `tests/test_output.py`): each form's grammar read back by parsers of the standard
+library - every escape of CEF there and back, OCSF's fields and types by a table in the test, the record's links from
+what was received; each row of the engine's mapping, read and not read. Not measured: a real Splunk (O-4); any other
+system's own parser; the OCSF standard's own files or its validator (the classes' required attributes are written
+from the standard as known here); syslog.
+
 ## Groups and policies (ADR-0012, the server's side)
 
 Every endpoint is in exactly one group of its organisation: the group `all` is every organisation's from its making,
