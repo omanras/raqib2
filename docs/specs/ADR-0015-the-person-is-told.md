@@ -200,3 +200,60 @@ Ruled under D-17; each is the commander's to overrule.
   by the uninstall, as the installers' tests already read the unit. On GitHub's Windows by the rig: the Run
   value as the system holds it - whole, quoted - and gone after the uninstall. Not measured: a real sign-in on
   either system, the icon seen, a notice seen; they wait for a machine with a desktop.
+
+## Amendment D (the Table, 2026-12-08) - P4.6 reviewed: NEXT, thirteen findings, none high; ruled
+
+The packet is docs/review/2026-12-08-P4.6.md; the builder's questions are
+docs/review/2026-12-08-P4.6-questions.md. Ruled under D-17; each is the commander's to overrule. P4.6b fixes
+what follows; its fixes are read with the next task's review.
+
+- D-0 (GitHub did not run). GitHub started neither job of the commit's run: its own word is that the account's
+  payments failed or its spending limit must be raised. Nothing of P4.6 is read on GitHub's Linux or Windows.
+  Told to the commander; the remedy is his. Until GitHub runs again nothing is merged into main: main stays the
+  last number read there, and the work goes on on its branch, each task behind the gate here (both ways, as
+  root) and its review. What waits for GitHub is said with each task.
+- D-1 (F-1: every end). On every road where the service finds its watch ended - at a policy's taking among them
+  - it looks at that watch's group once and says what it found and ended. Held by a test.
+- D-2 (F-2, G-6: whose group, rule 6). What is ended is known, at the moment of ending, to be the watch's own
+  group: the group is looked at and ended while its leader's number is still held - the leader ended but not yet
+  reaped - so that the number cannot have been given to another program. Where that cannot be known, nothing is
+  ended, and that is said. The same at a hard end. Read as root.
+- D-3 (F-3, Q-8: the app's own words where no one reads). Started with no console, the kept command keeps its
+  own lines in one bounded file in the person's own folder - the last lines alone, nothing it would not say
+  anyway, no path, no account's identifier - and README says where. The icon's tip says the latest of: not
+  answered, not believed, no notifier. No message box. Left, and said (T-10): any program of that user can read
+  or change the file.
+- D-4 (F-4, Q-5, Q-6: the installs' order). On Windows what can be known before anything is made - a value of
+  that name there before, a copy without the interpreter that has no console window - is refused before anything
+  is made; an undo takes away only what its own run wrote. A value there before is refused, never replaced:
+  confirmed. On Linux an entry of that name that is not ours, or an autostart folder that is not root's alone to
+  write, does not stop the watch's install: the entry is left out, said in a line of its own, and the watch is
+  installed. With the flag to leave it out nothing of the entry is judged.
+- D-5 (F-5). The icon's menu says the kind of the other end alone - another account - never an identifier.
+- D-6 (F-6, G-1, G-2: after a lowering, and a bound). Under a policy that shows none the icon's menu holds the
+  one fixed line alone, whatever it held before: what a person was shown is not taken back from the system's own
+  notifier, and that is all 'stays shown' means. A lowering tells nothing again: the app reads from the first
+  only where the service started again or says that this person's numbers began again. A person whose kept
+  notices were let go by the service's bound is told so at the next answer, with the count.
+- D-7 (F-7, G-3: the road's counts and faults). A failed road's counts are taken in full once it has drained. A
+  fault of the service's own in a caller's thread - its own answer, the system's word of who called - is counted
+  as a fault and said as a hole, alike on both systems; slow is a caller that took too long, and nothing else.
+- D-8 (F-8, F-10, F-11: what C-1 covers). The words are made true: C-1 covers the host's watch, the one road the
+  service runs; under the service no feed a person writes is judged at all, and the count stays nothing. The
+  engine's other roads - a project's watch, the judging of a trace given by hand - still judge those rules on
+  what they are given, and an act's key under attached hooks is still read from the line: said in README among
+  what is not covered, not built here. The count goes in the beat as a count, with no alarm.
+- D-9 (F-9). What C-1 keeps for each feed and tree is bounded; what passes the bound is counted and said.
+- D-10 (F-12: the value's command). The rig runs the Run value's own command once, as the runner, asking only
+  for its help, and reads its end, as the Linux test runs the entry's. That it starts the icon at a real sign-in
+  stays not measured, said. README's words of what a person can do about the machine's value are taken out: not
+  measured.
+- D-11 (F-13, G-4: tests). The tests named hold the thing itself: the feed of a tree made by the watch's own
+  road, a caller's thread that cannot start, the road of D-1, the order of the next instance and the gone one's
+  close; the rig's readings held by what they do.
+- D-12 (G-5). README says that a label's letters are judged by each side's own tables of the standard, and that
+  a letter newer than an endpoint's tables is refused there and shown as the policy refused.
+- D-13 (the builder's questions). Q-2, Q-4: confirmed; the asking's repeats go in the beat as a count. Q-7: as
+  built - the uninstall ends nothing in a person's session; its refusal says plainly that the service is
+  stopped, the value gone, and what the person does to finish. Whether the uninstall may end the product's own
+  status commands is the commander's to rule. Q-9: read.
