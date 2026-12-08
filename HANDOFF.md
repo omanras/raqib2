@@ -1,27 +1,27 @@
-# HANDOFF - P5.1  (investigation, first: timeline, search, ATT&CK as declared; ADR-0016; 2026-12-08)
+# HANDOFF - P5.1b  (the fixes of P5.1's review: ADR-0016 Amendment A; 2026-12-08)
 
-Task: build ADR-0016, decisions 1 to 7, 9 and 10 (8 is designed, NOT built). Read it whole, with D-2, D-10,
-D-12, THREAT_MODEL T-7, T-16, T-21, ADR-0008 (who enters a customer), ADR-0009 (what is kept) and how the
-store's sixth form was added and its tenant-walk test.
+Task: fix what ADR-0016 Amendment A rules (A-1 to A-12), on this branch. Read Amendment A whole and the
+packet docs/review/2026-12-08-P5.1.md (F-1 to F-14 and G-1 to G-7, by file and line).
 
 Scope:
-  raqib2/server/  raqib2/words.py  tests/  README.md  docs/review/2026-12-08-P5.1-questions.md
+  raqib2/  packaging/  tests/  README.md  docs/review/2026-12-08-P5.1b-questions.md
 
-What is asked (each by its decision):
-  1. The store's seventh form: the five things taken out of each kept line at its keeping, lines held
-     before filled in bounded batches, "not read" kept as itself (1); the indexes (7).
-  2. The timeline of an endpoint: its page, its bounded reads, its words at a bound, the clock's jump,
-     silent times as rows, runs with what was counted and not kept (2).
-  3. The search: its form of fixed fields, its bounds, bound parameters alone, its words (3).
-  4. One tenant in every read, the operator inside one customer, the two-tenant tests (4); the record's
-     line at each opening and each search, never rows or words searched (5).
-  5. ATT&CK as the endpoint's engine declared it, shown and searched, with the page's words (6).
-  6. The times of decision 10, measured both ways at about 100000 kept lines, said in your questions file
-     (a test that measures is not in the gate if it is slow: say how it was run).
-  7. One test mended: tests/test_server_store.py's second-tenant test refuses four-digit marks that a
-     random identifier can hold by chance (red once, P4.6b Q-8): marks that chance cannot hold.
+What is asked (each by its ruling):
+  1. A-1 (high): an absence whose blind time touches the span is a row of it; the timer's word on the
+     timeline; the quiet word never over a time the server was not judging, and claiming only what was
+     judged.
+  2. A-2 a time only in its one written form in ASCII digits, at the page and in the store; jumps by
+     instants. A-10 the silence's row at a bound; the read by its index; a spaced value refused.
+  3. A-3 new names for the new words, the older pages' words as they were, each page's text tested.
+     A-4 the no-row word at a bound. A-5 decision 6's words wherever techniques are shown; "not read".
+  4. A-7 the record's bound an hour for each account, the refusal past it and its line; the line's words
+     of pages. A-8 the words searched for in a body, never an address.
+  5. A-9 the opening's line of the fill's count and time; README's words.
+  6. A-6 the tests named hold the thing itself.
+  7. A-11: G-1 to G-7 of P4.6b's fixes. A-12 the page's word on jumps.
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits:
-ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack steps; every
-read bounded; every tenant's data its own (rule 11). tools/, .github/, HANDOFF.md, docs/specs/ are the
-Table's. Design questions go to the questions file. One commit: `landed: P5.1 ...` or `STOP: P5.1 ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
+as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
+steps; every read bounded; every tenant's data its own (rule 11); nothing refuses, delays or blocks another
+program's act (rule 6). tools/, .github/, HANDOFF.md, docs/specs/, engine/ are not yours. One commit:
+`landed: P5.1b ...` or `STOP: P5.1b ...`.

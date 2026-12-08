@@ -70,3 +70,55 @@ GitHub is not running (ADR-0015 D-0).
   tenant: the times of a timeline and of a search, said in the task's own questions file. Not measured: the
   filling of a large tenant's lines held before; the indexes' cost under a full fleet; plans at millions of
   rows; any other database. GitHub's run waits (ADR-0015 D-0).
+
+## Amendment A (the Table, 2026-12-08) - P5.1 reviewed: REDO, fourteen findings, one high; ruled
+
+The packet is docs/review/2026-12-08-P5.1.md; the builder's questions are
+docs/review/2026-12-08-P5.1-questions.md. Ruled under D-17; each is the commander's to overrule. P5.1b fixes
+what follows; its fixes are read with the next task's review. GitHub is not running (ADR-0015 D-0).
+
+- A-1 (F-1, high; Q-11: a blind time shown as a quiet one). An absence of the server's whose blind time touches
+  the span is a row of the span, whenever its finding was written, read under a bound of its own. Where the span
+  reaches past the timer's last pass - or the timer never passed - the timeline says so in the timer's own word,
+  as Fleet and Findings do. The quiet word is never shown while either holds, and it claims only what was
+  judged: that in this span no line with an alarm was kept and no silence was judged, by a server that was
+  judging through all of it.
+- A-2 (F-2: a time's form). A time typed is taken only where it is the one written form in ASCII digits;
+  anything else is refused in words, at the page and in the store alike. No bound of a read rests on comparing a
+  text a request can shape. A jump of an endpoint's clock is judged by instants, and an engine's time that is
+  not of the form is not read from the line.
+- A-3 (F-3: words of other pages changed). The new words get names of their own; the Endpoint page's and the
+  Fleet page's words are as they were; each page's text is held by a test of that page.
+- A-4 (F-4). Where a search met its bound and found nothing, it says nothing among the rows read, never in the
+  span.
+- A-5 (F-5). Every page that shows techniques says decision 6's words, and a technique not read is shown as not
+  read from the line, never as nothing.
+- A-6 (F-6, F-13, F-14: tests). Two tenants with the same endpoint's name, each with runs and their values,
+  silences and hearings before and inside the span, and an absence - each counted apart in the store and on the
+  page. The fill's batches are counted, and tenants paged under a lowered bound. The second-tenant test's marks
+  are such as no generator's alphabet can make.
+- A-7 (F-7: the record and its bound). A reading that is not recorded is worse than one refused (T-7). Each
+  account writes at most a fixed number of such lines an hour; past it a timeline or a search is refused in
+  words until the hour turns, and the refusal is itself one line. The line says the rows of its first page and
+  that the pages after it are read under it.
+- A-8 (F-8). The words searched for travel in a request's body, never in an address: no proxy's log and no
+  browser's history holds them. A next page carries its seal, not the words.
+- A-9 (F-9, Q-3: the fill). Filled inside the step, confirmed: no search then misses a line in silence. The
+  server's opening says, in a line, how many lines the step filled and how long it took. That a large tenant's
+  step holds the server's start, and on PostgreSQL the events' table, is said in README as not measured.
+- A-10 (F-10, F-11, F-12). Where the server's findings met their bound, a silence's row says what is not known.
+  The read of the silence before the span goes by the index it has. A value with a space at an end is refused,
+  not altered.
+- A-11 (part two: the fixes of P4.6b). G-1: on Linux, where an entry of ours stands in an autostart folder that
+  is not root's alone to write, the install takes ours away - by its name, never through a link - and says so;
+  the install's mark and the uninstall's words agree with what is on the disk. G-2: a watch already reaped is
+  said with its code not known. G-3: README says what the file of the command's own lines has on Windows - the
+  person's folder's own permissions, no modes - as not measured. G-4: a count of notices let go is kept until an
+  answer that holds it was sent; the bound on persons is said. G-5: the failed roads kept are bounded, and one
+  that did not drain is said. G-6: the Windows uninstall's refusal says what its own step found of the value.
+  G-7: README says where the two systems count a caller gone differently.
+- A-12 (the builder's questions). Q-1: a table of its own, keyed by tenant and order: confirmed. Q-2: confirmed.
+  Q-5: the words never reach the database: confirmed, with its cost as measured. Q-6, Q-9: confirmed. Q-7: one
+  source a search, said in the page's heading: confirmed. Q-8: confirmed. Q-10: the page says a jump is judged
+  among the rows read. Q-12: the words file under raqib2/server/ is in Scope. Q-13, Q-15: confirmed. Q-14: a
+  default of the last day stands for a span not given.
