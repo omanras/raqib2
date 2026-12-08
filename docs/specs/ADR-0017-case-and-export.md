@@ -70,3 +70,61 @@ P5.1's, which is not merged: GitHub is not running (ADR-0015 D-0).
   an export, said in the task's questions file. Not measured: another system's own unzip; other databases; a
   case over millions of rows. Later, said: the agent's run kept with each line; an export by an API token; a
   second administrator for the heaviest exports.
+
+## Amendment A (the Table, 2026-12-08) - P5.2 reviewed: REDO, one high in what it stands on; ruled
+
+The packet is docs/review/2026-12-08-P5.2.md; the builder's questions are
+docs/review/2026-12-08-P5.2-questions.md. Ruled under D-17; each is the commander's to overrule. P5.2b fixes
+what follows; its fixes are read with the next task's review. GitHub is not running (ADR-0015 D-0).
+
+- A-0 (measured by the Table: a number on main cannot be installed over the one before). Run here, on Linux with
+  SQLite: a store made by 0.21.0's code (the fifth form), then main's 0.22.0 (the sixth). The installer's own
+  command, `server init --unless-made`, ended 2: "the target is not empty ... nothing was written". The server's
+  run ended 2: "the schema is version 5, older than this store's (6) ... open it once with the server first". So
+  0.22.0 cannot be put over an installation of 0.21.0 by the product's own roads, and by the code's history the
+  same has held for every number that moved the store's form since the server's run first read the store as a
+  source. No test ran either road on an older store. Nothing is destroyed - both refuse and write nothing - but
+  the installer has by then put the new code under the old unit, which then refuses to start. Told to the
+  commander. It is mended on this branch (A-1) and cannot reach main until GitHub runs (ADR-0015 D-0).
+- A-1 (G-1, high; G-2, F-1; ADR-0016 B-2 ruled again: who moves a store). A store is moved forward by one
+  deliberate command of its own and by nothing else. It names the database, says each step - from which form to
+  which, what it filled, how long - says before it begins that the move cannot be undone and that the number
+  before will not open the store again, and refuses a store newer than the code, a store under a copy's mark,
+  and a database that holds no store. The server's run never changes a store's form: on an older store it
+  refuses, in words that name that command. The installer learns the store's form before it replaces anything,
+  refuses then what cannot be moved, runs the move after the new code is in place and before the unit starts,
+  and where the move fails leaves no new code under a unit that will start: the code before is put back, or the
+  unit is left stopped, and it says which. `server init --unless-made` takes an older store as a store that is
+  made. Held by tests that run the installer's road and the server's run on a store of an older form, both ways.
+- A-2 (F-2, F-3, Q-7: the verifier's words). Every failure of form ends as cannot be read, in words, with no
+  traceback; an entry marked as encrypted is refused. A file of the form that is missing is cannot be read. The
+  last line names each check that was not made. Four codes, not three: agrees, with the manifest's digest
+  compared to the one given; agrees with itself, where no digest was given - never the same code as the first;
+  does not agree; cannot be read. The entries are counted from the archive's end record before they are parsed.
+- A-3 (F-4, Q-8: an endpoint's files). More than one file can be given for an endpoint. A run whose chain value
+  a given file makes is said proved by that file; a run that none makes, and a kept line found in none, are said
+  apart as not proved by the files given - never as disagreeing: runs of one endpoint may have read different
+  files, and a line is not yet tied to its run.
+- A-4 (F-5, F-7, F-8, F-13: the pages and bounds). Past the hour's bound a case's page shows no more than the
+  list of cases does, held by a test. A case not held is said as not held, never as an organisation with no
+  case. A case holds at most two hundred notes, said with its other bounds, and the refusal at the archive's
+  bound says what can be done. That the making's bound is judged between reads, and two at once counted in one
+  process, is said.
+- A-5 (F-6, F-9, F-11, Q-9, Q-10: what the archive says). It says each line is what an endpoint said, as the
+  console holds it - never that it is held as it came. It says runs are as at the export. It says which columns
+  of a finding its chained line covers and which it does not; that the store's own check written in it is the
+  server's word of itself; and the verifier says it does not check that. The digest is not given in the answer's
+  header.
+- A-6 (F-10). A note and a name refuse the controls above the first hundred and twenty-eight and the characters
+  that reorder what is read, with the words saying what is taken.
+- A-7 (F-12: tests). The tests named hold the thing itself: no archive on a disk by any road of the page; two
+  tenants whose lines, runs and chain values differ; an archive holding a silence; the pages asked by a second
+  organisation for the first's case and order numbers.
+- A-8 (part two: the fixes of P5.1b). G-3: an absence's blind time reaches to its end and the hold after it, in
+  which the timer judges no silence; the quiet word is never shown where that touches the span. G-4: A-8 of
+  ADR-0016 is amended - the words searched for travel in a body alone; a next page may carry them there. G-5: a
+  seal ends an hour after it was made. G-6: before an entry of ours is taken away every part of its path is
+  judged for a link, and a removal that fails is said and does not end the install without a word.
+- A-9 (the builder's questions). Q-1: the export's finding is no alarm: confirmed. Q-2: the page after an act is
+  a reading; the list is not. Q-3, Q-4: confirmed. Q-5: an adding refused whole: confirmed; an absence may be in
+  a case. Q-6: one bound for the three readings: confirmed.
