@@ -115,13 +115,14 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 10          # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+VERSION = 11          # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
 #                       it said it told the person at the machine, in counts; 7: ADR-0016 decisions 1 and 7, the five
 #                       things read from each kept line, and the indexes of the timeline and the search; 8: ADR-0017
 #                       decision 1, cases - their items, notes and acts; 9: ADR-0018 decisions 9 and 11, the indexes
 #                       of the reports by time, and each organisation's own time and the provider's; 10: ADR-0019
-#                       decision 11, the output's form, its kind of destination, its path and the record's mark)
+#                       decision 11, the output's form, its kind of destination, its path and the record's mark;
+#                       11: ADR-0020 decision 19, the reading tokens and their hours' counts)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 MOVE_COMMAND = "raqib2 server upgrade-store"   # ADR-0017 A-1: the one command that moves a store forward (move())
 # ADR-0017 A-1: what each step makes, in the words the move says
@@ -135,7 +136,8 @@ STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the 
              8: "the indexes of the reports by time, and the tables of each organisation's own time and the "
                 "provider's (ADR-0018)",
              9: "the table of the output's form, its kind of destination, its path and the record's mark, an output "
-                "held before keeping the present form, its record sent from now (ADR-0019)"}
+                "held before keeping the present form, its record sent from now (ADR-0019)",
+             10: "the tables of the reading tokens and their hours' counts, a store held before holding none (ADR-0020)"}
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
@@ -149,7 +151,8 @@ ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", 
          "event_fields",   # ADR-0016 decision 1: the five things read from each kept line, as held
          "cases", "case_items", "case_notes", "case_acts",   # ADR-0017 decision 1: cases, their items, notes and acts
          "tenant_time",   # ADR-0018 decision 11: each organisation's own time
-         "output_form")   # ADR-0019 decision 11: the output's form, kind, path and the record's mark (arrives as A-7)
+         "output_form",   # ADR-0019 decision 11: the output's form, kind, path and the record's mark (arrives as A-7)
+         "read_tokens", "read_hours")   # ADR-0020 decision 19: every reading token arrives ended, with no digest
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields": "seq", "record": "seq",
         "accounts": "key", "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
@@ -157,12 +160,13 @@ KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields"
         "policy_said": "endpoint_key", "places_said": "endpoint_key",
         "notices_said": "endpoint_key", "cases": "number", "case_items": ("case_number", "kind", "ref"),
         "case_notes": ("case_number", "n"), "case_acts": ("case_number", "n"),
-        "tenant_time": "tenant", "output_form": "tenant"}   # a tuple: paged by its columns
+        "tenant_time": "tenant", "output_form": "tenant",
+        "read_tokens": "id", "read_hours": ("id", "hour")}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
          "policy_said", "places_said", "notices_said",
          "cases", "case_items", "case_notes", "case_acts",
-         "tenant_time", "output_form")   # A-4: row by row; events (and what was read from each, ADR-0016) by count
+         "tenant_time", "output_form", "read_tokens", "read_hours")   # A-4: row by row; events (and what was read from each, ADR-0016) by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -367,6 +371,27 @@ REPORT_PARTS = ("alarms", "lines", "breaks", "digests", "holes", "reaches", "gap
 REPORT_GROUPED = ("rule", "level", "techniques", "program", "endpoint", "reach_endpoint", "reach_rule", "act_kind")
 PLACE_RULES = ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")   # ADR-0014 decision 6: the engine's two rules of a reach
 SILENCE_KINDS = (SILENT, HEARD_AGAIN)
+# ADR-0020 (P7.1): a program reads the console. Decision 3: a reading token is of one tenant and one role (reader); its
+# name of plain characters, 1 to 64, one among the tenant's live tokens; its end READ_DAYS after its making by default,
+# READ_DAYS_MOST at the longest, never none; the fixed kinds it may read (decision 6); at most READ_TOKENS_MOST live a
+# tenant. Decision 15: its longest quiet in hours (at most READ_QUIET_MOST), or the stated choice that no reader is
+# expected at set times; past READ_FAILURES_MOST failures of one id in a clock hour, a finding with an alarm
+# (READ_FAILED); a quiet passed, a finding with an alarm (READER_QUIET). Decision 5: how a token ended (READ_ENDS), and
+# the ended of the last READ_LISTED_DAYS days listed.
+READ_KINDS = ("alarms", "findings", "endpoints", "timeline", "cases", "reports")
+READ_ID = re.compile(r"[0-9a-f]{32}\Z")
+READ_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,62}[A-Za-z0-9._-])?\Z")
+READ_DAYS, READ_DAYS_MOST = 90, 366
+READ_TOKENS_MOST = 20
+READ_QUIET_MOST = 24 * 366
+READ_FAILURES_MOST = 20
+READ_LISTED_DAYS = 90
+READ_UNUSED_DAYS = 30
+READ_ENDED, READ_BY_DATE, READ_BY_COPY = "ended", "its end date", "a copy"   # READ_ENDS: by a person, by its date, by
+READ_ENDS = (READ_ENDED, READ_BY_DATE, READ_BY_COPY)                       # a copy (which carries every one ended)
+READ_FAILED, READER_QUIET = "reading token tried", "reader stopped reading"
+PLACE_SAID = ' in the protected place "'   # the engine's summary's own words before a place's label (T-15)
+FINDING_KINDS += (READ_FAILED, READER_QUIET)
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -706,6 +731,38 @@ OUTPUT_FORM = Table(
     Column("counted_since", Unicode(TIME)),              # A-8: when the counts began (turned on, or the form changed;
     PrimaryKeyConstraint("tenant", name="raqib2_output_form_pk"))   # None: since the tenth form's step)
 
+READ_TOKENS = Table(
+    "raqib2_read_tokens", metadata,                      # ADR-0020 decision 19 (version 11): the reading tokens
+    Column("tenant", Unicode(32), nullable=False),
+    Column("id", Unicode(32), nullable=False),           # random; never given again (decision 5)
+    Column("digest", Unicode(DIGEST)),                   # the SHA-256 of its secret, never the token; None in a copy
+    Column("name", Unicode(WORD), nullable=False),       # READ_NAME
+    Column("maker", Unicode(NAME), nullable=False),
+    Column("made", Unicode(TIME), nullable=False),
+    Column("ends", Unicode(TIME), nullable=False),
+    Column("kinds", Unicode(NAME), nullable=False),      # of READ_KINDS, in their order, joined by commas
+    Column("quiet", Integer),                            # its longest quiet in hours; None: no reader at set times
+    Column("ended", Unicode(TIME)),                      # None while it is not ended
+    Column("ender", Unicode(NAME)),                      # who ended it (None: its date, or a copy)
+    Column("end_how", Unicode(WORD)),                    # one of READ_ENDS
+    Column("used", Unicode(TIME)),                       # when it last read (the time alone: never from where)
+    Column("failures", Integer, nullable=False),         # its secret not right, in the clock hour failed_hour
+    Column("failed_hour", Unicode(TIME)),
+    Column("failed_said", Unicode(TIME)),                # the hour whose failures' finding was written
+    Column("quiet_said", Unicode(TIME)),                 # when its quiet's finding was written; None once it reads
+    PrimaryKeyConstraint("tenant", "id", name="raqib2_read_tokens_pk"))
+
+READ_HOURS = Table(
+    "raqib2_read_hours", metadata,                       # ADR-0020 decision 16 (version 11): a token's clock hours
+    Column("tenant", Unicode(32), nullable=False),
+    Column("id", Unicode(32), nullable=False),
+    Column("hour", Unicode(TIME), nullable=False),       # the hour's first instant
+    Column("kind", Unicode(WORD), nullable=False),       # the kind first read in it
+    Column("requests", BigInteger, nullable=False),
+    Column("rows", BigInteger, nullable=False),
+    Column("refusals", BigInteger, nullable=False),
+    PrimaryKeyConstraint("tenant", "id", "hour", name="raqib2_read_hours_pk"))
+
 GROUPS = Table(
     "raqib2_groups", metadata,                           # ADR-0012 decision 1 (version 4): a tenant's group but `all`
     Column("tenant", Unicode(32), nullable=False),
@@ -905,7 +962,8 @@ TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record"
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
           "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID,
           "event_fields": EVENT_FIELDS, "cases": CASES, "case_items": CASE_ITEMS, "case_notes": CASE_NOTES,
-          "case_acts": CASE_ACTS, "tenant_time": TENANT_TIME, "output_form": OUTPUT_FORM}
+          "case_acts": CASE_ACTS, "tenant_time": TENANT_TIME, "output_form": OUTPUT_FORM,
+          "read_tokens": READ_TOKENS, "read_hours": READ_HOURS}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name,   # the tables of no tenant, by intent (ADR-0008)
@@ -1287,6 +1345,16 @@ def _step_9(c):
 
 
 STEPS[9] = _step_9
+
+
+def _step_10(c):
+    """Version 10 to 11 (ADR-0020 decision 19): the tables of the reading tokens and their hours' counts, made; nothing
+    held is changed: a store held before holds no reading token."""
+    READ_TOKENS.create(c, checkfirst=True)
+    READ_HOURS.create(c, checkfirst=True)
+
+
+STEPS[10] = _step_10
 
 
 def _form_row(tenant, form, kind, path, record_mark):
@@ -4651,7 +4719,7 @@ class Store:
         return low, high, _instant_text(low), _instant_text(high)
 
     @_guarded
-    def timeline(self, tenant, endpoint, since, until, limit=TIMELINE_MOST):
+    def timeline(self, tenant, endpoint, since, until, limit=TIMELINE_MOST, before=None):
         """ADR-0016 decision 2: what the server holds of the tenant's endpoint of that name in the span from since
         (taken) to until (not taken) by the server's clock, at most TIMELINE_DAYS days - from bounded reads, each
         newest first and of at most limit rows (TIMELINE_MOST at most): {lines: the kept lines, each with the five
@@ -4660,11 +4728,24 @@ class Store:
         the span - its count and how many of it are held whole (whole None: not kept); silent_before: the endpoint's
         last silence before the span where no hearing again followed it before the span (it was silent as the span
         began), else None; bounded: {source: True where it reached its bound}}. None where the tenant holds no
-        endpoint of that name."""
+        endpoint of that name. ADR-0020 decision 11: before - where a next page reads from, by each source's own key
+        ({lines, findings, absences: a seq; runs: [made, run]}; a source not named reads from its newest)."""
         _tenant(tenant), _text(endpoint, NAME, "endpoint")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= TIMELINE_MOST:
             raise StoreError("limit: a number of rows from 1 to %d" % TIMELINE_MOST)
         low, high, since, until = self._span(since, until, TIMELINE_DAYS)
+        before = before or {}
+        if not isinstance(before, dict) or set(before) - {"lines", "findings", "absences", "runs"} or any(
+                isinstance(before[k], bool) or not isinstance(before[k], int) for k in ("lines", "findings", "absences")
+                if k in before) or ("runs" in before and not (
+                    isinstance(before["runs"], list) and len(before["runs"]) == 2
+                    and isinstance(before["runs"][0], int) and not isinstance(before["runs"][0], bool)
+                    and isinstance(before["runs"][1], str) and len(before["runs"][1]) <= WORD)):
+            raise StoreError("before: each source's key")
+        cut = {k: ([t.c.seq < before[k]] if k in before else []) for k, t in (
+            ("lines", EVENTS), ("findings", FINDINGS), ("absences", FINDINGS))}
+        runs_cut = [or_(RUNS.c.made < before["runs"][0], and_(RUNS.c.made == before["runs"][0],
+                                                              RUNS.c.run > before["runs"][1]))] if "runs" in before else []
         ekey = name_key(endpoint)
         mine = and_(FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high)
         with self._read() as c:
@@ -4673,15 +4754,16 @@ class Store:
                 return None
             got = {"lines": [self._line_row(r) for r in c.execute(self._lines_read().where(
                 EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.received >= since,
-                EVENTS.c.received < until).order_by(EVENTS.c.seq.desc()).limit(limit + 1))],
+                EVENTS.c.received < until, *cut["lines"]).order_by(EVENTS.c.seq.desc()).limit(limit + 1))],
                 "findings": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
-                    mine, FINDINGS.c.endpoint_key == ekey).order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
+                    mine, FINDINGS.c.endpoint_key == ekey, *cut["findings"]).order_by(FINDINGS.c.seq.desc())
+                    .limit(limit + 1))],
                 # A-1: an absence whose blind time touches the span, whenever its finding was written - its own
                 # bound; heard is the server's own text of its last pass. ADR-0017 A-8 (G-3): its blind time reaches
                 # from its heard to its at and the HOLD after it, in which the timer judges no silence
                 "absences": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
                     FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT,
-                    FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.heard < until)
+                    FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.heard < until, *cut["absences"])
                     .order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
                 "runs": [dict(r._mapping) for r in c.execute(
                     select(RUNS.c.run, RUNS.c.count, RUNS.c.made, RUN_VALUES.c.whole, RUN_VALUES.c.chain)
@@ -4689,7 +4771,7 @@ class Store:
                                                                  RUN_VALUES.c.endpoint_key == RUNS.c.endpoint_key,
                                                                  RUN_VALUES.c.run == RUNS.c.run)))
                     .where(RUNS.c.tenant == tenant, RUNS.c.endpoint_key == ekey, RUNS.c.made >= low,
-                           RUNS.c.made < high).order_by(RUNS.c.made.desc(), RUNS.c.run).limit(limit + 1))]}
+                           RUNS.c.made < high, *runs_cut).order_by(RUNS.c.made.desc(), RUNS.c.run).limit(limit + 1))]}
             last = c.execute(select(FINDINGS).where(
                 FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == ekey, FINDINGS.c.moment < low,
                 FINDINGS.c.kind.in_((SILENT, HEARD_AGAIN))).order_by(FINDINGS.c.moment.desc(), FINDINGS.c.seq.desc())
@@ -4702,7 +4784,8 @@ class Store:
 
     @_guarded
     def search_fleet(self, tenant, since, until, endpoint=None, kind=None, rule=None, technique=None, level=None,
-               broken=None, program=None, words=None, unread=None, before=None, limit=SEARCH_PAGE):
+               broken=None, program=None, words=None, unread=None, before=None, limit=SEARCH_PAGE, alarmed=False,
+               places=True):
         """ADR-0016 decision 3: the tenant's kept lines - or, where kind is one of the server's own (FINDING_KINDS),
         its own findings - received in the span from since (taken) to until (not taken), at most SEARCH_DAYS days,
         newest first, after the seq before (not taken; None: from the newest), each field exact where it is given:
@@ -4715,7 +4798,9 @@ class Store:
         "findings", rows: at most limit, more: True where more hold them past the page, read: the rows the database
         gave that were looked at, bounded: True where SEARCH_ASKED were read before the page was full, reached: the
         server's time of the last row read where bounded, next: the seq a next page reads before, or None}. A value
-        that does not fit its field is refused in words that do not say it back."""
+        that does not fit its field is refused in words that do not say it back. ADR-0020 decisions 6 and 9: alarmed -
+        only the kept lines that carry an alarm; places False - the words are never looked for in the summary of a
+        line of a protected place's rule (PLACE_RULES), which holds its label (T-15)."""
         _tenant(tenant)
         low, high, since, until = self._span(since, until, SEARCH_DAYS)
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= SEARCH_PAGE:
@@ -4751,7 +4836,7 @@ class Store:
             source, rows = "findings", self._findings_searched(tenant, low, high, endpoint, kind, before)
         else:
             source, rows = "lines", self._lines_searched(tenant, since, until, endpoint, kind, rule, technique,
-                                                          level, broken, program, unread, before)
+                                                          level, broken, program, unread, before, alarmed)
         asked = SEARCH_ASKED if words is not None else limit + 1
         needle = words.lower() if words is not None else None
         found, read, last = [], 0, None
@@ -4760,7 +4845,10 @@ class Store:
             try:
                 for row in result:
                     read, last = read + 1, row
-                    if needle is None or needle in _summary(row, source).lower():
+                    said = _summary(row, source) if needle is not None else ""
+                    if not places and source == "lines" and (row.rule_id in PLACE_RULES or PLACE_SAID in said):
+                        said = ""   # ADR-0020 decision 9 (T-15): a place's label is never looked for
+                    if needle is None or needle in said.lower():
                         found.append(self._line_row(row) if source == "lines" else dict(row._mapping))
                         if len(found) > limit:
                             break
@@ -4780,8 +4868,10 @@ class Store:
                 "next": after}
 
     def _lines_searched(self, tenant, since, until, endpoint, kind, rule, technique, level, broken, program, unread,
-                        before):
+                        before, alarmed=False):
         where = [EVENTS.c.tenant == tenant, EVENTS.c.received >= since, EVENTS.c.received < until]
+        if alarmed:
+            where.append(EVENTS.c.alarm == 1)
         if endpoint is not None:
             where.append(EVENTS.c.endpoint_key == name_key(endpoint))
         if kind is not None:
@@ -5257,6 +5347,260 @@ class Store:
                 return False
             self._record_entry(c, tenant, who, what, at)
             return True
+
+    # ADR-0020: a program reads the console. Every method takes the tenant first; a token's tenant is the one its own
+    # words name, read by the reading API's one binding function (reading.bind) and by the page of its tenant alone
+
+    @staticmethod
+    def _read_live(row, at):
+        """Decisions 4, 5: a token that may read at at - held with its digest, not ended, before its end."""
+        return (row is not None and row.digest is not None and row.ended is None
+                and millis(row.ends) > millis(at))
+
+    @_written
+    def read_token_add(self, tenant, id, digest, name, maker, at, ends, kinds, quiet, entry):
+        """Decisions 1, 3, 4, 15: a reading token made - its id, the digest of its secret, its name (one among the
+        tenant's live tokens, whatever its case), its maker, its end (after at, at most READ_DAYS_MOST days after),
+        its kinds (of READ_KINDS), its longest quiet in hours (None: the stated choice that no reader is expected at
+        set times) - with its line of the record (entry: (who, what)), in one write. Bound where READ_TOKENS_MOST are
+        live; Enrolled where a live one holds the name. Returns the record's entry."""
+        _tenant(tenant), _hex(digest, "digest"), _text(maker, NAME, "maker"), _time(at, "at"), _time(ends, "ends")
+        if not isinstance(id, str) or not READ_ID.match(id):
+            raise StoreError("id: 32 hexadecimal digits")
+        if not isinstance(name, str) or not READ_NAME.match(name):
+            raise StoreError("name: plain characters, 1 to 64")
+        if not millis(at) < millis(ends) <= millis(at) + READ_DAYS_MOST * DAY:
+            raise StoreError("ends: after its making, at most %d days after it" % READ_DAYS_MOST)
+        if (not isinstance(kinds, (list, tuple)) or not kinds or any(k not in READ_KINDS for k in kinds)
+                or len(set(kinds)) != len(kinds)):
+            raise StoreError("kinds: of %s, each once" % ", ".join(READ_KINDS))
+        if quiet is not None and (isinstance(quiet, bool) or not isinstance(quiet, int)
+                                  or not 1 <= quiet <= READ_QUIET_MOST):
+            raise StoreError("quiet: hours from 1 to %d, or none" % READ_QUIET_MOST)
+        who, what = entry
+        _text(who, NAME, "who")
+        with self._write() as c:
+            self._lock(c, tenant)
+            live = [r for r in c.execute(select(READ_TOKENS).where(
+                READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.ended.is_(None)).limit(BATCH_MOST))
+                if self._read_live(r, at)]
+            if len(live) >= READ_TOKENS_MOST:
+                raise Bound("tokens", READ_TOKENS_MOST)
+            if any(r.name.lower() == name.lower() for r in live):
+                raise Enrolled("a live reading token of the organisation holds that name")
+            c.execute(insert(READ_TOKENS).values(
+                tenant=tenant, id=id, digest=digest, name=name, maker=maker, made=at, ends=ends,
+                kinds=",".join(k for k in READ_KINDS if k in kinds), quiet=quiet, ended=None, ender=None, end_how=None,
+                used=None, failures=0, failed_hour=None, failed_said=None, quiet_said=None))
+            return self._record_entry(c, tenant, who, what, at)
+
+    @_written
+    def read_token_end(self, tenant, id, at, entry):
+        """Decision 5: the tenant's token of that id ended at once by a person, with its line of the record (entry:
+        (who, what(name))), in one write; kept as a row, ended. Unknown where the tenant holds no such token not
+        ended. Returns the record's entry."""
+        _tenant(tenant), _time(at, "at")
+        who, what = entry
+        _text(who, NAME, "who")
+        if not isinstance(id, str) or not READ_ID.match(id):
+            raise Unknown("no such reading token")
+        with self._write() as c:
+            self._lock(c, tenant)
+            row = c.execute(select(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id)).first()
+            if row is None or row.ended is not None:
+                raise Unknown("no such reading token not ended")
+            c.execute(update(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id).values(
+                ended=at, ender=who, end_how=READ_ENDED))
+            return self._record_entry(c, tenant, who, what(row.name), at)
+
+    @_guarded
+    def read_token(self, tenant, id):
+        """Decision 4: the tenant's reading token of that id as a dict, or None - one read whatever is given, so that
+        a tenant or an id not held costs what a held one does."""
+        _tenant(tenant)
+        if not isinstance(id, str) or not READ_ID.match(id):
+            raise StoreError("id: 32 hexadecimal digits")
+        with self._read() as c:
+            row = c.execute(select(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def read_tokens(self, tenant, at, limit=BATCH):
+        """Decisions 5, 18: the tenant's reading tokens not ended and those ended in the last READ_LISTED_DAYS days,
+        the newest made first, at most limit; each with its last hour's counts (hour: None where it never read)."""
+        _tenant(tenant), _time(at, "at"), _limit(limit)
+        cut = _instant_text(max(0, millis(at) - READ_LISTED_DAYS * DAY))
+        with self._read() as c:
+            rows = [dict(r._mapping) for r in c.execute(select(READ_TOKENS).where(
+                READ_TOKENS.c.tenant == tenant, or_(READ_TOKENS.c.ended.is_(None), READ_TOKENS.c.ended >= cut))
+                .order_by(READ_TOKENS.c.made.desc(), READ_TOKENS.c.id).limit(limit))]
+            for row in rows:
+                last = c.execute(select(READ_HOURS).where(READ_HOURS.c.tenant == tenant, READ_HOURS.c.id == row["id"])
+                                 .order_by(READ_HOURS.c.hour.desc()).limit(1)).first()
+                row["hour"] = dict(last._mapping) if last is not None else None
+        return rows
+
+    @_written
+    def read_hour(self, tenant, id, at, kind, said):
+        """Decision 16: a reading of the tenant's live token in the clock hour of at. Where it is the token's first of
+        that hour, its line of the record is written first - said(name, before): (who, what), before the counts of
+        the hour it last read in (None: it never read) - and the hour's row begun with the kind first read; the
+        hour's requests counted, and the token marked used at at (its quiet's finding then said again when due).
+        One write, the tenant locked first. Returns the hour's text, or None where the token may not read now
+        (ended, past its end, not held, or carried by a copy): nothing written."""
+        _tenant(tenant), _time(at, "at")
+        if kind not in READ_KINDS or not isinstance(id, str) or not READ_ID.match(id):
+            raise StoreError("kind: one of the reading kinds; id: a token's")
+        hour = _instant_text(millis(at) // HOUR * HOUR)
+        with self._write() as c:
+            self._lock(c, tenant)
+            row = c.execute(select(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id)).first()
+            if not self._read_live(row, at):
+                return None
+            mine = and_(READ_HOURS.c.tenant == tenant, READ_HOURS.c.id == id)
+            if c.execute(select(READ_HOURS.c.hour).where(mine, READ_HOURS.c.hour == hour)).first() is None:
+                before = c.execute(select(READ_HOURS).where(mine).order_by(READ_HOURS.c.hour.desc()).limit(1)).first()
+                who, what = said(row.name, dict(before._mapping) if before is not None else None)
+                self._record_entry(c, tenant, who, what, at)
+                c.execute(insert(READ_HOURS).values(tenant=tenant, id=id, hour=hour, kind=kind, requests=1, rows=0,
+                                                    refusals=0))
+            else:
+                c.execute(update(READ_HOURS).where(mine, READ_HOURS.c.hour == hour).values(
+                    requests=READ_HOURS.c.requests + 1))
+            c.execute(update(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id).values(
+                used=at, quiet_said=None))
+        return hour
+
+    @_written
+    def read_counted(self, tenant, id, hour, rows=0, refused=False):
+        """Decision 16: the hour's counts of the token's answer - the rows it gave, or one refusal."""
+        _tenant(tenant), _time(hour, "hour")
+        if isinstance(rows, bool) or not isinstance(rows, int) or rows < 0:
+            raise StoreError("rows: a count")
+        with self._write() as c:
+            self._lock(c, tenant)
+            c.execute(update(READ_HOURS).where(READ_HOURS.c.tenant == tenant, READ_HOURS.c.id == id,
+                                               READ_HOURS.c.hour == hour).values(
+                rows=READ_HOURS.c.rows + rows, refusals=READ_HOURS.c.refusals + (1 if refused else 0)))
+
+    @_written
+    def read_token_failed(self, tenant, id, at, counted, detail):
+        """Decision 15: a token not good - counted under its id where the id is the tenant's and counted is True (its
+        secret was not right): past READ_FAILURES_MOST in the clock hour of at, one finding of the server's with an
+        alarm (detail(name, id): its words, never the secret or an address), once that hour. The same one call
+        whatever was wrong; a tenant not held writes nothing. Returns whether the finding was written."""
+        _tenant(tenant), _time(at, "at")
+        if not isinstance(id, str) or not READ_ID.match(id):
+            raise StoreError("id: 32 hexadecimal digits")
+        hour = _instant_text(millis(at) // HOUR * HOUR)
+        with self._write() as c:
+            try:
+                self._lock(c, tenant)
+            except Unknown:
+                return False
+            row = c.execute(select(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id)).first()
+            if row is None or not counted or row.digest is None:
+                return False
+            failures = row.failures + 1 if row.failed_hour == hour else 1
+            said = failures > READ_FAILURES_MOST and row.failed_said != hour
+            c.execute(update(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id).values(
+                failures=failures, failed_hour=hour, failed_said=hour if said else row.failed_said))
+            if said:
+                self._finding(c, tenant, READ_FAILED, None, at, detail=detail(row.name, row.id), alarm=1)
+            return said
+
+    @_written
+    def read_tokens_due(self, tenant, at, ended, quiet):
+        """Decisions 5, 15 (rule 4), the server's timer's: each of the tenant's tokens past its end and not ended is
+        ended by its date, a line of the record each (ended(name, id, ends): (who, what)); each live token with a longest quiet
+        that read nothing for longer - since it last read, or since its making - is a finding of the server's with an
+        alarm (quiet(name, since, hours): its words), once until it reads again. Read first alone; a write only where
+        something is due. Returns how many were written."""
+        _tenant(tenant), _time(at, "at")
+        if self.read_only:   # a writer: refused before anything is read
+            raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
+        t = millis(at)
+
+        def due(rows):
+            return [r for r in rows if r.digest is not None and (millis(r.ends) <= t or (
+                r.quiet is not None and r.quiet_said is None and millis(r.used or r.made) + r.quiet * HOUR < t))]
+        mine = and_(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.ended.is_(None))
+        with self._read() as c:
+            if not due(c.execute(select(READ_TOKENS).where(mine).limit(BATCH_MOST))):
+                return 0
+        written = 0
+        with self._write() as c:
+            self._lock(c, tenant)
+            for row in due(c.execute(select(READ_TOKENS).where(mine).limit(BATCH_MOST)).all()):
+                key = and_(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == row.id)
+                if millis(row.ends) <= t:
+                    c.execute(update(READ_TOKENS).where(key).values(ended=row.ends, ender=None, end_how=READ_BY_DATE))
+                    who, what = ended(row.name, row.id, row.ends)
+                    self._record_entry(c, tenant, who, what, at)
+                else:
+                    c.execute(update(READ_TOKENS).where(key).values(quiet_said=at))
+                    self._finding(c, tenant, READER_QUIET, None, at, detail=quiet(row.name, row.used or row.made,
+                                                                               row.quiet), alarm=1)
+                written += 1
+        return written
+
+    @_guarded
+    def alarm_one(self, tenant, seq):
+        """ADR-0020 decision 6 (a): the tenant's kept line of that order number that carries an alarm, with the five
+        things read from it; None where the tenant holds none such (another tenant's is not held)."""
+        _tenant(tenant), _seq(seq, "seq")
+        with self._read() as c:
+            row = c.execute(self._lines_read().where(EVENTS.c.tenant == tenant, EVENTS.c.seq == seq,
+                                                     EVENTS.c.alarm == 1)).first()
+        return self._line_row(row) if row is not None else None
+
+    @_guarded
+    def finding_one(self, tenant, seq):
+        """ADR-0020 decision 6 (c): the tenant's own finding of that order number, or None."""
+        _tenant(tenant), _seq(seq, "seq")
+        with self._read() as c:
+            row = c.execute(select(FINDINGS).where(FINDINGS.c.tenant == tenant, FINDINGS.c.seq == seq)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def findings_read(self, tenant, since, until, endpoint=None, kind=None, before=None, limit=SEARCH_PAGE):
+        """ADR-0020 decisions 6 (c), 10, 11: the tenant's own findings of the span (at most SEARCH_DAYS days, by the
+        server's clock), newest first, before the seq given (None: from the newest), of one kind and one endpoint
+        where given, each a bound parameter; at most limit, one more asked. {rows, next: the seq a next page reads
+        before, or None}."""
+        _tenant(tenant), _seq(before, "before")
+        low, high, _since, _until = self._span(since, until, SEARCH_DAYS)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= SEARCH_PAGE:
+            raise StoreError("limit: a number of rows from 1 to %d" % SEARCH_PAGE)
+        if kind is not None and kind not in FINDING_KINDS:
+            raise StoreError("kind: one of the server's own")
+        where = [FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high]
+        if endpoint is not None:
+            where.append(FINDINGS.c.endpoint_key == name_key(_text(endpoint, NAME, "endpoint")))
+        if kind is not None:
+            where.append(FINDINGS.c.kind == kind)
+        if before is not None:
+            where.append(FINDINGS.c.seq < before)
+        with self._read() as c:
+            rows = [dict(r._mapping) for r in c.execute(select(FINDINGS).where(*where).order_by(FINDINGS.c.seq.desc())
+                                                        .limit(limit + 1))]
+        return {"rows": rows[:limit], "next": rows[limit - 1]["seq"] if len(rows) > limit else None}
+
+    @_guarded
+    def blind_times(self, tenant, since, until, limit=SEARCH_PAGE):
+        """ADR-0020 decision 12 (ADR-0016 A-1): the server's absences whose blind time - from its last pass before
+        (heard) to its finding and the HOLD after it - touches the span, whenever written; newest first, at most
+        limit, one more asked. {rows, bounded}."""
+        _tenant(tenant)
+        low, _high, _since, until = self._span(since, until, SEARCH_DAYS)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= SEARCH_PAGE:
+            raise StoreError("limit: a number of rows from 1 to %d" % SEARCH_PAGE)
+        with self._read() as c:
+            rows = [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
+                FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT,
+                FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.heard < until)
+                .order_by(FINDINGS.c.seq.desc()).limit(limit + 1))]
+        return {"rows": rows[:limit], "bounded": len(rows) > limit}
 
     # ADR-0017: a case and its export. Every read takes the tenant first, from the caller's seat alone, by keys within
     # it (decision 8); each act is one line of the record, written in the act's own transaction (decision 1)
@@ -5825,6 +6169,9 @@ class Store:
                 tops = [c.execute(select(func.max(x.c.seq)).where(x.c.tenant == tenant)).scalar() or 0
                         for x in (EVENTS, FINDINGS)]
                 rows = [dict(row, **dict(OUTPUT_ARRIVES, events_mark=tops[0], findings_mark=tops[1])) for row in rows]
+            if table == "read_tokens" and any(row["digest"] is not None or row["ended"] is None for row in rows):
+                raise StoreError("a reading token is carried ended and without its digest (ADR-0020 decision 19); "
+                                 "nothing was put")
             if table == "output_form":   # ADR-0019: the record's mark at now too, and nothing waits to be told
                 top = c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0
                 rows = [dict(row, record_mark=top, told=None, told_seq=None) for row in rows]

@@ -89,6 +89,9 @@ def _copy(source, target, say, batch):
         "Copied with each endpoint: the counts of its agent's runs, their chain values and the heads of its engine's "
         "runs (ADR-0009 C-1): each agent is answered its true count, and no line counted is counted again"
         % ", ".join(store.NOT_COPIED))
+    say("copy: every reading token is carried ended and without its digest (ADR-0020 decision 19): no token opens "
+        "the copy, its name and id kept so that the record's lines still name it; a token is made anew there")
+    at = web.now()
     tenants = source.provider_tenants()
     copied = {}
     for table in store.ORDER:
@@ -99,7 +102,7 @@ def _copy(source, target, say, batch):
                 rows = source.copy_rows(tenant, table, after=after, limit=batch)
                 if not rows:
                     break
-                copied[table] += target.copy_put(tenant, table, rows)
+                copied[table] += target.copy_put(tenant, table, [_ended(table, row, at) for row in rows])
                 after = _after(table, rows[-1])
                 if len(rows) < batch:
                     break
@@ -122,6 +125,16 @@ def _carried(table, row):
     if table == "provider" and row["used"] is None:
         return dict(row, digest="0" * 64, used=row["made"])
     return row
+
+
+def _ended(table, row, at):
+    """ADR-0020 decision 19: a reading token arrives ended - at the copy's start where it was not - and without its
+    digest; no token opens a copy."""
+    if table != "read_tokens":
+        return row
+    if row["ended"] is not None:
+        return dict(row, digest=None)
+    return dict(row, digest=None, ended=at, ender=None, end_how=store.READ_BY_COPY)
 
 
 def _own_rows(s, table, batch):
@@ -150,6 +163,8 @@ def _arrived(table, rows):
     row too - the record's mark at the copy's now, and no change waiting to be told."""
     if table == "output_form":
         return [{k: v for k, v in row.items() if k not in ("record_mark", "told", "told_seq")} for row in rows]
+    if table == "read_tokens":   # ADR-0020 decision 19: ended, without its digest
+        return [{k: v for k, v in row.items() if k not in ("digest", "ended", "ender", "end_how")} for row in rows]
     if table != "outputs":
         return rows
     return [{k: v for k, v in row.items() if k not in store.OUTPUT_ARRIVES and not k.endswith("_mark")}
@@ -164,7 +179,8 @@ def _same_rows(source, target, tenant, table, batch):
         mine = source.copy_rows(tenant, table, after=after, limit=batch)
         theirs = target.copy_rows(tenant, table, after=after, limit=batch)
         if _arrived(table, mine) != _arrived(table, theirs) or any(r.get("enabled") for r in (
-                theirs if table == "outputs" else [])):
+                theirs if table == "outputs" else [])) or any(r["digest"] is not None or r["ended"] is None for r in (
+                theirs if table == "read_tokens" else [])):
             return False
         if len(mine) < batch:
             return True

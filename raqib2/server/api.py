@@ -784,6 +784,12 @@ class Timer:
                     written += done
                     if done < store.BATCH:
                         break
+                try:   # ADR-0020 decisions 5, 15 (rule 4): reading tokens past their end, and readers that stopped
+                    self.store.read_tokens_due(tenant, at, lambda name, id, ends: (
+                        words.READ_SERVER, words.record_read_by_date(name, id, ends)), words.read_quiet_detail)
+                except store.StoreError as exc:
+                    self.faults += 1
+                    LOG.error(words.LOG_READ_DUE, type(exc).__name__)
                 if self.outputs is not None:
                     try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
                         self.store.output_failing(tenant, at)

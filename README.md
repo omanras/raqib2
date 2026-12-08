@@ -622,6 +622,167 @@ hundred thousand kept lines of one tenant (tests/measure_report.py): the time of
 and of the ninth form's step, in docs/review/2026-12-08-P6.1-questions.md. Not measured: other databases; millions of
 lines; reports beside heavy taking-in; what the new indexes cost a write. GitHub's run waits (ADR-0015 D-0).
 
+## A program reads the console: reading tokens, and the API they read (ADR-0020, P7.1)
+
+An organisation's own programs - a SIEM's puller, a script, a ticketing system - read the console by the API under
+`/api/read/v1/`, each with a reading token. A token reads, and does nothing else: no route of this API writes anything
+but the token's own counts and the administrators' record. It never opens a page (the pages never read its header), and
+a session's cookie never answers the API (the API never reads a cookie). The endpoints' API under `/api/v1/` is another
+door and stays as it was: an endpoint's credential or an enrolment token here, and a reading token there, are each the
+one refused answer.
+
+A token is made on the Settings page by an organisation's administrator alone, by a guarded act (the password again,
+and the code where the second factor is on): its name (plain letters, digits, space, dot, hyphen, underline; 1 to 64;
+one among the organisation's live tokens, whatever its case), its end (90 days by default, 366 at the longest, never
+none), the kinds it may read, and its reader's longest quiet - "reads at least every N hours" - or the stated choice that
+no reader is expected at set times; one of the two is asked at every making. An analyst, an auditor and the provider's
+operators make none (an operator entered as an administrator neither): the provider has no token, across customers or
+inside one. At most 20 live tokens an organisation. The token is `raqib2-read.TENANT.ID.SECRET`, its secret 32 random
+bytes; it is shown once, on the answer of its making, and never again - the store keeps its id and the SHA-256 digest of
+its secret alone, so a read of the database opens nothing. A token lost is ended and made anew. Ending is one button, at
+once; a token past its end is refused at once, and the server's timer writes its end by its date in the record. An
+ended token stays a row, so the record's lines still name it; its id is never given again. The page shows each live
+token and those ended in the last 90 days: name, id, maker, made, end, kinds, its reader's quiet, last used (the time
+alone - from where is not kept: it would hold the organisation's addresses in the store and its copies), not used for
+30 days where so, the last hour's counts, failures this hour, state.
+
+A request carries the token in its Authorization header alone, as `Bearer`. `GET /api/read/v1/{kind}/{number}` reads
+one thing of the kinds read one by number; `POST /api/read/v1/{kind}` with a JSON body reads a list. Lists are posted
+so that a filter - an endpoint's name, words searched - travels in a body and never in an address, where a proxy's log
+or a history would keep it: not the custom of such APIs, ruled so (ADR-0016 A-8). POST here writes nothing. An address
+with any query is refused (a token in an address is never taken and never said back); GET with a body, HEAD, OPTIONS
+and every other method are 405. Each filter is of a fixed form and goes to the database as a bound parameter; no
+field's name, operator or expression comes from the caller. A key not known or a value that does not fit is refused in
+words and not said back. Times are the console's one form, UTC, ASCII digits (`2026-11-28T10:00:00.000Z`); a span
+given is `since` (taken) and `until` (not taken), both or neither (the last day). A list gives at most 200 rows and a
+`next`: a seal of the token, the organisation, the query and where it reads from, good for an hour from the list's
+first page; send the same body with `"next": SEAL` for the page after. A restart of the server voids every seal: ask
+the list again from its first page. A list that met its bound says so and how far it read. "Not read", "not seen",
+"declared none", a blind time and a silence are words of their own, never null, nought or empty; each list over a span
+says over what it read and what the server did not see (`sight`: the timer's word, the blind times).
+
+What a token never reads: the kept line whole (a command or a secret in it would leave by it; a case's export gives it,
+by a person), the administrators' record (report `acts` gives its acts as counts, with whether its chain is whole),
+accounts, sessions, tokens, enrolment tokens, the output's settings, a person's tree, a finding's own words, and a
+protected place's label - a summary of a protected place's rule is said in words of its own, and words searched for are
+never looked for in it. The organisation comes from the token alone: no address, header or body field changes it, and
+an order number, a case or an endpoint of another organisation is answered as one not held, in the same words, by the
+same calls.
+
+#### The kinds, their fields and their filters
+
+| kind | fields | filters (in the body) | one by its number |
+|---|---|---|---|
+| `alarms` | order, endpoint, kind, received, engine_time, rule, level, techniques, program, summary, broken, not_read | since, until, endpoint, kind, rule, technique, level, broken, program, words, unread | yes |
+| `findings` | order, kind, endpoint, at, alarm, blind | since, until, endpoint, kind | yes |
+| `endpoints` | name, group, heard, state, blind, engine, policy | endpoint | no |
+| `timeline` | source, at | endpoint, since, until | no |
+| `cases` | number, name, state, made, maker, closed, closer, lines, findings, runs, notes | state | yes |
+| `reports` | report, zone, week_begins, grain, first, last, span, said, sight, timer, tables | report, grain, first, last | no |
+
+A filter's form: `since`, `until` a time of the one form; `endpoint` an endpoint's name, exactly; `kind` of the
+engine's kinds (alarms) or of the server's own findings (findings); `rule` of the rule's form; `technique` T and four
+digits, a sub-technique's three after a dot (a parent finds its sub-techniques); `level` high, medium, low, info or
+hole; `broken` true or false; `program` exactly; `words` 1 to 200 bytes the summary holds, whatever their case;
+`unread` one of rule, level, techniques, time, program; `state` open or closed; `report` one of sight, alarms,
+endpoints, places, acts, cases; `grain` day, week, month or period; `first`, `last` days `YYYY-MM-DD` of the
+organisation's own calendar. Types: `order`, `number`, `count` and a case's counts are whole numbers; a time is a text
+of the one form; `techniques` a list of ids, or a word; `not_read` a list of the five things' names, or a word; `blind`
+of an endpoint its own words as a list, or a word, and of a finding `{from, to}` or a word; `policy` an object of
+`state`, `in_force`, `held`; a case read by its number adds `lines` and `findings` (order numbers), `runs`
+(`{endpoint, run}`) and `notes` (`{n, at, who, text}`); a report gives the organisation's zone and the day its week
+begins, and its tables as `{title, columns, rows, others, note, refused}`. Every other value is a text or a word.
+
+#### A timeline's rows by their source
+
+| source | fields after source and at |
+|---|---|
+| `line` | order, endpoint, kind, received, engine_time, rule, level, techniques, program, summary, broken, not_read, alarm, jump |
+| `finding` | order, kind, alarm, heard |
+| `absence` | order, blind |
+| `run` | run, count, whole |
+
+A timeline is one endpoint's, over at most seven days, newest first by the server's time; a next page reads each
+source on from the last of its rows given, so no row is lost or given twice. Whether the endpoint was silent as the span
+began is a field of its own (`silent_as_it_began`); a silence is its finding and the finding of its hearing again, each
+with the time it was last heard.
+
+#### Its errors
+
+| word | status | words |
+|---|---|---|
+| `value` | 400 | A key of the body is not known, or a value does not fit its field: refused, and not said back. |
+| `query` | 400 | The reading API takes nothing in an address's query: a token travels in the Authorization header and a filter in the body. Refused, and not said back. |
+| `seal` | 400 | The next page's seal is not good here: of another token or organisation, past its hour, of another query, or made before the console's last start. Ask the list again from its first page. |
+| `too wide` | 400 | The span is past what one answer counts: narrow it. |
+| `token` | 401 | Refused: no reading token that is good was given. |
+| `kind` | 403 | This token is not given this kind. |
+| `origin` | 403 | Refused: a request that carries an Origin header is not taken. No page of a browser reads this API. |
+| `not held` | 404 | Not held. |
+| `address` | 404 | No address of the reading API: refused, and not said back. |
+| `method` | 405 | Not a method this address takes. |
+| `too large` | 413 | The body is past 64 KiB: refused. |
+| `wait` | 429 | Past a bound on asking: nothing was read. Ask again after the seconds Retry-After says. |
+| `busy` | 503 | The server is busy: nothing was read. Ask again after the seconds Retry-After says. |
+| `unrecorded` | 503 | The reading could not be written in the administrators' record, and a reading that is not recorded is not given: nothing was read. Ask again later. |
+| `failed` | 500 | The store failed: nothing was read. |
+
+Every error is `{"error": WORD, "say": WORDS}`, both fixed, with its status; none names an organisation, an id, a value
+sent, or whether a thing exists elsewhere. A fault of the store is 500, logged by its kind alone.
+
+#### Its bounds
+
+| bound | value | what it bounds |
+|---|---|---|
+| `TOKEN_AT_ONCE` | 2 | a token's requests in the server at once |
+| `TOKEN_A_MINUTE` | 60 | a token's requests in a clock minute |
+| `TOKEN_AN_HOUR` | 1000 | a token's requests in a clock hour |
+| `TENANT_AT_ONCE` | 4 | an organisation's tokens' requests at once, together |
+| `TENANT_A_MINUTE` | 240 | an organisation's tokens' requests in a clock minute |
+| `SERVER_AT_ONCE` | 32 | the server's reading requests at once (past it: busy) |
+| `PAGE` | 200 | the rows of a list |
+| `BODY_MOST` | 65536 | the bytes of a body |
+| `SPAN_DAYS` | 31 | the days of a span |
+| `TIMELINE_DAYS` | 7 | the days of a timeline's span |
+| `SEAL_SECONDS` | 3600 | the seconds a seal is good for, from its list's first page |
+| `SEARCH_ASKED` | 10000 | the rows the database is asked for by one list with words |
+| `READ_TOKENS_MOST` | 20 | an organisation's live tokens |
+| `READ_DAYS` | 90 | a token's end by default, in days |
+| `READ_DAYS_MOST` | 366 | a token's end at the longest, in days |
+| `READ_FAILURES_MOST` | 20 | failures of one id in a clock hour before a finding |
+| `READ_QUIET_MOST` | 8784 | a reader's longest quiet, in hours |
+
+Past a bound the answer is 429 with Retry-After and nothing is read (the server's own: 503, busy); reports keep their
+own bounds (ADR-0018) and their makings' (two of an organisation's at once, the server's own). A token not good is one
+answer (401), after the same calls whatever was wrong, slowed by its source as the endpoints' API's failures are and
+counted in the process; under its id where the id is the organisation's, and past 20 in a clock hour the server writes a
+finding with an alarm - a token of this organisation was tried with a secret not right - never the secret or an address.
+A reader that read nothing for longer than its token's longest quiet is a finding with an alarm, once until it reads
+again (rule 4). The record holds a token's making, its end and its end by its date, and one line per token per clock
+hour, written before the hour's first answer: the kind first read and the counts of the hour it read before (requests,
+rows, refusals) - never a line per request, never the rows or the words searched for. A reading whose line cannot be
+written is refused (503). The hour's counts are a row of the token's.
+
+Transport: the console's own TLS (ADR-0013); without a certificate it listens on the loopback alone, and so does this
+API. A request that carries an Origin header is refused, and no Access-Control header is ever sent: no page of a browser
+reads it. Every answer is `application/json; charset=utf-8` under the console's headers, `Cache-Control: no-store`
+among them; no redirect is answered. Left (T-18): this API rides TLS and a bearer token; a request is not signed (O-11),
+and a stolen token reads what its kinds read until it is ended.
+
+The store's eleventh form adds the tables of the reading tokens and their hours' counts; `raqib2 server upgrade-store
+--cannot-be-undone` moves an older store to it, nothing held changed. A copy (`raqib2 db copy`) carries every token
+ended and without its digest - its name and id, so that the record's lines still name it - and says so: no token opens
+a copy, as no session and no enrolment token does, and a token is made anew there.
+
+Not in this task: writing by a token, or any act; webhooks; single sign-on; signing each request; a token of the
+provider's; a client library; an OpenAPI file. Measured here on SQLite and PostgreSQL: a client of the standard library
+over TLS on the loopback, to a console with a certificate made for the test; two organisations alike; every kind,
+filter, page, seal, bound, error and refusal; the record's lines by the hour (tests/test_reading.py); the time of a list
+of 200 at about a hundred thousand kept lines (tests/measure_reading.py, its times in
+docs/review/2026-12-08-P7.1-questions.md). Not measured: a real SIEM's puller or a ticketing system; a proxy before the
+console; many tokens reading beside heavy taking-in; millions of rows; clients of other languages. GitHub's run waits
+(ADR-0015 D-0).
+
 ## The output to Splunk (ADR-0011, with its Amendment A)
 
 An organisation's administrator sets, on the console's Output page, one output to a Splunk HTTP event collector of

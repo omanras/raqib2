@@ -513,6 +513,10 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_windows_script_given": ("abc", None), "record_report": ("alarms", "a span", 3),
     "record_provider_read": ("op", "a span"), "record_provider_report": ("a span", 1, 0),
     "record_time_set": ({"zone": "UTC", "week": 0}, "UTC", 0),
+    # ADR-0020 decisions 1, 5, 16: a reading token made, ended, ended by its date, and its hour's line
+    "record_read_made": ("puller", "ab" * 16, "2026-12-01T00:00:00.000Z", ["alarms"], 24),
+    "record_read_ended": ("puller", "ab" * 16), "record_read_by_date": ("puller", "ab" * 16, "2026-12-01T00:00:00.000Z"),
+    "record_read_hour": ("puller", "ab" * 16, "alarms", None),
     "record_provider_time": ({"zone": "UTC", "week": 0}, "UTC", 0),
 }
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
@@ -799,13 +803,24 @@ def test_the_provider_s_fault_and_a_fault_partway_through_its_daily_lines_are_sa
         written = s.record_daily
         monkeypatch.setattr(s, "record_daily", lambda *a, **k: failing())
         got = op.get("/provider/reports?span=day&on=%s" % DAY)
-        assert got.status_code == 503 and "were written; the rest are written at the next reading" in got.text
+        assert got.status_code == 503 and "each customer's own record says whether its line of today is written" in (
+            got.text.replace("&#39;", "'"))
         assert not [r for r in s.record(tenant, limit=store.BATCH)[before:] if r["what"].startswith(words.PROVIDER_READ)]
         monkeypatch.setattr(s, "record_daily", written)
+        # ADR-0019 B-2 (Q-6): nothing waits in the console's process - a console started anew over the same store, as
+        # after a stop of the server, writes the line its customer's own record does not hold, and shows the report
+        assert not hasattr(p["app"].console, "provider_unwritten")
+        import test_server_provider as provider
+        again = client(web.app(s, factor_key=provider.FACTOR_KEY), **provider.source(50))
+        again.cookies.update(op.cookies)
+        op = again
         got = op.get("/provider/reports?span=day&on=%s" % DAY)
         assert got.status_code == 200 and "Alpha organisation" in got.text
         lines = [r for r in s.record(tenant, limit=store.BATCH)[before:] if r["what"].startswith(words.PROVIDER_READ)]
-        assert len(lines) == 1   # the line that waited, written; once a day of each operator
+        assert len(lines) == 1   # judged from the customer's own record; once a day of each operator
+        assert op.get("/provider/reports?span=day&on=%s" % DAY).status_code == 200
+        assert len([r for r in s.record(tenant, limit=store.BATCH)[before:] if r["what"].startswith(
+            words.PROVIDER_READ)]) == 1
     finally:
         s.close()
 

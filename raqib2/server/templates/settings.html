@@ -24,6 +24,37 @@
 <button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
 </form>
 {% endif %}
+<h2>{{ w.SETTINGS_READ }}</h2>
+<p class="aside">{{ w.SETTINGS_READ_INTRO }} {% if not may_read %}{% if seat.operator %}{{ w.SETTINGS_READ_NO_OPERATOR }}{% else %}{{ w.SETTINGS_READ_NOT_YOURS }}{% endif %}{% endif %}</p>
+{% if read_made %}
+<p class="notice alarm">{{ w.READ_SHOWN_ONCE }}</p>
+<p class="notice calm" role="status"><code class="mono">{{ read_made }}</code></p>
+{% endif %}
+{% if may_read %}
+<form method="post" action="/settings" class="making">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="read_make">
+<label>{{ w.READ_FORM_NAME }} <input name="name" maxlength="64" autocomplete="off"></label>
+<label>{{ w.READ_FORM_DAYS }} <input name="days" value="{{ read_days }}" maxlength="3" inputmode="numeric"> (1 - {{ read_days_most }})</label>
+<fieldset><legend>{{ w.READ_FORM_KINDS }}</legend>{% for k in read_kinds %}<label><input type="checkbox" name="kind_{{ k }}" value="yes"> {{ k }}</label> {% endfor %}</fieldset>
+<label>{{ w.READ_FORM_QUIET }} <input name="quiet" maxlength="4" inputmode="numeric"> (1 - {{ read_quiet_most }})</label>
+<label><input type="checkbox" name="unset" value="yes"> {{ w.READ_FORM_UNSET }}</label>
+<label>{{ w.OWN_PASSWORD }} <input type="password" name="mine" autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }} <input name="code" maxlength="32" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.READ_FORM_MAKE }}</button>
+</form>
+{% endif %}
+{% if read_tokens %}
+<table class="accounts read-tokens">
+<thead><tr>{% for c in w.READ_COLUMNS %}<th scope="col">{{ c }}</th>{% endfor %}<th scope="col"></th></tr></thead>
+<tbody>
+{% for r in read_tokens %}<tr><td>{{ r.name }}</td><td class="mono">{{ r.id }}</td><td>{{ r.maker }}</td><td class="mono">{{ r.made }}</td><td class="mono">{{ r.ends }}</td><td>{{ r.kinds|join(", ") }}</td><td>{{ r.quiet }}</td><td class="mono">{{ r.used }}{% if r.unused %} - {{ r.unused }}{% endif %}</td><td>{{ r.hour }}</td><td>{{ r.failures }}</td><td><span class="state {{ 'active' if r.state == 'live' else 'silent' }}">{{ w.READ_STATES[r.state] }}</span>{% if r.ended %} <span class="mono">{{ r.ended }}</span>{% if r.ender %} {{ r.ender }}{% endif %}{% endif %}</td>
+<td>{% if may_end and r.state in ("live", "past") %}<form method="post" action="/settings"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="read_end"><input type="hidden" name="token" value="{{ r.id }}"><button type="submit">{{ w.READ_FORM_END }}</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="aside">{{ w.READ_NONE_HELD }}</p>
+{% endif %}
 <h2>{{ w.SETTINGS_INSTALLATION_SAID }}</h2>
 <table class="accounts settings-installation">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>

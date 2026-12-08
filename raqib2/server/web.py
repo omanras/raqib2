@@ -137,7 +137,7 @@ from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
 from raqib2 import agent
-from raqib2.server import case, installation, machine, output, policy, report, store, words
+from raqib2.server import case, installation, machine, output, policy, reading, report, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -193,7 +193,10 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        # - an analyst's and an administrator's; an auditor reads
        "case_set": ("administrator", "analyst"), "case_export": ("administrator", "analyst"),
        # ADR-0018 decision 11 (D-20): the organisation's own time - its administrator's, a recorded act
-       "time_set": ("administrator",)}
+       "time_set": ("administrator",),
+       # ADR-0020 decisions 1, 5: a reading token made (a guarded act) and ended - an organisation's administrator's
+       # (an operator, entered as one, makes none: decision 2)
+       "read_make": ("administrator",), "read_end": ("administrator",)}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -212,7 +215,9 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/installation",   # ADR-0013
          "/timeline", "/search",   # ADR-0016
          "/cases", "/case", "/case/add", "/case/export",   # ADR-0017
-         "/reports", "/reports/file", "/provider/reports", "/provider/reports/file")   # ADR-0018
+         "/reports", "/reports/file", "/provider/reports", "/provider/reports/file") + tuple(   # ADR-0018
+    "/api/read/v1/" + kind for kind in store.READ_KINDS)   # ADR-0020: a list's address (reading.PREFIX; one thing's
+#                                                             is logged as a path the console does not serve)
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -563,9 +568,7 @@ class Console:
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.outputs = output.Outputs(s, self.output_token, lambda: now(),   # ADR-0011: the timer's sending
                                       private_ok=self.output_private_ok)
-        # ADR-0019 A-10 (G-2): the daily lines of a provider's reading not written for a fault, written at the next
-        # reading (held here, in this process: a stop of the server loses them - said)
-        self.provider_unwritten, self.provider_unwritten_lock = [], threading.Lock()
+        self.reading = None   # ADR-0020: the reading API (reading.Reading), made by app()
         # ADR-0012 decision 4, A-1: the engine's judging of a policy - a child process, one at a time, bounded; a
         # folder of its act not removed is said in the log (A-5)
         self.judge = policy.Judge(left=lambda path, said: LOG.error(words.LOG_POLICY_FOLDER_LEFT, path, said),
@@ -1785,9 +1788,6 @@ class Console:
                                         probe=True)   # A-6: an operator's reading, under the hour's bound
         if refused:
             return None, refused, 429
-        left = self.provider_daily_written()   # A-10 (G-2): what a fault left unwritten, first
-        if left:
-            return None, left, 503
         busy = self.makings.start(PROVIDER_MAKER)
         if busy:
             return None, busy, 503
@@ -1808,30 +1808,25 @@ class Console:
                 return None, refused, 429
         except store.StoreError:
             return None, words.REPORT_FAULT, 503
-        lines = [(customer, seat.account, words.record_provider_read(seat.operator, span.said()), at)
-                 for customer in got["read"]]   # T-7: in each customer's own record, one line a day of each operator
-        with self.provider_unwritten_lock:
-            self.provider_unwritten.extend(lines)
-        left = self.provider_daily_written()
+        left = self.provider_daily_written(got["read"], seat, span, at)
         if left:   # A-10 (G-2): a fault partway, said; the report is not shown until every line is written
             return None, left, 503
         return got, None, 200
 
-    def provider_daily_written(self):
-        """ADR-0019 A-10 (G-2): the daily lines of the provider's readings that wait, each written in its customer's own
-        record (record_daily: once a day of each operator); at a fault the rest wait for the next reading. None where
-        none waits; else the page's words."""
-        with self.provider_unwritten_lock:
-            waiting = list(self.provider_unwritten)
-            for n, (customer, account, what, at) in enumerate(waiting):
-                try:
-                    self.store.record_daily(customer, account, what, at, words.PROVIDER_READ)
-                except store.StoreError:
-                    LOG.error("a line of the provider's reading was not written in a customer's record: a fault of the "
-                              "kind StoreError; it is written at the next reading")
-                    self.provider_unwritten[:] = waiting[n:]
-                    return words.provider_daily_unwritten(n, len(waiting))
-            self.provider_unwritten[:] = []
+    def provider_daily_written(self, read, seat, span, at):
+        """ADR-0019 A-10 (G-2) and B-2 (Q-6): the line of the day of this operator in each customer read (T-7), each
+        written in that customer's own record - record_daily reads there whether it is written today, and writes it
+        where it is not - so that no list waits in this process and a stop of the server loses nothing: at a fault
+        nothing of the report is shown, and the next reading writes what is not written. None; else the page's
+        words."""
+        for n, customer in enumerate(read):
+            try:
+                self.store.record_daily(customer, seat.account, words.record_provider_read(seat.operator, span.said()),
+                                        at, words.PROVIDER_READ)
+            except store.StoreError:
+                LOG.error("a line of the provider's reading was not written in a customer's record: a fault of the "
+                          "kind StoreError; nothing of the report is shown")
+                return words.provider_daily_unwritten(n, len(read))
         return None
 
     def provider_report_values(self, params):
@@ -2761,11 +2756,16 @@ class Console:
         week begins - a recorded act; a zone not known refused in words that do not say it back."""
         message, tone, status = None, "calm", 200
         may = seat.role in CAN["time_set"]
+        made = None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             if not may:
                 raise HTTPException(403)
-            if field(form, "act", store.WORD) != "time":
+            act = field(form, "act", store.WORD)
+            if act in ("read_make", "read_end"):
+                message, tone, status, made = self.read_act(request, form, seat, act)
+                return self.settings_shown(seat, status, message, tone, may, made)
+            if act != "time":
                 raise HTTPException(400)
             zone, week = field(form, "zone", 64), field(form, "week", 12)
             problem = report.zone_problem(zone) or (None if week in store.WEEKDAYS else words.WEEK_WRONG)
@@ -2776,12 +2776,71 @@ class Console:
                 self.store.tenant_time_set(seat.tenant, zone, index, now(), (seat.account, lambda before: (
                     words.record_time_set(before, zone, index))))
                 message = words.TIME_SET
+        return self.settings_shown(seat, status, message, tone, may, made)
+
+    def settings_shown(self, seat, status, message, tone, may, made):
+        at = now()
         return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
                          time=self.store.tenant_time(seat.tenant), weekdays=store.WEEKDAYS,
                          required=bool(self.store.tenant(seat.tenant)["factor"]),
                          sealed=self.sealer is not None, output=self.store.output(seat.tenant) is not None,
                          groups=len(self.store.group_list(seat.tenant)),
-                         alone=seat.operator is None and self.plain())   # ADR-0013 decision 1: whose they are
+                         alone=seat.operator is None and self.plain(),   # ADR-0013 decision 1: whose they are
+                         # ADR-0020 decision 18: the reading tokens - made by an administrator (no operator), each seen
+                         read_tokens=[read_shown(r, at) for r in self.store.read_tokens(seat.tenant, at, limit=PAGE)],
+                         read_kinds=reading.KINDS, read_days=store.READ_DAYS, read_days_most=store.READ_DAYS_MOST,
+                         read_quiet_most=store.READ_QUIET_MOST, read_made=made,
+                         may_read=seat.role in CAN["read_make"] and seat.operator is None,
+                         may_end=seat.role in CAN["read_end"])
+
+    def read_act(self, request, form, seat, act):
+        """ADR-0020 decisions 1, 3, 5, 15, 18: a reading token made - by an organisation's administrator alone (never an
+        operator, decision 2), a guarded act (the password again, and the code where the second factor is on): its
+        name, its end in days, its kinds, and its longest quiet in hours or the stated choice that no reader is
+        expected at set times (one of the two, rule 4) - shown once; or one ended, at once (not guarded: ending makes
+        nothing weaker). Each a line of the record, written by the store in the act's own write. (message, tone,
+        status, the token made or None)."""
+        at = now()
+        if act == "read_end":
+            if seat.role not in CAN["read_end"]:
+                raise HTTPException(403)
+            id = field(form, "token", 32)
+            held = self.store.read_token(seat.tenant, id) if store.READ_ID.match(id) else None
+            try:
+                if held is None:
+                    raise store.Unknown("no such reading token")
+                self.store.read_token_end(seat.tenant, id, at, (seat.account, lambda name: words.record_read_ended(
+                    name, id)))
+            except store.Unknown:
+                return words.READ_NOT_HELD, "alarm", 400, None
+            return words.READ_ENDED_NOW, "calm", 200, None
+        if seat.role not in CAN["read_make"] or seat.operator is not None:
+            return words.READ_OPERATOR_REFUSED, "alarm", 403, None
+        name, days = field(form, "name", 80), field(form, "days", 8).strip() or str(store.READ_DAYS)
+        kinds = [k for k in reading.KINDS if field(form, "kind_" + k, 8) == "yes"]
+        quiet, unset = field(form, "quiet", 8).strip(), field(form, "unset", 8) == "yes"
+        if not store.READ_NAME.match(name):
+            return words.READ_NAME_WRONG, "alarm", 400, None
+        if not (SEQ.match(days) and 1 <= int(days) <= store.READ_DAYS_MOST):
+            return words.READ_DAYS_WRONG, "alarm", 400, None
+        if not kinds:
+            return words.READ_KINDS_WRONG, "alarm", 400, None
+        if (bool(quiet) == unset) or (quiet and not (SEQ.match(quiet) and 1 <= int(quiet) <= store.READ_QUIET_MOST)):
+            return words.READ_QUIET_WRONG, "alarm", 400, None
+        refused = self.guarded(request, seat, form)
+        if refused:
+            return refused[0], "alarm", refused[1], None
+        token, id, digest = reading.made_token(seat.tenant)
+        ends = written(seconds(at) + int(days) * 86400)
+        hours = int(quiet) if quiet else None
+        try:
+            self.store.read_token_add(seat.tenant, id, digest, name, seat.account, at, ends, kinds, hours, (
+                seat.account, words.record_read_made(name, id, ends, kinds, hours)))
+        except store.Bound:
+            return words.READ_TOO_MANY, "alarm", 400, None
+        except store.Enrolled:
+            return words.READ_NAME_HELD, "alarm", 400, None
+        return words.READ_MADE, "calm", 200, token
 
     # ADR-0013: the installation's settings on the console
 
@@ -3572,6 +3631,22 @@ def finding_shown(row):
             "detail": row["detail"] or ""}
 
 
+def read_shown(row, at):
+    """ADR-0020 decision 18: a reading token as the Settings page shows it - never its digest, never from where."""
+    t = seconds(at)
+    if row["ended"] is not None:
+        state = {store.READ_BY_DATE: "date", store.READ_BY_COPY: "copy"}.get(row["end_how"], "ended")
+    else:
+        state = "past" if seconds(row["ends"]) <= t else "live"
+    since = row["used"] or row["made"]
+    unused = state == "live" and t - seconds(since) > store.READ_UNUSED_DAYS * 86400
+    return {"id": row["id"], "name": row["name"], "maker": row["maker"], "made": row["made"], "ends": row["ends"],
+            "kinds": row["kinds"].split(","), "quiet": words.read_quiet_said(row["quiet"]),
+            "used": row["used"] or words.READ_NEVER_USED, "unused": words.READ_UNUSED if unused else None,
+            "hour": words.read_hour_said(row["hour"]), "failures": row["failures"] if row["failed_hour"] == written(
+                t // 3600 * 3600) else 0, "state": state, "ended": row["ended"], "ender": row["ender"]}
+
+
 # --- ADR-0016: an endpoint's timeline, the search ----------------------------------------------------------------
 
 def time_param(text):
@@ -3716,10 +3791,11 @@ class Guard:
     alone; one log line for each request: its method, the route's fixed path (or words for a path no route has)
     and its status."""
 
-    def __init__(self, inner, console, api=None):
+    def __init__(self, inner, console, api=None, reading_=None):
         self.inner = inner
         self.console = console
         self.api = api
+        self.reading = reading_   # ADR-0020: the reading API, under reading.ROOT, ahead of the endpoints' /api/
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -3741,6 +3817,8 @@ class Guard:
         where = "%s %s" % (scope.get("method") if scope.get("method") in METHODS else "-",
                            path if path in PATHS else words.OTHER_PATH)
         inner = self.api if self.api is not None and str(scope.get("path", "")).startswith("/api/") else self.inner
+        if self.reading is not None and str(scope.get("path", "")).startswith(reading.ROOT):
+            inner = self.reading
         try:
             await inner(scope, receive, sending)
         except Exception as exc:
@@ -3780,7 +3858,8 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
                                                                    Exception: console.fault},
                       max_body_size=BODY_MOST, lifespan=lifespan)
-    return Guard(inner, console, api.app(s, console))
+    console.reading = reading.Reading(s, console)   # ADR-0020: a program reads the console
+    return Guard(inner, console, api.app(s, console), console.reading)
 
 
 def console_log(stream=None):

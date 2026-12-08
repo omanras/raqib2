@@ -2849,6 +2849,8 @@ RECORD_KINDS = (
                "was refused an export of the case ")),
     ("the organisation's own time", ("the organisation's own time set: ",)),
     ("the installation's settings", ("the installation's settings", "a trust kept let go", "ALARM: ")),
+    ("reading tokens and their readings", ("made the reading token ", "ended the reading token ",   # ADR-0020
+                                           "a reading token ended by its date: ", "the reading token ")),
 )
 RECORD_KIND_NAMES = tuple(name for name, _beginnings in RECORD_KINDS)
 
@@ -2893,10 +2895,11 @@ READING_PROVIDER_TAKEN = "took the provider's report "
 
 
 def provider_daily_unwritten(written, waiting):
-    """ADR-0019 A-10 (G-2): a fault partway through the lines a reading writes in each customer's record."""
+    """ADR-0019 A-10 (G-2), B-2 (Q-6): a fault partway through the lines a reading writes in each customer's record:
+    whether a customer's line of the day is written is read from that customer's own record when it is asked again."""
     return ("The store failed while the line of this reading was written in each customer's own record: %d of %d were "
-            "written; the rest are written at the next reading, before its report is made. Nothing of the report is "
-            "shown until then." % (written, waiting))
+            "written, and nothing of the report is shown. Ask again: each customer's own record says whether its line "
+            "of today is written, and the rest are written then, before the report is shown." % (written, waiting))
 
 
 def record_provider_report(span, read, others, file=False, said=None):
@@ -2995,3 +2998,180 @@ def file_cells(marked, replaced, mark):
             "character%s replaced by U+FFFD" % (marked, "" if marked == 1 else "s", "was" if marked == 1 else "were",
                                                 mark, replaced, "" if replaced == 1 else "s"))
 REPORT_TABLE_NONE = "No row: none of it is kept in the span - read it beside the sight of its time, above."
+
+
+# --- ADR-0020 (P7.1): a program reads the console: reading tokens, and the reading API -----------------------------
+
+# decision 13: the one form of error - {"error": WORD, "say": WORDS} - each word with its status and its words, fixed
+READ_ERRORS = {
+    "value": (400, "A key of the body is not known, or a value does not fit its field: refused, and not said back."),
+    "query": (400, "The reading API takes nothing in an address's query: a token travels in the Authorization header "
+                   "and a filter in the body. Refused, and not said back."),
+    "seal": (400, "The next page's seal is not good here: of another token or organisation, past its hour, of another "
+                  "query, or made before the console's last start. Ask the list again from its first page."),
+    "too wide": (400, "The span is past what one answer counts: narrow it."),
+    "token": (401, "Refused: no reading token that is good was given."),
+    "kind": (403, "This token is not given this kind."),
+    "origin": (403, "Refused: a request that carries an Origin header is not taken. No page of a browser reads this "
+                    "API."),
+    "not held": (404, "Not held."),
+    "address": (404, "No address of the reading API: refused, and not said back."),
+    "method": (405, "Not a method this address takes."),
+    "too large": (413, "The body is past 64 KiB: refused."),
+    "wait": (429, "Past a bound on asking: nothing was read. Ask again after the seconds Retry-After says."),
+    "busy": (503, "The server is busy: nothing was read. Ask again after the seconds Retry-After says."),
+    "unrecorded": (503, "The reading could not be written in the administrators' record, and a reading that is not "
+                        "recorded is not given: nothing was read. Ask again later."),
+    "failed": (500, "The store failed: nothing was read."),
+}
+
+# decision 12: what was not read, not seen or declared none, and a blind time - values of their own, never null,
+# nought or empty
+READ_NOT_READ = "not read from the line"
+READ_NOT_WRITTEN = "not written: what was read of this line is not held"
+READ_DECLARED_NONE = "declared none"
+READ_NO_ENDPOINT = "of no endpoint"
+READ_NEVER_HEARD = "never heard"
+READ_NONE = "none"
+READ_NOT_BLIND = "not a blind time"
+READ_NO_ALARM = "no alarm"
+READ_ALARM = "alarm"
+READ_BROKEN = "broken"
+READ_WHOLE = "whole"
+READ_NOT_KEPT = "not kept: begun before the server kept it"
+READ_JUDGED = "judged through all of it: no blind time and no time past the timer's last pass"
+READ_NOT_WHOLLY_SEEN = "not wholly seen: read the timer's word and the blind times beside it"
+READ_TIMER_PASSED = "the server's timer judged through the span"
+READ_NOT_EVENT = "not an event"
+
+
+def read_blind_bounded(most):
+    return "the blind times met their bound: the newest %d are given" % most
+READ_TIMER_NEVER = "not seen: the server's timer has not finished a pass of this organisation yet"
+READ_GROUP_NOT_KEPT = "a group not kept"
+READ_NOT_BOUNDED = "not bounded: every row of the span was read"
+READ_SILENT_OPEN = "silent from its time, and not heard again in the span"
+READ_SILENT_UNKNOWN = "silent from its time; whether it was heard again in the span is not known: the server's own " \
+                      "findings met their bound"
+READ_PLACE_SUMMARY = "a protected place was reached: its label is not given to a reading token (T-15)"
+READ_SAYS_NONE = "says it sees all it is asked to"
+READ_POLICY_STATES = {"held": "held", "behind": "behind", "refused": "refused", "none": "takes none", "lost": "lost"}
+
+
+def read_timer_past(passed):
+    return "not seen past %s: the server's timer's last whole pass of this organisation" % passed
+
+
+def read_bounded(read, reached):
+    """Decision 11: a list that met its bound says so and how far it read."""
+    return "met its bound: %d rows were read, back to %s (the server's clock); narrow the span to read the rest" % (
+        read, reached)
+
+
+def read_timeline_more(page):
+    return "more rows than a page of %d: the rest are on the next page" % page
+
+
+def read_who(name):
+    """Decision 16: who a reading's line of the record names - the token, never a person."""
+    return "the reading token %s" % name
+
+
+READ_SERVER = "the server's timer"
+
+
+def record_read_made(name, id, ends, kinds, quiet):
+    """Decision 1: a token made - its name, its id, its end, what it may read, its longest quiet; never the token."""
+    return "made the reading token %s (id %s): it ends %s, reads %s; %s" % (
+        name, id, ends, ", ".join(kinds), read_quiet_said(quiet))
+
+
+def record_read_ended(name, id):
+    return "ended the reading token %s (id %s)" % (name, id)
+
+
+def record_read_by_date(name, id, ends):
+    return "a reading token ended by its date: %s (id %s), at %s" % (name, id, ends)
+
+
+def record_read_hour(name, id, kind, before):
+    """Decision 16: one line a token an hour, before the hour's first answer - the kind first read, and the hour before's
+    counts (the last hour it read in); never the rows, never the words searched for."""
+    if before is None:
+        said = "its first hour of reading"
+    else:
+        said = "in the hour from %s it was asked %d times, gave %d rows and refused %d" % (
+            before["hour"], before["requests"], before["rows"], before["refusals"])
+    return "the reading token %s (id %s) reads in this hour, first %s; %s" % (name, id, kind, said)
+
+
+def read_quiet_said(quiet):
+    """Decision 15: the token's longest quiet, or the stated choice."""
+    if quiet is None:
+        return "no reader is expected at set times (the stated choice)"
+    return "reads at least every %d hours" % quiet
+
+
+def read_failed_detail(name, id, most):
+    """Decision 15: the finding of failures - never the secret, never an address."""
+    return ("a reading token of this organisation was tried with a secret not right more than %d times in an hour: %s "
+            "(id %s)" % (most, name, id))
+
+
+def read_quiet_detail(name, since, hours):
+    """Decision 15 (rule 4): the reader stopped reading."""
+    return ("the reader of the token %s stopped reading: it reads at least every %d hours, and read nothing since %s"
+            % (name, hours, since))
+
+
+FINDING_KINDS["reading token tried"] = "a reading token tried with a secret not right"
+FINDING_KINDS["reader stopped reading"] = "a reader stopped reading"
+LOG_READ_FAULT = "the reading API: a fault of the kind %s; its detail is not logged"
+LOG_READ_UNRECORDED = "the reading API: a reading's line of the record could not be written (%s): refused"
+LOG_READ_FAILED = "the reading API: a failure could not be counted in the store (%s)"
+LOG_READ_DUE = "the timer: the reading tokens' ends and quiets: a fault of the kind %s"
+
+# decision 18: the page in Settings
+SETTINGS_READ = "Reading tokens: a program reads the console"
+SETTINGS_READ_INTRO = ("A reading token lets a program of the organisation - a SIEM's puller, a script, a ticketing "
+                       "system - read the console by the API under /api/read/v1/ (README says each kind, its fields, "
+                       "its filters, its errors and its bounds). It reads, and does nothing else; it never opens a "
+                       "page; it is of this organisation alone. Making one asks your password again, and your code "
+                       "where your second factor is on. Every making, every end and one line an hour of each token's "
+                       "readings are written in the record.")
+SETTINGS_READ_NOT_YOURS = "Its administrators make and end them; you read them."
+SETTINGS_READ_NO_OPERATOR = ("The provider's operators make none, here or in any customer: a token would be a lasting "
+                             "door that no entry opened.")
+READ_FORM_NAME = "Its name (plain letters, digits, space, dot, hyphen, underline; 1 to 64)"
+READ_FORM_DAYS = "It ends after this many days"
+READ_FORM_KINDS = "What it may read"
+READ_FORM_QUIET = "It reads at least every this many hours"
+READ_FORM_UNSET = "Or: no reader is expected at set times (said here ever after)"
+READ_FORM_MAKE = "Make the token"
+READ_FORM_END = "End it now"
+READ_SHOWN_ONCE = ("The token, shown this once and never again - keep it now where the program will read it. A token lost "
+                   "is ended and made anew:")
+READ_MADE = "Made. It is shown below this once."
+READ_ENDED_NOW = "Ended: it reads nothing from now on."
+READ_NAME_WRONG = "Refused: a name of plain characters, 1 to 64, is asked."
+READ_DAYS_WRONG = "Refused: it ends after 1 to 366 days."
+READ_KINDS_WRONG = "Refused: choose at least one kind it may read."
+READ_QUIET_WRONG = ("Refused: say how often its reader reads at least (1 to 8784 hours), or choose that no reader is "
+                    "expected at set times - one of them (rule 4: a reader that stops is said).")
+READ_TOO_MANY = "Refused: the organisation holds 20 live reading tokens, the most; end one first."
+READ_NAME_HELD = "Refused: a live reading token of the organisation holds that name."
+READ_NOT_HELD = "No such token that is not ended."
+READ_OPERATOR_REFUSED = "Refused: the provider's operators make no reading token."
+READ_COLUMNS = ("Name", "Id", "Made by", "Made", "Ends", "Reads", "Its reader", "Last used", "Its last hour",
+                "Failures this hour", "State")
+READ_NONE_HELD = "No reading token is live, or ended in the last 90 days."
+READ_STATES = {"live": "LIVE", "ended": "ENDED", "past": "PAST ITS END", "copy": "ENDED BY A COPY",
+               "date": "ENDED BY ITS DATE"}
+READ_UNUSED = "not used for 30 days"
+READ_NEVER_USED = "never used"
+
+
+def read_hour_said(hour):
+    if hour is None:
+        return "no reading yet"
+    return "from %s: %d asked, %d rows, %d refused" % (hour["hour"], hour["requests"], hour["rows"], hour["refusals"])

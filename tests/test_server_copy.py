@@ -50,13 +50,22 @@ def source(tmp_path, name="source.db"):
         # ADR-0018 decisions 6 and 11: the organisation's own time and the provider's - carried whole
         s.tenant_time_set(tenant, "Asia/Muscat", 6, fx.at(50), (who, "alpha act time"))
         s.provider_time_set("Europe/London", 2, fx.at(50), "op", "provider time")
+        # ADR-0020 decision 19: a live reading token, an ended one and an hour of reading - each token carried ended,
+        # without its digest; its name and id kept, so that the record's lines still name it
+        s.read_token_add(tenant, "a7" * 16, "a8" * 32, "alpha reader", who, fx.at(51), fx.at(0, 50), ["alarms"], 2,
+                         (who, "alpha act read made"))
+        s.read_token_add(tenant, "a9" * 16, "aa" * 32, "alpha ended", who, fx.at(51), fx.at(0, 50), ["cases"], None,
+                         (who, "alpha act read made again"))
+        s.read_token_end(tenant, "a9" * 16, fx.at(52), (who, lambda n: "alpha act read ended"))
+        s.read_hour(tenant, "a7" * 16, fx.at(53), "alarms", lambda n, b: ("the reading token alpha reader",
+                                                                         "the reading token alpha reads"))
     return at, filled
 
 
 def held(at, tenants):
     with store.open_source(at) as s:
         got = {t: fx.everything(s, t) for t in tenants}   # the runs too (ADR-0009 C-1)
-        for table in ("outputs", "output_form"):   # ADR-0019: its form's row too
+        for table in ("outputs", "output_form", "read_tokens"):   # ADR-0019: its form's row; ADR-0020: tokens
             at_ = store.ORDER.index(table)
             for t in tenants:   # ADR-0011 A-7: an output arrives off, its marks at the copy's now: held but for those
                 got[t]["rows"][at_] = copy._arrived(table, got[t]["rows"][at_])
@@ -79,12 +88,15 @@ NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code,
               "copy's people sign in anew, and no first run is open in it. Copied with each endpoint: the counts of "
               "its agent's runs, their chain values and the heads of its engine's runs (ADR-0009 C-1): each agent is "
               "answered its true count, and no line counted is counted again")
+READ_ENDED = ("copy: every reading token is carried ended and without its digest (ADR-0020 decision 19): no token "
+              "opens the copy, its name and id kept so that the record's lines still name it; a token is made anew there")
 AGREED = [
     NOT_COPIED,
+    READ_ENDED,
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 19 rows copied; the source holds 19, the target 19; every row compared whole: the same",
+    "record: 23 rows copied; the source holds 23, the target 23; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 6 rows copied; the source holds 6, the target 6; every row compared whole: the same",
@@ -106,6 +118,8 @@ AGREED = [
     "case_acts: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
     "tenant_time: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0018
     "output_form: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0019
+    "read_tokens: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",   # ADR-0020
+    "read_hours: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -139,10 +153,18 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
-                        "notices_said, event_fields, cases, case_items, case_notes, case_acts, tenant_time, output_form; "
+                        "notices_said, event_fields, cases, case_items, case_notes, case_acts, tenant_time, output_form, "
+                        "read_tokens, read_hours; "
                         "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
+    with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t:   # ADR-0020 decision 19
+        carried = t.copy_rows(filled[0]["tenant"], "read_tokens")
+        assert len(carried) == 2 and all(r["digest"] is None and r["ended"] for r in carried)
+        assert {r["end_how"] for r in carried} == {store.READ_ENDED, store.READ_BY_COPY}
+    with store.open(fx.sqlite_url(tmp_path, "target.db")) as t:
+        assert [t.read_hour(filled[0]["tenant"], r["id"], fx.at(59), "alarms", lambda n, b: ("x", "y"))
+                for r in carried] == [None, None]
     with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:
         (was,) = [f.output(x) for x in tenants if f.output(x)]
         (now,) = [t.output(x) for x in tenants if t.output(x)]
@@ -260,8 +282,8 @@ def test_it_says_what_it_compared_and_no_tenant_s_data(tmp_path):
     at, filled = source(tmp_path)
     _code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     said = "\n".join(lines)
-    assert lines[2] == NOT_COPIED
-    assert [line.split(":")[0] for line in lines[3:3 + len(store.ORDER)]] == list(store.ORDER)
+    assert lines[2] == NOT_COPIED and lines[3] == READ_ENDED
+    assert [line.split(":")[0] for line in lines[4:4 + len(store.ORDER)]] == list(store.ORDER)
     assert [m for f in filled for m in fx.marks(f) if m in said] == []
     assert "sqlite:" not in said and str(tmp_path) not in said
 

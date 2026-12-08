@@ -111,7 +111,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 10   # 10: ADR-0019 decision 11
+        assert s.version == store.VERSION == 11   # 10: ADR-0019 decision 11; 11: ADR-0020 decision 19
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -184,7 +184,7 @@ def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is
     assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
     said = capsys.readouterr().err
     assert store.form_of(url) == store.VERSION - 1
-    left = "raqib2_output_form" in fx.held_tables(url)   # the last step's own table (ADR-0019 decision 11)
+    left = "raqib2_read_tokens" in fx.held_tables(url)   # the last step's own table (ADR-0020 decision 19)
     if store.kind(url) == "sqlite":
         assert left and "may have left tables or indexes it had made" in said   # as measured
     else:
@@ -682,6 +682,15 @@ def writers(r, tenant, filled, other):
         "record_daily": lambda: r.record_daily(tenant, "op", "act read", fx.at(0), "act"),
         "installation_record_reading": lambda: r.installation_record_reading("op", "a reading", fx.at(0), (
             "a reading",), 1, lambda until: "refused", "refused"),   # ADR-0018 A-6
+        # ADR-0020: a reading token made, ended, its hour, its counts, a failure, and the timer's ends and quiets
+        "read_token_add": lambda: r.read_token_add(tenant, "c7" * 16, "c8" * 32, "reader", "admin", fx.at(0),
+                                                   fx.at(0, 5), ["alarms"], None, ("admin", "act")),
+        "read_token_end": lambda: r.read_token_end(tenant, "c7" * 16, fx.at(0), ("admin", lambda n: "act")),
+        "read_hour": lambda: r.read_hour(tenant, "c7" * 16, fx.at(0), "alarms", lambda n, b: ("admin", "act")),
+        "read_counted": lambda: r.read_counted(tenant, "c7" * 16, fx.at(0), rows=1),
+        "read_token_failed": lambda: r.read_token_failed(tenant, "c7" * 16, fx.at(0), True, lambda n, i: "act"),
+        "read_tokens_due": lambda: r.read_tokens_due(tenant, fx.at(0), lambda n, i, e: ("a", "b"),
+                                                     lambda n, since, h: "c"),
     }
 
 
@@ -1017,6 +1026,19 @@ WALK = {
     "report_record": "the second's own record's words: none of the first's lines",
     "record_daily": "the second's own record: the first's line of the same who and kind is not counted",
     "installation_record_reading": "the installation's: an operator's readings in its own record, of no customer",
+    # ADR-0020: reading tokens - each the second's own, by its own id; the first's id under the second is not held
+    "read_token_add": "the second's own token, of the same name as the first's live one: names are each tenant's",
+    "read_token_end": "the first's token, ended under the second, is not held",
+    "read_token": "the first's token, by its id under the second, is not held",
+    "read_tokens": "the second's own tokens alone",
+    "read_hour": "the first's token reads nothing under the second: not held, nothing written",
+    "read_counted": "the first's hour, counted under the second, is not changed",
+    "read_token_failed": "the first's id under the second counts nothing of the first's",
+    "read_tokens_due": "the second's own tokens' ends and quiets alone",
+    "alarm_one": "the second's own line of that number, or none",
+    "finding_one": "the second's own finding of that number, or none",
+    "findings_read": "the second's own findings alone",
+    "blind_times": "the second's own absences alone",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -1111,8 +1133,14 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             return (fx.everything(s, tenant), s.account(tenant, who), s.session(tenant, digest),
                     s.endpoint(tenant, a["endpoint"]))
 
+        alpha_read = "a7" * 16   # ADR-0020: the first's reading token, an hour of it, and a failure of its id
+        s.read_token_add(first, alpha_read, "a8" * 32, "same reader", who, fx.at(46), fx.at(0, 50), ["alarms"], 1,
+                         (who, "alpha act read made"))
+        alpha_hour = s.read_hour(first, alpha_read, fx.at(47), "alarms", lambda n, h: (who, "alpha act read hour"))
+        s.read_counted(first, alpha_read, alpha_hour, rows=3)
+        s.read_token_failed(first, alpha_read, fx.at(47), True, lambda n, i: "alpha failed")
         before = mine(first)
-        marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
+        marks = fx.marks(a) + ["alpha-form-value", digest, alpha_read, "a8" * 32, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
                                "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "alpha case",
                                "alpha note", "a1" * 32, "alpha exported"]
@@ -1300,7 +1328,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0] and (
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0] and (
             full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
@@ -1483,5 +1511,25 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("installation_record_reading", lambda: s.installation_record_reading(
             "op", "beta reading", fx.at(59, 59), ("beta reading",), 1, lambda until: "refused", "refused",
             probe=True)) == {"written": False, "refused": False, "until": "2026-11-28T11:00:00.000Z"}
+        # ADR-0020: the second's reads and writes of reading tokens - nothing of the first's
+        since, until = store._instant_text(low), store._instant_text(high)
+        later = store._instant_text(store.millis(fx.at(59, 59)) + store.DAY)
+        assert walk("read_token", lambda: s.read_token(b, alpha_read)) is None
+        assert isinstance(walk("read_token_end", lambda: s.read_token_end(b, alpha_read, fx.at(59, 59), (
+            "b", lambda n: "beta ended"))), store.Unknown)
+        assert walk("read_token_failed", lambda: s.read_token_failed(b, alpha_read, fx.at(59, 59), True,
+                                                                     lambda n, i: "beta failed")) is False
+        assert walk("read_hour", lambda: s.read_hour(b, alpha_read, fx.at(59, 59), "alarms",
+                                                     lambda n, h: ("b", "beta hour"))) is None
+        assert walk("read_counted", lambda: s.read_counted(b, alpha_read, alpha_hour, rows=1)) is None
+        walk("read_token_add", lambda: s.read_token_add(b, "b7" * 16, "b8" * 32, "same reader", "b", fx.at(59, 59),
+                                                        later, ["findings"], None, ("b", "beta read made")))
+        assert [t["id"] for t in walk("read_tokens", lambda: s.read_tokens(b, fx.at(59, 59)))] == ["b7" * 16]
+        assert walk("read_tokens_due", lambda: s.read_tokens_due(b, later, lambda n, i, e: ("b", "beta ended"),
+                                                                 lambda n, since_, h: "beta quiet")) == 1
+        walk("alarm_one", lambda: s.alarm_one(b, 1))
+        walk("finding_one", lambda: s.finding_one(b, 1))
+        assert all(f["tenant"] == b for f in walk("findings_read", lambda: s.findings_read(b, since, until))["rows"])
+        assert all(f["tenant"] == b for f in walk("blind_times", lambda: s.blind_times(b, since, until))["rows"])
         assert walked == set(WALK)
         assert mine(first) == before
