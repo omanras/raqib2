@@ -86,6 +86,12 @@ and the session is named anew when the code is taken. Keys are sealed with the s
 pinned cryptography library), outside the database; a console given none says so. /first-run answers the same
 everywhere; a customer's code ends after seven days. The installation's own record is the operators' to read.
 
+ADR-0016 (P5.1): an endpoint's timeline (/timeline, from its page) and the search across the organisation (/search),
+read by every role and by an operator only inside the customer entered, each read by seat.tenant alone. Each opening
+of a timeline and each search writes one line in the tenant's record - never the rows, never the words searched for;
+a next page carries a seal of the console's own key (page_seal) and writes none. Techniques are shown as the
+endpoint's engine declared them. Removing what is held (decision 8) is not built.
+
 ADR-0004 Amendment A: Fleet and Findings say when the timer's last whole pass is older than two ticks (A-6);
 Findings says the count of the server's findings (A-5); making a token asks the administrator's own password again
 (A-10); the tokens' list is paged, the good ones first (A-11); an endpoint's page says what its agent says of the
@@ -96,6 +102,7 @@ import base64
 import contextlib
 import datetime
 import hashlib
+import heapq
 import hmac
 import ipaddress
 import json
@@ -146,6 +153,16 @@ WAIT_FIRST = 2                   # seconds: the first wait, doubled at each atte
 SOURCE_WAIT_MOST = 900           # B-2: the source's wait grows to this, the longest; counts older are swept
 ACCOUNT_WAIT_MOST = 5            # B-2: the wait by the names typed, across all sources, never passes this
 PAGE = 200                       # the rows one page shows at most
+# ADR-0016: an endpoint's timeline (decision 2) and the search (decision 3) - the spans offered, in hours before now,
+# the last day by default; a span given by its start and its end is of UTC, a day, a minute or the written form
+TIMELINE_HOURS = (1, 6, 24, 72, 168)
+SEARCH_HOURS = (1, 6, 24, 72, 168, 744)
+SPAN_DEFAULT = 24
+SPAN_PARAMS = ("hours", "since", "until")
+SEARCH_PARAMS = ("endpoint", "kind", "rule", "technique", "level", "broken", "program", "words", "unread")
+DAY_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+MINUTE_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}\Z")
+SEAL_DIGITS = 32                 # decision 5: the hexadecimal digits of a next page's seal
 BODY_MOST = 64 * 1024
 FIELDS_MOST = 16
 # B-5: the Findings page holds every kind that carries an alarm - the engine's findings and a hole in capture
@@ -179,7 +196,8 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/enrolment", "/enrolment/add-machine.sh", "/enrolment/add-machine.cmd", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
          "/api/v1/beat", "/api/v1/bundle", "/api/v1/script",
          "/groups", "/group", "/settings", "/api/v1/policy",   # ADR-0012
-         "/installation")   # ADR-0013
+         "/installation",   # ADR-0013
+         "/timeline", "/search")   # ADR-0016
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -357,6 +375,7 @@ def shown(row):
         subject = " ".join("%s=%s" % (k, _text(subject[k])) for k in sorted(subject))
     severity = _text(obj.get("severity"))
     summary = _text(obj.get("summary"))
+    techniques = store.techniques_of(store.taken(row["line"])["techniques"])   # ADR-0016 decision 6: as declared
     found = PLACE_SUMMARY.search(summary) if _text(rule.get("id")) in PLACE_RULES else None
     return {"seq": row["seq"], "received": row["received"], "endpoint": row["endpoint"],
             # ADR-0014 E-5 (P4.4): shown with its place's label - P4.4b (I-8): only where the engine's own judging of
@@ -367,7 +386,7 @@ def shown(row):
             "kind": _text(obj.get("kind")), "severity": severity,
             "tone": severity if severity in SEVERITIES else "other", "time": _text(obj.get("time")),
             "rule": _text(rule.get("id")), "summary": _text(obj.get("summary")), "subject": _text(subject),
-            "alarm": obj.get("alarm") is True, "broken": row["broken"],
+            "alarm": obj.get("alarm") is True, "broken": row["broken"], "techniques": techniques,
             "why": words.break_why(row["broken"]) if row["broken"] else "", "line": line}
 
 
@@ -501,6 +520,7 @@ class Console:
         self.trust = settings["trust"] if settings else None
         self.authority = settings["authority"] if settings else None   # A-3: the organisation's own, where set
         self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
+        self.page_key = secrets.token_bytes(32)   # ADR-0016 decision 5: seals a search's next page (no record line)
         self.confirms_spent = {}   # ADR-0013 C-2: the values taken, within CONFIRM_MOST (each good once)
         self.confirm_lock = threading.Lock()   # P4.4: a value is spent once, by whichever page's act takes it first
         # ADR-0014 E-4 (P4.4): a group's policy's places, by its word - which names the very bytes - read once and kept
@@ -550,6 +570,8 @@ class Console:
                 Route("/enrolment/add-machine.sh", self.route(self.machine_download, seated=True), methods=["GET"]),
                 Route("/enrolment/add-machine.cmd", self.route(self.windows_download, seated=True), methods=["POST"]),
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
+                Route("/timeline", self.route(self.timeline, seated=True), methods=["GET"]),   # ADR-0016
+                Route("/search", self.route(self.search, seated=True), methods=["GET"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
                 Route("/output", self.route(self.output_page, seated=True), methods=["GET", "POST"]),
@@ -1259,6 +1281,7 @@ class Console:
                          places=places, move_said=self.move_said(seat, places) if movable else None,
                          groups=self.store.group_list(seat.tenant) if movable else [],
                          here="/endpoint?" + urllib.parse.urlencode(base),
+                         timeline="/timeline?" + urllib.parse.urlencode(base),   # ADR-0016 decision 2
                          notices=self.store.notices_said(seat.tenant, name))   # ADR-0015 decision 7: its counts
 
     def move_said(self, seat, places):
@@ -1310,6 +1333,74 @@ class Console:
                          paged=before is not None or server_before is not None, server=server,
                          server_older=server_older, count=self.store.findings_count(seat.tenant),
                          timer=self.timer_said(seat, seconds(now())))
+
+    def timeline(self, request, form, seat):
+        """ADR-0016 decisions 2, 4, 5 and 9: one endpoint's timeline over a span (at most seven days, the last day by
+        default), read by the seat's tenant alone; each opening writes one line in that tenant's record - who, which
+        endpoint, the span, how many rows were shown; never the rows. An endpoint's, never a person's."""
+        name = name_param(request, "name")
+        held = self.store.endpoint(seat.tenant, name) if name is not None else None
+        if held is None:
+            raise HTTPException(404)
+        since, until, hours, problem = span_of(request, TIMELINE_HOURS, store.TIMELINE_DAYS)
+        values = {"endpoint_name": name, "endpoint_href": "/endpoint?" + urllib.parse.urlencode({"name": name}),
+                  "offered": TIMELINE_HOURS, "hours": hours, "since": since if hours is None and since else "",
+                  "until": until if hours is None and until else "", "rows": None, "bounded": [], "span": None}
+        if problem:
+            return self.page("timeline.html", seat, "timeline", 400, message=problem, tone="alarm", **values)
+        got = self.store.timeline(seat.tenant, name, since, until, limit=store.TIMELINE_MOST)
+        if got is None:
+            raise HTTPException(404)
+        rows = timeline_rows(got, since)
+        self.store.record_add(seat.tenant, seat.account, words.record_timeline(name, since, until, len(rows)), now())
+        values.update(rows=rows, span=words.span_said(since, until), bounded=[
+            words.timeline_bounded(source, store.TIMELINE_MOST) for source in ("lines", "findings", "absences", "runs")
+            if got["bounded"][source]])
+        return self.page("timeline.html", seat, "timeline", **values)
+
+    def page_seal(self, seat, canon, before):
+        """ADR-0016 decision 5: the seal of a search's next page - its tenant, who, its fields and span, where it reads
+        from - by the console's own key: a next page that carries it was written in the record at its opening."""
+        said = json.dumps([seat.tenant, seat.account, canon, before], ensure_ascii=True)
+        return hmac.new(self.page_key, said.encode("ascii"), hashlib.sha256).hexdigest()[:SEAL_DIGITS]
+
+    def search(self, request, form, seat):
+        """ADR-0016 decisions 3, 4 and 5: the search of fixed fields across the seat's tenant alone - the span required
+        (at most 31 days), each other field optional and exact; a value that does not fit is refused in words, never
+        said back. Each search writes one line in the tenant's record - who, which fields, the span, how many rows
+        were shown; never the rows, never the words searched for. A next page, sealed at the opening, writes none."""
+        q = request.query_params
+        values, kept, wrong = search_values(q)
+        page = {"offered": SEARCH_HOURS, "fields": kept, "hours": SPAN_DEFAULT, "since": "", "until": "", "got": None,
+                "rows": [], "next": None, "span": None, "bounded": None, "kinds_lines": store.LINE_KINDS,
+                "kinds_server": store.FINDING_KINDS, "levels": store.LEVELS, "unread": store.FIELDS}
+        if not any(k in q for k in SEARCH_PARAMS + SPAN_PARAMS):
+            return self.page("search.html", seat, "search", **page)   # the form alone: nothing searched, nothing read
+        since, until, hours, problem = span_of(request, SEARCH_HOURS, store.SEARCH_DAYS)
+        page.update(hours=hours, since=since if hours is None and since else "",
+                    until=until if hours is None and until else "")
+        if wrong or problem:
+            return self.page("search.html", seat, "search", 400, message=words.search_wrong(wrong) if wrong
+                             else problem, tone="alarm", **page)
+        before = seq_param(request, "before")
+        canon = sorted([(k, v) for k, v in kept.items()] + [("since", since), ("until", until)])
+        sealed = before is not None and same(q.get("seal", "")[:SEAL_DIGITS], self.page_seal(seat, canon, before))
+        try:
+            got = self.store.search_fleet(seat.tenant, since, until, before=before, limit=PAGE, **values)
+        except store.StoreError:
+            return self.page("search.html", seat, "search", 400, message=words.SEARCH_REFUSED, tone="alarm", **page)
+        rows = [line_shown(r) for r in got["rows"]] if got["source"] == "lines" else [
+            finding_shown(r) for r in got["rows"]]
+        if not sealed:
+            self.store.record_add(seat.tenant, seat.account, words.record_search(
+                got["source"], [(k, v) for k, v in canon if k in SEARCH_PARAMS and k != "words"], since, until,
+                len(rows), "words" in values), now())
+        if got["next"] is not None:
+            page["next"] = "/search?" + urllib.parse.urlencode(canon + [("before", got["next"]), (
+                "seal", self.page_seal(seat, canon, got["next"]))])
+        page.update(got=got, rows=rows, span=words.span_said(since, until),
+                    bounded=words.search_bounded(got["read"], got["reached"]) if got["bounded"] else None)
+        return self.page("search.html", seat, "search", **page)
 
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
@@ -2925,6 +3016,127 @@ def finding_shown(row):
             "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}) if row["endpoint"] else None,
             "heard": row["heard"] or "", "beat": words.beat(row["beat"]) if row["beat"] else "",
             "detail": row["detail"] or ""}
+
+
+# --- ADR-0016: an endpoint's timeline, the search ----------------------------------------------------------------
+
+def time_param(text):
+    """A time a person typed, of UTC - a day (2026-11-28), a minute (2026-11-28T10:00) or the one written form - in
+    the written form; None where it is none of them."""
+    if DAY_FORM.match(text):
+        text += "T00:00:00.000Z"
+    elif MINUTE_FORM.match(text):
+        text += ":00.000Z"
+    return text if event.instant(text) else None
+
+
+def span_of(request, offered, days):
+    """ADR-0016 decisions 2 and 3: (since, until, hours, problem) of a request - by its start and its end (since,
+    until: each a time of UTC; the end not taken), or by the hours before now (hours: one of offered; SPAN_DEFAULT
+    where neither is given); at most days long. problem: the page's words where it does not fit, which never say back
+    what was given."""
+    q = request.query_params
+    since_text, until_text = q.get("since", "")[:40].strip(), q.get("until", "")[:40].strip()
+    if since_text or until_text:
+        since, until = time_param(since_text), time_param(until_text)
+        if since is None or until is None:
+            return None, None, None, words.SPAN_TIME_WRONG
+        if not store.millis(since) < store.millis(until):
+            return None, None, None, words.SPAN_ORDER
+        if store.millis(until) - store.millis(since) > days * store.DAY:
+            return None, None, None, words.span_too_long(days)
+        return since, until, None, None
+    text = q.get("hours", "")[:8]
+    hours = SPAN_DEFAULT if not text else next((h for h in offered if str(h) == text), None)
+    if hours is None:
+        return None, None, None, words.SPAN_TIME_WRONG
+    until = now()
+    return written(seconds(until) - hours * 3600), until, hours, None
+
+
+def text_fits(text, bound):
+    """A text of 1 to bound bytes of UTF-8 with no control character."""
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= bound and not any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
+SEARCH_FITS = {   # ADR-0016 decision 3: each field's form - a fixed list, an exact form, or a bounded text
+    "endpoint": lambda v: name_problem(v) is None,
+    "kind": lambda v: v in store.LINE_KINDS + store.FINDING_KINDS,
+    "rule": lambda v: len(v) <= store.RULE_MOST and store.RULE_FORM.match(v) is not None,
+    "technique": lambda v: store.TECHNIQUE.match(v) is not None,
+    "level": lambda v: v in store.LEVELS,
+    "broken": lambda v: v in ("yes", "no"),
+    "program": lambda v: text_fits(v, store.NAME),
+    "words": lambda v: text_fits(v, store.SEARCH_WORDS),
+    "unread": lambda v: v in store.FIELDS}
+
+
+def search_values(q):
+    """ADR-0016 decision 3: the search's fields of a request - (the values for the store, those shown again in the
+    form, the names of the fields refused). A value that does not fit its field is refused by the field's name alone:
+    never said back, never shown again."""
+    values, kept, wrong = {}, {}, []
+    for name in SEARCH_PARAMS:
+        value = q.get(name, "")[:4 * store.NAME + 1].strip()
+        if not value:
+            continue
+        if SEARCH_FITS[name](value):
+            kept[name] = value
+            values[name] = (value == "yes") if name == "broken" else value
+        else:
+            wrong.append(name)
+    return values, kept, wrong
+
+
+def line_shown(row):
+    """ADR-0016 decisions 1 and 6: a kept line as the timeline and the search show it - its fields read from the line
+    at the view, and beside them the five things kept of it (read False: none is held for it, said so)."""
+    out = shown(row)
+    out.update({"read": row["read"], "read_rule": row["rule_id"], "read_level": row["level"],
+                "read_techniques": store.techniques_of(row["techniques"]), "read_time": row["engine_time"],
+                "read_program": row["program"], "jump": None,
+                "timeline": "/timeline?" + urllib.parse.urlencode({"name": row["endpoint"]})})
+    return out
+
+
+def timeline_rows(got, since):
+    """ADR-0016 decision 2: one list, newest first, of what store.timeline() read - each source kept in its own order
+    (the kept lines in the order the server received them) and merged by the server's time: the kept lines, an
+    engine's own time that ran back inside its run said as a jump of the endpoint's clock; the server's findings of
+    the endpoint; its absences; each run as begun; and the times the endpoint was not heard, rows of their own."""
+    lines = [dict(line_shown(r), source="line", at=r["received"]) for r in got["lines"]]
+    last = {}
+    for row, raw in zip(reversed(lines), reversed(got["lines"])):   # in the order received
+        if raw["run_key"] is None or raw["engine_time"] is None or not raw["read"]:
+            continue
+        if raw["run_key"] in last and raw["engine_time"] < last[raw["run_key"]]:
+            row["jump"] = words.clock_jumped(last[raw["run_key"]])
+        last[raw["run_key"]] = raw["engine_time"]
+    findings = [dict(finding_shown(r), source="finding", at=r["at"]) for r in got["findings"]]
+    absences = [dict(finding_shown(r), source="absence", at=r["at"]) for r in got["absences"]]
+    runs = []
+    for r in got["runs"]:
+        run = run_shown(r)
+        runs.append(dict(run, source="run", at=run["begun"], said=words.run_begun(r["run"], r["count"],
+                                                                                 run["counted"])))
+    silences, open_ = [], got["silent_before"]
+    for f in sorted((f for f in got["findings"] if f["kind"] in (store.SILENT, store.HEARD_AGAIN)),
+                    key=lambda f: f["seq"]):
+        if f["kind"] == store.SILENT:
+            open_ = f
+        else:
+            silences.append({"source": "silence", "at": f["at"], "said": words.silent_between(f["heard"] or f["at"],
+                                                                                              f["at"])})
+            open_ = None
+    if open_ is not None:
+        silences.append({"source": "silence", "at": open_["at"] if open_["at"] >= since else since,
+                         "said": words.silent_open(open_["heard"] or open_["at"])})
+    silences.reverse()
+    return list(heapq.merge(lines, findings, absences, runs, silences, key=lambda r: r["at"], reverse=True))
 
 
 class Guard:

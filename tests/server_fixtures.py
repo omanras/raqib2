@@ -161,7 +161,8 @@ def everything(s, tenant):
 
 def engine_lines(path, run, host, beat, wanted):
     """Lines of one run, written by the engine's own writer to path, as an endpoint writes them. wanted: a list of
-    (kind, time, said): "watch" (a start), "finding" (said: {summary, path, and severity or rule where given}),
+    (kind, time, said): "watch" (a start), "finding" (said: {summary, path, and severity, rule, image or attack where
+    given}),
     "hole" (said: its detail). Returns each line's bytes, without its newline."""
     facts = event.facts({"run": run, "mode": "host", "platform": "linux"}, host=host, beat=beat)
     log = eventlog.EventLog(str(path), facts, {})
@@ -177,7 +178,10 @@ def engine_lines(path, run, host, beat, wanted):
             def build(n, rev, time=time, said=said, about=about, i=i):
                 entry = {"severity": said.get("severity", "high"), "summary": said["summary"],
                          "rule_id": said.get("rule", "RULE-%d" % i), "path": said["path"], "round": i}
-                return event.finding(entry, log.facts, time, n, about, rev=rev, rule={"attack": ["T1059"]})
+                if said.get("image") is not None:   # ADR-0016: the program's name a finding names
+                    entry["image"] = said["image"]
+                return event.finding(entry, log.facts, time, n, about, rev=rev,
+                                     rule={"attack": list(said.get("attack", ["T1059"]))})
         else:
             about = "hole:%d" % i
 

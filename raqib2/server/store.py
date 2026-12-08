@@ -22,7 +22,11 @@ group's next one; the one of the highest number is in force; none: the word `non
 its policy (POLICY_SAID). Version 5 (ADR-0014 E-4) adds one table and changes nothing held: what an endpoint last
 said of its protected places, by their labels (PLACES_SAID). Version 6 (ADR-0015 decision 7, P4.5) adds one table and
 changes nothing held: what an endpoint last said it told the person at the machine - counts alone, since its
-service's start (NOTICES_SAID); an endpoint that never said it has no row, and is shown as not having said. Each act on a group, a policy or an endpoint's group is a
+service's start (NOTICES_SAID); an endpoint that never said it has no row, and is shown as not having said. Version 7
+(ADR-0016 decisions 1 and 7, P5.1) adds one table and four indexes and changes nothing held: the five things read from
+each kept line by the engine's own form (EVENT_FIELDS, taken()) - written in the act that keeps the line, and for the
+lines held before filled at the step, tenant by tenant, in bounded batches - and the indexes the timeline and the
+search read by (SEVENTH_INDEXES). Each act on a group, a policy or an endpoint's group is a
 line in the tenant's record and a finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
 where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
 read alone (endpoint_policy); a group not kept said by a finding (GROUP_LOST), never `all`'s; a judging ended at its
@@ -100,9 +104,10 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 6           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+VERSION = 7           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
-#                       it said it told the person at the machine, in counts)
+#                       it said it told the person at the machine, in counts; 7: ADR-0016 decisions 1 and 7, the five
+#                       things read from each kept line, and the indexes of the timeline and the search)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
@@ -113,16 +118,18 @@ ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", 
          "chains", "outputs", "output_private",   # ADR-0011: the output (arrives off, A-7), its address's allowance
          "groups", "members", "policies", "policy_said",   # ADR-0012: groups, an endpoint's, policies, what it said
          "places_said",   # ADR-0014 E-4: what an endpoint said of its protected places
-         "notices_said")   # ADR-0015 decision 7: what it said it told its person, in counts
-KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "record": "seq", "accounts": "key",
-        "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
+         "notices_said",   # ADR-0015 decision 7: what it said it told its person, in counts
+         "event_fields")   # ADR-0016 decision 1: the five things read from each kept line, as held
+KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields": "seq", "record": "seq",
+        "accounts": "key", "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
         "output_private": "tenant", "groups": "id", "members": "endpoint_key", "policies": ("group_id", "number"),
         "policy_said": "endpoint_key", "places_said": "endpoint_key",
         "notices_said": "endpoint_key"}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
-         "policy_said", "places_said", "notices_said")   # A-4: row by row; events by count
+         "policy_said", "places_said", "notices_said")   # A-4: row by row; events (and what was read from each,
+#                                                          ADR-0016) by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -248,6 +255,24 @@ POLICY = "policy"      # decision 5, A-4: a finding of the server's own for each
 JUDGING = "judging ended"   # A-1: a judging of the tenant's policy ended at its bound (no alarm)
 GROUP_LOST = "group not kept"   # A-6: an endpoint in a group the store does not keep (an alarm)
 CUT = " [cut here: the record holds the whole line]"   # A-4: where an act's finding is cut, it says so
+# ADR-0016: investigation. Decision 1: the five things read from a kept line, by the engine's own form (taken()); a
+# thing not read is kept as None and said as not read, never as empty. The rule's form is the engine's own
+# (raqib.rules.engine.RULE_ID, raqib.ruleform.ID_MAX), a level one of the engine's (event.SEVERITIES, info, hole), the
+# techniques the engine's ids (event.ATTACK_ID) kept between commas as declared ("," where it declared none). A test
+# holds each to the engine's.
+FIELDS = ("rule", "level", "techniques", "time", "program")   # their names, in the page's and the record's words
+RULE_FORM = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\Z")
+RULE_MOST = 48
+LEVELS = ("high", "medium", "low", "info", "hole")
+TECHNIQUE = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?\Z")
+DECLARED_NONE = ","   # the techniques of a line whose engine declared none (a rule added from the console)
+FILL_BATCH = BATCH    # decision 1: the lines held before, filled at the seventh form's step, this many at a time
+# decision 2: an endpoint's timeline - a span of at most seven days, at most a thousand rows of each source
+TIMELINE_DAYS, TIMELINE_MOST = 7, 1000
+# decision 3: the search - a span of at most 31 days, the database asked for at most 10000 rows, a page of 200, the
+# words of a summary at most 200 bytes
+SEARCH_DAYS, SEARCH_ASKED, SEARCH_PAGE, SEARCH_WORDS = 31, 10000, 200, 200
+LINE_KINDS = event.KINDS   # decision 3: the kinds of a kept line searched (a line of no event has none)
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -650,10 +675,32 @@ NOTICES_SAID = Table(
     Column("at", Unicode(TIME), nullable=False),         # its last beat that said it
     PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_notices_said_pk"))
 
+EVENT_FIELDS = Table(
+    "raqib2_event_fields", metadata,                     # ADR-0016 decision 1 (version 7): the five things read from a
+    Column("tenant", Unicode(32), nullable=False),       # kept line (taken()), written in the act that keeps it; the
+    Column("seq", BigInteger, nullable=False, autoincrement=False),   # line stays the evidence (its EVENTS row)
+    Column("rule_id", Unicode(WORD)),                    # the rule's id, of the rule's form (None: not read)
+    Column("level", Unicode(WORD)),                      # one of LEVELS (None: not read)
+    Column("techniques", Unicode(REASON)),               # ",T1059,T1059.001," as declared; DECLARED_NONE; None: not read
+    Column("engine_time", Unicode(TIME)),                # the engine's own time (None: not read)
+    Column("program", Unicode(NAME)),                    # the program's name, its subject.image (None: not read)
+    PrimaryKeyConstraint("tenant", "seq", name="raqib2_event_fields_pk"),
+    Index("raqib2_event_fields_rule", "tenant", "rule_id"),          # decision 7: by rule
+    Index("raqib2_event_fields_program", "tenant", "program"))       # and by program
+
+# ADR-0016 decision 7: the indexes the timeline and the search read by, on tables held before - made with the tables
+# of a new store, and by the seventh form's step on a store held before (their cost to the taking-in: not measured)
+SEVENTH_INDEXES = (
+    Index("raqib2_events_endpoint", EVENTS.c.tenant, EVENTS.c.endpoint_key, EVENTS.c.seq),   # by endpoint and order
+    Index("raqib2_events_received", EVENTS.c.tenant, EVENTS.c.received),                     # by time of receipt
+    Index("raqib2_findings_moment", FINDINGS.c.tenant, FINDINGS.c.endpoint_key, FINDINGS.c.moment),   # by endpoint
+    Index("raqib2_runs_made", RUNS.c.tenant, RUNS.c.endpoint_key, RUNS.c.made))                       # and time
+
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
-          "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID}
+          "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID,
+          "event_fields": EVENT_FIELDS}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
@@ -881,6 +928,123 @@ def _step_5(c):
 
 
 STEPS[5] = _step_5
+
+
+def _step_6(c):
+    """Version 6 to 7 (ADR-0016 decisions 1 and 7): the table of the five things read from each kept line and the
+    indexes of the timeline and the search, made; every line held before filled by the one reader the keeping uses
+    (taken()), tenant by tenant (no query across tenants, D-10), FILL_BATCH lines at a time. Nothing held is changed.
+    It runs in the one transaction that moves the version: a store is of the seventh form whole, or not at all."""
+    EVENT_FIELDS.create(c, checkfirst=True)
+    for index in SEVENTH_INDEXES:
+        index.create(c, checkfirst=True)
+    _fill(c)
+
+
+STEPS[6] = _step_6
+
+
+def _fill(c):
+    """ADR-0016 decision 1: the five things of every line held that has none written, tenant by tenant, FILL_BATCH
+    lines at a time, each batch one bounded read; returns how many lines were filled."""
+    batch = FILL_BATCH
+    filled, after_tenant = 0, None
+    while True:
+        tenants = list(c.execute(select(TENANTS.c.tenant).where(
+            *([TENANTS.c.tenant > after_tenant] if after_tenant is not None else [])).order_by(TENANTS.c.tenant)
+            .limit(BATCH)).scalars())
+        for tenant in tenants:
+            after = 0
+            while True:
+                rows = list(c.execute(
+                    select(EVENTS.c.seq, EVENTS.c.line).select_from(EVENTS.outerjoin(EVENT_FIELDS, and_(
+                        EVENT_FIELDS.c.tenant == EVENTS.c.tenant, EVENT_FIELDS.c.seq == EVENTS.c.seq)))
+                    .where(EVENTS.c.tenant == tenant, EVENTS.c.seq > after, EVENT_FIELDS.c.seq.is_(None))
+                    .order_by(EVENTS.c.seq).limit(batch)))
+                if rows:
+                    c.execute(insert(EVENT_FIELDS), [_fields(tenant, row.seq, bytes(row.line)) for row in rows])
+                    filled += len(rows)
+                if len(rows) < batch:
+                    break
+                after = rows[-1].seq
+        if len(tenants) < BATCH:
+            return filled
+        after_tenant = tenants[-1]
+
+
+def taken(line):
+    """ADR-0016 decision 1: the five things read from a kept line's bytes by the engine's own form, and nothing else -
+    {rule, level, techniques, time, program}, each None where the line does not hold it in that form (not read: said
+    and searched so, never as empty). rule: rule.id, of the rule's form (RULE_FORM, at most RULE_MOST); level:
+    severity, one of LEVELS; techniques: rule.attack, the engine's ids none twice, between commas as declared
+    (DECLARED_NONE where it declared none; at most REASON bytes); time: the engine's own, a real instant of its form;
+    program: subject.image, a text of at most NAME bytes with no control character. A line that is no JSON object of
+    ASCII, or came as its digest alone, has none read. The line stays the evidence."""
+    got = dict.fromkeys(FIELDS)
+    if isinstance(line, str):
+        line = line.encode("utf-8", "surrogatepass")
+    try:
+        obj = json.loads(line.decode("ascii")) if isinstance(line, bytes) and line else None
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        obj = None
+    if not isinstance(obj, dict):
+        return got
+    rule = obj.get("rule") if isinstance(obj.get("rule"), dict) else {}
+    rid = rule.get("id")
+    if isinstance(rid, str) and len(rid) <= RULE_MOST and RULE_FORM.match(rid):
+        got["rule"] = rid
+    level = obj.get("severity")
+    if isinstance(level, str) and level in LEVELS:
+        got["level"] = level
+    attack = rule.get("attack")
+    if isinstance(attack, list) and all(isinstance(a, str) and TECHNIQUE.match(a) for a in attack) and (
+            len(set(attack)) == len(attack)):
+        text = "," + ",".join(attack) + "," if attack else DECLARED_NONE
+        got["techniques"] = text if len(text) <= REASON else None
+    if event.instant(obj.get("time")):
+        got["time"] = obj["time"]
+    subject = obj.get("subject") if isinstance(obj.get("subject"), dict) else {}
+    image = subject.get("image")
+    if isinstance(image, str) and _printable(image, NAME):
+        got["program"] = image
+    return got
+
+
+def _printable(text, bound):
+    """A text of 1 to bound bytes of UTF-8 with no control character (none below 32, nor 127) and no lone half of a
+    pair: what a database of every kind keeps as it is."""
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= bound and not any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
+def _fields(tenant, seq, raw):
+    """The row of EVENT_FIELDS of a kept line (ADR-0016 decision 1)."""
+    got = taken(raw)
+    return {"tenant": tenant, "seq": seq, "rule_id": got["rule"], "level": got["level"],
+            "techniques": got["techniques"], "engine_time": got["time"], "program": got["program"]}
+
+
+def _summary(row, source):
+    """ADR-0016 decision 3: the text a search's words are looked for in - a kept line's summary, read from its line at
+    the search (it is not taken out: the line stays the evidence), or a server's finding's detail; "" where none."""
+    if source != "lines":
+        return row.detail or ""
+    try:
+        obj = json.loads(bytes(row.line).decode("ascii"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return ""
+    return obj["summary"] if isinstance(obj, dict) and isinstance(obj.get("summary"), str) else ""
+
+
+def techniques_of(text):
+    """ADR-0016 decision 6: the techniques kept of a line (EVENT_FIELDS.techniques) as a list - [] where its engine
+    declared none - or None: not read from the line."""
+    if text is None:
+        return None
+    return [t for t in text.split(",") if t]
 
 
 def chain_value(before, digest):
@@ -3710,6 +3874,7 @@ class Store:
                                         run_key=rkey, host=host, run=erun, n=n, kind=kind_, alarm=alarm,
                                         digest=digest, prev=prev, after=after, broken=broken, reason=reason,
                                         line=raw, received=received))
+        c.execute(insert(EVENT_FIELDS).values(**_fields(tenant, seq, raw)))   # ADR-0016 decision 1: in the same act
         if broken is not None:
             c.execute(update(ENDPOINTS).where(ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == ekey)
                       .values(breaks=ENDPOINTS.c.breaks + 1))
@@ -3821,6 +3986,197 @@ class Store:
             where.append(EVENTS.c.alarm == 1)
         with self._read() as c:
             return [self._event_row(row) for row in c.execute(_paged(EVENTS, where, after, before, newest, limit))]
+
+    # ADR-0016: investigation - an endpoint's timeline and the search; each read takes the tenant first, from the
+    # caller's seat alone, and none joins, counts or unions across tenants (decision 4)
+
+    @staticmethod
+    def _lines_read():
+        """The kept lines with the five things read from each (ADR-0016 decision 1); read_seq None: none was written
+        for the line (said, never shown as not read)."""
+        joined = EVENTS.outerjoin(EVENT_FIELDS, and_(EVENT_FIELDS.c.tenant == EVENTS.c.tenant,
+                                                     EVENT_FIELDS.c.seq == EVENTS.c.seq))
+        return select(EVENTS.c.seq, EVENTS.c.endpoint, EVENTS.c.received, EVENTS.c.run_key, EVENTS.c.n, EVENTS.c.kind,
+                      EVENTS.c.alarm, EVENTS.c.digest, EVENTS.c.broken, EVENTS.c.reason, EVENTS.c.line,
+                      EVENT_FIELDS.c.seq.label("read_seq"), EVENT_FIELDS.c.rule_id, EVENT_FIELDS.c.level,
+                      EVENT_FIELDS.c.techniques, EVENT_FIELDS.c.engine_time, EVENT_FIELDS.c.program).select_from(joined)
+
+    @staticmethod
+    def _line_row(row):
+        out = dict(row._mapping)
+        out["line"] = bytes(out["line"])
+        out["read"] = out.pop("read_seq") is not None
+        return out
+
+    @staticmethod
+    def _span(since, until, days):
+        _time(since, "since"), _time(until, "until")
+        low, high = millis(since), millis(until)
+        if not low < high <= low + days * DAY:
+            raise StoreError("the span: its end after its start, and at most %d days after it" % days)
+        return low, high
+
+    @_guarded
+    def timeline(self, tenant, endpoint, since, until, limit=TIMELINE_MOST):
+        """ADR-0016 decision 2: what the server holds of the tenant's endpoint of that name in the span from since
+        (taken) to until (not taken) by the server's clock, at most TIMELINE_DAYS days - from bounded reads, each
+        newest first and of at most limit rows (TIMELINE_MOST at most): {lines: the kept lines, each with the five
+        things read from it; findings: the server's own findings of the endpoint; absences: the server's own of no
+        endpoint that say it judged no silence (a blind time of every endpoint); runs: each run of sending begun in
+        the span - its count and how many of it are held whole (whole None: not kept); silent_before: the endpoint's
+        last silence before the span where no hearing again followed it before the span (it was silent as the span
+        began), else None; bounded: {source: True where it reached its bound}}. None where the tenant holds no
+        endpoint of that name."""
+        _tenant(tenant), _text(endpoint, NAME, "endpoint")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= TIMELINE_MOST:
+            raise StoreError("limit: a number of rows from 1 to %d" % TIMELINE_MOST)
+        low, high = self._span(since, until, TIMELINE_DAYS)
+        ekey = name_key(endpoint)
+        mine = and_(FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high)
+        with self._read() as c:
+            if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant,
+                                                       ENDPOINTS.c.key == ekey)).first() is None:
+                return None
+            got = {"lines": [self._line_row(r) for r in c.execute(self._lines_read().where(
+                EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == ekey, EVENTS.c.received >= since,
+                EVENTS.c.received < until).order_by(EVENTS.c.seq.desc()).limit(limit + 1))],
+                "findings": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
+                    mine, FINDINGS.c.endpoint_key == ekey).order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
+                "absences": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
+                    mine, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT)
+                    .order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
+                "runs": [dict(r._mapping) for r in c.execute(
+                    select(RUNS.c.run, RUNS.c.count, RUNS.c.made, RUN_VALUES.c.whole, RUN_VALUES.c.chain)
+                    .select_from(RUNS.outerjoin(RUN_VALUES, and_(RUN_VALUES.c.tenant == RUNS.c.tenant,
+                                                                 RUN_VALUES.c.endpoint_key == RUNS.c.endpoint_key,
+                                                                 RUN_VALUES.c.run == RUNS.c.run)))
+                    .where(RUNS.c.tenant == tenant, RUNS.c.endpoint_key == ekey, RUNS.c.made >= low,
+                           RUNS.c.made < high).order_by(RUNS.c.made.desc(), RUNS.c.run).limit(limit + 1))]}
+            last = c.execute(select(FINDINGS).where(
+                FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == ekey, FINDINGS.c.moment < low,
+                FINDINGS.c.kind.in_((SILENT, HEARD_AGAIN))).order_by(FINDINGS.c.seq.desc()).limit(1)).first()
+        got["bounded"] = {source: len(got[source]) > limit for source in ("lines", "findings", "absences", "runs")}
+        for source in got["bounded"]:
+            got[source] = got[source][:limit]
+        got["silent_before"] = dict(last._mapping) if last is not None and last.kind == SILENT else None
+        return got
+
+    @_guarded
+    def search_fleet(self, tenant, since, until, endpoint=None, kind=None, rule=None, technique=None, level=None,
+               broken=None, program=None, words=None, unread=None, before=None, limit=SEARCH_PAGE):
+        """ADR-0016 decision 3: the tenant's kept lines - or, where kind is one of the server's own (FINDING_KINDS),
+        its own findings - received in the span from since (taken) to until (not taken), at most SEARCH_DAYS days,
+        newest first, after the seq before (not taken; None: from the newest), each field exact where it is given:
+        endpoint (its name), kind (of LINE_KINDS or FINDING_KINDS), rule (of RULE_FORM), technique (of TECHNIQUE; a
+        parent finds its sub-techniques), level (of LEVELS), broken (True: a break; False: none), program, unread (one
+        of FIELDS: that thing was not read from the line), words (at most SEARCH_WORDS bytes: the summary holds them,
+        whatever their case - a server's finding's detail). Every value is a bound parameter, or compared here; no
+        expression, operator or column comes from the caller. The database is asked for at most limit + 1 rows, and
+        with words for at most SEARCH_ASKED, each read until limit + 1 hold them. Returns {source: "lines" or
+        "findings", rows: at most limit, more: True where more hold them past the page, read: the rows the database
+        gave that were looked at, bounded: True where SEARCH_ASKED were read before the page was full, reached: the
+        server's time of the last row read where bounded, next: the seq a next page reads before, or None}. A value
+        that does not fit its field is refused in words that do not say it back."""
+        _tenant(tenant)
+        low, high = self._span(since, until, SEARCH_DAYS)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= SEARCH_PAGE:
+            raise StoreError("limit: a number of rows from 1 to %d" % SEARCH_PAGE)
+        _seq(before, "before")
+        if endpoint is not None and not _printable(endpoint, NAME):
+            raise StoreError("endpoint: an endpoint's name, exactly")
+        if kind is not None and kind not in LINE_KINDS + FINDING_KINDS:
+            raise StoreError("kind: one of the fixed lists")
+        if rule is not None and not (isinstance(rule, str) and len(rule) <= RULE_MOST and RULE_FORM.match(rule)):
+            raise StoreError("rule: a rule's id, of the rule's form")
+        if technique is not None and not (isinstance(technique, str) and TECHNIQUE.match(technique)):
+            raise StoreError("technique: an ATT&CK technique's id, T and four digits, a sub-technique's three after "
+                             "a dot")
+        if level is not None and level not in LEVELS:
+            raise StoreError("level: one of %s" % ", ".join(LEVELS))
+        if broken is not None and not isinstance(broken, bool):
+            raise StoreError("broken: yes or no")
+        if program is not None and not _printable(program, NAME):
+            raise StoreError("program: a program's name, exactly")
+        if words is not None and not _printable(words, SEARCH_WORDS):
+            raise StoreError("words: a text of 1 to %d bytes" % SEARCH_WORDS)
+        if unread is not None and unread not in FIELDS:
+            raise StoreError("not read: one of %s" % ", ".join(FIELDS))
+        given = {"rule": rule, "level": level, "techniques": technique, "program": program}
+        if unread is not None and given.get(unread) is not None:
+            raise StoreError("not read: a thing searched for as read and as not read at once")
+        lines_only = (rule, technique, level, broken, program, unread)
+        if kind in FINDING_KINDS and any(x is not None for x in lines_only):
+            raise StoreError("rule, technique, level, broken, program and not read are of the kept lines: a finding "
+                             "of the server's own holds none of them")
+        if kind in FINDING_KINDS:
+            source, rows = "findings", self._findings_searched(tenant, low, high, endpoint, kind, before)
+        else:
+            source, rows = "lines", self._lines_searched(tenant, since, until, endpoint, kind, rule, technique,
+                                                          level, broken, program, unread, before)
+        asked = SEARCH_ASKED if words is not None else limit + 1
+        needle = words.lower() if words is not None else None
+        found, read, last = [], 0, None
+        with self._read() as c:
+            result = c.execute(rows.limit(asked).execution_options(yield_per=FILL_BATCH))
+            try:
+                for row in result:
+                    read, last = read + 1, row
+                    if needle is None or needle in _summary(row, source).lower():
+                        found.append(self._line_row(row) if source == "lines" else dict(row._mapping))
+                        if len(found) > limit:
+                            break
+            finally:
+                result.close()
+        more = len(found) > limit
+        bounded = not more and needle is not None and read >= asked
+        found = found[:limit]
+        if more:
+            after = found[-1]["seq"]
+        else:
+            after = last.seq if bounded else None
+        when = None
+        if bounded:
+            when = last.received if source == "lines" else last.at
+        return {"source": source, "rows": found, "more": more, "read": read, "bounded": bounded, "reached": when,
+                "next": after}
+
+    def _lines_searched(self, tenant, since, until, endpoint, kind, rule, technique, level, broken, program, unread,
+                        before):
+        where = [EVENTS.c.tenant == tenant, EVENTS.c.received >= since, EVENTS.c.received < until]
+        if endpoint is not None:
+            where.append(EVENTS.c.endpoint_key == name_key(endpoint))
+        if kind is not None:
+            where.append(EVENTS.c.kind == kind)
+        if broken is not None:
+            where.append(EVENTS.c.broken.is_not(None) if broken else EVENTS.c.broken.is_(None))
+        if rule is not None:
+            where.append(EVENT_FIELDS.c.rule_id == rule)
+        if level is not None:
+            where.append(EVENT_FIELDS.c.level == level)
+        if program is not None:
+            where.append(EVENT_FIELDS.c.program == program)
+        if technique is not None:   # decision 3: a parent finds its sub-techniques
+            exact = EVENT_FIELDS.c.techniques.contains("," + technique + ",", autoescape=True)
+            where.append(exact if "." in technique else or_(
+                exact, EVENT_FIELDS.c.techniques.contains("," + technique + ".", autoescape=True)))
+        if unread is not None:
+            column = {"rule": EVENT_FIELDS.c.rule_id, "level": EVENT_FIELDS.c.level,
+                      "techniques": EVENT_FIELDS.c.techniques, "time": EVENT_FIELDS.c.engine_time,
+                      "program": EVENT_FIELDS.c.program}[unread]
+            where += [EVENT_FIELDS.c.seq.is_not(None), column.is_(None)]
+        if before is not None:
+            where.append(EVENTS.c.seq < before)
+        return self._lines_read().where(*where).order_by(EVENTS.c.seq.desc())
+
+    @staticmethod
+    def _findings_searched(tenant, low, high, endpoint, kind, before):
+        where = [FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high,
+                 FINDINGS.c.kind == kind]
+        if endpoint is not None:
+            where.append(FINDINGS.c.endpoint_key == name_key(endpoint))
+        if before is not None:
+            where.append(FINDINGS.c.seq < before)
+        return select(FINDINGS).where(*where).order_by(FINDINGS.c.seq.desc())
 
     # the administrators' record
 
@@ -4144,7 +4500,7 @@ class Store:
                     raise StoreError("a tenant is put once; nothing was put")
             else:
                 self._lock(c, tenant)
-            if table in ("events", "record", "findings"):
+            if table in ("events", "event_fields", "record", "findings"):
                 top = c.execute(select(func.max(t.c.seq)).where(t.c.tenant == tenant)).scalar() or 0
                 for row in rows:
                     if isinstance(row["seq"], bool) or not isinstance(row["seq"], int) or row["seq"] <= top:

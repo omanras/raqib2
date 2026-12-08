@@ -29,7 +29,8 @@ STYLESHEET = os.path.join(SERVER, "static", "console.css")
 HTTP, HTTPS = "http://console.example", "https://console.example"
 PASSWORD = "a long password of the tests"
 PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example", "/enrolment",
-         "/groups", "/group?id=" + "0" * 32, "/settings")   # ADR-0012: the groups, the group all, the settings
+         "/groups", "/group?id=" + "0" * 32, "/settings",   # ADR-0012: the groups, the group all, the settings
+         "/timeline?name=alpha-endpoint.example", "/search?hours=24&words=alpha")   # ADR-0016 (P5.1)
 FORM = re.compile(r'name="form" value="([^"]+)"')
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 LT, GT, QUOTE = chr(60), chr(62), chr(34)
@@ -891,7 +892,8 @@ def test_every_state_is_a_word_beside_its_colour():
                                           "HELD", "BEHIND", "REFUSED", "TAKING NONE",   # ADR-0012 decision 6
                                           "GROUP NOT KEPT",                             # and A-6
                                           "WATCHED", "NOT PROTECTED", "NOT WATCHED THERE",   # ADR-0014 E-4 (P4.4)
-                                          "NOT SAID"}
+                                          "NOT SAID",
+                                          "CLOCK JUMPED", "SERVER ABSENT"}   # ADR-0016 decision 2 (P5.1)
 
 
 def test_every_word_of_a_page_is_of_words_py():

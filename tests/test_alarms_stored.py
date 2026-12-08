@@ -242,7 +242,7 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6 and s.events(tenant) == held and s.output(tenant) is None
+        assert s.version == store.VERSION == 7 and s.events(tenant) == held and s.output(tenant) is None
         (run,) = [r for r in s.runs(tenant, name) if r["run"] == "old-run"]
         assert (run["count"], run["whole"], run["chain"]) == (3, None, None)
         got = send(s, tenant, name, "old-run", [lines[3]], start=3)

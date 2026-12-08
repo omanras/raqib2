@@ -4,6 +4,7 @@ RAQIB2_TEST_DATABASES names. None skips."""
 import ast
 import inspect
 import os
+import re
 import threading
 
 import pytest
@@ -110,7 +111,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6   # 6: ADR-0015 decision 7
+        assert s.version == store.VERSION == 7   # 7: ADR-0016 decisions 1 and 7
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -126,7 +127,7 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
-    steps, now = [], store.VERSION   # the database is made at this store's version (6: ADR-0015 decision 7)
+    steps, now = [], store.VERSION   # the database is made at this store's version (7: ADR-0016)
     monkeypatch.setattr(store, "VERSION", now + 2)
     monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
@@ -896,13 +897,18 @@ WALK = {
     "judging_ended": "the second's own finding", "output_findings": "the second's own findings the output sends",
     "console_finding": "the second's own finding of a start that fell back (ADR-0013)",
     "output_aside": "the second's own finding of events set aside",
+    # ADR-0016 decisions 2 to 4
+    "timeline": "the first's endpoint, asked by its name under the second, is not found; then the second's own",
+    "search_fleet": "none of the first's lines or findings, by its names, rules, techniques, programs or words; "
+                    "then the second's own",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
           "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key",
           "changed_by_another",   # ADR-0013 decision 9: words of the agent's, read; no database
-          "not_the_policys"}   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
+          "not_the_policys",   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
+          "taken", "techniques_of"}   # ADR-0016 decisions 1 and 6: what a line holds, read; no database
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -977,8 +983,12 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
-                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "7771", "7772",
-                               "7773", "7774", "7775", "7780"]
+                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched"]
+        # P5.1 item 7 (P4.6b Q-8): the first's counts are refused as numbers standing alone - never as four digits
+        # inside a longer word, which an identifier made at random (a run of hexadecimal digits) can hold by chance
+        # and a count of the second's never is
+        counts = [re.compile(r"(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % n)
+                  for n in ("7771", "7772", "7773", "7774", "7775", "7780")]
         walked = set()
 
         def walk(name, call):
@@ -989,6 +999,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                 got = exc
             text = repr(got)
             assert [m for m in marks if m in text] == [], (name, text)
+            assert [c.pattern for c in counts if c.search(text)] == [], (name, text)
             return got
 
         def reads():
@@ -1029,7 +1040,18 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                        b, "beta-endpoint.example")]),
                    "notices_unsaid": walk("notices_unsaid", lambda: [s.notices_unsaid(b, store.ALL), s.notices_unsaid(
                        b, alpha_group)]),
-                   "output_findings": walk("output_findings", lambda: s.output_findings(b))}
+                   "output_findings": walk("output_findings", lambda: s.output_findings(b)),
+                   # ADR-0016 decision 4: the first's endpoint by its name, its words, the server's kinds
+                   "timeline": walk("timeline", lambda: [s.timeline(b, a["endpoint"], fx.at(0), fx.at(59, 59)),
+                                                         s.timeline(b, "beta-endpoint.example", fx.at(0),
+                                                                    fx.at(59, 59))]),
+                   "search_fleet": walk("search_fleet", lambda: [
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59)),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), endpoint=a["endpoint"]),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), kind=store.GAP),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), words="alpha"),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), unread="rule")])}
+            assert got["timeline"][0] is None and all(r["rows"] == [] for r in got["search_fleet"][1:2])
             assert got["notices_said"][0] is None
             assert got["endpoint_policy"][0] is None and got["policy_worded"] is None
             assert got["group_list"][0]["id"] == store.ALL and [g["name"] for g in got["group_list"]] == ["all"]
@@ -1127,7 +1149,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] and full["run_count"] == 1
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]

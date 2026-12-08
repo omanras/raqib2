@@ -213,6 +213,10 @@ main { padding: 1rem 1.25rem 2rem; }
 .state-unprotected { color: var(--silent); background: var(--silent-bg); }
 .state-unwatched { color: var(--silent); background: var(--silent-bg); }
 .state-unsaid { color: var(--never); background: var(--never-bg); }
+/* ADR-0016: an endpoint's clock that ran back; the server's own absence (a blind time of every endpoint) */
+.state-jump { color: var(--never); background: var(--never-bg); }
+.state-absent { color: var(--silent); background: var(--silent-bg); }
+.span label, .searched label { display: inline-block; margin-right: 0.8em; }
 
 .sev { font-family: var(--mono); font-size: 0.85em; font-weight: 600; text-transform: uppercase; }
 .sev-high { color: var(--high); }

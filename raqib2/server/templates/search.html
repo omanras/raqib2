@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "parts.html" import five, span_form, server_findings %}
+{% block body %}
+<p class="aside">{{ w.SEARCH_INTRO }}</p>
+<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
+<form method="get" action="/search" class="searched">
+{{ span_form("/search", None, offered, hours, since, until, w) }}
+<label>{{ w.SEARCH_FIELDS["endpoint"] }} <input name="endpoint" value="{{ fields.get("endpoint", "") }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SEARCH_FIELDS["kind"] }} <select name="kind"><option value="">{{ w.SEARCH_ANY }}</option>
+<optgroup label="{{ w.SEARCH_KINDS_LINES }}">{% for k in kinds_lines %}<option value="{{ k }}"{% if fields.get("kind") == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</optgroup>
+<optgroup label="{{ w.SEARCH_KINDS_SERVER }}">{% for k in kinds_server %}<option value="{{ k }}"{% if fields.get("kind") == k %} selected{% endif %}>{{ w.finding_kind(k) }}</option>{% endfor %}</optgroup>
+</select></label>
+<label>{{ w.SEARCH_FIELDS["rule"] }} <input name="rule" value="{{ fields.get("rule", "") }}" maxlength="48" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SEARCH_FIELDS["technique"] }} <input name="technique" value="{{ fields.get("technique", "") }}" maxlength="9" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SEARCH_FIELDS["level"] }} <select name="level"><option value="">{{ w.SEARCH_ANY }}</option>{% for k in levels %}<option value="{{ k }}"{% if fields.get("level") == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label>
+<label>{{ w.SEARCH_FIELDS["broken"] }} <select name="broken"><option value="">{{ w.SEARCH_ANY }}</option>{% for k, label in w.SEARCH_BROKEN.items() %}<option value="{{ k }}"{% if fields.get("broken") == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>{{ w.SEARCH_FIELDS["program"] }} <input name="program" value="{{ fields.get("program", "") }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SEARCH_FIELDS["words"] }} <input name="words" value="{{ fields.get("words", "") }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SEARCH_FIELDS["unread"] }} <select name="unread"><option value="">{{ w.SEARCH_ANY }}</option>{% for k in unread %}<option value="{{ k }}"{% if fields.get("unread") == k %} selected{% endif %}>{{ w.UNREAD_FIELDS[k] }}</option>{% endfor %}</select></label>
+<button type="submit">{{ w.SEARCH_GO }}</button>
+</form>
+{% if got %}
+{% if span %}<p class="aside">{{ span }} {{ w.search_read(got.read) }}</p>{% endif %}
+{% if bounded %}<p class="notice alarm" role="alert">{{ bounded }}</p>{% endif %}
+{% if rows %}
+{% if got.source == "lines" %}
+<h2>{{ w.SEARCH_LINES }}</h2>
+<table class="events searched">
+<thead><tr>
+<th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.RECEIVED }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.KIND }}</th>
+<th scope="col">{{ w.TIME }}</th><th scope="col">{{ w.RULE }}</th><th scope="col">{{ w.LEVEL }}</th><th scope="col">{{ w.TECHNIQUES }}</th><th scope="col">{{ w.PROGRAM }}</th>
+<th scope="col">{{ w.SUMMARY }}</th>
+</tr></thead>
+<tbody>
+{% for r in rows %}
+<tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
+<td class="num">{{ r.seq }}</td>
+<td class="time">{{ r.received }}</td>
+<td><a href="{{ r.timeline }}">{{ r.endpoint }}</a></td>
+<td>{{ r.kind }}{% if r.alarm %} <span class="state state-alarm">{{ w.STATES["alarm"] }}</span>{% endif %}{% if r.broken %} <span class="state state-break">{{ w.STATES["break"] }}</span> <span class="why">{{ r.why }}</span>{% endif %}</td>
+{{ five(r, w) }}
+<td class="text">{{ r.summary }}{% if r.line %}<div class="raw"><span class="label">{{ w.LINE }}</span> <code>{{ r.line }}</code></div>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<h2>{{ w.SEARCH_FINDINGS }}</h2>
+{{ server_findings(rows, w, True) }}
+{% endif %}
+{% else %}
+<p class="notice calm">{{ w.SEARCH_NONE }}</p>
+{% endif %}
+{% if next %}<p class="pager"><a href="{{ next }}">{{ w.NEXT }}</a></p>{% endif %}
+{% endif %}
+{% endblock %}

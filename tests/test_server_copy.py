@@ -89,6 +89,7 @@ AGREED = [
     "policy_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "places_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0014
     "notices_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0015
+    "event_fields: 14 rows copied; the source holds 14, the target 14; compared by count: the same",   # ADR-0016
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -119,7 +120,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
-                        "notices_said; "
+                        "notices_said, event_fields; "
                         "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)

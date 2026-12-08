@@ -430,6 +430,39 @@ engine's own file; a file collected later is set against each run's count and ch
 The server asks glibc 2.34 or later (its `cryptography` wheels); `install-server.sh` refuses an older one, or
 another C library, in words, before it writes anything.
 
+## Investigation: an endpoint's timeline, the search, ATT&CK as declared (ADR-0016, P5.1)
+
+The store's seventh form takes five things out of each kept line, in the act that keeps it, by the engine's own form
+and nothing else: the rule's id, the level, the techniques, the engine's own time and the program's name. A thing a
+line does not hold in that form is kept as not read and shown as "not read from the line", never as empty; the line
+stays the evidence. Opening a store held before fills its lines once, tenant by tenant, in bounded batches, in the one
+step that moves its version. A copy carries what was read, as held.
+
+Each endpoint's page leads to its timeline: one list, newest first, in the order the server received, over a span of
+at most seven days (the last day by default) - the kept lines with the server's time and the engine's, the server's
+own findings of the endpoint, the server's absences, each run as begun with how many lines were counted and not kept
+(they are on the endpoint), and the times the endpoint was not heard, as rows of their own. An engine's time that
+runs back inside its run is shown as a jump of the endpoint's clock. Each source gives at most a thousand rows; where
+one reaches its bound the page says which, and to narrow the span. The administrators' acts are in the record alone.
+It is a timeline of an endpoint, not of a person.
+
+The Search page takes a span (at most 31 days) and fixed fields, each optional and exact: an endpoint's name, a kind
+(a kept line's, or one of the server's own findings), a rule, a technique (a parent finds its sub-techniques), a
+level, a break or none, a program, a thing not read from the line, and words a summary holds (at most 200 bytes,
+whatever their case, looked for in the line's summary as read at the search). Every value is a bound parameter; a
+value that does not fit is refused in words that do not say it back. A page shows at most 200 rows; with words the
+database is asked for at most 10000, and a search that met that bound says so and how far back it read.
+
+Techniques are shown as the endpoint's own engine declared them in its finding; the console keeps no table of its own.
+A technique is what a finding is consistent with, never that it happened; a rule added from the console declares none,
+and a finding of the server's own is a finding of sight.
+
+Analysts, auditors and administrators read both, and a provider's operator only inside the one customer entered. Each
+opening of a timeline and each search writes one line in the organisation's administrators' record - who, which
+endpoint or which fields, the span, how many rows were shown; never the rows and never the words searched for. A next
+page of a search, sealed by the console at its opening, writes none. Reading the Endpoint and Findings pages is not yet
+recorded so, and those pages say it. Removing what is held (retention) is designed and not built: everything is kept.
+
 ## The output to Splunk (ADR-0011, with its Amendment A)
 
 An organisation's administrator sets, on the console's Output page, one output to a Splunk HTTP event collector of

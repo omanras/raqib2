@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "parts.html" import events, server_findings, policy_state, guard %}
 {% block body %}
+<p class="pager"><a href="{{ timeline }}">{{ w.TIMELINE_OPEN }}</a></p>
+<p class="aside">{{ w.READ_NOT_RECORDED }}</p>
 <section class="pair">
 <div class="card">
 <h2>{{ w.SAID }}</h2>

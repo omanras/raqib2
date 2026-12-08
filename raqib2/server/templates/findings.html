@@ -5,6 +5,7 @@
 <p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
 {% endif %}
 <p class="aside">{{ w.findings_intro(kinds) }}</p>
+<p class="aside">{{ w.READ_NOT_RECORDED }}</p>
 <h2>{{ w.SERVER_FINDINGS }}</h2>
 <p class="aside">{{ w.server_findings_count(count.findings, count.alarms) }}</p>
 {% if server %}

@@ -77,7 +77,7 @@ def test_the_schema_moves_from_3_to_4_without_loss_and_every_endpoint_is_then_in
     with pytest.raises(store.StoreError, match="older than this store's"):
         store.open_source(url)
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6
+        assert s.version == store.VERSION == 7
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         (everyone,) = s.group_list(a["tenant"])
         assert (everyone["id"], everyone["name"], everyone["endpoints"], everyone["word"]) == (

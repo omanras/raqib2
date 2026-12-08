@@ -2,7 +2,8 @@
 
 It copies an installation's store into an empty database: table by table in a fixed order (store.ORDER: accounts
 with their tenant; the counts of the agents' runs, their chain values and the heads of the engine's runs, so that
-an agent is answered its true count and nothing counted is counted again - ADR-0009 C-1; not sessions, sign-in
+an agent is answered its true count and nothing counted is counted again - ADR-0009 C-1; the five things read from
+each kept line, as held, compared by count as the lines are - ADR-0016 decision 1; not sessions, sign-in
 attempts or a first-run code, and it says so in a line - ADR-0003 A-4), in bounded batches. The source must be still, and the copy says so at its start; it never writes to the source
 (store.open_source). The target is marked as being copied into from its making (store.open_empty), so that no
 other opening takes it, and the mark is taken away only at an end that agrees (store.copied).
