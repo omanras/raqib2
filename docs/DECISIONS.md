@@ -147,6 +147,20 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   rules that judge are seen, switched and added there, and reach the endpoints from there. MUST NOT TOUCH: a
   rule set from the console judges and tells; it gives no power to act (D-1).
 
+## 2026-12-08 - reports: the organisation's own time; the provider's report (the commander's word)
+
+- **D-21 An organisation's days are in its own time.** "Add an option at the installation and in the settings to
+  choose the time": the days of a report are the organisation's own days, not UTC's. The zone is chosen when the
+  store is made and changed from the console's Settings (D-20). What is kept stays in the server's one time
+  (T-21); the zone decides where a day, a week and a month begin, and is said on every report.
+- **D-22 A provider's report across its customers, built now.** "Required: build it as is customary - statistics
+  by day, by week, by month, or over a period of time." The provider's operators get statistics across the
+  customers without waiting for each customer's storage of its own (D-10). The spans are the customary ones, for
+  every report: daily, weekly, monthly, or a period chosen. MUST NOT TOUCH: D-2 and D-10 - a provider's report
+  holds counts of each customer and nothing of a customer's content, and no read joins two customers.
+- **Not now.** "Not important now": reports made on a schedule and sent to those who do not open a console.
+  Nothing of it is built until his word.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

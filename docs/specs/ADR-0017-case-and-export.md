@@ -128,3 +128,25 @@ what follows; its fixes are read with the next task's review. GitHub is not runn
 - A-9 (the builder's questions). Q-1: the export's finding is no alarm: confirmed. Q-2: the page after an act is
   a reading; the list is not. Q-3, Q-4: confirmed. Q-5: an adding refused whole: confirmed; an absence may be in
   a case. Q-6: one bound for the three readings: confirmed.
+
+## Amendment B (the Table, 2026-12-08) - P5.2b landed
+
+- B-0 (what was read). The gate here, as root, both ways, at P5.2b's commit: 1441 passed (SQLite) and 1599
+  (PostgreSQL); the engine's own 4864 passed, 112 skipped. Nothing on GitHub (ADR-0015 D-0).
+- B-1 (measured by the Table: the move, on stores an older number made). Run here on Linux: stores made by
+  0.21.0's own code (the fifth form, SQLite) and by 0.22.0's (the sixth, SQLite and PostgreSQL), each holding
+  one organisation and no line. On each, this branch's server refused to run, named the command and changed
+  nothing; the command's check ended with its code for an older store; the move said each step and that it
+  cannot be undone, and ended with the store at the eighth form; the server then started and stayed up. Not
+  measured: a store that holds lines - the filling of the seventh form on what an older number truly kept; the
+  installer's road on a real machine with its service; a large tenant.
+- B-2 (the fixes are read once more). P5.2b was not reviewed by itself. The next task's reviewer reads: the
+  command that moves a store and what it refuses; the installer's order - the form learned before anything is
+  replaced, the service stopped, the move, and what is left where it fails; the server's run on an older store;
+  the verifier's four codes and its words of what was not checked; an absence's hold and the quiet word; a
+  seal's end; the entry's path judged for a link.
+- B-3 (the builder's questions of P5.2b). Q-1: the name stands. Run by hand, the move asks nothing, and a move
+  that cannot be undone should not rest on words read too late: the command moves a store only where it is given
+  a flag that says the move cannot be undone; without it, it says what it would do and changes nothing. The
+  installer gives the flag. Built in the next task. Q-2: the installer stops the service before the move and
+  leaves it stopped where the move fails: confirmed. Q-3, Q-4, Q-5: confirmed.
