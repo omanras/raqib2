@@ -47,6 +47,9 @@ def source(tmp_path, name="source.db"):
                    runs=[(filled[0]["endpoint"], "alpha-sending")])
         s.case_note(tenant, number, "alpha note", fx.at(49), who, lambda n, d: "alpha act noted")
         s.case_exported(tenant, number, 1, fx.at(49), who, "alpha act exported", "alpha exported", "a1" * 32, 99)
+        # ADR-0018 decisions 6 and 11: the organisation's own time and the provider's - carried whole
+        s.tenant_time_set(tenant, "Asia/Muscat", 6, fx.at(50), (who, "alpha act time"))
+        s.provider_time_set("Europe/London", 2, fx.at(50), "op", "provider time")
     return at, filled
 
 
@@ -80,7 +83,7 @@ AGREED = [
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 18 rows copied; the source holds 18, the target 18; every row compared whole: the same",
+    "record: 19 rows copied; the source holds 19, the target 19; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 6 rows copied; the source holds 6, the target 6; every row compared whole: the same",
@@ -100,12 +103,15 @@ AGREED = [
     "case_items: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
     "case_notes: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "case_acts: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
+    "tenant_time: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0018
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
-    "installation_record (the installation's own): 0 rows copied; the source holds 0, the target 0; every row "
+    "installation_record (the installation's own): 1 rows copied; the source holds 1, the target 1; every row "
     "compared whole: the same",
+    "provider_time (the installation's own): 1 rows copied; the source holds 1, the target 1; every row compared "
+    "whole: the same",
     "outputs to a collector: each arrives off, its marks at the copy's now - two consoles never send the same "
     "events; it is turned on again on the console that is to send (ADR-0011 A-7)",
     "heads: 3 runs; each run's head worked out again from the bytes the target holds is the source's: 3; not: 0",
@@ -130,7 +136,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
-                        "notices_said, event_fields, cases, case_items, case_notes, case_acts; "
+                        "notices_said, event_fields, cases, case_items, case_notes, case_acts, tenant_time; "
                         "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
@@ -359,7 +365,7 @@ def test_the_installation_s_own_tables_are_copied_and_no_open_code_with_them(tmp
     target = fx.sqlite_url(tmp_path, "target.db")
     code, lines = run(at, target)
     assert code == 0, lines
-    for table, count in (("provider", 1), ("operators", 2), ("installation_record", 1)):
+    for table, count in (("provider", 1), ("operators", 2), ("installation_record", 2), ("provider_time", 1)):
         assert ("%s (the installation's own): %d rows copied; the source holds %d, the target %d; every row compared "
                 "whole: the same" % (table, count, count, count)) in lines
     assert [line for line in lines if line.startswith("the provider's first operator's code: open in the source, "
@@ -370,7 +376,7 @@ def test_the_installation_s_own_tables_are_copied_and_no_open_code_with_them(tmp
         assert [o["name"] for o in t.operators()] == ["op-one", "op-two"]
         assert t.provider("44" * 32) == {"open": False, "same": False}
         assert t.customer_code(gamma) is None and t.installation_record_check() == []
-        assert [r["what"] for r in t.installation_record()] == ["an act of the installation"]
+        assert [r["what"] for r in t.installation_record()] == ["provider time", "an act of the installation"]
 
 
 def test_a_key_of_two_columns_is_paged_by_plain_comparisons_and_no_row_value_comparison():

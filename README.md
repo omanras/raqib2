@@ -498,6 +498,10 @@ changes a store's form: on an older store it refuses, in words that name that co
 commands and `raqib2 db copy` (a copy's source is moved first). `server init --unless-made` takes an older store as a
 store that is made.
 
+ADR-0017 B-3: run by hand, the move asks nothing, and a move that cannot be undone does not rest on words read too late:
+`raqib2 server upgrade-store` moves a store only where it is given `--cannot-be-undone`; without it, it names the
+database, says each step it would make and that nothing was changed, and ends 3. install-server.sh gives the flag.
+
 install-server.sh runs that road. Before it replaces anything it reads the store's form with the new code (`--check`,
 by the service's own user); it refuses a store the new number cannot take, with nothing replaced. Where the store is
 older it stops raqib2-server.service, keeps the code before aside, puts the new code in place, and runs the move
@@ -549,6 +553,57 @@ posted body, never an address, and its seal ends an hour after its opening (ADR-
 bounds): the export's time and bytes, in docs/review/2026-12-08-P5.2-questions.md. Not measured: another system's own
 unzip; other databases; a case over millions of rows. Later: the agent's run kept with each line; an export by an API
 token; a second administrator for the heaviest exports.
+
+## General reports, with statistics; an organisation's own time (ADR-0018, D-14, D-21, D-22, P6.1)
+
+The Reports page holds six reports, fixed: the fleet's sight; alarms kept by rule, by level, by technique as declared
+(declared none and not read are rows of their own) and by program; the same by endpoint and by the group each endpoint
+is in now (said as now); protected places - reaches by endpoint and by rule, and places by state as each endpoint last
+said them, never a label; the administrators' acts by kind, from one fixed table of the record's own words (a line of no
+known form is counted as other, never dropped), with whether the record's chain over the span is whole; and notices to
+persons (the totals each endpoint last said since its service began - not of the span, said so) with the cases made,
+made anew, closed, exported and the exports refused. A span is a first and a last day of the organisation's own
+calendar, cut by day (at most 92 days), by week, by month, or as one period (at most 366 days); a piece not over is
+marked so, and a day the clocks change is said with its hours. Every row of time carries its sight: the server's blind
+minutes (each absence with the hold after it), the minutes past the timer's last pass, and the endpoints silent for part
+of it with their silent minutes; a row that counts nothing over a time not wholly seen says so, never nothing alone. A
+heartbeat is not kept, so an endpoint not judged silent is not shown as heard. Before anything is counted the span is
+measured on the store's indexes: past a million kept lines, or two hundred thousand findings or record lines, it is
+refused in words to narrow it. A table shows at most two hundred rows by count and then name, and one row of the
+others with their number and their sum. Two reports are made at once at most. Every read is the seat's tenant's alone.
+
+Administrators, analysts and auditors read reports, and a provider's operator inside the customer entered. A report is
+shown, or taken as one file: comma-separated, UTF-8, every cell quoted, made in memory and given once, never written to
+the server's disk; its head says the report, the organisation, the span, the zone its days were cut by, when and by whom
+it was made, and the sight over the span. A cell that would begin a formula is given a leading `'`, and controls and the
+characters that reorder what is read are replaced by U+FFFD; the head says how many of each. Opening a report and
+taking its file each write one line of the record - who, the kind, the span, the rows - under the hour's bound of
+readings; a span refused at its bound is a line too. A report by endpoint or by program is knowledge of a person's
+doings (T-16): allowed, recorded, and the page says so. Nothing is scheduled, mailed or sent.
+
+An organisation's own time is its zone, by its name in the common list (Asia/Muscat), and the day its week begins:
+`raqib2 server init --zone ZONE --week-start DAY` and install-server.sh's `--zone`, `--week-start` give it when the store
+is made (UTC and Monday where none is given); its administrator changes it on the Settings page, a recorded act. The
+zone is read by the standard library's zoneinfo from the system's own data: a zone the server does not know is refused
+in words, and on a system with no data of zones only UTC is taken (on Debian and Ubuntu that data is the package
+tzdata). What is kept stays in the server's one time; the zone decides only where a report's day, week and month
+begin, and every report says it. Every other page still speaks UTC (not in this task).
+
+The provider's report (/provider/reports, the operators' alone) has one row for each customer, counts alone - endpoints
+enrolled, alarms kept by level, endpoints silent and their silent minutes, the server's blind minutes, gaps and breaks,
+cases made and exported, the administrators' acts - over a day, a week, a month or a period of the provider's own days
+(its zone set on that page, or by `server init --provider --zone`). Each customer is read inside its own, one after
+another; no read joins two customers, and until each customer's storage is its own (D-10) they are read from the one
+store. A customer that could not be read, or whose span was past its bound, is a row that says so; at most two hundred
+customers are shown, the others in one row, not read. Each making is a line of the installation's record, and in each
+customer's own record one line a day of each operator.
+
+The store's ninth form adds the indexes by time the reports read by (the server's findings, the runs, the record, a
+case's acts) and the tables of each organisation's own time and the provider's; `raqib2 server upgrade-store
+--cannot-be-undone` moves an older store to it, nothing held changed. Measured here on SQLite and PostgreSQL at a
+hundred thousand kept lines of one tenant (tests/measure_report.py): the time of each report, of a refusal at the bound
+and of the ninth form's step, in docs/review/2026-12-08-P6.1-questions.md. Not measured: other databases; millions of
+lines; reports beside heavy taking-in; what the new indexes cost a write. GitHub's run waits (ADR-0015 D-0).
 
 ## The output to Splunk (ADR-0011, with its Amendment A)
 

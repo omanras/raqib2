@@ -145,7 +145,8 @@ def test_init_makes_the_store_and_the_organisation_and_prints_the_code_once_kept
     assert cli.main(["server", "init", "--db", at, "--organisation", "Alpha organisation"]) == 0
     out = capsys.readouterr().out.splitlines()
     code = out[-1]
-    assert len(out) == 3 and web.TOKEN.match(code) and "NAME@alpha-organisation" in out[0]   # ADR-0008
+    assert len(out) == 4 and web.TOKEN.match(code) and "NAME@alpha-organisation" in out[0]   # ADR-0008
+    assert "the organisation's own time: the zone UTC, its week beginning on monday" in out[1]   # ADR-0018
     with open(str(tmp_path / "store.db"), "rb") as handle:
         held = handle.read()
     assert code.encode("ascii") not in held and store.digest_of(code).encode("ascii") in held
@@ -739,7 +740,11 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "installation_record_add": {"first_run_page", "sign_in", "sign_in_code", "sign_out", "second_factor",
                                     "provider_page", "say_unopened", "installation_line", "installation_alarm"},
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
+        # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
+        "provider_time": {"provider_report_asked", "provider_report_values"},
+        "provider_time_set": {"provider_reports"},
     }
+    may["installation_record_add"] = may["installation_record_add"] | {"provider_report_asked"}
     assert set(may) <= set(store.INSTALLATION)
     for function, _owner, method, first in calls:
         assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",
@@ -761,6 +766,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         elif function in ("installation_line", "installation_alarm", "endpoints_counted"):   # ADR-0013: the one
             assert (method, first) in {("record_add", "alone"), ("console_finding", "alone"),   # organisation's, or
                                        ("alarms", "alone"), ("alarms", "customer")}, (function, method)   # each's own
+        elif function == "provider_report_asked" and first == "customer":   # ADR-0018 decision 6: T-7, a line a
+            assert method == "record_daily", (function, method)               # day in each customer read
         elif function == "provider_page" and first == "new":
             assert method == "record_add", (function, method)
         else:

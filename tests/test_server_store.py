@@ -111,7 +111,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 8   # 8: ADR-0017 decision 1
+        assert s.version == store.VERSION == 9   # 9: ADR-0018 decisions 9 and 11
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -537,7 +537,9 @@ def test_the_record_is_chained_as_events_are_and_only_added_to(url):
         assert [n for n in public if "record" in n] == ["installation_record", "installation_record_add",
                                                         "installation_record_check", "record", "record_add",
                                                         "record_check",   # ADR-0008 A-7: the installation's own
-                                                        "record_reading"]   # ADR-0016 A-7: added to, bounded
+                                                        "record_daily",   # ADR-0018 decision 6: once a day
+                                                        "record_reading",   # ADR-0016 A-7: added to, bounded
+                                                        "report_record"]   # ADR-0018 decision 2 (e): read
         with pytest.raises(store.StoreError, match="only into a store opened empty"):
             s.copy_put(tenant, "record", [])
 
@@ -645,6 +647,10 @@ def writers(r, tenant, filled, other):
         "case_exported": lambda: r.case_exported(tenant, 1, 1, fx.at(0), "admin", "exported", "exported", "ab" * 32,
                                                  1),
         "case_refused": lambda: r.case_refused(tenant, 1, fx.at(0), "admin", "refused"),
+        # ADR-0018 decisions 6 and 11
+        "tenant_time_set": lambda: r.tenant_time_set(tenant, "UTC", 0, fx.at(0), ("admin", "act")),
+        "provider_time_set": lambda: r.provider_time_set("UTC", 0, fx.at(0), "op", "act"),
+        "record_daily": lambda: r.record_daily(tenant, "op", "act read", fx.at(0), "act"),
     }
 
 
@@ -834,7 +840,8 @@ def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_t
         assert [c.name for c in table.primary_key.columns][0] == "tenant", table.name
     assert set(store.UNTENANTED) == {"raqib2_schema", "raqib2_attempts", "raqib2_operators",
                                      "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
-                                     "raqib2_installation_record"}   # ADR-0008: the installation's
+                                     "raqib2_installation_record",   # ADR-0008: the installation's
+                                     "raqib2_provider_time"}   # ADR-0018 decision 6: the provider's own time
     assert [c.name for c in store.ATTEMPTS.columns] == ["key", "failed", "last"]   # digests alone
 
 
@@ -963,6 +970,18 @@ WALK = {
     "case_anew": "the first's case, made anew under the second, is not held",
     "case_exported": "the first's case, under the second, is not held", "case_refused": "the first's, not held",
     "findings_check": "the second's own findings' chain",
+    # ADR-0018 decisions 5, 6 and 11: every report's read under the second counts nothing of the first's
+    "tenant_time": "the second's own time: UTC and Monday where it set none, whatever the first set",
+    "tenant_time_set": "the second's own time, its line in its own record; the first's unchanged",
+    "provider_time": "the installation's: the provider's own time, of no customer",
+    "provider_time_set": "the installation's: the provider's own time, its line in the installation's record",
+    "report_measure": "the second's own lines, findings and record counted: none of the first's",
+    "report_cut": "the second's own counts in each piece: none of the first's",
+    "report_grouped": "the second's own rules, levels, programs, endpoints: none of the first's names",
+    "report_sight": "the second's own silences and absences: none of the first's",
+    "report_fleet": "the second's own endpoints, groups, places and notices: none of the first's",
+    "report_record": "the second's own record's words: none of the first's lines",
+    "record_daily": "the second's own record: the first's line of the same who and kind is not counted",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -986,7 +1005,7 @@ def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_bes
                                   "operator_code_add", "operator_code_open", "operator_code_take",
                                   "installation_record_add", "installation_record", "installation_record_check",
                                   "operator_codes", "operator_code_withdraw", "operator_leave",
-                                  "operator_enter_one")
+                                  "operator_enter_one", "provider_time", "provider_time_set")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
     assert untenanted - {"copy_own_rows", "copy_own_put", "copy_entered"} == set(store.INSTALLATION) - {
@@ -1043,6 +1062,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.case_exported(first, case_one, 1, fx.at(46), who, "alpha act exported", "alpha exported", "a1" * 32, 77)
         s.case_close(first, case_one, fx.at(46), who, "alpha act closed")
         s.case_anew(first, case_one, "alpha case anew", fx.at(46), who, lambda n: "alpha act anew")
+        s.tenant_time_set(first, "Asia/Muscat", 6, fx.at(46), (who, "alpha act time"))   # ADR-0018 decision 11
+        s.record_add(first, "op@provider", "the provider read alpha", fx.at(46))   # ADR-0018 decision 6
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -1241,7 +1262,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] and (
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0] and (
             full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
@@ -1387,5 +1408,28 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("case_anew", lambda: s.case_anew(b, 1, "beta anew", fx.at(59, 59), "b", lambda n: "beta anew")) == 2
         assert walk("findings_check", lambda: s.findings_check(b)) == []
         assert [c["number"] for c in walk("cases", lambda: s.cases(b))] == [2, 1]
+        # ADR-0018: every report's read under the second - nothing of the first's, by its names or its counts
+        assert walk("tenant_time", lambda: s.tenant_time(b)) == {"zone": "UTC", "week": 0, "at": None, "by": None}
+        low, high = store.millis(fx.at(0, 0)) - store.DAY, store.millis(fx.at(0, 0)) + store.DAY
+        measured = walk("report_measure", lambda: s.report_measure(b, low, high))
+        assert measured["lines"] == len(s.events(b)) and measured["record"] == len(s.record(b, limit=store.BATCH))
+        assert walk("report_cut", lambda: s.report_cut(b, "breaks", [low, high])) == [0]
+        assert walk("report_cut", lambda: s.report_cut(b, "acts", [low, high], kind="made")) == [1]
+        assert {k for k, _n, _c in walk("report_grouped", lambda: s.report_grouped(b, "endpoint", low, high))} <= {
+            store.name_key("beta-endpoint.example")}
+        assert walk("report_grouped", lambda: s.report_grouped(b, "program", low, high)) is not None
+        sight = walk("report_sight", lambda: s.report_sight(b, low, high))
+        assert all(r["endpoint_key"] != store.name_key(a["endpoint"]) for r in sight["silences"])
+        fleet = walk("report_fleet", lambda: s.report_fleet(b))
+        assert [e["name"] for e in fleet["endpoints"]] == ["beta-endpoint.example"] and fleet["places"] == {}
+        assert [r["what"] for r in walk("report_record", lambda: s.report_record(b, low, high))][:2] == [
+            "beta act", "beta reading"]
+        assert walk("record_daily", lambda: s.record_daily(b, "op@provider", "the provider read beta", fx.at(59, 59),
+                                                           "the provider read ")) is True
+        assert s.record_daily(b, "op@provider", "the provider read beta", fx.at(59, 59), "the provider read ") is False
+        walk("tenant_time_set", lambda: s.tenant_time_set(b, "Europe/London", 6, fx.at(59, 59), ("b", "beta time")))
+        assert s.tenant_time(first)["zone"] == "Asia/Muscat" and s.tenant_time(b)["week"] == 6
+        walk("provider_time_set", lambda: s.provider_time_set("Europe/London", 2, fx.at(59, 59), "op", "time set"))
+        assert walk("provider_time", lambda: s.provider_time())["week"] == 2
         assert walked == set(WALK)
         assert mine(first) == before

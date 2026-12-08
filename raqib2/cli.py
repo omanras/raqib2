@@ -37,6 +37,8 @@ END_CODE = 75               # ADR-0013 decision 7: the service ended itself, for
 LISTEN = "127.0.0.1:8443"   # decision 2: the loopback address, where no certificate is given
 CODE_BYTES = 24             # the first run's one-time code: 192 random bits
 CHECK_OLDER, CHECK_NONE = 3, 4   # ADR-0017 A-1: `server upgrade-store --check`'s words for the installer, as codes
+UNDONE = "--cannot-be-undone"   # ADR-0017 B-3: the flag without which the move changes nothing
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")   # ADR-0018 decision 11
 
 
 def parser():
@@ -85,6 +87,12 @@ def parser():
     init.add_argument("--provider", action="store_true",
                       help="a provider's installation: a second one-time code, for the provider's first operator, "
                            "who signs in as NAME@provider and has the master page of all its customers")
+    init.add_argument("--zone", metavar="ZONE",
+                      help="the organisation's own time zone, by its name in the common list, as Asia/Muscat: where "
+                           "its reports' days, weeks and months begin (ADR-0018; default UTC); the provider's too, "
+                           "with --provider. What is kept stays in the server's one time")
+    init.add_argument("--week-start", metavar="DAY", choices=WEEKDAYS,
+                      help="the day its week begins: %s (default monday)" % ", ".join(WEEKDAYS))
     run = server_commands.add_parser(
         "run", help="serve the console",
         description="Serve the console. Without a certificate it listens on a loopback address alone; it "
@@ -151,11 +159,16 @@ def parser():
                     "that holds no store. It ends 0 where the store is of this number's form (moved, or already), 1 "
                     "where a step failed (the steps before it are kept; that one left nothing), 2 where it was "
                     "refused. --check reads the form and changes nothing: 0 this number's form, %d older (to be "
-                    "moved), %d no store (to be made by server init), 2 refused." % (CHECK_OLDER, CHECK_NONE))
+                    "moved), %d no store (to be made by server init), 2 refused. ADR-0017 B-3: it moves a store only "
+                    "where %s is given; without it, it says what it would do, changes nothing and ends %d." % (
+                        CHECK_OLDER, CHECK_NONE, UNDONE, CHECK_OLDER))
     upgrade.add_argument("--db", metavar="URL", help="the store (default: the variable %s)" % DB_VARIABLE)
     upgrade.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL (- : the "
                                                            "input)")
     upgrade.add_argument("--check", action="store_true", help="read the store's form and change nothing")
+    upgrade.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
+                         help="ADR-0017 B-3: move it, knowing that the move cannot be undone; without this flag it "
+                              "says what it would do and changes nothing (code %d)" % CHECK_OLDER)
     agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
                                 description="The endpoint's agent: it sends the engine's own lines to the console.")
     agent_commands = agent.add_subparsers(dest="agent_command", metavar="COMMAND")
@@ -381,7 +394,17 @@ def server_init(args):
             if args.suffix is not None or args.provider:
                 print("raqib2 server init: --suffix and --provider are taken only when the store is made: the store "
                       "keeps the suffix and the provider it was made with")
+            if args.zone is not None or args.week_start is not None:   # ADR-0018 decision 11
+                print("raqib2 server init: --zone and --week-start are taken only when the store is made: the "
+                      "organisation's own time is changed on the console's Settings page")
             return 0
+    zone = args.zone if args.zone is not None else store.ZONE_UTC   # ADR-0018 decision 11: judged before anything
+    week = WEEKDAYS.index(args.week_start) if args.week_start is not None else store.WEEK_MONDAY   # is made
+    try:
+        store._zone(zone)
+    except store.StoreError as exc:
+        print("raqib2 server init: refused: %s; nothing was made" % exc, file=sys.stderr)
+        return 2
     try:
         s = store.make(args.db)
     except store.StoreError as exc:
@@ -389,11 +412,18 @@ def server_init(args):
         return 2
     code, second = secrets.token_urlsafe(CODE_BYTES), secrets.token_urlsafe(CODE_BYTES)
     try:
+        from raqib2.server import words
         tenant = store.new_tenant_id()
         s.tenant_add(tenant, args.organisation, web.now(), code=store.digest_of(code), suffix=args.suffix)
         suffix = s.tenant(tenant)["suffix"]
+        if args.zone is not None or args.week_start is not None:   # a recorded act, as the server's command
+            s.tenant_time_set(tenant, zone, week, web.now(), (words.SERVER_COMMAND, words.record_server_command(
+                words.record_time_set(zone, week))))
         if args.provider:
             s.provider_add(store.digest_of(second), web.now())
+            if args.zone is not None or args.week_start is not None:
+                s.provider_time_set(zone, week, web.now(), words.SERVER_COMMAND, words.record_server_command(
+                    words.record_provider_time(zone, week)))
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s (nothing of it can be used: give an empty database again)" % exc,
               file=sys.stderr)
@@ -407,6 +437,8 @@ def server_init(args):
               "made on the console's first-run page with this one-time code - shown once, kept nowhere but as its "
               "digest:" % store.PROVIDER_SUFFIX)
         print(second)
+    print("raqib2 server init: the organisation's own time: the zone %s, its week beginning on %s - where its "
+          "reports' days begin; what is kept stays in the server's one time (ADR-0018)" % (zone, WEEKDAYS[week]))
     print("raqib2 server init: the store is made, and holds the organisation. Its first administrator is made on "
           "the console's first-run page with this one-time code - shown once, kept nowhere but as its digest:")
     print(code)
@@ -624,6 +656,15 @@ def server_upgrade_store(args):
     if args.check:
         print("%s: %s holds a store of the form %d, older than this number's (%d): it is to be moved forward by %s, "
               "which cannot be undone; nothing was changed" % (me, where, found, store.VERSION, store.MOVE_COMMAND))
+        return CHECK_OLDER
+    if not args.cannot_be_undone:   # ADR-0017 B-3: a move that cannot be undone rests on a flag, not on words read late
+        print("%s: %s holds a store of the form %d; this number (raqib2 %s) works on the form %d. It would be moved "
+              "forward by these steps:" % (me, where, found, __version__, store.VERSION))
+        for step in range(found, store.VERSION):
+            print("%s: would move the form %d to %d: %s" % (me, step, step + 1, store.STEP_SAID.get(step, "made")))
+        print("%s: nothing was changed. The move cannot be undone: raqib2 of the number before will not open the store "
+              "again, and a backup of the database taken before it is the only way back. To move it, take that backup "
+              "and give %s %s" % (me, store.MOVE_COMMAND, UNDONE))
         return CHECK_OLDER
     print("%s: %s holds a store of the form %d; this number (raqib2 %s) works on the form %d. The move cannot be "
           "undone: raqib2 of the number before will not open the store again, and a backup of the database taken "

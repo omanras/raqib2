@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "report_tables.html" import tables %}
+{% block body %}
+<p class="aside">{{ w.REPORTS_INTRO }}</p>
+<p class="aside">{{ w.time_said(time.zone, time.week, time.at, time.by) }} {{ w.REPORT_OTHER_PAGES }}</p>
+<p class="aside">{{ w.REPORTS_WHAT_NOT }}</p>
+<p class="aside">{{ w.REPORTS_RECORDED }} {{ w.REPORT_PERSON }} {{ w.REPORT_NOT_SENT }}</p>
+<form method="get" action="{{ action }}" class="span">
+<label>{{ w.REPORT_KIND }} <select name="kind">{% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ w.REPORT_KINDS[k] }}</option>{% endfor %}</select></label>
+<label>{{ w.REPORT_GRAIN }} <select name="grain">{% for g in grains %}<option value="{{ g }}"{% if g == grain %} selected{% endif %}>{{ w.REPORT_GRAINS[g] }}</option>{% endfor %}</select></label>
+<label>{{ w.REPORT_FIRST }} <input name="first" value="{{ first }}" maxlength="10" placeholder="{{ w.REPORT_DAYS_FORM }}"></label>
+<label>{{ w.REPORT_LAST }} <input name="last" value="{{ last }}" maxlength="10" placeholder="{{ w.REPORT_DAYS_FORM }}"></label>
+<button type="submit">{{ w.REPORT_SHOW }}</button>
+</form>
+{% if got %}
+<form method="post" action="{{ file_action }}" class="span">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="kind" value="{{ got.kind }}">
+<input type="hidden" name="grain" value="{{ got.grain }}">
+<input type="hidden" name="first" value="{{ got.first }}">
+<input type="hidden" name="last" value="{{ got.last }}">
+<button type="submit">{{ w.REPORT_FILE }}</button>
+</form>
+{{ tables(got, w) }}
+{% endif %}
+{% endblock %}

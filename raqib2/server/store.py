@@ -29,7 +29,11 @@ each kept line by the engine's own form (EVENT_FIELDS, taken()) - written in the
 lines held before filled at the step, tenant by tenant, in bounded batches - and the indexes the timeline and the
 search read by (SEVENTH_INDEXES). Version 8 (ADR-0017 decision 1, P5.2) adds four tables and changes nothing held: a
 tenant's cases (CASES), the items each holds by their keys in the tenant (CASE_ITEMS), its notes (CASE_NOTES) and its
-acts, each by its line of the record (CASE_ACTS); a case is never deleted. Each act on a group, a policy or an endpoint's group is a
+acts, each by its line of the record (CASE_ACTS); a case is never deleted. Version 9 (ADR-0018 decisions 9 and 11, P6.1)
+adds two tables and four indexes and changes nothing held: each organisation's own time - its zone, by its name in the
+common list, and the day its week begins (TENANT_TIME: no row is UTC and Monday) - and the provider's own (PROVIDER_TIME,
+the installation's), and the indexes by time the reports read by (NINTH_INDEXES). What is kept stays in the server's
+one time (T-21): the zone decides only where a report's day, week and month begin. Each act on a group, a policy or an endpoint's group is a
 line in the tenant's record and a finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
 where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
 read alone (endpoint_policy); a group not kept said by a finding (GROUP_LOST), never `all`'s; a judging ended at its
@@ -95,6 +99,7 @@ import math
 import os
 import re
 import secrets
+import zoneinfo
 
 from raqib2 import agent as wire
 
@@ -107,11 +112,12 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 8           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+VERSION = 9           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
 #                       it said it told the person at the machine, in counts; 7: ADR-0016 decisions 1 and 7, the five
 #                       things read from each kept line, and the indexes of the timeline and the search; 8: ADR-0017
-#                       decision 1, cases - their items, notes and acts)
+#                       decision 1, cases - their items, notes and acts; 9: ADR-0018 decisions 9 and 11, the indexes
+#                       of the reports by time, and each organisation's own time and the provider's)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 MOVE_COMMAND = "raqib2 server upgrade-store"   # ADR-0017 A-1: the one command that moves a store forward (move())
 # ADR-0017 A-1: what each step makes, in the words the move says
@@ -121,7 +127,9 @@ STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the 
              5: "the table of what an endpoint said it told its person (ADR-0015)",
              6: "the table of the five things read from each kept line, filled, and the indexes of the timeline and "
                 "the search (ADR-0016)",
-             7: "the tables of cases, their items, notes and acts (ADR-0017)"}
+             7: "the tables of cases, their items, notes and acts (ADR-0017)",
+             8: "the indexes of the reports by time, and the tables of each organisation's own time and the "
+                "provider's (ADR-0018)"}
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
@@ -133,19 +141,21 @@ ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", 
          "places_said",   # ADR-0014 E-4: what an endpoint said of its protected places
          "notices_said",   # ADR-0015 decision 7: what it said it told its person, in counts
          "event_fields",   # ADR-0016 decision 1: the five things read from each kept line, as held
-         "cases", "case_items", "case_notes", "case_acts")   # ADR-0017 decision 1: cases, their items, notes and acts
+         "cases", "case_items", "case_notes", "case_acts",   # ADR-0017 decision 1: cases, their items, notes and acts
+         "tenant_time")   # ADR-0018 decision 11: each organisation's own time
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields": "seq", "record": "seq",
         "accounts": "key", "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
         "output_private": "tenant", "groups": "id", "members": "endpoint_key", "policies": ("group_id", "number"),
         "policy_said": "endpoint_key", "places_said": "endpoint_key",
         "notices_said": "endpoint_key", "cases": "number", "case_items": ("case_number", "kind", "ref"),
-        "case_notes": ("case_number", "n"), "case_acts": ("case_number", "n")}   # a tuple: paged by its columns
+        "case_notes": ("case_number", "n"), "case_acts": ("case_number", "n"),
+        "tenant_time": "tenant"}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
          "policy_said", "places_said", "notices_said",
-         "cases", "case_items", "case_notes", "case_acts")   # A-4: row by row; events (and what was read from each,
-#                                                          ADR-0016) by count
+         "cases", "case_items", "case_notes", "case_acts",
+         "tenant_time")   # A-4: row by row; events (and what was read from each, ADR-0016) by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -166,11 +176,14 @@ INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_ope
                 # ADR-0008 Amendment B (B-5), added by name: the new operators' codes listed and withdrawn
                 "operator_codes", "operator_code_withdraw",
                 # ADR-0008 Amendment C (C-2), added by name: a leaving and an entry, each one write
-                "operator_leave", "operator_enter_one")
+                "operator_leave", "operator_enter_one",
+                # ADR-0018 decisions 6 and 11, added by name: the provider's own time, read and set
+                "provider_time", "provider_time_set")
 COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads",   # A-5: the methods the copy alone uses
         "copy_own_rows", "copy_own_put",   # ADR-0008: the installation's own tables the copy follows (OWN)
         "copy_entered")   # ADR-0008 C-4: the sessions entered when the copy was taken   # ADR-0008: the installation's own tables the copy follows (OWN)
-OWN = ("provider", "operators", "installation_record")   # ADR-0008: the installation's own tables a copy carries'
+OWN = ("provider", "operators", "installation_record",   # ADR-0008: the installation's own tables a copy carries
+       "provider_time")   # ADR-0018 decision 6: the provider's own time
 SUFFIX = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")   # ADR-0008 decision 1: an organisation's suffix
 PROVIDER_SUFFIX = "provider"   # decision 3: the operators' suffix, which no organisation can take
 SPARE_CODES = 10               # decision 6: the codes for one use each, for a lost device
@@ -314,6 +327,20 @@ FINDING_KINDS += (CASE_EXPORTED,)
 FINDINGS_RANGE_MOST = BATCH_MOST   # decision 5: the links of the findings' chain over a case's range an archive holds
 IN_MOST = 500                 # the values of one IN of a bounded read
 CASE_PARTS = ("lines", "findings", "runs", "notes", "acts", "record")   # what case_part() reads of a case
+# ADR-0018 decision 11 (D-21): an organisation's own time - a zone by its name in the common list of zones (the
+# standard library's zoneinfo, from the system's own data: a zone the server does not know is refused), and the day its
+# week begins (0 Monday to 6 Sunday); UTC and Monday where none was given
+ZONE_UTC, WEEK_MONDAY = "UTC", 0
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+ZONE_FORM = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{0,31}(?:/[A-Za-z0-9][A-Za-z0-9_+-]{0,31}){0,2}\Z")
+# decision 3: the reads of a report, each bounded - the endpoints and the credentials read of a tenant, the groups of
+# a grouped read (past it the table is refused, never cut), the rows of one batch of the record's words
+REPORT_ENDPOINTS_MOST = 10000
+REPORT_GROUPS_MOST = 100000
+REPORT_PARTS = ("alarms", "lines", "breaks", "digests", "holes", "reaches", "gaps", "unwritten", "record", "acts")
+REPORT_GROUPED = ("rule", "level", "techniques", "program", "endpoint", "reach_endpoint", "reach_rule", "act_kind")
+PLACE_RULES = ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")   # ADR-0014 decision 6: the engine's two rules of a reach
+SILENCE_KINDS = (SILENT, HEARD_AGAIN)
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -799,17 +826,45 @@ CASE_ACTS = Table(
     Column("size", BigInteger),
     PrimaryKeyConstraint("tenant", "case_number", "n", name="raqib2_case_acts_pk"))
 
+TENANT_TIME = Table(
+    "raqib2_tenant_time", metadata,                      # ADR-0018 decision 11 (version 9): an organisation's own time
+    Column("tenant", Unicode(32), nullable=False),       # (no row: UTC, and the week begins on Monday)
+    Column("zone", Unicode(WORD), nullable=False),       # its zone's name in the common list (ZONE_FORM, known here)
+    Column("week", Integer, nullable=False),             # the day its week begins: 0 Monday to 6 Sunday (WEEKDAYS)
+    Column("at", Unicode(TIME), nullable=False),         # when it was set, and by whom
+    Column("by", Unicode(NAME), nullable=False),
+    PrimaryKeyConstraint("tenant", name="raqib2_tenant_time_pk"))
+
+PROVIDER_TIME = Table(
+    "raqib2_provider_time", metadata,                    # ADR-0018 decision 6: the provider's own time (the
+    Column("one", Integer, nullable=False),              # installation's; no row: UTC and Monday)
+    Column("zone", Unicode(WORD), nullable=False),
+    Column("week", Integer, nullable=False),
+    Column("at", Unicode(TIME), nullable=False),
+    Column("by", Unicode(NAME), nullable=False),
+    PrimaryKeyConstraint("one", name="raqib2_provider_time_pk"))
+
+# ADR-0018 decision 9: the indexes by time the reports read by, on tables held before - made with the tables of a new
+# store, and by the ninth form's step on a store held before (their cost to a write: not measured). The kept lines are
+# read by their time of receipt already (SEVENTH_INDEXES).
+NINTH_INDEXES = (
+    Index("raqib2_findings_time", FINDINGS.c.tenant, FINDINGS.c.moment),     # the server's findings by time
+    Index("raqib2_runs_time", RUNS.c.tenant, RUNS.c.made),                   # the runs by their beginning
+    Index("raqib2_record_time", RECORD.c.tenant, RECORD.c.at),               # the record by time
+    Index("raqib2_case_acts_time", CASE_ACTS.c.tenant, CASE_ACTS.c.at))      # a case's acts by time
+
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
           "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID,
           "event_fields": EVENT_FIELDS, "cases": CASES, "case_items": CASE_ITEMS, "case_notes": CASE_NOTES,
-          "case_acts": CASE_ACTS}
+          "case_acts": CASE_ACTS, "tenant_time": TENANT_TIME}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
-              OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
+              OPERATOR_CODES.name, INSTALLATION_RECORD.name,   # the tables of no tenant, by intent (ADR-0008)
+              PROVIDER_TIME.name)   # ADR-0018 decision 6: the provider's own time
 OWN_TABLES = {"provider": (PROVIDER, "one"), "operators": (OPERATORS, "key"),
-              "installation_record": (INSTALLATION_RECORD, "seq")}
+              "installation_record": (INSTALLATION_RECORD, "seq"), "provider_time": (PROVIDER_TIME, "one")}
 
 
 class StoreError(Exception):
@@ -1136,6 +1191,19 @@ def _step_7(c):
 STEPS[7] = _step_7
 
 
+def _step_8(c):
+    """Version 8 to 9 (ADR-0018 decisions 9 and 11): the indexes of the reports by time, and the tables of each
+    organisation's own time and the provider's, made; nothing held is changed: an organisation held before has no row,
+    and its days are UTC's, its week beginning on Monday, until its administrator sets them."""
+    TENANT_TIME.create(c, checkfirst=True)
+    PROVIDER_TIME.create(c, checkfirst=True)
+    for index in NINTH_INDEXES:
+        index.create(c, checkfirst=True)
+
+
+STEPS[8] = _step_8
+
+
 def _fill(c):
     """ADR-0016 decision 1: the five things of every line held that has none written, tenant by tenant (FILL_TENANTS
     tenants a read), FILL_BATCH lines at a time, each batch one bounded read (_fill_batch); returns how many lines
@@ -1356,6 +1424,33 @@ def _tenant(tenant):
     if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
         raise StoreError("tenant: an id of 32 hexadecimal digits (new_tenant_id)")
     return tenant
+
+
+_ZONES = []   # decision 11: the zones this server knows, read once from the system's own data (zoneinfo)
+
+
+def _zones():
+    if not _ZONES:
+        _ZONES.append(frozenset(zoneinfo.available_timezones()))
+    return _ZONES[0]
+
+
+def _zone(zone):
+    """ADR-0018 decision 11: a zone's name in the common list that this server knows (UTC always); else refused in
+    words that do not say it back - and, where the system holds no data of zones, every zone but UTC."""
+    if zone == ZONE_UTC:
+        return zone
+    if not isinstance(zone, str) or not ZONE_FORM.match(zone) or zone not in _zones():
+        if not _zones():
+            raise StoreError("zone: this server's system holds no data of time zones: UTC alone is taken here")
+        raise StoreError("zone: a zone's name in the common list that this server knows, as Asia/Muscat")
+    return zone
+
+
+def _week(week):
+    if isinstance(week, bool) or not isinstance(week, int) or not 0 <= week <= 6:
+        raise StoreError("week: the day a week begins, 0 (Monday) to 6 (Sunday)")
+    return week
 
 
 def _hex(value, what):
@@ -4634,6 +4729,263 @@ class Store:
             if len(rows) < BATCH:
                 return problems
         return problems
+
+    # ADR-0018: general reports. Every read takes the tenant first, from the caller's seat alone, and none joins,
+    # unions or counts across tenants (decision 5); every read is bounded, and every bound and every column is the
+    # store's own - nothing of a request reaches the database's own language (decision 2). Days are cut here only as
+    # instants the caller worked out from the organisation's own zone; what is kept stays in the server's one time.
+
+    @_guarded
+    def tenant_time(self, tenant):
+        """Decision 11: the organisation's own time - {zone, week (0 Monday to 6 Sunday), at, by}; UTC and Monday, at
+        and by None, where none was set."""
+        _tenant(tenant)
+        with self._read() as c:
+            row = c.execute(select(TENANT_TIME.c.zone, TENANT_TIME.c.week, TENANT_TIME.c.at, TENANT_TIME.c.by)
+                            .where(TENANT_TIME.c.tenant == tenant)).first()
+        return dict(row._mapping) if row is not None else {"zone": ZONE_UTC, "week": WEEK_MONDAY, "at": None,
+                                                           "by": None}
+
+    @_written
+    def tenant_time_set(self, tenant, zone, week, at, entry):
+        """Decision 11 (D-20): the organisation's own time set - a zone this server knows (_zone) and the day its week
+        begins - with entry in its record, one write (a recorded act). A zone not known here is refused, unchanged."""
+        _tenant(tenant), _zone(zone), _week(week), _time(at, "at")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            c.execute(delete(TENANT_TIME).where(TENANT_TIME.c.tenant == tenant))
+            c.execute(insert(TENANT_TIME).values(tenant=tenant, zone=zone, week=week, at=at, by=who))
+            self._record_entry(c, tenant, who, what, at)
+
+    @_guarded
+    def provider_time(self):
+        """Decision 6: the provider's own time, the installation's - {zone, week, at, by}; UTC and Monday where none
+        was set."""
+        with self._read() as c:
+            row = c.execute(select(PROVIDER_TIME.c.zone, PROVIDER_TIME.c.week, PROVIDER_TIME.c.at, PROVIDER_TIME.c.by)
+                            .where(PROVIDER_TIME.c.one == 1)).first()
+        return dict(row._mapping) if row is not None else {"zone": ZONE_UTC, "week": WEEK_MONDAY, "at": None,
+                                                           "by": None}
+
+    @_written
+    def provider_time_set(self, zone, week, at, who, what):
+        """Decision 6: the provider's own time set, with its line in the installation's own record, one write."""
+        _zone(zone), _week(week), _time(at, "at"), _text(who, NAME, "who")
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        with self._write() as c:
+            self._lock_installation(c)
+            c.execute(delete(PROVIDER_TIME).where(PROVIDER_TIME.c.one == 1))
+            c.execute(insert(PROVIDER_TIME).values(one=1, zone=zone, week=week, at=at, by=who))
+            self._installation_entry(c, who, what, at)
+
+    @staticmethod
+    def _part(tenant, part):
+        """Decision 2: what one of REPORT_PARTS counts - (its table or join, its time column, whether that column is a
+        time's text (else a millisecond), the rest of its fixed where), the tenant first."""
+        joined = EVENTS.join(EVENT_FIELDS, and_(EVENT_FIELDS.c.tenant == EVENTS.c.tenant,
+                                                EVENT_FIELDS.c.seq == EVENTS.c.seq))
+        lines = (EVENTS, EVENTS.c.received, True)
+        found = (FINDINGS, FINDINGS.c.moment, False)
+        parts = {"alarms": lines + ([EVENTS.c.alarm == 1],), "lines": lines + ([],),
+                 "breaks": lines + ([EVENTS.c.broken.is_not(None)],),
+                 "digests": lines + ([EVENTS.c.broken.is_not(None), func.length(EVENTS.c.line) == 0],),
+                 "holes": lines + ([EVENTS.c.kind == "hole"],),
+                 "reaches": (joined, EVENTS.c.received, True, [EVENT_FIELDS.c.rule_id.in_(PLACE_RULES)]),
+                 "gaps": found + ([FINDINGS.c.kind == GAP],), "unwritten": found + ([FINDINGS.c.kind == UNWRITTEN],),
+                 "record": (RECORD, RECORD.c.at, True, []), "acts": (CASE_ACTS, CASE_ACTS.c.at, True, [])}
+        if part not in parts:
+            raise StoreError("part: one of %s" % ", ".join(REPORT_PARTS))
+        source, column, text, where = parts[part]
+        table = EVENTS if source is joined else source
+        return source, column, text, [table.c.tenant == tenant] + where
+
+    @staticmethod
+    def _cuts(cuts):
+        """Decision 3: the instants a span is cut at, in milliseconds, rising - at most 367 (a period of 366 days, by
+        day at most 92: the caller's bound)."""
+        if not isinstance(cuts, (list, tuple)) or not 2 <= len(cuts) <= 367 or any(
+                isinstance(x, bool) or not isinstance(x, int) or not 0 <= x <= BIGGEST for x in cuts) or any(
+                a >= b for a, b in zip(cuts, cuts[1:])):
+            raise StoreError("cuts: 2 to 367 instants in milliseconds, rising")
+        return list(cuts)
+
+    @_guarded
+    def report_measure(self, tenant, low, high):
+        """Decision 3: the span from low (taken) to high (not taken), in milliseconds, measured on the indexes before
+        anything is counted - {lines: the tenant's kept lines received in it, findings: its server's own findings,
+        record: its record's lines}."""
+        _tenant(tenant)
+        low, high = self._cuts([low, high])
+        since, until = _instant_text(low), _instant_text(high)
+        with self._read() as c:
+            return {"lines": c.execute(select(func.count()).select_from(EVENTS).where(
+                        EVENTS.c.tenant == tenant, EVENTS.c.received >= since, EVENTS.c.received < until)).scalar_one(),
+                    "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
+                        FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high)).scalar_one(),
+                    "record": c.execute(select(func.count()).select_from(RECORD).where(
+                        RECORD.c.tenant == tenant, RECORD.c.at >= since, RECORD.c.at < until)).scalar_one()}
+
+    @_guarded
+    def report_cut(self, tenant, part, cuts, kind=None):
+        """Decision 2: the count of one of REPORT_PARTS in each piece of a span cut at cuts (milliseconds, rising): one
+        bounded count a piece, by its index; kind: of "acts", a case's act's kind (CASE_ACT_KINDS). The cutting is the
+        caller's, from the organisation's own zone; the database compares instants alone."""
+        _tenant(tenant)
+        cuts = self._cuts(cuts)
+        source, column, text, where = self._part(tenant, part)
+        if kind is not None:
+            if part != "acts" or kind not in CASE_ACT_KINDS:
+                raise StoreError("kind: of the acts, one of %s" % ", ".join(CASE_ACT_KINDS))
+            where = where + [CASE_ACTS.c.kind == kind]
+        bounds = [_instant_text(x) for x in cuts] if text else cuts
+        got = []
+        with self._read() as c:
+            for low, high in zip(bounds, bounds[1:]):
+                got.append(c.execute(select(func.count()).select_from(source).where(
+                    *where, column >= low, column < high)).scalar_one())
+        return got
+
+    @_guarded
+    def report_grouped(self, tenant, part, low, high, most=REPORT_GROUPS_MOST):
+        """Decisions 2 and 3: the count of one of REPORT_GROUPED in the span from low to high (milliseconds) by its
+        fixed column - [(key, name, count)] in no order (the caller ranks them, the same on every product), a key None
+        where the thing was not read from the line; or None where more than most keys hold it (the caller refuses the
+        table: it is never cut). rule, level, techniques, program, endpoint: of the kept lines that carry an alarm;
+        reach_endpoint, reach_rule: of those whose rule is a reach of a protected place; act_kind: the record's lines
+        are not grouped here (report_record)."""
+        _tenant(tenant)
+        low, high = self._cuts([low, high])
+        if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= REPORT_GROUPS_MOST:
+            raise StoreError("most: a number of groups from 1 to %d" % REPORT_GROUPS_MOST)
+        columns = {"rule": (EVENT_FIELDS.c.rule_id,), "level": (EVENT_FIELDS.c.level,),
+                   "techniques": (EVENT_FIELDS.c.techniques,), "program": (EVENT_FIELDS.c.program,),
+                   "endpoint": (EVENTS.c.endpoint_key, EVENTS.c.endpoint),
+                   "reach_endpoint": (EVENTS.c.endpoint_key, EVENTS.c.endpoint),
+                   "reach_rule": (EVENT_FIELDS.c.rule_id,), "act_kind": (CASE_ACTS.c.kind,)}
+        if part not in columns:
+            raise StoreError("part: one of %s" % ", ".join(REPORT_GROUPED))
+        keys = columns[part]
+        if part == "act_kind":
+            source = CASE_ACTS
+            where = [CASE_ACTS.c.tenant == tenant, CASE_ACTS.c.at >= _instant_text(low),
+                     CASE_ACTS.c.at < _instant_text(high)]
+        else:
+            source = EVENTS.outerjoin(EVENT_FIELDS, and_(EVENT_FIELDS.c.tenant == EVENTS.c.tenant,
+                                                         EVENT_FIELDS.c.seq == EVENTS.c.seq))
+            where = [EVENTS.c.tenant == tenant, EVENTS.c.received >= _instant_text(low),
+                     EVENTS.c.received < _instant_text(high)]
+            where.append(EVENT_FIELDS.c.rule_id.in_(PLACE_RULES) if part.startswith("reach_") else EVENTS.c.alarm == 1)
+        with self._read() as c:
+            rows = list(c.execute(select(*keys, func.count()).select_from(source).where(*where).group_by(*keys)
+                                  .limit(most + 1)))
+        if len(rows) > most:
+            return None
+        return [(row[0], row[1] if len(keys) == 2 else row[0], row[-1]) for row in rows]
+
+    @_guarded
+    def report_sight(self, tenant, low, high, limit=BATCH_MOST * 20):
+        """Decisions 2 (a) and 4: what the server judged of its own sight touching the span from low to high
+        (milliseconds), from bounded reads - {silences: its silences and hearings again judged in the span, in order
+        ({endpoint_key, endpoint, kind, moment, heard}); before: {endpoint_key: the last of them judged before the
+        span, of each endpoint}; absences: its absences whose blind time and hold touch the span ({moment, heard});
+        passed: its timer's last whole pass (None: never); made: when the organisation was made; bounded: True where a
+        read met its bound}. The endpoints are read at most REPORT_ENDPOINTS_MOST (the caller refuses past it)."""
+        _tenant(tenant)
+        low, high = self._cuts([low, high])
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= BATCH_MOST * 20:
+            raise StoreError("limit: a number of rows from 1 to %d" % (BATCH_MOST * 20))
+        cols = (FINDINGS.c.endpoint_key, FINDINGS.c.endpoint, FINDINGS.c.kind, FINDINGS.c.moment, FINDINGS.c.heard)
+        with self._read() as c:
+            me = c.execute(select(TENANTS.c.passed, TENANTS.c.made).where(TENANTS.c.tenant == tenant)).first()
+            if me is None:
+                raise Unknown("no such tenant")
+            silences = [dict(r._mapping) for r in c.execute(select(*cols).where(
+                FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high,
+                FINDINGS.c.kind.in_(SILENCE_KINDS)).order_by(FINDINGS.c.moment, FINDINGS.c.seq).limit(limit + 1))]
+            absences = [dict(r._mapping) for r in c.execute(select(FINDINGS.c.moment, FINDINGS.c.heard).where(
+                FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT,
+                FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.heard < _instant_text(high))
+                .order_by(FINDINGS.c.moment, FINDINGS.c.seq).limit(limit + 1))]
+            keys = list(c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant)
+                                  .order_by(ENDPOINTS.c.key).limit(REPORT_ENDPOINTS_MOST + 1)).scalars())
+            before = {}
+            for key in keys[:REPORT_ENDPOINTS_MOST]:   # by the index each has, from the span's start down (A-10)
+                row = c.execute(select(*cols).where(
+                    FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == key, FINDINGS.c.moment < low,
+                    FINDINGS.c.kind.in_(SILENCE_KINDS)).order_by(FINDINGS.c.moment.desc(), FINDINGS.c.seq.desc())
+                    .limit(1)).first()
+                if row is not None:
+                    before[key] = dict(row._mapping)
+        return {"silences": silences[:limit], "absences": absences[:limit], "before": before, "passed": me.passed,
+                "made": me.made, "bounded": len(silences) > limit or len(absences) > limit or
+                len(keys) > REPORT_ENDPOINTS_MOST}
+
+    @_guarded
+    def report_fleet(self, tenant):
+        """Decisions 2 (a), (c), (d), (f): what the organisation's endpoints are now, from bounded reads - {endpoints:
+        [{key, name, blind: what its engine says it cannot see, now (a list)}], enrolled: {key: its first credential's
+        making}, groups: {key: the name of the group it is in now}, places: {key: what it last said of its protected
+        places (None: no list)}, notices: {key: the counts it last said of its notices, since its service began},
+        bounded: True where more than REPORT_ENDPOINTS_MOST endpoints are held (the caller refuses)}. No label of a
+        place leaves here: its state alone (T-15)."""
+        _tenant(tenant)
+        most = REPORT_ENDPOINTS_MOST
+        with self._read() as c:
+            endpoints = [{"key": r.key, "name": r.name, "blind": json.loads(r.blind) if r.blind else []}
+                         for r in c.execute(select(ENDPOINTS.c.key, ENDPOINTS.c.name, ENDPOINTS.c.blind).where(
+                             ENDPOINTS.c.tenant == tenant).order_by(ENDPOINTS.c.key).limit(most + 1))]
+            enrolled = {}
+            for r in c.execute(select(CREDENTIALS.c.endpoint_key, func.min(CREDENTIALS.c.made)).where(
+                    CREDENTIALS.c.tenant == tenant).group_by(CREDENTIALS.c.endpoint_key).limit(most + 1)):
+                enrolled[r[0]] = r[1]
+            names = {r.id: r.name for r in c.execute(select(GROUPS.c.id, GROUPS.c.name).where(
+                GROUPS.c.tenant == tenant).limit(GROUPS_MOST + 1))}
+            groups = {r.endpoint_key: r.group_id for r in c.execute(select(MEMBERS.c.endpoint_key, MEMBERS.c.group_id)
+                                                                   .where(MEMBERS.c.tenant == tenant).limit(most + 1))}
+            places = {}
+            for r in c.execute(select(PLACES_SAID.c.endpoint_key, PLACES_SAID.c.places).where(
+                    PLACES_SAID.c.tenant == tenant).limit(most + 1)):
+                listed = json.loads(r.places) if r.places is not None else None
+                places[r.endpoint_key] = None if listed is None else [p["state"] for p in listed]
+            notices = {r.endpoint_key: {"made": r.made, "policy": r.policy, "nobody": r.nobody, "since": r.since}
+                       for r in c.execute(select(NOTICES_SAID.c.endpoint_key, NOTICES_SAID.c.made,
+                                                 NOTICES_SAID.c.policy, NOTICES_SAID.c.nobody, NOTICES_SAID.c.since)
+                                          .where(NOTICES_SAID.c.tenant == tenant).limit(most + 1))}
+        bounded = len(endpoints) > most or len(enrolled) > most
+        return {"endpoints": endpoints[:most], "enrolled": enrolled,
+                "groups": {k: (ALL_NAME if g == ALL else names.get(g)) for k, g in groups.items()},
+                "places": places, "notices": notices, "bounded": bounded}
+
+    @_guarded
+    def report_record(self, tenant, low, high, after=0, limit=BATCH):
+        """Decision 2 (e): the tenant's record's lines in the span from low to high (milliseconds) after the seq given,
+        in order, at most limit - {seq, what} alone: the caller counts them by the record's own words."""
+        _tenant(tenant), _limit(limit), _seq(after, "after")
+        low, high = self._cuts([low, high])
+        with self._read() as c:
+            return [dict(r._mapping) for r in c.execute(select(RECORD.c.seq, RECORD.c.what).where(
+                RECORD.c.tenant == tenant, RECORD.c.at >= _instant_text(low), RECORD.c.at < _instant_text(high),
+                RECORD.c.seq > (after or 0)).order_by(RECORD.c.seq).limit(limit))]
+
+    @_written
+    def record_daily(self, tenant, who, what, at, kind):
+        """Decision 6 (T-7): one line of who in the tenant's record a day (the server's UTC day of at) of the kind (the
+        text such a line begins with): written where who wrote none of it that day. Returns whether it was written."""
+        _tenant(tenant), _text(who, NAME, "who"), _time(at, "at")
+        if not isinstance(what, str) or not isinstance(kind, str) or not kind or not what.startswith(kind):
+            raise StoreError("what: a text that begins with its kind")
+        day = millis(at) // DAY * DAY
+        with self._write() as c:
+            self._lock(c, tenant)
+            if c.execute(select(RECORD.c.seq).where(
+                    RECORD.c.tenant == tenant, RECORD.c.who == who, RECORD.c.at >= _instant_text(day),
+                    RECORD.c.at < _instant_text(day + DAY), RECORD.c.what.startswith(kind, autoescape=True))
+                    .limit(1)).first() is not None:
+                return False
+            self._record_entry(c, tenant, who, what, at)
+            return True
 
     # ADR-0017: a case and its export. Every read takes the tenant first, from the caller's seat alone, by keys within
     # it (decision 8); each act is one line of the record, written in the act's own transaction (decision 1)

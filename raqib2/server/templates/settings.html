@@ -13,6 +13,17 @@
 <dt>{{ w.SETTINGS_OUTPUT }}</dt><dd>{% if output %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
 <dt>{{ w.SETTINGS_GROUPS }}</dt><dd>{{ groups }}</dd>
 </dl>
+<h2>{{ w.SETTINGS_TIME }}</h2>
+<p class="aside">{{ w.SETTINGS_TIME_NOW }}: {{ w.time_said(time.zone, time.week, time.at, time.by) }} {{ w.REPORT_OTHER_PAGES }}</p>
+{% if may_time %}
+<form method="post" action="/settings" class="making">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="time">
+<label>{{ w.SETTINGS_ZONE }} <input name="zone" value="{{ time.zone }}" maxlength="64" autocomplete="off"></label>
+<label>{{ w.SETTINGS_WEEK }} <select name="week">{% for d in weekdays %}<option value="{{ d }}"{% if loop.index0 == time.week %} selected{% endif %}>{{ w.WEEKDAY_NAMES[loop.index0] }}</option>{% endfor %}</select></label>
+<button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
+</form>
+{% endif %}
 <h2>{{ w.SETTINGS_INSTALLATION_SAID }}</h2>
 <table class="accounts settings-installation">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>

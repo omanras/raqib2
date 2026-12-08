@@ -244,7 +244,7 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
             opening(url)
     assert [step[:2] for step in fx.moved(url)] == [(v, v + 1) for v in range(1, store.VERSION)]
     with store.open(url) as s:
-        assert s.version == store.VERSION == 8 and s.events(tenant) == held and s.output(tenant) is None
+        assert s.version == store.VERSION == 9 and s.events(tenant) == held and s.output(tenant) is None
         (run,) = [r for r in s.runs(tenant, name) if r["run"] == "old-run"]
         assert (run["count"], run["whole"], run["chain"]) == (3, None, None)
         got = send(s, tenant, name, "old-run", [lines[3]], start=3)

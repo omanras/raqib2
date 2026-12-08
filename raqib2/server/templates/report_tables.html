@@ -1,0 +1,27 @@
+{% macro tables(got, w) %}
+<h2>{{ got.title }}</h2>
+<p class="aside">{{ got.span }}</p>
+{% if got.timer %}
+<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ got.timer }}</p>
+{% endif %}
+{% if got.sight %}<p class="aside">{{ got.sight }}</p>{% endif %}
+{% for said in got.said %}<p class="aside">{{ said }}</p>{% endfor %}
+{% for t in got.tables %}
+<h3>{{ t.title }}</h3>
+{% if t.refused %}
+<p class="notice alarm" role="alert">{{ t.refused }}</p>
+{% elif t.rows or t.others %}
+<table class="events report">
+<thead><tr>{% for c in t.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in t.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+{% endfor %}
+{% if t.others %}<tr class="others">{% for cell in t.others %}<td>{{ cell }}</td>{% endfor %}</tr>{% endif %}
+</tbody>
+</table>
+{% else %}
+<p class="notice calm">{{ w.REPORT_TABLE_NONE }}</p>
+{% endif %}
+{% if t.note %}<p class="aside">{{ t.note }}</p>{% endif %}
+{% endfor %}
+{% endmacro %}

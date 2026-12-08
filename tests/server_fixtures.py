@@ -103,7 +103,8 @@ def database(param, tmp_path):
 # the later steps' tables taken away and its form written back (not a store truly made by an older number's code)
 STEP_TABLES = {1: ("RUN_VALUES", "CHAINS"), 2: ("OUTPUTS", "OUTPUT_PRIVATE"),
                3: ("GROUPS", "MEMBERS", "POLICIES", "POLICY_SAID"), 4: ("PLACES_SAID",), 5: ("NOTICES_SAID",),
-               6: ("EVENT_FIELDS",), 7: ("CASES", "CASE_ITEMS", "CASE_NOTES", "CASE_ACTS")}
+               6: ("EVENT_FIELDS",), 7: ("CASES", "CASE_ITEMS", "CASE_NOTES", "CASE_ACTS"),
+               8: ("TENANT_TIME", "PROVIDER_TIME")}
 
 
 def older(url, version):
@@ -115,6 +116,9 @@ def older(url, version):
             for step in range(store.VERSION - 1, version - 1, -1):
                 if step == 6:
                     for index in store.SEVENTH_INDEXES:
+                        index.drop(c)
+                if step == 8:   # ADR-0018 decision 9: the ninth form's indexes
+                    for index in store.NINTH_INDEXES:
                         index.drop(c)
                 for name in reversed(STEP_TABLES[step]):
                     getattr(store, name).drop(c, checkfirst=True)

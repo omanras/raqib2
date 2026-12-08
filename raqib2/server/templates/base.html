@@ -19,6 +19,7 @@
 {% endif %}
 {% if seat.operator %}
 <li><a href="/provider"{% if place == "provider" %} class="here" aria-current="page"{% endif %}>{{ w.PROVIDER_NAV }}</a></li>
+<li><a href="/provider/reports"{% if place == "provider-reports" %} class="here" aria-current="page"{% endif %}>{{ w.TITLES["provider-reports"] }}</a></li>
 <li><a href="/installation"{% if place == "installation" %} class="here" aria-current="page"{% endif %}>{{ w.INSTALLATION_NAV }}</a></li>
 {% endif %}
 <li><a href="/second-factor"{% if place == "second-factor" %} class="here" aria-current="page"{% endif %}>{{ w.FACTOR_NAV }}</a></li>

@@ -92,6 +92,13 @@ of a timeline and each search writes one line in the tenant's record - never the
 a next page carries a seal of the console's own key (page_seal) and writes none. Techniques are shown as the
 endpoint's engine declared them. Removing what is held (decision 8) is not built.
 
+ADR-0018 (P6.1): general reports (/reports) - six, fixed, of the seat's tenant alone, over a span of the organisation's
+own days cut by its zone (Settings, a recorded act of its administrator), shown as a page or given once as one file made
+in memory (report.py); each opening and each file taken one line of the record under the hour's bound of readings; at
+most report.AT_ONCE made at once. The provider's report (/provider/reports), the operators' alone: one row for each
+customer, counts alone, each customer read through its own calls (report.provider_made), each making a line of the
+installation's record and in each customer's record one line a day of each operator. Nothing is scheduled or sent.
+
 ADR-0004 Amendment A: Fleet and Findings say when the timer's last whole pass is older than two ticks (A-6);
 Findings says the count of the server's findings (A-5); making a token asks the administrator's own password again
 (A-10); the tokens' list is paged, the good ones first (A-11); an endpoint's page says what its agent says of the
@@ -130,7 +137,7 @@ from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
 from raqib2 import agent
-from raqib2.server import case, installation, machine, output, policy, store, words
+from raqib2.server import case, installation, machine, output, policy, report, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -184,7 +191,9 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        "installation_set": ("administrator",),
        # ADR-0017 decisions 1 and 7: a case made, added to, noted, closed and made anew, and its export (a guarded act)
        # - an analyst's and an administrator's; an auditor reads
-       "case_set": ("administrator", "analyst"), "case_export": ("administrator", "analyst")}
+       "case_set": ("administrator", "analyst"), "case_export": ("administrator", "analyst"),
+       # ADR-0018 decision 11 (D-20): the organisation's own time - its administrator's, a recorded act
+       "time_set": ("administrator",)}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -202,7 +211,8 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/groups", "/group", "/settings", "/api/v1/policy",   # ADR-0012
          "/installation",   # ADR-0013
          "/timeline", "/search",   # ADR-0016
-         "/cases", "/case", "/case/add", "/case/export")   # ADR-0017
+         "/cases", "/case", "/case/add", "/case/export",   # ADR-0017
+         "/reports", "/reports/file", "/provider/reports", "/provider/reports/file")   # ADR-0018
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -527,6 +537,7 @@ class Console:
         self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
         self.page_key = secrets.token_bytes(32)   # ADR-0016 decision 5: seals a search's next page (no record line)
         self.exporting = threading.BoundedSemaphore(case.EXPORTS_AT_ONCE)   # ADR-0017 decision 5: two at once
+        self.reporting = threading.BoundedSemaphore(report.AT_ONCE)   # ADR-0018 decision 3: two reports at once
         self.confirms_spent = {}   # ADR-0013 C-2: the values taken, within CONFIRM_MOST (each good once)
         self.confirm_lock = threading.Lock()   # P4.4: a value is spent once, by whichever page's act takes it first
         # ADR-0014 E-4 (P4.4): a group's policy's places, by its word - which names the very bytes - read once and kept
@@ -582,12 +593,18 @@ class Console:
                 Route("/case", self.route(self.case_page, seated=True), methods=["GET", "POST"]),
                 Route("/case/add", self.route(self.case_add, seated=True), methods=["POST"]),
                 Route("/case/export", self.route(self.case_export, seated=True), methods=["POST"]),
+                Route("/reports", self.route(self.reports, seated=True), methods=["GET"]),   # ADR-0018
+                Route("/reports/file", self.route(self.reports_file, seated=True), methods=["POST"]),
+                Route("/provider/reports", self.route(self.provider_reports, seated="provider"),
+                      methods=["GET", "POST"]),
+                Route("/provider/reports/file", self.route(self.provider_reports_file, seated="provider"),
+                      methods=["POST"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
                 Route("/output", self.route(self.output_page, seated=True), methods=["GET", "POST"]),
                 Route("/groups", self.route(self.groups_page, seated=True), methods=["GET", "POST"]),   # ADR-0012
                 Route("/group", self.route(self.group_page, seated=True), methods=["GET", "POST"]),
-                Route("/settings", self.route(self.settings_page, seated=True), methods=["GET"]),
+                Route("/settings", self.route(self.settings_page, seated=True), methods=["GET", "POST"]),
                 Route("/installation", self.route(self.installation_page, seated="installation"),   # ADR-0013
                       methods=["GET", "POST"]),
                 Route(STYLESHEET_PATH, self.stylesheet, methods=["GET"])]
@@ -1359,7 +1376,8 @@ class Console:
         clock hour: then nothing of the reading is shown, and the refusal's line is written once that hour. None
         where it was written; else the page's words of the refusal."""
         got = self.store.record_reading(seat.tenant, seat.account, what, now(), (
-            words.READING_TIMELINE, words.READING_SEARCH, words.READING_CASE), READINGS_AN_HOUR,
+            words.READING_TIMELINE, words.READING_SEARCH, words.READING_CASE, words.READING_REPORT,
+            words.READING_REPORT_FILE), READINGS_AN_HOUR,
             lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED)
         return None if got["written"] else words.reading_refused(READINGS_AN_HOUR, got["until"])
 
@@ -1663,6 +1681,141 @@ class Console:
             self.exporting.release()
         return Response(got["data"], media_type="application/zip", headers={   # A-5: no digest in a header
             "content-disposition": 'attachment; filename="%s"' % got["name"]})
+
+    # ADR-0018: general reports, with statistics
+
+    def report_asked(self, seat, params, file=False):
+        """Decisions 1 to 7: the report a page or a file asks - its kind, its cut and its first and last days of the
+        organisation's own calendar - made of the seat's tenant alone, at most report.AT_ONCE at once; its line of the
+        record written under the hour's bound of readings (a span refused at its bound is a line too). (the report or
+        None, the page's words or None, the status)."""
+        held = self.store.tenant_time(seat.tenant)
+        kind = field(params, "kind", store.WORD)
+        if kind not in report.KINDS:
+            return None, words.REPORT_KIND_WRONG, 400
+        at = now()
+        t = store.millis(at)
+        try:
+            span = report.span_of(field(params, "grain", store.WORD), field(params, "first", 12),
+                                  field(params, "last", 12), held["zone"], held["week"], t)
+        except report.Refused as exc:
+            return None, exc.args[0], 400
+        if not self.reporting.acquire(blocking=False):
+            return None, words.REPORT_BUSY, 503
+        try:
+            got = report.made(self.store, seat.tenant, kind, span, t, seat.organisation, seat.account, at)
+        except report.Refused as exc:   # decision 3: past its bound - refused in words, and the refusal recorded
+            refused = self.reading_written(seat, words.record_report(kind, span.said(), 0, said=exc.args[0],
+                                                                      file=file))
+            return None, refused or exc.args[0], 429 if refused else 413
+        finally:
+            self.reporting.release()
+        refused = self.reading_written(seat, words.record_report(kind, span.said(), got["rows"], file=file))
+        if refused:
+            return None, refused, 429
+        return got, None, 200
+
+    def report_values(self, seat, params):
+        held = self.store.tenant_time(seat.tenant)
+        return {"kinds": report.KINDS, "grains": report.GRAINS, "kind": field(params, "kind", store.WORD),
+                "grain": field(params, "grain", store.WORD) or "day", "first": field(params, "first", 12),
+                "last": field(params, "last", 12), "time": held, "got": None, "action": "/reports",
+                "file_action": "/reports/file"}
+
+    def reports(self, request, form, seat):
+        """ADR-0018 decisions 1 to 8: the organisation's reports - the form alone (nothing read, nothing recorded), or
+        one report of the six over a span of its own days, by day, week, month or as one period; read by every role
+        (and an operator inside the customer entered), by seat.tenant alone."""
+        values = self.report_values(seat, request.query_params)
+        if "kind" not in request.query_params:
+            return self.page("reports.html", seat, "reports", **values)
+        got, message, status = self.report_asked(seat, request.query_params)
+        values["got"] = got
+        return self.page("reports.html", seat, "reports", status, message=message,
+                         tone="alarm" if message else "calm", **values)
+
+    def reports_file(self, request, form, seat):
+        """Decision 1: the report as one file, made in memory and given once as an attachment of this posted answer -
+        never written to the server's disk; taking it is recorded, not guarded (it holds counts and names, no line)."""
+        self.check_post(request, form, seat.form)
+        got, message, status = self.report_asked(seat, form, file=True)
+        if got is None:
+            values = self.report_values(seat, form)
+            return self.page("reports.html", seat, "reports", status, message=message, tone="alarm", **values)
+        data, name = report.file_of(got)
+        return Response(data, media_type="text/csv; charset=utf-8", headers={
+            "content-disposition": 'attachment; filename="%s"' % name})
+
+    def provider_report_asked(self, seat, params, file=False):
+        """Decision 6: the provider's report over a day, a week, a month or a period of the provider's own days - each
+        customer read inside its own (report.provider_made); a line of the installation's record, and in each customer
+        read one line a day of each operator. (the report or None, the page's words or None, the status)."""
+        held = self.store.provider_time()
+        at = now()
+        t = store.millis(at)
+        try:
+            span = report.provider_span(field(params, "span", store.WORD), field(params, "on", 12),
+                                        field(params, "first", 12), field(params, "last", 12), held["zone"],
+                                        held["week"], t)
+        except report.Refused as exc:
+            return None, exc.args[0], 400
+        if not self.reporting.acquire(blocking=False):
+            return None, words.REPORT_BUSY, 503
+        try:
+            got = report.provider_made(self.store, span, t, seat.account, at)
+        finally:
+            self.reporting.release()
+        others = got["rows"] - len(got["read"])
+        self.store.installation_record_add(seat.account, words.record_provider_report(
+            span.said(), len(got["read"]), others, file=file), at)
+        for customer in got["read"]:   # T-7: in each customer's own record, one line a day of each operator
+            self.store.record_daily(customer, seat.account, words.record_provider_read(seat.operator, span.said()), at,
+                                    words.PROVIDER_READ)
+        return got, None, 200
+
+    def provider_report_values(self, params):
+        held = self.store.provider_time()
+        return {"spans": report.PROVIDER_SPANS, "span": field(params, "span", store.WORD) or "week",
+                "on": field(params, "on", 12), "first": field(params, "first", 12), "last": field(params, "last", 12),
+                "time": held, "got": None, "weekdays": store.WEEKDAYS}
+
+    def provider_reports(self, request, form, seat):
+        """Decision 6, the operators' alone: the provider's report across customers, counts alone; and the provider's
+        own time set (a line of the installation's record)."""
+        message, tone, status = None, "calm", 200
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if field(form, "act", store.WORD) != "time":
+                raise HTTPException(400)
+            zone, week = field(form, "zone", 64), field(form, "week", 12)
+            problem = report.zone_problem(zone) or (None if week in store.WEEKDAYS else words.WEEK_WRONG)
+            if problem:
+                message, tone, status = problem, "alarm", 400
+            else:
+                index = store.WEEKDAYS.index(week)
+                self.store.provider_time_set(zone, index, now(), seat.account, words.record_provider_time(zone, index))
+                message = words.PROVIDER_TIME_SET
+            values = self.provider_report_values({})
+            return self.page("provider_reports.html", seat, "provider-reports", status, message=message, tone=tone,
+                             **values)
+        values = self.provider_report_values(request.query_params)
+        if "span" in request.query_params:
+            got, message, status = self.provider_report_asked(seat, request.query_params)
+            values["got"] = got
+            tone = "alarm" if message else "calm"
+        return self.page("provider_reports.html", seat, "provider-reports", status, message=message, tone=tone,
+                         **values)
+
+    def provider_reports_file(self, request, form, seat):
+        """Decisions 1 and 6: the provider's report as one file, made in memory and given once."""
+        self.check_post(request, form, seat.form)
+        got, message, status = self.provider_report_asked(seat, form, file=True)
+        if got is None:
+            return self.page("provider_reports.html", seat, "provider-reports", status, message=message,
+                             tone="alarm", **self.provider_report_values(form))
+        data, name = report.file_of(got)
+        return Response(data, media_type="text/csv; charset=utf-8", headers={
+            "content-disposition": 'attachment; filename="%s"' % name})
 
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
@@ -2520,8 +2673,29 @@ class Console:
 
     def settings_page(self, request, form, seat):
         """Decision 10: every setting of the organisation, and where each is set - on the console, or still the
-        server's shell, with the task that brings it, or the shell's for good, with the reason."""
-        return self.page("settings.html", seat, "settings", required=bool(self.store.tenant(seat.tenant)["factor"]),
+        server's shell, with the task that brings it, or the shell's for good, with the reason. ADR-0018 decision 11
+        (D-20): the organisation's own time set here by its administrator - a zone this server knows and the day its
+        week begins - a recorded act; a zone not known refused in words that do not say it back."""
+        message, tone, status = None, "calm", 200
+        may = seat.role in CAN["time_set"]
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if not may:
+                raise HTTPException(403)
+            if field(form, "act", store.WORD) != "time":
+                raise HTTPException(400)
+            zone, week = field(form, "zone", 64), field(form, "week", 12)
+            problem = report.zone_problem(zone) or (None if week in store.WEEKDAYS else words.WEEK_WRONG)
+            if problem:
+                message, tone, status = problem, "alarm", 400
+            else:
+                index = store.WEEKDAYS.index(week)
+                self.store.tenant_time_set(seat.tenant, zone, index, now(), (seat.account, words.record_time_set(
+                    zone, index)))
+                message = words.TIME_SET
+        return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
+                         time=self.store.tenant_time(seat.tenant), weekdays=store.WEEKDAYS,
+                         required=bool(self.store.tenant(seat.tenant)["factor"]),
                          sealed=self.sealer is not None, output=self.store.output(seat.tenant) is not None,
                          groups=len(self.store.group_list(seat.tenant)),
                          alone=seat.operator is None and self.plain())   # ADR-0013 decision 1: whose they are

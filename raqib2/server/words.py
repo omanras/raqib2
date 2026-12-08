@@ -7,7 +7,8 @@ words, and the pages escape what they show.
 LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
-NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("search", "Search"), ("cases", "Cases"), ("enrolment", "Enrolment"),
+NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("search", "Search"), ("cases", "Cases"), ("reports", "Reports"),
+       ("enrolment", "Enrolment"),
        ("record", "Record"), ("accounts", "Accounts"), ("output", "Output"), ("groups", "Groups"), ("settings", "Settings"))
 TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
@@ -2242,27 +2243,12 @@ def search_read(read):
 
 READING_TIMELINE = "opened the timeline of the endpoint "   # A-7: how a reading's line begins, of each kind
 READING_SEARCH = "searched "
-READING_REFUSED = "was refused a timeline, a search or a case: "
 
 
 def record_timeline(name, since, until, shown):
     """ADR-0016 decision 5: an opening of a timeline - which endpoint, the span, how many rows were shown; never the
     rows."""
     return READING_TIMELINE + "%s from %s to %s (the server's clock): %d rows shown" % (name, since, until, shown)
-
-
-def record_reading_refused(most, until):
-    """A-7: the one line of an hour in which an account met the bound of the reading lines written for it."""
-    return READING_REFUSED + ("%d timelines, searches and cases opened were written in the record for this account this "
-                              "hour, the most an hour holds; each is refused until %s" % (most, until))
-
-
-def reading_refused(most, until):
-    """A-7: the page's words of a reading refused at the bound of the record (T-7: a reading not recorded is worse
-    than one refused)."""
-    return ("Refused: %d timelines, searches and cases of yours were written in the administrators' record this hour, the "
-            "most it takes of one account in an hour; a reading that is not recorded is not shown. Ask again after "
-            "%s (the server's clock)." % (most, until))
 
 
 def record_search(source, fields, since, until, shown, words_given):
@@ -2541,3 +2527,331 @@ ARCHIVE_RUN_UNPROVEN = "not kept: a gap of the run came without its digest"
 ARCHIVE_LINE_DIGEST_ONLY = "only its digest came: the line is on the endpoint"
 ARCHIVE_CAN_SAID = "What a reader of an archive can check:"
 ARCHIVE_CANNOT_SAID = "What a reader of an archive cannot check:"
+
+
+# --- ADR-0018: general reports, with statistics; an organisation's own time (D-14, D-21, D-22) -----------------------
+TITLES["reports"] = "Reports"
+TITLES["provider-reports"] = "The provider's report"
+WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+REPORT_KINDS = {"sight": "The fleet's sight", "alarms": "Alarms kept", "endpoints": "Alarms by endpoint and by group",
+                "places": "Protected places", "acts": "The administrators' acts",
+                "cases": "Notices to persons, and cases"}
+REPORT_GRAINS = {"day": "by day", "week": "by week", "month": "by month", "period": "as one period"}
+PROVIDER_SPANS = {"day": "a day", "week": "a week", "month": "a month", "period": "a period"}
+REPORTS_INTRO = ("Reports of this organisation over a span of its own days - by day, by week, by month, or as one "
+                 "period - each a count of what the console keeps, with the sight of its time beside every count. A "
+                 "report is shown here, and can be taken as one file (comma-separated, UTF-8).")
+REPORTS_WHAT_NOT = ("What the console does not keep is not counted, and no report shows it: a rate by event or by line; "
+                    "endpoints heard on a day (a heartbeat is not kept); findings over a time the server was blind, an "
+                    "endpoint silent or the timer not passing; notices in a span; findings by the group an endpoint was "
+                    "in then; a list of the most that drops its tail in silence. Nothing is removed by age yet.")
+REPORTS_RECORDED = ("Opening a report and taking its file are each written in the administrators' record - who, the "
+                    "kind, the span, the rows - under the hour's bound of readings.")
+REPORT_NOT_SENT = ("Nothing is scheduled, mailed or sent: a report is made when it is asked here, and the console makes "
+                   "no call out for it.")
+REPORT_KEPT_STORED = ("Counted from what the console keeps: the lines that carry an alarm or break their chain, its own "
+                      "findings, each run's count, the record and the cases (D-12).")
+REPORT_OTHER_PAGES = ("Days, weeks and months are cut here by the organisation's own zone (Settings); every other page "
+                      "still speaks in the server's one time, UTC - not in this task.")
+REPORT_PERSON = ("A report by endpoint or by program is knowledge of a person's doings (T-16): it is allowed, and it "
+                 "is written in the record.")
+REPORT_KIND = "Report"
+REPORT_GRAIN = "Cut"
+REPORT_FIRST = "First day"
+REPORT_LAST = "Last day"
+REPORT_DAYS_FORM = "YYYY-MM-DD, the organisation's own days, both taken"
+REPORT_SHOW = "Show"
+REPORT_FILE = "Take as a file"
+REPORT_GRAIN_WRONG = "Refused: a report is cut by day, by week, by month, or as one period."
+REPORT_KIND_WRONG = "Refused: a report is one of the six of the list."
+REPORT_SPAN_ORDER = "Refused: a span's last day comes on or after its first."
+REPORT_DAY_WRONG = ("Refused: a day is given as YYYY-MM-DD, in ASCII digits, a real day of the calendar, with no space "
+                    "before or after it.")
+REPORT_ZONE_ODD = "Refused: the organisation's zone does not cut this span into days that follow one another."
+REPORT_ZONE_GONE = ("Refused: the zone this organisation's days are cut by is not one this server knows now; its "
+                    "administrator sets it again on the Settings page.")
+REPORT_BUSY = "Refused: two reports are being made at once, the most this console makes; ask again in a moment."
+
+
+def report_span_long(days):
+    return "Refused: a span is at most %d days." % days
+
+
+def report_by_day_long(days):
+    return "Refused: by day a span is at most %d days; show it by week or by month." % days
+
+
+def report_span_said(first, last, grain, zone, week):
+    return "From %s to %s (both taken), %s, by the organisation's own days in the zone %s; its week begins on %s." % (
+        first, last, REPORT_GRAINS[grain], zone, WEEKDAY_NAMES[week])
+
+
+def report_past(what, count, most):
+    """Decision 3: a span past a bound measured on the indexes - refused in words, never counted in part."""
+    return ("Refused: the span holds %d %s, past the bound of %d a report counts; nothing of it was counted. Narrow "
+            "the span." % (count, {"lines": "kept lines", "findings": "of the server's own findings",
+                                   "record": "lines of the record"}[what], most))
+
+
+def report_sight_past(most):
+    return ("Refused: the organisation holds more than %d endpoints, or the server's own findings of sight in the span "
+            "pass the bound read; nothing of it was counted." % most)
+
+
+def report_groups_past(most):
+    return ("Refused: more than %d kinds hold it in the span: the table is not shown rather than cut. Narrow the span."
+            % most)
+
+
+def report_others(count):
+    return "the others: %d more" % count
+
+
+REPORT_FROM = "From"
+REPORT_TO = "To (taken)"
+REPORT_SAID = "Said"
+REPORT_COUNTS = {"enrolled": "Endpoints enrolled", "gaps": "Gaps its agents said", "holes": "Holes of capture kept",
+                 "unwritten": "Findings not written (past their bound)", "breaks": "Breaks of a chain",
+                 "digests": "Lines that came as a digest alone", "alarms": "Alarms kept",
+                 "reaches": "Reaches of a protected place", "record": "Lines of the record",
+                 "made": "Cases made", "anew": "Cases made anew", "closed": "Cases closed", "exported": "Cases exported",
+                 "refused": "Exports refused"}
+REPORT_CASE_ACTS = (("made", "made"), ("anew", "made from"), ("closed", "closed"), ("exported", "exported"),
+                    ("refused", "refused"))
+REPORT_SIGHT_COLUMNS = ("Server blind (min, with the hold)", "Past the timer's pass (min)",
+                        "Endpoints silent for part", "Their silent minutes")
+REPORT_NOT_OVER = "not over"
+REPORT_NOT_BEGUN = "not begun"
+REPORT_BEFORE_MADE = "before the organisation was made"
+REPORT_BY_TIME = "By time"
+
+
+def report_clocks(hours, days):
+    return "the clocks changed: %g hours, not %d" % (hours, 24 * days)
+
+
+def report_none_unseen(seen):
+    """Decision 4: a row that counts nothing over a time not wholly seen - never nothing alone."""
+    parts = []
+    if seen["blind"]:
+        parts.append("the server blind for %d min" % seen["blind"])
+    if seen["past"]:
+        parts.append("%d min past the timer's last pass" % seen["past"])
+    if seen["silent"]:
+        parts.append("%d endpoint%s silent for %d min" % (seen["silent"], "" if seen["silent"] == 1 else "s",
+                                                           seen["silent_minutes"]))
+    return "none kept, not seen for so long: " + ", ".join(parts)
+
+
+def report_sight_said(seen):
+    return ("Over the span: the server blind for %d min (each absence with its hold), %d min past the timer's last "
+            "pass, %d endpoint%s silent for part of it, %d silent minutes in all." % (
+                seen["blind"], seen["past"], seen["silent"], "" if seen["silent"] == 1 else "s",
+                seen["silent_minutes"]))
+
+
+REPORT_NO_HEARTBEAT = ("A heartbeat is not kept (D-12): an endpoint not judged silent is not shown as heard; what is "
+                       "shown is what the server judged.")
+
+
+def report_blind_now(count, of):
+    return "Endpoints whose engine says it is blind to something, now (not of the span): %d of %d." % (count, of)
+
+
+REPORT_ALARMS = "Alarms kept"
+REPORT_BY_RULE = "By rule"
+REPORT_BY_LEVEL = "By level"
+REPORT_BY_TECHNIQUE = "By technique, as declared"
+REPORT_BY_PROGRAM = "By program"
+REPORT_TECHNIQUES_NOTE = ("A line that declares several techniques is counted under each: this table's total may pass "
+                          "the alarms'.")
+REPORT_BY_ENDPOINT = "By endpoint"
+REPORT_ENDPOINT = "Endpoint"
+REPORT_BY_GROUP = "By the group each endpoint is in now"
+REPORT_GROUP = "Group, now"
+REPORT_GROUP_NOW = ("The groups are as they are now: the group an endpoint was in at the time is not kept, so an "
+                    "endpoint moved since is counted under its group of now.")
+REPORT_REACHES = "Reaches"
+REPORT_REACHES_BY_ENDPOINT = "Reaches of a protected place, by endpoint"
+REPORT_REACHES_BY_RULE = "Reaches of a protected place, by rule"
+REPORT_PLACES_NOW = "Protected places by state, as each endpoint last said them"
+REPORT_PLACE_STATES = {"watched": "places watched", "not protected": "places not protected"}
+REPORT_ENDPOINTS_SAID = "endpoints that said"
+REPORT_ENDPOINTS_UNSAID = "endpoints that never said"
+REPORT_WHAT = "What"
+REPORT_COUNT = "Count"
+REPORT_AS_NOW = "As last said, now - not of the span."
+REPORT_PLACES_SAID = ("A place is counted by its state alone: no label leaves the endpoint's own words here (T-15). A "
+                      "reach is a kept line of the engine's rule of a protected place.")
+REPORT_ACTS_BY_KIND = "The administrators' acts by kind"
+REPORT_ACT_KIND = "Kind"
+REPORT_LINES = "Lines"
+REPORT_NOTICES_TITLE = "Notices to persons, as each endpoint last said them since its service began"
+REPORT_NOTICES = {"made": "notices made for a person", "policy": "findings not shown, by the policy's word",
+                  "nobody": "findings told to nobody: no person known"}
+REPORT_NOTICES_SAID = ("The notices are the totals each endpoint last said since its service began: they are not of "
+                       "this span, and an endpoint begun again counts from nought.")
+
+
+def report_chain(count, problems):
+    """Decision 2 (e): whether the record's chain over the span is whole."""
+    if not count:
+        return "The record holds no line in this span: there is no chain of it to check."
+    if not problems:
+        return "The record's chain over the span - its %d lines and their link to the line before them - is whole." % (
+            count)
+    return "The record's chain over the span is NOT whole: %d problem%s, the first: %s" % (
+        len(problems), "" if len(problems) == 1 else "s", problems[0])
+
+
+# Decision 2 (e): the one fixed table of the record's own words - each kind and the words its lines begin with, first
+# that fits; a line of no known form is other, never dropped. A test holds every line of the record's words to a kind.
+RECORD_OTHER = "other: of no known form"
+RECORD_KINDS = (
+    ("signing in and out", ("signed in", "signed out", "a sign-in: ", "first run: ")),
+    ("second factors", ("second factor", "a second factor could not be checked")),
+    ("accounts", ("account added: ",)),
+    ("enrolment and machines", ("enrolment token ", "an enrolment token ", "the endpoint's bundle fetched",
+                                "the Windows endpoint's bundle fetched", "the script of the token ",
+                                "the script for Windows of the token ", "endpoint enrolled: ",
+                                "endpoint's credential withdrawn: ")),
+    ("groups, policies and an endpoint's group", ("group ", "policy of the group ", "endpoint ")),
+    ("the output", ("the output to the collector: ", "a trial event ", "an output to a private network's address ")),
+    ("the provider's operators", ("the provider's operator ", "the organisation was made by the provider's operator ",
+                                  "a first administrator's code made by ", "the first administrator's code withdrawn by ",
+                                  "the provider read ")),
+    ("readings: timelines, searches, cases and reports", ("opened the timeline of the endpoint ", "searched ",
+                                                         "opened the case ", "opened the report ",
+                                                         "took the report ", "was refused a reading: ",
+                                                         "was refused a timeline, a search or a case: ")),
+    ("cases", ("made the case ", "added to the case ", "noted in the case ", "closed the case ", "exported the case ",
+               "was refused an export of the case ")),
+    ("the organisation's own time", ("the organisation's own time set: ",)),
+    ("the installation's settings", ("the installation's settings", "a trust kept let go", "ALARM: ")),
+)
+RECORD_KIND_NAMES = tuple(name for name, _beginnings in RECORD_KINDS)
+
+READING_REPORT = "opened the report "
+READING_REPORT_FILE = "took the report "
+READING_REFUSED = "was refused a reading: "
+
+
+def record_reading_refused(most, until):
+    """A-7: the one line of an hour in which an account met the bound of the reading lines written for it."""
+    return READING_REFUSED + ("%d timelines, searches, cases and reports opened were written in the record for this "
+                              "account this hour, the most an hour holds; each is refused until %s" % (most, until))
+
+
+def reading_refused(most, until):
+    """A-7: the page's words of a reading refused at the bound of the record (T-7: a reading not recorded is worse
+    than one refused)."""
+    return ("Refused: %d timelines, searches, cases and reports of yours were written in the administrators' record "
+            "this hour, the most it takes of one account in an hour; a reading that is not recorded is not shown. Ask "
+            "again after %s (the server's clock)." % (most, until))
+
+
+def record_report(kind, span, rows, said=None, file=False):
+    """Decision 7: a report opened, or its file taken - who (the line's own), the kind, the span, the rows; never a
+    count of it."""
+    return (READING_REPORT_FILE if file else READING_REPORT) + "%s, %s: %s" % (
+        REPORT_KINDS.get(kind, kind) if kind != "provider" else PROVIDER_REPORT_TITLE, span,
+        said if said else "%d rows" % rows)
+
+
+PROVIDER_READ = "the provider read "
+
+
+def record_provider_read(operator, span):
+    """Decision 6 (T-7): one line a day, of each operator, in the customer's own record."""
+    return PROVIDER_READ + ("this organisation's counts, for its report across customers, by the provider's operator "
+                            "%s: %s (one line a day of each operator)" % (operator, span))
+
+
+def record_provider_report(span, read, others, file=False):
+    return ("%s the provider's report across customers: %s - %d customers read, each inside its own; %d more not read"
+            % ("took" if file else "made", span, read, others))
+
+
+def record_time_set(zone, week):
+    return "the organisation's own time set: the zone %s, the week beginning on %s" % (zone, WEEKDAY_NAMES[week])
+
+
+def record_provider_time(zone, week):
+    return "the provider's own time set: the zone %s, the week beginning on %s" % (zone, WEEKDAY_NAMES[week])
+
+
+ZONE_NOT_KNOWN = ("Refused: the zone is not one this server knows. A zone is given by its name in the common list of "
+                  "zones, as Asia/Muscat or Europe/London.")
+ZONE_NO_DATA = ("Refused: this server's system holds no data of time zones, so a zone other than UTC cannot be taken "
+                "here (on Debian and Ubuntu that data is the package tzdata).")
+WEEK_WRONG = "Refused: a week begins on one of the seven days."
+SETTINGS_TIME = "The organisation's own time (ADR-0018): the zone its reports' days are cut by, and its week's first day"
+SETTINGS_ZONE = "Zone (its name in the common list, as Asia/Muscat)"
+SETTINGS_WEEK = "A week begins on"
+SETTINGS_TIME_SET = "Set"
+SETTINGS_TIME_NOW = "Its time, now"
+TIME_SET = "The organisation's own time is set."
+
+
+def time_said(zone, week, at, by):
+    return "The zone %s; a week begins on %s%s." % (zone, WEEKDAY_NAMES[week], (
+        "; set at %s by %s" % (at, by)) if at else "; as none was given (UTC and Monday)")
+
+
+REPORT_CUSTOMER_UNREAD = "its counts could not be read"
+REPORT_CUSTOMER = "Customer"
+REPORT_SUFFIX = "Suffix"
+PROVIDER_COLUMNS = (("Endpoints enrolled",) + tuple("Alarms kept, %s" % level for level in
+                                                    ("high", "medium", "low", "info", "hole")) +
+                    ("Alarms whose level was not read", "Endpoints silent for part", "Their silent minutes",
+                     "Server blind (min, with the hold)", "Past the timer's pass (min)", "Gaps its agents said",
+                     "Breaks of a chain", "Cases made", "Cases exported", "Administrators' acts"))
+PROVIDER_TABLE = "Each customer, counts alone"
+PROVIDER_REPORT_TITLE = "The provider's report across customers"
+PROVIDER_REPORT_WHOSE = "the provider's, across its customers"
+PROVIDER_REPORT_SAID = ("One row for each customer, counts alone: no endpoint's name, no program, no rule's words, no "
+                        "line, no place, no person. Each customer is read inside its own, one after another; no read "
+                        "joins two customers (D-2, D-10). Each making is in the installation's record, and in each "
+                        "customer's own record one line a day of each operator.")
+PROVIDER_ONE_STORE = ("Until each customer's storage is its own (D-10), the customers' counts are read from the one "
+                      "store.")
+PROVIDER_REPORT_INTRO = ("Statistics across the customers, over a day, a week, a month or a period of the provider's "
+                         "own days.")
+PROVIDER_SPAN = "Span"
+PROVIDER_ON = "The day it holds (YYYY-MM-DD)"
+PROVIDER_TIME_TITLE = "The provider's own time"
+PROVIDER_TIME_SET = "The provider's own time is set."
+
+
+def report_customer_seen(c):
+    if not (c["blind"] or c["past"] or c["silent"]):
+        return ""
+    return report_none_unseen(c).replace("none kept, not seen for so long: ", "not wholly seen: ")
+
+
+def report_customers_others(count):
+    return "%d more customers, not read in this report (the first %d by name are)" % (count, 200)
+
+
+FILE_REPORT = "Report"
+FILE_ORGANISATION = "Organisation"
+FILE_SPAN = "Span"
+FILE_ZONE = "Its days"
+FILE_MADE = "Made at (the server's clock, UTC)"
+FILE_BY = "By"
+FILE_SIGHT = "Sight"
+FILE_TIMER = "The server's timer"
+FILE_SAID = "Said"
+FILE_CELLS = "Cells"
+
+
+def file_zone(zone, week):
+    return ("cut by the zone %s, the week beginning on %s; what is kept, and every time of this file but its days, is "
+            "in the server's one time, UTC" % (zone, WEEKDAY_NAMES[week]))
+
+
+def file_cells(marked, replaced, mark):
+    return ("every cell is text; %d cell%s that would begin a formula %s given a leading %s; %d control or reordering "
+            "character%s replaced by U+FFFD" % (marked, "" if marked == 1 else "s", "was" if marked == 1 else "were",
+                                                mark, replaced, "" if replaced == 1 else "s"))
+REPORT_TABLE_NONE = "No row: none of it is kept in the span - read it beside the sight of its time, above."

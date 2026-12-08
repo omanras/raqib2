@@ -1461,6 +1461,28 @@ def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server
         assert refused.returncode == 2 and "--suffix" in refused.stderr, bad
 
 
+def test_a_server_install_takes_the_organisation_s_own_time_and_refuses_a_zone_of_no_form_before_writing(fx):
+    """ADR-0018 decision 11 (D-21): --zone and --week-start reach server init when the store is made; a zone of no
+    form, or a day not of the week, is refused before anything is written; a zone of the form the server does not know
+    is refused by raqib2 itself, and no store is made."""
+    for bad in (("--zone", "../zone"), ("--zone", "Asia Muscat"), ("--zone", "Asia/"), ("--week-start", "Sunday"),
+                ("--week-start", "someday")):
+        refused = server(fx, *bad)
+        assert refused.returncode == 2 and bad[0] in refused.stderr, bad
+        assert not fx.at("etc", "systemd", "system", "raqib2-server.service").exists()
+    unknown = server(fx, "--zone", "Not/Known")
+    assert unknown.returncode != 0 and "zone:" in unknown.stdout + unknown.stderr
+    assert not fx.at("etc", "systemd", "system", "raqib2-server.service").exists()
+    done = server(fx, "--zone", "Asia/Muscat", "--week-start", "sunday")
+    assert done.returncode == 0, done.stderr
+    assert "the organisation's own time: the zone Asia/Muscat, its week beginning on sunday" in done.stdout
+    url = "sqlite:///" + str(fx.at("var", "lib", "raqib2", "raqib2.db"))
+    with store.open(url) as s:
+        assert s.tenant_time(s.tenant_named("Alpha organisation"))["week"] == 6
+    again = server(fx, "--zone", "UTC")
+    assert again.returncode == 0 and "--zone and --week-start are taken only when the store is made" in again.stdout
+
+
 def test_the_server_s_key_lies_apart_from_the_state_an_older_one_is_moved_and_purge_removes_it(fx):
     """ADR-0008 B-1, C-6: /etc/raqib2/factor.key, 0600, in no copy of the state; an install that finds the key in the
     state (an older install's) copies it, the same bytes, and removes the state's copy last; a key in /etc/raqib2 is
@@ -1713,10 +1735,12 @@ def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_pu
     said = again.stdout + again.stderr
     assert again.returncode == 0, said
     for words in ("the store's form: read by this number's code before anything is replaced",
-                  "holds a store of the form 7, older than this number's (8)",
+                  "holds a store of the form 7, older than this number's (9)",
                   "The move cannot be undone: raqib2 of the number before will not open the store again",
                   "the form 7 to 8: the tables of cases, their items, notes and acts (ADR-0017)",
-                  "holds a store of this number's form (8): the console may start",
+                  "the form 8 to 9: the indexes of the reports by time, and the tables of each organisation's own "
+                  "time and the provider's (ADR-0018)",   # ADR-0017 B-3: the installer gives the move its flag
+                  "holds a store of this number's form (9): the console may start",
                   "raqib2 server init: the store is made already"):
         assert words in said, words
     assert said.index("read by this number's code") < said.index("installed from the bundle alone") < said.index(

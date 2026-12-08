@@ -2,6 +2,7 @@
 # install-server.sh - install Raqib 2's console on Linux by one command, as root (ADR-0005 decision 4, Amendment A).
 #
 #   sudo sh install-server.sh --organisation NAME [--suffix SUFFIX] [--provider] [--db-file FILE] [--listen ADDRESS:PORT]
+#                             [--zone ZONE] [--week-start DAY]
 #                             [--cert FILE --key FILE | --self-signed NAME[,NAME...] | --origin URL]
 #                             [--root DIR --no-systemd]
 #
@@ -19,6 +20,12 @@
 # moved forward by `raqib2 server upgrade-store` after the new code is in place and before the unit starts (the
 # service stopped for it); where the move fails the code before is put back and the unit left stopped, and said; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
 # raqib2-server.service, hardened; and enables and restarts it, and says the address.
+#
+# ADR-0018 decision 11 (D-21): --zone ZONE (its name in the common list, as Asia/Muscat) and --week-start DAY (monday to
+# sunday) - the organisation's own time, where its reports' days, weeks and months begin (and the provider's, with
+# --provider); UTC and Monday where none is given. Given to `raqib2 server init` when the store is made; a store made
+# already keeps its own, changed on the console's Settings page. What is kept stays in the server's one time.
+# ADR-0017 B-3: the store's move is run with the flag that says it cannot be undone (--cannot-be-undone).
 #
 # A console other machines reach (ADR-0005 B-2): --cert FILE --key FILE, a certificate of the organisation's own
 # authority, the better way; or, for an organisation with none, --self-signed NAME[,NAME...], which makes with the
@@ -138,12 +145,14 @@ prev() { if [ -f "$markfile" ]; then sed -n "s/^config $1 //p" "$markfile" | hea
 
 main() {
     organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
-    suffix="" provider=""
+    suffix="" provider="" zone="" week_start=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --organisation) value "$@"; organisation=$2; shift 2 ;;
             --suffix) value "$@"; suffix=$2; shift 2 ;;
             --provider) provider=1; shift ;;
+            --zone) value "$@"; zone=$2; shift 2 ;;
+            --week-start) value "$@"; week_start=$2; shift 2 ;;
             --db-file) value "$@"; db_file=$2; shift 2 ;;
             --db) refuse "--db URL is not taken: the URL would stand on a command line; give --db-file FILE" ;;
             --listen) value "$@"; listen=$2; shift 2 ;;
@@ -182,6 +191,15 @@ main() {
     init_args=""
     if [ -n "$suffix" ]; then init_args="--suffix=$suffix"; fi
     if [ -n "$provider" ]; then init_args="$init_args --provider"; fi
+    if [ -n "$zone" ]; then   # ADR-0018 decision 11: judged whole here by its form, and by raqib2 against the zones known
+        case "$zone" in [!A-Za-z]*|*[!A-Za-z0-9_+/-]*|*//*|*/) refuse "--zone: a zone's name in the common list, as Asia/Muscat (letters, digits and _+-/ alone)" ;; esac
+        [ "${#zone}" -le 64 ] || refuse "--zone: 64 characters at most"
+        init_args="$init_args --zone=$zone"
+    fi
+    if [ -n "$week_start" ]; then
+        case "$week_start" in monday|tuesday|wednesday|thursday|friday|saturday|sunday) ;; *) refuse "--week-start: one of monday, tuesday, wednesday, thursday, friday, saturday, sunday" ;; esac
+        init_args="$init_args --week-start=$week_start"
+    fi
     if [ -n "$cert" ] || [ -n "$key" ]; then
         if [ -z "$cert" ] || [ -z "$key" ]; then refuse "a certificate and its key, both or neither"; fi
         [ -f "$cert" ] || refuse "--cert: no file at $cert"
@@ -509,7 +527,7 @@ main() {
     say "installed from the bundle alone, with no network: $(clean "$venv/bin/python" -I -m raqib2.cli --version) in $venv"
     if [ "$form" = 3 ]; then
         moved=0
-        store_said "$venv" || moved=$?
+        store_said "$venv" --cannot-be-undone || moved=$?
         if [ "$moved" != 0 ]; then
             rm -rf -- "$venv"
             if [ -n "$old" ]; then
