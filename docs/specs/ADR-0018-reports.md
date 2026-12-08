@@ -85,3 +85,45 @@ stands on P5.2's, which is not merged: GitHub is not running (ADR-0015 D-0).
   time (T-21): the zone decides only where a report's day, week and month begin, and every report says the zone
   it was cut by. A day the clocks change is shorter or longer, and is said. Other pages in the organisation's
   time: not in this task, said.
+
+## Amendment A (the Table, 2026-12-08) - P6.1 reviewed: REDO, thirteen findings, two high; ruled
+
+The packet is docs/review/2026-12-08-P6.1.md; the builder's questions are
+docs/review/2026-12-08-P6.1-questions.md. Ruled under D-17; each is the commander's to overrule. P6.1b fixes
+what follows; its fixes are read with the next task's review. GitHub is not running (ADR-0015 D-0).
+
+- A-1 (F-1, high: a cell that begins a formula). A cell is marked where, after any leading blank of any kind, it
+  opens with one of the signs, their wide forms, or a tab or a line's end; each is counted in the head. The test
+  tries every form, and holds the cells against the forms themselves, not the code's own list.
+- A-2 (F-2, high; F-10: a report that ends in a fault). The record's chain over a span is checked whole up to
+  the report's own bound, in the batches the store allows; a span whose chain could not be checked whole says so
+  in words. No making of a report ends in a fault page: a day out of the range a report can cut, and any fault
+  of the store's in the making, is said in words, and where a reading was begun its line is still written.
+- A-3 (F-3, F-4: the measure's own bound). The measure that refuses a span stops at its bound and one more: a
+  refusal costs bounded work whatever the span holds. Each of sight's reads is bounded on both sides.
+- A-4 (F-5: a silence at the span's edge). A silence is read by whether its not-heard time touches the span,
+  whenever it was judged - as an absence is.
+- A-5 (F-6). The fixed rows - not read, declared none, a group not kept, all - are kept apart from rows named by
+  what an endpoint or a person chose, and cannot be folded into them by a name.
+- A-6 (F-7, F-8: bounds of the makings). The hour's bound of readings is judged before a report is made: an
+  account at its bound costs no making. The provider's makings are readings of the operator, under the same
+  bound, in the installation's record. Each organisation, and the provider, has its own two at once; the whole
+  server has a bound of its own, whose refusal says the server is busy and nothing of whom. README says that on
+  a server of many organisations one's makings can delay another's.
+- A-7 (F-9). The provider's report is timed on both databases at two hundred customers, or said as not measured.
+- A-8 (F-11, F-12). The fleet's sight says none kept, not seen for so long where its row counts nothing over a
+  time not wholly seen. A count that stopped at a bound is said as at least. No number is written by hand where
+  the code holds its name.
+- A-9 (F-13: tests). The tests named hold the thing itself: a refusal the same whatever the second tenant holds;
+  two tenants in different zones; a zone whose midnight is skipped or comes twice; the absences in the store's
+  walk; the chain at more than one batch.
+- A-10 (part two: the fixes of P5.2b). G-1: from the new code's placing until the move has ended well, any end
+  of the installer - an interrupt among them - puts the code before back, and says so. G-2: on SQLite a step
+  that fails can leave the tables and indexes it had made while the store keeps the form before; running the
+  move again is harmless. The words are made true and a test holds what is left; on PostgreSQL the step is
+  undone whole. G-3: names from an archive are written escaped, and the verifier's last line is inside its
+  guard. G-4: a file given and not used is named on the last line. G-5: the uninstaller judges the entry's path
+  for a link in every part, as the installer does. G-6: the time between judging and removing is said.
+- A-11 (the builder's questions). Q-1 to Q-8 and Q-10: confirmed as built, with what A-4, A-5, A-6 change. Q-9:
+  changing the zone is recorded, not guarded: confirmed (D-21) - and the record's line says the zone before and
+  after, since the change moves where a day's alarms fall.
