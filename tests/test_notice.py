@@ -319,6 +319,14 @@ class Pipes:
         return data
 
     def write(self, handle, data, until):
+        try:
+            left = self.made[handle]["caller"].get("gone")
+        except (IndexError, KeyError, TypeError, AttributeError):
+            left = False
+        if left:   # a caller that left while it was answered
+            failure = OSError("the pipe is being closed")
+            failure.winerror = 232
+            raise failure
         self.written[handle] = data
 
     def drained(self, handle, until):
@@ -871,11 +879,16 @@ def test_p46b_d6_notices_let_go_by_the_bound_of_persons_are_said_to_that_person_
     monkeypatch.setattr(notice, "PERSONS_MOST", 1)
     m = answered(tmp_path)   # ALICE, BOB, ALICE: by the bound of one person, ALICE's first let go, then BOB's
     facts = {"watch": "running"}
-    assert m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)["let_go"] == 1
-    assert [n["n"] for n in m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)["notices"]] == [2]
-    assert m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)["let_go"] == 1
-    assert "let_go" not in m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)   # told once
-    assert "let_go" not in m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)   # told once
+    first = m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)
+    assert first["let_go"] == 1
+    again = m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)   # ADR-0016 A-11 (G-4): not sent yet - kept
+    assert again["let_go"] == 1 and [n["n"] for n in again["notices"]] == [2]
+    m.told(ALICE, again)   # sent whole: taken away
+    bob = m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)
+    assert bob["let_go"] == 1
+    m.told(BOB, bob)
+    assert "let_go" not in m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)   # told once it was sent
+    assert "let_go" not in m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)
     m2 = answered(tmp_path / "two" if os.mkdir(str(tmp_path / "two")) is None else None)
     out = io.StringIO()
     notice.App(out=out, home=str(tmp_path / "person"), asker=Service(m2)).once()
@@ -967,3 +980,27 @@ def test_p46b_d7_on_windows_slow_gone_and_a_fault_are_counted_as_on_linux(tmp_pa
     road.thread.join(5)
     assert road.counted() == {"answered": 1, "refused": 0, "busy": 0, "slow": 1, "gone": 1, "fault": 1}
     assert road.fault_kind == "OSError"   # the service's own write that failed otherwise: a fault, said as a hole
+
+
+def test_g4_a_count_let_go_is_taken_away_only_once_an_answer_that_holds_it_was_sent(tmp_path, monkeypatch):
+    """ADR-0016 A-11 (P4.6b G-4): an answer the caller left before it was sent keeps its count let go, to be told at
+    the next answer that is sent whole; the road says what it sent to the maker (told)."""
+    monkeypatch.setattr(notice, "PERSONS_MOST", 1)
+    m = answered(tmp_path)   # ALICE's first let go, then BOB's
+    callers = queue.Queue()
+    stand = Pipes(callers)
+    road = notice.Road(lambda caller, request: m.answer(caller, request, notice.DEFAULT, {"watch": "running"}),
+                       system="nt", pipe="\\\\.\\pipe\\raqib2-test", pipes=lambda: stand, told=m.told)
+    assert road.open() is None
+    callers.put({"request": b"notices 0\n", "sid": BOB[4:], "gone": True})
+    end = time.monotonic() + 10
+    while road.counts["gone"] < 1 and time.monotonic() < end:
+        time.sleep(0.02)
+    assert m.let_go[BOB] == 1   # not sent: kept
+    callers.put({"request": b"notices 0\n", "sid": BOB[4:]})
+    while road.counts["answered"] < 1 and time.monotonic() < end:
+        time.sleep(0.02)
+    road.close()
+    road.thread.join(5)
+    assert [json.loads(w)["let_go"] for w in stand.written.values()] == [1] and BOB not in m.let_go
+    assert m.let_go[ALICE] == 1   # another person's, not told: kept

@@ -296,7 +296,11 @@ overrule.
   bound), then every minute as before. What its callers count while it drains is read with the rest and taken in full
   once it has drained. What the road counts, alike on both systems: slow - a caller that took too long, and nothing
   else; gone - a caller that left before it was taken or while it was answered; a fault - one of the service's own,
-  in its answer or in the system's word of who called - counted with its kind and said as a hole.
+  in its answer or in the system's word of who called - counted with its kind and said as a hole. One place they
+  differ (ADR-0016 A-11, P4.6b G-7): a caller that leaves before its request is whole is counted refused on Windows,
+  where its leaving reads as the end of what it sent, and gone on Linux, where its end of the connection is reset.
+  At most 8 failed roads are followed while they drain; past it the oldest is let go - what it counted until then
+  carried - and the service says that a road did not drain (G-5).
 - **The reaches' rules on the watch's own feed alone** (P4.6, C-1; P4.6b, D-8, D-9): in the host's watch - the one road
   the service runs - the rules of a protected place's reach (PROTECTED-PATH, PROTECTED-PATH-UNPLACED) judge only the
   watch's own feed of reaches. A line of a tree's other feeds - an attached hooks trace (a file a person's own program
@@ -338,10 +342,15 @@ overrule.
   what a person was shown is not taken back from the system's own notifier, and that is all "stays shown" means. A
   lowering tells nothing again: the command reads from the first only where the service started again or says that
   this person's numbers began again; a person whose kept notices were let go by the service's bound of people is told
-  so at the next answer, with the count (D-6). Started at sign-in on Windows it has no console: it keeps its own lines
+  so, with the count, at the next answer that reaches them: the count is kept until an answer that holds it was sent
+  whole (G-4). Such counts are kept for at most 4096 people; past that the oldest are dropped, and those people are
+  not told (D-6). Started at sign-in on Windows it has no console: it keeps its own lines
   - the last 200, each a line of at most 300 characters, nothing it would not say anyway, anything like a path or an
-  account's identifier said as such - in one file of the person's own folder, `~/.raqib2/status-said.txt` (the folder
-  0700, the file 0600). Left, and said (T-10): any program of that user can read or change that file.
+  account's identifier said as such - in one file of the person's own folder, `~/.raqib2/status-said.txt`. The folder
+  and the file are made as 0700 and 0600, which Windows does not apply: there they have what the person's own folder
+  gives what is made in it, there is no refusal of a link at the file's opening, and a `.raqib2` folder made before
+  is not narrowed; each line holds at most 300 characters and its time (A-11, P4.6b G-3; not measured on Windows).
+  Left, and said (T-10): any program of that user can read or change that file.
 - **On Linux, the unit gives the folder.** The agent's unit is hardened with `ProtectSystem=strict`, which leaves `/run`
   read-only; it gives the service `/run/raqib2` (`RuntimeDirectory=raqib2`, mode 0755, root's), where the socket is
   made. Where the folder cannot be had, the service says in every beat that the road to the person is not open.
@@ -462,6 +471,19 @@ opening of a timeline and each search writes one line in the organisation's admi
 endpoint or which fields, the span, how many rows were shown; never the rows and never the words searched for. A next
 page of a search, sealed by the console at its opening, writes none. Reading the Endpoint and Findings pages is not yet
 recorded so, and those pages say it. Removing what is held (retention) is designed and not built: everything is kept.
+
+Since P5.1b (ADR-0016 Amendment A): a time typed is taken only in its one written form, of ASCII digits, as
+2026-11-28T10:00:00.000Z, with no space before or after it; any value of the search with a space at an end is refused,
+not altered. A search is a posted form, so that the words searched for travel in a request's body and never in an
+address: no proxy's log and no browser's history holds them; its next page is posted too, with its seal. Each account
+writes at most 120 timelines and searches in the record in a clock hour; past it each is refused in words until the
+hour turns, and the refusal is one line of that hour - a reading that is not recorded is not shown. The timeline shows
+an absence of the server's whose blind time touches the span, whenever it was written; where the span reaches past
+the timer's last pass, or the timer never passed, it says so in the timer's own words; and it says a quiet span only
+where the server was judging through all of it. Opening a store of the sixth form, `raqib2 server run` fills its kept
+lines once and says, in a line, how many and in how long, before the console starts. Not measured: how long a large
+tenant's fill holds the server's start, and that on PostgreSQL the indexes made in the same step hold the writes to the
+events' table while it runs.
 
 ## The output to Splunk (ADR-0011, with its Amendment A)
 

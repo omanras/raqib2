@@ -267,12 +267,16 @@ LEVELS = ("high", "medium", "low", "info", "hole")
 TECHNIQUE = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?\Z")
 DECLARED_NONE = ","   # the techniques of a line whose engine declared none (a rule added from the console)
 FILL_BATCH = BATCH    # decision 1: the lines held before, filled at the seventh form's step, this many at a time
+FILL_TENANTS = BATCH  # and the tenants walked, this many a read
 # decision 2: an endpoint's timeline - a span of at most seven days, at most a thousand rows of each source
 TIMELINE_DAYS, TIMELINE_MOST = 7, 1000
 # decision 3: the search - a span of at most 31 days, the database asked for at most 10000 rows, a page of 200, the
 # words of a summary at most 200 bytes
 SEARCH_DAYS, SEARCH_ASKED, SEARCH_PAGE, SEARCH_WORDS = 31, 10000, 200, 200
 LINE_KINDS = event.KINDS   # decision 3: the kinds of a kept line searched (a line of no event has none)
+# A-2: the one written form of a time, in ASCII digits alone (event.TIME's \d takes the digits of every script): a
+# span's ends and an engine's own time are taken only in it
+TIME_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z\Z")
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -694,7 +698,8 @@ SEVENTH_INDEXES = (
     Index("raqib2_events_endpoint", EVENTS.c.tenant, EVENTS.c.endpoint_key, EVENTS.c.seq),   # by endpoint and order
     Index("raqib2_events_received", EVENTS.c.tenant, EVENTS.c.received),                     # by time of receipt
     Index("raqib2_findings_moment", FINDINGS.c.tenant, FINDINGS.c.endpoint_key, FINDINGS.c.moment),   # by endpoint
-    Index("raqib2_runs_made", RUNS.c.tenant, RUNS.c.endpoint_key, RUNS.c.made))                       # and time
+    Index("raqib2_runs_made", RUNS.c.tenant, RUNS.c.endpoint_key, RUNS.c.made),                       # and time
+    Index("raqib2_record_who", RECORD.c.tenant, RECORD.c.who, RECORD.c.at))   # A-7: an account's lines of an hour
 
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
@@ -731,6 +736,10 @@ class Withdrawn(StoreError):
 
 class Enrolled(StoreError):
     """An endpoint of that name is enrolled: its credential is withdrawn on its page before the name is again."""
+
+
+class Older(StoreError):
+    """A store of an older schema opened to be read alone (a source): it is not moved forward there (decision 5)."""
 
 
 class Stale(StoreError):
@@ -784,14 +793,19 @@ def millis(at):
 # --- opening ---------------------------------------------------------------------------------------------------
 
 def open(url):
-    """The store at url: its schema made where the database holds none, moved forward where older (decision 5)."""
+    """The store at url: its schema made where the database holds none, moved forward where older (decision 5).
+    ADR-0016 A-9: its filled says how many lines held before the seventh form's step filled at this opening (None:
+    no such step ran), for the caller to say with the time it took (no method here reads a clock)."""
     engine = _engine(url)
+    said = {}
     try:
-        version = _schema(engine, make=True)
+        version = _schema(engine, make=True, said=said)
     except BaseException:
         engine.dispose()
         raise
-    return Store(engine, version)
+    opened = Store(engine, version)
+    opened.filled = said.get("filled")
+    return opened
 
 
 def open_source(url):
@@ -938,38 +952,44 @@ def _step_6(c):
     EVENT_FIELDS.create(c, checkfirst=True)
     for index in SEVENTH_INDEXES:
         index.create(c, checkfirst=True)
-    _fill(c)
+    return _fill(c)   # A-9: how many, for the opening to say
 
 
 STEPS[6] = _step_6
 
 
 def _fill(c):
-    """ADR-0016 decision 1: the five things of every line held that has none written, tenant by tenant, FILL_BATCH
-    lines at a time, each batch one bounded read; returns how many lines were filled."""
-    batch = FILL_BATCH
+    """ADR-0016 decision 1: the five things of every line held that has none written, tenant by tenant (FILL_TENANTS
+    tenants a read), FILL_BATCH lines at a time, each batch one bounded read (_fill_batch); returns how many lines
+    were filled."""
     filled, after_tenant = 0, None
     while True:
         tenants = list(c.execute(select(TENANTS.c.tenant).where(
             *([TENANTS.c.tenant > after_tenant] if after_tenant is not None else [])).order_by(TENANTS.c.tenant)
-            .limit(BATCH)).scalars())
+            .limit(FILL_TENANTS)).scalars())
         for tenant in tenants:
             after = 0
             while True:
-                rows = list(c.execute(
-                    select(EVENTS.c.seq, EVENTS.c.line).select_from(EVENTS.outerjoin(EVENT_FIELDS, and_(
-                        EVENT_FIELDS.c.tenant == EVENTS.c.tenant, EVENT_FIELDS.c.seq == EVENTS.c.seq)))
-                    .where(EVENTS.c.tenant == tenant, EVENTS.c.seq > after, EVENT_FIELDS.c.seq.is_(None))
-                    .order_by(EVENTS.c.seq).limit(batch)))
-                if rows:
-                    c.execute(insert(EVENT_FIELDS), [_fields(tenant, row.seq, bytes(row.line)) for row in rows])
-                    filled += len(rows)
-                if len(rows) < batch:
+                got, after = _fill_batch(c, tenant, after, FILL_BATCH)
+                filled += got
+                if got < FILL_BATCH:
                     break
-                after = rows[-1].seq
-        if len(tenants) < BATCH:
+        if len(tenants) < FILL_TENANTS:
             return filled
         after_tenant = tenants[-1]
+
+
+def _fill_batch(c, tenant, after, batch):
+    """One bounded read of the fill: the next batch of the tenant's lines after the seq given that have nothing
+    written, filled. Returns (how many, the last seq read)."""
+    rows = list(c.execute(
+        select(EVENTS.c.seq, EVENTS.c.line).select_from(EVENTS.outerjoin(EVENT_FIELDS, and_(
+            EVENT_FIELDS.c.tenant == EVENTS.c.tenant, EVENT_FIELDS.c.seq == EVENTS.c.seq)))
+        .where(EVENTS.c.tenant == tenant, EVENTS.c.seq > after, EVENT_FIELDS.c.seq.is_(None))
+        .order_by(EVENTS.c.seq).limit(batch)))
+    if rows:
+        c.execute(insert(EVENT_FIELDS), [_fields(tenant, row.seq, bytes(row.line)) for row in rows])
+    return len(rows), rows[-1].seq if rows else after
 
 
 def taken(line):
@@ -977,7 +997,8 @@ def taken(line):
     {rule, level, techniques, time, program}, each None where the line does not hold it in that form (not read: said
     and searched so, never as empty). rule: rule.id, of the rule's form (RULE_FORM, at most RULE_MOST); level:
     severity, one of LEVELS; techniques: rule.attack, the engine's ids none twice, between commas as declared
-    (DECLARED_NONE where it declared none; at most REASON bytes); time: the engine's own, a real instant of its form;
+    (DECLARED_NONE where it declared none; at most REASON bytes); time: the engine's own, a real instant of the one
+    written form in ASCII digits (TIME_FORM, A-2);
     program: subject.image, a text of at most NAME bytes with no control character. A line that is no JSON object of
     ASCII, or came as its digest alone, has none read. The line stays the evidence."""
     got = dict.fromkeys(FIELDS)
@@ -1001,8 +1022,9 @@ def taken(line):
             len(set(attack)) == len(attack)):
         text = "," + ",".join(attack) + "," if attack else DECLARED_NONE
         got["techniques"] = text if len(text) <= REASON else None
-    if event.instant(obj.get("time")):
-        got["time"] = obj["time"]
+    time_ = obj.get("time")
+    if isinstance(time_, str) and TIME_FORM.match(time_) and event.instant(time_):   # A-2: ASCII digits alone
+        got["time"] = time_
     subject = obj.get("subject") if isinstance(obj.get("subject"), dict) else {}
     image = subject.get("image")
     if isinstance(image, str) and _printable(image, NAME):
@@ -1062,9 +1084,10 @@ def _guard(work):
         raise StoreError("the database failed (%s)" % type(exc).__name__) from None
 
 
-def _schema(engine, make, mark=False):
+def _schema(engine, make, mark=False, said=None):
     """Decision 5: the schema's version, made (make) where the database holds none of the store's tables; a
-    database marked as being copied into is refused (A-4)."""
+    database marked as being copied into is refused (A-4). said: where a step's count is put (ADR-0016 A-9: the
+    lines the seventh form's step filled, as "filled")."""
     def work():
         names = set(inspect(engine).get_table_names())
         ours = {table.name for table in metadata.sorted_tables}
@@ -1089,15 +1112,17 @@ def _schema(engine, make, mark=False):
             raise StoreError("the schema is version %d, newer than this store knows (%d): refused" % (
                 version, VERSION))
         if version < VERSION and not make:
-            raise StoreError("the schema is version %d, older than this store's (%d); a source is not moved "
+            raise Older("the schema is version %d, older than this store's (%d); a source is not moved "
                              "forward: open it once with the server first" % (version, VERSION))
         while version < VERSION:
             step = STEPS.get(version)
             if step is None:
                 raise StoreError("no step moves a schema of version %d forward" % version)
             with engine.begin() as c:
-                step(c)
+                got = step(c)
                 c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(version=version + 1))
+            if said is not None and version == 6:
+                said["filled"] = got
             version += 1
         missing = ours - set(inspect(engine).get_table_names())
         if missing:
@@ -1116,6 +1141,30 @@ def _text(value, bound, what):
         size = 0
     if not 0 < size <= bound:
         raise StoreError("%s: a text of 1 to %d bytes of UTF-8" % (what, bound))
+    return value
+
+
+def _instant_text(ms):
+    """ADR-0016 A-2: a millisecond since 1970 in the one written form, by the civil calendar worked by hand (no
+    clock): the text the store compares, made by the store, never shaped by a request."""
+    days, rest = divmod(ms, DAY)
+    z = days + 719468
+    era = z // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    day, month = doy - (153 * mp + 2) // 5 + 1, mp + 3 if mp < 10 else mp - 9
+    year = yoe + era * 400 + (month <= 2)
+    return "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" % (year, month, day, rest // HOUR, rest % HOUR // 60000,
+                                                  rest % 60000 // 1000, rest % 1000)
+
+
+def _typed_time(value, what):
+    """ADR-0016 A-2: a time a caller gives for a span - only the one written form in ASCII digits (TIME_FORM), and a
+    real instant; anything else refused in words that do not say it back."""
+    if not isinstance(value, str) or not TIME_FORM.match(value) or not event.instant(value):
+        raise StoreError("%s: a time in the one written form, of ASCII digits, as 2026-11-28T10:00:00.000Z" % what)
     return value
 
 
@@ -1662,6 +1711,7 @@ class Store:
         self._engine = engine
         self.version = version
         self.kind = engine.dialect.name
+        self.filled = None   # ADR-0016 A-9: the lines the seventh form's step filled at this opening (open())
 
     @property
     def read_only(self):
@@ -4010,11 +4060,13 @@ class Store:
 
     @staticmethod
     def _span(since, until, days):
-        _time(since, "since"), _time(until, "until")
+        """A-2: (low, high, since, until) of a span given in the one written form of ASCII digits - its ends in
+        milliseconds and as the store's own texts made again from them, the texts a read compares."""
+        _typed_time(since, "since"), _typed_time(until, "until")
         low, high = millis(since), millis(until)
         if not low < high <= low + days * DAY:
             raise StoreError("the span: its end after its start, and at most %d days after it" % days)
-        return low, high
+        return low, high, _instant_text(low), _instant_text(high)
 
     @_guarded
     def timeline(self, tenant, endpoint, since, until, limit=TIMELINE_MOST):
@@ -4030,7 +4082,7 @@ class Store:
         _tenant(tenant), _text(endpoint, NAME, "endpoint")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= TIMELINE_MOST:
             raise StoreError("limit: a number of rows from 1 to %d" % TIMELINE_MOST)
-        low, high = self._span(since, until, TIMELINE_DAYS)
+        low, high, since, until = self._span(since, until, TIMELINE_DAYS)
         ekey = name_key(endpoint)
         mine = and_(FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high)
         with self._read() as c:
@@ -4042,8 +4094,11 @@ class Store:
                 EVENTS.c.received < until).order_by(EVENTS.c.seq.desc()).limit(limit + 1))],
                 "findings": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
                     mine, FINDINGS.c.endpoint_key == ekey).order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
+                # A-1: an absence whose blind time (from its heard to its at) touches the span, whenever its
+                # finding was written - its own bound; heard is the server's own text of its last pass
                 "absences": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
-                    mine, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT)
+                    FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT,
+                    FINDINGS.c.moment >= low, FINDINGS.c.heard < until)
                     .order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
                 "runs": [dict(r._mapping) for r in c.execute(
                     select(RUNS.c.run, RUNS.c.count, RUNS.c.made, RUN_VALUES.c.whole, RUN_VALUES.c.chain)
@@ -4054,7 +4109,8 @@ class Store:
                            RUNS.c.made < high).order_by(RUNS.c.made.desc(), RUNS.c.run).limit(limit + 1))]}
             last = c.execute(select(FINDINGS).where(
                 FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == ekey, FINDINGS.c.moment < low,
-                FINDINGS.c.kind.in_((SILENT, HEARD_AGAIN))).order_by(FINDINGS.c.seq.desc()).limit(1)).first()
+                FINDINGS.c.kind.in_((SILENT, HEARD_AGAIN))).order_by(FINDINGS.c.moment.desc(), FINDINGS.c.seq.desc())
+                .limit(1)).first()   # A-10: by the index it has, from the span's start down
         got["bounded"] = {source: len(got[source]) > limit for source in ("lines", "findings", "absences", "runs")}
         for source in got["bounded"]:
             got[source] = got[source][:limit]
@@ -4078,7 +4134,7 @@ class Store:
         server's time of the last row read where bounded, next: the seq a next page reads before, or None}. A value
         that does not fit its field is refused in words that do not say it back."""
         _tenant(tenant)
-        low, high = self._span(since, until, SEARCH_DAYS)
+        low, high, since, until = self._span(since, until, SEARCH_DAYS)
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= SEARCH_PAGE:
             raise StoreError("limit: a number of rows from 1 to %d" % SEARCH_PAGE)
         _seq(before, "before")
@@ -4203,6 +4259,36 @@ class Store:
         c.execute(insert(RECORD).values(tenant=tenant, seq=seq, at=at, who=who, what=what, prev=prev,
                                         digest=digest, line=line))
         return {"seq": seq, "prev": prev, "digest": digest, "line": line}
+
+    @_written
+    def record_reading(self, tenant, who, what, at, kinds, most, refused, refused_kind):
+        """ADR-0016 A-7: one line of a reading (a timeline opened, a search) in the tenant's administrators' record,
+        unless who already wrote most lines of the reading kinds (the texts such a line begins with) in the clock hour
+        of at: then nothing is written of it, and the refusal's line - refused(until), beginning refused_kind - is
+        written once in that hour. One write, the tenant locked first. Returns {written: whether the reading's line
+        was written, until: when the hour turns}."""
+        _tenant(tenant), _text(who, NAME, "who"), _time(at, "at")
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        if not isinstance(kinds, (tuple, list)) or not kinds or not all(isinstance(k, str) and k for k in kinds) or (
+                not isinstance(refused_kind, str) or not refused_kind or not callable(refused)):
+            raise StoreError("kinds: the texts a reading's line begins with; refused: its refusal's line")
+        if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= BATCH_MOST:
+            raise StoreError("most: a number of lines from 1 to %d" % BATCH_MOST)
+        hour = millis(at) // HOUR * HOUR
+        since, until = _instant_text(hour), _instant_text(hour + HOUR)
+        mine = and_(RECORD.c.tenant == tenant, RECORD.c.who == who, RECORD.c.at >= since, RECORD.c.at < until)
+        with self._write() as c:
+            self._lock(c, tenant)
+            count = c.execute(select(func.count()).select_from(RECORD).where(mine, or_(
+                *[RECORD.c.what.startswith(k, autoescape=True) for k in kinds]))).scalar_one()
+            if count < most:
+                self._record_entry(c, tenant, who, what, at)
+                return {"written": True, "until": until}
+            if c.execute(select(RECORD.c.seq).where(mine, RECORD.c.what.startswith(refused_kind, autoescape=True))
+                         .limit(1)).first() is None:
+                self._record_entry(c, tenant, who, refused(until), at)
+            return {"written": False, "until": until}
 
     @_guarded
     def record(self, tenant, after=0, limit=BATCH, newest=False, before=None):

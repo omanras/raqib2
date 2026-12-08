@@ -126,6 +126,9 @@ main() {
                 say "the start at sign-in, $entry: not there (nothing to take away)"
             fi
             unmark "wrote /etc/xdg/autostart/raqib2-status.desktop"
+        elif [ -f "$entry" ] && [ ! -L "$entry" ] && IFS= read -r first < "$entry" && case "$first" in "$MARK"*) true ;; *) false ;; esac; then
+            # ADR-0016 A-11 (G-1): the words agree with the disk - an entry with our mark that no install named
+            say "the start at sign-in: $entry holds our mark, but $markfile does not name it (an earlier install left it out of its mark): it is left as it is, and it still starts \`raqib2 status --keep\` at sign-in; remove it by hand"
         else
             say "the start at sign-in: none was written by an install of ours (it was left out, or never made)"
         fi

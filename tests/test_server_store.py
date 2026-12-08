@@ -497,7 +497,8 @@ def test_the_record_is_chained_as_events_are_and_only_added_to(url):
         public = sorted(n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v))
         assert [n for n in public if "record" in n] == ["installation_record", "installation_record_add",
                                                         "installation_record_check", "record", "record_add",
-                                                        "record_check"]   # ADR-0008 A-7: the installation's own
+                                                        "record_check",   # ADR-0008 A-7: the installation's own
+                                                        "record_reading"]   # ADR-0016 A-7: added to, bounded
         with pytest.raises(store.StoreError, match="only into a store opened empty"):
             s.copy_put(tenant, "record", [])
 
@@ -594,6 +595,8 @@ def writers(r, tenant, filled, other):
         "judging_ended": lambda: r.judging_ended(tenant, "ended", fx.at(0)),   # ADR-0012 A-1
         "console_finding": lambda: r.console_finding(tenant, "fell back", fx.at(0)),   # ADR-0013 decisions 5, 7
         "output_aside": lambda: r.output_aside(tenant, 1, "set aside", fx.at(0)),   # ADR-0011 C-1
+        "record_reading": lambda: r.record_reading(tenant, "admin", "a reading", fx.at(0), ("a reading",), 1,
+                                                   lambda until: "refused", "refused"),   # ADR-0016 A-7
     }
 
 
@@ -899,6 +902,7 @@ WALK = {
     "output_aside": "the second's own finding of events set aside",
     # ADR-0016 decisions 2 to 4
     "timeline": "the first's endpoint, asked by its name under the second, is not found; then the second's own",
+    "record_reading": "the second's own record: the first's lines of the same account's name are not counted",
     "search_fleet": "none of the first's lines or findings, by its names, rules, techniques, programs or words; "
                     "then the second's own",
 }
@@ -956,6 +960,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.output_set(first, fx.output_settings("https://alpha-collector.example:8088", token=fx.SEALED_OTHER,
                                                index="alpha_index"), fx.at(42), (who, "alpha act output"))
         s.output_private_set(first, False, fx.at(42), ("op", "alpha act private"))   # ADR-0011 A-4
+        s.record_add(first, "beta-admin", "beta reading in the first", fx.at(39))   # ADR-0016 A-7: the same account
         # ADR-0012: the first's group, its endpoint moved there, a policy, and what its endpoint said of it
         alpha_group, alpha_doc = "a1" * 16, '{"added":[],"agent":{"beat":77},"format":1,"overlay":{"ALPHA-RULE":{"status":"off"}}}'
         s.group_add(first, alpha_group, "alpha-group", fx.at(44), (who, "alpha act group"))
@@ -984,12 +989,21 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
                                "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched"]
-        # P5.1 item 7 (P4.6b Q-8): the first's counts are refused as numbers standing alone - never as four digits
-        # inside a longer word, which an identifier made at random (a run of hexadecimal digits) can hold by chance
-        # and a count of the second's never is
-        counts = [re.compile(r"(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % n)
-                  for n in ("7771", "7772", "7773", "7774", "7775", "7780")]
+        # ADR-0016 A-6 (P4.6b Q-8, P5.1 F-14): the first's counts are refused as numbers - as an integer anywhere in
+        # an answer, and in its text where neither side of the digits is a character of any generator's alphabet
+        # (hexadecimal, base32, base64 and its url form: A-Z a-z 0-9 + / = _ -). A value made at random is longer
+        # than four characters, so four digits of it always stand beside a character of its own alphabet, or beside
+        # its quote on one side and such a character on the other: no generator can make the mark
+        numbers = (7771, 7772, 7773, 7774, 7775, 7780)
+        counts = [re.compile(r"(?<![A-Za-z0-9+/=_-])%d(?![A-Za-z0-9+/=_-])" % n) for n in numbers]
         walked = set()
+
+        def integers(got):
+            if isinstance(got, dict):
+                return [n for v in list(got.keys()) + list(got.values()) for n in integers(v)]
+            if isinstance(got, (list, tuple, set)):
+                return [n for v in got for n in integers(v)]
+            return [got] if isinstance(got, int) and not isinstance(got, bool) else []
 
         def walk(name, call):
             walked.add(name)
@@ -1000,6 +1014,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             text = repr(got)
             assert [m for m in marks if m in text] == [], (name, text)
             assert [c.pattern for c in counts if c.search(text)] == [], (name, text)
+            assert [n for n in integers(got) if n in numbers] == [], (name, text)
             return got
 
         def reads():
@@ -1101,6 +1116,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             "answer": "taken", "seq": 1, "broken": None, "after": None}
         assert walk("record_add", lambda: s.record_add(b, "beta-admin", "beta act", fx.at(5, 5)))["prev"] == (
             event.FIRST)
+        assert walk("record_reading", lambda: s.record_reading(   # A-7: the first's line of that name not counted
+            b, "beta-admin", "beta reading", fx.at(5, 5), ("beta reading",), 1, lambda until: "beta refused",
+            "beta refused")) == {"written": True, "until": "2026-11-28T11:00:00.000Z"}
         assert walk("account_add", lambda: s.account_add(b, "beta-admin", "auditor", fx.KDF, fx.SALT, fx.SECRET,
                                                          fx.at(6, 5), ("beta-admin", "beta act account"))) is None
         assert walk("session_add", lambda: s.session_add(b, "33" * 32, "beta-admin", "beta-form", fx.at(7, 5),
@@ -1145,11 +1163,11 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         full = reads()   # every read again, now the second holds rows of the same shape as the first's
         assert [e["tenant"] for e in full["endpoints"]] == [b] and full["endpoint"]["policy"] == "beta-policy"
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
-        assert [r["what"] for r in full["record"]][:2] == ["beta act", "beta act account"]
+        assert [r["what"] for r in full["record"]][:3] == ["beta act", "beta reading", "beta act account"]
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] and full["run_count"] == 1
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]

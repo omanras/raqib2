@@ -381,8 +381,24 @@ EOF
         if [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
         say "the start at sign-in: left out (--no-autostart): nothing starts \`raqib2 status --keep\` at sign-in; a person may run it: $status_cmd"
     elif [ -n "$left_out" ]; then   # D-4: said in a line of its own; the watch is installed all the same
-        if [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
-        say "the start at sign-in is LEFT OUT: $left_out; the watch is installed all the same, and nothing starts \`raqib2 status --keep\` at sign-in (a person may run it: $status_cmd)"
+        # ADR-0016 A-11 (G-1): an entry of ours in a folder others may write is taken away - by its name, never
+        # through a link - so that the mark and the disk agree; where its folder is a link it is kept, still named
+        kept=""
+        if [ -n "$entry_ours" ]; then
+            if [ -L "$autostart" ]; then
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT taken away: its folder is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            else
+                rm -f -- "$entry"
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is taken away: its folder can be written by others than root"
+            fi
+        fi
+        if [ -z "$kept" ] && [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        if [ -n "$kept" ]; then
+            say "the start at sign-in is LEFT OUT of this install: $left_out; the watch is installed all the same, and the entry of an earlier install of ours still starts \`raqib2 status --keep\` at sign-in ($status_cmd)"
+        else
+            say "the start at sign-in is LEFT OUT: $left_out; the watch is installed all the same, and nothing starts \`raqib2 status --keep\` at sign-in (a person may run it: $status_cmd)"
+        fi
     else
         mark_add "wrote /etc/xdg/autostart/raqib2-status.desktop"
         if [ ! -d "$autostart" ]; then

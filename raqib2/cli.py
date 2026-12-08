@@ -27,6 +27,7 @@ import os
 import secrets
 import stat
 import sys
+import time
 import urllib.parse
 
 from raqib2 import __version__
@@ -502,10 +503,20 @@ def server_run(args):
         return 2
     try:
         store.open_source(args.db).close()
+    except store.Older:
+        pass   # ADR-0016 A-9: a store of an older form is the server's to move forward, below, and say so
+    except store.StoreError as exc:
+        print("raqib2 server run: refused: %s (a store is made by raqib2 server init)" % exc, file=sys.stderr)
+        return 2
+    try:
+        begun = time.monotonic()
         s = store.open(args.db)
     except store.StoreError as exc:
         print("raqib2 server run: refused: %s (a store is made by raqib2 server init)" % exc, file=sys.stderr)
         return 2
+    if s.filled is not None:   # ADR-0016 A-9: the seventh form's step filled the lines held before, at this opening
+        print("raqib2 server run: the store was moved to its seventh form: %d lines held before were read and filled, "
+              "in %.1f s, before the console started" % (s.filled, time.monotonic() - begun))
     unit = {"listen": "%s:%d" % ("[%s]" % address if address.version == 6 else address, port), "cert": args.cert,
             "key": args.key, "origin": origin}   # ADR-0013: the unit's own arguments, as judged above
     from raqib2.server import installation

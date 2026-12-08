@@ -685,7 +685,13 @@ def group_ended(group, sleep=None, mono=None, proc="/proc", kill=None):
             "with it%s" % (len(left), "" if not still else "; %d NOT seen ended in %d s" % (len(still), GROUP_WAIT)))
 
 
+ROAD_OLDS_MOST = 8   # ADR-0016 A-11 (P4.6b G-5): the failed roads followed while they drain, at most
+CODE_NOT_KNOWN = "not known"   # ADR-0016 A-11 (P4.6b G-2): the code of a watch reaped by another road
+
+
 def ended_words(code):
+    if code is CODE_NOT_KNOWN:
+        return "ended, its code not known (it was reaped by another road than the service's own look)"
     if code is None:
         return "could not be started"
     if code < 0:
@@ -746,7 +752,8 @@ class Supervisor:
         # kind of a caller's fault last said
         self.road_carried, self.road_fault_said = {key: 0 for key in notice.ROAD_COUNTS}, None
         self.road_old, self.road_old_at = None, None   # P4.6 (ADR-0015 C-2): a road that failed, while it drains
-        self.road_olds = []   # P4.6b (D-7): roads closed, their counts taken in full once each has drained
+        self.road_olds = []   # P4.6b (D-7): roads closed, their counts taken in full once each has drained (at
+        #                       most ROAD_OLDS_MOST, A-11)
         self.load_policy()
 
     # what it says
@@ -1129,6 +1136,12 @@ class Supervisor:
             why, road, self.road = self.road.failed, self.road, None
             road.close()
             self.road_olds.append(road)   # D-7: its counts taken in full once it has drained
+            while len(self.road_olds) > ROAD_OLDS_MOST:   # A-11 (G-5): bounded; one that did not drain is said
+                kept = self.road_olds.pop(0)
+                self.road_carry(kept)
+                self.say("the road to the person: a road that failed did NOT drain - a caller's thread of it had not "
+                         "ended - and is no longer followed (at most %d are kept while they drain); what it counted "
+                         "until now is carried, and what it counts after is not" % ROAD_OLDS_MOST)
             self.road_why = why
             self.road_old, self.road_old_at = road, self.mono()   # C-2: tried at each tick while it drains
         elif self.road_at is not None and self.mono() - self.road_at < notice.ROAD_AGAIN and not (
@@ -1136,7 +1149,7 @@ class Supervisor:
             return
         self.road_at = self.mono()
         road = notice.Road(self.road_answer, folder=self.road_where, pipe=self.road_where if agent.SYSTEM == "nt"
-                           else None)
+                           else None, told=self.maker.told)   # G-4: a count let go taken away once sent
         why = road.open()
         if why is None:
             self.road, self.road_why = road, None
@@ -1361,7 +1374,8 @@ class Supervisor:
             return
         if self.child is not None and self.ended(self.child) is not None:   # C-7: an end found here is a death
             words = self.end_group(self.child)   # P4.6b (ADR-0015 D-1): its group looked at on this road too
-            self.died(self.child.returncode, max(0, int(self.mono() - self.started)), "(%s)" % words if words else "")
+            self.died(self.code_of(self.child), max(0, int(self.mono() - self.started)), "(%s)" % words if words
+                      else "")
         stopped = None
         paused = self.mono()   # G-5: the loop's pause at the policy's stop, said with its length
         if self.child is not None:
@@ -1547,19 +1561,29 @@ class Supervisor:
         and not yet reaped its number, which is its group's, is still held and cannot be another program's, so its
         group is looked at and what is left of it ended then (group_after), the words kept for the line that says the
         end (end_group); only then is it reaped. Any other child is read as before (poll)."""
+        if getattr(self, "reaped_elsewhere", None) is child:   # G-2: learned once; its code stays not known
+            return CODE_NOT_KNOWN
         if getattr(self, "group", None) != child.pid or not LINUX or not hasattr(os, "waitid"):
             return child.poll()
         if child.returncode is not None:
-            return child.returncode
+            return self.code_of(child)
         try:
             seen = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError:   # reaped by another road: its number may be another's - nothing is ended
             self.group_said = self.group_after(child, held=False)
-            return child.poll()
+            child.poll()   # settles the child; the code it then holds is not the watch's (G-2): not known
+            self.reaped_elsewhere = child
+            return CODE_NOT_KNOWN
         if seen is None:
             return None   # it runs
         self.group_said = self.group_after(child)   # ended, not yet reaped: its number held
         return child.poll()
+
+    def code_of(self, child):
+        """ADR-0016 A-11 (P4.6b G-2): the child's code as known - CODE_NOT_KNOWN where it was reaped by another road
+        (the system then gives none, and the library's 0 is not the watch's)."""
+        return CODE_NOT_KNOWN if getattr(self, "reaped_elsewhere", None) is child else getattr(child, "returncode",
+                                                                                                   None)
 
     def end_group(self, child):
         """D-1: the words of what was found of the group at this end - looked at once, on every road the end is
@@ -1599,7 +1623,7 @@ class Supervisor:
             return "the engine's watch was not running"
         child, self.child = self.child, None
         if self.ended(child) is not None:
-            words = "the engine's watch had %s" % ended_words(child.returncode)
+            words = "the engine's watch had %s" % ended_words(self.code_of(child))
             group = self.end_group(child)   # P4.6 (C-2): after every end, not a hard end alone
             words += "; %s" % group if group else ""
         else:
@@ -1611,7 +1635,7 @@ class Supervisor:
                 self.sleep(0.1)
             if self.ended(child) is not None:
                 words = ("the engine's watch was asked to end and ended within %d s, its feeds closed as at a person's "
-                         "interrupt: it %s%s" % (ASK_WAIT, ended_words(child.returncode),
+                         "interrupt: it %s%s" % (ASK_WAIT, ended_words(self.code_of(child)),
                                                  "" if not_asked is None else " (%s)" % not_asked))
                 group = self.end_group(child)   # P4.6 (C-2): after every end, not a hard end alone
                 words += "; %s" % group if group else ""

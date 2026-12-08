@@ -278,12 +278,25 @@ def autostart_written(m, code, command, say, made=None):
 
 def autostart_removed(m, command):
     """C-3: the uninstall's taking away of the value - only where its command is this install's own: words."""
+    return autostart_taken(m, command)[0]
+
+
+# ADR-0016 A-11 (P4.6b G-6): what the uninstall's own step found of the value, as its refusal says it
+START_FOUND = {"taken": "the start at sign-in is gone: nothing starts the command again",
+               "absent": "no start at sign-in of ours was there to take away",
+               "not ours": "the start at sign-in that is there is NOT this install's, and was left: it may start a "
+                           "command again at the next sign-in"}
+
+
+def autostart_taken(m, command):
+    """C-3, G-6: (words, what was found - "taken", "absent" or "not ours") of the uninstall's taking away of the value,
+    only where its command is this install's own."""
     got = m.run_value(RUN_NAME)
     if got is None:
-        return "the start at sign-in, %s under %s: not there (nothing to take away)" % (RUN_NAME, RUN_SAID)
+        return "the start at sign-in, %s under %s: not there (nothing to take away)" % (RUN_NAME, RUN_SAID), "absent"
     if not run_value_ours(got, command):
         return ("the start at sign-in, %s under %s, is NOT this install's (its command is %s): it is left as it is" % (
-            RUN_NAME, RUN_SAID, run_value_said(got)))
+            RUN_NAME, RUN_SAID, run_value_said(got))), "not ours"
     try:
         m.run_value_removed(RUN_NAME)
     except FileNotFoundError:
@@ -294,7 +307,7 @@ def autostart_removed(m, command):
             RUN_NAME, RUN_SAID, run_value_said(again)))
     return ("the start at sign-in, %s under %s: taken away, and read again: not there - nothing starts `raqib2 status "
             "--keep` at the next sign-in; a status command a person runs now goes on until it is ended or its person "
-            "signs out" % (RUN_NAME, RUN_SAID))
+            "signs out" % (RUN_NAME, RUN_SAID)), "taken"
 
 
 def digest(path):
@@ -857,8 +870,13 @@ def uninstall(args, m=None, say=print):
         for line in watch_left(state, args.purge):   # I-2: what a watch that could not close may leave, said
             say("2. " + line)
         status, why = m.status(code)   # ADR-0015 C-3: the start at sign-in taken away, before the processes
-        say("2. " + (autostart_removed(m, status) if status is not None else
-                     "the start at sign-in is not looked at: %s" % why))
+        if status is not None:
+            words, found = autostart_taken(m, status)
+            found = START_FOUND[found]
+        else:
+            words = "the start at sign-in is not looked at: %s" % why
+            found = "the start at sign-in was NOT looked at (%s): it may start the command again" % why
+        say("2. " + words)
         waited, left, unread = 0, [], 0
         while True:
             try:
@@ -874,10 +892,9 @@ def uninstall(args, m=None, say=print):
             raise Fault("processes of ours still run (%s): nothing more is removed%s" % (", ".join(
                 "pid %d" % pid for pid, _path in left), "" if not windowless else (
                 "; %s run the interpreter without a console window - a person's status command (`raqib2 status "
-                "--keep`). The service is left stopped and the start at sign-in is gone: nothing starts the command "
-                "again. To finish: that person ends it from its icon's menu, or signs out; then run uninstall again. "
-                "This uninstall ends nothing in a person's session (ADR-0015 D-13)" % ", ".join(
-                    "pid %d" % pid for pid in windowless))))
+                "--keep`). The service is left stopped, and %s. To finish: that person ends it from its icon's menu, "
+                "or signs out; then run uninstall again. This uninstall ends nothing in a person's session (ADR-0015 "
+                "D-13)" % (", ".join("pid %d" % pid for pid in windowless), found))))
         say("3. no process of ours is left running%s" % (
             " (%d processes could not be read by this one, and are not counted)" % unread if unread else ""))
         if got is not None:

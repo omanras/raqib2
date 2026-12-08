@@ -423,6 +423,7 @@ def test_the_fleet_shows_and_finds_a_machine_by_what_it_says_within_the_tenant_a
         page = c.get("/fleet", params={"q": q})
         assert names_on(page) == found, q
         assert (words.SEARCH_NONE in page.text) == (not found)
+    assert words.SEARCH_NONE == "No endpoint of this organisation is found by that."   # ADR-0016 A-3: its own words
     assert [e["name"] for e in s.endpoints(beta, search="alpha")] == []
     assert [e["name"] for e in s.endpoints(beta, search="198.51.100.8")] == ["beta-1.example"]
 
@@ -437,6 +438,7 @@ def test_the_endpoint_s_page_shows_all_it_says_under_two_headings(alpha):
                  words.NOT_READ_SAID, "the interface wg0: no hardware address is given by the system", words.NOT_READ,
                  words.DEVICE, words.NOT_KNOWN):
         assert text in page
+    assert words.NOT_READ == "not read" and ">not read<" in page   # ADR-0016 A-3: the page's own word, as it was
     assert page.index(words.IDENTITY) < page.index("alpha-host.example") < page.index(words.HEARD_FROM)
     s.endpoint_heard(tenant, "alpha-3.example", "0.19.0", "p", [], web.now())
     page = html.unescape(c.get("/endpoint", params={"name": "alpha-3.example"}).text)

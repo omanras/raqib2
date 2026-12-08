@@ -1621,3 +1621,51 @@ def test_d4_uninstall_leaves_an_entry_that_is_not_ours_says_it_and_goes_on(fx):
     assert ("the start at sign-in, %s, is NOT ours (not a file whose first line is our mark): it is left as it is"
             % entry) in done.stdout
     assert entry.read_text() == "[Desktop Entry]\nExec=someone-else\n" and not fx.at("opt", "raqib2").exists()
+
+
+@pytest.mark.parametrize("how", ["folder open", "folder a link"])
+def test_g1_an_entry_of_ours_in_a_folder_others_may_write_is_taken_away_or_kept_named_and_said(fx, tmp_path, how):
+    """ADR-0016 A-11 (P4.6b G-1): an entry an earlier install of ours wrote, standing in an autostart folder that is not
+    root's alone to write, is taken away by its name and its mark dropped - or, where the folder is a link, kept and
+    still named, and said so; the uninstall's words agree with what is on the disk."""
+    entry = fx.at(*ENTRY)
+    mark = fx.at("etc", "raqib2", "install-agent")
+    if how == "folder a link":   # the folder made a link to an open one, after an install of ours wrote the entry
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        open_folder = tmp_path / "an-open-folder"
+        open_folder.mkdir()
+        os.chmod(str(open_folder), 0o777)
+        os.rename(str(entry), str(open_folder / entry.name))
+        os.rmdir(str(entry.parent))
+        os.symlink(str(open_folder), str(entry.parent))
+    else:
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        os.chmod(str(entry.parent), 0o777)
+    assert entry.is_file() and "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    lines = [l for l in done.stdout.splitlines() if "the start at sign-in" in l]
+    if how == "folder open":
+        assert not entry.exists() and "raqib2-status.desktop" not in mark.read_text()
+        assert ("the entry an earlier install of ours wrote, %s, is taken away: its folder can be written by others "
+                "than root" % entry) in lines[0]
+        assert "nothing starts `raqib2 status --keep` at sign-in" in lines[1]
+        gone = fx.run("uninstall.sh", "agent")
+        assert "the start at sign-in: none was written by an install of ours" in gone.stdout
+    else:
+        assert entry.is_file() and "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
+        assert "is NOT taken away: its folder is a link" in lines[0] and "stays named in" in lines[0]
+        assert "still starts `raqib2 status --keep` at sign-in" in lines[1] and "nothing starts" not in lines[1]
+        gone = fx.run("uninstall.sh", "agent")
+        assert gone.returncode == 0, gone.stderr
+
+
+def test_g1_the_uninstall_says_an_entry_of_our_mark_that_no_install_named(fx):
+    """ADR-0016 A-11 (G-1): an entry with our mark left out of the mark by an earlier install is said as there."""
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    mark = fx.at("etc", "raqib2", "install-agent")
+    mark.write_text(mark.read_text().replace("wrote /etc/xdg/autostart/raqib2-status.desktop\n", ""))
+    gone = fx.run("uninstall.sh", "agent")
+    assert gone.returncode == 0, gone.stderr
+    assert "holds our mark, but" in gone.stdout and "it still starts `raqib2 status --keep` at sign-in" in gone.stdout
+    assert "none was written by an install of ours" not in gone.stdout and fx.at(*ENTRY).is_file()

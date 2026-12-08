@@ -668,11 +668,18 @@ def test_c3_a_person_s_status_command_left_running_is_named_in_the_refusal(monke
     code, said = uninstall(m)
     assert code == 2 and said[-2] == (
         "refused: processes of ours still run (pid 88): nothing more is removed; pid 88 run the interpreter without a "
-        "console window - a person's status command (`raqib2 status --keep`). The service is left stopped and the "
+        "console window - a person's status command (`raqib2 status --keep`). The service is left stopped, and the "
         "start at sign-in is gone: nothing starts the command again. To finish: that person ends it from its icon's "
         "menu, or signs out; then run uninstall again. This uninstall ends nothing in a person's session (ADR-0015 "
         "D-13)")
     assert m.run_values == {}   # the start at sign-in was taken away before: nothing starts it again
+    # ADR-0016 A-11 (P4.6b G-6): the refusal says what its own step found - not there, or not this install's
+    code, said = uninstall(m)
+    assert code == 2 and "The service is left stopped, and %s." % wininstall.START_FOUND["absent"] in said[-2]
+    m.run_values["Raqib2Status"] = ("C:\\elsewhere\\other.exe", wininstall.REG_SZ)
+    code, said = uninstall(m)
+    assert code == 2 and "The service is left stopped, and %s." % wininstall.START_FOUND["not ours"] in said[-2]
+    assert "is gone" not in said[-2] and m.run_values["Raqib2Status"][0] == "C:\\elsewhere\\other.exe"
 
 
 def test_p46b_d4_a_value_byte_equal_to_its_own_there_before_is_refused_and_never_taken_away_by_an_undo(monkeypatch,

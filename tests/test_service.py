@@ -1809,7 +1809,7 @@ class _Failing:
 
     clock = None
 
-    def __init__(self, answer, folder=None, pipe=None):
+    def __init__(self, answer, folder=None, pipe=None, told=None):
         self.failed, self.until, self.opened = None, 0, False
         self.counts, self.fault_kind = {key: 0 for key in notice.ROAD_COUNTS}, None
         _Failing.made.append(self)
@@ -1901,6 +1901,36 @@ def test_p46_c2_a_child_not_of_the_service_s_own_making_has_no_group_looked_at(t
     s.prepare()
     s.start()
     assert s.group is None and s.group_after(s.child) is None
+
+
+def test_g2_a_watch_reaped_by_another_road_is_said_with_its_code_not_known(tmp_path):
+    """ADR-0016 A-11 (P4.6b G-2): a leader reaped by a road that is not the child object's own (the system's wait
+    alone) leaves the system nothing to say of its code: the line says it as not known, never as 0, and nothing of
+    its group is ended. The child left in the group is the test's own, ended by the test."""
+    s = service.Supervisor(str(tmp_path / "agent"), command=[sys.executable, "-I", "-c", GRANDCHILD, "1", "3"],
+                           out=io.StringIO(), output=subprocess.DEVNULL, version=lambda: carried.VERSION)
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    left = []
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)
+        left = [pid for pid in service.group_members(group) if pid != group]
+        os.waitpid(group, 0)   # reaped by the system's own wait: the child object never learns its code
+        assert s.child.returncode is None
+        assert s.look() is True
+        said = s.out.getvalue()
+        assert "the engine's watch %s (%s)" % (service.ended_words(service.CODE_NOT_KNOWN), service.GROUP_UNHELD) in (
+            said), said
+        assert "ended with code 0" not in said and "its code not known" in said
+        assert [pid for pid in service.group_members(group) if pid in left] == left   # nothing of it was ended
+    finally:
+        for pid in left:
+            try:
+                os.kill(pid, 9)   # the test's own grandchild
+            except ProcessLookupError:
+                pass
+        s.stop()
 
 
 def test_p46b_d2_a_watch_reaped_before_its_group_was_looked_at_has_nothing_of_its_group_ended_and_it_is_said(tmp_path):
@@ -2002,3 +2032,24 @@ def test_p46b_d8_d13_the_watch_s_own_counts_leave_in_the_beat_as_counts_alone(tm
     beats = [body for kind, body in wire.sent if kind == "beat"]
     assert beats and beats[-1]["watch_counts"] == {"own_feed": 2, "asked_again": 0}
     s.stop()
+
+
+def test_g5_the_failed_roads_followed_are_bounded_and_one_that_did_not_drain_is_said(tmp_path, monkeypatch):
+    """ADR-0016 A-11 (P4.6b G-5): failed roads whose callers' threads never end are followed while they drain at most
+    ROAD_OLDS_MOST; past it the oldest is let go - its counts until then carried - and that is said."""
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    _Failing.made, _Failing.clock = [], clock
+    monkeypatch.setattr(service.notice, "Road", _Failing)
+    monkeypatch.setattr(service, "ROAD_OLDS_MOST", 2)
+    monkeypatch.setattr(_Failing, "open", lambda self: None)
+    monkeypatch.setattr(_Failing, "draining", lambda self: True)   # a caller's thread of each never ends
+    s.road_look()
+    for n in range(4):
+        _Failing.made[-1].counts["answered"] = 1
+        _Failing.made[-1].failed = "the listening end failed (OSError)"
+        s.road_look()
+    assert len(s.road_olds) == 2 and s.road_carried["answered"] == 2
+    said = out.getvalue()
+    assert said.count("a road that failed did NOT drain") == 2 and "at most 2 are kept while they drain" in said
+    s.road_close()

@@ -472,9 +472,20 @@ class Maker:
 
     # decision 4, 5: the answers
 
+    def told(self, caller, answer):
+        """ADR-0016 A-11 (P4.6b G-4): an answer was sent whole to the caller - the count of notices let go that it held
+        is taken away; a count let go since it was made stays to be told."""
+        held = answer.get("let_go") if isinstance(answer, dict) else None
+        if caller is None or not held:
+            return
+        with self.lock:
+            left = self.let_go.pop(caller, 0) - held
+            if left > 0:
+                self.let_go[caller] = left
+
     def answer(self, caller, request, setting, facts):
         """The answer to one request of the fixed list, for the caller (its owner as the system said it, or None):
-        a dict, never holding another person's notice."""
+        a dict, never holding another person's notice. A count let go is kept until told() (G-4)."""
         with self.lock:
             out = {"v": 1, "answer": request[0], "service": "runs", "since": self.since, "looked": self.looked,
                    "watch": facts.get("watch")}
@@ -493,8 +504,8 @@ class Maker:
             after = request[1]
             new = [n for n in kept if n["n"] > after]
             out.update(notices=[], more=0, dropped=held["dropped"] if held else 0)
-            let_go = self.let_go.pop(caller, 0) if caller is not None else 0
-            if let_go:   # D-6 (G-2): told once, with the count
+            let_go = self.let_go.get(caller, 0) if caller is not None else 0
+            if let_go:   # D-6 (G-2): told with the count; kept until an answer that holds it was sent (told())
                 out["let_go"] = let_go
             size = len(json.dumps(out, ensure_ascii=True)) + 64
             for notice in new:
@@ -534,8 +545,9 @@ class Road:
     """The one listening end, its callers bounded. answer(caller, request) -> dict. open() -> None or the words of
     why it is not open (a hole). Its threads are the service's own; nothing of it waits for another program."""
 
-    def __init__(self, answer, folder=RUN_DIR, system=None, pipe=None, euid=None, pipes=None):
+    def __init__(self, answer, folder=RUN_DIR, system=None, pipe=None, euid=None, pipes=None, told=None):
         self.answer_for, self.folder = answer, folder
+        self.told = told   # ADR-0016 A-11 (G-4): called with (caller, answer) once an answer was sent whole
         self.system = system or os.name
         self.pipe_name = pipe or PIPE_NAME
         self.pipes = pipes or WindowsPipes   # Windows: the system's calls (a test's stand-in where given)
@@ -678,7 +690,8 @@ class Road:
                 return
             uid = peer_uid(conn)
             caller = "uid:%d" % uid if uid is not None else None
-            out = answer_bytes(self.answer_for(caller, request))
+            answer = self.answer_for(caller, request)
+            out = answer_bytes(answer)
             try:
                 conn.settimeout(max(0.01, end - time.monotonic()))
                 conn.sendall(out)
@@ -689,6 +702,8 @@ class Road:
                 self.count("gone")
                 return
             self.count("answered")
+            if self.told is not None:
+                self.told(caller, answer)
         except BaseException as exc:   # A-4, D-7: a fault of the service's own, of any kind, counted and said
             self.faulted(exc)
             if not isinstance(exc, Exception):
@@ -780,7 +795,9 @@ class Road:
                 self.count("refused")
                 return
             sid = pipes.caller(handle)
-            out = answer_bytes(self.answer_for("sid:%s" % sid if sid else None, request))
+            caller = "sid:%s" % sid if sid else None
+            answer = self.answer_for(caller, request)
+            out = answer_bytes(answer)
             try:
                 pipes.write(handle, out, end)
                 pipes.drained(handle, end)   # the caller reads its answer and closes, within the bound
@@ -793,6 +810,8 @@ class Road:
                 self.count("gone")   # it left while it was answered
                 return
             self.count("answered")
+            if self.told is not None:
+                self.told(caller, answer)
         except BaseException as exc:   # A-4: of any kind - the SystemExit of a thread that could not revert among
             self.faulted(exc)          # them, which still ends this thread after its instance is closed
             if not isinstance(exc, Exception):

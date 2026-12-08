@@ -2,7 +2,9 @@
 fleet, ATT&CK as the endpoint's engine declared it. On SQLite and on each database RAQIB2_TEST_DATABASES names; none
 skips. Two tenants hold the same names, rules and words (decision 4)."""
 
+import ast
 import datetime
+import html
 import json
 import re
 
@@ -11,6 +13,7 @@ from raqib import event, ruleform
 from raqib.rules import engine as rules_engine
 
 import server_fixtures as fx
+from raqib2 import cli
 from raqib2.server import store, web, words
 from test_server_provider import provider_installation
 from test_server_web import (PASSWORD, add_account, client, clock, escaped, fast_digests,  # noqa: F401
@@ -93,6 +96,8 @@ def test_five_things_are_read_by_the_engine_s_form_and_a_thing_not_of_it_is_not_
     assert store.taken(finding_line(subject__image="p" * 201))["program"] is None   # past NAME bytes
     assert store.taken(finding_line(rule__attack=["T1059", "T" + chr(0x661) * 4]))["techniques"] is None
     assert store.taken(finding_line(subject__image="\ud800"))["program"] is None
+    other = "".join(chr(0x660 + int(d)) if d.isdigit() else d for d in "2026-11-28T10:00:00.000Z")
+    assert store.taken(finding_line(time=other))["time"] is None   # A-2: an engine's time of ASCII digits alone
     for line in (b"", b"no event", b'["a list"]', chr(0x645).encode("utf-8"), b'{"kind": "note"}'):
         assert store.taken(line) == dict.fromkeys(store.FIELDS), line
 
@@ -115,34 +120,68 @@ def test_the_five_things_are_written_in_the_act_that_keeps_the_line_and_a_digest
             last[k] is None for k in ("rule_id", "level", "techniques", "engine_time", "program"))
 
 
-def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_tenant(url, tmp_path, monkeypatch):
-    with store.open(url) as s:
-        a, b = organisation(s, tmp_path, "alpha"), organisation(s, tmp_path, "beta")
-        before = {t: s.copy_rows(t, "event_fields") for t in (a["tenant"], b["tenant"])}
-        events = {t: s.events(t) for t in (a["tenant"], b["tenant"])}
-    made = store._engine(url)   # the store as version 6 left it: no table of version 7, none of its indexes
+def downgraded(url):
+    """The store as version 6 left it: no table of version 7, none of its indexes, its number 6."""
+    made = store._engine(url)
     with made.begin() as c:
         for index in store.SEVENTH_INDEXES:
             index.drop(c)
         store.EVENT_FIELDS.drop(c)
         c.execute(store.update(store.SCHEMA).values(version=6, copying=None))
     made.dispose()
-    assert "raqib2_event_fields" not in fx.held_tables(url)
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
-    monkeypatch.setattr(store, "FILL_BATCH", 2)   # bounded batches: twelve lines of two tenants, two at a time
+
+
+def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_tenant(url, tmp_path, monkeypatch):
+    """A-6 (F-13): the batches counted, the tenants paged under a lowered bound; A-9: the count said at the opening."""
     with store.open(url) as s:
-        assert s.version == store.VERSION == 7
-        for t in (a["tenant"], b["tenant"]):
+        filled = [organisation(s, tmp_path, word) for word in ("alpha", "beta", "gamma")]
+        tenants = sorted(f["tenant"] for f in filled)
+        before = {t: s.copy_rows(t, "event_fields") for t in tenants}
+        events = {t: s.events(t) for t in tenants}
+        assert s.filled is None   # made at the seventh form: no step ran
+    downgraded(url)
+    assert "raqib2_event_fields" not in fx.held_tables(url)
+    with pytest.raises(store.Older, match="older than this store's"):
+        store.open_source(url)
+    monkeypatch.setattr(store, "FILL_BATCH", 4)    # six lines a tenant: a batch of four, one of two
+    monkeypatch.setattr(store, "FILL_TENANTS", 2)  # three tenants: a read of two, then one of one
+    batches, real = [], store._fill_batch
+    monkeypatch.setattr(store, "_fill_batch", lambda c, tenant, after, batch: (
+        batches.append((tenant, after, batch)), real(c, tenant, after, batch))[1])
+    with store.open(url) as s:
+        assert s.version == store.VERSION == 7 and s.filled == 18
+        for t in tenants:
             assert s.copy_rows(t, "event_fields") == before[t] and s.events(t) == events[t]
+    assert [(t, b) for t, _a, b in batches] == [(t, 4) for t in tenants for _ in range(2)]
+    assert [a for _t, a, _b in batches] == [0, 4] * 3   # each from where its last ended
     engine = store._engine(url)
     try:
-        held = {i["name"] for name in ("raqib2_events", "raqib2_findings", "raqib2_runs", "raqib2_event_fields")
-                for i in store.inspect(engine).get_indexes(name)}
+        held = {i["name"] for name in ("raqib2_events", "raqib2_findings", "raqib2_runs", "raqib2_event_fields",
+                                       "raqib2_record") for i in store.inspect(engine).get_indexes(name)}
     finally:
         engine.dispose()
     assert {"raqib2_events_endpoint", "raqib2_events_received", "raqib2_findings_moment", "raqib2_runs_made",
-            "raqib2_event_fields_rule", "raqib2_event_fields_program"} <= held
+            "raqib2_event_fields_rule", "raqib2_event_fields_program", "raqib2_record_who"} <= held
+    with store.open(url) as s:
+        assert s.filled is None   # moved once
+
+
+def test_the_server_s_opening_says_how_many_lines_the_step_filled_and_how_long_it_took(tmp_path, capsys,
+                                                                                       monkeypatch):
+    """A-9 (F-9): `raqib2 server run` moves a store of the sixth form forward and says the fill in a line."""
+    monkeypatch.setattr(web, "serve", lambda *a, **k: None)
+    at = fx.sqlite_url(tmp_path)
+    assert cli.main(["server", "init", "--db", at, "--organisation", "Alpha organisation"]) == 0
+    with store.open(at) as s:
+        organisation(s, tmp_path, "alpha", tenant=s.tenant_named("Alpha organisation"))
+    downgraded(at)
+    capsys.readouterr()
+    assert cli.main(["server", "run", "--db", at]) == 0
+    said = capsys.readouterr().out.splitlines()
+    assert re.match(r"raqib2 server run: the store was moved to its seventh form: 6 lines held before were read "
+                    r"and filled, in [0-9]+\.[0-9] s, before the console started\Z", said[0]), said
+    assert cli.main(["server", "run", "--db", at]) == 0
+    assert "seventh form" not in capsys.readouterr().out
 
 
 def test_the_fill_reads_each_tenant_apart_and_fills_only_what_has_none(url, tmp_path, monkeypatch):
@@ -275,6 +314,14 @@ def test_a_value_that_does_not_fit_its_field_is_refused_in_words_that_do_not_say
         for since, until in ((when(0), when(31 * 24 * 60, 1)), (when(1), when(0))):
             with pytest.raises(store.StoreError, match="at most 31 days"):
                 s.search_fleet(t, since, until)
+        day = when(3 * 24 * 60 + 7)   # a time unlike the example the refusal gives
+        other = "".join(chr(0x660 + int(d)) if d.isdigit() else d for d in day)   # A-2: another script's digits
+        for since in (other, " " + day, day[:10], day[:19] + "Z"):
+            for read in (lambda: s.search_fleet(t, since, when(3 * 24 * 60 + 60)), lambda: s.timeline(
+                    t, a["endpoint"], since, when(3 * 24 * 60 + 60))):
+                with pytest.raises(store.StoreError, match="ASCII digits") as refused:
+                    read()
+                assert since not in str(refused.value)
         assert len(s.search_fleet(t, when(0), when(31 * 24 * 60))["rows"]) == 6
 
 
@@ -322,6 +369,19 @@ def recorded(s, tenant):
     return [r["what"] for r in s.record(tenant, limit=store.BATCH_MOST)]
 
 
+def searched(c, **fields):
+    """A-8: a search is a posted form - its words in the body, never in an address."""
+    value = form_of(c.get("/search"))
+    return c.post("/search", data=dict({"form": value, "hours": "24"}, **fields))
+
+
+def next_page(c, page):
+    """A-8: a search's next page is a posted form of hidden fields - its seal, its fields - never an address."""
+    block = page.text.split('<form method="post" action="/search" class="pager">', 1)[1].split("</form>", 1)[0]
+    return c.post("/search", data={k: html.unescape(v) for k, v in re.findall(r'name="([^"]+)" value="([^"]*)"',
+                                                                             block)})
+
+
 def test_the_timeline_page_says_each_source_newest_first_and_its_opening_is_one_line_of_the_record(url, tmp_path,
                                                                                                    clock, monkeypatch):
     s, tenant, application, c = console(url, clock)
@@ -339,10 +399,11 @@ def test_the_timeline_page_says_each_source_newest_first_and_its_opening_is_one_
         held = recorded(s, tenant)
         page = c.get("/timeline?name=" + name)
         assert page.status_code == 200
-        for said in ("T1059.001, T1003", "T1059", words.TECHNIQUES_NONE, words.NOT_READ, words.TECHNIQUES_SAID,
+        for said in ("T1059.001, T1003", "T1059", words.TECHNIQUES_NONE, words.LINE_NOT_READ, words.TECHNIQUES_SAID,
                      words.STATES["silent"], words.STATES["absent"], words.STATES["jump"], words.clock_jumped(when(9)),
                      words.SIGHT, "same-program", "SAME-RULE", words.silent_between(when(20), when(30)),
-                     words.TIMELINE_RECORD_ALONE, words.TIMELINE_PERSON, words.ABSENCE_SAID):
+                     words.TIMELINE_RECORD_ALONE, words.TIMELINE_PERSON, words.ABSENCE_SAID,
+                     words.TIMELINE_JUMPS_READ):
             assert escaped(said) in page.text, said
         assert page.text.index("same gap detail") < page.text.index("Same Words in a summary")   # newest first
         assert page.text.count(escaped(words.clock_jumped(when(9)))) == 1
@@ -350,12 +411,16 @@ def test_the_timeline_page_says_each_source_newest_first_and_its_opening_is_one_
         assert recorded(s, tenant) == held + [words.record_timeline(name, when(60 - 24 * 60), when(60), rows)]
         assert "Same Words" not in recorded(s, tenant)[-1]   # never the rows
         assert c.get("/timeline?name=no-such.example").status_code == 404
-        for query in ("&since=not-a-time-value&until=2026-11-28", "&hours=25", "&since=2026-11-20&until=2026-11-28",
-                      "&since=2026-11-28T10:30&until=2026-11-28T10:00"):
+        arabic = "".join(chr(0x660 + int(d)) if d.isdigit() else d for d in when(10))   # another script's digits
+        for query in ("&since=not-a-time-value&until=" + when(12), "&hours=25", "&since=%s&until=%s" % (
+                when(-8 * 24 * 60), when(0)), "&since=%s&until=%s" % (when(30), when(0)),
+                "&since=2026-11-28&until=2026-11-29", "&since=2026-11-28T10:10&until=2026-11-28T10:12",
+                "&since=%s&until=%s" % (arabic, when(12)), "&since=%%20%s&until=%s" % (when(10), when(12))):
             refused = c.get("/timeline?name=" + name + query)
             assert refused.status_code == 400 and "not-a-time-value" not in refused.text, query
+            assert arabic not in refused.text
         assert recorded(s, tenant) == held + [words.record_timeline(name, when(60 - 24 * 60), when(60), rows)]
-        narrow = c.get("/timeline?name=%s&since=2026-11-28T10:10&until=2026-11-28T10:12" % name)
+        narrow = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(10), when(12)))
         assert narrow.status_code == 200 and recorded(s, tenant)[-1] == words.record_timeline(
             name, when(10), when(12), 2)
         monkeypatch.setattr(store, "TIMELINE_MOST", 2)
@@ -374,6 +439,63 @@ def test_the_timeline_page_says_each_source_newest_first_and_its_opening_is_one_
         s.close()
 
 
+def test_a_blind_time_is_never_shown_as_a_quiet_one(url, tmp_path, clock):
+    """A-1 (F-1): an absence written after the span whose blind time touches it is a row of it; the timer's own word
+    where the span reaches past its last pass or it never passed; the quiet word only over a span judged through."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        name = "quiet-endpoint.example"
+        s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(0))
+        span = "/timeline?name=%s&since=%s&until=%s" % (name, when(5), when(6))
+        never = c.get(span).text
+        assert escaped(words.TIMER_NEVER) in never and escaped(words.TIMELINE_QUIET) not in never
+        s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(1))
+        assert s.silences(tenant, when(1)) == 0   # the timer's first pass, at one minute
+        assert s.silences(tenant, when(50)) == 0   # its next, at fifty: an absence, written after the span
+        assert [f["kind"] for f in s.findings(tenant)][-1] == store.ABSENT
+        blind = c.get(span).text
+        assert escaped(words.ABSENCE_SAID) in blind and escaped(words.TIMELINE_QUIET) not in blind
+        assert blind.count('class="state state-absent"') == 1
+        later = "/timeline?name=%s&since=%s&until=%s" % (name, when(51), when(52))
+        stalled = c.get(later).text   # the timer's last pass at fifty, the span to fifty-two: past its allowance
+        assert escaped(words.timer_old(when(50), words.ago(10 * 60))) in stalled
+        assert escaped(words.TIMELINE_QUIET) not in stalled
+        s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(50, 10), beat=3600)
+        for k in range(1, 20):   # the timer passing every half minute, to the span's end
+            assert s.silences(tenant, when(50, 30 * k)) == 0
+        quiet = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(55), when(60))).text
+        assert escaped(words.TIMELINE_QUIET) in quiet and escaped(words.ABSENCE_SAID) not in quiet
+        assert escaped(words.TIMER_NEVER) not in quiet and "timer last finished" not in quiet
+    finally:
+        s.close()
+
+
+def test_a_silence_at_the_findings_bound_says_what_is_not_known(url, tmp_path, clock, monkeypatch):
+    """A-10 (F-10): where the server's findings met their bound, a silence open before the span is said as not known
+    to have ended; a silence judged again with no hearing read between is said so."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        name = "silent-endpoint.example"
+        s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(0))
+        assert s.silences(tenant, when(4)) == 1   # silent before the span
+        for minute in (21, 22, 23):
+            s.gap_add(tenant, name, "gap %d" % minute, when(minute))   # each hears it: the first ends the silence
+        monkeypatch.setattr(store, "TIMELINE_MOST", 2)
+        page = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(10), when(30))).text
+        assert escaped(words.timeline_bounded("findings", 2)) in page
+        assert escaped(words.silent_unknown(when(0))) in page   # its hearing again is among the findings not read
+        assert escaped(words.silent_open(when(0))) not in page
+        rows = web.timeline_rows({"lines": [], "absences": [], "runs": [], "findings": [
+            {"seq": 2, "kind": store.SILENT, "at": when(20), "heard": when(17), "alarm": 1, "endpoint": name,
+             "beat": 60, "detail": None}], "silent_before": {"seq": 1, "kind": store.SILENT, "at": when(4),
+                                                              "heard": when(0)},
+            "bounded": {"lines": False, "findings": False, "absences": False, "runs": False}}, when(10))
+        said = [r["said"] for r in rows if r["source"] == "silence"]
+        assert said == [words.silent_open(when(17)), words.silent_again(when(0), when(20))]
+    finally:
+        s.close()
+
+
 def test_the_search_page_records_each_search_never_its_words_and_a_sealed_next_page_not_again(url, tmp_path, clock,
                                                                                               monkeypatch):
     s, tenant, application, c = console(url, clock)
@@ -383,43 +505,103 @@ def test_the_search_page_records_each_search_never_its_words_and_a_sealed_next_p
         held = len(recorded(s, tenant))
         form = c.get("/search")
         assert form.status_code == 200 and len(recorded(s, tenant)) == held   # the form alone: nothing searched
-        got = c.get("/search?hours=24&rule=SAME-RULE&technique=T1059&words=SAME+words")
+        addressed = c.get("/search?hours=24&words=SAME+words")   # A-8: an address searches nothing
+        assert "Same Words in a summary" not in addressed.text and len(recorded(s, tenant)) == held
+        got = searched(c, rule="SAME-RULE", technique="T1059", words="SAME words")
         assert got.status_code == 200 and "Same Words in a summary" in got.text and "OTHER-RULE" not in got.text
-        assert 'href="/timeline?name=same-endpoint.example"' in got.text
+        assert 'href="/timeline?name=same-endpoint.example"' in got.text and escaped(words.SEARCH_ONE_SOURCE) in got.text
         assert recorded(s, tenant)[held:] == [words.record_search(
             "lines", [("rule", "SAME-RULE"), ("technique", "T1059")], when(60 - 24 * 60), when(60), 1, True)]
-        assert "same words" not in recorded(s, tenant)[-1].lower()
-        refused = c.get("/search?hours=24&rule=not-a-rule-value&technique=T12&words=" + "w" * 201)
+        assert "same words" not in recorded(s, tenant)[-1].lower() and "pages after it" in recorded(s, tenant)[-1]
+        assert c.post("/search", data={"hours": "24", "words": "x"}).status_code == 403   # its form's value first
+        refused = searched(c, rule="not-a-rule-value", technique="T12", words="w" * 201, program=" same-program")
         assert refused.status_code == 400 and "not-a-rule-value" not in refused.text and "w" * 201 not in refused.text
-        assert escaped(words.search_wrong(["rule", "technique", "words"])) in refused.text
+        assert escaped(words.search_wrong(["rule", "technique", "program", "words"])) in refused.text
         assert len(recorded(s, tenant)) == held + 1   # refused: nothing read, nothing written
-        mixed = c.get("/search?hours=24&kind=gap&rule=SAME-RULE")
+        mixed = searched(c, kind="gap", rule="SAME-RULE")
         assert mixed.status_code == 400 and escaped(words.SEARCH_REFUSED) in mixed.text
-        found = c.get("/search?hours=24&kind=gap")
+        found = searched(c, kind="gap")
         assert "same gap detail" in found.text and escaped(words.SEARCH_FINDINGS) in found.text
         assert recorded(s, tenant)[-1].startswith("searched the server's own findings by kind gap")
         monkeypatch.setattr(web, "PAGE", 2)
-        first = c.get("/search?hours=24&broken=no")
-        assert first.text.count('<tr class=') == 2
-        later = re.search(r'href="(/search\?[^"]+)"', first.text).group(1).replace("&amp;", "&")
+        first = searched(c, broken="no", words="a")
+        assert first.text.count('<tr class=') == 2 and 'href="/search?' not in first.text
+        pager = first.text.split('class="pager">', 1)[1].split("</form>", 1)[0]
+        assert 'name="words" value="a"' in pager and 'name="seal"' in pager   # in the body that is posted
         count = len(recorded(s, tenant))
-        second = c.get(later)
-        assert second.status_code == 200 and second.text.count('<tr class=') == 2 and len(recorded(s, tenant)) == count
-        forged = re.sub(r"seal=[0-9a-f]+", "seal=" + "0" * web.SEAL_DIGITS, later)
-        assert c.get(forged).status_code == 200 and len(recorded(s, tenant)) == count + 1   # unsealed: written
-        moved = later.replace("broken=no", "broken=yes")
-        assert c.get(moved).status_code == 200 and len(recorded(s, tenant)) == count + 2   # another search's seal
+        second = next_page(c, first)
+        assert second.status_code == 200 and second.text.count('<tr class=') == 1 and len(recorded(s, tenant)) == count
+        forged = first.text.replace('name="seal" value="', 'name="seal" value="0')
+        assert next_page(c, type("Page", (), {"text": forged})()).status_code == 200
+        assert len(recorded(s, tenant)) == count + 1   # unsealed: written
+        moved = first.text.replace('name="broken" value="no"', 'name="broken" value="yes"')
+        assert next_page(c, type("Page", (), {"text": moved})()).status_code == 200
+        assert len(recorded(s, tenant)) == count + 2   # another search's seal: written
         monkeypatch.setattr(store, "SEARCH_ASKED", 2)
-        met = c.get("/search?hours=24&words=summary").text
-        assert escaped(words.search_bounded(2, when(14))) in met
+        met = searched(c, words="summary").text   # A-4: met its bound, nothing found among the rows read
+        assert escaped(words.search_bounded(2, when(14))) in met and escaped(words.search_rows_none_read(2)) in met
+        assert escaped(words.SEARCH_ROWS_NONE) not in met
         for role in ("analyst", "auditor"):
             add_account(s, tenant, "alpha-" + role, role, "alpha-admin")
             other = client(application)
             assert sign_in(other, "Alpha organisation", "alpha-" + role).status_code == 303
-            assert other.get("/search?hours=24&level=low").status_code == 200
+            assert searched(other, level="low").status_code == 200
             assert s.record(tenant, newest=True, limit=1)[0]["who"] == "alpha-" + role
     finally:
         s.close()
+
+
+def test_each_account_writes_a_bounded_number_of_readings_an_hour_and_past_it_is_refused(url, tmp_path, clock,
+                                                                                          monkeypatch):
+    """A-7 (F-7): a reading not recorded is worse than one refused - past the bound of an hour each timeline and
+    search is refused in words, the refusal one line of that hour; the hour turned, it is taken again."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        organisation(s, tmp_path, "alpha", tenant=tenant)
+        monkeypatch.setattr(web, "READINGS_AN_HOUR", 2)
+        assert c.get("/timeline?name=same-endpoint.example").status_code == 200
+        assert searched(c).status_code == 200
+        held = recorded(s, tenant)
+        for refused in (c.get("/timeline?name=same-endpoint.example"), searched(c, rule="SAME-RULE")):
+            assert refused.status_code == 429 and escaped(words.reading_refused(2, when(120))) in refused.text
+            assert "Same Words in a summary" not in refused.text
+        assert recorded(s, tenant) == held + [words.record_reading_refused(2, when(120))]   # one line of the hour
+        add_account(s, tenant, "alpha-analyst", "analyst", "alpha-admin")
+        other = client(application)
+        assert sign_in(other, "Alpha organisation", "alpha-analyst").status_code == 303
+        assert searched(other).status_code == 200   # each account its own bound
+        clock.t = web.seconds(when(120))
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        assert c.get("/timeline?name=same-endpoint.example").status_code == 200   # the hour turned
+    finally:
+        s.close()
+
+
+def test_every_page_that_shows_techniques_says_decision_6_and_a_technique_not_read_as_not_read(url, tmp_path, clock):
+    """A-5 (F-5); A-3 (F-3): the Endpoint's and the Fleet's own words stay theirs."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        organisation(s, tmp_path, "alpha", tenant=tenant)
+        for path in ("/endpoint?name=same-endpoint.example", "/findings", "/timeline?name=same-endpoint.example"):
+            text = c.get(path).text
+            assert escaped(words.TECHNIQUES_SAID) in text and "T1059.001, T1003" in text, path
+            assert escaped(words.LINE_NOT_READ) in text, path   # the hole's techniques
+        assert "T1059.001, T1003" in searched(c).text and escaped(words.TECHNIQUES_SAID) in searched(c).text
+        assert words.NOT_READ == "not read"   # the Endpoint page's own word (tests/test_identity.py holds it there)
+        fleet = c.get("/fleet?q=no-such-thing").text
+        assert words.SEARCH_NONE == "No endpoint of this organisation is found by that." and words.SEARCH_NONE in fleet
+        assert escaped(words.SEARCH_ROWS_NONE) not in fleet and escaped(words.LINE_NOT_READ) not in fleet
+    finally:
+        s.close()
+
+
+def test_no_word_of_the_console_is_named_twice():
+    """A-3 (F-3): a name of words.py is given once - a new word takes a name of its own."""
+    with open(words.__file__, encoding="ascii") as handle:
+        tree = ast.parse(handle.read())
+    named = [t.id for node in tree.body if isinstance(node, ast.Assign) for t in node.targets
+             if isinstance(t, ast.Name)] + [node.name for node in tree.body if isinstance(node, ast.FunctionDef)]
+    assert sorted(n for n in set(named) if named.count(n) > 1) == []
 
 
 def test_an_operator_searches_inside_the_one_customer_entered_and_its_record_says_so(url, tmp_path, clock, capsys):
@@ -429,13 +611,14 @@ def test_an_operator_searches_inside_the_one_customer_entered_and_its_record_say
     try:
         alpha = s.tenant_named("Alpha organisation")
         organisation(s, tmp_path, "alpha", tenant=alpha)
-        assert op.get("/search?hours=24").headers["location"] == "/provider"   # not entered: no search
+        assert op.get("/search").headers["location"] == "/provider"   # not entered: no search
+        assert op.post("/search", data={"hours": "24"}).headers["location"] == "/provider"
         assert op.get("/timeline?name=same-endpoint.example").headers["location"] == "/provider"
         assert "/search" not in op.get("/provider").text
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
             "location"] == "/fleet"
-        assert op.get("/search?hours=24&rule=SAME-RULE").status_code == 200
+        assert searched(op, rule="SAME-RULE").status_code == 200
         assert op.get("/timeline?name=same-endpoint.example").status_code == 200
         lines = s.record(alpha, newest=True, limit=2)
         assert [r["who"] for r in lines] == ["op-one@provider"] * 2
@@ -444,31 +627,69 @@ def test_an_operator_searches_inside_the_one_customer_entered_and_its_record_say
         s.close()
 
 
-def test_two_tenants_of_the_same_names_see_their_own_alone_on_the_pages(url, tmp_path, clock):
+def both(s, tmp_path, tenant, word, more):
+    """A-6 (F-6): a tenant's endpoint of the same name as the other's - runs with their values, a silence and a
+    hearing before the span and inside it, and an absence; more: how many runs and gaps beyond the other's."""
+    name = "same-endpoint.example"
+    organisation(s, tmp_path, word, tenant=tenant)
+    s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(0, 30))
+
+    def passes(first, last):   # the timer, every half minute
+        for second in range(first, last + 1, 30):
+            s.silences(tenant, when(0, second))
+
+    passes(30, 270)                    # silent at 4:00 (heard at 0:30, a beat of 60 s)
+    s.heard(tenant, name, when(5))     # heard again before the span
+    passes(300, 540)                   # silent again at 8:30: the span begins at ten
+    s.heard(tenant, name, when(12))    # heard again inside it
+    passes(570, 750)
+    s.silences(tenant, when(20))       # an absence: no pass from 12:30 to 20
+    for r in range(1 + more):
+        for n, (digest, prev) in enumerate((("ab" * 31 + "%02d" % r, event.FIRST),)):
+            s.take_run(tenant, name, "%s-sending-%d" % (word, r), n, None, when(21), counted={
+                "sha256": digest, "prev": prev, "host": "h", "run": "r%d" % r, "n": 1})
+        s.gap_add(tenant, name, "%s gap %d" % (word, r), when(22))
+    return name
+
+
+def test_two_tenants_of_the_same_endpoint_s_name_each_count_their_own_runs_silences_and_absences(url, tmp_path,
+                                                                                                  clock):
     s, alpha, application, c = console(url, clock)
     try:
         beta = store.new_tenant_id()
         s.tenant_add(beta, "Beta organisation", when(0))
         add_account(s, beta, "alpha-admin", "administrator")   # the same name of an account, in the other
-        organisation(s, tmp_path, "alpha", tenant=alpha)
-        organisation(s, tmp_path, "beta", tenant=beta)
-        s.gap_add(alpha, "same-endpoint.example", "the first's own gap", when(20))
+        name = both(s, tmp_path, alpha, "alpha", 0)
+        both(s, tmp_path, beta, "beta", 2)
         again = fx.engine_lines(tmp_path / "again.jsonl", "same-run-2", "same-host.example", 60.0, [
             ("finding", when(8), {"summary": "same words again", "path": "/srv/same", "rule": "SAME-RULE"})])
-        s.take(beta, "same-endpoint.example", again[0], when(18))
+        s.take(beta, name, again[0], when(18))
+        for tenant, runs, gaps, lines in ((alpha, 1, 1, 6), (beta, 3, 3, 7)):
+            got = s.timeline(tenant, name, when(10), when(30))
+            assert len(got["runs"]) == runs and [r["whole"] for r in got["runs"]] == [0] * runs
+            assert sum(f["kind"] == store.GAP for f in got["findings"]) == gaps and len(got["lines"]) == lines
+            assert [f["kind"] for f in got["findings"] if f["kind"] in (store.SILENT, store.HEARD_AGAIN)] == [
+                store.HEARD_AGAIN]
+            assert got["silent_before"]["at"] == when(8, 30) and len(got["absences"]) == 1
+            assert [r["count"] for r in s.runs(tenant, name)] == [1] * runs
         b = client(application)
         assert sign_in(b, "Beta organisation", "alpha-admin").status_code == 303
+        for who, word, runs, other in ((c, "alpha", 1, "beta"), (b, "beta", 3, "alpha")):
+            page = who.get("/timeline?name=%s&since=%s&until=%s" % (name, when(10), when(30))).text
+            assert [escaped(words.run_begun("%s-sending-%d" % (word, r), 1, 1)) in page for r in range(4)] == [
+                r < runs for r in range(4)]
+            assert "%s-sending-" % other not in page and page.count("%s gap " % word) == runs
+            assert "%s gap" % other not in page
+            assert page.count('class="state state-absent"') == 1
+            assert page.count(escaped(words.silent_between(when(5), when(12)))) == 1
         for who, rows in ((c, 1), (b, 2)):
-            page = who.get("/search?hours=24&rule=SAME-RULE&words=same+words").text
-            assert page.count("<tr class=") == rows
-        assert "the first&#39;s own gap" in c.get("/search?hours=24&kind=gap").text
-        assert "the first" not in b.get("/search?hours=24&kind=gap").text
-        assert "the first" not in b.get("/timeline?name=same-endpoint.example").text
-        assert "same words again" in b.get("/timeline?name=same-endpoint.example").text
-        assert "same words again" not in c.get("/timeline?name=same-endpoint.example").text
-        assert sum(w.startswith("searched") for w in recorded(s, alpha)) == 2
-        assert sum(w.startswith("searched") for w in recorded(s, beta)) == 2
-        assert sum(w.startswith("opened the timeline") for w in recorded(s, alpha)) == 1
-        assert sum(w.startswith("opened the timeline") for w in recorded(s, beta)) == 2
+            assert searched(who, rule="SAME-RULE", words="same words").text.count("<tr class=") == rows
+        assert "alpha gap" in searched(c, kind="gap").text and "alpha gap" not in searched(b, kind="gap").text
+        assert "same words again" in b.get("/timeline?name=" + name).text
+        assert "same words again" not in c.get("/timeline?name=" + name).text
+        assert sum(w.startswith(words.READING_SEARCH) for w in recorded(s, alpha)) == 2
+        assert sum(w.startswith(words.READING_SEARCH) for w in recorded(s, beta)) == 2
+        assert sum(w.startswith(words.READING_TIMELINE) for w in recorded(s, alpha)) == 2
+        assert sum(w.startswith(words.READING_TIMELINE) for w in recorded(s, beta)) == 2
     finally:
         s.close()

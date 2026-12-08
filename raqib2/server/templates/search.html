@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "parts.html" import five, span_form, server_findings %}
 {% block body %}
-<p class="aside">{{ w.SEARCH_INTRO }}</p>
+<p class="aside">{{ w.SEARCH_INTRO }} {{ w.SEARCH_ONE_SOURCE }}</p>
 <p class="aside">{{ w.TECHNIQUES_SAID }}</p>
-<form method="get" action="/search" class="searched">
+<form method="post" action="/search" class="searched">
+<input type="hidden" name="form" value="{{ seat.form }}">
 {{ span_form("/search", None, offered, hours, since, until, w) }}
 <label>{{ w.SEARCH_FIELDS["endpoint"] }} <input name="endpoint" value="{{ fields.get("endpoint", "") }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SEARCH_FIELDS["kind"] }} <select name="kind"><option value="">{{ w.SEARCH_ANY }}</option>
@@ -48,9 +49,18 @@
 <h2>{{ w.SEARCH_FINDINGS }}</h2>
 {{ server_findings(rows, w, True) }}
 {% endif %}
+{% elif bounded %}
+<p class="notice calm">{{ w.search_rows_none_read(got.read) }}</p>
 {% else %}
-<p class="notice calm">{{ w.SEARCH_NONE }}</p>
+<p class="notice calm">{{ w.SEARCH_ROWS_NONE }}</p>
 {% endif %}
-{% if next %}<p class="pager"><a href="{{ next }}">{{ w.NEXT }}</a></p>{% endif %}
+{% if next %}
+<form method="post" action="/search" class="pager">
+<input type="hidden" name="form" value="{{ seat.form }}">
+{% for k, v in next %}<input type="hidden" name="{{ k }}" value="{{ v }}">
+{% endfor %}
+<button type="submit">{{ w.NEXT }}</button>
+</form>
+{% endif %}
 {% endif %}
 {% endblock %}

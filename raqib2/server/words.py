@@ -365,7 +365,6 @@ NOT_KNOWN = "not known"
 OS = "System"
 NOT_SAID = "not said"
 SEARCH_LABEL = "Find an endpoint by its enrolled name, host name, address, hardware address or system"
-SEARCH = "Find"
 SEARCH_ALL = "All endpoints"
 
 
@@ -2097,7 +2096,7 @@ def notices_nobody(count):
 TITLES["timeline"] = "Timeline"
 TITLES["search"] = "Search"
 STATES.update({"jump": "CLOCK JUMPED", "absent": "SERVER ABSENT"})
-NOT_READ = "not read from the line"
+LINE_NOT_READ = "not read from the line"   # A-3: a name of its own (NOT_READ is the Endpoint page's "not read")
 NOT_HELD_READ = "what was read of this line is not held: read it from the line itself"
 TECHNIQUES = "Techniques"
 TECHNIQUES_NONE = "the endpoint's engine declared none"
@@ -2111,14 +2110,14 @@ READ_NOT_RECORDED = ("Reading this page is not yet written in the administrators
                      "search are (ADR-0016 decision 5), and this page is next.")
 TIMELINE_OPEN = "Its timeline"
 SERVER_AT = "Server's time"
-WHAT = "What"
 SPAN = "Span"
 SPAN_HOURS = "The hours before now"
-SPAN_SINCE = "From (UTC: 2026-11-28, 2026-11-28T10:00 or the written form)"
-SPAN_UNTIL = "To, not taken (UTC)"
+SPAN_SINCE = "From (UTC, as 2026-11-28T10:00:00.000Z)"
+SPAN_UNTIL = "To, not taken (UTC, the same form)"
 SPAN_SHOW = "Show"
-SPAN_TIME_WRONG = ("A span is given by its start and its end, each a time of UTC - 2026-11-28, 2026-11-28T10:00 or "
-                   "2026-11-28T10:00:00.000Z - or by the hours before now, of the list offered.")
+SPAN_TIME_WRONG = ("A span is given by its start and its end, each a time of UTC in the one written form, of ASCII "
+                   "digits, as 2026-11-28T10:00:00.000Z, with no space before or after it - or by the hours before "
+                   "now, of the list offered.")
 SPAN_ORDER = "A span's end comes after its start."
 
 
@@ -2147,8 +2146,10 @@ TIMELINE_ON_THE_ENDPOINT = ("The lines counted and not kept are on the endpoint,
 TIMELINE_RECORD_ALONE = ("The acts of the administrators - an enrolment, a credential withdrawn, a move to a group, a "
                          "policy made - are in the administrators' record alone, not in this timeline: the Record page "
                          "holds them.")
-TIMELINE_QUIET = ("In this span the server kept no line of this endpoint, wrote no finding of it and judged no silence "
-                  "of it: nothing that is not right reached the server. Its other lines are on the endpoint.")
+TIMELINE_QUIET = ("In this span the server kept no line of this endpoint - no alarm, no break - and judged no silence "
+                  "of it, and the server was judging through all of the span. Its other lines are on the endpoint.")
+TIMELINE_JUMPS_READ = ("A jump of the endpoint's clock is judged among the kept lines of a run read here alone, by "
+                       "their instants; a jump against a line not read is not seen.")   # A-12 (Q-10)
 TIMELINE_PERSON = "A timeline of an endpoint, not of a person: whose a tree is stays on the machine."
 TIMELINE_SOURCES = {"lines": "the kept lines", "findings": "the server's own findings of the endpoint",
                     "absences": "the server's absences", "runs": "the runs of sending"}
@@ -2167,6 +2168,18 @@ def silent_between(heard, again):
 def silent_open(heard):
     return ("Not heard since %s, and not heard again before the span's end: what the endpoint did since is not known "
             "here." % heard)
+
+
+def silent_unknown(heard):
+    """A-10: a silence the server's findings at their bound cannot close: what is not known is said."""
+    return ("Not heard since %s; the server's own findings of the span reached their bound, so whether it was heard "
+            "again in the part not read is not known here." % heard)
+
+
+def silent_again(heard, again):
+    """A-10: a silence followed by another silence judged with no hearing again read between them."""
+    return ("Not heard since %s; another silence was judged at %s with no hearing again read between them." % (
+        heard, again))
 
 
 def run_begun(run, count, counted):
@@ -2194,7 +2207,16 @@ SEARCH_BROKEN = {"yes": "a break", "no": "no break"}
 SEARCH_KINDS_LINES = "Kinds of a kept line"
 SEARCH_KINDS_SERVER = "Kinds of the server's own findings"
 SEARCH_GO = "Search"
-SEARCH_NONE = "No row holds what was searched for in this span."
+SEARCH_ROWS_NONE = "No row holds what was searched for in this span."   # A-3: a name of its own
+
+
+def search_rows_none_read(read):
+    """A-4: a search that met its bound and found nothing: nothing among the rows read, never in the span."""
+    return "No row among the %d read holds what was searched for; the older rows of the span were not read." % read
+
+
+SEARCH_ONE_SOURCE = ("A search reads one source: the kept lines, or - by a kind of the server's own - the server's "
+                     "own findings alone.")   # A-12 (Q-7)
 SEARCH_REFUSED = "The search was refused: what was given does not fit together."
 SEARCH_LINES = "Kept lines found"
 SEARCH_FINDINGS = "The server's own findings found"
@@ -2217,18 +2239,38 @@ def search_read(read):
     return "%d row%s read." % (read, "" if read == 1 else "s")
 
 
+READING_TIMELINE = "opened the timeline of the endpoint "   # A-7: how a reading's line begins, of each kind
+READING_SEARCH = "searched "
+READING_REFUSED = "was refused a timeline or a search: "
+
+
 def record_timeline(name, since, until, shown):
     """ADR-0016 decision 5: an opening of a timeline - which endpoint, the span, how many rows were shown; never the
     rows."""
-    return "opened the timeline of the endpoint %s from %s to %s (the server's clock): %d rows shown" % (
-        name, since, until, shown)
+    return READING_TIMELINE + "%s from %s to %s (the server's clock): %d rows shown" % (name, since, until, shown)
+
+
+def record_reading_refused(most, until):
+    """A-7: the one line of an hour in which an account met the bound of the reading lines written for it."""
+    return READING_REFUSED + ("%d timelines and searches were written in the record for this account this hour, the "
+                              "most an hour holds; each is refused until %s" % (most, until))
+
+
+def reading_refused(most, until):
+    """A-7: the page's words of a reading refused at the bound of the record (T-7: a reading not recorded is worse
+    than one refused)."""
+    return ("Refused: %d timelines and searches of yours were written in the administrators' record this hour, the "
+            "most it takes of one account in an hour; a reading that is not recorded is not shown. Ask again after "
+            "%s (the server's clock)." % (most, until))
 
 
 def record_search(source, fields, since, until, shown, words_given):
     """ADR-0016 decision 5: a search - which fields, the span, how many rows were shown; never the rows, never the
     words searched for."""
     named = ", ".join("%s %s" % (k, v) for k, v in fields) or "no field"
-    return "searched %s by %s%s, from %s to %s (the server's clock): %d rows shown" % (
-        "the server's own findings" if source == "findings" else "the kept lines", named,
-        "; words of a summary given, not written here" if words_given else "", since, until, shown)
+    return READING_SEARCH + ("%s by %s%s, from %s to %s (the server's clock): %d rows shown on its first page; the "
+                             "pages after it are read under this line" % (
+                                 "the server's own findings" if source == "findings" else "the kept lines", named,
+                                 "; words of a summary given, not written here" if words_given else "", since, until,
+                                 shown))
 SIGHT = "a finding of sight, not a technique"

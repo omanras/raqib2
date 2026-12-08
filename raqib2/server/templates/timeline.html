@@ -8,7 +8,10 @@
 {{ span_form("/timeline", endpoint_name, offered, hours, since, until, w) }}
 <button type="submit">{{ w.SPAN_SHOW }}</button>
 </form>
-{% if span %}<p class="aside">{{ span }}</p>{% endif %}
+{% if span %}<p class="aside">{{ span }} {{ w.TIMELINE_JUMPS_READ }}</p>{% endif %}
+{% if timer %}
+<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+{% endif %}
 {% for said in bounded %}
 <p class="notice alarm" role="alert">{{ said }}</p>
 {% endfor %}
@@ -40,7 +43,7 @@
 {% endfor %}
 </tbody>
 </table>
-{% else %}
+{% elif quiet %}
 <p class="notice calm">{{ w.TIMELINE_QUIET }}</p>
 {% endif %}
 {% endif %}

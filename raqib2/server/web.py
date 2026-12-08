@@ -160,9 +160,9 @@ SEARCH_HOURS = (1, 6, 24, 72, 168, 744)
 SPAN_DEFAULT = 24
 SPAN_PARAMS = ("hours", "since", "until")
 SEARCH_PARAMS = ("endpoint", "kind", "rule", "technique", "level", "broken", "program", "words", "unread")
-DAY_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
-MINUTE_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}\Z")
 SEAL_DIGITS = 32                 # decision 5: the hexadecimal digits of a next page's seal
+READINGS_AN_HOUR = 120           # A-7: the reading lines (timelines, searches) one account writes in a clock hour
+TIME_MOST = 40                   # the characters of a time typed that are read at all
 BODY_MOST = 64 * 1024
 FIELDS_MOST = 16
 # B-5: the Findings page holds every kind that carries an alarm - the engine's findings and a hole in capture
@@ -571,7 +571,7 @@ class Console:
                 Route("/enrolment/add-machine.cmd", self.route(self.windows_download, seated=True), methods=["POST"]),
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/timeline", self.route(self.timeline, seated=True), methods=["GET"]),   # ADR-0016
-                Route("/search", self.route(self.search, seated=True), methods=["GET"]),
+                Route("/search", self.route(self.search, seated=True), methods=["GET", "POST"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
                 Route("/output", self.route(self.output_page, seated=True), methods=["GET", "POST"]),
@@ -1334,28 +1334,53 @@ class Console:
                          server_older=server_older, count=self.store.findings_count(seat.tenant),
                          timer=self.timer_said(seat, seconds(now())))
 
+    def timer_over(self, seat, until):
+        """A-1: the timer's own word (as Fleet and Findings say it) where a span reaches past the timer's last whole
+        pass by more than its allowance (store.STALE), or the timer never passed; else None."""
+        passed = self.store.passed(seat.tenant)
+        if passed is None:
+            return words.TIMER_NEVER
+        if store.millis(passed) < store.millis(until) - store.STALE * 1000:
+            return words.timer_old(passed, words.ago(seconds(now()) - seconds(passed)))
+        return None
+
+    def reading_written(self, seat, what):
+        """A-7: the reading's line written in the tenant's record, unless the account met READINGS_AN_HOUR this
+        clock hour: then nothing of the reading is shown, and the refusal's line is written once that hour. None
+        where it was written; else the page's words of the refusal."""
+        got = self.store.record_reading(seat.tenant, seat.account, what, now(), (
+            words.READING_TIMELINE, words.READING_SEARCH), READINGS_AN_HOUR,
+            lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED)
+        return None if got["written"] else words.reading_refused(READINGS_AN_HOUR, got["until"])
+
     def timeline(self, request, form, seat):
         """ADR-0016 decisions 2, 4, 5 and 9: one endpoint's timeline over a span (at most seven days, the last day by
         default), read by the seat's tenant alone; each opening writes one line in that tenant's record - who, which
-        endpoint, the span, how many rows were shown; never the rows. An endpoint's, never a person's."""
+        endpoint, the span, how many rows were shown; never the rows (A-7: refused past the record's bound). An
+        endpoint's, never a person's. A-1: an absence of the server's whose blind time touches the span is a row; the
+        timer's own word where the span reaches past its last pass; the quiet word only where neither holds."""
         name = name_param(request, "name")
         held = self.store.endpoint(seat.tenant, name) if name is not None else None
         if held is None:
             raise HTTPException(404)
-        since, until, hours, problem = span_of(request, TIMELINE_HOURS, store.TIMELINE_DAYS)
+        since, until, hours, problem = span_of(request.query_params, TIMELINE_HOURS, store.TIMELINE_DAYS)
         values = {"endpoint_name": name, "endpoint_href": "/endpoint?" + urllib.parse.urlencode({"name": name}),
                   "offered": TIMELINE_HOURS, "hours": hours, "since": since if hours is None and since else "",
-                  "until": until if hours is None and until else "", "rows": None, "bounded": [], "span": None}
+                  "until": until if hours is None and until else "", "rows": None, "bounded": [], "span": None,
+                  "timer": None, "quiet": False}
         if problem:
             return self.page("timeline.html", seat, "timeline", 400, message=problem, tone="alarm", **values)
         got = self.store.timeline(seat.tenant, name, since, until, limit=store.TIMELINE_MOST)
         if got is None:
             raise HTTPException(404)
         rows = timeline_rows(got, since)
-        self.store.record_add(seat.tenant, seat.account, words.record_timeline(name, since, until, len(rows)), now())
-        values.update(rows=rows, span=words.span_said(since, until), bounded=[
-            words.timeline_bounded(source, store.TIMELINE_MOST) for source in ("lines", "findings", "absences", "runs")
-            if got["bounded"][source]])
+        refused = self.reading_written(seat, words.record_timeline(name, since, until, len(rows)))
+        if refused:
+            return self.page("timeline.html", seat, "timeline", 429, message=refused, tone="alarm", **values)
+        timer = self.timer_over(seat, until)
+        values.update(rows=rows, span=words.span_said(since, until), timer=timer, quiet=not rows and timer is None,
+                      bounded=[words.timeline_bounded(source, store.TIMELINE_MOST)
+                               for source in ("lines", "findings", "absences", "runs") if got["bounded"][source]])
         return self.page("timeline.html", seat, "timeline", **values)
 
     def page_seal(self, seat, canon, before):
@@ -1365,26 +1390,29 @@ class Console:
         return hmac.new(self.page_key, said.encode("ascii"), hashlib.sha256).hexdigest()[:SEAL_DIGITS]
 
     def search(self, request, form, seat):
-        """ADR-0016 decisions 3, 4 and 5: the search of fixed fields across the seat's tenant alone - the span required
-        (at most 31 days), each other field optional and exact; a value that does not fit is refused in words, never
-        said back. Each search writes one line in the tenant's record - who, which fields, the span, how many rows
-        were shown; never the rows, never the words searched for. A next page, sealed at the opening, writes none."""
-        q = request.query_params
-        values, kept, wrong = search_values(q)
-        page = {"offered": SEARCH_HOURS, "fields": kept, "hours": SPAN_DEFAULT, "since": "", "until": "", "got": None,
+        """ADR-0016 decisions 3, 4 and 5: the search of fixed fields across the seat's tenant alone - the span (at
+        most 31 days, the last day by default), each other field optional and exact; a value that does not fit is
+        refused in words, never said back. A-8: a search is a posted form, so that its words travel in a body and
+        never in an address; its next page is a posted form too, carrying its seal. Each search writes one line in
+        the tenant's record - who, which fields, the span, the rows of its first page; never the rows, never the words
+        searched for (A-7: refused past the record's bound). A next page, sealed at the opening, writes none."""
+        page = {"offered": SEARCH_HOURS, "fields": {}, "hours": SPAN_DEFAULT, "since": "", "until": "", "got": None,
                 "rows": [], "next": None, "span": None, "bounded": None, "kinds_lines": store.LINE_KINDS,
                 "kinds_server": store.FINDING_KINDS, "levels": store.LEVELS, "unread": store.FIELDS}
-        if not any(k in q for k in SEARCH_PARAMS + SPAN_PARAMS):
+        if request.method != "POST":
             return self.page("search.html", seat, "search", **page)   # the form alone: nothing searched, nothing read
-        since, until, hours, problem = span_of(request, SEARCH_HOURS, store.SEARCH_DAYS)
-        page.update(hours=hours, since=since if hours is None and since else "",
+        self.check_post(request, form, seat.form)
+        values, kept, wrong = search_values(form)
+        since, until, hours, problem = span_of(form, SEARCH_HOURS, store.SEARCH_DAYS)
+        page.update(fields=kept, hours=hours, since=since if hours is None and since else "",
                     until=until if hours is None and until else "")
         if wrong or problem:
             return self.page("search.html", seat, "search", 400, message=words.search_wrong(wrong) if wrong
                              else problem, tone="alarm", **page)
-        before = seq_param(request, "before")
+        before = field(form, "before", 20)
+        before = int(before) if SEQ.match(before) else None
         canon = sorted([(k, v) for k, v in kept.items()] + [("since", since), ("until", until)])
-        sealed = before is not None and same(q.get("seal", "")[:SEAL_DIGITS], self.page_seal(seat, canon, before))
+        sealed = before is not None and same(field(form, "seal", SEAL_DIGITS), self.page_seal(seat, canon, before))
         try:
             got = self.store.search_fleet(seat.tenant, since, until, before=before, limit=PAGE, **values)
         except store.StoreError:
@@ -1392,12 +1420,13 @@ class Console:
         rows = [line_shown(r) for r in got["rows"]] if got["source"] == "lines" else [
             finding_shown(r) for r in got["rows"]]
         if not sealed:
-            self.store.record_add(seat.tenant, seat.account, words.record_search(
+            refused = self.reading_written(seat, words.record_search(
                 got["source"], [(k, v) for k, v in canon if k in SEARCH_PARAMS and k != "words"], since, until,
-                len(rows), "words" in values), now())
+                len(rows), "words" in values))
+            if refused:
+                return self.page("search.html", seat, "search", 429, message=refused, tone="alarm", **page)
         if got["next"] is not None:
-            page["next"] = "/search?" + urllib.parse.urlencode(canon + [("before", got["next"]), (
-                "seal", self.page_seal(seat, canon, got["next"]))])
+            page["next"] = canon + [("before", got["next"]), ("seal", self.page_seal(seat, canon, got["next"]))]
         page.update(got=got, rows=rows, span=words.span_said(since, until),
                     bounded=words.search_bounded(got["read"], got["reached"]) if got["bounded"] else None)
         return self.page("search.html", seat, "search", **page)
@@ -3021,22 +3050,17 @@ def finding_shown(row):
 # --- ADR-0016: an endpoint's timeline, the search ----------------------------------------------------------------
 
 def time_param(text):
-    """A time a person typed, of UTC - a day (2026-11-28), a minute (2026-11-28T10:00) or the one written form - in
-    the written form; None where it is none of them."""
-    if DAY_FORM.match(text):
-        text += "T00:00:00.000Z"
-    elif MINUTE_FORM.match(text):
-        text += ":00.000Z"
-    return text if event.instant(text) else None
+    """A-2: a time typed, taken only where it is the one written form in ASCII digits and a real instant; else
+    None."""
+    return text if store.TIME_FORM.match(text) and event.instant(text) else None
 
 
-def span_of(request, offered, days):
-    """ADR-0016 decisions 2 and 3: (since, until, hours, problem) of a request - by its start and its end (since,
-    until: each a time of UTC; the end not taken), or by the hours before now (hours: one of offered; SPAN_DEFAULT
-    where neither is given); at most days long. problem: the page's words where it does not fit, which never say back
-    what was given."""
-    q = request.query_params
-    since_text, until_text = q.get("since", "")[:40].strip(), q.get("until", "")[:40].strip()
+def span_of(params, offered, days):
+    """ADR-0016 decisions 2 and 3, A-2, A-10: (since, until, hours, problem) of a request's params - by its start and
+    its end (since, until: each a time of UTC in the one written form of ASCII digits, no space before or after; the
+    end not taken), or by the hours before now (hours: one of offered; SPAN_DEFAULT where neither is given); at most
+    days long. problem: the page's words where it does not fit, which never say back what was given."""
+    since_text, until_text = field(params, "since", TIME_MOST), field(params, "until", TIME_MOST)
     if since_text or until_text:
         since, until = time_param(since_text), time_param(until_text)
         if since is None or until is None:
@@ -3046,7 +3070,7 @@ def span_of(request, offered, days):
         if store.millis(until) - store.millis(since) > days * store.DAY:
             return None, None, None, words.span_too_long(days)
         return since, until, None, None
-    text = q.get("hours", "")[:8]
+    text = field(params, "hours", 8)
     hours = SPAN_DEFAULT if not text else next((h for h in offered if str(h) == text), None)
     if hours is None:
         return None, None, None, words.SPAN_TIME_WRONG
@@ -3076,15 +3100,16 @@ SEARCH_FITS = {   # ADR-0016 decision 3: each field's form - a fixed list, an ex
 
 
 def search_values(q):
-    """ADR-0016 decision 3: the search's fields of a request - (the values for the store, those shown again in the
-    form, the names of the fields refused). A value that does not fit its field is refused by the field's name alone:
-    never said back, never shown again."""
+    """ADR-0016 decision 3: the search's fields of a posted form (A-8: never of an address) - (the values for the
+    store, those shown again in the form, the names of the fields refused). A value that does not fit its field, or
+    holds a space at an end, is refused by the field's name alone: never said back, never shown again, never
+    altered (A-10)."""
     values, kept, wrong = {}, {}, []
     for name in SEARCH_PARAMS:
-        value = q.get(name, "")[:4 * store.NAME + 1].strip()
+        value = field(q, name, 4 * store.NAME)
         if not value:
             continue
-        if SEARCH_FITS[name](value):
+        if value == value.strip() and SEARCH_FITS[name](value):   # A-10: a space at an end refused, not altered
             kept[name] = value
             values[name] = (value == "yes") if name == "broken" else value
         else:
@@ -3110,12 +3135,14 @@ def timeline_rows(got, since):
     the endpoint; its absences; each run as begun; and the times the endpoint was not heard, rows of their own."""
     lines = [dict(line_shown(r), source="line", at=r["received"]) for r in got["lines"]]
     last = {}
-    for row, raw in zip(reversed(lines), reversed(got["lines"])):   # in the order received
-        if raw["run_key"] is None or raw["engine_time"] is None or not raw["read"]:
+    for row, raw in zip(reversed(lines), reversed(got["lines"])):   # in the order received, by instants (A-2)
+        when = raw["engine_time"]
+        if raw["run_key"] is None or not raw["read"] or when is None or time_param(when) is None:
             continue
-        if raw["run_key"] in last and raw["engine_time"] < last[raw["run_key"]]:
-            row["jump"] = words.clock_jumped(last[raw["run_key"]])
-        last[raw["run_key"]] = raw["engine_time"]
+        held = last.get(raw["run_key"])
+        if held is not None and store.millis(when) < store.millis(held):
+            row["jump"] = words.clock_jumped(held)
+        last[raw["run_key"]] = when
     findings = [dict(finding_shown(r), source="finding", at=r["at"]) for r in got["findings"]]
     absences = [dict(finding_shown(r), source="absence", at=r["at"]) for r in got["absences"]]
     runs = []
@@ -3123,19 +3150,29 @@ def timeline_rows(got, since):
         run = run_shown(r)
         runs.append(dict(run, source="run", at=run["begun"], said=words.run_begun(r["run"], r["count"],
                                                                                  run["counted"])))
+    # A-10: where the server's findings met their bound, the oldest of the span were not read: a silence open before
+    # the span may have been closed among them - said as not known
+    cut = got["bounded"]["findings"]
     silences, open_ = [], got["silent_before"]
     for f in sorted((f for f in got["findings"] if f["kind"] in (store.SILENT, store.HEARD_AGAIN)),
                     key=lambda f: f["seq"]):
         if f["kind"] == store.SILENT:
+            if open_ is not None:   # placed at the earlier silence's own start, within the span
+                silences.append({"source": "silence", "at": open_["at"] if open_["at"] >= since else since,
+                                 "said": words.silent_unknown(
+                    open_["heard"] or open_["at"]) if cut and open_ is got["silent_before"] else words.silent_again(
+                    open_["heard"] or open_["at"], f["at"])})
             open_ = f
         else:
             silences.append({"source": "silence", "at": f["at"], "said": words.silent_between(f["heard"] or f["at"],
                                                                                               f["at"])})
             open_ = None
     if open_ is not None:
+        unknown = cut and open_ is got["silent_before"]
         silences.append({"source": "silence", "at": open_["at"] if open_["at"] >= since else since,
-                         "said": words.silent_open(open_["heard"] or open_["at"])})
-    silences.reverse()
+                         "said": (words.silent_unknown if unknown else words.silent_open)(open_["heard"] or
+                                                                                         open_["at"])})
+    silences.sort(key=lambda r: r["at"], reverse=True)
     return list(heapq.merge(lines, findings, absences, runs, silences, key=lambda r: r["at"], reverse=True))
 
 
