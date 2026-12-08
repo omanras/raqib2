@@ -70,8 +70,9 @@ Also: --ca FILE (the certificates the console's is verified by), --name NAME (th
 the install prints the one command that enrols it later).
 The install writes the start at sign-in (ADR-0015 C-3): /etc/xdg/autostart/raqib2-status.desktop, which starts
 `raqib2 status --keep` as each person who signs in to a desktop that reads that folder; --no-autostart leaves it out.
-uninstall.sh agent takes it away. A person can end the command; nothing brings it back before the next sign-in. There
-is no icon on Linux in this number. Not measured: a real sign-in.
+uninstall.sh agent takes it away. An entry of that name that is not ours, or an autostart folder others may write,
+leaves the entry out, said in a line of its own; the watch is installed all the same. A person can end the command;
+nothing brings it back before the next sign-in. There is no icon on Linux in this number. Not measured: a real sign-in.
 
 From the console's own page (ADR-0007): the server's bundle carries the endpoint's bundle of its number, and
 install-server.sh places it in /opt/raqib2/bundles - root's own, outside the console's state: the console reads it,

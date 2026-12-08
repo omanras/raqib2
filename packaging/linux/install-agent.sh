@@ -9,7 +9,9 @@
 # /etc/xdg/autostart/raqib2-status.desktop (root's, written by no other), starts `raqib2 status --keep` as each person
 # who signs in to a desktop that reads that folder; uninstall.sh agent takes it away. A person can end the command, and
 # nothing brings it back before their next sign-in. --no-autostart leaves it out (and removes one an earlier install of
-# ours wrote). There is no icon on Linux in this number: no one way serves the desktops.
+# ours wrote). An entry of that name that is not ours, or an autostart folder that is not root's alone to write, never
+# stops the watch's install: the entry is left out, said in a line of its own (ADR-0015 D-4). There is no icon on
+# Linux in this number: no one way serves the desktops.
 #
 # --system-store (ADR-0007 A-3): the console is verified by this machine's own store alone; a certificate an earlier
 # install kept (/etc/raqib2/agent-ca.pem) is removed, and the enrolment kept is moved to that store.
@@ -92,7 +94,7 @@ main() {
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
             --no-autostart) no_autostart=1; shift ;;
-            -h|--help) sed -n '2,41p' "$here/install-agent.sh"; exit 0 ;;
+            -h|--help) sed -n '2,43p' "$here/install-agent.sh"; exit 0 ;;
             *) refuse "not understood: $1 (--help says the words)" ;;
         esac
     done
@@ -214,16 +216,22 @@ main() {
         refuse "$etc/agent-ca.pem is there and was not written by an install of ours: not touched"
     fi
     # ADR-0015 C-3: the start at sign-in - an entry of ours alone, in a folder of root's that no other can write.
+    # D-4: what stands in its way leaves the entry out, said; it never stops the watch's install.
     autostart="$r/etc/xdg/autostart"
     entry="$autostart/raqib2-status.desktop"
-    if [ -e "$entry" ] || [ -L "$entry" ]; then
+    entry_ours=""
+    if [ -f "$entry" ] && [ ! -L "$entry" ] && listed /etc/xdg/autostart/raqib2-status.desktop; then
         first=""
-        if [ -f "$entry" ] && [ ! -L "$entry" ]; then IFS= read -r first < "$entry" || true; fi
-        case "$first" in "$MARK"*) ;; *) refuse "$entry is there and is not ours (its first line is not our mark): not touched" ;; esac
-        listed /etc/xdg/autostart/raqib2-status.desktop || refuse "$entry is not named in $markfile: not touched"
+        IFS= read -r first < "$entry" || true
+        case "$first" in "$MARK"*) entry_ours=1 ;; esac
     fi
-    if [ -z "$no_autostart" ] && [ -e "$autostart" ]; then
-        judged "$autostart" || refuse "the system's autostart folder, $autostart: $why"
+    left_out=""
+    if [ -z "$no_autostart" ]; then
+        if { [ -e "$entry" ] || [ -L "$entry" ]; } && [ -z "$entry_ours" ]; then
+            left_out="$entry is there and is not ours (not a file whose first line is our mark, named in $markfile): it is not touched"
+        elif [ -e "$autostart" ] && ! judged "$autostart"; then
+            left_out="the system's autostart folder, $autostart: $why"
+        fi
     fi
 
     # The writing.
@@ -364,12 +372,17 @@ EOF
 
     status_cmd="/opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep"
     if [ -n "$no_autostart" ]; then
-        if [ -e "$entry" ] && listed /etc/xdg/autostart/raqib2-status.desktop; then
+        if [ -n "$entry_ours" ]; then
             rm -f -- "$entry"
             say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is removed (--no-autostart)"
+        elif [ -e "$entry" ] || [ -L "$entry" ]; then
+            say "the start at sign-in: $entry is there and is not ours: it is left as it is (--no-autostart)"
         fi
         if [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
         say "the start at sign-in: left out (--no-autostart): nothing starts \`raqib2 status --keep\` at sign-in; a person may run it: $status_cmd"
+    elif [ -n "$left_out" ]; then   # D-4: said in a line of its own; the watch is installed all the same
+        if [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        say "the start at sign-in is LEFT OUT: $left_out; the watch is installed all the same, and nothing starts \`raqib2 status --keep\` at sign-in (a person may run it: $status_cmd)"
     else
         mark_add "wrote /etc/xdg/autostart/raqib2-status.desktop"
         if [ ! -d "$autostart" ]; then

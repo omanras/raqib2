@@ -1572,13 +1572,15 @@ def test_c3_no_autostart_leaves_it_out_and_takes_away_one_an_earlier_install_of_
 
 
 @pytest.mark.parametrize("how", ["not ours", "not named", "a link", "folder open"])
-def test_c3_an_entry_not_ours_or_a_folder_others_may_write_is_refused_and_nothing_is_touched(fx, how):
+def test_d4_an_entry_not_ours_or_a_folder_others_may_write_leaves_the_entry_out_said_and_the_watch_installed(fx, how):
+    """ADR-0015 D-4: what stands in the entry's way never stops the watch's install: the entry is left out, said in a
+    line of its own, and nothing of what is there is touched. With --no-autostart nothing of it stops anything."""
     entry = fx.at(*ENTRY)
     if how == "not named":   # an entry with our mark that no install of ours named
         assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
-        text = entry.read_text()
         mark = fx.at("etc", "raqib2", "install-agent")
         mark.write_text(mark.read_text().replace("wrote /etc/xdg/autostart/raqib2-status.desktop\n", ""))
+        text = entry.read_text()
     else:
         entry.parent.mkdir(parents=True)
         if how == "a link":
@@ -1587,21 +1589,35 @@ def test_c3_an_entry_not_ours_or_a_folder_others_may_write_is_refused_and_nothin
             entry.write_text("[Desktop Entry]\nType=Application\nExec=someone-else\n")
         else:
             os.chmod(str(entry.parent), 0o777)
-        text = None if how == "a link" else entry.read_text() if entry.exists() else None
+        text = entry.read_text() if how == "not ours" else None
     done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
-    assert done.returncode == 2, done.stdout
+    assert done.returncode == 0, done.stderr
+    (line,) = [l for l in done.stdout.splitlines() if "the start at sign-in" in l]
+    assert line.startswith("raqib2 install-agent: the start at sign-in is LEFT OUT: ") and (
+        "the watch is installed all the same" in line)
     assert {"not ours": "is there and is not ours", "a link": "is there and is not ours", "not named":
-            "is not named in", "folder open": "can be written by others than root"}[how] in done.stderr, done.stderr
+            "is there and is not ours", "folder open": "can be written by others than root"}[how] in line, line
+    assert fx.at("etc", "systemd", "system", "raqib2-agent.service").is_file()   # the watch's install whole
+    assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
     if how == "a link":
         assert os.path.islink(str(entry))
     elif text is not None:
         assert entry.read_text() == text
+    elif how == "folder open":
+        assert not entry.exists()
+    left = fx.run("install-agent.sh", "--server", "https://console.example", "--later", "--no-autostart")
+    assert left.returncode == 0, left.stderr   # with the flag nothing of the entry stops anything
+    assert "left out (--no-autostart)" in left.stdout
+    if how in ("not ours", "a link", "not named"):
+        assert "is there and is not ours: it is left as it is (--no-autostart)" in left.stdout
 
 
-def test_c3_uninstall_touches_no_entry_that_is_not_ours(fx):
+def test_d4_uninstall_leaves_an_entry_that_is_not_ours_says_it_and_goes_on(fx):
     assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
     entry = fx.at(*ENTRY)
     entry.write_text("[Desktop Entry]\nExec=someone-else\n")
     done = fx.run("uninstall.sh", "agent", "--purge")
-    assert done.returncode == 2 and "is not ours (its first line is not our mark): nothing is touched" in done.stderr
-    assert entry.read_text() == "[Desktop Entry]\nExec=someone-else\n" and fx.at("opt", "raqib2", "agent").is_dir()
+    assert done.returncode == 0, done.stderr
+    assert ("the start at sign-in, %s, is NOT ours (not a file whose first line is our mark): it is left as it is"
+            % entry) in done.stdout
+    assert entry.read_text() == "[Desktop Entry]\nExec=someone-else\n" and not fx.at("opt", "raqib2").exists()

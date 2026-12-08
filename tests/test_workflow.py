@@ -581,8 +581,8 @@ def test_p45c_the_seventh_part_waits_for_the_watch_the_service_now_runs_and_says
 def test_p46_c5_the_rig_reads_the_run_value_as_the_system_holds_it_whole_and_quoted_and_gone_after_the_uninstall(
         tmp_path):
     """ADR-0015 C-5: the rig's pure parts - the value's command as the install writes it, held whole and quoted, its
-    type a text; a reading that failed never read as none; and where the second and third parts read it."""
-    import inspect
+    type a text; a reading that failed never read as none. Where the parts read it is held by what they do (P4.6b,
+    D-11: test_p46b_...)."""
     import ntpath
     import windows_rig
     from raqib2 import wininstall
@@ -629,10 +629,84 @@ def test_p46_c5_the_rig_reads_the_run_value_as_the_system_holds_it_whole_and_quo
     assert windows_rig.run_value(winreg=Reg(raised=FileNotFoundError(2, "gone"))) is None
     assert windows_rig.run_value(winreg=Reg(raised=PermissionError(5, "no"))) == "NOT read (PermissionError)"
     assert windows_rig.run_value_words(None) == "not there"
-    second = inspect.getsource(windows_rig.second_part)
-    assert second.count("run_value()") == 3   # after the install; after the uninstall; on every way out, at its end
-    assert second.index("value = run_value()") > second.index('"install", "--later"')
-    finally_part = second[second.rindex("    finally:"):]
-    assert "run_value()" in finally_part and finally_part.index("run_value()") > finally_part.index('"--purge"')
-    third = inspect.getsource(windows_rig.third_part)
-    assert third[third.rindex("    finally:"):].count("run_value()") == 1
+
+
+class _Time:
+    """The rig's clock for a test: a wait moves it, and no real moment passes."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+
+
+def _second_part_run(monkeypatch, install_code):
+    """The rig's second part run with stand-ins for the system: what it ran and what it read of the value, in order."""
+    import windows_rig
+    events, values = [], {"now": None}
+    program = os.path.join(os.environ.get("ProgramFiles", ""), "Raqib2")
+
+    def run(args, cwd, timeout=120):
+        words = " ".join(str(a) for a in args)
+        if " agent install " in words + " ":
+            events.append("install")
+            if install_code == 0:
+                values["now"] = (windows_rig.run_command(program), 1)
+            return install_code, "", ""
+        if " agent uninstall" in words:
+            events.append("uninstall --purge" if "--purge" in words else "uninstall")
+            values["now"] = None
+            return 0, "", ""
+        if words.endswith(" status --keep --help"):
+            events.append("help: " + " ".join(str(a) for a in args[2:]))
+            return 0, "", ""
+        return 1, "", ""
+
+    def read():
+        events.append("read")
+        return values["now"]
+    monkeypatch.setattr(windows_rig, "time", _Time())
+    monkeypatch.setattr(windows_rig, "run_value", read)
+    said = []
+    windows_rig.second_part("top", lambda step, words, good: said.append((step, words, good)), run)
+    return events, said
+
+
+def test_p46b_d10_d11_the_rig_reads_the_value_after_the_install_runs_its_command_for_its_help_and_reads_it_gone(
+        monkeypatch):
+    """ADR-0015 C-5, D-10, D-11: held by what the second part does - after the install the value is read and its own
+    command run once with --help; after the uninstall, and at the part's end, read again and gone."""
+    events, said = _second_part_run(monkeypatch, 0)
+    assert events.index("install") < events.index("read") < events.index("help: status --keep --help")
+    after = events.index("uninstall")
+    assert events[after + 1] == "read" and events[-2:] == ["uninstall --purge", "read"]
+    steps = {step: (words, good) for step, words, good in said}
+    (helped,) = [k for k in steps if k.startswith("the start at sign-in's own command, run once")]
+    assert steps[helped][1] is True and steps[helped][0].startswith("exit 0")
+    gone = [k for k in steps if k.startswith("the start at sign-in, Raqib2Status, ")]
+    assert len(gone) == 2 and all(steps[k] == ("not there", True) for k in gone)
+
+
+def test_p46b_d11_on_every_way_out_of_the_second_part_the_value_is_read_after_its_last_uninstall(monkeypatch):
+    events, said = _second_part_run(monkeypatch, 2)   # the install failed
+    assert events == ["install", "uninstall --purge", "read"]
+    assert said[-1][0] == "the start at sign-in, Raqib2Status, at the part's end: not there" and said[-1][2] is True
+
+
+def test_p46b_d10_the_value_s_command_is_run_as_its_words_name_or_not_at_all():
+    import windows_rig
+    data = '"C:\\Program Files\\Raqib2\\python\\pythonw.exe" "C:\\Program Files\\Raqib2\\app" status --keep'
+    assert windows_rig.run_argv(data) == ["C:\\Program Files\\Raqib2\\python\\pythonw.exe",
+                                          "C:\\Program Files\\Raqib2\\app", "status", "--keep"]
+    for other in (data + " x", data.replace('"', ""), None, "", '"a" "b" status'):
+        assert windows_rig.run_argv(other) is None, other
+    ran = []
+    good, words = windows_rig.value_command_ran(lambda a, c, t: ran.append((a, t)) or (0, "", ""), (data, 1), "top")
+    assert good and ran == [(windows_rig.run_argv(data) + ["--help"], windows_rig.HELP_BOUND)]
+    good, words = windows_rig.value_command_ran(lambda a, c, t: pytest.fail("not run"), None, "top")
+    assert not good and words == "not run: the value is not of its form (not there)"
+    assert not windows_rig.value_command_ran(lambda a, c, t: (1, "", "a fault"), (data, 1), "top")[0]

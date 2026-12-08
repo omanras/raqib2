@@ -311,7 +311,11 @@ def test_at_the_first_step_that_fails_what_was_made_is_removed_and_said(step, mo
         lists[os.path.join(program, "app", "raqib2", "agent.py")] = USERS_MODIFY
     else:
         m.manager.differ["account"] = "NT AUTHORITY\\LocalService"
-    code, said = install(m, "--later")
+    if step == "the list not ASCII":   # P4.6b (D-4): with the start at sign-in it is read before anything is made
+        code, said = install(m, "--later")
+        assert code == 2 and said[-2] == "refused: the bundle's SHA256SUMS holds a byte that is not ASCII"
+        assert m.made == [] and not os.path.lexists(program) and not [l for l in said if l.startswith("undone")]
+    code, said = install(m, "--later", *(["--no-autostart"] if step == "the list not ASCII" else []))
     assert code == 2 and said[-1] == "not installed"
     refused = [line for line in said if line.startswith("refused: ")]
     assert len(refused) == 1 and refused[0].startswith({
@@ -604,7 +608,7 @@ def test_c3_no_autostart_writes_no_value_and_says_so(monkeypatch, tmp_path):
 @pytest.mark.parametrize("how, words", [
     ("there before", "a value named Raqib2Status is there already under"),
     ("not as written", "read back, is not as written"),
-    ("no windowless", "python\\pythonw.exe, the interpreter without a console window, is not in the code copied"),
+    ("no windowless", "python\\pythonw.exe, the interpreter without a console window, is not in its SHA256SUMS"),
     ("not plain", "the start at sign-in is refused")])
 def test_c3_a_value_there_before_or_not_read_back_as_written_is_refused_and_everything_undone(how, words, monkeypatch,
                                                                                              tmp_path):
@@ -624,6 +628,8 @@ def test_c3_a_value_there_before_or_not_read_back_as_written_is_refused_and_ever
     assert code == 2 and said[-1] == "not installed"
     assert words in [l for l in said if l.startswith("refused: ")][0], said
     assert not os.path.lexists(program) and not os.path.lexists(state) and m.manager.service is None
+    if how in ("there before", "no windowless"):   # P4.6b (D-4): refused before anything is made
+        assert m.made == [] and m.manager.calls == [] and not [l for l in said if l.startswith("undone")]
     if how == "there before":
         assert m.run_values == {"Raqib2Status": ("someone else's command", wininstall.REG_SZ)}   # never replaced
     elif how == "not as written":
@@ -662,6 +668,34 @@ def test_c3_a_person_s_status_command_left_running_is_named_in_the_refusal(monke
     code, said = uninstall(m)
     assert code == 2 and said[-2] == (
         "refused: processes of ours still run (pid 88): nothing more is removed; pid 88 run the interpreter without a "
-        "console window - a person's status command (`raqib2 status --keep`), ended by that person from its icon's "
-        "menu or at sign-out; then uninstall again")
+        "console window - a person's status command (`raqib2 status --keep`). The service is left stopped and the "
+        "start at sign-in is gone: nothing starts the command again. To finish: that person ends it from its icon's "
+        "menu, or signs out; then run uninstall again. This uninstall ends nothing in a person's session (ADR-0015 "
+        "D-13)")
     assert m.run_values == {}   # the start at sign-in was taken away before: nothing starts it again
+
+
+def test_p46b_d4_a_value_byte_equal_to_its_own_there_before_is_refused_and_never_taken_away_by_an_undo(monkeypatch,
+                                                                                                    tmp_path):
+    """ADR-0015 D-4: an undo takes away only what its own run wrote; a value that appears after the first look, just
+    before it is written, is refused there and left."""
+    windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    program, state = places(m)
+    m.run_values["Raqib2Status"] = (STATUS, wininstall.REG_SZ)   # the very command, written by another hand
+    code, said = install(m, "--later")
+    assert code == 2 and m.run_values == {"Raqib2Status": (STATUS, wininstall.REG_SZ)} and m.made == []
+    assert ("set", "Raqib2Status") not in m.run_calls and ("remove", "Raqib2Status") not in m.run_calls
+    m2 = Machine(tmp_path / "two" if os.mkdir(str(tmp_path / "two")) is None else None)
+    looks = []
+
+    def run_value(name):   # not there at the first look; there (another's) just before it is written
+        looks.append(name)
+        return None if len(looks) == 1 else (STATUS, wininstall.REG_SZ)
+    m2.run_value = run_value
+    m2.run_value_set = lambda name, data: pytest.fail("never written over a value there")
+    m2.run_value_removed = lambda name: pytest.fail("an undo never takes what its run did not write")
+    code, said = install(m2, "--later")
+    assert code == 2 and len(looks) == 2 and "a value named Raqib2Status is there already" in [
+        l for l in said if l.startswith("refused: ")][0]
+    assert not [l for l in said if "start at sign-in" in l and l.startswith("undone")]

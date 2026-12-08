@@ -505,6 +505,8 @@ PROTECTED_JUDGED = ("judged: a reach of a protected place (opened, read, written
 # P4.3 (ADR-0014 E-2): the whole of each reach whose names may not leave the machine - its path with it - kept in a
 # record of the watch's own in its home, never sent, never in a line, the inventory, the state or a round's record
 PROTECTED_KEPT_NAME = "protected-reaches.jsonl"
+REACH_HELD_MOST = 1024   # Raqib 2, ADR-0015 D-9 (P4.6b): the feeds whose C-1 count is kept apart (the rest one sum)
+REACH_SAID_MOST = 256    # D-9: the notes of C-1, one a tree and source (the rest one note, counted)
 PROTECTED_KEPT_MOST = 8 << 20       # its bytes, past which it is turned over once (the one older file, OLDER_SUFFIX)
 PROTECTED_KEPT_VERSION = 1
 OWNERS_HOLE = "owners"   # Raqib 2, ADR-0015 decision 1: the file of whose each tree is not written (said by its kind)
@@ -1793,11 +1795,14 @@ def source_rules(rules, host_lines=False, reaches=False):
     of host lines the rules whose match names the tool HostChild (H-2, M8.2
     REDO E-2: chosen by that property, not by id; the others would only say
     "could not judge"). HOST_LINE_RULES are the package's two.
-    Raqib 2, ADR-0015 C-1 (P4.6): the rules of a protected place's reach
-    (PROTECTED_RULES) judge the watch's own feed of reaches alone (reaches
-    True); a tree's own feed - a file a person's own program may write - is
-    never judged by them (what of it they would match is counted and said:
-    HostWatch._reach_lines)."""
+    Raqib 2, ADR-0015 C-1 (P4.6), D-8: in the host's watch the rules of a
+    protected place's reach (PROTECTED_RULES) judge its own feed of reaches
+    alone (reaches True); a tree's other feeds are never judged by them -
+    an attached hooks trace (a file a person's own program may write), an
+    os follow's file and the host's record of a tree (both written by the
+    watch in its own home); what of them they would match is counted and
+    said (HostWatch._reach_lines). The engine's other roads - a project's
+    watch, a trace judged by hand - are not covered here."""
     if host_lines:
         return [r for r in rules if r.cls != "HOST" and reads_host_lines(r) and r.id not in PROTECTED_RULES]
     return [r for r in rules if r.cls != "HOST" and (reaches or r.id not in PROTECTED_RULES)]
@@ -2551,6 +2556,7 @@ class HostWatch:
         self.reach_rules = source_rules(rules, reaches=True)   # Raqib 2, ADR-0015 C-1: the watch's feed of reaches
         self.reach_held = {}   # C-1: (a tree's own feed, its epoch) -> its lines the reaches' rules would match
         self.reach_said = {}   # C-1: (tree, source) -> the index in notes of its note (the latest count, in place)
+        self.reach_held_folded = 0   # D-9: the counts of the feeds past REACH_HELD_MOST, kept in one sum
         self.sources = {}            # tree key -> TreeSource (the latest attached)
         self.file_seq = {}           # a host source file -> its last seq (a re-attach continues it)
         self.source_findings = []    # the findings of the sources, each on its tree
@@ -6018,18 +6024,26 @@ class HostWatch:
                     fired += self._judge_feed(now, key, src, feed, final)
 
     def _reach_lines(self, key, src, feed):
-        """Raqib 2, ADR-0015 C-1 (P4.6): the rules of a protected place's reach judge the watch's own feed of reaches
-        alone. A line of a tree's own feed - a hooks trace, an os follow's file, the host's record of the tree, files
-        a person's own program may write - that holds what those rules match is not judged by them: it is counted, and
-        said in a note of its own with the count and nothing of the line (the latest count, replaced in place), never
-        a finding of a reach. Whether such a line is a finding of its own kind is not ruled: it is not judged."""
+        """Raqib 2, ADR-0015 C-1 (P4.6), D-8: in the host's watch the rules of a protected place's reach judge its own
+        feed of reaches alone. A line of a tree's other feed - an attached hooks trace (which a person's own program
+        may write), an os follow's file or the host's record of the tree (which the watch writes in its own home) -
+        that holds what those rules match is not judged by them: it is counted, and said in a note of its own with the
+        count and nothing of the line (the latest count, replaced in place), never a finding of a reach. Whether such
+        a line is a finding of its own kind is not ruled: it is not judged. Under the service, which attaches no
+        hooks, no feed a person writes is judged at all and the count stays nothing. D-9: bounded - REACH_HELD_MOST
+        feeds' counts (the oldest folded into one sum, kept) and REACH_SAID_MOST notes (the rest one note, counted)."""
         rules = getattr(self, "protected_rules", None) or [r for r in getattr(self, "rules", ()) if
                                                              r.id in PROTECTED_RULES]
         if not rules:
             return
         held = sum(1 for _n, rec in feed.numbered if isinstance(rec, dict) and any(
             r.match(rec, {}) is True for r in rules))
-        self.reach_held[(feed.path, feed.epoch)] = held
+        self.reach_held.pop((feed.path, feed.epoch), None)
+        self.reach_held[(feed.path, feed.epoch)] = held   # the latest stands last
+        while len(self.reach_held) > REACH_HELD_MOST:   # D-9: the oldest folded into one sum, never lost
+            _gone, count = next(iter(self.reach_held.items()))
+            del self.reach_held[_gone]
+            self.reach_held_folded = getattr(self, "reach_held_folded", 0) + count
         if not held:
             return
         which = HOST_SOURCE if feed.path == getattr(src, "host_path", None) else src.kind
@@ -6040,6 +6054,13 @@ class HostWatch:
                 " alone (ADR-0015 C-1); no finding of a reach is made of them, and whether such a line is a finding"
                 " of its own kind is not ruled" % (where[0], which, total, ", ".join(PROTECTED_RULES)))
         at = self.reach_said.get(where)
+        if at is None and len(self.reach_said) >= REACH_SAID_MOST:   # D-9: past the bound, one note, counted
+            where = ("*", "*")
+            text = ("more trees' feeds hold line(s) that the rules of a protected place's reach would match (%s), past"
+                    " the bound of %d notes: not said each, not judged by those rules; every such line, theirs among"
+                    " them, is in the sum: %d (ADR-0015 C-1, D-9)" % (", ".join(PROTECTED_RULES), REACH_SAID_MOST,
+                                                                      self.reach_lines_held()))
+            at = self.reach_said.get(where)
         if at is None:
             self.reach_said[where] = len(self.notes)
             self.notes.append(text)
@@ -6048,8 +6069,9 @@ class HostWatch:
             self.notes_replaced.add(at + 1)   # ADR-0011 H-1
 
     def reach_lines_held(self):
-        """C-1: the lines of the trees' own feeds that the reaches' rules would match, not judged by them (a count)."""
-        return sum(getattr(self, "reach_held", {}).values())
+        """C-1: the lines of the trees' own feeds that the reaches' rules would match, not judged by them (a count; the
+        folded ones of D-9 in it)."""
+        return sum(getattr(self, "reach_held", {}).values()) + getattr(self, "reach_held_folded", 0)
 
     def _judge_feed(self, now, key, src, feed, final):
         """A source feed judged: each new finding put on its tree. I-6: a
@@ -6947,7 +6969,9 @@ class HostWatch:
                      **({"protected": self.protected_word()} if self.protected is not None else {}),
                      # Raqib 2, ADR-0015 C-2 (P4.6): how many times an asking of a stop that was not obeyed and could
                      # not be removed was found again after it was said (its last note says it too)
-                     "stop_asked_again": getattr(self, "stop_asked_again", 0)},
+                     "stop_asked_again": getattr(self, "stop_asked_again", 0),
+                     # P4.6b (ADR-0015 D-8): C-1's count, whatever the places - nothing under the service
+                     "reach_lines_held": self.reach_lines_held()},
             "holes": self.holes + self.notifier.holes, "notifications": self.notifier.state(),
             "state_error": self.state_error, "refresh_seconds": self.refresh, "registry": self.registry_state,
             "rules_overlay": dict(self.rules_overlay, not_judged=self.all_not_judged()),   # M7.6 (ADR-0008)

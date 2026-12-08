@@ -210,7 +210,7 @@ def test_as_root_p46_after_every_end_of_the_watch_its_group_is_looked_at_and_wha
     """P4.6 (ADR-0015 C-2): the real engine's watch with a place, its helpers on the kernel's marks (root alone). Its
     end of its own (its own process ended by this test, its child) is found by the service's look; then a watch asked
     to end that ends within its bound: after each, what is left of its group is looked for, ended and said, and
-    nothing of the group is left."""
+    nothing of the group is left. P4.6b (D-2): each while the watch's number is held - ended, not yet reaped."""
     import io
     import signal
     from raqib2 import agent, service
@@ -256,7 +256,10 @@ def test_as_root_p46_after_every_end_of_the_watch_its_group_is_looked_at_and_wha
             assert group in members and len(members) >= 2, (how, members)   # the watch and its helper(s)
             if how == "its own":
                 s.child.send_signal(signal.SIGKILL)   # the test's own child alone: the watch ends by itself
-                s.child.wait(30)
+                end = time.monotonic() + 30   # P4.6b (D-2): its end learned as the service learns it, not reaped
+                while os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None and \
+                        time.monotonic() < end:
+                    time.sleep(0.05)
                 assert s.look() is True
                 said = s.out.getvalue()
                 assert "the engine's watch was ended by SIGKILL (" in said and (

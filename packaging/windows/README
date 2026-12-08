@@ -53,8 +53,9 @@ started again after a failure at 5, 30 and 300 seconds) and read back; the enrol
 --later); the service started and read as running. At the first step that fails what was made is removed, and said.
 Then the start at sign-in (ADR-0015 C-3): the value Raqib2Status under HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\
 CurrentVersion\Run, `"<code>\python\pythonw.exe" "<code>\app" status --keep` - the person's status command, with no
-console window and the engine's tray icon; --no-autostart leaves it out. uninstall takes it away first (only a value
-whose command is its own). A person can end the command; nothing brings it back before the next sign-in.
+console window and the engine's tray icon; --no-autostart leaves it out. A value of that name there before, or a bundle
+without python\pythonw.exe, is refused before anything is made. uninstall takes it away first (only a value whose
+command is its own). A person can end the command; nothing brings it back before the next sign-in.
 uninstall stops and removes the service (a service of that name without our mark is not touched) and the code, and
 leaves the state; --purge removes the state too, where it is judged ours.
 

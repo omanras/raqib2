@@ -1807,8 +1807,11 @@ class _Failing:
     """A road that opens, fails, and drains for a number of looks (ADR-0015 C-2)."""
     made = []
 
+    clock = None
+
     def __init__(self, answer, folder=None, pipe=None):
-        self.failed, self.drain, self.opened = None, 0, False
+        self.failed, self.until, self.opened = None, 0, False
+        self.counts, self.fault_kind = {key: 0 for key in notice.ROAD_COUNTS}, None
         _Failing.made.append(self)
 
     def open(self):
@@ -1819,23 +1822,22 @@ class _Failing:
         pass
 
     def counted(self):
-        return {key: 0 for key in notice.ROAD_COUNTS}
+        return dict(self.counts)
 
     def draining(self):
-        self.drain -= 1
-        return self.drain >= 0
+        return _Failing.clock.t < self.until
 
 
 def test_p46_c2_a_road_that_failed_is_tried_again_at_each_tick_while_it_drains_then_every_minute(tmp_path,
                                                                                                monkeypatch):
     s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
     s.road_where = str(tmp_path / "run")
-    _Failing.made = []
+    _Failing.made, _Failing.clock = [], clock
     monkeypatch.setattr(service.notice, "Road", _Failing)
     s.road_look()
     first = _Failing.made[0]
     assert s.road is first and s.road_why is None
-    first.failed, first.drain = "the listening end failed (OSError)", 3
+    first.failed, first.until = "the listening end failed (OSError)", clock.t + 3.5
     s.road_look()   # failed: closed, opened again at once - its first instance still held
     assert len(_Failing.made) == 2 and s.road is None and "NOT open" in out.getvalue()
     for tick in range(4):   # at each tick while it drains (three), and once more after
@@ -1849,7 +1851,7 @@ def test_p46_c2_a_road_that_failed_is_tried_again_at_each_tick_while_it_drains_t
     clock.t += notice.ROAD_AGAIN
     s.road_look()
     assert len(_Failing.made) == 7
-    first.drain = 10 ** 6   # one that never drains: tried at each tick within ROAD_DRAIN seconds of its failure alone
+    first.until = clock.t + 10 ** 6   # one that never drains: tried at each tick within ROAD_DRAIN seconds alone
     s.road_old, s.road_old_at = first, clock.t
     tries = len(_Failing.made)
     for _ in range(service.ROAD_DRAIN + 5):
@@ -1875,8 +1877,8 @@ def test_p46_c2_after_every_end_of_the_watch_its_group_is_looked_at_and_what_is_
     group = s.child.pid
     try:
         assert until(lambda: len(service.group_members(group)) >= 2)   # the child and its own
-        if end == "its own":
-            assert until(lambda: s.child.poll() is not None)
+        if end == "its own":   # D-2: its end learned without reaping it, as the service learns it
+            assert until(lambda: os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
             assert s.look() is True
             said = s.out.getvalue()
             assert "the engine's watch ended with code 3 (1 helper(s) of its own left in its group" in said, said
@@ -1899,3 +1901,104 @@ def test_p46_c2_a_child_not_of_the_service_s_own_making_has_no_group_looked_at(t
     s.prepare()
     s.start()
     assert s.group is None and s.group_after(s.child) is None
+
+
+def test_p46b_d2_a_watch_reaped_before_its_group_was_looked_at_has_nothing_of_its_group_ended_and_it_is_said(tmp_path):
+    """ADR-0015 D-2: once the leader is reaped its number may be another program's: nothing is ended, and that is
+    said. The child left in the group is the test's own, ended by the test."""
+    s = service.Supervisor(str(tmp_path / "agent"), command=[sys.executable, "-I", "-c", GRANDCHILD, "1", "3"],
+                           out=io.StringIO(), output=subprocess.DEVNULL, version=lambda: carried.VERSION)
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    left = []
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)
+        left = [pid for pid in service.group_members(group) if pid != group]
+        s.child.wait(30)   # reaped by another road than the service's look
+        assert s.look() is True
+        said = s.out.getvalue()
+        assert "the engine's watch ended with code 3 (%s)" % service.GROUP_UNHELD in said, said
+        assert [pid for pid in service.group_members(group) if pid in left] == left   # nothing of it was ended
+    finally:
+        for pid in left:
+            try:
+                os.kill(pid, 9)   # the test's own grandchild
+            except ProcessLookupError:
+                pass
+        s.stop()
+
+
+def test_p46b_d1_an_end_found_at_a_policy_s_taking_has_its_group_looked_at(tmp_path):
+    """ADR-0015 D-1: the road where the service finds its watch ended as it takes a policy (C-7), driven whole: the
+    watch's own child left in its group is looked for, ended and said there too."""
+    word, text = made(TAKEN)
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.command = [sys.executable, "-I", "-c", GRANDCHILD, "60", "3"]
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)
+        s.send(force=True)
+        s.child.terminate()   # the test's own child alone, ended while the policy is judged; not reaped by the test
+        assert until(lambda: os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+        judged_by_now(s)
+        said = out.getvalue()
+        assert s.deaths == 1 and s.held["word"] == word
+        assert ("the engine's watch was ended by SIGTERM (1 helper(s) of its own left in its group (the protected "
+                "places' marks among what they hold) were ended with it)") in said, said[-1500:]
+        assert service.group_members(group) == []
+    finally:
+        s.stop()
+
+
+def test_p46b_d7_a_failed_road_s_counts_are_taken_in_full_once_it_has_drained_and_its_fault_said(tmp_path,
+                                                                                                monkeypatch):
+    """ADR-0015 D-7: what its callers count while it drains reaches the beat; a fault of the service's own in a
+    caller's thread of the draining road is said as a hole."""
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    _Failing.made, _Failing.clock = [], clock
+    monkeypatch.setattr(service.notice, "Road", _Failing)
+    s.road_look()
+    first = _Failing.made[0]
+    first.counts["answered"] = 2
+    first.failed, first.until = "the listening end failed (OSError)", clock.t + 3.5
+    s.road_look()
+    first.counts["answered"], first.counts["fault"], first.fault_kind = 3, 1, "KeyError"   # counted after it failed
+    assert s.road_counted()["answered"] == 3 and s.road_counted()["fault"] == 1   # read live while it drains
+    assert [x for x in s.own_blind() if "1 caller(s) ended by a fault" in x and "(the last: KeyError)" in x]
+    for _ in range(5):
+        clock.t += service.TICK
+        s.road_look()
+    assert s.road_olds == [] and s.road_carried["answered"] == 3 and s.road_carried["fault"] == 1   # carried whole
+    assert s.road_counted()["answered"] == 3 and s.road_counted()["fault"] == 1   # once, never twice
+    s.road_close()
+
+
+def test_p46b_d8_d13_the_watch_s_own_counts_leave_in_the_beat_as_counts_alone(tmp_path):
+    """ADR-0015 D-8, D-13: C-1's count (nothing under the service) and an asking's repeats, read from the watch's own
+    state, in the beat as counts alone; none where the state says neither."""
+    home = enrolled_home(tmp_path)
+    assert service.watch_counts(home) is None
+    path = service.engine_state(home)
+    os.makedirs(os.path.dirname(path), mode=0o700)
+    for top, _dirs, _names in os.walk(os.path.join(home, service.ENGINE_DIR)):
+        os.chmod(top, 0o700)
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "host": {"reach_lines_held": 0, "stop_asked_again": 3}}, handle)
+    assert service.watch_counts(home) == {"own_feed": 0, "asked_again": 3}
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "host": {"reach_lines_held": True, "stop_asked_again": -1}}, handle)
+    assert service.watch_counts(home) is None
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "host": {"reach_lines_held": 2, "stop_asked_again": 0}}, handle)
+    wire = Wire()
+    s, clock, out, log = supervisor(tmp_path, "well", transport=wire, home=home)
+    s.prepare()
+    s.send(force=True)
+    beats = [body for kind, body in wire.sent if kind == "beat"]
+    assert beats and beats[-1]["watch_counts"] == {"own_feed": 2, "asked_again": 0}
+    s.stop()

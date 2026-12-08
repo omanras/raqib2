@@ -113,6 +113,12 @@ EVERY = 5                      # decision 6: the seconds between two looks of th
 ICON_NOTICES = 5               # P4.6 (ADR-0015 C-4): the last notices the icon's menu shows
 ICON_END = 1                   # C-4: the id of the menu's item that ends the command
 TIP_MOST = 127                 # C-4: the characters of the icon's tip (the system's own bound)
+SAID_NAME = "status-said.txt"  # P4.6b (D-3): the kept command's own lines where it has no console, in READ_DIR
+SAID_LINES, SAID_LINE_MOST = 200, 300   # D-3: the last lines kept, and the characters of each
+NOT_BELIEVED_WORDS = ("NOT BELIEVED: the other end is another account's, not the system's service: nothing it says "
+                      "is shown")   # D-5: the kind of the other end alone, never an identifier
+NOT_ANSWERED_WORDS = ("NOT ANSWERED: the service does not answer here: whether anything was found on this machine is "
+                      "not known - it is never \"nothing found\"")
 ENDED_WORDS = "this command ended: nothing starts it again before your next sign-in (or run `raqib2 status --keep`)"
 READ_DIR, READ_NAME = ".raqib2", "notices-read.json"   # the number read up to, in the person's own folder
 READ_FILE_MOST = 4096
@@ -278,6 +284,7 @@ class Maker:
         self.pending = collections.deque()
         self.persons = collections.OrderedDict()   # owner -> {"kept": deque of notices, "dropped": count}
         self.numbers = collections.OrderedDict()   # P4.5b (A-3): owner -> that person's own last number
+        self.let_go = collections.OrderedDict()    # P4.6b (D-6, G-2): owner -> its kept notices let go by the bound
         # A-7: before - findings of a watch still running at the service's first look, written before it: not made
         self.counts = {"made": 0, "policy": 0, "nobody": 0, "before": 0}
         self.lines_passed = 0   # lines not read (past LINE_MOST, or not of an event's form)
@@ -457,7 +464,10 @@ class Maker:
             held["dropped"] += 1
         self.persons[owner] = held   # the one told last stands last
         while len(self.persons) > PERSONS_MOST:
-            self.persons.popitem(last=False)
+            gone, was = self.persons.popitem(last=False)   # D-6 (G-2): said to that person at the next answer
+            self.let_go[gone] = self.let_go.pop(gone, 0) + len(was["kept"])
+            while len(self.let_go) > NUMBERS_MOST:
+                self.let_go.popitem(last=False)
         self.counts["made"] += 1
 
     # decision 4, 5: the answers
@@ -475,13 +485,17 @@ class Maker:
             # P4.5b (A-5): under the policy in force when the answer is made - a notice kept from before a lowering
             # that it would not show is not given
             kept = [n for n in held["kept"] if shown(setting, n.get("rule"), n.get("level"))] if held else []
-            if request[0] == "state":
-                out.update(shown=setting["level"], places_always=setting["places_always"],
-                           newest=kept[-1]["n"] if kept else 0)
+            if request[0] == "state":   # D-6 (G-1): numbered - the last number given to this person, whatever the
+                out.update(shown=setting["level"], places_always=setting["places_always"],   # policy now shows; it
+                           newest=kept[-1]["n"] if kept else 0,   # falls only where that person's numbers began again
+                           numbered=self.numbers.get(caller, 0) if caller is not None else 0)
                 return out
             after = request[1]
             new = [n for n in kept if n["n"] > after]
             out.update(notices=[], more=0, dropped=held["dropped"] if held else 0)
+            let_go = self.let_go.pop(caller, 0) if caller is not None else 0
+            if let_go:   # D-6 (G-2): told once, with the count
+                out["let_go"] = let_go
             size = len(json.dumps(out, ensure_ascii=True)) + 64
             for notice in new:
                 text = json.dumps(notice, ensure_ascii=True)
@@ -635,19 +649,29 @@ class Road:
             self.failed = "the listening end failed (%s)" % type(exc).__name__
 
     def _caller(self, conn):
+        """One caller on Linux. P4.6b (ADR-0015 D-7): slow - a caller that took too long, and nothing else; gone - a
+        caller that left while it was answered (its end of the connection reset or closed); any fault of the service's
+        own - its answer, the kernel's word of who called - counted as a fault with its kind (said as a hole), alike
+        on both systems."""
         try:
             end = time.monotonic() + CALLER_SECONDS
             data = b""
-            while not data.endswith(b"\n") and len(data) <= REQUEST_MOST:
-                left = end - time.monotonic()
-                if left <= 0:
-                    self.count("slow")
-                    return
-                conn.settimeout(left)
-                got = conn.recv(REQUEST_MOST + 1 - len(data))
-                if not got:
-                    break
-                data += got
+            try:
+                while not data.endswith(b"\n") and len(data) <= REQUEST_MOST:
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError("past its seconds")
+                    conn.settimeout(left)
+                    got = conn.recv(REQUEST_MOST + 1 - len(data))
+                    if not got:
+                        break
+                    data += got
+            except TimeoutError:
+                self.count("slow")
+                return
+            except CALLER_LEFT:
+                self.count("gone")
+                return
             request = request_of(data)
             if request is None:
                 self.count("refused")
@@ -655,13 +679,20 @@ class Road:
             uid = peer_uid(conn)
             caller = "uid:%d" % uid if uid is not None else None
             out = answer_bytes(self.answer_for(caller, request))
-            conn.settimeout(max(0.01, end - time.monotonic()))
-            conn.sendall(out)
+            try:
+                conn.settimeout(max(0.01, end - time.monotonic()))
+                conn.sendall(out)
+            except TimeoutError:
+                self.count("slow")
+                return
+            except CALLER_LEFT:
+                self.count("gone")
+                return
             self.count("answered")
-        except (OSError, ValueError):
-            self.count("slow")
-        except Exception as exc:   # A-4: a fault of any kind, counted and said - never silent
+        except BaseException as exc:   # A-4, D-7: a fault of the service's own, of any kind, counted and said
             self.faulted(exc)
+            if not isinstance(exc, Exception):
+                raise
         finally:
             try:
                 conn.close()
@@ -730,25 +761,38 @@ class Road:
             pipes.close(handle)   # the instance that waits (or the one connected, not yet handed on)
 
     def _piped(self, pipes, handle):
+        """One caller on Windows, counted as on Linux (D-7): slow, gone, refused, answered, or a fault of the
+        service's own - its answer, the system's word of who called - of any kind."""
         try:
             end = time.monotonic() + CALLER_SECONDS
             data = b""
-            while not data.endswith(b"\n") and len(data) <= REQUEST_MOST:
-                got = pipes.read(handle, REQUEST_MOST + 1 - len(data), end)
-                if not got:
-                    break
-                data += got
+            try:
+                while not data.endswith(b"\n") and len(data) <= REQUEST_MOST:
+                    got = pipes.read(handle, REQUEST_MOST + 1 - len(data), end)
+                    if not got:
+                        break
+                    data += got
+            except TimeoutError:
+                self.count("slow")
+                return
             request = request_of(data)
             if request is None:
                 self.count("refused")
                 return
             sid = pipes.caller(handle)
             out = answer_bytes(self.answer_for("sid:%s" % sid if sid else None, request))
-            pipes.write(handle, out, end)
-            pipes.drained(handle, end)   # the caller reads its answer and closes, within the bound
+            try:
+                pipes.write(handle, out, end)
+                pipes.drained(handle, end)   # the caller reads its answer and closes, within the bound
+            except TimeoutError:
+                self.count("slow")
+                return
+            except OSError as exc:
+                if not gone(getattr(exc, "winerror", None)):
+                    raise
+                self.count("gone")   # it left while it was answered
+                return
             self.count("answered")
-        except OSError:
-            self.count("slow")
         except BaseException as exc:   # A-4: of any kind - the SystemExit of a thread that could not revert among
             self.faulted(exc)          # them, which still ends this thread after its instance is closed
             if not isinstance(exc, Exception):
@@ -759,6 +803,9 @@ class Road:
             finally:
                 self.slots.release()
                 self._held(-1)
+
+
+CALLER_LEFT = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)   # D-7: a caller's end gone
 
 
 def peer_uid(conn):
@@ -1214,13 +1261,17 @@ def notice_line(notice):
         '; the place "%s"' % place if place and place != PLACE_UNREAD else "; %s" % place if place else "")
 
 
-def tip_of(kind, lines, told=0):
+def tip_of(kind, lines, told=0, latest=None):
     """P4.6 (ADR-0015 C-4): the icon's tip, the state in one line of at most TIP_MOST characters. kind: "answered",
-    "not answered" or "not believed"; lines: the state's lines (state_lines) where answered; told: the notices said
-    since the command began. Under a policy that shows none, the one fixed line. Pure."""
-    if kind == "not believed":
+    "not answered", "not believed" or "none" (a policy that shows none); lines: the state's lines (state_lines) where
+    answered; told: the notices said since the command began. Under a policy that shows none, the one fixed line.
+    P4.6b (D-3): latest - the latest of "not answered", "not believed" and "no notifier" that stands - is what it says
+    first. Pure."""
+    if kind == "none":
+        return printable("Raqib 2: " + NOT_SHOWN, TIP_MOST)
+    if latest == "not believed" or kind == "not believed":
         text = "NOT BELIEVED: the other end is not the system's service"
-    elif kind == "not answered":
+    elif latest == "not answered" or kind == "not answered":
         text = "NOT ANSWERED: whether anything was found here is not known"
     elif kind != "answered":
         text = "looking"
@@ -1228,13 +1279,62 @@ def tip_of(kind, lines, told=0):
         text = NOT_SHOWN
     else:
         text = "the service runs; %d notice(s) since this began" % told
+    if latest == "no notifier" and kind == "answered":
+        text = "no notifier of the system's here: notices in this menu alone; " + text
     return printable("Raqib 2: " + text, TIP_MOST)
 
 
-def menu_of(lines, recent):
+SCRUBBED = re.compile(r"\S*[/\\]\S*|S-1-[0-9-]+")
+
+
+def said_line(text):
+    """D-3: a line of the kept command as its own file keeps it - one line, printable, bounded; anything that looks like
+    a path or an account's identifier said as such, never itself. Pure."""
+    text = SCRUBBED.sub(lambda m: "(an identifier)" if m.group(0).startswith("S-1-") else "(a path)", str(text))
+    return printable(text, SAID_LINE_MOST)
+
+
+class SaidFile:
+    """P4.6b (ADR-0015 D-3): where the kept command has no console (started at sign-in by the interpreter without one),
+    its own lines - the last SAID_LINES alone, each a said_line - in one file of the person's own folder (SAID_NAME in
+    READ_DIR, made 0700; the file 0600), written whole at each line. Nothing it would not say anyway. Left (T-10): any
+    program of that user can read or change it. A fault of writing it is kept (fault) and never ends the command."""
+
+    def __init__(self, home=None, now=None):
+        self.home, self.now = home, now or time.time
+        self.lines = collections.deque(maxlen=SAID_LINES)
+        self.fault = None
+
+    def path(self):
+        return os.path.join(self.home or os.path.expanduser("~"), READ_DIR, SAID_NAME)
+
+    def add(self, text):
+        self.lines.append("%s %s" % (written(self.now()), said_line(text)))
+        folder = os.path.dirname(self.path())
+        temp = "%s.%s.new" % (self.path(), secrets.token_hex(8))
+        try:
+            os.makedirs(folder, 0o700, exist_ok=True)
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) |
+                         getattr(os, "O_BINARY", 0), 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(("".join(line + "\n" for line in self.lines)).encode("ascii", "replace"))
+            os.replace(temp, self.path())
+            self.fault = None
+        except OSError as exc:
+            self.fault = type(exc).__name__
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+
+
+def menu_of(lines, recent, kind=None):
     """C-4: the icon's menu - the state's lines, the last ICON_NOTICES notices (or that there was none), and the item
     that ends the command: [(id, label)], an id of 0 a line said, None a separator (the engine's tray.given_entries
-    makes them safe to show). Pure."""
+    makes them safe to show). P4.6b (D-6): under a policy that shows none (kind "none"), the one fixed line alone and
+    the item that ends. Pure."""
+    if kind == "none":
+        return [(0, NOT_SHOWN), None, (ICON_END, "End this command (nothing starts it again before your next sign-in)")]
     items = [(0, part) for line in lines or ("looking",) for part in str(line).split("; ")] + [None]   # short lines
     shown = list(recent or ())[-ICON_NOTICES:]
     items += [(0, line) for line in shown] or [(0, "no notice since this command began")]
@@ -1264,6 +1364,10 @@ class App:
                  sleep=None, mono=None, icon=None):
         self.out = out if out is not None else sys.stdout if sys.stdout is not None else _Nowhere()
         self.home, self.folder, self.system, self.pipe = home, folder, system, pipe
+        # D-3: no console of its own (sys.stdout None: the interpreter without one) - its lines kept in a file
+        self.said = SaidFile(home) if out is None and sys.stdout is None else None
+        self.latest = None   # D-3: the latest of not answered, not believed, no notifier, that stands
+        self.icon_holes = 0   # D-3: the icon's holes said so far
         self.asker = asker or (lambda request: ask(request, self.folder, self.system, self.pipe))
         self.end_asked = threading.Event()   # C-4: the icon's menu ends the command
         self.notifier, self.mono = notifier, mono or time.monotonic
@@ -1274,6 +1378,9 @@ class App:
         self.told = 0
 
     def say(self, text):
+        if self.said is not None:   # D-3: no console - its own file, the last lines alone
+            self.said.add(text)
+            return
         try:
             self.out.write("raqib2 status: %s\n" % text)
             self.out.flush()
@@ -1289,20 +1396,27 @@ class App:
             if since is not None and since != state.get("since") and not state.get("not_shown"):
                 again = "the service started again at %s: earlier notices are not kept" % (
                     printable(state.get("since"), 32) or "?")   # P4.5b (A-10, Q-6): said, its numbers begin again
-            if since != state.get("since") or (isinstance(state.get("newest"), int) and state["newest"] < upto):
+            numbered = state.get("numbered")   # D-6 (G-1): the service's own word that your numbers began again
+            begun = (isinstance(numbered, int) and not isinstance(numbered, bool) and numbered < upto) if (
+                "numbered" in state) else (isinstance(state.get("newest"), int) and state["newest"] < upto)
+            if since == state.get("since") and begun and not state.get("not_shown"):
+                again = "the service's numbers of your notices began again: they are read from the first"
+            if since != state.get("since") or begun:
                 upto = 0   # another start of the service, or (A-3) your own numbers begun again: read from the first
             got = self.asker(("notices %d\n" % upto).encode("ascii")) if not state.get("not_shown") else state
-        except NotBelieved as exc:
+        except NotBelieved as exc:   # D-5: the menu and the file say the kind alone; a console its words
             words = ("NOT BELIEVED: the other end is not the system's service (%s): nothing it says is shown" % exc)
-            self.changed(("not believed", str(exc)), words)
-            self.view = ("not believed", (printable(words, 200),), self.view[2])
+            self.changed(("not believed", str(exc)), words if self.said is None else NOT_BELIEVED_WORDS)
+            self.view, self.latest = ("not believed", (NOT_BELIEVED_WORDS,), self.view[2]), "not believed"
             return NOT_BELIEVED, []
         except NotAnswered as exc:
             words = ("NOT ANSWERED: the service does not answer here (%s): whether anything was found on this machine "
                      "is not known - it is never \"nothing found\"" % exc)
-            self.changed(("not answered", str(exc)), words)
-            self.view = ("not answered", (printable(words, 200),), self.view[2])
+            self.changed(("not answered", str(exc)), words if self.said is None else NOT_ANSWERED_WORDS)
+            self.view, self.latest = ("not answered", (NOT_ANSWERED_WORDS,), self.view[2]), "not answered"
             return NOT_ANSWERED, []
+        if self.latest in ("not answered", "not believed"):
+            self.latest = None   # answered again: it no longer stands
         lines = state_lines(state)
         self.changed(("answered", tuple(lines[1:])), None, lines)
         if again:
@@ -1311,7 +1425,14 @@ class App:
         for notice in notices:
             self.say(notice_line(notice))
         self.told += len(notices)   # C-4: what the icon shows, one tuple replaced whole (its thread reads it)
-        self.view = ("answered", tuple(lines), (self.view[2] + tuple(notice_line(n) for n in notices))[-ICON_NOTICES:])
+        if state.get("not_shown"):   # D-6: under none the menu holds the one fixed line alone, whatever it held
+            self.view = ("none", (NOT_SHOWN,), ())
+        else:
+            self.view = ("answered", tuple(lines), (self.view[2] + tuple(notice_line(n) for n in notices))[
+                -ICON_NOTICES:])
+        if got.get("let_go"):   # D-6 (G-2): told once, with the count
+            self.say("%d earlier notice(s) of yours were let go by the service's bound of the people it keeps "
+                     "notices for: they are not shown" % got["let_go"])
         if got.get("more"):
             self.say("%d more notices wait past the answer's bound: they come at the next look" % got["more"])
         if got.get("dropped") and not keep:
@@ -1345,16 +1466,21 @@ class App:
         if notifier is None or getattr(notifier, "backend", "terminal") in ("terminal", "off"):
             self.say("this session has no notifier of the system's (%s): notices are said here, in this window, alone"
                      % (getattr(notifier, "reason", None) or "the engine's notifier is not here"))
-            notifier = None
+            notifier, self.latest = None, "no notifier"   # D-3: the tip says it while it stands
         icon = self.icon_up()
         tip = None
         done = 0
         try:
             while (looks is None or done < looks) and not self.end_asked.is_set():
                 _code, notices = self.look(keep=True)
-                if icon is not None and tip_of(self.view[0], self.view[1], self.told) != tip:
-                    tip = tip_of(self.view[0], self.view[1], self.told)
-                    icon.set_tip(tip)   # C-4: the state in a line, at each change
+                if notifier is None and self.latest is None:
+                    self.latest = "no notifier"   # D-3: it stands again once the service answers
+                if icon is not None:
+                    now = tip_of(self.view[0], self.view[1], self.told, self.latest)
+                    if now != tip:
+                        tip = now
+                        icon.set_tip(tip)   # C-4: the state in a line, at each change
+                    self.icon_said(icon)
                 for notice in notices:
                     if notifier is not None:
                         self.handed(notifier, notice)
@@ -1379,8 +1505,7 @@ class App:
                     icon.stop()
                 except Exception as exc:
                     self.say("its icon could not be taken away (%s)" % type(exc).__name__)
-                for hole in list(getattr(icon, "holes", None) or ())[:5]:
-                    self.say("its icon: %s" % printable(hole, 200))
+                self.icon_said(icon)
             if self.end_asked.is_set():
                 self.say("ended from its icon's menu")
             self.say(ENDED_WORDS)   # C-3: said as it ends
@@ -1405,6 +1530,14 @@ class App:
                  "and an item that ends this command")
         return icon
 
+    def icon_said(self, icon):
+        """D-3: the icon's holes said as they come, not at the end alone (at most ICON_NOTICES of them); an icon that
+        went away said once."""
+        holes = list(getattr(icon, "holes", None) or ())
+        for hole in holes[self.icon_holes:ICON_NOTICES]:
+            self.say("its icon: %s" % printable(hole, 200))
+        self.icon_holes = max(self.icon_holes, min(len(holes), ICON_NOTICES))
+
     def on_icon(self, action):
         """C-4: what the icon's menu chose (on the tray's own thread: it only sets the end asked)."""
         if action == "quit":
@@ -1413,7 +1546,7 @@ class App:
     def icon_menu(self):
         """C-4: the menu, made from the view the last look left (one tuple, read whole on the tray's thread)."""
         kind, lines, recent = self.view
-        return menu_of(lines, recent)
+        return menu_of(lines, recent, kind)
 
     def handed(self, notifier, notice):
         """P4.5b (A-2): one notice handed to the system's notifier under a limit of its own, so that no notice is folded

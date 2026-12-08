@@ -86,10 +86,11 @@ main() {
         case "$first" in "$MARK"*) ;; *) refuse "$unit is not ours (its first line is not our mark): nothing is touched" ;; esac
     fi
     entry="$r/etc/xdg/autostart/raqib2-status.desktop"   # ADR-0015 C-3: the start at sign-in
-    if [ "$role" = agent ] && { [ -e "$entry" ] || [ -L "$entry" ]; } && listed /etc/xdg/autostart/raqib2-status.desktop; then
+    entry_ours=""   # D-4: one that is not ours is left and said; it never stops the uninstall
+    if [ "$role" = agent ] && [ -f "$entry" ] && [ ! -L "$entry" ] && listed /etc/xdg/autostart/raqib2-status.desktop; then
         first=""
-        if [ -f "$entry" ] && [ ! -L "$entry" ]; then IFS= read -r first < "$entry" || true; fi
-        case "$first" in "$MARK"*) ;; *) refuse "$entry is not ours (its first line is not our mark): nothing is touched" ;; esac
+        IFS= read -r first < "$entry" || true
+        case "$first" in "$MARK"*) entry_ours=1 ;; esac
     fi
 
     # What the server's store is in, read before its environment file is removed.
@@ -116,9 +117,11 @@ main() {
     fi
     if [ "$role" = agent ]; then
         if listed /etc/xdg/autostart/raqib2-status.desktop; then
-            if [ -e "$entry" ]; then
+            if [ -n "$entry_ours" ]; then
                 rm -f -- "$entry"
                 say "removed: the start at sign-in, $entry: nothing starts \`raqib2 status --keep\` at the next sign-in; a status command a person runs now goes on until it is ended or its person signs out"
+            elif [ -e "$entry" ] || [ -L "$entry" ]; then
+                say "the start at sign-in, $entry, is NOT ours (not a file whose first line is our mark): it is left as it is"
             else
                 say "the start at sign-in, $entry: not there (nothing to take away)"
             fi

@@ -49,9 +49,11 @@ CHANGED = {
                             " (owners.json) and in nothing it writes or says, a file not written said by its kind; " + R6b + "G-1: an asking"
                             " that stays said once for its reason and its repeats counted, said at the end; G-2: by"
                             " its kind, never an owner's number; A-8: the owners' words as the code does; " + R7 +
-                            "C-1: the rules of a protected place's reach judge the watch's own feed of reaches alone, a"
-                            " line of a tree's own feed they would match counted and said in a note, never a finding;"
-                            " C-2: the count of an asking's repeats in the watch's state",
+                            "C-1: in the host's watch the rules of a protected place's reach judge its own feed of"
+                            " reaches alone, a line of a tree's other feeds they would match counted and said in a"
+                            " note, never a finding; C-2: the count of an asking's repeats in the watch's state;"
+                            " P4.6b (D-8, D-9): the words of what C-1 covers, its count in the state for the beat, and"
+                            " what it keeps bounded, the rest counted and said",
     "engine/raqib/tray.py": R7 + "C-4: a menu of the tray's owner's own - lines said (grayed), a separator, its items"
     " and actions, made safe to show - and a left click that opens it; the engine's own menu as before",
     "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
@@ -87,7 +89,8 @@ ADDED = {
     "engine/ALLOWED": "A-1: the allowance, written at the bringing",
     "engine/LEFT": "A-3, C-2: the engine's tests not brought, and those not run, each with its reason",
     "engine/tests/test_record_bound.py": "decision 4 and B-5: the bound tested in the engine's own run",
-    "engine/tests/test_reach_own_feed.py": R7 + "C-1 both sides, C-2's count in the state, C-4's menu of the owner's own",
+    "engine/tests/test_reach_own_feed.py": R7 + "C-1 both sides, C-2's count in the state, C-4's menu of the owner's"
+    " own; P4.6b: D-9's bounds, and D-11's feeds made by the watch's own roads",
     "engine/raqib/protected.py": R + "the protected places: the helper, its client, the placing, the lines; " + R3 +
     "the places' form of Windows, a start that is a UTC time placed, the line's program and time from a Windows reach"
     "; P4.2b (C-10): a record with no beginning heard and a member with no start not believed, an answer not of its"
@@ -243,7 +246,7 @@ HISTORY = [
      "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
      "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
     {"engine/raqib/__init__.py": "c82c4140bb13f4057d383577a5a7b9b764d1d0bdc10770fc80e53524c405e8a5",
-     "engine/raqib/host.py": "38aef31d6573b96872e9913ccae087997b98f832ea41d073a00b87649de64db4",
+     "engine/raqib/host.py": "6f094b7ad202e1e827d677d1801e34fa6170fb3cfa43a29b0ce92141038797bf",
      "engine/raqib/tray.py": "1ce3b9bf2c342d39bb6d734e770a008b3f7c0db45f532d9cb71c73efca4ef390",
      "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
      "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",

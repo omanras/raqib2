@@ -9,6 +9,7 @@ import io
 import json
 import os
 import queue
+import socket
 import sys
 import threading
 import time
@@ -256,8 +257,9 @@ def test_each_caller_is_answered_with_its_own_notices_alone_and_the_state_to_any
         assert m.answer(caller, ("notices", 0), notice.DEFAULT, facts)["notices"] == []
     state = m.answer(None, ("state",), notice.DEFAULT, facts)
     assert state == {"v": 1, "answer": "state", "service": "runs", "since": m.since, "looked": m.looked,
-                     "watch": "running", "shown": "all", "places_always": True, "newest": 0}
+                     "watch": "running", "shown": "all", "places_always": True, "newest": 0, "numbered": 0}
     assert m.answer(ALICE, ("state",), notice.DEFAULT, facts)["newest"] == 2   # A-3: nothing of BOB's in it
+    assert m.answer(ALICE, ("state",), notice.DEFAULT, facts)["numbered"] == 2   # D-6: that person's own alone
     assert m.answer(BOB, ("state",), notice.DEFAULT, facts)["newest"] == 1
     assert SECRET_PATH not in json.dumps([alice, bob, state])
 
@@ -288,6 +290,7 @@ class Pipes:
     def __init__(self, callers, owner=notice.SYSTEM_SID, first_fails=False):
         self.callers, self.owned_by, self.first_fails = callers, owner, first_fails
         self.made, self.closed, self.written, self.lock = [], [], {}, threading.Lock()
+        self.events = []   # ("made", n) and ("closed", n), in the order they happened
 
     def make(self, name, first):
         if first and self.first_fails:
@@ -297,6 +300,7 @@ class Pipes:
         with self.lock:
             handle = {"n": len(self.made), "first": first, "name": name}
             self.made.append(handle)
+            self.events.append(("made", handle["n"]))
         return handle["n"]
 
     def connected(self, handle, stop):
@@ -326,6 +330,7 @@ class Pipes:
     def close(self, handle):
         with self.lock:
             self.closed.append(handle)
+            self.events.append(("closed", handle))
 
     def opened(self, name, until):
         return 0
@@ -550,7 +555,6 @@ def test_a1_a_caller_gone_before_it_is_taken_is_counted_and_one_instance_of_ours
         def connected(self, handle, stop):
             got = super().connected(handle, stop)
             if got and self.made[handle]["caller"].get("gone"):
-                self.closed_before_following = len(self.made)
                 return None
             return got
     stand = Gone(callers)
@@ -566,8 +570,9 @@ def test_a1_a_caller_gone_before_it_is_taken_is_counted_and_one_instance_of_ours
     road.close()
     road.thread.join(5)
     assert road.counted() == dict(road.counted(), gone=3, answered=1, fault=0) and road.failed is None
-    for gone_handle in (0, 1, 2):   # each gone instance closed only after the next of ours was made
-        assert stand.closed.index(gone_handle) < len(stand.closed) and stand.made[gone_handle + 1]["first"] is False
+    for gone_handle in (0, 1, 2):   # P4.6b (D-11, G-4): each gone instance closed only after the next of ours was made
+        assert stand.events.index(("made", gone_handle + 1)) < stand.events.index(("closed", gone_handle))
+        assert stand.made[gone_handle + 1]["first"] is False and stand.closed.count(gone_handle) == 1
 
 
 def test_a4_a_caller_s_fault_of_any_kind_is_counted_with_its_kind_and_the_road_goes_on(tmp_path):
@@ -747,3 +752,218 @@ def test_p46_c3_with_no_output_of_its_own_the_app_says_nothing_and_runs(tmp_path
     monkeypatch.setattr(sys, "stdout", None)
     app = notice.App(home=str(tmp_path / "person"), asker=Service(answered(tmp_path)))
     assert app.once() == notice.ANSWERED
+
+
+def test_p46b_d7_d11_a_caller_s_thread_that_cannot_start_gives_back_its_slot_and_closes_what_it_was_to_answer(
+        tmp_path, monkeypatch):
+    """ADR-0015 D-7, D-11: on Windows the instance connected alone is closed, once, and the one of ours that waits is
+    closed by the listening thread's own end; on Linux the connection is closed; on both the slot is given back, the
+    callers' count is nothing again, and the road's failure is said (the service opens it again)."""
+    real_start = threading.Thread.start
+
+    def refused(thread):
+        if thread.name == "raqib2-caller":
+            raise RuntimeError("can't start new thread")
+        return real_start(thread)
+    callers = queue.Queue()
+    stand = Pipes(callers)
+    road = notice.Road(lambda caller, request: {"v": 1}, system="nt", pipes=lambda: stand)
+    assert road.open() is None
+    monkeypatch.setattr(threading.Thread, "start", refused)
+    callers.put({"request": b"state\n", "sid": None})
+    road.thread.join(10)
+    monkeypatch.undo()
+    assert road.failed == "the listening end failed (RuntimeError)" and road.callers == 0 and not road.draining()
+    assert stand.closed.count(0) == 1 and stand.closed.count(1) == 1 and len(stand.closed) == 2   # each once
+    assert stand.events.index(("made", 1)) < stand.events.index(("closed", 0))
+    assert road.slots.acquire(blocking=False)   # the slot given back: CALLERS_MOST may still be taken
+    for _ in range(notice.CALLERS_MOST - 1):
+        assert road.slots.acquire(blocking=False)
+    assert not road.slots.acquire(blocking=False)
+    road.close()
+
+    folder = str(tmp_path / "run")
+    linux = notice.Road(lambda caller, request: {"v": 1}, folder=folder)
+    assert linux.open() is None
+    monkeypatch.setattr(threading.Thread, "start", refused)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.connect(linux.path())
+        linux.thread.join(10)
+        conn.settimeout(5)
+        assert conn.recv(16) == b""   # closed by the service
+    monkeypatch.undo()
+    assert linux.failed == "the listening end failed (RuntimeError)" and linux.callers == 0
+    assert not linux.draining()
+    linux.close()
+
+
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="the Linux road")
+def test_p46b_d7_on_linux_slow_is_a_caller_that_took_too_long_and_the_service_s_own_fault_is_a_fault(tmp_path,
+                                                                                                 monkeypatch):
+    folder = str(tmp_path / "run")
+
+    def answer(caller, request):
+        if request == ("notices", 7):
+            raise RuntimeError("a fault of the answer")
+        return {"v": 1, "answer": request[0], "service": "runs"}
+    road = notice.Road(answer, folder=folder)
+    assert road.open() is None
+    try:
+        def ask(data):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                conn.connect(road.path())
+                conn.sendall(data)
+                conn.settimeout(10)
+                try:
+                    return conn.recv(4096)
+                except OSError:
+                    return b""
+        ask(b"notices 7\n")   # the service's own answer at fault
+        monkeypatch.setattr(notice, "peer_uid", lambda conn: (_ for _ in ()).throw(OSError("getsockopt")))
+        ask(b"state\n")       # the kernel's word of who called, at fault
+        monkeypatch.undo()
+        monkeypatch.setattr(notice, "CALLER_SECONDS", 0.3)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:   # says nothing: past its seconds
+            conn.connect(road.path())
+            conn.settimeout(10)
+            assert conn.recv(16) == b""
+        monkeypatch.undo()
+        end = time.monotonic() + 10
+        while (road.counted()["fault"] < 2 or road.counted()["slow"] < 1) and time.monotonic() < end:
+            time.sleep(0.02)
+        assert road.counted() == dict(road.counted(), fault=2, slow=1, answered=0)
+        assert road.fault_kind in ("RuntimeError", "OSError")
+    finally:
+        road.close()
+
+
+def test_p46b_d6_a_lowering_tells_nothing_again_and_under_none_the_menu_holds_the_fixed_line_alone(tmp_path):
+    """ADR-0015 D-6 (G-1, F-6): the app reads from the first only where the service started again or says this
+    person's numbers began again; a lowering while it runs re-tells nothing; under none the icon's menu holds the one
+    fixed line alone, whatever it held before."""
+    m = answered(tmp_path)
+    stand, out, notifier, made = Service(m), io.StringIO(), Notifier(), []
+    app = notice.App(out=out, home=str(tmp_path / "person"), asker=stand, notifier=notifier, sleep=lambda s: None,
+                     system="nt", icon=lambda a, menu, tip: made.append(Icon(a, menu, tip)) or made[-1])
+    app.kept(looks=1)
+    assert out.getvalue().count("notice ") == 2 and len([e for e in made[0].menu() if e and str(e[1]).startswith(
+        "notice ")]) == 2
+    stand.setting = {"level": "none", "places_always": True}   # a lowering: the newest shown falls below what was read
+    state = m.answer(ALICE, ("state",), stand.setting, {"watch": "running"})
+    assert state["newest"] < notice.read_upto(str(tmp_path / "person"))[1] <= state["numbered"]
+    app.kept(looks=1)
+    assert out.getvalue().count("notice ") == 2 and "began again" not in out.getvalue()   # nothing told again
+    stand.setting = {"level": "none", "places_always": False}   # shows none
+    app.kept(looks=1)
+    menu = [e for e in made[-1].menu() if e is not None]
+    assert menu == [(0, notice.NOT_SHOWN), (notice.ICON_END, menu[-1][1])]   # the fixed line alone, and the end
+    assert made[-1].tips[-1] == "Raqib 2: " + notice.NOT_SHOWN
+    assert [c for c in notifier.calls if c != "closed"] == [c for c in notifier.calls[:2]]   # nothing handed again
+    m.numbers.clear()   # the service forgot this person's count: its numbers begin again, said
+    stand.setting = dict(notice.DEFAULT)
+    out2 = io.StringIO()
+    notice.App(out=out2, home=str(tmp_path / "person"), asker=stand).once()
+    assert "the service's numbers of your notices began again: they are read from the first" in out2.getvalue()
+    assert out2.getvalue().count("notice ") == 2
+
+
+def test_p46b_d6_notices_let_go_by_the_bound_of_persons_are_said_to_that_person_with_the_count(tmp_path, monkeypatch):
+    monkeypatch.setattr(notice, "PERSONS_MOST", 1)
+    m = answered(tmp_path)   # ALICE, BOB, ALICE: by the bound of one person, ALICE's first let go, then BOB's
+    facts = {"watch": "running"}
+    assert m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)["let_go"] == 1
+    assert [n["n"] for n in m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)["notices"]] == [2]
+    assert m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)["let_go"] == 1
+    assert "let_go" not in m.answer(ALICE, ("notices", 0), notice.DEFAULT, facts)   # told once
+    assert "let_go" not in m.answer(BOB, ("notices", 0), notice.DEFAULT, facts)   # told once
+    m2 = answered(tmp_path / "two" if os.mkdir(str(tmp_path / "two")) is None else None)
+    out = io.StringIO()
+    notice.App(out=out, home=str(tmp_path / "person"), asker=Service(m2)).once()
+    assert ("1 earlier notice(s) of yours were let go by the service's bound of the people it keeps notices for: "
+            "they are not shown") in out.getvalue()
+
+
+def test_p46b_d3_d5_with_no_console_its_own_lines_go_to_one_bounded_file_and_the_kind_alone(tmp_path, monkeypatch):
+    """ADR-0015 D-3: started with no console, the kept command keeps its own lines in one bounded file of the
+    person's own folder - the last lines alone, nothing of a path or an account's identifier; the tip says the latest
+    of not answered, not believed, no notifier. D-5: the menu says the kind of the other end alone."""
+    monkeypatch.setattr(sys, "stdout", None)
+    home = str(tmp_path / "person")
+    stand, made = Service(answered(tmp_path)), []
+
+    class Terminal:
+        backend, reason = "terminal", "no notifier here"
+    app = notice.App(home=home, asker=stand, notifier=Terminal(), sleep=lambda s: None, system="nt",
+                     icon=lambda a, menu, tip: made.append(Icon(a, menu, tip, why=None)) or made[-1])
+    app.kept(looks=1)
+    path = os.path.join(home, notice.READ_DIR, notice.SAID_NAME)
+    text = open(path, encoding="ascii").read()
+    assert "this session has no notifier of the system's" in text and text.count("notice ") == 2
+    assert text.rstrip().endswith(notice.ENDED_WORDS)
+    if os.name == "posix":
+        assert os.stat(path).st_mode & 0o777 == 0o600 and os.stat(os.path.dirname(path)).st_mode & 0o777 == 0o700
+    assert made[0].tips[-1].startswith("Raqib 2: no notifier of the system's here")
+    stand.fail = notice.NotBelieved("the pipe's owner is S-1-5-19, not the system")
+    app.kept(looks=1)
+    assert made[-1].tips[-1] == "Raqib 2: NOT BELIEVED: the other end is not the system's service"
+    assert (0, notice.NOT_BELIEVED_WORDS) in made[-1].menu() and "S-1-5-19" not in json.dumps(made[-1].menu())
+    stand.fail = notice.NotAnswered("there is no socket at /run/raqib2/notices.sock")
+    app.kept(looks=1)
+    text = open(path, encoding="ascii").read()
+    assert notice.NOT_BELIEVED_WORDS in text and notice.NOT_ANSWERED_WORDS in text
+    assert "S-1-5-19" not in text and "/run/" not in text   # nothing of an identifier or a path
+    assert made[-1].tips[-1].startswith("Raqib 2: NOT ANSWERED")
+    for n in range(notice.SAID_LINES + 50):   # bounded: the last lines alone
+        app.say("a line %d with a path /home/user/x and S-1-5-21-1000000001-1000000002-1000000003-1001" % n)
+    lines = open(path, encoding="ascii").read().splitlines()
+    assert len(lines) == notice.SAID_LINES and lines[-1].endswith("a line %d with a path (a path) and (an identifier)"
+                                                                  % (notice.SAID_LINES + 49))
+    assert notice.said_line("x" * 1000).__len__() <= notice.SAID_LINE_MOST
+
+
+def test_p46b_d3_the_icon_s_holes_are_said_as_they_come(tmp_path):
+    made, out = [], io.StringIO()
+
+    def icon(a, menu, tip):
+        made.append(Icon(a, menu, tip))
+        made[-1].holes = ["the tray's tooltip could not be changed (a fault)"]
+        return made[-1]
+    notice.App(out=out, home=str(tmp_path / "person"), asker=Service(answered(tmp_path)), notifier=Notifier(),
+               sleep=lambda s: None, system="nt", icon=icon).kept(looks=2)
+    said = out.getvalue()
+    assert said.count("its icon: the tray's tooltip could not be changed (a fault)") == 1
+    assert said.index("its icon: the tray's") < said.index(notice.ENDED_WORDS)
+
+
+def test_p46b_d7_on_windows_slow_gone_and_a_fault_are_counted_as_on_linux(tmp_path):
+    callers = queue.Queue()
+
+    class Kinds(Pipes):
+        def read(self, handle, most, until):
+            if self.made[handle]["caller"].get("slow"):
+                raise TimeoutError("ReadFile did not end within its bound")
+            return super().read(handle, most, until)
+
+        def write(self, handle, data, until):
+            if self.made[handle]["caller"].get("left"):
+                failure = OSError("WriteFile answered 232")
+                failure.winerror = 232
+                raise failure
+            if self.made[handle]["caller"].get("broken"):
+                failure = OSError("WriteFile answered 6")
+                failure.winerror = 6
+                raise failure
+            return super().write(handle, data, until)
+    stand = Kinds(callers)
+    road = notice.Road(lambda caller, request: {"v": 1, "answer": request[0], "service": "runs"}, system="nt",
+                       pipes=lambda: stand)
+    assert road.open() is None
+    for caller in ({"slow": True}, {"left": True}, {"broken": True}, {}):
+        callers.put(dict(caller, request=b"state\n", sid=None))
+    end = time.monotonic() + 10
+    while sum(road.counted().values()) < 4 and time.monotonic() < end:
+        time.sleep(0.02)
+    road.close()
+    road.thread.join(5)
+    assert road.counted() == {"answered": 1, "refused": 0, "busy": 0, "slow": 1, "gone": 1, "fault": 1}
+    assert road.fault_kind == "OSError"   # the service's own write that failed otherwise: a fault, said as a hole

@@ -145,3 +145,53 @@ def test_c4_a_menu_of_the_owner_s_own_is_made_safe_and_its_items_are_its_own():
     t2 = tray.Tray(chosen.append, platform="win32", api=Api())
     t2._wndproc(1, tray.WM_TRAY, 0, tray.WM_LBUTTONUP)
     assert chosen == ["quit", "show"]   # the engine's own tray: as before
+
+
+def test_d11_the_feeds_the_watch_s_own_roads_make_carry_no_rule_of_a_reach_and_a_hooks_line_is_counted(tmp_path):
+    """ADR-0015 D-11 (F-13): the feeds made by the watch's own roads - an attached hooks trace (a person's own file)
+    and the host's record of a tree - never carry the reaches' rules; a line a person writes into the hooks trace
+    that the rule would match is counted and said, never a finding of a reach."""
+    import test_host_sources as hs
+    home = tmp_path / "hs-home"
+    home.mkdir()
+    project = tmp_path / "proj"
+    project.mkdir()
+    w, clock = hs.make_host(home, [hs.moved("linux", project, pid=95)] * 3, attach_hooks=True)
+    hs.rounds(w, clock, 1)
+    src = w.sources[next(k for k in w.sources if k[0] == 95)]
+    assert src.kind == "hooks" and len(src.feeds) == 2   # the hooks trace and the host's record, by its own road
+    for source in w.sources.values():
+        for feed in source.feeds:
+            assert not set(host.PROTECTED_RULES) & {r.id for r in feed.rules}, (source.kind, feed.path)
+    line = {"ts": "2026-11-04T10:00:00.000Z", "seq": 1, "session_id": "s1", "phase": "pre", "tool": "file",
+            "source": "os", "cwd": str(project), "input_meta": {"label": "contracts", "placed": True, "pid": 95,
+                                                                 "image": "claude", "done": "read", "kind": "file"}}
+    with open(src.feeds[0].path, "a", encoding="ascii") as handle:   # the person's own trace
+        handle.write(json.dumps(line) + "\n")
+    w.tick()
+    assert not [f for f in w.source_findings if f["rule_id"] in host.PROTECTED_RULES]
+    assert w.reach_lines_held() == 1 and [n for n in w.notes if "its hooks source: 1 line(s)" in n]
+    w.finish()
+    state = json.loads(Path(w.state_path).read_text(encoding="ascii"))
+    assert state["host"]["reach_lines_held"] == 1
+
+
+def test_d9_what_c1_keeps_for_each_feed_and_tree_is_bounded_and_what_passes_is_counted_and_said(tmp_path, monkeypatch):
+    monkeypatch.setattr(host, "REACH_HELD_MOST", 3)
+    monkeypatch.setattr(host, "REACH_SAID_MOST", 2)
+    w, clock, _made = make(tmp_path, [inventory(), inventory()], [[answer(), answer([reach(95)])]])
+    run(w, clock, 2)
+    line = records(w.protected_state["feeds"][TREE].path)[0]
+    src = w.sources[TREE]
+    for n in range(6):   # six feeds of six trees' words, each with one line the rule would match
+        own = tmp_path / ("own-%d.jsonl" % n)
+        own.write_text(json.dumps(dict(line, session_id="hooks-%d" % n, seq=1)) + "\n", encoding="ascii")
+        feed = host.Feed(str(own), w.src_rules, 0)
+        feed.poll()
+        w._reach_lines((n, "tree-%d" % n, "boot+1"), src, feed)
+    assert len(w.reach_held) == 3 and w.reach_held_folded == 3 and w.reach_lines_held() == 6   # nothing lost
+    notes = [x for x in w.notes if "ADR-0015 C-1" in x]
+    assert len(notes) == 3 and notes[-1].startswith("more trees' feeds hold line(s)") and notes[-1].endswith(
+        "is in the sum: 6 (ADR-0015 C-1, D-9)")
+    assert len(w.reach_said) == 3
+    w.finish()

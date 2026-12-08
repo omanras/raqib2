@@ -82,7 +82,10 @@ A group's policy may name protected places beside its rules: `"places": [{"label
 "path": "/srv/contracts", "names_leave": false}]` - for each a label, the system it is of (linux or windows), its whole
 path of that system, and whether the names inside it may leave the machine (false where not said). Each system's
 places are judged by the engine's own judging of its file of places, on the console and again on the endpoint, alike
-on any system: a label of letters and digits of any script, spaces, hyphens, underscores and full stops; a whole path
+on any system: a label of letters and digits of any script, spaces, hyphens, underscores and full stops (what is a
+letter, a mark or a digit is read in each side's own tables of the Unicode standard, those of the Python it runs on:
+a letter newer than an endpoint's tables is refused there, and the console shows the policy as refused by it; the
+characters that show nothing by themselves are the engine's own list, alike on both sides - ADR-0015 D-12); a whole path
 of that system by that system's rules (no `~`, nothing relative), its bytes UTF-8 strictly; no label and no path
 twice; at most 64 of each system, and all of one system's together no more than the watch's file of places and the
 one line its helper is handed take (the bounds read from the engine). What may not be named is refused there too: a
@@ -280,40 +283,65 @@ overrule.
   account's number or identifier leaves the machine.
 - **The judging children** (decision 8): the console's and the endpoint's children that judge a policy, the engine's
   watch the service starts and the engine's own helpers write no bytecode beside the code they judge (`-B`).
-- **The watch's helpers after every end** (P4.5b; P4.6, ADR-0015 C-2): on Linux the watch leads a group of its own;
-  after every end of it - asked and ended, ended by itself, ended hard - its own helpers left in that group (which hold
-  the protected places' marks) are looked for, ended with it, and said. Measured as root: two were left at the instant
-  of a hard end, and both were ended; after the watch's own end (its process alone ended from outside) its helpers were
-  left in its group, and were ended. Off Linux the group is not read, and that is said.
-- **A road that failed** (P4.6, C-2): a road that failed for a reason other than a caller gone is tried again at each
-  tick while the callers' instances it held drain (within 10 seconds of its failure, its callers' own bound), then
-  every minute as before.
-- **The reaches' rules on the watch's own feed alone** (P4.6, C-1): the engine judges the rules of a protected place's
-  reach (PROTECTED-PATH, PROTECTED-PATH-UNPLACED) only on the watch's own feed of reaches. A line of a tree's own feed -
-  a hooks trace, an os follow's file, the host's record of a tree: files a person's own program may write - that holds
-  what those rules match is not judged by them: it is counted, and said in a note of its own with the count and
-  nothing of the line (and in the report's protected places section), never a finding of a reach. Whether such a line
-  should be a finding of its own kind is not ruled: it is not judged. An asking of a stop that stays is counted in the
-  watch's state as well as in its last note (C-2).
+- **The watch's helpers after every end** (P4.5b; P4.6, ADR-0015 C-2; P4.6b, D-1, D-2): on Linux the watch leads a
+  group of its own; after every end of it - asked and ended, ended by itself, ended hard, or found ended as a policy is
+  taken - its own helpers left in that group (which hold the protected places' marks) are looked for, ended with it,
+  and said. Only while the watch's own number is still held - ended and not yet reaped, which the service learns
+  without reaping it - so that its number cannot have been given to another program; where that cannot be known (it
+  was reaped first) nothing is ended, and that is said. Measured as root: two were left at the instant of a hard end,
+  and both were ended; after the watch's own end (its process alone ended from outside) its helpers were left in its
+  group, and were ended. Off Linux the group is not read, and that is said.
+- **A road that failed** (P4.6, C-2; P4.6b, D-7): a road that failed for a reason other than a caller gone is tried
+  again at each tick while the callers' instances it held drain (within 10 seconds of its failure, its callers' own
+  bound), then every minute as before. What its callers count while it drains is read with the rest and taken in full
+  once it has drained. What the road counts, alike on both systems: slow - a caller that took too long, and nothing
+  else; gone - a caller that left before it was taken or while it was answered; a fault - one of the service's own,
+  in its answer or in the system's word of who called - counted with its kind and said as a hole.
+- **The reaches' rules on the watch's own feed alone** (P4.6, C-1; P4.6b, D-8, D-9): in the host's watch - the one road
+  the service runs - the rules of a protected place's reach (PROTECTED-PATH, PROTECTED-PATH-UNPLACED) judge only the
+  watch's own feed of reaches. A line of a tree's other feeds - an attached hooks trace (a file a person's own program
+  may write), an os follow's file or the host's record of a tree (both written by the watch in its own closed home) -
+  that holds what those rules match is not judged by them: it is counted, and said in a note of its own with the count
+  and nothing of the line (and in the report's protected places section), never a finding of a reach; what is kept of
+  each feed and tree for it is bounded, the rest counted in one sum and one note. Under the service, which attaches no
+  hooks, no feed a person writes is judged at all, and the count stays nothing; it leaves in the beat as a count
+  (`watch_counts`), with no alarm, and so does an asking of a stop that stays (its repeats, also in the watch's state
+  and its last note). Whether such a line should be a finding of its own kind is not ruled: it is not judged. Not
+  covered, and not built here: the engine's other roads - a project's watch, a trace judged by hand - still judge
+  those rules on what they are given; and under `--attach-hooks` an act's key and the depth of a copy are still read
+  from a line of any feed, so a line of a person's own trace could join a real act of another tree.
 - **The start at sign-in** (P4.6, C-3). The agent's install writes one entry that starts `raqib2 status --keep` as the
   person at sign-in, and says it; its uninstall takes it away and says so, or that it was not there; `--no-autostart`
   leaves it out (on Linux it also takes away one an earlier install of ours wrote). On Linux a desktop entry in the
   system's own autostart folder, `/etc/xdg/autostart/raqib2-status.desktop` (0644, root's, in a folder no other can
-  write; one there that is not ours is never touched), run by a desktop that reads that folder. On Windows one value,
+  write), run by a desktop that reads that folder; an entry of that name that is not ours is never touched, and it, or
+  a folder that others may write, leaves the entry out - said in a line of its own - and the watch is installed all
+  the same (D-4). On Windows one value,
   `Raqib2Status`, under the machine's own Run key (`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`),
   a text whose command is whole and quoted: the installed interpreter without a console window and the installed app,
-  `"...\python\pythonw.exe" "...\app" status --keep`; one of that name there before is refused, never replaced; the
-  uninstall takes away only a value whose command is its own, and reads it again. A person can end the command; nothing
-  brings it back before the next sign-in, and it says so as it ends. A person may also keep a desktop's entry of their
-  own that hides ours (Linux), or remove a value of their own: what a person's session starts is the person's (T-10).
-  On Windows the uninstall refuses while a process of ours runs, and names a person's status command among them: that
-  person ends it from its icon's menu, or signs out. From the console later (D-20).
+  `"...\python\pythonw.exe" "...\app" status --keep`; one of that name there before, or a bundle without that
+  interpreter, is refused before anything is made, and a value there before is never replaced; an undo takes away
+  only what its own run wrote; the uninstall takes away only a value whose command is its own, and reads it again. A
+  person can end the command; nothing brings it back before the next sign-in, and it says so as it ends. On Linux a
+  person may also keep a desktop's entry of their own that hides ours: what a person's session starts is the person's
+  (T-10). On Windows the uninstall refuses while a process of ours runs, and names a person's status command among
+  them; it says that the service is left stopped and the value gone, and that the person ends the command from its
+  icon's menu, or signs out, before the uninstall is run again. The uninstall ends nothing in a person's session.
+  From the console later (D-20).
 - **The icon** (P4.6, C-4). On Windows the kept command shows the engine's own tray icon where the session has one: its
   tip says the state in a line; its menu shows the state, the last 5 notices and an item that ends the command. Under a
   policy that shows none the icon is there and says the one fixed line - there is no hidden mode. Where the session
   gives no tray the command goes on without one and says so. On Linux there is no icon in this number: no one way
-  serves the desktops, and the command says so. Started at sign-in on Windows it has no output of its own: what it
-  would say goes nowhere, and the icon says the state.
+  serves the desktops, and the command says so. The tip says first the latest of: not answered, not believed, no
+  notifier of the system's (D-3); the menu says the kind of the other end alone - another account - never an
+  identifier (D-5). Under a policy that shows none the menu holds the one fixed line alone, whatever it held before;
+  what a person was shown is not taken back from the system's own notifier, and that is all "stays shown" means. A
+  lowering tells nothing again: the command reads from the first only where the service started again or says that
+  this person's numbers began again; a person whose kept notices were let go by the service's bound of people is told
+  so at the next answer, with the count (D-6). Started at sign-in on Windows it has no console: it keeps its own lines
+  - the last 200, each a line of at most 300 characters, nothing it would not say anyway, anything like a path or an
+  account's identifier said as such - in one file of the person's own folder, `~/.raqib2/status-said.txt` (the folder
+  0700, the file 0600). Left, and said (T-10): any program of that user can read or change that file.
 - **On Linux, the unit gives the folder.** The agent's unit is hardened with `ProtectSystem=strict`, which leaves `/run`
   read-only; it gives the service `/run/raqib2` (`RuntimeDirectory=raqib2`, mode 0755, root's), where the socket is
   made. Where the folder cannot be had, the service says in every beat that the road to the person is not open.
@@ -323,12 +351,15 @@ overrule.
   rig's seventh part, with the service run by the system: the pipe, its owner as the app reads it, the state, and a
   notice of a stand-in tree of the runner's own; then a caller that opens the pipe and leaves, and the pipe's own list
   as the system says it. P4.6 (C-5): on Linux, by the installers' tests as root, the entry written by the install and
-  taken away by the uninstall; the watch's helpers looked for after its own end and after an asked end. On GitHub's
-  Windows, by the rig's second part: the Run value as the system holds it - whole, quoted, a text - and gone after the
+  taken away by the uninstall, and the entry's own command run from the installed venv for its help; the watch's
+  helpers looked for after its own end and after an asked end, while its number is held. On GitHub's Windows, by the
+  rig's second part (not run yet: GitHub is not running, D-0): the Run value as the system holds it - whole, quoted, a
+  text - its own command run once as the runner for its help and its end read, and the value gone after the
   uninstall. Not measured: that a person who is no administrator cannot make an instance of the pipe (the runner is an
   administrator); a second person on Windows; a notice seen on a real desktop of either system; a machine with many
-  people signed in; a real sign-in on either system (that the entry or the value starts the command); the icon seen;
-  which desktops of Linux read the system's autostart folder.
+  people signed in; a real sign-in on either system (that the entry or the value starts the command and, on Windows,
+  its icon); the icon seen; which desktops of Linux read the system's autostart folder; what a person can do about the
+  machine's Run value.
 
 ## Signing in (ADR-0008)
 

@@ -250,13 +250,22 @@ def run_value_said(got):
     return "%s (type %s)" % (bounded(repr(data), 600), kind)
 
 
-def autostart_written(m, code, command, say):
-    """C-3: the value written, read back as written; Fault where it is there before, or not read back so."""
+def autostart_free(m):
+    """P4.6b (ADR-0015 D-4): a value of the name there before is refused, never replaced - known before anything is
+    made, and again just before the value is written."""
     got = m.run_value(RUN_NAME)
     if got is not None:
         raise Fault("a value named %s is there already under %s (%s): uninstall first, or, where it is not ours, "
                     "nothing of it is touched" % (RUN_NAME, RUN_SAID, run_value_said(got)))
+
+
+def autostart_written(m, code, command, say, made=None):
+    """C-3: the value written, read back as written; Fault where it is there before, or not read back so. D-4: its
+    undo put in made only once this run has written it, so that an undo takes only what its own run wrote."""
+    autostart_free(m)
     m.run_value_set(RUN_NAME, command)
+    if made is not None:
+        made.append(("the start at sign-in %s" % RUN_NAME, lambda: removed_value(m, command)))
     got = m.run_value(RUN_NAME)
     if not run_value_ours(got, command):
         raise Fault("the start at sign-in, %s under %s, read back, is not as written: %s" % (
@@ -654,6 +663,12 @@ def install(args, m=None, say=print):
             if services.read() is not None:
                 raise Fault("a service named %s is there already: uninstall first, or, where it is not ours, "
                             "nothing of it is touched" % winsvc.NAME)
+            if status is not None:   # P4.6b (ADR-0015 D-4): what can be known is refused before anything is made
+                autostart_free(m)
+                if "python/%s" % WINDOWLESS not in listed(m.bundle()):
+                    raise Fault("the bundle's python\\%s, the interpreter without a console window, is not in its %s: "
+                                "the start at sign-in cannot be written (--no-autostart leaves it out)" % (
+                                    WINDOWLESS, SUMS))
             got = m.make_closed(state)
             if got == 0:
                 state_made = True
@@ -723,8 +738,7 @@ def install(args, m=None, say=print):
                 if not os.path.isfile(os.path.join(code, "python", WINDOWLESS)):
                     raise Fault("the bundle's python\\%s, the interpreter without a console window, is not in the "
                                 "code copied: the start at sign-in cannot be written" % WINDOWLESS)
-                made.append(("the start at sign-in %s" % RUN_NAME, lambda: removed_value(m, status)))
-                autostart_written(m, code, status, say)
+                autostart_written(m, code, status, say, made)
         except (Fault, agent.Fault, winsvc.Fault, OSError, ValueError) as exc:
             say("refused: %s" % (exc if isinstance(exc, (Fault, agent.Fault, winsvc.Fault)) else "%s (%s)" % (
                 exc, type(exc).__name__)))
@@ -860,7 +874,9 @@ def uninstall(args, m=None, say=print):
             raise Fault("processes of ours still run (%s): nothing more is removed%s" % (", ".join(
                 "pid %d" % pid for pid, _path in left), "" if not windowless else (
                 "; %s run the interpreter without a console window - a person's status command (`raqib2 status "
-                "--keep`), ended by that person from its icon's menu or at sign-out; then uninstall again" % ", ".join(
+                "--keep`). The service is left stopped and the start at sign-in is gone: nothing starts the command "
+                "again. To finish: that person ends it from its icon's menu, or signs out; then run uninstall again. "
+                "This uninstall ends nothing in a person's session (ADR-0015 D-13)" % ", ".join(
                     "pid %d" % pid for pid in windowless))))
         say("3. no process of ours is left running%s" % (
             " (%d processes could not be read by this one, and are not counted)" % unread if unread else ""))
