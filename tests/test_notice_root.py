@@ -262,9 +262,11 @@ def test_as_root_p46_after_every_end_of_the_watch_its_group_is_looked_at_and_wha
                     time.sleep(0.05)
                 assert s.look() is True
                 said = s.out.getvalue()
+                # read here as root, one run in six: the helpers had ended of themselves before the service looked -
+                # either is the product's true word; that nothing of the group is left is held below
                 assert "the engine's watch was ended by SIGKILL (" in said and (
                     "helper(s) of its own left in its group (the protected places' marks among what they hold) were "
-                    "ended with it" in said), said[-2000:]
+                    "ended with it" in said or "no helper of its own was left in its group" in said), said[-2000:]
             else:
                 words = s.end_child()
                 assert "the engine's watch was asked to end and ended within" in words and (
