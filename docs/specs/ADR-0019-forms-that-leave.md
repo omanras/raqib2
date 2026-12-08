@@ -71,3 +71,57 @@ endpoint. This branch stands on P6.1's, which is not merged: GitHub is not runni
   fields and types by a table in the test, the record's links from what was received; each row of the mapping,
   read and not read. Not measured: a real Splunk (O-4); any other system's own parser; the standard's validator;
   syslog.
+
+## Amendment A (the Table, 2026-12-08) - P6.2 reviewed: REDO, nine findings, one that must be fixed; ruled
+
+The packet is docs/review/2026-12-08-P6.2.md; the builder's questions are
+docs/review/2026-12-08-P6.2-questions.md. Ruled under D-17; each is the commander's to overrule. P6.2b fixes
+what follows; its fixes are read with the next task's review. GitHub is not running (ADR-0015 D-0).
+
+- A-1 (F-1, must: a secret in words kept). A destination's secret - the collector's token and the receiver's
+  alike - is taken out of an answer before the answer is cut, and what is kept, shown or sent after the cut
+  holds no part of it: an answer that ends in a beginning of the secret loses that end. The test has a receiver
+  that says the secret back before the cut, at it and across it, and reads the page, the finding set aside, the
+  answer kept for a change told, and what leaves by another destination.
+- A-2 (F-2: nothing by the new settings before the change is told). While a change waits to be told, a trial is
+  not sent: asking one is refused in words that say the change is being told. Nothing, a trial among it, goes by
+  the new settings before. A test holds it.
+- A-3 (F-3: a refusal that is the destination's). An answer of 415, and any answer of refusal other than 400,
+  413 and 422, is the output's failure: no mark moves, nothing is set aside. And where a batch of more than one
+  line is sent one by one and every line is refused, that too is the output's failure for the pass - a
+  destination that takes no line at all is failing, not fed lines that are each at fault. One line alone that is
+  refused is set aside as before. The test no longer takes 415 as a line's fault.
+- A-4 (F-4: a secret goes only where it was given for; taken under D-17, the careful side). A change of the
+  address - its name, port or path - of the kind of destination, or of the authority trusted is refused unless
+  the secret is entered again in the same act; the words say why. This holds for the collector of ADR-0011 too.
+  The secret held is never sent to a destination it was not entered for.
+- A-5 (F-5: one reading of time). A line's time is read by the console's own one form (ADR-0016 A-2), in ASCII
+  digits alone; any other is not read, in every form that leaves as on the page. A test holds the forms and the
+  console to the same answer.
+- A-6 (F-6: CEF's bounds and kinds of value). A value's bound holds after its escapes, and a cut never parts an
+  escape. A key whose value is a whole number carries a whole number within the form's range or is left out and
+  counted as not read - in CEF and in OCSF. The bound of a host's name is the form's dictionary's as known here,
+  said as not checked.
+- A-7 (F-7). The time a line is framed with at a collector is the same in every form: the line's own where it
+  was read, the receipt's where not.
+- A-8 (F-8, Q-1, Q-2, Q-11: words made true). README and the page say which forms carry the key and what the
+  present form carries in its place; when a change takes effect, by what the code holds and no promise of a
+  minute; that turning off is refused while a change waits; that the trial's answer is the one record line a
+  person's ask writes (ADR-0011 A-5). A change of the authority trusted is told first as a change of address is;
+  a new secret and a collector's own fields are not. The counts begin again at a change of form and say since
+  when.
+- A-9 (F-9: tests). The tests hold the thing itself: the three streams merged by receipt where the lines' own
+  times are in another order; the bytes on the wire for the present form, through the making and the sending;
+  A-1 and A-2; a receiver whose certificate is outside its trust refused; an answer of 3xx not followed; an
+  answer of 5xx counted to failing; a moved tenth form the same as a fresh one. Every kind the engine's contract
+  names has its CEF name by a test, and a kind not known is sent under a fixed name and counted: no kind can
+  stop an output.
+- A-10 (part two: the fixes of P6.1b). G-1: the test tries the separators, the soft hyphen and the old vowel
+  separator among the blanks. G-2: the provider's fault is tested; a fault partway through the daily lines is
+  said in words, and what was not written is written at the next reading. G-4: a silence whose heard-again falls
+  inside the span ends there, whenever it was judged. G-5: a test from end to end with a rule, a program and a
+  group named in the console's own fixed words. G-7: an end of the installer after the service was stopped and
+  before the move began, or after the move ended well and before the start, starts the service again or says in
+  words that it is stopped; tested. G-3, G-6: confirmed.
+- A-11 (the builder's questions). Q-3 to Q-9: confirmed as built, with what A-2, A-3 and A-8 change. Q-10: kept;
+  the engine's check is named publicly in a later task of the engine's (D-9).
