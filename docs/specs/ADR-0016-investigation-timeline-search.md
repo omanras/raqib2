@@ -122,3 +122,22 @@ what follows; its fixes are read with the next task's review. GitHub is not runn
   source a search, said in the page's heading: confirmed. Q-8: confirmed. Q-10: the page says a jump is judged
   among the rows read. Q-12: the words file under raqib2/server/ is in Scope. Q-13, Q-15: confirmed. Q-14: a
   default of the last day stands for a span not given.
+
+## Amendment B (the Table, 2026-12-08) - P5.1b landed
+
+- B-0 (what was read). The gate here, as root, both ways, at P5.1b's commit: 1407 passed (SQLite) and 1535
+  (PostgreSQL); the engine's own 4864 passed, 112 skipped. Nothing on GitHub (ADR-0015 D-0).
+- B-1 (the fixes are read once more). P5.1b was not reviewed by itself. The next task's reviewer reads: an
+  absence that touches a span and the quiet word; a time's form at the page and in the store; the record's bound
+  an hour and what is read past it; the words searched for in a body; the server's run moving a store forward
+  (B-2); and of P4.6b's: an entry of ours in a folder not root's alone, a watch reaped said with no code, the
+  count of notices let go.
+- B-2 (the builder's questions of P5.1b). Q-2, the one that matters: read in the code, not run on a server that
+  held an older store - the server's run opened the store first as a source, which refuses an older form, so a
+  server could not move its own store forward though its words said it would. The server's run is the opening
+  that moves a store forward, and says the step: confirmed. Whether a number already merged refused an upgrade
+  is to be read by the next reviewer and said in the changelog. Q-1: a hundred and twenty lines an hour for an
+  account, the refusal one line an hour, a next page read under its opening's line: confirmed. Q-3: the Fleet's
+  button gets its own word back, in the next task. Q-4: the timer's word by the allowance Fleet and Findings
+  use: confirmed. Q-5: an entry of our mark that no install named is said and left: confirmed - no number that
+  wrote one was ever merged.
