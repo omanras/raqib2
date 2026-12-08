@@ -125,3 +125,21 @@ what follows; its fixes are read with the next task's review. GitHub is not runn
   words that it is stopped; tested. G-3, G-6: confirmed.
 - A-11 (the builder's questions). Q-3 to Q-9: confirmed as built, with what A-2, A-3 and A-8 change. Q-10: kept;
   the engine's check is named publicly in a later task of the engine's (D-9).
+
+## Amendment B (the Table, 2026-12-08) - P6.2b landed
+
+- B-0 (what was read). The gate here, as root, both ways, at P6.2b's commit, as the builder ran it: 1507 passed
+  (SQLite) and 1702 (PostgreSQL); the engine's own 4864 passed, 112 skipped. Nothing on GitHub: tried again at
+  this commit, and its jobs were not started (ADR-0015 D-0). Not measured: a real Splunk (O-4); any other
+  system's parser of OCSF or CEF; the standard's own files and validator; CEF's dictionary's own document;
+  syslog; the installer's end with a real service stopped.
+- B-1 (the fixes are read once more). P6.2b was not reviewed by itself. The next task's reviewer reads: the
+  secret taken out before and after each cut; no trial while a change waits; which refusals are the
+  destination's and the batch of which no line is taken; the secret asked again at a change of address, kind or
+  trust; the one reading of time; CEF's bounds after its escapes and the whole numbers; a kind not known sent
+  and counted; the daily lines after a fault; the installer's words at its ends.
+- B-2 (the builder's questions of P6.2b). Q-1: a part of a secret that a destination says by itself in the
+  middle of its words is not looked for: confirmed, and said in README as what is not held. Q-2 to Q-5, Q-7,
+  Q-9: confirmed. Q-8: words and no start from the installer's end: confirmed, the more careful side. Q-6:
+  whether a customer's line of the day was written is judged from that customer's own record, so a stop of the
+  server loses nothing and no list is kept in the process; the next task makes it so if it is not.

@@ -1,29 +1,29 @@
-# HANDOFF - P6.2b  (the fixes of P6.2's review: ADR-0019 Amendment A; 2026-12-08)
+# HANDOFF - P7.1  (a program reads the console: tokens to read and the API they read; ADR-0020; 2026-12-08)
 
-Task: fix what ADR-0019 Amendment A rules (A-1 to A-11), on this branch. Read Amendment A whole and the
-packet docs/review/2026-12-08-P6.2.md (F-1 to F-9 and G-1 to G-7, by file and function).
+Task: build ADR-0020, decisions 1 to 21. Read it whole, with THREAT_MODEL T-6, T-7, T-13, T-18, T-21;
+ADR-0003 (sessions, roles), ADR-0008 decision 5, ADR-0016 and its amendments (the fixed filters, the seal,
+the record's line under a bound), ADR-0018 A-6; web.py and store.py where they bind a tenant and keep a secret.
 
 Scope:
-  raqib2/  packaging/  tests/  README.md  docs/review/2026-12-08-P6.2b-questions.md
+  raqib2/  tests/  README.md  docs/review/2026-12-08-P7.1-questions.md
 
-What is asked (each by its ruling):
-  1. A-1 (must), first: no whole or part of a destination's secret in any words kept, shown or sent;
-     taken out before the cut; the test's receiver says it back before, at and across the cut.
-  2. A-2: no trial while a change waits to be told. A-3: 415 and a batch whose every line is refused
-     are the output's failure, no mark moved; one line alone refused is set aside.
-  3. A-4: a change of address, kind or authority trusted is refused unless the secret is entered again
-     in the same act - the collector too.
-  4. A-5: a line's time by the console's one form in every form that leaves. A-6: CEF's bound after its
-     escapes; a whole-number key holds a whole number or is left out and counted. A-7: one framing time.
-  5. A-8: the words made true (the key, when a change takes effect, the refusal of turning off, the
-     trial's line, a change of trust told, the counts from a change of form).
-  6. A-9: the tests named; every kind of the engine's contract has its CEF name, a kind not known is
-     sent under a fixed name and counted.
-  7. A-10: the fixes of P6.1b - the blanks tried, the provider's fault and the daily lines, a silence
-     heard again inside the span, the fixed rows from end to end, the installer's ends around the move.
+What is asked (each by its decision):
+  1. The token: made by an administrator alone by a guarded act, bound to one tenant, its kinds, its end,
+     its longest quiet or the stated choice; kept as a digest, shown once; ended; none of the provider's
+     (1 to 5, 15). The page in Settings (18).
+  2. A token is not a session, and the reverse; carried in the header alone (7). One tenant first, from
+     the token alone (8). What it never reads (9); the kept line whole to no token (6).
+  3. The API under /api/read/v1/: the fixed kinds and fields (6), lists by POST with fixed filters as
+     bound parameters (10), pages by a seal and the bounds (11), times, zones and what was not seen as
+     values of their own (12), the one form of error (13), no cross-origin reading, no-store (17).
+  4. Bounds on asking, failures counted and found, a reader's silence found (14, 15). The record: made,
+     ended, one line per token per hour before the hour's first answer (16).
+  5. The store's eleventh form by the move command alone; a copy holds every token ended, no digest (19).
+  6. README: each kind, its fields, filters, errors and bounds, held to the code's lists by a test (20).
+  7. ADR-0019 B-2 (Q-6): a customer's daily line judged from that customer's own record, no list kept.
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
-as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
-steps; no certificate check ever turned off or gone round; every read bounded; every tenant's data its own
-(rule 11). tools/, .github/, HANDOFF.md, docs/ (but your questions file), engine/ are not yours. One commit:
-`landed: P6.2b ...` or `STOP: P6.2b ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits:
+ASCII outside docs/; no real name, address, path, account or SID (.example names, the loopback); no exploit
+code or attack steps; no certificate check ever turned off; no route of this API writes but its own counts
+and the record; every read bounded; every tenant's data its own (rule 11). tools/, .github/, HANDOFF.md,
+docs/ (but your questions file), engine/ are not yours. One commit: `landed: P7.1 ...` or `STOP: P7.1 ...`.
