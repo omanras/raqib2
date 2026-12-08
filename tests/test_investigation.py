@@ -149,7 +149,7 @@ def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_t
     monkeypatch.setattr(store, "_fill_batch", lambda c, tenant, after, batch: (
         batches.append((tenant, after, batch)), real(c, tenant, after, batch))[1])
     with store.open(url) as s:
-        assert s.version == store.VERSION == 7 and s.filled == 18
+        assert s.version == store.VERSION == 8 and s.filled == 18
         for t in tenants:
             assert s.copy_rows(t, "event_fields") == before[t] and s.events(t) == events[t]
     assert [(t, b) for t, _a, b in batches] == [(t, 4) for t in tenants for _ in range(2)]

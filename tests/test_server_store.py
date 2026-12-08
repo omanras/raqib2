@@ -111,7 +111,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 7   # 7: ADR-0016 decisions 1 and 7
+        assert s.version == store.VERSION == 8   # 8: ADR-0017 decision 1
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -127,7 +127,7 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
 
 def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
     store.open(url).close()
-    steps, now = [], store.VERSION   # the database is made at this store's version (7: ADR-0016)
+    steps, now = [], store.VERSION   # the database is made at this store's version (8: ADR-0017)
     monkeypatch.setattr(store, "VERSION", now + 2)
     monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
@@ -597,6 +597,15 @@ def writers(r, tenant, filled, other):
         "output_aside": lambda: r.output_aside(tenant, 1, "set aside", fx.at(0)),   # ADR-0011 C-1
         "record_reading": lambda: r.record_reading(tenant, "admin", "a reading", fx.at(0), ("a reading",), 1,
                                                    lambda until: "refused", "refused"),   # ADR-0016 A-7
+        # ADR-0017 decision 1: a case's acts
+        "case_make": lambda: r.case_make(tenant, "a case", fx.at(0), "admin", lambda n: "made"),
+        "case_add": lambda: r.case_add(tenant, 1, fx.at(0), "admin", lambda g: "added", lines=[1]),
+        "case_note": lambda: r.case_note(tenant, 1, "a note", fx.at(0), "admin", lambda n, d: "noted"),
+        "case_close": lambda: r.case_close(tenant, 1, fx.at(0), "admin", "closed"),
+        "case_anew": lambda: r.case_anew(tenant, 1, "anew", fx.at(0), "admin", lambda n: "anew"),
+        "case_exported": lambda: r.case_exported(tenant, 1, 1, fx.at(0), "admin", "exported", "exported", "ab" * 32,
+                                                 1),
+        "case_refused": lambda: r.case_refused(tenant, 1, fx.at(0), "admin", "refused"),
     }
 
 
@@ -905,6 +914,16 @@ WALK = {
     "record_reading": "the second's own record: the first's lines of the same account's name are not counted",
     "search_fleet": "none of the first's lines or findings, by its names, rules, techniques, programs or words; "
                     "then the second's own",
+    # ADR-0017 decisions 1, 2, 8 and 12: the first's case, by its number under the second, is not held
+    "case": "the first's case of the same number, asked under the second, is not held; then the second's own",
+    "cases": "the second's own cases, none of the first's",
+    "case_part": "no part of the first's case, by its number under the second; then the second's own",
+    "case_make": "the second's own case, numbered among its own: the same number as the first's",
+    "case_add": "the first's lines, findings and runs, added under the second, are not held: nothing added",
+    "case_note": "the first's case, noted under the second, is not held", "case_close": "the first's, not held",
+    "case_anew": "the first's case, made anew under the second, is not held",
+    "case_exported": "the first's case, under the second, is not held", "case_refused": "the first's, not held",
+    "findings_check": "the second's own findings' chain",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -976,6 +995,14 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                                              "since": fx.at(45), "before": 7774, "road": dict(   # P4.5b: A-7, A-4
                                                  answered=7775, refused=7776, busy=7777, slow=7778, gone=7779,
                                                  fault=7780)})
+        # ADR-0017: the first's case, with its items, a note, closed, made anew and exported
+        case_one = s.case_make(first, "alpha case", fx.at(46), who, lambda n: "alpha act case")
+        s.case_add(first, case_one, fx.at(46), who, lambda g: "alpha act added", lines=[1, 2], findings=[1],
+                   runs=[(a["endpoint"], "alpha-sending")])
+        s.case_note(first, case_one, "alpha note", fx.at(46), who, lambda n, d: "alpha act noted")
+        s.case_exported(first, case_one, 1, fx.at(46), who, "alpha act exported", "alpha exported", "a1" * 32, 77)
+        s.case_close(first, case_one, fx.at(46), who, "alpha act closed")
+        s.case_anew(first, case_one, "alpha case anew", fx.at(46), who, lambda n: "alpha act anew")
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -988,7 +1015,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
-                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched"]
+                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "alpha case",
+                               "alpha note", "a1" * 32, "alpha exported"]
         # ADR-0016 A-6 (P4.6b Q-8, P5.1 F-14): the first's counts are refused as numbers - as an integer anywhere in
         # an answer, and in its text where neither side of the digits is a character of any generator's alphabet
         # (hexadecimal, base32, base64 and its url form: A-Z a-z 0-9 + / = _ -). A value made at random is longer
@@ -1065,7 +1093,13 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                        s.search_fleet(b, fx.at(0), fx.at(59, 59), endpoint=a["endpoint"]),
                        s.search_fleet(b, fx.at(0), fx.at(59, 59), kind=store.GAP),
                        s.search_fleet(b, fx.at(0), fx.at(59, 59), words="alpha"),
-                       s.search_fleet(b, fx.at(0), fx.at(59, 59), unread="rule")])}
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), unread="rule")]),
+                   # ADR-0017 decision 8: the first's cases by their numbers
+                   "case": walk("case", lambda: [s.case(b, 1), s.case(b, 2)]),
+                   "cases": walk("cases", lambda: s.cases(b) + s.cases(b, state="closed")),
+                   "case_part": walk("case_part", lambda: [s.case_part(b, number, part) for number in (1, 2)
+                                                           for part in store.CASE_PARTS]),
+                   "findings_check": walk("findings_check", lambda: s.findings_check(b))}
             assert got["timeline"][0] is None and all(r["rows"] == [] for r in got["search_fleet"][1:2])
             assert got["notices_said"][0] is None
             assert got["endpoint_policy"][0] is None and got["policy_worded"] is None
@@ -1167,7 +1201,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] and (
+            full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
@@ -1288,5 +1323,29 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("console_finding", lambda: s.console_finding(b, "beta fell back", fx.at(59, 59))) >= 1
         assert walk("output_aside", lambda: s.output_aside(b, 1, "beta set aside", fx.at(59, 59))) >= 1
         assert s.policy_worded(first, alpha_word, group=alpha_group)["offs"] == {"ALPHA-RULE": "alpha reason"}
+        # ADR-0017: the first's case, named by its number under the second, is not held; the second's own of the same
+        assert walk("case", lambda: s.case(b, 1)) is None and walk("case_part", lambda: s.case_part(b, 1, "acts")) == []
+        for name, act in (("case_add", lambda: s.case_add(b, 1, fx.at(59, 59), "b", lambda g: "beta act", lines=[1])),
+                          ("case_note", lambda: s.case_note(b, 1, "beta note", fx.at(59, 59), "b", lambda n, d: "x")),
+                          ("case_close", lambda: s.case_close(b, 1, fx.at(59, 59), "b", "beta act")),
+                          ("case_anew", lambda: s.case_anew(b, 1, "beta anew", fx.at(59, 59), "b", lambda n: "x")),
+                          ("case_exported", lambda: s.case_exported(b, 1, 1, fx.at(59, 59), "b", "beta act", "beta",
+                                                                    "b1" * 32, 1)),
+                          ("case_refused", lambda: s.case_refused(b, 1, fx.at(59, 59), "b", "beta act"))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("case_make", lambda: s.case_make(b, "beta case", fx.at(59, 59), "b", lambda n: "beta made")) == 1
+        assert isinstance(walk("case_add", lambda: s.case_add(b, 1, fx.at(59, 59), "b", lambda g: "beta act", lines=[
+            2], findings=[1], runs=[(a["endpoint"], "alpha-sending")])), store.Unknown)   # the first's, by its keys
+        assert walk("case_add", lambda: s.case_add(b, 1, fx.at(59, 59), "b", lambda g: "beta added", lines=[1])) == {
+            "lines": 1, "findings": 0, "runs": 0, "again": 0, "size": len(beta_line)}
+        assert walk("case_note", lambda: s.case_note(b, 1, "beta note", fx.at(59, 59), "b", lambda n, d: "beta")) == 1
+        assert [r["line"] for r in walk("case_part", lambda: s.case_part(b, 1, "lines"))] == [beta_line]
+        walk("case_refused", lambda: s.case_refused(b, 1, fx.at(59, 59), "b", "beta refused"))
+        walk("case_exported", lambda: s.case_exported(b, 1, 1, fx.at(59, 59), "b", "beta exported", "beta exported",
+                                                      "b1" * 32, 5))
+        walk("case_close", lambda: s.case_close(b, 1, fx.at(59, 59), "b", "beta closed"))
+        assert walk("case_anew", lambda: s.case_anew(b, 1, "beta anew", fx.at(59, 59), "b", lambda n: "beta anew")) == 2
+        assert walk("findings_check", lambda: s.findings_check(b)) == []
+        assert [c["number"] for c in walk("cases", lambda: s.cases(b))] == [2, 1]
         assert walked == set(WALK)
         assert mine(first) == before

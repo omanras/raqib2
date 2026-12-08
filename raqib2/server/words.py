@@ -7,7 +7,7 @@ words, and the pages escape what they show.
 LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
-NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("search", "Search"), ("enrolment", "Enrolment"),
+NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("search", "Search"), ("cases", "Cases"), ("enrolment", "Enrolment"),
        ("record", "Record"), ("accounts", "Accounts"), ("output", "Output"), ("groups", "Groups"), ("settings", "Settings"))
 TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
@@ -2241,7 +2241,7 @@ def search_read(read):
 
 READING_TIMELINE = "opened the timeline of the endpoint "   # A-7: how a reading's line begins, of each kind
 READING_SEARCH = "searched "
-READING_REFUSED = "was refused a timeline or a search: "
+READING_REFUSED = "was refused a timeline, a search or a case: "
 
 
 def record_timeline(name, since, until, shown):
@@ -2252,14 +2252,14 @@ def record_timeline(name, since, until, shown):
 
 def record_reading_refused(most, until):
     """A-7: the one line of an hour in which an account met the bound of the reading lines written for it."""
-    return READING_REFUSED + ("%d timelines and searches were written in the record for this account this hour, the "
-                              "most an hour holds; each is refused until %s" % (most, until))
+    return READING_REFUSED + ("%d timelines, searches and cases opened were written in the record for this account this "
+                              "hour, the most an hour holds; each is refused until %s" % (most, until))
 
 
 def reading_refused(most, until):
     """A-7: the page's words of a reading refused at the bound of the record (T-7: a reading not recorded is worse
     than one refused)."""
-    return ("Refused: %d timelines and searches of yours were written in the administrators' record this hour, the "
+    return ("Refused: %d timelines, searches and cases of yours were written in the administrators' record this hour, the "
             "most it takes of one account in an hour; a reading that is not recorded is not shown. Ask again after "
             "%s (the server's clock)." % (most, until))
 
@@ -2274,3 +2274,250 @@ def record_search(source, fields, since, until, shown, words_given):
                                  "; words of a summary given, not written here" if words_given else "", since, until,
                                  shown))
 SIGHT = "a finding of sight, not a technique"
+
+
+# --- ADR-0016 B-2 (P5.2): the Fleet's search button, its own word again ----------------------------------------------
+FLEET_FIND = "Find"
+
+# --- ADR-0017: a case and its export with a manifest ---------------------------------------------------------------
+TITLES["cases"] = "Cases"
+TITLES["case"] = "Case"
+STATES.update({"open": "OPEN", "closed": "CLOSED"})
+FINDING_KINDS["case exported"] = "a case exported: its manifest's SHA-256"
+READING_CASE = "opened the case "   # A-7: a case's page opened is a reading, under the hour's bound
+CASES_INTRO = ("A case is a named set of this organisation's kept lines, the server's own findings and runs, with "
+               "notes. It is open, or closed and never opened again: a new case is made from a closed one, with its "
+               "items. A case is never deleted: it holds no evidence of its own, and its acts are in the record.")
+CASES_NONE = "This organisation holds no case."
+CASES_LIST_UNRECORDED = ("This list says the cases' names and counts alone; opening a case's page is written in the "
+                         "administrators' record.")
+CASE_NUMBER = "Case"
+CASE_NAME = "Its name"
+CASE_STATE = "State"
+CASE_MADE = "Made (server's clock)"
+CASE_BY = "By"
+CASE_LINES = "Kept lines"
+CASE_FINDINGS = "The server's own findings"
+CASE_RUNS = "Runs"
+CASE_SIZE = "Bytes of its lines"
+CASE_NOTES = "Notes"
+CASE_MAKE = "Make a case"
+CASE_MAKE_DO = "Make it"
+CASE_NAME_WRONG = "A case's name is a text of 1 to 200 bytes, with no control character."
+CASE_NOT_HELD = "Not held: nothing was added."
+CASE_NOT_FOUND = "This organisation holds no such case."
+CASE_CLOSED_TAKES_NOTHING = "The case is closed: it takes nothing more, and is never opened again."
+CASE_READ = "Opening this page is written in the administrators' record (who, which case, how many items shown)."
+CASE_CHOSEN = "A case is a chosen set, not all that is held."
+CASE_ITEMS_LINES = "Its kept lines"
+CASE_ITEMS_FINDINGS = "Its findings of the server's own"
+CASE_ITEMS_RUNS = "Its runs of sending"
+CASE_ITEMS_NONE = "None."
+CASE_MORE = "More"
+CASE_NOTE = "Add a note"
+CASE_NOTE_FIELD = "The note (at most 4000 bytes; added, never changed)"
+CASE_NOTE_DO = "Add the note"
+CASE_NOTE_WRONG = ("A note is a text of 1 to 4000 bytes, with no control character but a tab and a line's end; "
+                   "nothing was added.")
+CASE_NOTED = "The note was added."
+CASE_CLOSE = "Close the case"
+CASE_CLOSE_DO = "Close it"
+CASE_CLOSE_ASK = ("Closing cannot be undone: a closed case takes nothing more and is never opened again; a new case can "
+                  "be made from it. Close it again here to confirm.")
+CASE_CLOSED_SAID = "The case is closed."
+CASE_ANEW = "Make a new case from it, with its items"
+CASE_ANEW_DO = "Make the new case"
+CASE_ANEW_ONLY_CLOSED = "A new case is made only from a closed one."
+CASE_EXPORT = "Export the case"
+CASE_EXPORT_DO = "Export it"
+CASE_EXPORT_SAID = ("One archive, made now and given once, kept nowhere on the server: every file named with its SHA-256 "
+                    "in a manifest. Your own password again, and your code where your second factor is on.")
+CASE_EXPORT_OPEN = "This case is open: its archive is not called final; only a closed case's archive is."
+CASE_EXPORT_FINAL = "This case is closed: its archive is called final."
+CASE_EXPORTS = "Its exports"
+CASE_EXPORTS_NONE = "None yet."
+CASE_EXPORT_NUMBER = "Export"
+CASE_ARCHIVE_BYTES = "Bytes"
+CASE_MANIFEST = "The manifest's SHA-256"
+CASE_MANIFEST_SAID = ("The manifest's SHA-256 of each export is shown here, written in the record and said in a finding "
+                      "of the server's own - which leaves by the output where it is on - so that it reaches a reader "
+                      "by a road other than the archive. A manifest proves nothing to one who did not receive its "
+                      "digest so.")
+CASE_EXPORT_BUSY = "Two archives are being made now, the most at once: this one was refused; ask again in a moment."
+CASE_EXPORT_RACE = ("Another export of this case was made at the same moment; nothing of this one was given. Ask "
+                    "again.")
+CASE_SOURCE = "Made from case"
+CASE_CLOSED_AT = "Closed (server's clock)"
+CASE_ACTS = "Its acts, in the record"
+CASE_ADD = "Add to a case"
+CASE_ADD_CASE = "The case"
+CASE_ADD_LINES = "The kept lines' numbers"
+CASE_ADD_FINDINGS = "The server's findings' numbers"
+CASE_ADD_RUNS = "The runs' ids"
+CASE_ADD_DO = "Add them"
+CASE_ADD_SHOWN = ("Filled with what this page shows; what is taken out is not added. A thing added twice is one item.")
+CASE_ADD_NONE_OPEN = "No case of this organisation is open: make one on the Cases page."
+CASE_ADD_WRONG = ("What was given is not of its form: numbers - or, for runs, ids - apart by commas or spaces, at most "
+                  "2000 of a kind, and an open case of this organisation; nothing was added.")
+CASE_ADD_NOTHING = "Nothing was named: nothing was added."
+CASE_BOUNDS = ("A case holds at most 2000 kept lines, 2000 findings, 500 runs and 48 MiB of lines; an adding past a "
+               "bound is refused whole.")
+CASE_BOUND_WHAT = {"lines": "kept lines", "findings": "findings", "runs": "runs", "size": "bytes of lines"}
+
+
+def case_bound(what, most):
+    """ADR-0017 decision 2: an adding past a bound, refused whole, in words that name the bound."""
+    return ("Refused: the case would hold more than %d %s, its bound; nothing of this adding was added."
+            % (most, CASE_BOUND_WHAT[what]))
+
+
+def case_added(got):
+    said = "Added: %d kept lines, %d findings, %d runs." % (got["lines"], got["findings"], got["runs"])
+    if got["again"]:
+        said += (" %d of what was named %s in the case already: a thing added twice is one item." % (
+            got["again"], "was" if got["again"] == 1 else "were"))
+    return said
+
+
+def case_made(number):
+    return "Case %d was made." % number
+
+
+def case_anew_made(number):
+    return "Case %d was made from this one, with its items." % number
+
+
+def case_export_past(what, most):
+    """ADR-0017 decision 5: at a bound nothing is given; the page names the bound."""
+    if what == "size":
+        return ("Refused: the archive would pass %d MiB, its bound; nothing was given, and the refusal is a line of the "
+                "record. Make a smaller case." % (most // (1024 * 1024)))
+    return ("Refused: the archive was not made within %d seconds, its bound; nothing was given, and the refusal is a "
+            "line of the record." % most)
+
+
+def case_exported_said(export, digest):
+    return ("Export %d was given. Its manifest's SHA-256 is %s: it is shown here, in the record and in a finding of the "
+            "server's own." % (export, digest))
+
+
+def record_case_opened(number, name, shown):
+    """A-7: a case's page opened - which case, how many items shown; never the items."""
+    return READING_CASE + "%d (%s): %d items shown" % (number, name, shown)
+
+
+def record_case_made(number, name):
+    return "made the case %d (%s)" % (number, name)
+
+
+def record_case_added(number, name, got):
+    return ("added to the case %d (%s): %d kept lines, %d findings, %d runs, %d bytes of lines; %d named were in it "
+            "already" % (number, name, got["lines"], got["findings"], got["runs"], got["size"], got["again"]))
+
+
+def record_case_noted(number, name, n, digest):
+    """Decision 1: a note added - its number and the SHA-256 of its bytes; never its words."""
+    return "noted in the case %d (%s): note %d, its SHA-256 %s" % (number, name, n, digest)
+
+
+def record_case_closed(number, name):
+    return "closed the case %d (%s): it takes nothing more" % (number, name)
+
+
+def record_case_anew(new, name, old, old_name):
+    return "made the case %d (%s) from the closed case %d (%s), with its items" % (new, name, old, old_name)
+
+
+def record_case_exported(number, name, export, state, counts, size, digest):
+    """Decision 7: who (the line's own), the case, the counts, the bytes and the manifest's digest - never a line's
+    content."""
+    return ("exported the case %d (%s), %s: export %d, %d kept lines, %d findings, %d runs, %d bytes of lines; the "
+            "archive %d bytes; its manifest's SHA-256 %s" % (number, name, "closed, final" if state == "closed" else
+                                                             "open, not final", export, counts["lines"],
+                                                             counts["findings"], counts["runs"], counts["size"], size,
+                                                             digest))
+
+
+def record_case_refused(number, name, what, most):
+    return "was refused an export of the case %d (%s): %s" % (number, name, {
+        "size": "the archive would pass %d MiB" % (most // (1024 * 1024)),
+        "time": "the archive was not made within %d seconds" % most,
+        "busy": "%d archives were being made at once" % most}[what])
+
+
+def case_exported_detail(who, number, name, export, digest, size):
+    """Decision 3: the finding of the server's own that says an export's manifest's digest, by a second road."""
+    return "by %s: the case %d (%s), export %d: its manifest's SHA-256 %s; the archive %d bytes" % (
+        who, number, name, export, digest, size)
+
+
+# decision 9: what the export does not hold; decision 10: no signature, and what a manifest proves - on the page and in
+# the archive alike
+ARCHIVE_HOLDS_NOT = (
+    "The quiet lines are on the endpoint: counted, and not held here - a run's count less its lines held whole "
+    "(D-12).",
+    "Whose a tree is stays on the machine.",
+    "Each line is what an endpoint said; the console holds it as it came.",
+    "Nothing was removed by age: retention is not built.",
+    "Techniques are as the endpoint's engine declared them.",
+    "A case is a chosen set, not all that is held.",
+    "Lines are an agent's own text: open them as text, never as anything that runs what it reads.")
+ARCHIVE_NOT_SIGNED = "Nothing is signed: the product holds no key of its own to sign with."
+ARCHIVE_CAN = (
+    "that the files are those the manifest names and unchanged since it was made - if the manifest's SHA-256 reached "
+    "you by another road (the console's page, its record, a finding of its own sent by its output);",
+    "each kept line's digest against its bytes;",
+    "the server's own findings' chain over the case's range, link by link;",
+    "the record's lines of the case's acts, and their links where they are neighbours;",
+    "with an endpoint's own file, each run's chain value, and each kept line among the lines its runs counted.")
+ARCHIVE_CANNOT = (
+    "that the server held these lines as they were sent;",
+    "that an endpoint's lines are true;",
+    "that nothing was left out;",
+    "a run's chain value without the endpoint's own file.")
+ARCHIVE_CHAIN_RULE = ("A run's chain value: before its first line it is the word first; after each line, the SHA-256, in "
+                      "small hexadecimal digits, of the value before, one space, and the line's digest - the SHA-256 "
+                      "of the line's bytes without its line's end (a newline, and one carriage return before it). A "
+                      "run's lines are the first lines of its count in the endpoint's file.")
+ARCHIVE_FILES = (
+    ("ABOUT.txt", "these words, the same in every archive"),
+    ("case.json", "the case: its name, its state, who made and closed it, its items and its notes"),
+    ("export.json", "when, by whom and the export's number; the heads of the record and of the server's findings then; "
+                    "the counts; the findings' chain over the case's range, or why it is left out"),
+    ("lines.jsonl", "each kept line's own columns of the server: its number, its endpoint, when received, its digest, "
+                    "its chain's links, its break, its file"),
+    ("lines/", "each kept line exactly as kept, byte for byte, named by its number"),
+    ("findings.jsonl", "the server's own findings of the case, as kept, each with its line and its link"),
+    ("findings-chain.jsonl", "the link of every finding of the organisation from the case's first to its last"),
+    ("runs.jsonl", "each run's count, how many of its lines are held whole, and its chain value or that it is not "
+                   "kept"),
+    ("record.jsonl", "the administrators' record's lines of the case's acts, as kept"),
+    ("MANIFEST.sha256", "every other file with its SHA-256, in the form sha256sum -c reads, from inside this folder"))
+ARCHIVE_VERIFY = ("raqib2 verify ARCHIVE checks it offline, on the standard library alone (--file ENDPOINT FILE gives "
+                  "an endpoint's own file): it ends 0 where it agrees, 1 where it does not, 2 where it cannot be read.")
+
+
+def archive_about():
+    """Decisions 3, 9, 10: the fixed words of an archive - what it is and is not - the same in every archive."""
+    out = ["Raqib 2 - the export of a case", "",
+           "What this is: one archive of one case of one organisation, made by the console when asked, in memory, "
+           "given once and kept nowhere on the server. Its folder holds:"]
+    out += ["  %s - %s" % (name, said) for name, said in ARCHIVE_FILES]
+    out += ["", "What it does not hold:"] + ["- " + said for said in ARCHIVE_HOLDS_NOT]
+    out += ["", ARCHIVE_NOT_SIGNED, "", "A reader can check:"] + ["- " + said for said in ARCHIVE_CAN]
+    out += ["", "A reader cannot check:"] + ["- " + said for said in ARCHIVE_CANNOT]
+    out += ["", ARCHIVE_CHAIN_RULE, "", ARCHIVE_VERIFY, ""]
+    return "\n".join(out)
+
+
+def archive_chain_left_out(links, most):
+    return ("left out: the findings' chain over the case's range holds %d links, past its bound of %d" % (links, most))
+
+
+ARCHIVE_STATE = {"open": "the case is open: this archive is not final", "closed": "the case is closed: this archive is "
+                 "final"}
+ARCHIVE_RUN_NOT_KEPT = "not kept: the run was begun before the server kept runs' values"
+ARCHIVE_RUN_UNPROVEN = "not kept: a gap of the run came without its digest"
+ARCHIVE_LINE_DIGEST_ONLY = "only its digest came: the line is on the endpoint"
+ARCHIVE_CAN_SAID = "What a reader of an archive can check:"
+ARCHIVE_CANNOT_SAID = "What a reader of an archive cannot check:"

@@ -41,6 +41,12 @@ def source(tmp_path, name="source.db"):
                                  "more": 0, "other": 0},   # ADR-0014 E-4: carried whole
                          notices={"made": 3, "policy": 1, "nobody": 2, "since": fx.at(40), "before": 1,
                                   "road": dict(answered=4, refused=1, busy=0, slow=2, gone=1, fault=0)})   # ADR-0015: carried whole
+        # ADR-0017: a case with its items, a note and an export's act - carried whole, compared row by row
+        number = s.case_make(tenant, "alpha case", fx.at(49), who, lambda n: "alpha act case")
+        s.case_add(tenant, number, fx.at(49), who, lambda g: "alpha act added", lines=[1, 2], findings=[1],
+                   runs=[(filled[0]["endpoint"], "alpha-sending")])
+        s.case_note(tenant, number, "alpha note", fx.at(49), who, lambda n, d: "alpha act noted")
+        s.case_exported(tenant, number, 1, fx.at(49), who, "alpha act exported", "alpha exported", "a1" * 32, 99)
     return at, filled
 
 
@@ -74,10 +80,10 @@ AGREED = [
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 14 rows copied; the source holds 14, the target 14; every row compared whole: the same",
+    "record: 18 rows copied; the source holds 18, the target 18; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
-    "findings: 5 rows copied; the source holds 5, the target 5; every row compared whole: the same",
+    "findings: 6 rows copied; the source holds 6, the target 6; every row compared whole: the same",
     "runs: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "run_values: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "chains: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
@@ -90,6 +96,10 @@ AGREED = [
     "places_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0014
     "notices_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0015
     "event_fields: 14 rows copied; the source holds 14, the target 14; compared by count: the same",   # ADR-0016
+    "cases: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0017
+    "case_items: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
+    "case_notes: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "case_acts: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -120,7 +130,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     assert lines[1] == ("copy: from a database of the kind sqlite to one of the kind sqlite; tables in this order: "
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
-                        "notices_said, event_fields; "
+                        "notices_said, event_fields, cases, case_items, case_notes, case_acts; "
                         "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)

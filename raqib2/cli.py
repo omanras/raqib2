@@ -53,6 +53,18 @@ def parser():
     copy.add_argument("--to", dest="target", required=True, metavar="URL", help="the empty database copied to")
     copy.add_argument("--untested", action="store_true",
                       help="copy into a kind of database written for and NOT tested")
+    verify = commands.add_parser(
+        "verify", help="check a case's archive offline",
+        description="Check a case's archive (ADR-0017 decision 11) offline, on the standard library alone: the names "
+                    "against its manifest, each file's SHA-256, each kept line's digest, the findings' chain over the "
+                    "case's range, the record's lines; with an endpoint's own file, its runs' chain values and its "
+                    "kept lines among those counted. It says the manifest's SHA-256, to be compared with the one "
+                    "received by another road. It ends 0 where it agrees, 1 where it does not, 2 where it cannot be "
+                    "read.")
+    verify.add_argument("archive", metavar="ARCHIVE", help="the archive, as the console gave it")
+    verify.add_argument("--file", nargs=2, action="append", default=[], metavar=("ENDPOINT", "FILE"),
+                        help="an endpoint's own engine's file, collected from it (repeated for each endpoint)")
+    verify.add_argument("--digest", metavar="SHA256", help="the manifest's SHA-256 as received by another road")
     server = commands.add_parser("server", help="the console", description="The console, a web system.")
     server_commands = server.add_subparsers(dest="server_command", metavar="COMMAND")
     init = server_commands.add_parser(
@@ -622,6 +634,10 @@ def main(argv=None):
         return server_own_command(args)
     if args.command == "status":
         return status_main(args)
+    if args.command == "verify":   # ADR-0017 decision 11: the standard library alone, outside the server's code
+        from raqib2 import verify
+        return verify.main([args.archive] + [x for f in args.file for x in ("--file",) + tuple(f)] + (
+            ["--digest", args.digest] if args.digest is not None else []))
     if args.command == "agent" and args.agent_command in ("enrol", "run", "status", "service", "server", "judge",
                                                          "install", "uninstall"):
         return agent_main(args)

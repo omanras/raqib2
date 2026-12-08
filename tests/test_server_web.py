@@ -893,7 +893,8 @@ def test_every_state_is_a_word_beside_its_colour():
                                           "GROUP NOT KEPT",                             # and A-6
                                           "WATCHED", "NOT PROTECTED", "NOT WATCHED THERE",   # ADR-0014 E-4 (P4.4)
                                           "NOT SAID",
-                                          "CLOCK JUMPED", "SERVER ABSENT"}   # ADR-0016 decision 2 (P5.1)
+                                          "CLOCK JUMPED", "SERVER ABSENT",   # ADR-0016 decision 2 (P5.1)
+                                          "OPEN", "CLOSED"}   # ADR-0017 decision 1 (P5.2): a case's state
 
 
 def test_every_word_of_a_page_is_of_words_py():

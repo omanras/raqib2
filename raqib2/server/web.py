@@ -130,7 +130,7 @@ from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
 from raqib2 import agent
-from raqib2.server import installation, machine, output, policy, store, words
+from raqib2.server import case, installation, machine, output, policy, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -180,7 +180,10 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        "group_set": ("administrator",), "policy_set": ("administrator",), "endpoint_move": ("administrator",),
        # ADR-0013 decision 1: the installation's settings - with one organisation alone, its administrator's (with a
        # provider, its operators', who are not accounts of any organisation)
-       "installation_set": ("administrator",)}
+       "installation_set": ("administrator",),
+       # ADR-0017 decisions 1 and 7: a case made, added to, noted, closed and made anew, and its export (a guarded act)
+       # - an analyst's and an administrator's; an auditor reads
+       "case_set": ("administrator", "analyst"), "case_export": ("administrator", "analyst")}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -197,7 +200,8 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/api/v1/beat", "/api/v1/bundle", "/api/v1/script",
          "/groups", "/group", "/settings", "/api/v1/policy",   # ADR-0012
          "/installation",   # ADR-0013
-         "/timeline", "/search")   # ADR-0016
+         "/timeline", "/search",   # ADR-0016
+         "/cases", "/case", "/case/add", "/case/export")   # ADR-0017
 HEADERS = (
     ("content-security-policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
                                 "frame-ancestors 'none'; base-uri 'none'"),
@@ -521,6 +525,7 @@ class Console:
         self.authority = settings["authority"] if settings else None   # A-3: the organisation's own, where set
         self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
         self.page_key = secrets.token_bytes(32)   # ADR-0016 decision 5: seals a search's next page (no record line)
+        self.exporting = threading.BoundedSemaphore(case.EXPORTS_AT_ONCE)   # ADR-0017 decision 5: two at once
         self.confirms_spent = {}   # ADR-0013 C-2: the values taken, within CONFIRM_MOST (each good once)
         self.confirm_lock = threading.Lock()   # P4.4: a value is spent once, by whichever page's act takes it first
         # ADR-0014 E-4 (P4.4): a group's policy's places, by its word - which names the very bytes - read once and kept
@@ -572,6 +577,10 @@ class Console:
                 Route("/findings", self.route(self.findings, seated=True), methods=["GET"]),
                 Route("/timeline", self.route(self.timeline, seated=True), methods=["GET"]),   # ADR-0016
                 Route("/search", self.route(self.search, seated=True), methods=["GET", "POST"]),
+                Route("/cases", self.route(self.cases, seated=True), methods=["GET", "POST"]),   # ADR-0017
+                Route("/case", self.route(self.case_page, seated=True), methods=["GET", "POST"]),
+                Route("/case/add", self.route(self.case_add, seated=True), methods=["POST"]),
+                Route("/case/export", self.route(self.case_export, seated=True), methods=["POST"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
                 Route("/output", self.route(self.output_page, seated=True), methods=["GET", "POST"]),
@@ -1349,7 +1358,7 @@ class Console:
         clock hour: then nothing of the reading is shown, and the refusal's line is written once that hour. None
         where it was written; else the page's words of the refusal."""
         got = self.store.record_reading(seat.tenant, seat.account, what, now(), (
-            words.READING_TIMELINE, words.READING_SEARCH), READINGS_AN_HOUR,
+            words.READING_TIMELINE, words.READING_SEARCH, words.READING_CASE), READINGS_AN_HOUR,
             lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED)
         return None if got["written"] else words.reading_refused(READINGS_AN_HOUR, got["until"])
 
@@ -1367,7 +1376,7 @@ class Console:
         values = {"endpoint_name": name, "endpoint_href": "/endpoint?" + urllib.parse.urlencode({"name": name}),
                   "offered": TIMELINE_HOURS, "hours": hours, "since": since if hours is None and since else "",
                   "until": until if hours is None and until else "", "rows": None, "bounded": [], "span": None,
-                  "timer": None, "quiet": False}
+                  "timer": None, "quiet": False, "adding": None}
         if problem:
             return self.page("timeline.html", seat, "timeline", 400, message=problem, tone="alarm", **values)
         got = self.store.timeline(seat.tenant, name, since, until, limit=store.TIMELINE_MOST)
@@ -1378,6 +1387,8 @@ class Console:
         if refused:
             return self.page("timeline.html", seat, "timeline", 429, message=refused, tone="alarm", **values)
         timer = self.timer_over(seat, until)
+        values["adding"] = self.adding(seat, name, lines=[r["seq"] for r in got["lines"]], findings=[
+            r["seq"] for r in got["findings"] + got["absences"]], runs=[r["run"] for r in got["runs"]])
         values.update(rows=rows, span=words.span_said(since, until), timer=timer, quiet=not rows and timer is None,
                       bounded=[words.timeline_bounded(source, store.TIMELINE_MOST)
                                for source in ("lines", "findings", "absences", "runs") if got["bounded"][source]])
@@ -1398,7 +1409,7 @@ class Console:
         searched for (A-7: refused past the record's bound). A next page, sealed at the opening, writes none."""
         page = {"offered": SEARCH_HOURS, "fields": {}, "hours": SPAN_DEFAULT, "since": "", "until": "", "got": None,
                 "rows": [], "next": None, "span": None, "bounded": None, "kinds_lines": store.LINE_KINDS,
-                "kinds_server": store.FINDING_KINDS, "levels": store.LEVELS, "unread": store.FIELDS}
+                "kinds_server": store.FINDING_KINDS, "levels": store.LEVELS, "unread": store.FIELDS, "adding": None}
         if request.method != "POST":
             return self.page("search.html", seat, "search", **page)   # the form alone: nothing searched, nothing read
         self.check_post(request, form, seat.form)
@@ -1427,9 +1438,211 @@ class Console:
                 return self.page("search.html", seat, "search", 429, message=refused, tone="alarm", **page)
         if got["next"] is not None:
             page["next"] = canon + [("before", got["next"]), ("seal", self.page_seal(seat, canon, got["next"]))]
+        page["adding"] = self.adding(seat, None, **{got["source"]: [r["seq"] for r in got["rows"]]})
         page.update(got=got, rows=rows, span=words.span_said(since, until),
                     bounded=words.search_bounded(got["read"], got["reached"]) if got["bounded"] else None)
         return self.page("search.html", seat, "search", **page)
+
+    # ADR-0017: a case and its export
+
+    def adding(self, seat, endpoint, lines=(), findings=(), runs=()):
+        """ADR-0017 decision 2: what a timeline's or a search's page offers to add to a case - the order numbers of
+        what it shows (and a run's id), by kind, and the organisation's open cases - for a role that may; else None."""
+        if seat.role not in CAN["case_set"]:
+            return None
+        return {"cases": self.store.cases(seat.tenant, state=store.CASE_OPEN, limit=PAGE), "endpoint": endpoint,
+                "kinds": [(kind, label, " ".join(str(x) for x in got)) for kind, label, got in (
+                    ("lines", words.CASE_ADD_LINES, lines), ("findings", words.CASE_ADD_FINDINGS, findings),
+                    ("runs", words.CASE_ADD_RUNS, runs)) if got]}
+
+    def cases(self, request, form, seat):
+        """ADR-0017 decision 1: the organisation's cases, newest first, and the making of one (an analyst's and an
+        administrator's): one line of the record, in the act's own transaction. The list says names and counts alone."""
+        may = seat.role in CAN["case_set"]
+        message, tone, status = None, "calm", 200
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            if not may:
+                raise HTTPException(403)
+            name = field(form, "name", store.NAME)
+            if name_problem(name) is not None or name != name.strip():
+                message, tone, status = words.CASE_NAME_WRONG, "alarm", 400
+            else:
+                number = self.store.case_make(seat.tenant, name, now(), seat.account,
+                                              lambda n: words.record_case_made(n, name))
+                message = words.case_made(number)
+        before = seq_param(request, "before")
+        rows = self.store.cases(seat.tenant, before=before, limit=PAGE + 1)
+        more, rows = len(rows) > PAGE, rows[:PAGE]
+        older = "/cases?" + urllib.parse.urlencode({"before": rows[-1]["number"]}) if more else None
+        return self.page("cases.html", seat, "cases", status, rows=rows, may=may, older=older, message=message,
+                         tone=tone)
+
+    def case_view(self, request, seat, number, message=None, tone="calm", status=200, confirm=None):
+        """ADR-0017 decisions 1, 7, 9, 10: one case - its items, notes and acts with each export's manifest's digest,
+        and the forms of its acts for a role that may. Showing it is a reading: one line of the record, under the
+        hour's bound (ADR-0016 A-7); past it nothing of the case is shown."""
+        held = self.store.case(seat.tenant, number)
+        if held is None:
+            raise HTTPException(404)
+        afters = {part: seq_param(request, part) for part in ("lines", "findings", "notes", "acts")}
+        ref = request.query_params.get("runs", "") if request.method == "GET" else ""
+        afters["runs"] = ref if RUN_REF.match(ref) else None
+        parts = {part: self.store.case_part(seat.tenant, number, part, after=afters[part], limit=PAGE + 1)
+                 for part in ("lines", "findings", "runs", "notes", "acts")}
+        more = {}
+        for part, rows in parts.items():
+            key = "ref" if part == "runs" else "seq" if part in ("lines", "findings") else "n"
+            more[part] = ("/case?" + urllib.parse.urlencode({"n": number, part: rows[PAGE - 1][key]})
+                          if len(rows) > PAGE else None)
+            parts[part] = rows[:PAGE]
+        values = {"case": held, "may": seat.role in CAN["case_set"], "export": seat.role in CAN["case_export"],
+                  "confirm": confirm, "rows": None, "more": more, "here": "/case?" + urllib.parse.urlencode({"n": number})}
+        shown = len(parts["lines"]) + len(parts["findings"]) + len(parts["runs"])
+        refused = self.reading_written(seat, words.record_case_opened(number, held["name"], shown))
+        if refused:
+            return self.page("case.html", seat, "case", 429, message=" ".join(m for m in (message, refused) if m),
+                             tone="alarm", **values)
+        values["rows"] = {"lines": [shown_(r) for r in parts["lines"]],
+                          "findings": [finding_shown(r) for r in parts["findings"]],
+                          "runs": [dict(run_shown(r), endpoint=r["endpoint"]) for r in parts["runs"]],
+                          "notes": parts["notes"], "acts": parts["acts"]}
+        return self.page("case.html", seat, "case", status, message=message, tone=tone, **values)
+
+    def case_number(self, request, form):
+        text = field(form, "case", 20) if form is not None else request.query_params.get("n", "")
+        return int(text) if SEQ.match(text) and int(text) > 0 else None
+
+    def case_page(self, request, form, seat):
+        """ADR-0017 decision 1: a case's page (a reading), and its acts - a note added, the case closed (asked again
+        with a sealed confirmation: it cannot be undone), a new case made from a closed one - each an analyst's and an
+        administrator's, each one line of the record in its own transaction."""
+        number = self.case_number(request, form)
+        if number is None:
+            raise HTTPException(404)
+        if request.method != "POST":
+            return self.case_view(request, seat, number)
+        self.check_post(request, form, seat.form)
+        if seat.role not in CAN["case_set"]:
+            raise HTTPException(403)
+        act = field(form, "act", store.WORD)
+        if act not in ("note", "close", "anew"):
+            raise HTTPException(400)
+        held = self.store.case(seat.tenant, number)
+        if held is None:
+            raise HTTPException(404)
+        name, at = held["name"], now()
+        try:
+            if act == "note":
+                text = field(form, "note", store.NOTE_MOST)
+                if not store._note_fits(text):
+                    return self.case_view(request, seat, number, words.CASE_NOTE_WRONG, "alarm", 400)
+                self.store.case_note(seat.tenant, number, text, at, seat.account,
+                                     lambda n, digest: words.record_case_noted(number, name, n, digest))
+                return self.case_view(request, seat, number, words.CASE_NOTED)
+            if act == "close":
+                if held["state"] != store.CASE_OPEN:
+                    raise store.Closed("closed")
+                if not self.confirmed(form, seat, "case_close", str(number), 0):
+                    return self.case_view(request, seat, number, words.CASE_CLOSE_ASK, "alarm", 409, confirm=(
+                        self.confirm_value(seat, "case_close", str(number), 0)))
+                self.store.case_close(seat.tenant, number, at, seat.account, words.record_case_closed(number, name))
+                return self.case_view(request, seat, number, words.CASE_CLOSED_SAID)
+            new_name = field(form, "name", store.NAME)
+            if name_problem(new_name) is not None or new_name != new_name.strip():
+                return self.case_view(request, seat, number, words.CASE_NAME_WRONG, "alarm", 400)
+            if held["state"] != store.CASE_CLOSED:
+                return self.case_view(request, seat, number, words.CASE_ANEW_ONLY_CLOSED, "alarm", 400)
+            new = self.store.case_anew(seat.tenant, number, new_name, at, seat.account,
+                                       lambda n: words.record_case_anew(n, new_name, number, name))
+            return self.case_view(request, seat, number, words.case_anew_made(new))
+        except store.Closed:
+            return self.case_view(request, seat, number, words.CASE_CLOSED_TAKES_NOTHING, "alarm", 400)
+
+    def case_add(self, request, form, seat):
+        """ADR-0017 decision 2: things added to an open case from the timeline and the search, by their order numbers
+        (a run by its id) in the request's body, at most store.CASE_ADD_MOST of a kind - what a page showed can be
+        added whole. A key the organisation does not hold is answered as one of another's: not held, nothing said
+        back. Past a bound nothing is added, in words that name it; a thing added twice is one item, said so."""
+        self.check_post(request, form, seat.form)
+        if seat.role not in CAN["case_set"]:
+            raise HTTPException(403)
+        number = self.case_number(request, form)
+        held = self.store.case(seat.tenant, number) if number is not None else None
+        if held is None:
+            return self.page("cases.html", seat, "cases", 404, rows=[], may=True, older=None,
+                             message=words.CASE_NOT_HELD, tone="alarm")
+        given = {}
+        for kind, form_of_one in (("lines", SEQ), ("findings", SEQ), ("runs", store.RUN_ID)):
+            text = field(form, kind, store.CASE_ADD_MOST * 66)
+            named = [x for x in re.split(r"[,\s]+", text) if x] if text else []
+            if len(text) > store.CASE_ADD_MOST * 66 or len(named) > store.CASE_ADD_MOST or not all(
+                    form_of_one.match(x) for x in named):
+                return self.case_view(request, seat, number, words.CASE_ADD_WRONG, "alarm", 400)
+            given[kind] = named
+        endpoint = field(form, "endpoint", store.NAME)
+        if given["runs"] and name_problem(endpoint) is not None:
+            return self.case_view(request, seat, number, words.CASE_ADD_WRONG, "alarm", 400)
+        if not any(given.values()):
+            return self.case_view(request, seat, number, words.CASE_ADD_NOTHING, "alarm", 400)
+        try:
+            got = self.store.case_add(seat.tenant, number, now(), seat.account,
+                                      lambda g: words.record_case_added(number, held["name"], g),
+                                      lines=[int(x) for x in given["lines"]],
+                                      findings=[int(x) for x in given["findings"]],
+                                      runs=[(endpoint, r) for r in given["runs"]])
+        except store.Unknown:
+            return self.case_view(request, seat, number, words.CASE_NOT_HELD, "alarm", 404)
+        except store.Closed:
+            return self.case_view(request, seat, number, words.CASE_CLOSED_TAKES_NOTHING, "alarm", 400)
+        except store.Bound as exc:
+            return self.case_view(request, seat, number, words.case_bound(exc.what, exc.most), "alarm", 400)
+        return self.case_view(request, seat, number, words.case_added(got))
+
+    def case_export(self, request, form, seat):
+        """ADR-0017 decisions 3 to 7: the case's archive, made in memory and given once as an attachment of this
+        posted answer - never written to the server's disk, never kept. A guarded act (the password again, and the
+        code where the second factor is on) of an analyst or an administrator; at most EXPORTS_AT_ONCE at once. Its
+        line of the record (who, the case, the counts, the bytes, the manifest's digest - never a line's content), a
+        finding of the server's own that says the digest, and its act, in one write after it is made; at a bound
+        nothing is given and the refusal is a line of the record."""
+        self.check_post(request, form, seat.form)
+        if seat.role not in CAN["case_export"]:
+            raise HTTPException(403)
+        number = self.case_number(request, form)
+        held = self.store.case(seat.tenant, number) if number is not None else None
+        if held is None:
+            raise HTTPException(404)
+        refused = self.guarded(request, seat, form)
+        if refused:
+            return self.case_view(request, seat, number, refused[0], "alarm", refused[1])
+        name = held["name"]
+        if not self.exporting.acquire(blocking=False):
+            self.store.case_refused(seat.tenant, number, now(), seat.account, words.record_case_refused(
+                number, name, "busy", case.EXPORTS_AT_ONCE))
+            return self.case_view(request, seat, number, words.CASE_EXPORT_BUSY, "alarm", 503)
+        try:
+            at = now()
+            try:
+                got = case.made(self.store, seat.tenant, number, seat.account, at)
+            except case.Past as exc:
+                self.store.case_refused(seat.tenant, number, now(), seat.account, words.record_case_refused(
+                    number, name, exc.what, exc.most))
+                return self.case_view(request, seat, number, words.case_export_past(exc.what, exc.most), "alarm", 413)
+            try:
+                self.store.case_exported(seat.tenant, number, got["export"], at, seat.account,
+                                         words.record_case_exported(number, name, got["export"], got["state"],
+                                                                    got["counts"], got["size"], got["manifest"]),
+                                         words.case_exported_detail(seat.account, number, name, got["export"],
+                                                                    got["manifest"], got["size"]),
+                                         got["manifest"], got["size"])
+            except store.Conflict:
+                return self.case_view(request, seat, number, words.CASE_EXPORT_RACE, "alarm", 409)
+        finally:
+            self.exporting.release()
+        return Response(got["data"], media_type="application/zip", headers={
+            "content-disposition": 'attachment; filename="%s"' % got["name"],
+            "x-raqib2-manifest-sha256": got["manifest"]})
 
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
@@ -3115,6 +3328,14 @@ def search_values(q):
         else:
             wrong.append(name)
     return values, kept, wrong
+
+
+RUN_REF = re.compile(r"[0-9a-f]{64} [A-Za-z0-9_-]{1,64}\Z")   # ADR-0017: a run's item's ref, a case's next page
+
+
+def shown_(row):
+    """ADR-0017: a kept line of a case as a page shows it (shown()), with who added it and when."""
+    return dict(shown(row), added=row["added"], adder=row["adder"])
 
 
 def line_shown(row):

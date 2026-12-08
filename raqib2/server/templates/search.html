@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import five, span_form, server_findings %}
+{% from "parts.html" import five, span_form, server_findings, case_adding %}
 {% block body %}
 <p class="aside">{{ w.SEARCH_INTRO }} {{ w.SEARCH_ONE_SOURCE }}</p>
 <p class="aside">{{ w.TECHNIQUES_SAID }}</p>
@@ -63,4 +63,5 @@
 </form>
 {% endif %}
 {% endif %}
+{{ case_adding(adding, seat, w) }}
 {% endblock %}

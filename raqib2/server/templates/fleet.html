@@ -23,7 +23,7 @@
 {% endif %}
 <form method="get" action="/fleet" class="search">
 <label>{{ w.SEARCH_LABEL }} <input name="q" type="search" maxlength="200" value="{{ q }}"></label>
-<button type="submit">{{ w.SEARCH }}</button>{% if q %} <a href="/fleet">{{ w.SEARCH_ALL }}</a>{% endif %}
+<button type="submit">{{ w.FLEET_FIND }}</button>{% if q %} <a href="/fleet">{{ w.SEARCH_ALL }}</a>{% endif %}
 </form>
 {% if q %}
 <p class="notice calm" role="status">{% if rows %}{{ w.search_found(rows|length, q, more) }}{% else %}{{ w.SEARCH_NONE }}{% endif %}</p>

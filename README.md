@@ -485,6 +485,39 @@ lines once and says, in a line, how many and in how long, before the console sta
 tenant's fill holds the server's start, and that on PostgreSQL the indexes made in the same step hold the writes to the
 events' table while it runs.
 
+## A case and its export with a manifest (ADR-0017, P5.2)
+
+The Cases page holds the organisation's cases: a case is a named set of its kept lines, the server's own findings and
+runs, with notes. An analyst and an administrator make one, add to it from a timeline or a search (what the page shows,
+by order numbers, a run by its id, in a posted body - what is taken out of the field is not added), add notes (never
+changed), close it (asked again: it cannot be undone) and make a new case from a closed one, with its items. An auditor
+reads. A case holds at most 2000 kept lines, 2000 findings, 500 runs and 48 MiB of lines; past a bound an adding is
+refused whole, naming the bound. A case is never deleted. Each act is one line of the record, written in the act's own
+transaction; opening a case's page is a reading, under the same bound of an hour as a timeline and a search. The store
+is of its eighth form: four tables, keyed by the tenant first, copied by `raqib2 db copy` and compared row by row; a
+store of the seventh form is moved forward at the server's run, nothing held changed.
+
+Exporting a case is a guarded act (the password again, and the code where the second factor is on) of an analyst or an
+administrator. The archive is made in memory and given once as the answer's attachment - never written to the
+server's disk, never kept: each kept line byte for byte in a file of its own, with the server's columns beside; the
+case's findings and the links of their chain over its range; each run's count, lines held whole and chain value; the
+record's lines of the case's acts; the case and its notes; when, by whom, the export's number and the heads of the
+record and of the findings then; fixed words of what it is and is not (ABOUT.txt); and MANIFEST.sha256, which
+`sha256sum -c` reads from inside the archive's folder. Nothing is signed. The manifest's SHA-256 is shown on the case's
+page, written in the record and said in a finding of the server's own (kind "case exported"), which leaves by the
+output where it is on: a manifest proves nothing to a reader who did not receive that digest by another road. An
+archive is at most 64 MiB, made within 120 seconds, two at once; past a bound nothing is given and the refusal is a line
+of the record. Only a closed case's archive is called final.
+
+`raqib2 verify ARCHIVE [--file ENDPOINT FILE]... [--digest SHA256]` checks an archive offline, on the standard library
+alone (it imports nothing of the server or the engine): the names against the manifest, each file's SHA-256, each
+line's digest, the findings' chain over the range, the record's lines and their links between neighbours, and, with an
+endpoint's own file, each run's chain value and each kept line among the lines its runs counted. It ends 0 where it
+agrees, 1 where it does not, 2 where it cannot be read. Measured (P5.2, on SQLite and PostgreSQL, a case at its
+bounds): the export's time and bytes, in docs/review/2026-12-08-P5.2-questions.md. Not measured: another system's own
+unzip; other databases; a case over millions of rows. Later: the agent's run kept with each line; an export by an API
+token; a second administrator for the heaviest exports.
+
 ## The output to Splunk (ADR-0011, with its Amendment A)
 
 An organisation's administrator sets, on the console's Output page, one output to a Splunk HTTP event collector of

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import five, span_form %}
+{% from "parts.html" import five, span_form, case_adding %}
 {% block body %}
 <p class="aside">{{ w.timeline_intro(endpoint_name) }} <a href="{{ endpoint_href }}">{{ w.TITLES["endpoint"] }}</a></p>
 <p class="aside">{{ w.TIMELINE_ON_THE_ENDPOINT }} {{ w.TIMELINE_RECORD_ALONE }} {{ w.TIMELINE_PERSON }}</p>
@@ -47,4 +47,5 @@
 <p class="notice calm">{{ w.TIMELINE_QUIET }}</p>
 {% endif %}
 {% endif %}
+{{ case_adding(adding, seat, w) }}
 {% endblock %}

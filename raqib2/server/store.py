@@ -26,7 +26,9 @@ service's start (NOTICES_SAID); an endpoint that never said it has no row, and i
 (ADR-0016 decisions 1 and 7, P5.1) adds one table and four indexes and changes nothing held: the five things read from
 each kept line by the engine's own form (EVENT_FIELDS, taken()) - written in the act that keeps the line, and for the
 lines held before filled at the step, tenant by tenant, in bounded batches - and the indexes the timeline and the
-search read by (SEVENTH_INDEXES). Each act on a group, a policy or an endpoint's group is a
+search read by (SEVENTH_INDEXES). Version 8 (ADR-0017 decision 1, P5.2) adds four tables and changes nothing held: a
+tenant's cases (CASES), the items each holds by their keys in the tenant (CASE_ITEMS), its notes (CASE_NOTES) and its
+acts, each by its line of the record (CASE_ACTS); a case is never deleted. Each act on a group, a policy or an endpoint's group is a
 line in the tenant's record and a finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
 where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
 read alone (endpoint_policy); a group not kept said by a finding (GROUP_LOST), never `all`'s; a judging ended at its
@@ -104,10 +106,11 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 7           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+VERSION = 8           # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
 #                       it said it told the person at the machine, in counts; 7: ADR-0016 decisions 1 and 7, the five
-#                       things read from each kept line, and the indexes of the timeline and the search)
+#                       things read from each kept line, and the indexes of the timeline and the search; 8: ADR-0017
+#                       decision 1, cases - their items, notes and acts)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
@@ -119,16 +122,19 @@ ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", 
          "groups", "members", "policies", "policy_said",   # ADR-0012: groups, an endpoint's, policies, what it said
          "places_said",   # ADR-0014 E-4: what an endpoint said of its protected places
          "notices_said",   # ADR-0015 decision 7: what it said it told its person, in counts
-         "event_fields")   # ADR-0016 decision 1: the five things read from each kept line, as held
+         "event_fields",   # ADR-0016 decision 1: the five things read from each kept line, as held
+         "cases", "case_items", "case_notes", "case_acts")   # ADR-0017 decision 1: cases, their items, notes and acts
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields": "seq", "record": "seq",
         "accounts": "key", "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
         "output_private": "tenant", "groups": "id", "members": "endpoint_key", "policies": ("group_id", "number"),
         "policy_said": "endpoint_key", "places_said": "endpoint_key",
-        "notices_said": "endpoint_key"}   # a tuple: paged by its columns
+        "notices_said": "endpoint_key", "cases": "number", "case_items": ("case_number", "kind", "ref"),
+        "case_notes": ("case_number", "n"), "case_acts": ("case_number", "n")}   # a tuple: paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
-         "policy_said", "places_said", "notices_said")   # A-4: row by row; events (and what was read from each,
+         "policy_said", "places_said", "notices_said",
+         "cases", "case_items", "case_notes", "case_acts")   # A-4: row by row; events (and what was read from each,
 #                                                          ADR-0016) by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
@@ -277,6 +283,22 @@ LINE_KINDS = event.KINDS   # decision 3: the kinds of a kept line searched (a li
 # A-2: the one written form of a time, in ASCII digits alone (event.TIME's \d takes the digits of every script): a
 # span's ends and an engine's own time are taken only in it
 TIME_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z\Z")
+# ADR-0017: a case and its export. Decision 1: a named set of one tenant's kept lines, server's findings and runs, with
+# notes; open, or closed and never opened again; never deleted. Decision 2: its bounds, and the most one adding names
+# of a kind - never more than a page's bounded sources gave (TIMELINE_MOST of each)
+CASE_OPEN, CASE_CLOSED = "open", "closed"
+CASE_LINES_MOST, CASE_FINDINGS_MOST, CASE_RUNS_MOST = 2000, 2000, 500
+CASE_BYTES_MOST = 48 * 1024 * 1024
+CASE_ADD_MOST = 2 * TIMELINE_MOST   # a timeline's findings and absences, a thousand of each, in one field
+CASE_KINDS = ("line", "finding", "run")
+NOTE_MOST = 4000         # decision 1: the bytes of a note, of UTF-8
+# the kinds of a case's acts, each one line of the record written in the act's own transaction
+CASE_ACT_KINDS = ("made", "added", "noted", "closed", "made from", "made anew", "exported", "refused")
+CASE_EXPORTED = "case exported"   # decision 3: the finding of the server's own that says an export's manifest's digest
+FINDING_KINDS += (CASE_EXPORTED,)
+FINDINGS_RANGE_MOST = BATCH_MOST   # decision 5: the links of the findings' chain over a case's range an archive holds
+IN_MOST = 500                 # the values of one IN of a bounded read
+CASE_PARTS = ("lines", "findings", "runs", "notes", "acts", "record")   # what case_part() reads of a case
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -701,11 +723,73 @@ SEVENTH_INDEXES = (
     Index("raqib2_runs_made", RUNS.c.tenant, RUNS.c.endpoint_key, RUNS.c.made),                       # and time
     Index("raqib2_record_who", RECORD.c.tenant, RECORD.c.who, RECORD.c.at))   # A-7: an account's lines of an hour
 
+CASES = Table(
+    "raqib2_cases", metadata,                            # ADR-0017 decision 1 (version 8): a tenant's case, never
+    Column("tenant", Unicode(32), nullable=False),       # deleted: it holds no evidence of its own
+    Column("number", BigInteger, nullable=False, autoincrement=False),   # 1, 2, ... within the tenant
+    Column("name", Unicode(NAME), nullable=False),
+    Column("state", Unicode(WORD), nullable=False),      # CASE_OPEN, or CASE_CLOSED: never opened again
+    Column("made", Unicode(TIME), nullable=False),
+    Column("maker", Unicode(NAME), nullable=False),
+    Column("closed", Unicode(TIME)),                     # when it was closed, and by whom (None: open)
+    Column("closer", Unicode(NAME)),
+    Column("source", BigInteger),                        # the closed case it was made anew from (None: none)
+    Column("lines", BigInteger, nullable=False),         # its items of each kind, counted (decision 2's bounds)
+    Column("findings", BigInteger, nullable=False),
+    Column("runs", BigInteger, nullable=False),
+    Column("size", BigInteger, nullable=False),          # the bytes of its kept lines, as kept
+    Column("notes", BigInteger, nullable=False),
+    Column("acts", BigInteger, nullable=False),
+    Column("exports", BigInteger, nullable=False),       # its exports made: the next one's number is one more
+    PrimaryKeyConstraint("tenant", "number", name="raqib2_cases_pk"))
+
+CASE_ITEMS = Table(
+    "raqib2_case_items", metadata,                       # decision 2: what a case holds, by its keys in the tenant
+    Column("tenant", Unicode(32), nullable=False),
+    Column("case_number", BigInteger, nullable=False, autoincrement=False),
+    Column("kind", Unicode(WORD), nullable=False),       # one of CASE_KINDS
+    Column("ref", Unicode(DIGEST + 1 + WORD), nullable=False),   # "%020d" of a seq; a run's endpoint_key, " ", its id
+    Column("seq", BigInteger),                           # a kept line's or a finding's seq (None: a run)
+    Column("endpoint_key", Unicode(DIGEST)),             # a run's endpoint, and its name (None: a line or a finding)
+    Column("endpoint", Unicode(NAME)),
+    Column("run", Unicode(WORD)),                        # a run's id (None: a line or a finding)
+    Column("size", BigInteger, nullable=False),          # a kept line's bytes as kept (0: a finding or a run)
+    Column("added", Unicode(TIME), nullable=False),
+    Column("adder", Unicode(NAME), nullable=False),
+    PrimaryKeyConstraint("tenant", "case_number", "kind", "ref", name="raqib2_case_items_pk"),
+    Index("raqib2_case_items_seq", "tenant", "case_number", "kind", "seq"))
+
+CASE_NOTES = Table(
+    "raqib2_case_notes", metadata,                       # decision 1: a note, added and never changed
+    Column("tenant", Unicode(32), nullable=False),
+    Column("case_number", BigInteger, nullable=False, autoincrement=False),
+    Column("n", BigInteger, nullable=False, autoincrement=False),   # 1, 2, ... within the case
+    Column("at", Unicode(TIME), nullable=False),
+    Column("who", Unicode(NAME), nullable=False),
+    Column("text", LONG_TEXT, nullable=False),           # at most NOTE_MOST bytes; shown as text
+    Column("digest", Unicode(DIGEST), nullable=False),   # the SHA-256 of its UTF-8 bytes, as its record line says it
+    PrimaryKeyConstraint("tenant", "case_number", "n", name="raqib2_case_notes_pk"))
+
+CASE_ACTS = Table(
+    "raqib2_case_acts", metadata,                        # decision 1: each act on a case, by its line of the record
+    Column("tenant", Unicode(32), nullable=False),
+    Column("case_number", BigInteger, nullable=False, autoincrement=False),
+    Column("n", BigInteger, nullable=False, autoincrement=False),   # 1, 2, ... within the case
+    Column("at", Unicode(TIME), nullable=False),
+    Column("who", Unicode(NAME), nullable=False),
+    Column("kind", Unicode(WORD), nullable=False),       # one of CASE_ACT_KINDS
+    Column("record_seq", BigInteger, nullable=False),    # its line of the tenant's administrators' record
+    Column("export", BigInteger),                        # an export's number, its manifest's SHA-256, its bytes
+    Column("digest", Unicode(DIGEST)),
+    Column("size", BigInteger),
+    PrimaryKeyConstraint("tenant", "case_number", "n", name="raqib2_case_acts_pk"))
+
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
           "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID,
-          "event_fields": EVENT_FIELDS}
+          "event_fields": EVENT_FIELDS, "cases": CASES, "case_items": CASE_ITEMS, "case_notes": CASE_NOTES,
+          "case_acts": CASE_ACTS}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name)   # the tables of no tenant, by intent (ADR-0008)
@@ -744,6 +828,19 @@ class Older(StoreError):
 
 class Stale(StoreError):
     """ADR-0012: a group's policy was made anew since the one a change was judged against: nothing was kept."""
+
+
+class Closed(StoreError):
+    """ADR-0017 decision 1: the case is closed - it takes nothing more and is not opened again; nothing was written."""
+
+
+class Bound(StoreError):
+    """ADR-0017 decision 2: an adding that would take a case past a bound (what: "lines", "findings", "runs" or
+    "size"; most: the bound): nothing of it was added."""
+
+    def __init__(self, what, most):
+        super().__init__("past the case's bound of %s (%d): nothing was added" % (what, most))
+        self.what, self.most = what, most
 
 
 def new_tenant_id():
@@ -956,6 +1053,16 @@ def _step_6(c):
 
 
 STEPS[6] = _step_6
+
+
+def _step_7(c):
+    """Version 7 to 8 (ADR-0017 decision 1): the tables of cases, their items, notes and acts, made; nothing held is
+    changed: a store held before holds no case."""
+    for table in (CASES, CASE_ITEMS, CASE_NOTES, CASE_ACTS):
+        table.create(c, checkfirst=True)
+
+
+STEPS[7] = _step_7
 
 
 def _fill(c):
@@ -1657,6 +1764,71 @@ def not_the_policys(why):
 
 def _bad_said():
     raise StoreError("said: a rule off is {rule, why, cut}")
+
+
+def _case_number(number):
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= BIGGEST:
+        raise StoreError("number: a case's number")
+    return number
+
+
+def _seqs(given, what):
+    """ADR-0017 decision 2: the seqs one adding names of a kind - each a seq, at most CASE_ADD_MOST; one named twice
+    is one."""
+    if not isinstance(given, (list, tuple)) or len(given) > CASE_ADD_MOST or any(
+            isinstance(q, bool) or not isinstance(q, int) or not 1 <= q <= BIGGEST for q in given):
+        raise StoreError("%s: at most %d seqs" % (what, CASE_ADD_MOST))
+    return list(dict.fromkeys(given))
+
+
+def _runs_named(given):
+    """ADR-0017 decision 2: the runs one adding names - (an endpoint's name, a run's id), at most CASE_ADD_MOST; one
+    named twice is one."""
+    if not isinstance(given, (list, tuple)) or len(given) > CASE_ADD_MOST or any(
+            not isinstance(r, (list, tuple)) or len(r) != 2 or not _printable(r[0], NAME)
+            or not isinstance(r[1], str) or not RUN_ID.match(r[1]) for r in given):
+        raise StoreError("runs: at most %d of (an endpoint's name, a run's id)" % CASE_ADD_MOST)
+    return list(dict.fromkeys((r[0], r[1]) for r in given))
+
+
+def _chunks(values):
+    values = list(values)
+    return [values[i:i + IN_MOST] for i in range(0, len(values), IN_MOST)]
+
+
+def _by_endpoint(runs):
+    got = {}
+    for name, run in runs:
+        got.setdefault(name_key(name), set()).add(run)
+    return got
+
+
+def _seq_ref(seq):
+    return "%020d" % seq
+
+
+def _run_ref(endpoint_key, run):
+    return "%s %s" % (endpoint_key, run)
+
+
+def _note_fits(text):
+    """ADR-0017 decision 1: a note - 1 to NOTE_MOST bytes of UTF-8, no control character but a tab and a line's end."""
+    try:
+        size = len(text.encode("utf-8")) if isinstance(text, str) else 0
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= NOTE_MOST and not any((ord(ch) < 32 and ch not in "\t\r\n") or ord(ch) == 127
+                                             for ch in text)
+
+
+def _finding_said(tenant, row):
+    """ADR-0017 decision 12: what a finding of the server's own said, made again from its row as _finding() made it -
+    the object its line holds, prev aside."""
+    said = {"tenant": tenant, "n": row["seq"], "at": row["at"], "kind": row["kind"]}
+    for word in ("endpoint", "heard", "beat", "detail"):
+        if row[word] is not None:
+            said[word] = row[word]
+    return said
 
 
 def _guarded(method):
@@ -4341,6 +4513,343 @@ class Store:
             if len(rows) < BATCH:
                 return problems
         return problems
+
+    @_guarded
+    def findings_check(self, tenant, after=0, limit=None):
+        """ADR-0017 decision 12: the problems of the tenant's server's own findings, as record_check() says the
+        record's: numbered from 1 without a gap, each prev the digest of the line before it (first on the first), each
+        digest its line's, each line its row's (_finding_said). after and limit bound it: the findings after the seq
+        given, at most limit (None: to the end), the first held to the digest of the finding numbered after. It proves
+        the chain agrees with itself; it does not prove that nobody who holds the database wrote it again whole."""
+        _tenant(tenant), _seq(after, "after")
+        if after is None or after < 0:
+            raise StoreError("after: a seq")
+        if limit is not None:
+            _limit(limit)
+        problems, seq, head, left = [], after, event.FIRST, limit
+        if after:
+            with self._read() as c:
+                head = c.execute(select(FINDINGS.c.digest).where(FINDINGS.c.tenant == tenant,
+                                                                 FINDINGS.c.seq == after)).scalar()
+            if head is None:
+                problems.append("finding %d: not there" % after)
+        while left is None or left > 0:
+            rows = self.findings(tenant, after=seq, limit=BATCH if left is None else min(BATCH, left))
+            for row in rows:
+                seq += 1
+                if row["seq"] != seq:
+                    problems.append("finding %d: numbered %d" % (seq, row["seq"]))
+                    seq = row["seq"]
+                if head is not None and row["prev"] != head:
+                    problems.append("finding %d: its prev is not the digest of the finding before it" % seq)
+                if row["line"] != event.line(event.chained(_finding_said(tenant, row), row["prev"])):
+                    problems.append("finding %d: its line is not its row's" % seq)
+                if row["digest"] != event.digest(row["line"]):
+                    problems.append("finding %d: its digest is not its line's" % seq)
+                head = row["digest"]
+            if left is not None:
+                left -= len(rows)
+            if len(rows) < BATCH:
+                return problems
+        return problems
+
+    # ADR-0017: a case and its export. Every read takes the tenant first, from the caller's seat alone, by keys within
+    # it (decision 8); each act is one line of the record, written in the act's own transaction (decision 1)
+
+    @staticmethod
+    def _case_row(c, tenant, number):
+        """The tenant's case of that number, or Unknown: a case of another tenant is answered as one not held."""
+        row = c.execute(select(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number)).first()
+        if row is None:
+            raise Unknown("no such case")
+        return row
+
+    def _case_act(self, c, tenant, number, who, what, at, kind, **more):
+        """One act on a case: its line of the record, and its row among the case's acts, which names that line."""
+        entry = self._record_entry(c, tenant, who, what, at)
+        n = c.execute(select(CASES.c.acts).where(CASES.c.tenant == tenant, CASES.c.number == number)).scalar() + 1
+        c.execute(insert(CASE_ACTS).values(tenant=tenant, case_number=number, n=n, at=at, who=who, kind=kind,
+                                           record_seq=entry["seq"], export=more.get("export"),
+                                           digest=more.get("digest"), size=more.get("size")))
+        c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(acts=n))
+        return entry
+
+    @staticmethod
+    def _case_put(c, tenant, name, at, who, source=None):
+        number = (c.execute(select(func.max(CASES.c.number)).where(CASES.c.tenant == tenant)).scalar() or 0) + 1
+        c.execute(insert(CASES).values(tenant=tenant, number=number, name=name, state=CASE_OPEN, made=at, maker=who,
+                                       closed=None, closer=None, source=source, lines=0, findings=0, runs=0, size=0,
+                                       notes=0, acts=0, exports=0))
+        return number
+
+    @_written
+    def case_make(self, tenant, name, at, who, said):
+        """ADR-0017 decision 1: a new open case of the tenant, of that name (a text of at most NAME bytes, no control
+        character), numbered after the tenant's last; its line of the record, said(number), in the same write.
+        Returns its number."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who")
+        if not _printable(name, NAME):
+            raise StoreError("name: a text of 1 to %d bytes, no control character" % NAME)
+        with self._write() as c:
+            self._lock(c, tenant)
+            number = self._case_put(c, tenant, name, at, who)
+            self._case_act(c, tenant, number, who, said(number), at, "made")
+            return number
+
+    @_written
+    def case_add(self, tenant, number, at, who, said, lines=(), findings=(), runs=()):
+        """ADR-0017 decision 2: add to the tenant's open case the kept lines and the server's findings of those seqs,
+        and the runs of those (endpoint's name, run's id) - at most CASE_ADD_MOST of each kind. A key the tenant does
+        not hold is Unknown, as a key of another tenant is: nothing added, nothing said of which. A thing the case holds
+        already is one item, and counted as such. Past a bound (CASE_LINES_MOST, CASE_FINDINGS_MOST, CASE_RUNS_MOST,
+        CASE_BYTES_MOST of lines) it is Bound and nothing is added; a closed case is Closed. Where anything is added,
+        its line of the record, said(counts), in the same write. Returns {lines, findings, runs: those added; again:
+        those held already; size: the bytes of the lines added}."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
+        lines, findings = _seqs(lines, "lines"), _seqs(findings, "findings")
+        runs = _runs_named(runs)
+        with self._write() as c:
+            self._lock(c, tenant)
+            case_ = self._case_row(c, tenant, number)
+            if case_.state != CASE_OPEN:
+                raise Closed("the case is closed: it takes nothing more")
+            mine = and_(CASE_ITEMS.c.tenant == tenant, CASE_ITEMS.c.case_number == number)
+            sizes, held_findings, held_runs = {}, set(), {}
+            for chunk in _chunks(lines):
+                sizes.update(c.execute(select(EVENTS.c.seq, func.length(EVENTS.c.line)).where(
+                    EVENTS.c.tenant == tenant, EVENTS.c.seq.in_(chunk))).all())
+            for chunk in _chunks(findings):
+                held_findings.update(c.execute(select(FINDINGS.c.seq).where(
+                    FINDINGS.c.tenant == tenant, FINDINGS.c.seq.in_(chunk))).scalars())
+            for key, ids in _by_endpoint(runs).items():
+                for chunk in _chunks(sorted(ids)):
+                    held_runs.update({(key, r): None for r in c.execute(select(RUNS.c.run).where(
+                        RUNS.c.tenant == tenant, RUNS.c.endpoint_key == key, RUNS.c.run.in_(chunk))).scalars()})
+            if len(sizes) != len(lines) or len(held_findings) != len(findings) or len(held_runs) != len(runs):
+                raise Unknown("a thing named is not held")
+            again = set()
+            for kind, refs in (("line", [_seq_ref(q) for q in lines]), ("finding", [_seq_ref(q) for q in findings]),
+                               ("run", [_run_ref(name_key(e), r) for e, r in runs])):
+                for chunk in _chunks(refs):
+                    again.update((kind, ref) for ref in c.execute(select(CASE_ITEMS.c.ref).where(
+                        mine, CASE_ITEMS.c.kind == kind, CASE_ITEMS.c.ref.in_(chunk))).scalars())
+            new_lines = [q for q in lines if ("line", _seq_ref(q)) not in again]
+            new_findings = [q for q in findings if ("finding", _seq_ref(q)) not in again]
+            new_runs = [(e, r) for e, r in runs if ("run", _run_ref(name_key(e), r)) not in again]
+            size = sum(int(sizes[q] or 0) for q in new_lines)
+            for what, held, more, most in (("lines", case_.lines, len(new_lines), CASE_LINES_MOST),
+                                           ("findings", case_.findings, len(new_findings), CASE_FINDINGS_MOST),
+                                           ("runs", case_.runs, len(new_runs), CASE_RUNS_MOST),
+                                           ("size", case_.size, size, CASE_BYTES_MOST)):
+                if held + more > most:
+                    raise Bound(what, most)
+            got = {"lines": len(new_lines), "findings": len(new_findings), "runs": len(new_runs), "again": len(again),
+                   "size": size}
+            rows = ([dict(kind="line", ref=_seq_ref(q), seq=q, endpoint_key=None, endpoint=None, run=None,
+                          size=int(sizes[q] or 0)) for q in new_lines] +
+                    [dict(kind="finding", ref=_seq_ref(q), seq=q, endpoint_key=None, endpoint=None, run=None, size=0)
+                     for q in new_findings] +
+                    [dict(kind="run", ref=_run_ref(name_key(e), r), seq=None, endpoint_key=name_key(e), endpoint=e,
+                          run=r, size=0) for e, r in new_runs])
+            if not rows:
+                return got
+            c.execute(insert(CASE_ITEMS), [dict(row, tenant=tenant, case_number=number, added=at, adder=who)
+                                           for row in rows])
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(
+                lines=CASES.c.lines + len(new_lines), findings=CASES.c.findings + len(new_findings),
+                runs=CASES.c.runs + len(new_runs), size=CASES.c.size + size))
+            self._case_act(c, tenant, number, who, said(got), at, "added")
+            return got
+
+    @_written
+    def case_note(self, tenant, number, text, at, who, said):
+        """ADR-0017 decision 1: a note added to the tenant's open case - a text of 1 to NOTE_MOST bytes of UTF-8, no
+        control character but a tab and a line's end - with who and when, never changed; its line of the record,
+        said(n, digest) (its number and the SHA-256 of its bytes: never its words), in the same write. Returns n."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
+        if not _note_fits(text):
+            raise StoreError("note: a text of 1 to %d bytes, no control character but a tab and a line's end"
+                             % NOTE_MOST)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        with self._write() as c:
+            self._lock(c, tenant)
+            case_ = self._case_row(c, tenant, number)
+            if case_.state != CASE_OPEN:
+                raise Closed("the case is closed: it takes nothing more")
+            n = case_.notes + 1
+            c.execute(insert(CASE_NOTES).values(tenant=tenant, case_number=number, n=n, at=at, who=who, text=text,
+                                                digest=digest))
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(notes=n))
+            self._case_act(c, tenant, number, who, said(n, digest), at, "noted")
+            return n
+
+    @_written
+    def case_close(self, tenant, number, at, who, what):
+        """ADR-0017 decision 1: the tenant's open case closed - it takes nothing more and is never opened again; its
+        line of the record, what, in the same write."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        with self._write() as c:
+            self._lock(c, tenant)
+            if self._case_row(c, tenant, number).state != CASE_OPEN:
+                raise Closed("the case is closed already")
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(
+                state=CASE_CLOSED, closed=at, closer=who))
+            self._case_act(c, tenant, number, who, what, at, "closed")
+
+    @_written
+    def case_anew(self, tenant, number, name, at, who, said):
+        """ADR-0017 decision 1: a new open case made from the tenant's closed case, with its items (not its notes),
+        as an act of its own: one line of the record, said(new number), an act of both cases. Returns the new
+        number."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
+        if not _printable(name, NAME):
+            raise StoreError("name: a text of 1 to %d bytes, no control character" % NAME)
+        with self._write() as c:
+            self._lock(c, tenant)
+            old = self._case_row(c, tenant, number)
+            if old.state != CASE_CLOSED:
+                raise StoreError("a case is made anew only from a closed one")
+            new = self._case_put(c, tenant, name, at, who, source=number)
+            after = None
+            while True:   # the items, in bounded batches (a case holds at most the bounds' sum)
+                where = [CASE_ITEMS.c.tenant == tenant, CASE_ITEMS.c.case_number == number]
+                if after is not None:
+                    where.append(_past([CASE_ITEMS.c.kind, CASE_ITEMS.c.ref], after))
+                rows = [dict(r._mapping) for r in c.execute(select(CASE_ITEMS).where(*where).order_by(
+                    CASE_ITEMS.c.kind, CASE_ITEMS.c.ref).limit(BATCH))]
+                if rows:
+                    c.execute(insert(CASE_ITEMS), [dict(r, case_number=new, added=at, adder=who) for r in rows])
+                    after = (rows[-1]["kind"], rows[-1]["ref"])
+                if len(rows) < BATCH:
+                    break
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == new).values(
+                lines=old.lines, findings=old.findings, runs=old.runs, size=old.size))
+            entry = self._case_act(c, tenant, new, who, said(new), at, "made from")
+            n = old.acts + 1
+            c.execute(insert(CASE_ACTS).values(tenant=tenant, case_number=number, n=n, at=at, who=who,
+                                               kind="made anew", record_seq=entry["seq"]))
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(acts=n))
+            return new
+
+    @_written
+    def case_exported(self, tenant, number, export, at, who, what, detail, digest, size):
+        """ADR-0017 decisions 3, 7: an export of the tenant's case made - its number (the case's exports and one: an
+        export made at the same moment as another is a Conflict, nothing written), its line of the record (what: who,
+        the case, the counts, the bytes and the manifest's digest - never a line's content), a finding of the server's
+        own that says it (CASE_EXPORTED, detail: it leaves by the output where it is on), and its act with the
+        manifest's SHA-256 and the archive's bytes, in one write. Returns the record's entry."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number), _case_number(export)
+        if not isinstance(digest, str) or not SHA256.match(digest):
+            raise StoreError("digest: the manifest's SHA-256")
+        if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= BIGGEST:
+            raise StoreError("size: the archive's bytes")
+        for text in (what, detail):
+            if not isinstance(text, str) or not text:
+                raise StoreError("what, detail: texts")
+        if len(detail.encode("utf-8")) > REASON:
+            detail = detail.encode("utf-8")[:REASON - len(CUT)].decode("utf-8", "ignore") + CUT
+        with self._write() as c:
+            self._lock(c, tenant)
+            if self._case_row(c, tenant, number).exports + 1 != export:
+                raise Conflict("another export of the case was made at the same moment: nothing of this one was "
+                               "written - ask again")
+            entry = self._case_act(c, tenant, number, who, what, at, "exported", export=export, digest=digest,
+                                   size=size)
+            self._finding(c, tenant, CASE_EXPORTED, None, at, detail=detail, alarm=0)
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(exports=export))
+            return entry
+
+    @_written
+    def case_refused(self, tenant, number, at, who, what):
+        """ADR-0017 decision 5: an export refused at a bound - its line of the record and its act, in one write: an
+        archive is never cut in silence."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        with self._write() as c:
+            self._lock(c, tenant)
+            self._case_row(c, tenant, number)
+            return self._case_act(c, tenant, number, who, what, at, "refused")
+
+    @_guarded
+    def case(self, tenant, number):
+        """ADR-0017: the tenant's case of that number, or None: not held (a case of another tenant is not held)."""
+        _tenant(tenant), _case_number(number)
+        with self._read() as c:
+            row = c.execute(select(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def cases(self, tenant, before=None, limit=BATCH, state=None):
+        """ADR-0017: the tenant's cases, newest first, before the number given (None: from the newest), at most limit;
+        of one state where it is given."""
+        _tenant(tenant), _limit(limit), _seq(before, "before")
+        if state is not None and state not in (CASE_OPEN, CASE_CLOSED):
+            raise StoreError("state: %s or %s" % (CASE_OPEN, CASE_CLOSED))
+        where = [CASES.c.tenant == tenant]
+        if before is not None:
+            where.append(CASES.c.number < before)
+        if state is not None:
+            where.append(CASES.c.state == state)
+        with self._read() as c:
+            return [dict(r._mapping) for r in c.execute(select(CASES).where(*where).order_by(CASES.c.number.desc())
+                                                        .limit(limit))]
+
+    @_guarded
+    def case_part(self, tenant, number, part, after=None, limit=BATCH):
+        """ADR-0017 decisions 3, 8: one part of the tenant's case, in its order, after the key given (None: from the
+        first), at most limit - every read by keys within the tenant: lines (each kept line's row with its bytes and
+        its item's added and adder, by seq), findings (each finding's row with its item's, by seq), runs (each run's
+        count, made, whole and chain - None: not kept - with the endpoint's name, by its item's ref), notes and acts
+        (by n), record (the record's lines of the case's acts, by seq). [] where the tenant holds no such case."""
+        _tenant(tenant), _case_number(number), _limit(limit)
+        if part not in CASE_PARTS:
+            raise StoreError("part: one of %s" % ", ".join(CASE_PARTS))
+        if after is not None and part != "runs":
+            _seq(after, "after")
+        elif after is not None and not (isinstance(after, str) and len(after) <= DIGEST + 1 + WORD):
+            raise StoreError("after: an item's ref")
+        mine = [CASE_ITEMS.c.tenant == tenant, CASE_ITEMS.c.case_number == number]
+        items = (CASE_ITEMS.c.added, CASE_ITEMS.c.adder)
+        if part == "lines":
+            query = (select(EVENTS, *items).select_from(CASE_ITEMS.join(EVENTS, and_(
+                EVENTS.c.tenant == CASE_ITEMS.c.tenant, EVENTS.c.seq == CASE_ITEMS.c.seq)))
+                .where(*mine, CASE_ITEMS.c.kind == "line", *([CASE_ITEMS.c.seq > after] if after is not None else []))
+                .order_by(CASE_ITEMS.c.seq))
+        elif part == "findings":
+            query = (select(FINDINGS, *items).select_from(CASE_ITEMS.join(FINDINGS, and_(
+                FINDINGS.c.tenant == CASE_ITEMS.c.tenant, FINDINGS.c.seq == CASE_ITEMS.c.seq)))
+                .where(*mine, CASE_ITEMS.c.kind == "finding", *([CASE_ITEMS.c.seq > after] if after is not None
+                                                                else []))
+                .order_by(CASE_ITEMS.c.seq))
+        elif part == "runs":
+            joined = CASE_ITEMS.join(RUNS, and_(RUNS.c.tenant == CASE_ITEMS.c.tenant,
+                                                RUNS.c.endpoint_key == CASE_ITEMS.c.endpoint_key,
+                                                RUNS.c.run == CASE_ITEMS.c.run)).outerjoin(RUN_VALUES, and_(
+                RUN_VALUES.c.tenant == RUNS.c.tenant, RUN_VALUES.c.endpoint_key == RUNS.c.endpoint_key,
+                RUN_VALUES.c.run == RUNS.c.run))
+            query = (select(CASE_ITEMS.c.ref, CASE_ITEMS.c.endpoint, RUNS.c.run, RUNS.c.count, RUNS.c.made,
+                            RUN_VALUES.c.whole, RUN_VALUES.c.chain, *items).select_from(joined)
+                     .where(*mine, CASE_ITEMS.c.kind == "run", *([CASE_ITEMS.c.ref > after] if after is not None
+                                                                 else []))
+                     .order_by(CASE_ITEMS.c.ref))
+        elif part in ("notes", "acts"):
+            table = CASE_NOTES if part == "notes" else CASE_ACTS
+            query = (select(table).where(table.c.tenant == tenant, table.c.case_number == number,
+                                         *([table.c.n > after] if after is not None else [])).order_by(table.c.n))
+        else:
+            query = (select(RECORD).select_from(CASE_ACTS.join(RECORD, and_(RECORD.c.tenant == CASE_ACTS.c.tenant,
+                                                                           RECORD.c.seq == CASE_ACTS.c.record_seq)))
+                     .where(CASE_ACTS.c.tenant == tenant, CASE_ACTS.c.case_number == number,
+                            *([RECORD.c.seq > after] if after is not None else [])).order_by(RECORD.c.seq))
+        with self._read() as c:
+            rows = [dict(r._mapping) for r in c.execute(query.limit(limit))]
+        for row in rows:
+            if part == "lines":
+                row["line"] = bytes(row["line"])
+        return rows
 
     # accounts (ADR-0003 decision 4)
 

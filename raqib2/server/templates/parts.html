@@ -66,3 +66,24 @@
 <label>{{ w.SPAN_SINCE }} <input name="since" value="{{ since }}" maxlength="40" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SPAN_UNTIL }} <input name="until" value="{{ until }}" maxlength="40" autocomplete="off" spellcheck="false"></label>
 {% endmacro %}
+{% macro case_adding(adding, seat, w) %}
+{% if adding and adding.kinds %}
+<section class="adding">
+<h2>{{ w.CASE_ADD }}</h2>
+{% if adding.cases %}
+<p class="aside">{{ w.CASE_ADD_SHOWN }} {{ w.CASE_BOUNDS }}</p>
+{% for kind, label, numbers in adding.kinds %}
+<form method="post" action="/case/add" class="adding">
+<input type="hidden" name="form" value="{{ seat.form }}">
+{% if adding.endpoint and kind == "runs" %}<input type="hidden" name="endpoint" value="{{ adding.endpoint }}">{% endif %}
+<label>{{ w.CASE_ADD_CASE }} <select name="case">{% for c in adding.cases %}<option value="{{ c.number }}">{{ c.number }} - {{ c.name }}</option>{% endfor %}</select></label>
+<label>{{ label }} <textarea name="{{ kind }}" rows="2" spellcheck="false">{{ numbers }}</textarea></label>
+<button type="submit">{{ w.CASE_ADD_DO }}</button>
+</form>
+{% endfor %}
+{% else %}
+<p class="notice calm">{{ w.CASE_ADD_NONE_OPEN }} <a href="/cases">{{ w.TITLES["cases"] }}</a></p>
+{% endif %}
+</section>
+{% endif %}
+{% endmacro %}

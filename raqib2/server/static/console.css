@@ -216,6 +216,9 @@ main { padding: 1rem 1.25rem 2rem; }
 /* ADR-0016: an endpoint's clock that ran back; the server's own absence (a blind time of every endpoint) */
 .state-jump { color: var(--never); background: var(--never-bg); }
 .state-absent { color: var(--silent); background: var(--silent-bg); }
+.state-open { color: var(--active); background: var(--active-bg); }
+.state-closed { color: var(--never); background: var(--never-bg); }
+pre.text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25rem 0 0.75rem; }
 .span label, .searched label { display: inline-block; margin-right: 0.8em; }
 
 .sev { font-family: var(--mono); font-size: 0.85em; font-weight: 600; text-transform: uppercase; }
