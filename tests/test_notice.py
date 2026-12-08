@@ -658,3 +658,92 @@ def test_a8_the_pipe_is_made_first_of_ours_owned_by_the_system_its_list_given_an
     assert made["mode"] == 0x3 | 0x40000000   # a following instance of ours: no first flag
     assert calls.opened(notice.PIPE_NAME, time.monotonic() + 1) == 0x77
     assert made["open_rights"] == 0x0012008B and made["open_flags"] == 0x40000000 | 0x00110000 and made["share"] == 0
+
+
+class Icon:
+    """Stands in for the engine's tray: its start's answer, its tips and its stop recorded; its menu read as the tray's
+    thread reads it."""
+
+    def __init__(self, on_action, menu, tip, why=None):
+        self.on_action, self.menu, self.tips, self.why, self.stopped, self.holes = on_action, menu, [tip], why, 0, []
+
+    def start(self):
+        return self.why
+
+    def set_tip(self, text):
+        self.tips.append(text)
+
+    def stop(self):
+        self.stopped += 1
+
+
+def test_p46_c4_on_windows_the_kept_command_shows_the_icon_its_tip_the_state_its_menu_the_last_notices_and_an_end(
+        tmp_path):
+    from raqib import tray
+    m = answered(tmp_path)
+    made, out = [], io.StringIO()
+
+    def icon(on_action, menu, tip):
+        made.append(Icon(on_action, menu, tip))
+        return made[-1]
+    looked = []
+
+    def sleep(_s):   # the person ends it from the menu after the second look
+        looked.append(1)
+        if len(looked) == 2:
+            made[0].on_action(tray.menu_action(notice.ICON_END, {notice.ICON_END: "quit"}))
+    app = notice.App(out=out, home=str(tmp_path / "person"), asker=Service(m), notifier=Notifier(), sleep=sleep,
+                     system="nt", icon=icon)
+    assert app.kept() == notice.ANSWERED and len(looked) == 2   # ended at once, no third look
+    (shown,) = made
+    assert shown.tips == ["Raqib 2: looking", "Raqib 2: the service runs; 2 notice(s) since this began"]
+    assert shown.stopped == 1 and all(len(t) <= notice.TIP_MOST for t in shown.tips)
+    entries = tray.given_entries(shown.menu())
+    assert entries[0][1].startswith("the service runs since") and (0, "shown here: every finding") in entries
+    assert (0, "the engine's watch: running") in entries
+    assert [e for e in entries if e[1].startswith("notice ")] == [(0, l[1]) for l in entries if l[1].startswith(
+        "notice ")] and len([e for e in entries if e[1].startswith("notice ")]) == 2
+    assert entries[-1] == (notice.ICON_END, "End this command (nothing starts it again before your next sign-in)")
+    said = out.getvalue()
+    assert "its icon is in this session's tray" in said and "ended from its icon's menu" in said
+    assert said.rstrip().endswith(notice.ENDED_WORDS)
+
+
+def test_p46_c4_under_none_the_icon_says_the_fixed_line_no_tray_is_said_and_linux_has_no_icon(tmp_path):
+    m = answered(tmp_path)
+    made, out = [], io.StringIO()
+    app = notice.App(out=out, home=str(tmp_path / "person"), sleep=lambda s: None, system="nt", notifier=Notifier(),
+                     asker=Service(m, setting={"level": "none", "places_always": False}),
+                     icon=lambda a, menu, tip: made.append(Icon(a, menu, tip)) or made[-1])
+    app.kept(looks=1)
+    assert made[0].tips[-1] == "Raqib 2: " + notice.NOT_SHOWN   # no hidden mode: the icon is there and says it
+    assert (0, notice.NOT_SHOWN) in made[0].menu() and not [e for e in made[0].menu() if e and str(e[1]).startswith(
+        "notice ")]
+    out = io.StringIO()
+    notice.App(out=out, home=str(tmp_path / "person"), sleep=lambda s: None, system="nt", notifier=Notifier(),
+               asker=Service(m), icon=lambda a, menu, tip: Icon(a, menu, tip, why="Shell_NotifyIconW failed")).kept(1)
+    assert "no icon: this session gives no tray (Shell_NotifyIconW failed); this command goes on without one" in \
+        out.getvalue() and out.getvalue().count("notice ") >= 2   # it goes on
+    out = io.StringIO()
+    notice.App(out=out, home=str(tmp_path / "person"), sleep=lambda s: None, system="nt", notifier=Notifier(),
+               asker=Service(m), icon=lambda a, menu, tip: 1 / 0).kept(1)
+    assert "no icon: this session gives no tray (the engine's tray could not be made (ZeroDivisionError))" in \
+        out.getvalue()
+    out = io.StringIO()
+    notice.App(out=out, home=str(tmp_path / "person"), sleep=lambda s: None, system="posix", notifier=Notifier(),
+               asker=Service(m), icon=lambda *a: pytest.fail("no icon is made off Windows")).kept(1)
+    assert "no icon: there is none on Linux in this number - no one way serves the desktops" in out.getvalue()
+    stand = Service(m)
+    stand.fail = notice.NotAnswered("there is no pipe")
+    made = []
+    notice.App(out=io.StringIO(), home=str(tmp_path / "person"), sleep=lambda s: None, system="nt",
+               notifier=Notifier(), asker=stand, icon=lambda a, menu, tip: made.append(Icon(a, menu, tip)) or
+               made[-1]).kept(1)
+    assert made[0].tips[-1].startswith("Raqib 2: NOT ANSWERED") and "NOT ANSWERED" in made[0].menu()[0][1]
+
+
+def test_p46_c3_with_no_output_of_its_own_the_app_says_nothing_and_runs(tmp_path, monkeypatch):
+    """The interpreter without a console window gives the app no output (sys.stdout is None): it runs all the same."""
+    monkeypatch.setattr(sys, "stdout", None)
+    app = notice.App(home=str(tmp_path / "person"), asker=Service(answered(tmp_path)))
+    assert app.once() == notice.ANSWERED

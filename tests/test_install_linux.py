@@ -24,7 +24,7 @@ import sys
 
 import pytest
 
-from raqib2 import agent, bundle
+from raqib2 import agent, bundle, cli
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGING = os.path.join(ROOT, "packaging", "linux")
@@ -858,8 +858,17 @@ def test_the_whole_install_with_a_python_of_the_system_s_own_that_is_root_s_its_
     status = subprocess.run([python, "-I", "-m", "raqib2.cli", "agent", "status", "--home", home],
                             capture_output=True, text=True, timeout=60)
     assert status.returncode == 2 and "not enrolled" in status.stdout
+    # ADR-0015 C-3: the entry's command, as written, is the installed agent's own status command (asked for its help)
+    exec_line = [line for line in (root / "etc" / "xdg" / "autostart" / "raqib2-status.desktop").read_text().splitlines()
+                 if line.startswith("Exec=")]
+    words = exec_line[0][len("Exec="):].split()
+    assert words[0] == "/opt/raqib2/agent/bin/python" and words[1:] == ["-I", "-m", "raqib2.cli", "status", "--keep"]
+    helped = subprocess.run([str(root) + words[0]] + words[1:] + ["--help"], capture_output=True, text=True,
+                            timeout=60)
+    assert helped.returncode == 0 and "--keep" in helped.stdout, helped.stderr
     purged = run("uninstall.sh", "agent", "--purge")
     assert purged.returncode == 0, purged.stderr
+    assert "removed: the start at sign-in" in purged.stdout   # ADR-0015 C-3
     left = sorted(os.path.relpath(os.path.join(base, n), str(root)) for base, dirs, names in os.walk(str(root))
                   for n in dirs + names)
     assert not [path for path in left if "raqib2" in path], left
@@ -1507,3 +1516,92 @@ def test_install_server_refuses_in_words_a_glibc_older_than_2_34(fx, libc, words
     assert not fx.at("etc", "raqib2", "install-server").exists() and not fx.at("opt", "raqib2").exists()
     fx.libc.write_text("glibc 2.34\n")
     assert server(fx).returncode == 0
+
+
+ENTRY = ("etc", "xdg", "autostart", "raqib2-status.desktop")
+EXEC = "Exec=/opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep"
+
+
+def test_c3_the_agent_s_install_writes_the_start_at_sign_in_says_it_and_uninstall_takes_it_away(fx):
+    """ADR-0015 C-3, read as the installers' tests read the unit: one desktop entry in the system's own autostart
+    folder, root's and written by no other, that starts `raqib2 status --keep` as the person; said by the install;
+    taken away by the uninstall and said, or said not there."""
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    entry = fx.at(*ENTRY)
+    lines = entry.read_text().splitlines()
+    assert mode(entry) == 0o644 and mode(entry.parent) == 0o755 and lines[0].startswith("# raqib2-install/1 agent")
+    assert lines[lines.index("[Desktop Entry]"):] == ["[Desktop Entry]", "Type=Application", "Name=Raqib 2 status",
+                                                      "Comment=What the endpoint's service found on this machine for "
+                                                      "you (raqib2 status --keep)", EXEC, "Terminal=false"]
+    assert cli.parser().parse_args(EXEC.split(" -m raqib2.cli ")[1].split()).keep   # the app's own words
+    assert "wrote /etc/xdg/autostart/raqib2-status.desktop" in fx.at("etc", "raqib2", "install-agent").read_text()
+    said = [line for line in done.stdout.splitlines() if "the start at sign-in" in line]
+    assert len(said) == 1 and str(entry) in said[0] and "(0644, root's)" in said[0]
+    for words in ("a person can end it, and nothing brings it back before their next sign-in",
+                  "there is no icon on Linux in this number (no one way serves the desktops)", "--no-autostart"):
+        assert words in said[0], words
+    again = fx.run("install-agent.sh", "--server", "https://console.example", "--later")   # a run again: the entry of ours rewritten, the same
+    assert again.returncode == 0, again.stderr
+    assert entry.read_text().splitlines() == lines
+    gone = fx.run("uninstall.sh", "agent")
+    assert gone.returncode == 0, gone.stderr
+    assert not entry.exists() and entry.parent.is_dir()   # the system's folder stays
+    assert ("removed: the start at sign-in, %s: nothing starts `raqib2 status --keep` at the next sign-in; a status "
+            "command a person runs now goes on until it is ended or its person signs out" % entry) in gone.stdout
+    assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    entry.unlink()   # taken away by another hand: the uninstall says it was not there
+    gone = fx.run("uninstall.sh", "agent", "--purge")
+    assert gone.returncode == 0 and "the start at sign-in, %s: not there (nothing to take away)" % entry in gone.stdout
+
+
+def test_c3_no_autostart_leaves_it_out_and_takes_away_one_an_earlier_install_of_ours_wrote(fx):
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later", "--no-autostart")
+    assert done.returncode == 0, done.stderr
+    assert not fx.at(*ENTRY).exists() and not fx.at("etc", "xdg").exists()
+    assert ("the start at sign-in: left out (--no-autostart): nothing starts `raqib2 status --keep` at sign-in; a "
+            "person may run it: /opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep") in done.stdout
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0 and fx.at(*ENTRY).is_file()
+    left = fx.run("install-agent.sh", "--server", "https://console.example", "--later", "--no-autostart")
+    assert left.returncode == 0 and not fx.at(*ENTRY).exists()
+    assert "the entry an earlier install of ours wrote, %s, is removed (--no-autostart)" % fx.at(*ENTRY) in left.stdout
+    assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
+    gone = fx.run("uninstall.sh", "agent")
+    assert gone.returncode == 0 and "the start at sign-in: none was written by an install of ours" in gone.stdout
+
+
+@pytest.mark.parametrize("how", ["not ours", "not named", "a link", "folder open"])
+def test_c3_an_entry_not_ours_or_a_folder_others_may_write_is_refused_and_nothing_is_touched(fx, how):
+    entry = fx.at(*ENTRY)
+    if how == "not named":   # an entry with our mark that no install of ours named
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        text = entry.read_text()
+        mark = fx.at("etc", "raqib2", "install-agent")
+        mark.write_text(mark.read_text().replace("wrote /etc/xdg/autostart/raqib2-status.desktop\n", ""))
+    else:
+        entry.parent.mkdir(parents=True)
+        if how == "a link":
+            os.symlink("/etc/hostname", str(entry))
+        elif how == "not ours":
+            entry.write_text("[Desktop Entry]\nType=Application\nExec=someone-else\n")
+        else:
+            os.chmod(str(entry.parent), 0o777)
+        text = None if how == "a link" else entry.read_text() if entry.exists() else None
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 2, done.stdout
+    assert {"not ours": "is there and is not ours", "a link": "is there and is not ours", "not named":
+            "is not named in", "folder open": "can be written by others than root"}[how] in done.stderr, done.stderr
+    if how == "a link":
+        assert os.path.islink(str(entry))
+    elif text is not None:
+        assert entry.read_text() == text
+
+
+def test_c3_uninstall_touches_no_entry_that_is_not_ours(fx):
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    entry = fx.at(*ENTRY)
+    entry.write_text("[Desktop Entry]\nExec=someone-else\n")
+    done = fx.run("uninstall.sh", "agent", "--purge")
+    assert done.returncode == 2 and "is not ours (its first line is not our mark): nothing is touched" in done.stderr
+    assert entry.read_text() == "[Desktop Entry]\nExec=someone-else\n" and fx.at("opt", "raqib2", "agent").is_dir()

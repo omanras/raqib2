@@ -29,6 +29,7 @@ R5 = "P4.4 (ADR-0014 C-9, H-0): "   # the fifth count's: one vocabulary of what 
 R5b = "P4.4b (ADR-0014 I): "   # its fixes, in the same count
 R6 = "P4.5 (ADR-0015 decision 1): "   # the sixth count's: whose each tree is, kept on the machine alone
 R6b = "P4.5b (ADR-0015 A): "   # its fixes, in the same count
+R7 = "P4.6 (ADR-0015 C): "   # the seventh count's: the reaches' rules on the watch's own feed; the asking; the tray
 # The files of the base this repository has changed, each with the ADR that names the change.
 CHANGED = {
     "engine/raqib/__init__.py": "ADR-0006 decision 3: the version says the base and this repository's count",
@@ -47,7 +48,12 @@ CHANGED = {
                             " process read once by the system's own word (raqib/owner.py), kept in the watch's own home"
                             " (owners.json) and in nothing it writes or says, a file not written said by its kind; " + R6b + "G-1: an asking"
                             " that stays said once for its reason and its repeats counted, said at the end; G-2: by"
-                            " its kind, never an owner's number; A-8: the owners' words as the code does",
+                            " its kind, never an owner's number; A-8: the owners' words as the code does; " + R7 +
+                            "C-1: the rules of a protected place's reach judge the watch's own feed of reaches alone, a"
+                            " line of a tree's own feed they would match counted and said in a note, never a finding;"
+                            " C-2: the count of an asking's repeats in the watch's state",
+    "engine/raqib/tray.py": R7 + "C-4: a menu of the tray's owner's own - lines said (grayed), a separator, its items"
+    " and actions, made safe to show - and a left click that opens it; the engine's own menu as before",
     "engine/raqib/cli.py": "ADR-0006 decision 4: the watch's flag of the bound, --record-most",
     "engine/raqib/event.py": "ADR-0006 decision 3 and B-4: the version of this build read as its base's numbers",
     "engine/tests/fixtures/rules/generate.py": R + "the two rules' fixtures written by the generator; " + R4 +
@@ -81,6 +87,7 @@ ADDED = {
     "engine/ALLOWED": "A-1: the allowance, written at the bringing",
     "engine/LEFT": "A-3, C-2: the engine's tests not brought, and those not run, each with its reason",
     "engine/tests/test_record_bound.py": "decision 4 and B-5: the bound tested in the engine's own run",
+    "engine/tests/test_reach_own_feed.py": R7 + "C-1 both sides, C-2's count in the state, C-4's menu of the owner's own",
     "engine/raqib/protected.py": R + "the protected places: the helper, its client, the placing, the lines; " + R3 +
     "the places' form of Windows, a start that is a UTC time placed, the line's program and time from a Windows reach"
     "; P4.2b (C-10): a record with no beginning heard and a member with no start not believed, an answer not of its"
@@ -216,6 +223,28 @@ HISTORY = [
      "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
     {"engine/raqib/__init__.py": "0db19a189ed9ba7f32fce23b8efd497be4564c0ca9c35052b89f9e31ccbe4b0d",
      "engine/raqib/host.py": "0c902309a59783f61c1f7da0c09a92eaf602d12e8d1e9b53f3f3293d269a5f76",
+     "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
+     "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",
+     "engine/tests/fixtures/rules/generate.py": "1ad60f8bf80d765873ee76c317b78f0330be3dc43a48a5c4a5ad588310e7ad30",
+     "engine/raqib/rules/catalog/PERSIST-AUTOSTART.yaml": "b234e5830336e5c1ab395b8423a5930b02455c42af386cc7e0b874467002c79b",
+     "engine/tests/test_behaviour_rules.py": "2b9467fba758bf70b8ffa0d043f090b533b1d670d48479f5a091699dabfcc383",
+     "engine/tests/test_event.py": "1fb20f35a7afa49841ca6dbee7f77a4b81ee6bcd137c4b16f05ecaeaabc44c06",
+     "engine/tests/test_field_run.py": "73e4ac0f576a313d5b7ed0662ab70073c59af0ebce1c21e351e83a6273d14066",
+     "engine/tests/test_libraries.py": "70938e69ea65c27db3cb7d98a2e1dde466592264ba1d57e63a0005e321eecae2",
+     "engine/tests/test_own_env.py": "8d995118096d2486c1fbdf38bc920d959be6346f158c67f8089c685d4977435b",
+     "engine/tests/test_host.py": "89e3628c64e2b5afaba72713c4e6a4bf0c8dd25b23c4495d7294e782a6046f9f",
+     "engine/raqib/procevents.py": "e99017f7e9bd2025208ae3e03b57b24b0333df51504bc1010322db57b372c4fc",
+     "engine/tests/test_procevents_helper.py": "9ff1d3bc2298f95fd41e834296d9088f044977ad2e9777bfef37e38e85d0b9f0",
+     "engine/tests/test_winservice.py": "ef33c1efb8e854be2184dc08b6f8220a2fa7f05d1dfc1b3da3f34c1a905e670f",
+     "engine/tests/test_procevents.py": "b036d12c1fd929b6df28f13349f3e29ac98905fc70384426156bff63222960ea",
+     "engine/tests/test_report.py": "b3f4c5de05943cdd23fd8637b8011ac58597df56a8820324c17d53932c03e951",
+     "engine/tests/test_rules.py": "2ca8ad097dfb799e1433ce79361dacd3eb0f848a7291e0a3d246cfb407a07d12",
+     "engine/tests/test_thresholds.py": "3dae48d5c61117003acc075529885bdd35f0174c0d361268444e937ea6f2d59e",
+     "engine/README.md": "e0ef949f1343d36602fc9ace6e91e034e255355b99496b7d33cfe08727a01eb8",
+     "engine/tests/test_readme_top.py": "fc5992835eec43f5028fa8f1845b23af842109df9ed59104dfde88fe58eea581"},
+    {"engine/raqib/__init__.py": "c82c4140bb13f4057d383577a5a7b9b764d1d0bdc10770fc80e53524c405e8a5",
+     "engine/raqib/host.py": "38aef31d6573b96872e9913ccae087997b98f832ea41d073a00b87649de64db4",
+     "engine/raqib/tray.py": "1ce3b9bf2c342d39bb6d734e770a008b3f7c0db45f532d9cb71c73efca4ef390",
      "engine/raqib/cli.py": "d390a07d39afdeb2bb9cb905bdd0b7a98ef8b2984b4b9fc0d33a9fcd62988af0",
      "engine/raqib/event.py": "402324cc6e4c9ed1f50d9c076b991da37727e5c8f7eebefb2183b9ae30f83213",
      "engine/tests/fixtures/rules/generate.py": "1ad60f8bf80d765873ee76c317b78f0330be3dc43a48a5c4a5ad588310e7ad30",
@@ -379,7 +408,7 @@ def test_b7_the_count_in_the_version_moves_with_the_digests_of_the_changed_files
 
 def test_the_engine_imported_is_the_tree_s_and_its_version_says_the_base_and_the_count():
     assert os.path.dirname(os.path.abspath(raqib.__file__)) == os.path.join(ENGINE, "raqib")
-    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.6"
+    assert raqib.__version__ == engine.VERSION == "0.19.0+r2.7"
     assert engine.COMMIT == "5ed39bd2a619bf5585da7fc131891926ed43b02a" and engine.REPOSITORY.endswith("/raqib")
     assert gate.read_words(ROOT) == (engine.REPOSITORY, engine.COMMIT, engine.VERSION)
 

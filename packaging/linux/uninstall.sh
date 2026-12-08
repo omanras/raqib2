@@ -3,6 +3,9 @@
 #
 #   sudo sh uninstall.sh (server | agent) [--purge] [--root DIR --no-systemd]
 #
+# agent (ADR-0015 C-3): the start at sign-in an install of ours wrote, /etc/xdg/autostart/raqib2-status.desktop, is
+# taken away and said, or said not there; a status command a person runs now goes on until it is ended or its person
+# signs out, and nothing starts it at the next sign-in.
 # It removes only what an install of ours wrote, as /etc/raqib2/install-server or /etc/raqib2/install-agent names
 # it (a mark kept where only root writes): it stops and removes the unit, the virtual environment and the
 # configuration, and names what it leaves - the state, the database, the credential - unless --purge, which
@@ -37,7 +40,7 @@ main() {
             --purge) purge=1; shift ;;
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
-            -h|--help) sed -n '2,13p' "$here/uninstall.sh"; exit 0 ;;
+            -h|--help) sed -n '2,17p' "$here/uninstall.sh"; exit 0 ;;
             *) refuse "not understood: $1 (--help says the words)" ;;
         esac
     done
@@ -82,6 +85,12 @@ main() {
         IFS= read -r first < "$unit" || true
         case "$first" in "$MARK"*) ;; *) refuse "$unit is not ours (its first line is not our mark): nothing is touched" ;; esac
     fi
+    entry="$r/etc/xdg/autostart/raqib2-status.desktop"   # ADR-0015 C-3: the start at sign-in
+    if [ "$role" = agent ] && { [ -e "$entry" ] || [ -L "$entry" ]; } && listed /etc/xdg/autostart/raqib2-status.desktop; then
+        first=""
+        if [ -f "$entry" ] && [ ! -L "$entry" ]; then IFS= read -r first < "$entry" || true; fi
+        case "$first" in "$MARK"*) ;; *) refuse "$entry is not ours (its first line is not our mark): nothing is touched" ;; esac
+    fi
 
     # What the server's store is in, read before its environment file is removed.
     external=""
@@ -104,6 +113,19 @@ main() {
             say "no unit at $unit: nothing to stop"
         fi
         unmark "wrote /etc/systemd/system/$name"
+    fi
+    if [ "$role" = agent ]; then
+        if listed /etc/xdg/autostart/raqib2-status.desktop; then
+            if [ -e "$entry" ]; then
+                rm -f -- "$entry"
+                say "removed: the start at sign-in, $entry: nothing starts \`raqib2 status --keep\` at the next sign-in; a status command a person runs now goes on until it is ended or its person signs out"
+            else
+                say "the start at sign-in, $entry: not there (nothing to take away)"
+            fi
+            unmark "wrote /etc/xdg/autostart/raqib2-status.desktop"
+        else
+            say "the start at sign-in: none was written by an install of ours (it was left out, or never made)"
+        fi
     fi
     if listed "/opt/raqib2/$role"; then
         if [ -e "$r/opt/raqib2/$role" ]; then

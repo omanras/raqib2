@@ -29,7 +29,8 @@ WINDOWS = {os.path.join(ROOT, "raqib2", name) for name in ("winsvc.py", "wininst
 # function (raqib2/policy.py judged) imports the engine's overlay and form; the agent's own process imports none of it
 POLICY = os.path.join(ROOT, "raqib2", "policy.py")
 # ADR-0015 decision 6: the status app kept running hands each notice to the system's notifier through the engine's own
-# (raqib.notify), imported in engine_notifier() alone; nothing else of raqib2/notice.py names the engine
+# (raqib.notify), imported in engine_notifier() alone; P4.6 (ADR-0015 C-4): and on Windows the engine's own tray icon
+# (raqib.tray), in engine_tray() alone; nothing else of raqib2/notice.py names the engine
 NOTICE = os.path.join(ROOT, "raqib2", "notice.py")
 
 
@@ -88,7 +89,7 @@ def test_the_endpoint_s_policy_imports_the_engine_in_the_judging_s_child_alone()
         tree = ast.parse(handle.read())
     assert [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(
         ENGINE in list(imported_of(n)) for n in ast.walk(f) if isinstance(n, (ast.Import, ast.ImportFrom)))] == [
-        "engine_notifier"]
+        "engine_tray", "engine_notifier"]
     for path in python_files("raqib2"):
         if not path.startswith(SERVER) and path not in WINDOWS | {POLICY, NOTICE}:
             assert ENGINE not in set(imported(path)), path

@@ -64,6 +64,8 @@ MB_OK, MB_ICONERROR = 0x0, 0x10
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
 MF_STRING = 0x0
+MF_GRAYED, MF_SEPARATOR = 0x1, 0x800   # Raqib 2, ADR-0015 C-4 (P4.6): a line said, never chosen; a separator
+GIVEN_MOST, GIVEN_TEXT_MOST = 16, 100  # C-4: the entries of a menu given by its owner, and the characters of each
 TPM_RIGHTBUTTON, TPM_NONOTIFY, TPM_RETURNCMD = 0x2, 0x80, 0x100
 SM_CXSMICON = 49
 ICON_MIN, ICON_MAX = 16, 64
@@ -96,10 +98,32 @@ def unsupported(platform=None):
     return "no tray on this platform (%s): the window stays open; closing it stops the watch" % platform
 
 
-def menu_action(item):
+def menu_action(item, actions=None):
     """The action of a popup menu id ("show", "stop", "quit"), or None (the
-    menu was dismissed: TrackPopupMenu returned 0)."""
-    return ACTIONS.get(item)
+    menu was dismissed: TrackPopupMenu returned 0). Raqib 2, ADR-0015 C-4:
+    a tray given its own menu gives its own actions."""
+    return (ACTIONS if actions is None else actions).get(item)
+
+
+def given_entries(items):
+    """Raqib 2, ADR-0015 C-4 (P4.6): a menu given by the tray's owner, made
+    safe to show: [(id, label)] - an id of 0 a line said (grayed, never
+    chosen), None a separator - at most GIVEN_MOST entries, each label one
+    line of printable characters cut to GIVEN_TEXT_MOST, its & doubled (a
+    menu reads a single & as the mark of a key). Pure."""
+    out = []
+    for entry in list(items or ())[:GIVEN_MOST]:
+        item, label = entry if isinstance(entry, tuple) and len(entry) == 2 else (None, "") if entry is None else (
+            0, entry)
+        if item is None:
+            out.append((None, ""))
+            continue
+        text = " ".join("".join(c if c.isprintable() else " " for c in str(label)).split())
+        if len(text) > GIVEN_TEXT_MOST:
+            text = text[:GIVEN_TEXT_MOST - 3] + "..."
+        out.append((item if isinstance(item, int) and not isinstance(item, bool) and item > 0 else 0,
+                    text.replace("&", "&&")))
+    return out
 
 
 def mouse_action(event):
@@ -257,8 +281,11 @@ class Tray:
     running: the icon is in the notification area and the thread pumps.
     ended: why the thread ended when stop() did not end it (A-6)."""
 
-    def __init__(self, on_action, platform=None, api=None, tip=IDLE_TIP):
+    def __init__(self, on_action, platform=None, api=None, tip=IDLE_TIP, menu=None, actions=None, left=None):
         self.on_action = on_action
+        # Raqib 2, ADR-0015 C-4 (P4.6): a menu of the owner's own - menu() gives its entries, read on the tray's
+        # thread when the menu opens (given_entries); actions maps its ids; left "menu" opens it on a left click too
+        self.menu, self.actions, self.left = menu, actions, left
         self.platform = platform or sys.platform
         self.api = api
         self.tip = tip
@@ -470,8 +497,8 @@ class Tray:
                    " failed): no tray; closing the window stops the watch")
 
     def _mouse(self, action):
-        if action == "menu":
-            action = menu_action(self._menu())
+        if action == "menu" or (action == "show" and self.left == "menu"):
+            action = menu_action(self._menu(), self.actions)
         if action is not None:
             self.on_action(action)
 
@@ -482,8 +509,13 @@ class Tray:
         if not menu:
             raise OSError("CreatePopupMenu failed (error %d)" % api.last_error())
         try:
-            for item, label in MENU:
-                api.AppendMenuW(menu, MF_STRING, item, label)
+            for item, label in (MENU if self.menu is None else given_entries(self.menu())):
+                if item is None:   # C-4: a separator
+                    api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+                elif item == 0:    # C-4: a line said, grayed
+                    api.AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, label)
+                else:
+                    api.AppendMenuW(menu, MF_STRING, item, label)
             point = api.POINT()
             api.GetCursorPos(api.ctypes.byref(point))
             api.SetForegroundWindow(self.hwnd)   # the owner is top-level (A-1): the menu closes on an outside click

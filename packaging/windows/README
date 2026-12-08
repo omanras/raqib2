@@ -38,7 +38,7 @@ How it is installed (ADR-0010 decision 5, Amendment C-4)
 
 In a shell opened as an administrator, from the bundle's folder:
 
-    install.cmd --server URL --token-file FILE [--ca FILE | --system-store] [--name NAME]
+    install.cmd --server URL --token-file FILE [--ca FILE | --system-store] [--name NAME] [--no-autostart]
     install.cmd --later
     uninstall.cmd [--purge]
 
@@ -51,6 +51,10 @@ python and app copied, each file held to SHA256SUMS before and after, then judge
 by the system's sc.exe (a process of its own, automatic, LocalSystem, its description beginning raqib2-agent/1,
 started again after a failure at 5, 30 and 300 seconds) and read back; the enrolment by the installed agent (or
 --later); the service started and read as running. At the first step that fails what was made is removed, and said.
+Then the start at sign-in (ADR-0015 C-3): the value Raqib2Status under HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\
+CurrentVersion\Run, `"<code>\python\pythonw.exe" "<code>\app" status --keep` - the person's status command, with no
+console window and the engine's tray icon; --no-autostart leaves it out. uninstall takes it away first (only a value
+whose command is its own). A person can end the command; nothing brings it back before the next sign-in.
 uninstall stops and removes the service (a service of that name without our mark is not touched) and the code, and
 leaves the state; --purge removes the state too, where it is judged ours.
 

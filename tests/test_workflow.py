@@ -576,3 +576,63 @@ def test_p45c_the_seventh_part_waits_for_the_watch_the_service_now_runs_and_says
     assert "no tree holds it" in words and "no entry" in words and "began not known" in words and "not said" in words
     assert windows_rig.why_no_notice(None, None, 1, None, counts).startswith("the engine's state was not read")
     assert windows_rig.instant("not a time") is None and windows_rig.json_file("no such file here") is None
+
+
+def test_p46_c5_the_rig_reads_the_run_value_as_the_system_holds_it_whole_and_quoted_and_gone_after_the_uninstall(
+        tmp_path):
+    """ADR-0015 C-5: the rig's pure parts - the value's command as the install writes it, held whole and quoted, its
+    type a text; a reading that failed never read as none; and where the second and third parts read it."""
+    import inspect
+    import ntpath
+    import windows_rig
+    from raqib2 import wininstall
+    program = "C:\\Program Files\\Raqib2"
+    assert (windows_rig.RUN_KEY, windows_rig.RUN_NAME) == (wininstall.RUN_KEY, wininstall.RUN_NAME)
+    assert windows_rig.run_command(program, ntpath.join) == wininstall.status_command(program)[0] == (
+        '"C:\\Program Files\\Raqib2\\python\\pythonw.exe" "C:\\Program Files\\Raqib2\\app" status --keep')
+    here = str(tmp_path / "Raqib2")
+    want = windows_rig.run_command(here)
+    there = lambda path: True   # noqa: E731
+    assert windows_rig.run_value_as_written((want, 1), here, there)
+    assert windows_rig.run_value_as_written((want.replace(here, here.upper()), 1), here, there)   # case set aside
+    for got in ((want, 2), (want + " ", 1), (want.replace('"', ""), 1), None, "NOT read (PermissionError)", (want,),
+                ("%SystemRoot%\\x.exe status --keep", 1)):
+        assert not windows_rig.run_value_as_written(got, here, there), got
+    assert not windows_rig.run_value_as_written((want, 1), here, lambda path: False)   # its interpreter not there
+
+    class Key:
+        def __init__(self, raised=None, got=None):
+            self.raised, self.got = raised, got
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Reg:
+        HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_64KEY = 1, 1, 256
+
+        def __init__(self, raised=None, got=None):
+            self.raised, self.got, self.asked = raised, got, []
+
+        def OpenKey(self, root, key, reserved, access):
+            self.asked.append((root, key, access))
+            return Key()
+
+        def QueryValueEx(self, handle, name):
+            if self.raised:
+                raise self.raised
+            return list(self.got)
+    reg = Reg(got=(want, 1))
+    assert windows_rig.run_value(winreg=reg) == (want, 1) and reg.asked == [(1, windows_rig.RUN_KEY, 257)]
+    assert windows_rig.run_value(winreg=Reg(raised=FileNotFoundError(2, "gone"))) is None
+    assert windows_rig.run_value(winreg=Reg(raised=PermissionError(5, "no"))) == "NOT read (PermissionError)"
+    assert windows_rig.run_value_words(None) == "not there"
+    second = inspect.getsource(windows_rig.second_part)
+    assert second.count("run_value()") == 3   # after the install; after the uninstall; on every way out, at its end
+    assert second.index("value = run_value()") > second.index('"install", "--later"')
+    finally_part = second[second.rindex("    finally:"):]
+    assert "run_value()" in finally_part and finally_part.index("run_value()") > finally_part.index('"--purge"')
+    third = inspect.getsource(windows_rig.third_part)
+    assert third[third.rindex("    finally:"):].count("run_value()") == 1

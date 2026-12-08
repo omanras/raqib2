@@ -204,3 +204,71 @@ def test_as_root_after_a_hard_end_of_the_watch_its_own_helper_is_looked_for_in_i
     finally:
         if s.child is not None:
             s.end_child()
+
+
+def test_as_root_p46_after_every_end_of_the_watch_its_group_is_looked_at_and_what_is_left_ended_and_said(tmp_path):
+    """P4.6 (ADR-0015 C-2): the real engine's watch with a place, its helpers on the kernel's marks (root alone). Its
+    end of its own (its own process ended by this test, its child) is found by the service's look; then a watch asked
+    to end that ends within its bound: after each, what is left of its group is looked for, ended and said, and
+    nothing of the group is left."""
+    import io
+    import signal
+    from raqib2 import agent, service
+    from raqib2 import engine as carried
+    from raqib2 import policy as policy_
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    watch = ("import sys; sys.path[:0] = [sys.argv[1]]; from raqib import cli; sys.exit(cli.main(sys.argv[2:]))")
+    place = tmp_path / "protected"
+    place.mkdir()
+    home = str(tmp_path / "agent")
+    s = service.Supervisor(home, command=[sys.executable, "-I", "-B", "-c", watch, os.path.join(root, "engine"),
+                                          "watch", "--host", "--no-page", "--no-notify"],
+                           output=subprocess.DEVNULL, out=io.StringIO(), version=lambda: carried.VERSION)
+    s.prepare()
+    host = os.path.join(service.engine_home(home), policy_.RAQIB_DIR, policy_.HOST_NAME)
+    os.makedirs(host, 0o700, exist_ok=True)
+    agent.write_private(os.path.join(host, policy_.PLACES_NAME), json.dumps(
+        {"v": 1, "places": [{"label": "c2 place", "names_leave": False, "path": str(place)}]}).encode("ascii"))
+
+    def watched():
+        end = time.monotonic() + 120
+        while time.monotonic() < end:
+            state, _words = service.read_state(service.engine_state(home))
+            places = ((state or {}).get("host") or {}).get("protected") or {}
+            if [(p.get("label"), p.get("state")) for p in places.get("places") or ()] == [("c2 place", "watched")] \
+                    and (state or {}).get("pid") == s.child.pid:
+                return True
+            time.sleep(0.25)
+        return False
+    try:
+        for how in ("its own", "asked"):
+            if how == "asked":
+                end = time.monotonic() + 120   # started again after its own end (its heartbeat no longer fresh)
+                while s.child is None and time.monotonic() < end:
+                    s.restart_at = time.monotonic() - 1
+                    s.look()
+                    time.sleep(0.5)
+            else:
+                s.start()
+            assert s.child is not None and watched(), (how, s.out.getvalue()[-2000:])
+            group = s.child.pid
+            members = service.group_members(group)
+            assert group in members and len(members) >= 2, (how, members)   # the watch and its helper(s)
+            if how == "its own":
+                s.child.send_signal(signal.SIGKILL)   # the test's own child alone: the watch ends by itself
+                s.child.wait(30)
+                assert s.look() is True
+                said = s.out.getvalue()
+                assert "the engine's watch was ended by SIGKILL (" in said and (
+                    "helper(s) of its own left in its group (the protected places' marks among what they hold) were "
+                    "ended with it" in said), said[-2000:]
+            else:
+                words = s.end_child()
+                assert "the engine's watch was asked to end and ended within" in words and (
+                    "helper(s) of its own left in its group" in words or
+                    "no helper of its own was left in its group" in words), words
+                assert "NOT seen ended" not in words, words
+            assert service.group_members(group) == [], how   # nothing of its group is left
+    finally:
+        if s.child is not None:
+            s.end_child()

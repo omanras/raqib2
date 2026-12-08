@@ -1801,3 +1801,101 @@ def test_p45b_after_a_hard_end_the_group_of_the_watch_is_looked_at_and_its_helpe
     words = service.group_ended(10, sleep=lambda s: None, mono=time.monotonic, proc=str(proc), kill=kill)
     assert ended == [10] and words.startswith("2 helper(s) of its own left in its group") and "NOT" not in words
     assert service.group_ended(10, proc=str(proc), kill=kill) == "no helper of its own was left in its group"
+
+
+class _Failing:
+    """A road that opens, fails, and drains for a number of looks (ADR-0015 C-2)."""
+    made = []
+
+    def __init__(self, answer, folder=None, pipe=None):
+        self.failed, self.drain, self.opened = None, 0, False
+        _Failing.made.append(self)
+
+    def open(self):
+        self.opened = True
+        return None if len(_Failing.made) == 1 else "the first instance is held by a caller's (the stand-in's)"
+
+    def close(self):
+        pass
+
+    def counted(self):
+        return {key: 0 for key in notice.ROAD_COUNTS}
+
+    def draining(self):
+        self.drain -= 1
+        return self.drain >= 0
+
+
+def test_p46_c2_a_road_that_failed_is_tried_again_at_each_tick_while_it_drains_then_every_minute(tmp_path,
+                                                                                               monkeypatch):
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    _Failing.made = []
+    monkeypatch.setattr(service.notice, "Road", _Failing)
+    s.road_look()
+    first = _Failing.made[0]
+    assert s.road is first and s.road_why is None
+    first.failed, first.drain = "the listening end failed (OSError)", 3
+    s.road_look()   # failed: closed, opened again at once - its first instance still held
+    assert len(_Failing.made) == 2 and s.road is None and "NOT open" in out.getvalue()
+    for tick in range(4):   # at each tick while it drains (three), and once more after
+        clock.t += service.TICK
+        s.road_look()
+        assert len(_Failing.made) == 3 + tick, tick
+    for _ in range(5):   # drained: every ROAD_AGAIN seconds, as before
+        clock.t += service.TICK
+        s.road_look()
+    assert len(_Failing.made) == 6 and out.getvalue().count("NOT open") == 1   # said once
+    clock.t += notice.ROAD_AGAIN
+    s.road_look()
+    assert len(_Failing.made) == 7
+    first.drain = 10 ** 6   # one that never drains: tried at each tick within ROAD_DRAIN seconds of its failure alone
+    s.road_old, s.road_old_at = first, clock.t
+    tries = len(_Failing.made)
+    for _ in range(service.ROAD_DRAIN + 5):
+        clock.t += service.TICK
+        s.road_look()
+    assert len(_Failing.made) - tries == service.ROAD_DRAIN and service.ROAD_DRAIN == notice.CALLER_SECONDS + 5
+
+
+GRANDCHILD = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+              "time.sleep(float(sys.argv[1])); sys.exit(int(sys.argv[2]))")
+
+
+@pytest.mark.parametrize("end", ["its own", "asked"])
+def test_p46_c2_after_every_end_of_the_watch_its_group_is_looked_at_and_what_is_left_ended_and_said(tmp_path, end):
+    """ADR-0015 C-2: not after a hard end alone - a watch that ended by itself, and one asked that ended within its
+    bound, each leaving a child of its own in its group (as the watch's helpers are): ended with it and said. The
+    real watch's helpers are read as root in tests/test_notice_root.py."""
+    s = service.Supervisor(str(tmp_path / "agent"), command=[sys.executable, "-I", "-c", GRANDCHILD,
+                                                             "1" if end == "its own" else "60", "3"],
+                           out=io.StringIO(), output=subprocess.DEVNULL, version=lambda: carried.VERSION)
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)   # the child and its own
+        if end == "its own":
+            assert until(lambda: s.child.poll() is not None)
+            assert s.look() is True
+            said = s.out.getvalue()
+            assert "the engine's watch ended with code 3 (1 helper(s) of its own left in its group" in said, said
+        else:
+            words = s.end_child()
+            assert words.startswith("the engine's watch was asked to end and ended within") and (
+                "; 1 helper(s) of its own left in its group (the protected places' marks among what they hold) were "
+                "ended with it") in words, words
+        assert service.group_members(group) == [] and s.group is None
+    finally:
+        if s.child is not None:
+            s.child.kill()
+            s.child.wait(30)
+        s.stop()
+
+
+def test_p46_c2_a_child_not_of_the_service_s_own_making_has_no_group_looked_at(tmp_path, monkeypatch):
+    s, clock, out, log = supervisor(tmp_path, "well")
+    monkeypatch.setattr(service.subprocess, "Popen", lambda command, **kwargs: _Started())
+    s.prepare()
+    s.start()
+    assert s.group is None and s.group_after(s.child) is None

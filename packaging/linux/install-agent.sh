@@ -3,6 +3,13 @@
 # Amendment A).
 #
 #   sudo sh install-agent.sh --server URL (--token-file FILE | --later) [--ca FILE | --system-store] [--name NAME]
+#                            [--no-autostart]
+#
+# The start at sign-in (ADR-0015 C-3): one desktop entry in the system's own autostart folder,
+# /etc/xdg/autostart/raqib2-status.desktop (root's, written by no other), starts `raqib2 status --keep` as each person
+# who signs in to a desktop that reads that folder; uninstall.sh agent takes it away. A person can end the command, and
+# nothing brings it back before their next sign-in. --no-autostart leaves it out (and removes one an earlier install of
+# ours wrote). There is no icon on Linux in this number: no one way serves the desktops.
 #
 # --system-store (ADR-0007 A-3): the console is verified by this machine's own store alone; a certificate an earlier
 # install kept (/etc/raqib2/agent-ca.pem) is removed, and the enrolment kept is moved to that store.
@@ -70,9 +77,10 @@ judged() {
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
 mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> "$markfile"; }
+mark_drop() { grep -vxF -- "$1" "$markfile" > "$markfile.new" || true; chmod 644 "$markfile.new"; mv -f -- "$markfile.new" "$markfile"; }
 
 main() {
-    server="" token_file="" later="" ca="" name="" root="/" no_systemd="" system_store=""
+    server="" token_file="" later="" ca="" name="" root="/" no_systemd="" system_store="" no_autostart=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --server) value "$@"; server=$2; shift 2 ;;
@@ -83,7 +91,8 @@ main() {
             --name) value "$@"; name=$2; shift 2 ;;
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
-            -h|--help) sed -n '2,32p' "$here/install-agent.sh"; exit 0 ;;
+            --no-autostart) no_autostart=1; shift ;;
+            -h|--help) sed -n '2,41p' "$here/install-agent.sh"; exit 0 ;;
             *) refuse "not understood: $1 (--help says the words)" ;;
         esac
     done
@@ -203,6 +212,18 @@ main() {
     fi
     if [ -n "$ca" ] && [ -e "$etc/agent-ca.pem" ] && ! listed /etc/raqib2/agent-ca.pem; then
         refuse "$etc/agent-ca.pem is there and was not written by an install of ours: not touched"
+    fi
+    # ADR-0015 C-3: the start at sign-in - an entry of ours alone, in a folder of root's that no other can write.
+    autostart="$r/etc/xdg/autostart"
+    entry="$autostart/raqib2-status.desktop"
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+        first=""
+        if [ -f "$entry" ] && [ ! -L "$entry" ]; then IFS= read -r first < "$entry" || true; fi
+        case "$first" in "$MARK"*) ;; *) refuse "$entry is there and is not ours (its first line is not our mark): not touched" ;; esac
+        listed /etc/xdg/autostart/raqib2-status.desktop || refuse "$entry is not named in $markfile: not touched"
+    fi
+    if [ -z "$no_autostart" ] && [ -e "$autostart" ]; then
+        judged "$autostart" || refuse "the system's autostart folder, $autostart: $why"
     fi
 
     # The writing.
@@ -340,6 +361,36 @@ EOF
     chmod 644 "$unit.new"
     mv -f -- "$unit.new" "$unit"
     say "the unit: $unit (0644)"
+
+    status_cmd="/opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep"
+    if [ -n "$no_autostart" ]; then
+        if [ -e "$entry" ] && listed /etc/xdg/autostart/raqib2-status.desktop; then
+            rm -f -- "$entry"
+            say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is removed (--no-autostart)"
+        fi
+        if [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        say "the start at sign-in: left out (--no-autostart): nothing starts \`raqib2 status --keep\` at sign-in; a person may run it: $status_cmd"
+    else
+        mark_add "wrote /etc/xdg/autostart/raqib2-status.desktop"
+        if [ ! -d "$autostart" ]; then
+            mkdir -p "$autostart"
+            chmod 755 "$autostart"
+        fi
+        cat > "$entry.new" <<EOF
+$MARK agent: written by install-agent.sh, removed by uninstall.sh agent. An entry of
+# this name whose first line is not this mark is not ours, and no script of ours touches it.
+# ADR-0015 C-3: it starts the person's status command at sign-in, as the person, with no right. It changes nothing.
+[Desktop Entry]
+Type=Application
+Name=Raqib 2 status
+Comment=What the endpoint's service found on this machine for you (raqib2 status --keep)
+Exec=$status_cmd
+Terminal=false
+EOF
+        chmod 644 "$entry.new"
+        mv -f -- "$entry.new" "$entry"
+        say "the start at sign-in: $entry (0644, root's): it starts \`raqib2 status --keep\` ($status_cmd) as each person who signs in to a desktop that reads the system's autostart folder; a person can end it, and nothing brings it back before their next sign-in; there is no icon on Linux in this number (no one way serves the desktops); --no-autostart leaves it out"
+    fi
 
     if [ -n "$no_systemd" ]; then
         say "stopped before systemd (--no-systemd): the unit is written; it is not loaded, enabled or started"

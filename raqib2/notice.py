@@ -47,6 +47,15 @@ a service that does not answer, or an end not believed, is said once at each cha
 keeps the number it read up to in the person's own folder (READ_NAME in ~/.raqib2). Left, and said (T-10): a
 program of the same user can drive the app, change that number or hide a notice; the finding is on the endpoint's
 record and on the server first, whatever the app shows.
+
+ADR-0015 Amendment C (P4.6). C-3: the agent's install starts `raqib2 status --keep` at each person's sign-in (on
+Windows by the bundle's interpreter without a console window, where the app has no output: what it would say goes
+nowhere, and its icon says the state); a person can end it, and nothing brings it back before the next sign-in, which
+it says as it ends. C-4: on Windows, kept running, it shows the engine's own tray icon where the session has one - its
+tip the state in a line (tip_of), its menu the state, the last ICON_NOTICES notices, and an item that ends the command
+(menu_of); under a policy that shows none the icon is there and says NOT_SHOWN (no hidden mode). Where the session
+gives no tray the command goes on without one and says so. On Linux there is no icon in this number: no one way
+serves the desktops, and that is said.
 """
 
 import collections
@@ -101,6 +110,10 @@ ROAD_AGAIN = 60                # seconds before a road that could not be opened,
 ROAD_COUNTS = ("answered", "refused", "busy", "slow", "gone", "fault")   # P4.5b (A-4): what the road counts
 ANSWERED, NOT_ANSWERED, NOT_BELIEVED = 0, 1, 3   # decision 6: the app's codes (2: argparse's, a wrong command)
 EVERY = 5                      # decision 6: the seconds between two looks of the app kept running
+ICON_NOTICES = 5               # P4.6 (ADR-0015 C-4): the last notices the icon's menu shows
+ICON_END = 1                   # C-4: the id of the menu's item that ends the command
+TIP_MOST = 127                 # C-4: the characters of the icon's tip (the system's own bound)
+ENDED_WORDS = "this command ended: nothing starts it again before your next sign-in (or run `raqib2 status --keep`)"
 READ_DIR, READ_NAME = ".raqib2", "notices-read.json"   # the number read up to, in the person's own folder
 READ_FILE_MOST = 4096
 
@@ -521,6 +534,30 @@ class Road:
         self.fault_kind = None
         self.lock = threading.Lock()
         self.listener, self.thread, self.stopping, self.failed = None, None, False, None
+        self.callers = 0   # P4.6 (ADR-0015 C-2): the callers' threads alive, each holding an instance (or a socket)
+
+    def draining(self):
+        """C-2: True while this road, closed, still holds what it made - its listening thread, or a caller's thread
+        within its bound (CALLER_SECONDS each); the service tries a road that failed again at each tick meanwhile."""
+        with self.lock:
+            callers = self.callers
+        return callers > 0 or (self.thread is not None and self.thread.is_alive())
+
+    def _held(self, step):
+        with self.lock:
+            self.callers += step
+
+    def _started(self, start, closed):
+        """A caller's thread started, counted as held; where it cannot be started, its slot given back, what it was to
+        answer closed, and the fault raised (the listening end's failure, said)."""
+        self._held(1)
+        try:
+            start()
+        except BaseException:
+            self._held(-1)
+            self.slots.release()
+            closed()
+            raise
 
     def count(self, what):
         with self.lock:
@@ -592,7 +629,8 @@ class Road:
                     self.count("busy")
                     conn.close()
                     continue
-                threading.Thread(target=self._caller, args=(conn,), name="raqib2-caller", daemon=True).start()
+                self._started(lambda: threading.Thread(target=self._caller, args=(conn,), name="raqib2-caller",
+                                                       daemon=True).start(), conn.close)
         except Exception as exc:   # said by the service as a hole; the road is opened again
             self.failed = "the listening end failed (%s)" % type(exc).__name__
 
@@ -629,6 +667,7 @@ class Road:
                 conn.close()
             finally:
                 self.slots.release()
+                self._held(-1)
 
     def close(self):
         """The road closed: on Windows its waiting instance is closed by its own thread within a second."""
@@ -679,9 +718,11 @@ class Road:
                 elif not self.slots.acquire(blocking=False):
                     self.count("busy")
                     pipes.close(handle)
-                else:
-                    threading.Thread(target=self._piped, args=(pipes, handle), name="raqib2-caller",
-                                     daemon=True).start()
+                else:   # P4.6: the one connected handed on; where its thread cannot start, it alone is closed here
+                    taken, handle = handle, following
+                    self._started(lambda: threading.Thread(target=self._piped, args=(pipes, taken),
+                                                           name="raqib2-caller", daemon=True).start(),
+                                  lambda: pipes.close(taken))
                 handle = following
         except Exception as exc:
             self.failed = "the listening end failed (%s)" % (getattr(exc, "winerror", None) or type(exc).__name__)
@@ -713,8 +754,11 @@ class Road:
             if not isinstance(exc, Exception):
                 raise
         finally:
-            pipes.close(handle)
-            self.slots.release()
+            try:
+                pipes.close(handle)
+            finally:
+                self.slots.release()
+                self._held(-1)
 
 
 def peer_uid(conn):
@@ -1170,16 +1214,64 @@ def notice_line(notice):
         '; the place "%s"' % place if place and place != PLACE_UNREAD else "; %s" % place if place else "")
 
 
+def tip_of(kind, lines, told=0):
+    """P4.6 (ADR-0015 C-4): the icon's tip, the state in one line of at most TIP_MOST characters. kind: "answered",
+    "not answered" or "not believed"; lines: the state's lines (state_lines) where answered; told: the notices said
+    since the command began. Under a policy that shows none, the one fixed line. Pure."""
+    if kind == "not believed":
+        text = "NOT BELIEVED: the other end is not the system's service"
+    elif kind == "not answered":
+        text = "NOT ANSWERED: whether anything was found here is not known"
+    elif kind != "answered":
+        text = "looking"
+    elif NOT_SHOWN in (lines or ()):
+        text = NOT_SHOWN
+    else:
+        text = "the service runs; %d notice(s) since this began" % told
+    return printable("Raqib 2: " + text, TIP_MOST)
+
+
+def menu_of(lines, recent):
+    """C-4: the icon's menu - the state's lines, the last ICON_NOTICES notices (or that there was none), and the item
+    that ends the command: [(id, label)], an id of 0 a line said, None a separator (the engine's tray.given_entries
+    makes them safe to show). Pure."""
+    items = [(0, part) for line in lines or ("looking",) for part in str(line).split("; ")] + [None]   # short lines
+    shown = list(recent or ())[-ICON_NOTICES:]
+    items += [(0, line) for line in shown] or [(0, "no notice since this command began")]
+    return items + [None, (ICON_END, "End this command (nothing starts it again before your next sign-in)")]
+
+
+def engine_tray(on_action, menu, tip):
+    """C-4: the engine's own tray icon (raqib.tray), its menu the app's own; ImportError where the engine is not here."""
+    from raqib import tray
+    return tray.Tray(on_action, tip=tip, menu=menu, actions={ICON_END: "quit"}, left="menu")
+
+
+class _Nowhere:
+    """C-3: the output of an app started with no console (the interpreter without one gives it none)."""
+
+    def write(self, _text):
+        return 0
+
+    def flush(self):
+        pass
+
+
 class App:
     """The status app (decision 6): run as the person, with no right."""
 
     def __init__(self, out=None, home=None, folder=None, system=None, pipe=None, asker=None, notifier=None,
-                 sleep=None, mono=None):
-        self.out = out or sys.stdout
+                 sleep=None, mono=None, icon=None):
+        self.out = out if out is not None else sys.stdout if sys.stdout is not None else _Nowhere()
         self.home, self.folder, self.system, self.pipe = home, folder, system, pipe
         self.asker = asker or (lambda request: ask(request, self.folder, self.system, self.pipe))
-        self.notifier, self.sleep, self.mono = notifier, sleep or time.sleep, mono or time.monotonic
+        self.end_asked = threading.Event()   # C-4: the icon's menu ends the command
+        self.notifier, self.mono = notifier, mono or time.monotonic
+        self.sleep = sleep or (lambda seconds: self.end_asked.wait(seconds))
         self.condition = None
+        self.icon = icon   # C-4: a maker of the icon (on_action, menu, tip); the engine's tray where None
+        self.view = ("looking", ("looking",), ())   # C-4: (kind, the state's lines, the last notices), read by the icon
+        self.told = 0
 
     def say(self, text):
         try:
@@ -1201,12 +1293,15 @@ class App:
                 upto = 0   # another start of the service, or (A-3) your own numbers begun again: read from the first
             got = self.asker(("notices %d\n" % upto).encode("ascii")) if not state.get("not_shown") else state
         except NotBelieved as exc:
-            self.changed(("not believed", str(exc)), "NOT BELIEVED: the other end is not the system's service (%s):"
-                         " nothing it says is shown" % exc)
+            words = ("NOT BELIEVED: the other end is not the system's service (%s): nothing it says is shown" % exc)
+            self.changed(("not believed", str(exc)), words)
+            self.view = ("not believed", (printable(words, 200),), self.view[2])
             return NOT_BELIEVED, []
         except NotAnswered as exc:
-            self.changed(("not answered", str(exc)), "NOT ANSWERED: the service does not answer here (%s): whether "
-                         "anything was found on this machine is not known - it is never \"nothing found\"" % exc)
+            words = ("NOT ANSWERED: the service does not answer here (%s): whether anything was found on this machine "
+                     "is not known - it is never \"nothing found\"" % exc)
+            self.changed(("not answered", str(exc)), words)
+            self.view = ("not answered", (printable(words, 200),), self.view[2])
             return NOT_ANSWERED, []
         lines = state_lines(state)
         self.changed(("answered", tuple(lines[1:])), None, lines)
@@ -1215,6 +1310,8 @@ class App:
         notices = [n for n in got.get("notices") or () if isinstance(n, dict) and isinstance(n.get("n"), int)]
         for notice in notices:
             self.say(notice_line(notice))
+        self.told += len(notices)   # C-4: what the icon shows, one tuple replaced whole (its thread reads it)
+        self.view = ("answered", tuple(lines), (self.view[2] + tuple(notice_line(n) for n in notices))[-ICON_NOTICES:])
         if got.get("more"):
             self.say("%d more notices wait past the answer's bound: they come at the next look" % got["more"])
         if got.get("dropped") and not keep:
@@ -1249,10 +1346,15 @@ class App:
             self.say("this session has no notifier of the system's (%s): notices are said here, in this window, alone"
                      % (getattr(notifier, "reason", None) or "the engine's notifier is not here"))
             notifier = None
+        icon = self.icon_up()
+        tip = None
         done = 0
         try:
-            while looks is None or done < looks:
+            while (looks is None or done < looks) and not self.end_asked.is_set():
                 _code, notices = self.look(keep=True)
+                if icon is not None and tip_of(self.view[0], self.view[1], self.told) != tip:
+                    tip = tip_of(self.view[0], self.view[1], self.told)
+                    icon.set_tip(tip)   # C-4: the state in a line, at each change
                 for notice in notices:
                     if notifier is not None:
                         self.handed(notifier, notice)
@@ -1262,7 +1364,7 @@ class App:
                             self.say("%d notice(s) of %s held back by the system's notifier were not shown by it "
                                      "(%s)" % (count, printable(event, RULE_MOST), status))
                 done += 1
-                if looks is None or done < looks:
+                if (looks is None or done < looks) and not self.end_asked.is_set():
                     self.sleep(EVERY)
         except KeyboardInterrupt:
             pass
@@ -1272,7 +1374,46 @@ class App:
                     notifier.close()
                 except Exception as exc:   # said, never the app's end
                     self.say("the system's notifier could not be closed (%s)" % type(exc).__name__)
+            if icon is not None:   # C-4: the icon goes with the command
+                try:
+                    icon.stop()
+                except Exception as exc:
+                    self.say("its icon could not be taken away (%s)" % type(exc).__name__)
+                for hole in list(getattr(icon, "holes", None) or ())[:5]:
+                    self.say("its icon: %s" % printable(hole, 200))
+            if self.end_asked.is_set():
+                self.say("ended from its icon's menu")
+            self.say(ENDED_WORDS)   # C-3: said as it ends
         return ANSWERED
+
+    def icon_up(self):
+        """C-4: on Windows the engine's own tray icon where the session has one; else said, and the command goes on
+        without one. None, or the icon (start() None, set_tip, stop)."""
+        if (self.system or os.name) != "nt":
+            self.say("no icon: there is none on Linux in this number - no one way serves the desktops (ADR-0015 C-4) - "
+                     "nor on any system but Windows; this command goes on without one")
+            return None
+        try:
+            icon = (self.icon or engine_tray)(self.on_icon, self.icon_menu, tip_of("looking", ()))
+            why = icon.start()
+        except Exception as exc:   # the engine absent, or its tray not made: no tray, said
+            icon, why = None, "the engine's tray could not be made (%s)" % type(exc).__name__
+        if why is not None:
+            self.say("no icon: this session gives no tray (%s); this command goes on without one" % printable(why, 200))
+            return None
+        self.say("its icon is in this session's tray: its tip says the state; its menu the state, the last notices, "
+                 "and an item that ends this command")
+        return icon
+
+    def on_icon(self, action):
+        """C-4: what the icon's menu chose (on the tray's own thread: it only sets the end asked)."""
+        if action == "quit":
+            self.end_asked.set()
+
+    def icon_menu(self):
+        """C-4: the menu, made from the view the last look left (one tuple, read whole on the tray's thread)."""
+        kind, lines, recent = self.view
+        return menu_of(lines, recent)
 
     def handed(self, notifier, notice):
         """P4.5b (A-2): one notice handed to the system's notifier under a limit of its own, so that no notice is folded

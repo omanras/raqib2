@@ -181,6 +181,8 @@ def parser():
     install.add_argument("--system-store", action="store_true",
                          help="the console is verified by this machine's own store alone")
     install.add_argument("--name", metavar="NAME", help="the endpoint's name (the machine's own unless said)")
+    install.add_argument("--no-autostart", action="store_true",   # ADR-0015 C-3
+                         help="write no start of `raqib2 status --keep` at sign-in (the machine's Run key)")
     uninstall = agent_commands.add_parser(
         "uninstall", help="uninstall the endpoint on Windows (ADR-0010 C-4), as an administrator",
         description="Stop and remove the service (ours alone) and the code; the state is left unless --purge.")
