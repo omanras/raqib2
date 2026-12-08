@@ -156,3 +156,70 @@ The tests' main claims (each fails if false):
   then hold addresses of the organisation's own network in every copy. The commander's to overrule.
 - A longest quiet is asked at every making, or its absence chosen in words (decision 15, rule 4).
 - A copy holds no token that works (decision 19).
+
+## Amendment A (the Table, 2026-12-09) - P7.1 reviewed: REDO, two findings that must be fixed; ruled
+
+The packet is docs/review/2026-12-09-P7.1.md; the builder's questions are
+docs/review/2026-12-08-P7.1-questions.md. P7.1 landed as d2ce51f: the gate green both ways (1530 on SQLite, 1742
+on PostgreSQL); GitHub is not running (ADR-0015 D-0). Ruled under D-17; each is the commander's to overrule.
+P7.1b fixes what follows; its fixes are read with the next task's review.
+
+- A-1 (F-1, must: a store's fault is never the asker's). On the timeline as on every kind, a fault of the store
+  is 500 `failed`, logged by its kind alone; only what the reading API judged itself is a 400. A test has the
+  store fail under the timeline, with a seal and without, and reads 500 and the log's one line.
+- A-2 (F-2, must; Q-3: every wrong try of a held id is counted). A try of an id the tenant holds with a secret
+  not right counts toward that id's hour whatever the source's wait: it is counted before the wait answers. One
+  source that keeps trying one id makes decision 15's finding, and a test from one source alone goes red
+  otherwise. The finding stays one per id per hour; a try of an ended token's right secret is not counted, as
+  built.
+- A-3 (F-3). Each failure of a source is counted once under tries at the same time: the count is read and
+  written under one hold of the lock, the store's write outside it. A map of sources at its most sheds its
+  oldest, never all; the endpoints' own map (api.py) the same, by a test of each.
+- A-4 (F-4: a slow body holds no seat). The body is read whole before any seat at once is taken, and within ten
+  seconds, or the request is refused with 408 and the word `slow`, added to decision 13's list and to README's.
+  A seat is held across the store's work alone. A test sends a body slowly and reads the refusal and every seat
+  free.
+- A-5 (F-5: what was wrong is not told by the store's work). Before a secret is known right, binding reads and
+  does not write a tenant's row. A tenant not held, and an id not held in a tenant held, cost the same reads.
+  The one difference left is A-2's count of a held id's wrong try: an id is not a secret (it is on the page and
+  in the record), and it is said in README as what remains. The times of the three are taken in
+  tests/measure_reading.py on both databases and said.
+- A-6 (F-6: a token's last hour reaches the record). The line that ends a token - by a person, by its date -
+  carries the counts of its hours not yet written; and the timer writes any hour that is over and not written,
+  so a reader that stopped has its last hour too. Tests hold the three.
+- A-7 (F-7, F-8, F-14: the tests). Tests that can go red for: the token's 2 at once and 1,000 an hour, the
+  tenant's 4 at once and 240 a minute, the server's busy; an operator entered as administrator refused making;
+  the second factor's code asked at making; the role check of the act itself, reached; `not used for 30 days` on
+  the page; live and ended of the last 90 days listed; a list that met its bound saying so; no table holding
+  from where a token was used; the 21st token refused by the page's words; nought as well as null never standing
+  for not read. The kept line is looked for in the answer's own bytes. README's table holds the types and the
+  filters' forms, and the code's bounds are one named list the test reads, so a bound added to the code and not
+  to README is caught.
+- A-8 (F-9: words of their own). A value not held is given by its field's own fixed word - an engine version not
+  said, a case not closed, a policy held - listed in the code and in README; no one word for all. An empty list
+  stays an empty list: it says none.
+- A-9 (F-10, F-11, Q-9). The Settings page says when there are more tokens than it lists. The timeline's seal
+  carries each source's last time, so a clock's jump across a page's edge is judged as within a page. The API's
+  timeline differing from the page's (silences as findings, a cursor per source) is confirmed and said in
+  README.
+- A-10 (F-12, F-13). A case read by its number counts its items as rows. Rows are counted before the answer
+  leaves; where the count cannot be written the answer is 500 `failed`: no answer leaves uncounted. README says
+  that a token may be told `busy` for the server's own bound held by others, and that the bounds by minute and
+  hour are by the clock's minute and hour, so twice a minute's bound can pass across its edge (Q-11).
+- A-11 (the builder's questions). Q-1, Q-2, Q-4 to Q-7, Q-10, Q-12: confirmed as built. Q-8: confirmed - ending
+  weakens nothing and the record names who ended; both the operator's ending and who sees the list are held by
+  tests. Q-13: `raqib2 server upgrade-store` and the putting-in of a copy end by asking the database to read its
+  statistics, said in their words where it failed; README says to leave the database's own keeping of statistics
+  on; the times are taken again with statistics in place. Q-14: the installation's record line is written after
+  the customers' daily lines and only where the report was shown; a customer's line written before a fault
+  stands, for that customer's data was read - README says so; a test faults partway across two customers. Q-15:
+  the hours' counts are kept until retention is ruled (ADR-0016 decision 8, the commander's word); said in
+  README.
+- A-12 (part two: the fixes of P6.2b). G-1: where no line of a batch was taken, nothing is set aside and no mark
+  moves, whatever ended the sending. G-2: a test holds the batch of which no line is taken, and can tell the old
+  code from the new. G-3: a sequence past the range is named as not read and counted; a value cut at its own
+  bound and again at the line's is counted once. G-4: no step is made - P6.2 was never merged or given a number,
+  so no store of the tenth form without `counted_since` exists outside the tests; said here. G-5: a secret is
+  looked for in an answer as given and with its JSON escapes unmade. G-6: README says that a trial asked before
+  a change goes, once the change is told, to the new destination. Tests are added for a collector's address
+  changed without its token, the counts beginning again at a change of form, and a change of trust told first.

@@ -1,29 +1,28 @@
-# HANDOFF - P7.1  (a program reads the console: tokens to read and the API they read; ADR-0020; 2026-12-08)
+# HANDOFF - P7.1b  (the fixes of P7.1's review: ADR-0020 Amendment A; 2026-12-09)
 
-Task: build ADR-0020, decisions 1 to 21. Read it whole, with THREAT_MODEL T-6, T-7, T-13, T-18, T-21;
-ADR-0003 (sessions, roles), ADR-0008 decision 5, ADR-0016 and its amendments (the fixed filters, the seal,
-the record's line under a bound), ADR-0018 A-6; web.py and store.py where they bind a tenant and keep a secret.
+Task: fix what ADR-0020 Amendment A rules (A-1 to A-12), on this branch. Read Amendment A whole and the
+packet docs/review/2026-12-09-P7.1.md (F-1 to F-14 and G-1 to G-6, by file and function).
 
 Scope:
-  raqib2/  tests/  README.md  docs/review/2026-12-08-P7.1-questions.md
+  raqib2/  tests/  README.md  docs/review/2026-12-09-P7.1b-questions.md
 
-What is asked (each by its decision):
-  1. The token: made by an administrator alone by a guarded act, bound to one tenant, its kinds, its end,
-     its longest quiet or the stated choice; kept as a digest, shown once; ended; none of the provider's
-     (1 to 5, 15). The page in Settings (18).
-  2. A token is not a session, and the reverse; carried in the header alone (7). One tenant first, from
-     the token alone (8). What it never reads (9); the kept line whole to no token (6).
-  3. The API under /api/read/v1/: the fixed kinds and fields (6), lists by POST with fixed filters as
-     bound parameters (10), pages by a seal and the bounds (11), times, zones and what was not seen as
-     values of their own (12), the one form of error (13), no cross-origin reading, no-store (17).
-  4. Bounds on asking, failures counted and found, a reader's silence found (14, 15). The record: made,
-     ended, one line per token per hour before the hour's first answer (16).
-  5. The store's eleventh form by the move command alone; a copy holds every token ended, no digest (19).
-  6. README: each kind, its fields, filters, errors and bounds, held to the code's lists by a test (20).
-  7. ADR-0019 B-2 (Q-6): a customer's daily line judged from that customer's own record, no list kept.
+What is asked (each by its ruling):
+  1. A-1 (must): a store's fault on the timeline is 500 `failed`, logged; never a 400.
+  2. A-2 (must): every wrong try of a held id counted whatever the source's wait; one source alone
+     makes the finding, by a test. A-3: no failure lost at the same time; a full map sheds its oldest.
+  3. A-4: the body whole within ten seconds and before any seat, or 408 `slow`. A-5: binding reads and
+     does not write before a secret is right; the same reads for a tenant or an id not held; measured.
+  4. A-6: a token's last hour in the record - at its end, and by the timer for an hour over.
+  5. A-8: a value not held by its field's own word. A-9: the page says more tokens than listed; a
+     clock's jump judged across a page's edge. A-10: a case's items counted; no answer uncounted.
+  6. A-11: statistics asked at the end of the move and of a copy put in (Q-13), times taken again;
+     the installation's line after the daily lines (Q-14); README's words (Q-9, Q-11, Q-14, Q-15).
+  7. A-7: the tests named, the two that passed for the wrong reason, README's table held whole.
+  8. A-12: the fixes of P6.2b - nothing set aside where no line was taken, and its test; the sequence
+     named and counted, one cut counted once; the secret looked for with escapes unmade; the tests.
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits:
-ASCII outside docs/; no real name, address, path, account or SID (.example names, the loopback); no exploit
-code or attack steps; no certificate check ever turned off; no route of this API writes but its own counts
-and the record; every read bounded; every tenant's data its own (rule 11). tools/, .github/, HANDOFF.md,
-docs/ (but your questions file), engine/ are not yours. One commit: `landed: P7.1 ...` or `STOP: P7.1 ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
+as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
+steps; no certificate check ever turned off; no route of this API writes but its own counts and the record;
+every read bounded; every tenant's data its own (rule 11). tools/, .github/, HANDOFF.md, docs/ (but your
+questions file), engine/ are not yours. One commit: `landed: P7.1b ...` or `STOP: P7.1b ...`.
