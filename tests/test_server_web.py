@@ -743,8 +743,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
         "provider_time": {"provider_report_asked", "provider_report_values"},
         "provider_time_set": {"provider_reports"},
+        "installation_record_reading": {"provider_reading"},   # ADR-0018 A-6: an operator's readings, bounded
     }
-    may["installation_record_add"] = may["installation_record_add"] | {"provider_report_asked"}
     assert set(may) <= set(store.INSTALLATION)
     for function, _owner, method, first in calls:
         assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",

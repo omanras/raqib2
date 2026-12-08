@@ -498,6 +498,12 @@ changes a store's form: on an older store it refuses, in words that name that co
 commands and `raqib2 db copy` (a copy's source is moved first). `server init --unless-made` takes an older store as a
 store that is made.
 
+A step that fails leaves the store at the form before it. Measured (ADR-0018 A-10, G-2): on PostgreSQL the failed step
+is undone whole; on SQLite its driver begins no transaction before a table or an index is made, so the tables and
+indexes it had made may be left - each is made only where it is not there, so running the move again is harmless - and
+the move's words say so. From the new code's placing until the move has ended well, any end of install-server.sh - an
+interrupt among them - puts the code before back and says so (G-1).
+
 ADR-0017 B-3: run by hand, the move asks nothing, and a move that cannot be undone does not rest on words read too late:
 `raqib2 server upgrade-store` moves a store only where it is given `--cannot-be-undone`; without it, it names the
 database, says each step it would make and that nothing was changed, and ends 3. install-server.sh gives the flag.
@@ -569,8 +575,17 @@ minutes (each absence with the hold after it), the minutes past the timer's last
 of it with their silent minutes; a row that counts nothing over a time not wholly seen says so, never nothing alone. A
 heartbeat is not kept, so an endpoint not judged silent is not shown as heard. Before anything is counted the span is
 measured on the store's indexes: past a million kept lines, or two hundred thousand findings or record lines, it is
-refused in words to narrow it. A table shows at most two hundred rows by count and then name, and one row of the
-others with their number and their sum. Two reports are made at once at most. Every read is the seat's tenant's alone.
+refused in words to narrow it; each measure stops at its bound and one more, so a refusal costs bounded work. A table
+shows at most two hundred rows by count and then name, and one row of the others with their number and their sum; the
+console's own rows (not read from the line, declared none, a group not kept, all) are kept apart from rows named by
+what an endpoint or a person chose, and marked so. A day out of the range a report cuts, and a fault of the store's in
+the making, are said in words, never as a fault page, and the reading is still written. The record's chain over a span
+is checked whole in the store's batches, or said as not checked whole. Every read is the seat's tenant's alone.
+
+Each organisation, and the provider, has two reports made at once at most, and the whole server four; a refusal of
+the server's own says it is busy and nothing of whom. On a server of many organisations one's makings can still delay
+another's: they share the server's processor and its database. The hour's bound of readings is judged before a report
+is made: an account at its bound costs no making.
 
 Administrators, analysts and auditors read reports, and a provider's operator inside the customer entered. A report is
 shown, or taken as one file: comma-separated, UTF-8, every cell quoted, made in memory and given once, never written to
@@ -578,7 +593,8 @@ the server's disk; its head says the report, the organisation, the span, the zon
 it was made, and the sight over the span. A cell that would begin a formula is given a leading `'`, and controls and the
 characters that reorder what is read are replaced by U+FFFD; the head says how many of each. Opening a report and
 taking its file each write one line of the record - who, the kind, the span, the rows - under the hour's bound of
-readings; a span refused at its bound is a line too. A report by endpoint or by program is knowledge of a person's
+readings; a span refused at its bound is a line too. A cell is marked where, after any leading blank of any kind, it
+opens with = + - @, their wide or small forms or the minus sign, or with a tab or a line's end (ADR-0018 A-1). A report by endpoint or by program is knowledge of a person's
 doings (T-16): allowed, recorded, and the page says so. Nothing is scheduled, mailed or sent.
 
 An organisation's own time is its zone, by its name in the common list (Asia/Muscat), and the day its week begins:
@@ -595,8 +611,9 @@ cases made and exported, the administrators' acts - over a day, a week, a month 
 (its zone set on that page, or by `server init --provider --zone`). Each customer is read inside its own, one after
 another; no read joins two customers, and until each customer's storage is its own (D-10) they are read from the one
 store. A customer that could not be read, or whose span was past its bound, is a row that says so; at most two hundred
-customers are shown, the others in one row, not read. Each making is a line of the installation's record, and in each
-customer's own record one line a day of each operator.
+customers are shown, the others in one row, not read. Each making is a line of the installation's record - an
+operator's reading, under the same bound of an hour - and in each customer's own record one line a day of each
+operator. Changing the zone is recorded, with the zone before and after (ADR-0018 A-11).
 
 The store's ninth form adds the indexes by time the reports read by (the server's findings, the runs, the record, a
 case's acts) and the tables of each organisation's own time and the provider's; `raqib2 server upgrade-store

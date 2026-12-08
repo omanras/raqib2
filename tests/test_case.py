@@ -487,6 +487,34 @@ def test_the_verifier_refuses_plain_wrong_archives_with_its_codes_in_words_and_n
     assert "Traceback" not in out.out + out.err and "CANNOT BE READ" in out.out
 
 
+def test_the_verifier_writes_names_from_an_archive_escaped_and_names_a_file_given_and_not_used(url, tmp_path,
+                                                                                             capsys):
+    """ADR-0018 A-10 (G-3, G-4): a name an archive holds that no output's encoding takes (a lone half of a pair, written
+    as JSON's escape) is written escaped, the last line inside its guard - never a traceback; a file given for an
+    endpoint the archive does not name is named on the last line."""
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Same organisation", when(0))
+        number, engine_file, _kept = filled_case(s, tmp_path, tenant, "alpha")
+        path, got = archive_at(s, tmp_path, tenant, number)
+    odd = with_manifest(rewritten(path, tmp_path / "odd.zip", lambda name, data: (name, data.replace(
+        b'"endpoint":"same-endpoint.example"', b'"endpoint":"same-\\ud800-\\u00e9"') if name.endswith(
+            "runs.jsonl") else data)))
+    said = []
+    code = verify.verify(str(odd), [("same-\ud800-\u00e9", str(engine_file))], say=said.append)
+    assert code in (verify.AGREES_ALONE, verify.DOES_NOT, verify.UNREADABLE) and said[-1].startswith("raqib2 verify:")
+    assert all(line.isascii() for line in said) and any("same-\\ud800-\\xe9" in line for line in said)
+    assert cli.main(["verify", str(odd)]) in (verify.AGREES_ALONE, verify.DOES_NOT, verify.UNREADABLE)
+    out = capsys.readouterr()
+    assert "Traceback" not in out.out + out.err and out.out.splitlines()[-1].startswith("raqib2 verify:")
+    said = []
+    assert verify.verify(str(path), [("same-endpoint.example", str(engine_file)), ("not-named.example",
+                                                                                   str(engine_file))],
+                         expected=got["manifest"], say=said.append) == verify.AGREES
+    assert ("the file given for not-named.example: not read - the archive names no such endpoint (%s)" % engine_file
+            ) in said[-1]
+
+
 def with_manifest(path):
     """The archive at path with its manifest made again for the files it holds: of the form, its digests its own."""
     with zipfile.ZipFile(path) as z:

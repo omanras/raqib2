@@ -178,7 +178,9 @@ INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_ope
                 # ADR-0008 Amendment C (C-2), added by name: a leaving and an entry, each one write
                 "operator_leave", "operator_enter_one",
                 # ADR-0018 decisions 6 and 11, added by name: the provider's own time, read and set
-                "provider_time", "provider_time_set")
+                "provider_time", "provider_time_set",
+                # ADR-0018 A-6, added by name: an operator's reading of the provider's report, under the hour's bound
+                "installation_record_reading")
 COPY = ("copy_count", "copy_rows", "copy_put", "copy_heads",   # A-5: the methods the copy alone uses
         "copy_own_rows", "copy_own_put",   # ADR-0008: the installation's own tables the copy follows (OWN)
         "copy_entered")   # ADR-0008 C-4: the sessions entered when the copy was taken   # ADR-0008: the installation's own tables the copy follows (OWN)
@@ -337,6 +339,8 @@ ZONE_FORM = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{0,31}(?:/[A-Za-z0-9][A-Za-z0-9_+
 # a grouped read (past it the table is refused, never cut), the rows of one batch of the record's words
 REPORT_ENDPOINTS_MOST = 10000
 REPORT_GROUPS_MOST = 100000
+REPORT_SIGHT_MOST = 200000    # the rows of one of sight's reads (silences in the span, absences)
+REPORT_MEASURE_MOST = 10000000   # A-3: a measure stops at its bound and one more; no bound passes this
 REPORT_PARTS = ("alarms", "lines", "breaks", "digests", "holes", "reaches", "gaps", "unwritten", "record", "acts")
 REPORT_GROUPED = ("rule", "level", "techniques", "program", "endpoint", "reach_endpoint", "reach_rule", "act_kind")
 PLACE_RULES = ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")   # ADR-0014 decision 6: the engine's two rules of a reach
@@ -851,7 +855,9 @@ NINTH_INDEXES = (
     Index("raqib2_findings_time", FINDINGS.c.tenant, FINDINGS.c.moment),     # the server's findings by time
     Index("raqib2_runs_time", RUNS.c.tenant, RUNS.c.made),                   # the runs by their beginning
     Index("raqib2_record_time", RECORD.c.tenant, RECORD.c.at),               # the record by time
-    Index("raqib2_case_acts_time", CASE_ACTS.c.tenant, CASE_ACTS.c.at))      # a case's acts by time
+    Index("raqib2_case_acts_time", CASE_ACTS.c.tenant, CASE_ACTS.c.at),      # a case's acts by time
+    Index("raqib2_installation_record_who", INSTALLATION_RECORD.c.who, INSTALLATION_RECORD.c.at))   # A-6: an
+#                                                                    operator's readings of an hour
 
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
@@ -998,8 +1004,11 @@ def form_of(url):
 def move(url, said):
     """ADR-0017 A-1: the one road that moves a store forward - each step from STEPS in a transaction of its own,
     said after it by said(from, to, what it filled or None). Refuses (before any step) a database that holds no store
-    (Empty), another's tables, a store marked by a copy, and one newer than this code. A step that fails leaves
-    nothing of itself; the steps before it are kept. Returns (the form found, the form now)."""
+    (Empty), another's tables, a store marked by a copy, and one newer than this code. A step that fails leaves the
+    store at the form before it, and the steps before it are kept. ADR-0018 A-10 (G-2), measured: on PostgreSQL the
+    failed step is undone whole; on SQLite its driver begins no transaction before a table or an index is made, so the
+    tables and indexes it had made may be left (each made where it is not there: running the move again is
+    harmless). Returns (the form found, the form now)."""
     _held_file(url)
     engine = _engine(url)
     try:
@@ -2634,6 +2643,37 @@ class Store:
         c.execute(insert(INSTALLATION_RECORD).values(seq=seq, at=at, who=who, what=what, prev=prev, digest=digest,
                                                      line=line))
         return {"seq": seq, "prev": prev, "digest": digest, "line": line}
+
+    @_written
+    def installation_record_reading(self, who, what, at, kinds, most, refused, refused_kind, probe=False):
+        """ADR-0018 A-6: one line of an operator's reading (the provider's report made or taken) in the installation's
+        own record, under the same bound of an hour as a tenant's readings (record_reading): past it nothing of the
+        reading is written, and the refusal's line once that hour; probe judges the bound before a making. One write,
+        the installation locked first. Returns {written, refused, until}."""
+        _text(who, NAME, "who"), _time(at, "at")
+        if not isinstance(what, str) or not what:
+            raise StoreError("what: a text")
+        if not isinstance(kinds, (tuple, list)) or not kinds or not all(isinstance(k, str) and k for k in kinds) or (
+                not isinstance(refused_kind, str) or not refused_kind or not callable(refused)):
+            raise StoreError("kinds: the texts a reading's line begins with; refused: its refusal's line")
+        if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= BATCH_MOST:
+            raise StoreError("most: a number of lines from 1 to %d" % BATCH_MOST)
+        hour = millis(at) // HOUR * HOUR
+        since, until = _instant_text(hour), _instant_text(hour + HOUR)
+        t = INSTALLATION_RECORD
+        mine = and_(t.c.who == who, t.c.at >= since, t.c.at < until)
+        with self._write() as c:
+            self._lock_installation(c)
+            count = c.execute(select(func.count()).select_from(t).where(mine, or_(
+                *[t.c.what.startswith(k, autoescape=True) for k in kinds]))).scalar_one()
+            if count < most:
+                if not probe:
+                    self._installation_entry(c, who, what, at)
+                return {"written": not probe, "refused": False, "until": until}
+            if c.execute(select(t.c.seq).where(mine, t.c.what.startswith(refused_kind, autoescape=True))
+                         .limit(1)).first() is None:
+                self._installation_entry(c, who, refused(until), at)
+            return {"written": False, "refused": True, "until": until}
 
     @_guarded
     def installation_record(self, after=0, limit=BATCH, newest=False, before=None):
@@ -4610,12 +4650,13 @@ class Store:
         return {"seq": seq, "prev": prev, "digest": digest, "line": line}
 
     @_written
-    def record_reading(self, tenant, who, what, at, kinds, most, refused, refused_kind):
+    def record_reading(self, tenant, who, what, at, kinds, most, refused, refused_kind, probe=False):
         """ADR-0016 A-7: one line of a reading (a timeline opened, a search) in the tenant's administrators' record,
         unless who already wrote most lines of the reading kinds (the texts such a line begins with) in the clock hour
         of at: then nothing is written of it, and the refusal's line - refused(until), beginning refused_kind - is
-        written once in that hour. One write, the tenant locked first. Returns {written: whether the reading's line
-        was written, until: when the hour turns}."""
+        written once in that hour. One write, the tenant locked first. ADR-0018 A-6: probe - the bound judged before a
+        making, and the reading's line not written (the refusal's is, where it is met). Returns {written: whether the
+        reading's line was written, refused: whether the bound was met, until: when the hour turns}."""
         _tenant(tenant), _text(who, NAME, "who"), _time(at, "at")
         if not isinstance(what, str) or not what:
             raise StoreError("what: a text")
@@ -4632,12 +4673,13 @@ class Store:
             count = c.execute(select(func.count()).select_from(RECORD).where(mine, or_(
                 *[RECORD.c.what.startswith(k, autoescape=True) for k in kinds]))).scalar_one()
             if count < most:
-                self._record_entry(c, tenant, who, what, at)
-                return {"written": True, "until": until}
+                if not probe:
+                    self._record_entry(c, tenant, who, what, at)
+                return {"written": not probe, "refused": False, "until": until}
             if c.execute(select(RECORD.c.seq).where(mine, RECORD.c.what.startswith(refused_kind, autoescape=True))
                          .limit(1)).first() is None:
                 self._record_entry(c, tenant, who, refused(until), at)
-            return {"written": False, "until": until}
+            return {"written": False, "refused": True, "until": until}
 
     @_guarded
     def record(self, tenant, after=0, limit=BATCH, newest=False, before=None):
@@ -4749,11 +4791,20 @@ class Store:
     @_written
     def tenant_time_set(self, tenant, zone, week, at, entry):
         """Decision 11 (D-20): the organisation's own time set - a zone this server knows (_zone) and the day its week
-        begins - with entry in its record, one write (a recorded act). A zone not known here is refused, unchanged."""
+        begins - with entry in its record, one write (a recorded act). A zone not known here is refused, unchanged.
+        A-11: entry's what may be a function of the time before ({zone, week}), read in the same write."""
         _tenant(tenant), _zone(zone), _week(week), _time(at, "at")
-        who, what = _entry(entry)
+        said = entry[1] if isinstance(entry, tuple) and len(entry) == 2 and callable(entry[1]) else None
+        who, what = _entry((entry[0], "-") if said else entry)
         with self._write() as c:
             self._lock(c, tenant)
+            if said:
+                row = c.execute(select(TENANT_TIME.c.zone, TENANT_TIME.c.week).where(
+                    TENANT_TIME.c.tenant == tenant)).first()
+                what = said({"zone": row.zone, "week": row.week} if row is not None else {
+                    "zone": ZONE_UTC, "week": WEEK_MONDAY})
+                if not isinstance(what, str) or not what:
+                    raise StoreError("what: a text")
             c.execute(delete(TENANT_TIME).where(TENANT_TIME.c.tenant == tenant))
             c.execute(insert(TENANT_TIME).values(tenant=tenant, zone=zone, week=week, at=at, by=who))
             self._record_entry(c, tenant, who, what, at)
@@ -4770,12 +4821,19 @@ class Store:
 
     @_written
     def provider_time_set(self, zone, week, at, who, what):
-        """Decision 6: the provider's own time set, with its line in the installation's own record, one write."""
+        """Decision 6: the provider's own time set, with its line in the installation's own record, one write. A-11:
+        what may be a function of the time before ({zone, week}), read in the same write."""
         _zone(zone), _week(week), _time(at, "at"), _text(who, NAME, "who")
-        if not isinstance(what, str) or not what:
+        if not callable(what) and (not isinstance(what, str) or not what):
             raise StoreError("what: a text")
         with self._write() as c:
             self._lock_installation(c)
+            if callable(what):
+                row = c.execute(select(PROVIDER_TIME.c.zone, PROVIDER_TIME.c.week).where(PROVIDER_TIME.c.one == 1)).first()
+                what = what({"zone": row.zone, "week": row.week} if row is not None else {
+                    "zone": ZONE_UTC, "week": WEEK_MONDAY})
+                if not isinstance(what, str) or not what:
+                    raise StoreError("what: a text")
             c.execute(delete(PROVIDER_TIME).where(PROVIDER_TIME.c.one == 1))
             c.execute(insert(PROVIDER_TIME).values(one=1, zone=zone, week=week, at=at, by=who))
             self._installation_entry(c, who, what, at)
@@ -4812,20 +4870,27 @@ class Store:
         return list(cuts)
 
     @_guarded
-    def report_measure(self, tenant, low, high):
-        """Decision 3: the span from low (taken) to high (not taken), in milliseconds, measured on the indexes before
+    def report_measure(self, tenant, low, high, most):
+        """Decision 3, A-3: the span from low (taken) to high (not taken), in milliseconds, measured on the indexes before
         anything is counted - {lines: the tenant's kept lines received in it, findings: its server's own findings,
-        record: its record's lines}."""
+        record: its record's lines} - each read stopping at its bound and one more (most: {lines, findings, record}), so
+        that a refusal costs bounded work whatever the span holds: a count past its bound is most + 1, at least."""
         _tenant(tenant)
         low, high = self._cuts([low, high])
+        if not isinstance(most, dict) or set(most) != {"lines", "findings", "record"} or any(
+                isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < REPORT_MEASURE_MOST
+                for v in most.values()):
+            raise StoreError("most: {lines, findings, record}, each a number below %d" % REPORT_MEASURE_MOST)
         since, until = _instant_text(low), _instant_text(high)
+        reads = {"lines": select(EVENTS.c.seq).where(EVENTS.c.tenant == tenant, EVENTS.c.received >= since,
+                                                     EVENTS.c.received < until),
+                 "findings": select(FINDINGS.c.seq).where(FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low,
+                                                          FINDINGS.c.moment < high),
+                 "record": select(RECORD.c.seq).where(RECORD.c.tenant == tenant, RECORD.c.at >= since,
+                                                      RECORD.c.at < until)}
         with self._read() as c:
-            return {"lines": c.execute(select(func.count()).select_from(EVENTS).where(
-                        EVENTS.c.tenant == tenant, EVENTS.c.received >= since, EVENTS.c.received < until)).scalar_one(),
-                    "findings": c.execute(select(func.count()).select_from(FINDINGS).where(
-                        FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high)).scalar_one(),
-                    "record": c.execute(select(func.count()).select_from(RECORD).where(
-                        RECORD.c.tenant == tenant, RECORD.c.at >= since, RECORD.c.at < until)).scalar_one()}
+            return {what: c.execute(select(func.count()).select_from(
+                read.limit(most[what] + 1).subquery())).scalar_one() for what, read in reads.items()}
 
     @_guarded
     def report_cut(self, tenant, part, cuts, kind=None):
@@ -4885,41 +4950,53 @@ class Store:
         return [(row[0], row[1] if len(keys) == 2 else row[0], row[-1]) for row in rows]
 
     @_guarded
-    def report_sight(self, tenant, low, high, limit=BATCH_MOST * 20):
-        """Decisions 2 (a) and 4: what the server judged of its own sight touching the span from low to high
-        (milliseconds), from bounded reads - {silences: its silences and hearings again judged in the span, in order
-        ({endpoint_key, endpoint, kind, moment, heard}); before: {endpoint_key: the last of them judged before the
-        span, of each endpoint}; absences: its absences whose blind time and hold touch the span ({moment, heard});
-        passed: its timer's last whole pass (None: never); made: when the organisation was made; bounded: True where a
-        read met its bound}. The endpoints are read at most REPORT_ENDPOINTS_MOST (the caller refuses past it)."""
+    def report_sight(self, tenant, low, high, limit=REPORT_SIGHT_MOST):
+        """Decisions 2 (a) and 4, A-3, A-4: what the server judged of its own sight touching the span from low to high
+        (milliseconds), from reads each bounded on both sides - {silences: its silences and hearings again judged in
+        the span, in order ({endpoint_key, endpoint, kind, moment, heard}); before: {endpoint_key: the last of them
+        judged before the span, of each endpoint}; after: {endpoint_key: the first of them judged at or after the
+        span's end} - so that a silence is read by whether its not-heard time touches the span, whenever it was judged;
+        absences: its absences whose blind time and hold touch the span ({moment, heard}): those judged in the span
+        and its hold before it, and the first judged after it (no later one can begin before it, the timer's pass
+        being judged after it); passed: its timer's last whole pass (None: never); made: when the organisation was
+        made; bounded: True where a read met its bound}. The endpoints are read at most REPORT_ENDPOINTS_MOST (the
+        caller refuses past it), each by the index it has, two seeks of one row."""
         _tenant(tenant)
         low, high = self._cuts([low, high])
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= BATCH_MOST * 20:
-            raise StoreError("limit: a number of rows from 1 to %d" % (BATCH_MOST * 20))
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= REPORT_SIGHT_MOST:
+            raise StoreError("limit: a number of rows from 1 to %d" % REPORT_SIGHT_MOST)
         cols = (FINDINGS.c.endpoint_key, FINDINGS.c.endpoint, FINDINGS.c.kind, FINDINGS.c.moment, FINDINGS.c.heard)
+        silence = FINDINGS.c.kind.in_(SILENCE_KINDS)
+        absent = and_(FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT)
         with self._read() as c:
             me = c.execute(select(TENANTS.c.passed, TENANTS.c.made).where(TENANTS.c.tenant == tenant)).first()
             if me is None:
                 raise Unknown("no such tenant")
             silences = [dict(r._mapping) for r in c.execute(select(*cols).where(
-                FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high,
-                FINDINGS.c.kind.in_(SILENCE_KINDS)).order_by(FINDINGS.c.moment, FINDINGS.c.seq).limit(limit + 1))]
-            absences = [dict(r._mapping) for r in c.execute(select(FINDINGS.c.moment, FINDINGS.c.heard).where(
-                FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT,
-                FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.heard < _instant_text(high))
+                FINDINGS.c.tenant == tenant, FINDINGS.c.moment >= low, FINDINGS.c.moment < high, silence)
                 .order_by(FINDINGS.c.moment, FINDINGS.c.seq).limit(limit + 1))]
+            absences = [dict(r._mapping) for r in c.execute(select(FINDINGS.c.moment, FINDINGS.c.heard).where(
+                absent, FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.moment < high)
+                .order_by(FINDINGS.c.moment, FINDINGS.c.seq).limit(limit + 1))]
+            later = c.execute(select(FINDINGS.c.moment, FINDINGS.c.heard).where(absent, FINDINGS.c.moment >= high)
+                              .order_by(FINDINGS.c.moment, FINDINGS.c.seq).limit(1)).first()
+            if later is not None and later.heard is not None and later.heard < _instant_text(high):
+                absences.append(dict(later._mapping))
             keys = list(c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant)
                                   .order_by(ENDPOINTS.c.key).limit(REPORT_ENDPOINTS_MOST + 1)).scalars())
-            before = {}
-            for key in keys[:REPORT_ENDPOINTS_MOST]:   # by the index each has, from the span's start down (A-10)
-                row = c.execute(select(*cols).where(
-                    FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == key, FINDINGS.c.moment < low,
-                    FINDINGS.c.kind.in_(SILENCE_KINDS)).order_by(FINDINGS.c.moment.desc(), FINDINGS.c.seq.desc())
-                    .limit(1)).first()
+            before, after = {}, {}
+            for key in keys[:REPORT_ENDPOINTS_MOST]:   # by the index each has, from the span's ends (A-10)
+                mine = and_(FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == key, silence)
+                row = c.execute(select(*cols).where(mine, FINDINGS.c.moment < low).order_by(
+                    FINDINGS.c.moment.desc(), FINDINGS.c.seq.desc()).limit(1)).first()
                 if row is not None:
                     before[key] = dict(row._mapping)
-        return {"silences": silences[:limit], "absences": absences[:limit], "before": before, "passed": me.passed,
-                "made": me.made, "bounded": len(silences) > limit or len(absences) > limit or
+                row = c.execute(select(*cols).where(mine, FINDINGS.c.moment >= high).order_by(
+                    FINDINGS.c.moment, FINDINGS.c.seq).limit(1)).first()
+                if row is not None:
+                    after[key] = dict(row._mapping)
+        return {"silences": silences[:limit], "absences": absences[:limit], "before": before, "after": after,
+                "passed": me.passed, "made": me.made, "bounded": len(silences) > limit or len(absences) > limit or
                 len(keys) > REPORT_ENDPOINTS_MOST}
 
     @_guarded

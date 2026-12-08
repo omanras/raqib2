@@ -33,6 +33,7 @@ import datetime
 import io
 import math
 import re
+import unicodedata
 import zoneinfo
 
 from raqib2.server import store, words
@@ -44,10 +45,17 @@ PERIOD_DAYS, BY_DAY_DAYS = 366, 92            # decision 3
 LINES_MOST, FINDINGS_MOST, RECORD_MOST = 1000000, 200000, 200000   # decision 3: measured on the indexes first
 ROWS_MOST = 200                               # decision 3: the rows of a table, then one row of the others
 CUSTOMERS_MOST = 200                          # decision 6: the customers shown, then one row of the others
-AT_ONCE = 2                                   # decision 3: reports made at once at most (the console's to hold)
+AT_ONCE = 2                                   # decision 3, A-6: each organisation's, and the provider's, at once
+SERVER_AT_ONCE = 4                            # A-6: the reports the whole server makes at once (the console's)
 DIRECTORY_MOST = 100000                       # decision 6: the customers walked in the directory to count the others
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
-FORMULA = ("=", "+", "-", "@")                # T-18: what a cell may not begin with
+# A-2 (F-10): the days a report can cut - after the first instant the store keeps in any zone, before the calendar's end
+FIRST_DAY, LAST_DAY = datetime.date(1970, 1, 2), datetime.date(9999, 12, 30)
+# T-18, A-1 (F-1): the signs a cell may not open with - with their wide and small forms and the minus sign - after any
+# leading blank of any kind (a space of any width, or a character of format that shows nothing); and a cell may not open
+# with a tab or a line's end either
+FORMULA = frozenset("=+-@" "\uff1d\uff0b\uff0d\uff20" "\ufe66\ufe62\ufe63\ufe6b" "\u2212")
+OPENINGS = frozenset("\t\r\n\x0b\x0c\x85\u2028\u2029")
 MARK = "'"                                    # the leading mark such a cell is given
 REPLACED = "\ufffd"                           # what a control or a reordering character is replaced by
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
@@ -126,6 +134,8 @@ class Span:
             raise Refused(words.report_span_long(PERIOD_DAYS))
         if grain == "day" and days > BY_DAY_DAYS:
             raise Refused(words.report_by_day_long(BY_DAY_DAYS))
+        if first < FIRST_DAY or last > LAST_DAY:   # A-2 (F-10): said in words, never a fault
+            raise Refused(day_range())
         self.grain, self.first, self.last, self.zone, self.week, self.now = grain, first, last, zone, week, now
         tz = tz_of(zone)
         one = datetime.timedelta(days=1)
@@ -148,6 +158,10 @@ class Span:
 
     def said(self):
         return words.report_span_said(self.first.isoformat(), self.last.isoformat(), self.grain, self.zone, self.week)
+
+
+def day_range():
+    return words.report_day_range(FIRST_DAY.isoformat(), LAST_DAY.isoformat())
 
 
 def span_of(grain, first, last, zone, week, now):
@@ -177,14 +191,17 @@ def provider_span(kind, on, first, last, zone, week, now):
     day = date_given(on) if on else local_day(now, tz)
     if day is None:
         raise Refused(words.REPORT_DAY_WRONG)
-    if kind == "day":
-        a = b = day
-    elif kind == "week":
-        a = day - datetime.timedelta(days=(day.weekday() - week) % 7)
-        b = a + datetime.timedelta(days=6)
-    else:
-        a = day.replace(day=1)
-        b = (a + datetime.timedelta(days=32)).replace(day=1) - datetime.timedelta(days=1)
+    try:   # A-2 (F-10): a day whose week or month leaves the calendar is said in words, never a fault
+        if kind == "day":
+            a = b = day
+        elif kind == "week":
+            a = day - datetime.timedelta(days=(day.weekday() - week) % 7)
+            b = a + datetime.timedelta(days=6)
+        else:
+            a = day.replace(day=1)
+            b = (a + datetime.timedelta(days=32)).replace(day=1) - datetime.timedelta(days=1)
+    except OverflowError:
+        raise Refused(day_range()) from None
     return Span("period", a, b, zone, week, now)
 
 
@@ -236,6 +253,10 @@ class Sight:
             else:
                 began = start.pop(key, store.millis(row["heard"]) if row["heard"] else row["moment"])
                 spans.setdefault(key, []).append((began, row["moment"]))
+        for key, row in got["after"].items():   # A-4: not heard since before the span's end, judged after it
+            if row["kind"] == store.SILENT and row["heard"] and store.millis(row["heard"]) < span.high and (
+                    key not in start):
+                start[key], names[key] = store.millis(row["heard"]), row["endpoint"]
         for key, began in start.items():
             spans.setdefault(key, []).append((began, min(span.high, now)))
         self.silent = {key: merged(v) for key, v in spans.items()}
@@ -288,18 +309,24 @@ def grouped(s, tenant, part, span, named=None):
         return None
     counts = {}
     for key, name, count in got:
-        shown = words.LINE_NOT_READ if key is None else (named(key, name) if named else name)
-        counts[shown] = counts.get(shown, 0) + count
-    return list(counts.items())
+        row = (True, words.LINE_NOT_READ) if key is None else (False, named(key, name) if named else name)
+        counts[row] = counts.get(row, 0) + count
+    return [(name, count, fixed) for (fixed, name), count in counts.items()]
 
 
 def ranked_table(title, column, rows, count_column, note=None):
+    """Decision 3, A-5: rows of (name, count, fixed) as one table - the named rows (what an endpoint or a person chose)
+    ranked, at most ROWS_MOST, then the console's own fixed rows (not read, declared none, a group not kept, all), kept
+    apart and marked so that no name can fold into them, then the others in one row."""
+    columns = (column, count_column, words.REPORT_ROW)
     if rows is None:
-        return table(title, (column, count_column), [], note=note,
-                     refused=words.report_groups_past(store.REPORT_GROUPS_MOST))
-    shown, others = ranked(rows)
-    return table(title, (column, count_column), shown, others=(words.report_others(others[0]), others[1])
-                 if others else None, note=note)
+        return table(title, columns, [], note=note, refused=words.report_groups_past(store.REPORT_GROUPS_MOST))
+    shown, others = ranked([(n, c) for n, c, fixed in rows if not fixed])
+    fixed = sorted(((n, c) for n, c, f in rows if f), key=lambda r: (-r[1], r[0].encode("utf-8")))
+    return table(title, columns, [(n, c, words.REPORT_ROW_NAMED) for n, c in shown] + [
+        (n, c, words.REPORT_ROW_FIXED) for n, c in fixed], others=(words.report_others(others[0]), others[1],
+                                                                   words.REPORT_ROW_FIXED) if others else None,
+        note=note)
 
 
 def time_rows(span, sight, counts, names, nothing=None):
@@ -320,7 +347,7 @@ def time_rows(span, sight, counts, names, nothing=None):
             said.append(words.report_clocks(piece["hours"], piece["days"]))
         if piece["high"] <= sight.made:
             said.append(words.REPORT_BEFORE_MADE)
-        if nothing is not None and piece["begun"] and counts[nothing][i] == 0 and not seen["whole"]:
+        if nothing and piece["begun"] and all(counts[n][i] == 0 for n in nothing) and not seen["whole"]:
             said.append(words.report_none_unseen(seen))
         rows.append([piece["first"], piece["last"]] + [counts[n][i] for n in names] + [
             seen["blind"], seen["past"], seen["silent"], seen["silent_minutes"]] + ["; ".join(said)])
@@ -329,11 +356,16 @@ def time_rows(span, sight, counts, names, nothing=None):
 
 def measured(s, tenant, span):
     """Decision 3: the span measured on the indexes before anything is counted; Past in words to narrow it."""
-    got = s.report_measure(tenant, span.low, span.high)
-    for what, most in (("lines", LINES_MOST), ("findings", FINDINGS_MOST), ("record", RECORD_MOST)):
+    got = s.report_measure(tenant, span.low, span.high, bounds())
+    for what, most in bounds().items():
         if got[what] > most:
-            raise Past(words.report_past(what, got[what], most))
+            raise Past(words.report_past(what, most))
     return got
+
+
+def bounds():
+    """Decision 3, A-3: the bounds a span is measured against, each read stopping at its bound and one more."""
+    return {"lines": LINES_MOST, "findings": FINDINGS_MOST, "record": RECORD_MOST}
 
 
 # --- the six reports (decision 2) ----------------------------------------------------------------------------------
@@ -357,12 +389,13 @@ def made(s, tenant, kind, span, now, organisation, who, at):
                   "gaps": cut("gaps"), "holes": cut("holes"), "unwritten": cut("unwritten"), "breaks": cut("breaks"),
                   "digests": cut("digests")}
         columns, rows = time_rows(span, sight, counts, ("enrolled", "gaps", "holes", "unwritten", "breaks",
-                                                         "digests"))
+                                                         "digests"), nothing=("gaps", "holes", "unwritten", "breaks",
+                                                                              "digests"))   # A-8
         tables.append(table(words.REPORT_BY_TIME, columns, rows))
         blind_now = sum(1 for e in fleet["endpoints"] if e["blind"])
         said += [words.REPORT_NO_HEARTBEAT, words.report_blind_now(blind_now, len(fleet["endpoints"]))]
     elif kind in ("alarms", "endpoints"):
-        columns, rows = time_rows(span, sight, {"alarms": cut("alarms")}, ("alarms",), nothing="alarms")
+        columns, rows = time_rows(span, sight, {"alarms": cut("alarms")}, ("alarms",), nothing=("alarms",))
         tables.append(table(words.REPORT_BY_TIME, columns, rows))
         if kind == "alarms":
             tables.append(ranked_table(words.REPORT_BY_RULE, words.RULE, grouped(s, tenant, "rule", span),
@@ -382,7 +415,7 @@ def made(s, tenant, kind, span, now, organisation, who, at):
                                        words.REPORT_ALARMS, note=words.REPORT_GROUP_NOW))
             said += [words.REPORT_PERSON, words.REPORT_GROUP_NOW]
     elif kind == "places":
-        columns, rows = time_rows(span, sight, {"reaches": cut("reaches")}, ("reaches",), nothing="reaches")
+        columns, rows = time_rows(span, sight, {"reaches": cut("reaches")}, ("reaches",), nothing=("reaches",))
         tables.append(table(words.REPORT_BY_TIME, columns, rows))
         tables.append(ranked_table(words.REPORT_REACHES_BY_ENDPOINT, words.REPORT_ENDPOINT,
                                    grouped(s, tenant, "reach_endpoint", span), words.REPORT_REACHES))
@@ -391,13 +424,12 @@ def made(s, tenant, kind, span, now, organisation, who, at):
         tables.append(places_now(fleet))
         said += [words.REPORT_PLACES_SAID, words.REPORT_PERSON]
     elif kind == "acts":
-        columns, rows = time_rows(span, sight, {"record": cut("record")}, ("record",), nothing="record")
+        columns, rows = time_rows(span, sight, {"record": cut("record")}, ("record",), nothing=("record",))
         tables.append(table(words.REPORT_BY_TIME, columns, rows))
-        kinds, first, count = acts(s, tenant, span)
+        kinds, first, last, count = acts(s, tenant, span)
         tables.append(table(words.REPORT_ACTS_BY_KIND, (words.REPORT_ACT_KIND, words.REPORT_LINES),
                             [(k, kinds[k]) for k in words.RECORD_KIND_NAMES + (words.RECORD_OTHER,) if kinds.get(k)]))
-        problems = s.record_check(tenant, after=first - 1, limit=count) if count else []
-        said.append(words.report_chain(count, problems))
+        said.append(words.report_chain(count, chain(s, tenant, first, last) if count else []))
     else:
         counts = {name: cut("acts", act) for name, act in words.REPORT_CASE_ACTS}
         columns, rows = time_rows(span, sight, counts, tuple(n for n, _a in words.REPORT_CASE_ACTS))
@@ -421,14 +453,12 @@ def techniques(s, tenant, span):
     counts = {}
     for key, _name, count in got:
         if key is None:
-            names = [words.LINE_NOT_READ]
-        elif key == store.DECLARED_NONE:
-            names = [words.TECHNIQUES_NONE]
+            rows = [(True, words.LINE_NOT_READ)]
         else:
-            names = store.techniques_of(key) or [words.TECHNIQUES_NONE]
-        for name in names:
-            counts[name] = counts.get(name, 0) + count
-    return list(counts.items())
+            rows = [(False, t) for t in store.techniques_of(key)] or [(True, words.TECHNIQUES_NONE)]
+        for row in rows:
+            counts[row] = counts.get(row, 0) + count
+    return [(name, count, fixed) for (fixed, name), count in counts.items()]
 
 
 def by_group(s, tenant, span, fleet):
@@ -438,9 +468,14 @@ def by_group(s, tenant, span, fleet):
         return None
     counts = {}
     for key, _name, count in got:
-        group = fleet["groups"].get(key, store.ALL_NAME) or words.GROUP_NOT_KEPT
-        counts[group] = counts.get(group, 0) + count
-    return list(counts.items())
+        if key not in fleet["groups"]:
+            row = (True, store.ALL_NAME)   # A-5: the console's own rows - all, and a group not kept - kept apart
+        elif fleet["groups"][key] is None or fleet["groups"][key] == store.ALL_NAME:
+            row = (True, words.GROUP_NOT_KEPT if fleet["groups"][key] is None else store.ALL_NAME)
+        else:
+            row = (False, fleet["groups"][key])
+        counts[row] = counts.get(row, 0) + count
+    return [(name, count, fixed) for (fixed, name), count in counts.items()]
 
 
 def places_now(fleet):
@@ -487,18 +522,36 @@ def act_kind(what):
 
 
 def acts(s, tenant, span):
-    """The record's lines of the span by kind, read in bounded batches: ({kind: count}, the first's seq, how many)."""
-    kinds, after, first, count = {}, 0, 0, 0
+    """The record's lines of the span by kind, read in bounded batches: ({kind: count}, the first's seq, the last's,
+    how many)."""
+    kinds, after, first, count, batch = {}, 0, 0, 0, min(store.BATCH, store.BATCH_MOST)
     while True:
-        rows = s.report_record(tenant, span.low, span.high, after=after, limit=store.BATCH)
+        rows = s.report_record(tenant, span.low, span.high, after=after, limit=batch)
         for row in rows:
             first = first or row["seq"]
             name = act_kind(row["what"])
             kinds[name] = kinds.get(name, 0) + 1
         count += len(rows)
-        if len(rows) < store.BATCH:
-            return kinds, first, count
+        if len(rows) < batch:
+            return kinds, first, rows[-1]["seq"] if rows else after, count
         after = rows[-1]["seq"]
+
+
+def chain(s, tenant, first, last):
+    """A-2 (F-2): the problems of the record's chain from the line numbered first to the one numbered last, checked whole
+    in the batches the store allows (store.BATCH_MOST), each held to the line before it - or None where it could not be
+    checked whole: past the report's own bound of lines, or a fault of the store's."""
+    if last - first + 1 > RECORD_MOST:
+        return None
+    problems, after = [], first - 1
+    try:
+        while after < last:
+            n = min(store.BATCH_MOST, last - after)
+            problems += s.record_check(tenant, after=after, limit=n)
+            after += n
+    except store.StoreError:
+        return None
+    return problems
 
 
 # --- the provider's report (decision 6) ----------------------------------------------------------------------------
@@ -506,10 +559,10 @@ def acts(s, tenant, span):
 def customer_counts(s, customer, span, now):
     """One customer's counts over the span, read inside that customer alone - or {said: why not}: never a nought."""
     try:
-        got = s.report_measure(customer, span.low, span.high)
-        for what, most in (("lines", LINES_MOST), ("findings", FINDINGS_MOST), ("record", RECORD_MOST)):
+        got = s.report_measure(customer, span.low, span.high, bounds())
+        for what, most in bounds().items():
             if got[what] > most:
-                return {"said": words.report_past(what, got[what], most)}
+                return {"said": words.report_past(what, most)}
         fleet = s.report_fleet(customer)
         if fleet["bounded"]:
             return {"said": words.report_sight_past(store.REPORT_ENDPOINTS_MOST)}
@@ -574,13 +627,13 @@ def provider_made(s, span, now, who, at):
         cells.append([r["name"], r["suffix"], c["enrolled"]] + [c["levels"][level] for level in LEVELS] + [
             c["unread"], c["silent"], c["silent_minutes"], c["blind"], c["past"], c["gaps"], c["breaks"], c["cases"],
             c["exported"], c["acts"], words.report_customer_seen(c)])
-    tables = [table(words.PROVIDER_TABLE, columns, cells, others=(words.report_customers_others(others),
-                                                                  "") if others else None)]
+    tables = [table(words.PROVIDER_TABLE, columns, cells, others=(words.report_customers_others(
+        others, CUSTOMERS_MOST, others >= DIRECTORY_MOST), "") if others else None)]
     return {"kind": "provider", "title": words.PROVIDER_REPORT_TITLE, "organisation": words.PROVIDER_REPORT_WHOSE,
             "span": span.said(), "first": span.first.isoformat(), "last": span.last.isoformat(), "grain": "period",
             "zone": span.zone, "week": span.week, "said": [words.PROVIDER_REPORT_SAID, words.REPORT_NOT_SENT,
                                                             words.PROVIDER_ONE_STORE],
-            "sight": None, "timer": None, "tables": tables, "made": at, "by": who, "read": read,
+            "sight": None, "timer": None, "tables": tables, "made": at, "by": who, "read": read, "others": others,
             "rows": len(cells) + (1 if others else 0)}
 
 
@@ -598,10 +651,22 @@ def cleaned(value, said):
         else:
             out.append(ch)
     text = "".join(out)
-    if text.startswith(FORMULA):
+    if opens_formula(value):
         said["marked"] += 1
         text = MARK + text
     return text
+
+
+def opens_formula(value):
+    """A-1: whether a cell's text, after any leading blank of any kind, opens with a sign of FORMULA, or opens with a
+    tab or a line's end (OPENINGS) - judged on the text as given, before anything of it is replaced."""
+    for ch in "" if value is None else str(value):
+        if ch in OPENINGS:
+            return True
+        if ch.isspace() or unicodedata.category(ch) in ("Zs", "Cf"):
+            continue
+        return ch in FORMULA
+    return False
 
 
 def file_of(report):

@@ -537,7 +537,7 @@ class Console:
         self.confirm_key = secrets.token_bytes(32)   # A-1: seals the value a refusal asking a confirmation makes
         self.page_key = secrets.token_bytes(32)   # ADR-0016 decision 5: seals a search's next page (no record line)
         self.exporting = threading.BoundedSemaphore(case.EXPORTS_AT_ONCE)   # ADR-0017 decision 5: two at once
-        self.reporting = threading.BoundedSemaphore(report.AT_ONCE)   # ADR-0018 decision 3: two reports at once
+        self.makings = Makings(report.AT_ONCE, report.SERVER_AT_ONCE)   # ADR-0018 A-6: two of each, and the server's
         self.confirms_spent = {}   # ADR-0013 C-2: the values taken, within CONFIRM_MOST (each good once)
         self.confirm_lock = threading.Lock()   # P4.4: a value is spent once, by whichever page's act takes it first
         # ADR-0014 E-4 (P4.4): a group's policy's places, by its word - which names the very bytes - read once and kept
@@ -1371,15 +1371,24 @@ class Console:
             return words.timer_old(passed, words.ago(seconds(now()) - seconds(passed)))
         return None
 
-    def reading_written(self, seat, what):
+    def reading_written(self, seat, what, probe=False):
         """A-7: the reading's line written in the tenant's record, unless the account met READINGS_AN_HOUR this
         clock hour: then nothing of the reading is shown, and the refusal's line is written once that hour. None
-        where it was written; else the page's words of the refusal."""
+        where it was written; else the page's words of the refusal. ADR-0018 A-6: probe - the bound judged before a
+        making, the reading's own line not written."""
         got = self.store.record_reading(seat.tenant, seat.account, what, now(), (
             words.READING_TIMELINE, words.READING_SEARCH, words.READING_CASE, words.READING_REPORT,
             words.READING_REPORT_FILE), READINGS_AN_HOUR,
-            lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED)
-        return None if got["written"] else words.reading_refused(READINGS_AN_HOUR, got["until"])
+            lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED, probe=probe)
+        return words.reading_refused(READINGS_AN_HOUR, got["until"]) if got["refused"] else None
+
+    def provider_reading(self, seat, what, probe=False):
+        """ADR-0018 A-6: an operator's reading of the provider's report in the installation's own record, under the same
+        bound of an hour as an account's readings. None where it may go on; else the page's words of the refusal."""
+        got = self.store.installation_record_reading(
+            seat.account, what, now(), (words.READING_PROVIDER_MADE, words.READING_PROVIDER_TAKEN), READINGS_AN_HOUR,
+            lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED, probe=probe)
+        return words.reading_refused(READINGS_AN_HOUR, got["until"]) if got["refused"] else None
 
     def timeline(self, request, form, seat):
         """ADR-0016 decisions 2, 4, 5 and 9: one endpoint's timeline over a span (at most seven days, the last day by
@@ -1700,20 +1709,30 @@ class Console:
                                   field(params, "last", 12), held["zone"], held["week"], t)
         except report.Refused as exc:
             return None, exc.args[0], 400
-        if not self.reporting.acquire(blocking=False):
-            return None, words.REPORT_BUSY, 503
+        line = lambda rows, said=None: words.record_report(kind, span.said(), rows, said=said, file=file)
+        refused = self.reading_written(seat, line(0), probe=True)   # A-6: an account at its bound costs no making
+        if refused:
+            return None, refused, 429
+        busy = self.makings.start(seat.tenant)
+        if busy:
+            return None, busy, 503
+        got, said, status = None, None, 200
         try:
             got = report.made(self.store, seat.tenant, kind, span, t, seat.organisation, seat.account, at)
         except report.Refused as exc:   # decision 3: past its bound - refused in words, and the refusal recorded
-            refused = self.reading_written(seat, words.record_report(kind, span.said(), 0, said=exc.args[0],
-                                                                      file=file))
-            return None, refused or exc.args[0], 429 if refused else 413
+            said, status = exc.args[0], 413
+        except store.StoreError as exc:   # A-2: a fault of the store's in the making is said in words, and recorded
+            LOG.error("a report could not be made: a fault of the kind %s", type(exc).__name__)
+            said, status = words.REPORT_FAULT, 503
         finally:
-            self.reporting.release()
-        refused = self.reading_written(seat, words.record_report(kind, span.said(), got["rows"], file=file))
+            self.makings.stop(seat.tenant)
+        try:   # A-2: where a reading was begun its line is still written
+            refused = self.reading_written(seat, line(got["rows"] if got else 0, said))
+        except store.StoreError:
+            return None, words.REPORT_FAULT, 503
         if refused:
             return None, refused, 429
-        return got, None, 200
+        return got, said, status
 
     def report_values(self, seat, params):
         held = self.store.tenant_time(seat.tenant)
@@ -1759,18 +1778,34 @@ class Console:
                                         held["week"], t)
         except report.Refused as exc:
             return None, exc.args[0], 400
-        if not self.reporting.acquire(blocking=False):
-            return None, words.REPORT_BUSY, 503
+        refused = self.provider_reading(seat, words.record_provider_report(span.said(), 0, 0, file=file),
+                                        probe=True)   # A-6: an operator's reading, under the hour's bound
+        if refused:
+            return None, refused, 429
+        busy = self.makings.start(PROVIDER_MAKER)
+        if busy:
+            return None, busy, 503
         try:
             got = report.provider_made(self.store, span, t, seat.account, at)
+        except store.StoreError as exc:   # A-2: said in words, and the reading still written
+            LOG.error("the provider's report could not be made: a fault of the kind %s", type(exc).__name__)
+            got = None
         finally:
-            self.reporting.release()
-        others = got["rows"] - len(got["read"])
-        self.store.installation_record_add(seat.account, words.record_provider_report(
-            span.said(), len(got["read"]), others, file=file), at)
-        for customer in got["read"]:   # T-7: in each customer's own record, one line a day of each operator
-            self.store.record_daily(customer, seat.account, words.record_provider_read(seat.operator, span.said()), at,
-                                    words.PROVIDER_READ)
+            self.makings.stop(PROVIDER_MAKER)
+        try:
+            refused = self.provider_reading(seat, words.record_provider_report(
+                span.said(), len(got["read"]) if got else 0, got["others"] if got else 0, file=file,
+                said=None if got else words.REPORT_FAULT))
+            if got is None:
+                return None, words.REPORT_FAULT, 503
+            if refused:
+                return None, refused, 429
+            for customer in got["read"]:   # T-7: in each customer's own record, one line a day of each operator
+                self.store.record_daily(customer, seat.account, words.record_provider_read(seat.operator,
+                                                                                           span.said()), at,
+                                        words.PROVIDER_READ)
+        except store.StoreError:
+            return None, words.REPORT_FAULT, 503
         return got, None, 200
 
     def provider_report_values(self, params):
@@ -1793,7 +1828,8 @@ class Console:
                 message, tone, status = problem, "alarm", 400
             else:
                 index = store.WEEKDAYS.index(week)
-                self.store.provider_time_set(zone, index, now(), seat.account, words.record_provider_time(zone, index))
+                self.store.provider_time_set(zone, index, now(), seat.account,
+                                             lambda before: words.record_provider_time(before, zone, index))
                 message = words.PROVIDER_TIME_SET
             values = self.provider_report_values({})
             return self.page("provider_reports.html", seat, "provider-reports", status, message=message, tone=tone,
@@ -2690,8 +2726,8 @@ class Console:
                 message, tone, status = problem, "alarm", 400
             else:
                 index = store.WEEKDAYS.index(week)
-                self.store.tenant_time_set(seat.tenant, zone, index, now(), (seat.account, words.record_time_set(
-                    zone, index)))
+                self.store.tenant_time_set(seat.tenant, zone, index, now(), (seat.account, lambda before: (
+                    words.record_time_set(before, zone, index))))
                 message = words.TIME_SET
         return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
                          time=self.store.tenant_time(seat.tenant), weekdays=store.WEEKDAYS,
@@ -3259,6 +3295,33 @@ class Console:
     @staticmethod
     def code_ends(at):
         return written(seconds(at) + store.CODE_DAYS * 86400)
+
+PROVIDER_MAKER = store.PROVIDER_SUFFIX   # A-6: the provider's own makings, apart from every organisation's
+
+
+class Makings:
+    """ADR-0018 decision 3, A-6: the reports being made - at most each at once of each organisation (by its tenant's
+    id) and of the provider, and at most most on the whole server; a refusal of the server's own says it is busy and
+    nothing of whom. start() is None where the making may go on (stop() after it), else the page's words."""
+
+    def __init__(self, each, most):
+        self.lock, self.held, self.each, self.most = threading.Lock(), {}, each, most
+
+    def start(self, owner):
+        with self.lock:
+            if self.held.get(owner, 0) >= self.each:
+                return words.report_busy(self.each)
+            if sum(self.held.values()) >= self.most:
+                return words.REPORT_SERVER_BUSY
+            self.held[owner] = self.held.get(owner, 0) + 1
+            return None
+
+    def stop(self, owner):
+        with self.lock:
+            self.held[owner] -= 1
+            if not self.held[owner]:
+                del self.held[owner]
+
 
 def trust_kept_id(entry):
     """ADR-0014 B-0 (P4.4): a trust kept, as the page names it in its form - the first 32 hexadecimal digits of the

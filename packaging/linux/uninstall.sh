@@ -31,6 +31,10 @@ value() { [ "$#" -ge 2 ] || refuse "$1 needs a value"; }
 system() { [ -n "$real" ] || fail "$1 was called under a root of a test's own: a fault of this script"; "$@"; }
 listed() { grep -qxF -- "wrote $1" "$markfile"; }
 unmark() { grep -vxF -- "$1" "$markfile" > "$markfile.new" || true; chmod 644 "$markfile.new"; mv -f -- "$markfile.new" "$markfile"; }
+# unlinked FILE: no part of the path of FILE's folder is a link - the folder, resolved, is the folder as written
+# (ADR-0018 A-10, G-5: judged as install-agent.sh judges it; an entry of ours is removed by its name alone, never through
+# a link at any part of its path)
+unlinked() { [ "$(readlink -f -- "$(dirname -- "$1")" 2>/dev/null)" = "$(dirname -- "$1")" ]; }
 
 main() {
     role="" purge="" root="/" no_systemd=""
@@ -117,15 +121,19 @@ main() {
     fi
     if [ "$role" = agent ]; then
         if listed /etc/xdg/autostart/raqib2-status.desktop; then
-            if [ -n "$entry_ours" ]; then
-                rm -f -- "$entry"
-                say "removed: the start at sign-in, $entry: nothing starts \`raqib2 status --keep\` at the next sign-in; a status command a person runs now goes on until it is ended or its person signs out"
+            entry_kept=""
+            if [ -n "$entry_ours" ] && ! unlinked "$entry"; then   # G-5: every part of its path judged for a link
+                entry_kept=1
+                say "the start at sign-in, $entry, is NOT removed: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in - remove it by hand"
+            elif [ -n "$entry_ours" ]; then
+                rm -f -- "$entry"   # G-6: removed by its name a moment after its path was judged; a link made between the two is not seen, and the removal reaches a file of that one name alone
+                say "removed: the start at sign-in, $entry (its path judged for a link a moment before, and removed by its name alone): nothing starts \`raqib2 status --keep\` at the next sign-in; a status command a person runs now goes on until it is ended or its person signs out"
             elif [ -e "$entry" ] || [ -L "$entry" ]; then
                 say "the start at sign-in, $entry, is NOT ours (not a file whose first line is our mark): it is left as it is"
             else
                 say "the start at sign-in, $entry: not there (nothing to take away)"
             fi
-            unmark "wrote /etc/xdg/autostart/raqib2-status.desktop"
+            if [ -z "$entry_kept" ]; then unmark "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
         elif [ -f "$entry" ] && [ ! -L "$entry" ] && IFS= read -r first < "$entry" && case "$first" in "$MARK"*) true ;; *) false ;; esac; then
             # ADR-0016 A-11 (G-1): the words agree with the disk - an entry with our mark that no install named
             say "the start at sign-in: $entry holds our mark, but $markfile does not name it (an earlier install left it out of its mark): it is left as it is, and it still starts \`raqib2 status --keep\` at sign-in; remove it by hand"

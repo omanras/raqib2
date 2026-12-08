@@ -168,6 +168,31 @@ def test_a_step_that_fails_leaves_nothing_of_itself_and_the_steps_before_it_are_
         engine.dispose()
 
 
+def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is_left_is_said(url, monkeypatch,
+                                                                                            capsys):
+    """ADR-0018 A-10 (G-2), measured: a step that fails after it made its tables and indexes leaves the store at the
+    form before it; on PostgreSQL nothing of it is left, on SQLite its tables and indexes may be, and the move's words
+    say which; running the move again is harmless."""
+    store.open(url).close()
+    fx.older(url, store.VERSION - 1)
+    real = store.STEPS[store.VERSION - 1]
+
+    def failing(c):
+        real(c)
+        raise store.StoreError("a made-up step that fails after its tables")
+    monkeypatch.setitem(store.STEPS, store.VERSION - 1, failing)
+    assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
+    said = capsys.readouterr().err
+    assert store.form_of(url) == store.VERSION - 1
+    left = "raqib2_tenant_time" in fx.held_tables(url)
+    if store.kind(url) == "sqlite":
+        assert left and "may have left tables or indexes it had made" in said   # as measured
+    else:
+        assert not left and "the one that failed left nothing" in said
+    monkeypatch.setitem(store.STEPS, store.VERSION - 1, real)
+    assert fx.moved(url) == [(store.VERSION - 1, store.VERSION, None)] and store.form_of(url) == store.VERSION
+
+
 def test_a_database_with_no_store_another_s_tables_or_a_copy_s_mark_is_not_moved(url, tmp_path):
     with pytest.raises(store.Empty):
         store.form_of(fx.sqlite_url(tmp_path, "not-there.db"))
@@ -535,7 +560,9 @@ def test_the_record_is_chained_as_events_are_and_only_added_to(url):
         assert '"tenant":"%s"' % tenant in added[0]["line"]
         public = sorted(n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v))
         assert [n for n in public if "record" in n] == ["installation_record", "installation_record_add",
-                                                        "installation_record_check", "record", "record_add",
+                                                        "installation_record_check",
+                                                        "installation_record_reading",   # ADR-0018 A-6
+                                                        "record", "record_add",
                                                         "record_check",   # ADR-0008 A-7: the installation's own
                                                         "record_daily",   # ADR-0018 decision 6: once a day
                                                         "record_reading",   # ADR-0016 A-7: added to, bounded
@@ -651,6 +678,8 @@ def writers(r, tenant, filled, other):
         "tenant_time_set": lambda: r.tenant_time_set(tenant, "UTC", 0, fx.at(0), ("admin", "act")),
         "provider_time_set": lambda: r.provider_time_set("UTC", 0, fx.at(0), "op", "act"),
         "record_daily": lambda: r.record_daily(tenant, "op", "act read", fx.at(0), "act"),
+        "installation_record_reading": lambda: r.installation_record_reading("op", "a reading", fx.at(0), (
+            "a reading",), 1, lambda until: "refused", "refused"),   # ADR-0018 A-6
     }
 
 
@@ -982,6 +1011,7 @@ WALK = {
     "report_fleet": "the second's own endpoints, groups, places and notices: none of the first's",
     "report_record": "the second's own record's words: none of the first's lines",
     "record_daily": "the second's own record: the first's line of the same who and kind is not counted",
+    "installation_record_reading": "the installation's: an operator's readings in its own record, of no customer",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -1005,7 +1035,8 @@ def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_bes
                                   "operator_code_add", "operator_code_open", "operator_code_take",
                                   "installation_record_add", "installation_record", "installation_record_check",
                                   "operator_codes", "operator_code_withdraw", "operator_leave",
-                                  "operator_enter_one", "provider_time", "provider_time_set")
+                                  "operator_enter_one", "provider_time", "provider_time_set",
+                                  "installation_record_reading")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
     assert untenanted - {"copy_own_rows", "copy_own_put", "copy_entered"} == set(store.INSTALLATION) - {
@@ -1063,6 +1094,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.case_close(first, case_one, fx.at(46), who, "alpha act closed")
         s.case_anew(first, case_one, "alpha case anew", fx.at(46), who, lambda n: "alpha act anew")
         s.tenant_time_set(first, "Asia/Muscat", 6, fx.at(46), (who, "alpha act time"))   # ADR-0018 decision 11
+        s.silences(first, fx.at(47))   # ADR-0018 A-9: the first's absence, by a pass long after its last
+        s.silences(first, fx.at(48, 20))
         s.record_add(first, "op@provider", "the provider read alpha", fx.at(46))   # ADR-0018 decision 6
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
@@ -1213,7 +1246,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             event.FIRST)
         assert walk("record_reading", lambda: s.record_reading(   # A-7: the first's line of that name not counted
             b, "beta-admin", "beta reading", fx.at(5, 5), ("beta reading",), 1, lambda until: "beta refused",
-            "beta refused")) == {"written": True, "until": "2026-11-28T11:00:00.000Z"}
+            "beta refused")) == {"written": True, "refused": False, "until": "2026-11-28T11:00:00.000Z"}
         assert walk("account_add", lambda: s.account_add(b, "beta-admin", "auditor", fx.KDF, fx.SALT, fx.SECRET,
                                                          fx.at(6, 5), ("beta-admin", "beta act account"))) is None
         assert walk("session_add", lambda: s.session_add(b, "33" * 32, "beta-admin", "beta-form", fx.at(7, 5),
@@ -1411,7 +1444,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         # ADR-0018: every report's read under the second - nothing of the first's, by its names or its counts
         assert walk("tenant_time", lambda: s.tenant_time(b)) == {"zone": "UTC", "week": 0, "at": None, "by": None}
         low, high = store.millis(fx.at(0, 0)) - store.DAY, store.millis(fx.at(0, 0)) + store.DAY
-        measured = walk("report_measure", lambda: s.report_measure(b, low, high))
+        measured = walk("report_measure", lambda: s.report_measure(b, low, high, {"lines": 99, "findings": 99,
+                                                                                  "record": 99}))
         assert measured["lines"] == len(s.events(b)) and measured["record"] == len(s.record(b, limit=store.BATCH))
         assert walk("report_cut", lambda: s.report_cut(b, "breaks", [low, high])) == [0]
         assert walk("report_cut", lambda: s.report_cut(b, "acts", [low, high], kind="made")) == [1]
@@ -1420,6 +1454,11 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("report_grouped", lambda: s.report_grouped(b, "program", low, high)) is not None
         sight = walk("report_sight", lambda: s.report_sight(b, low, high))
         assert all(r["endpoint_key"] != store.name_key(a["endpoint"]) for r in sight["silences"])
+        mine_absent = [(f["moment"], f["heard"]) for f in s.findings(first) if f["kind"] == store.ABSENT]
+        theirs = [(f["moment"], f["heard"]) for f in s.findings(b) if f["kind"] == store.ABSENT]
+        assert mine_absent and not set(mine_absent) & {(r["moment"], r["heard"]) for r in sight["absences"]}
+        assert {(r["moment"], r["heard"]) for r in sight["absences"]} <= set(theirs)   # A-9: the second's alone
+        assert set(sight["after"]) <= {store.name_key("beta-endpoint.example")}
         fleet = walk("report_fleet", lambda: s.report_fleet(b))
         assert [e["name"] for e in fleet["endpoints"]] == ["beta-endpoint.example"] and fleet["places"] == {}
         assert [r["what"] for r in walk("report_record", lambda: s.report_record(b, low, high))][:2] == [
@@ -1431,5 +1470,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert s.tenant_time(first)["zone"] == "Asia/Muscat" and s.tenant_time(b)["week"] == 6
         walk("provider_time_set", lambda: s.provider_time_set("Europe/London", 2, fx.at(59, 59), "op", "time set"))
         assert walk("provider_time", lambda: s.provider_time())["week"] == 2
+        assert walk("installation_record_reading", lambda: s.installation_record_reading(
+            "op", "beta reading", fx.at(59, 59), ("beta reading",), 1, lambda until: "refused", "refused",
+            probe=True)) == {"written": False, "refused": False, "until": "2026-11-28T11:00:00.000Z"}
         assert walked == set(WALK)
         assert mine(first) == before

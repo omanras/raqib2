@@ -74,6 +74,75 @@ def test_days_weeks_and_months_are_the_organisation_s_own_and_a_day_the_clocks_c
     assert len(whole.pieces) == 1 and whole.pieces[0]["days"] == 365
 
 
+def test_a_zone_whose_midnight_is_skipped_or_comes_twice_cuts_its_days_where_they_begin():
+    """A-9 (F-13): a midnight the clocks skip begins its day where the clock jumps; a midnight that comes twice begins
+    its day the first time; each such day says its hours."""
+    havana = span("day", "2026-03-07", "2026-03-09", zone="America/Havana", week=0)
+    assert [(p["first"], store._instant_text(p["low"]), p["hours"], p["changed"]) for p in havana.pieces] == [
+        ("2026-03-07", "2026-03-07T05:00:00.000Z", 24.0, False), ("2026-03-08", "2026-03-08T05:00:00.000Z", 23.0, True),
+        ("2026-03-09", "2026-03-09T04:00:00.000Z", 24.0, False)]
+    azores = span("day", "2026-10-24", "2026-10-26", zone="Atlantic/Azores", week=0)
+    assert [(p["first"], store._instant_text(p["low"]), p["hours"], p["changed"]) for p in azores.pieces] == [
+        ("2026-10-24", "2026-10-24T00:00:00.000Z", 24.0, False), ("2026-10-25", "2026-10-25T00:00:00.000Z", 25.0, True),
+        ("2026-10-26", "2026-10-26T01:00:00.000Z", 24.0, False)]
+    for got in (havana, azores):
+        assert all(a["high"] == b["low"] for a, b in zip(got.pieces, got.pieces[1:]))
+
+
+def test_two_tenants_in_different_zones_each_cut_their_own_days(url, tmp_path):
+    """A-9 (F-13): one instant of receipt is a day of each organisation's own: a line received at 21:00 UTC on the 27th
+    is the 28th's in Muscat and the 27th's in Honolulu."""
+    with store.open(url) as s:
+        got = {}
+        for word, zone in (("muscat", "Asia/Muscat"), ("honolulu", "Pacific/Honolulu")):
+            tenant = store.new_tenant_id()
+            s.tenant_add(tenant, "Same organisation %s" % word, "2026-11-26T00:00:00.000Z")
+            s.tenant_time_set(tenant, zone, 0, "2026-11-26T00:00:00.000Z", ("w", lambda before: "time set"))
+            s.endpoint_heard(tenant, "same-endpoint.example", fx.ENGINE_VERSION, "p-1", [], "2026-11-27T21:00:00.000Z")
+            line = fx.engine_lines(tmp_path / ("%s.jsonl" % word), "r", "h.example", 60.0, [
+                ("finding", "2026-11-27T21:00:00.000Z", {"summary": "s", "path": "/srv/x", "rule": "SAME-RULE"})])[0]
+            s.take(tenant, "same-endpoint.example", line, "2026-11-27T21:00:00.000Z")
+            held = s.tenant_time(tenant)
+            cut = report.span_of("day", "2026-11-27", "2026-11-28", held["zone"], held["week"], store.millis(NOW))
+            made = report.made(s, tenant, "alarms", cut, store.millis(NOW), "o", "w", NOW)
+            got[word] = [r[2] for r in table(made, words.REPORT_BY_TIME)["rows"]]
+        assert got == {"muscat": [0, 1], "honolulu": [1, 0]}
+
+
+def test_a_silence_begun_in_the_span_and_judged_after_it_and_an_absence_judged_after_it_are_its_sight(url):
+    """A-4 (F-5): a silence is read by whether its not-heard time touches the span, whenever it was judged; A-3 (F-4): an
+    absence judged after the span whose blind time began in it is read by a bounded read, as before."""
+    with store.open(url) as s:
+        silent = store.new_tenant_id()
+        s.tenant_add(silent, "Silent organisation", "2026-11-27T00:00:00.000Z")
+        s.endpoint_heard(silent, "late.example", fx.ENGINE_VERSION, "p-1", [], "2026-11-28T23:58:00.000Z")
+        s.silences(silent, "2026-11-29T00:02:30.000Z")   # judged after the span's end
+        day = span("day", DAY, DAY, zone="UTC", week=0, now="2026-11-29T01:00:00.000Z")
+        seen = report.Sight(s, silent, day, store.millis("2026-11-29T01:00:00.000Z")).of(day.low, day.high)
+        assert seen["silent"] == 1 and seen["silent_minutes"] == 2
+        blind = store.new_tenant_id()
+        s.tenant_add(blind, "Blind organisation", "2026-11-27T00:00:00.000Z")
+        s.silences(blind, "2026-11-28T23:00:00.000Z")
+        s.silences(blind, "2026-11-29T02:00:00.000Z")   # an absence judged after the span, blind from 23:00 in it
+        seen = report.Sight(s, blind, day, store.millis("2026-11-29T03:00:00.000Z")).of(day.low, day.high)
+        assert seen["blind"] == 60 and seen["past"] == 0
+
+
+def test_a_refusal_at_the_bound_reads_the_same_whatever_the_second_tenant_holds(url, tmp_path, monkeypatch):
+    """A-9 (F-13), decision 5: the words of a span past its bound are the first's own, the same before and after the
+    second is filled past the bound many times over."""
+    monkeypatch.setattr(report, "LINES_MOST", 3)
+    with store.open(url) as s:
+        a = organisation(s, tmp_path, "alpha")
+        with pytest.raises(report.Past) as before:
+            report.made(s, a["tenant"], "alarms", span(), store.millis(NOW), "o", "w", NOW)
+        for word in ("beta", "gamma", "delta"):
+            organisation(s, tmp_path, word, tenant=None)
+        with pytest.raises(report.Past) as after:
+            report.made(s, a["tenant"], "alarms", span(), store.millis(NOW), "o", "w", NOW)
+        assert before.value.args == after.value.args == (words.report_past("lines", 3),)
+
+
 def test_a_span_is_bounded_and_a_day_given_of_no_form_is_refused_without_being_said_back():
     now = store.millis(NOW)
     with pytest.raises(report.Refused, match="by day a span is at most 92 days"):
@@ -189,8 +258,11 @@ def test_a_table_shows_its_most_rows_by_count_then_name_and_one_row_of_the_other
     shown, others = report.ranked(rows, most=2)
     assert shown == [("a", 3), ("b", 3)] and others == (3, 4) and sum(c for _n, c in shown) + others[1] == 10
     monkeypatch.setattr(report, "ROWS_MOST", 2)
-    t = report.ranked_table("t", "name", rows, "count")
-    assert t["others"] == [words.report_others(3), 4]
+    t = report.ranked_table("t", "name", [r + (False,) for r in rows] + [(words.LINE_NOT_READ, 7, True)], "count")
+    assert t["others"] == [words.report_others(3), 4, words.REPORT_ROW_FIXED]
+    assert t["rows"] == [["a", 3, words.REPORT_ROW_NAMED], ["b", 3, words.REPORT_ROW_NAMED],
+                         [words.LINE_NOT_READ, 7, words.REPORT_ROW_FIXED]]   # A-5: the fixed row apart, not ranked
+    assert sum(r[1] for r in t["rows"]) + t["others"][1] == 17
     refused = report.ranked_table("t", "name", None, "count")
     assert refused["rows"] == [] and refused["refused"] == words.report_groups_past(store.REPORT_GROUPS_MOST)
 
@@ -248,13 +320,32 @@ def test_the_record_s_chain_over_the_span_is_checked_and_a_line_changed_is_said(
         assert said.startswith("The record's chain over the span is NOT whole: ")
 
 
+def test_the_record_s_chain_is_checked_whole_in_the_store_s_batches_and_a_change_past_the_first_is_found(
+        url, monkeypatch):
+    """A-2 (F-2): a span of more record lines than one of the store's batches is checked whole, batch by batch, each
+    held to the one before it; a line changed in a later batch is found."""
+    monkeypatch.setattr(store, "BATCH_MOST", 4)
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Chained organisation", when(0))
+        for i in range(11):
+            s.record_add(tenant, "w", "signed in", when(i))
+        got = report.made(s, tenant, "acts", span(), store.millis(NOW), "o", "w", NOW)
+        assert words.report_chain(11, []) in got["said"]
+    fx.tamper(url, lambda st: st.update(st.RECORD).where(st.RECORD.c.seq == 10).values(what="signed out"))
+    with store.open(url) as s:
+        got = report.made(s, tenant, "acts", span(), store.millis(NOW), "o", "w", NOW)
+        said = [x for x in got["said"] if x.startswith("The record's chain")][0]
+        assert said.startswith("The record's chain over the span is NOT whole: ") and "entry 10" in said
+
+
 def test_a_span_past_its_bound_is_refused_in_words_never_counted_in_part(url, tmp_path, monkeypatch):
     with store.open(url) as s:
         a = organisation(s, tmp_path, "alpha")
         monkeypatch.setattr(report, "LINES_MOST", 3)
         with pytest.raises(report.Past) as past:
             report.made(s, a["tenant"], "alarms", span(), store.millis(NOW), "o", "w", NOW)
-        assert past.value.args[0] == words.report_past("lines", 6, 3)
+        assert past.value.args[0] == words.report_past("lines", 3)
         monkeypatch.setattr(report, "LINES_MOST", 100)
         monkeypatch.setattr(report, "RECORD_MOST", 0)
         s.record_add(a["tenant"], "w", "signed in", when(1))
@@ -275,8 +366,10 @@ def test_counts_cut_by_day_are_the_same_on_every_database_at_the_ends_of_a_day(u
             s.record_add(tenant, "w", "signed in", at)
         cut = s.report_cut(tenant, "record", span("day", "2026-11-26", DAY).cuts)
         assert cut == [1, 2, 1]
-        assert s.report_measure(tenant, *span("period", "2026-11-27", "2026-11-27").cuts) == {
+        assert s.report_measure(tenant, *span("period", "2026-11-27", "2026-11-27").cuts, report.bounds()) == {
             "lines": 0, "findings": 0, "record": 2}
+        assert s.report_measure(tenant, *span("period", "2026-11-26", DAY).cuts, {
+            "lines": 0, "findings": 0, "record": 1}) == {"lines": 0, "findings": 0, "record": 2}   # A-3: one past
 
 
 # --- decisions 1 and 5: the file, and one tenant ------------------------------------------------------------------
@@ -304,11 +397,47 @@ def test_the_file_is_quoted_utf_8_with_its_head_and_a_cell_that_would_begin_a_fo
         assert [words.FILE_CELLS, words.file_cells(1, 1, "'")] in rows
         cells = [c for r in rows for c in r]
         assert "'=plain cell" in cells and "=plain cell" not in cells and "plain\ufffdcell" in cells
-        assert not any(c.startswith(report.FORMULA) for c in cells)
+        assert not any(c.startswith(SIGNS) for c in cells)   # the forms themselves (A-1), not the code's list
         again, _ = report.file_of(report.made(s, tenant, "alarms", span(), store.millis(NOW), "Marked organisation",
                                               "another-who", when(30, 40)))
         differ = [(x, y) for x, y in zip(text.split("\r\n"), again.decode("utf-8").split("\r\n")) if x != y]
         assert [x.split('","')[0] for x, _y in differ] == ['"%s' % words.FILE_MADE, '"%s' % words.FILE_BY]
+
+
+# ADR-0018 A-1 (F-1): the forms a cell may open with, written here as themselves - never read from the code's own list
+SIGNS = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20", "\ufe66", "\ufe62", "\ufe63", "\ufe6b",
+         "\u2212")
+BLANKS = ("", " ", "  ", "\u00a0", "\u3000", "\u2003", "\u2009", "\u200b", "\ufeff", "\u2060", " \u00a0\u3000")
+OPENINGS = ("\t", "\r", "\n", "\r\n", "\u2028", "\u2029", "\u0085", "\x0b", "\x0c")
+
+
+def test_no_cell_opens_with_a_sign_after_any_leading_blank_or_in_a_wide_form_and_each_is_counted():
+    """A-1: every sign, its wide and small forms, after every kind of leading blank, and a cell that opens with a tab or
+    a line's end - each marked, and each counted in the head; a plain cell is not."""
+    tried = 0
+    for blank in BLANKS:
+        for sign in SIGNS:
+            said = {"replaced": 0, "marked": 0}
+            got = report.cleaned(blank + sign + "plain cell", said)
+            assert got.startswith(report.MARK) and said["marked"] == 1, (blank, sign)
+            tried += 1
+        for opening in OPENINGS:
+            said = {"replaced": 0, "marked": 0}
+            got = report.cleaned(blank + opening + "plain cell", said)
+            assert got.startswith(report.MARK) and said["marked"] == 1 and "\t" not in got and "\n" not in got, (
+                blank, opening)
+            tried += 1
+    assert tried == len(BLANKS) * (len(SIGNS) + len(OPENINGS))
+    for plain in ("plain cell", "a = b", "x-1", "", "'quoted", "\u00e9t\u00e9", "12", "T1059.001"):
+        said = {"replaced": 0, "marked": 0}
+        assert report.cleaned(plain, said) == plain and said == {"replaced": 0, "marked": 0}, plain
+    made = {"kind": "alarms", "title": "t", "organisation": "o", "span": "s", "first": DAY, "last": DAY, "zone": "UTC",
+            "week": 0, "said": [], "sight": None, "timer": None, "made": NOW, "by": "w", "tables": [report.table(
+                "t", ["c"] * len(SIGNS), [[blank + sign + "plain" for sign in SIGNS] for blank in BLANKS])]}
+    rows = list(csv.reader(io.StringIO(report.file_of(made)[0].decode("utf-8"), newline="")))
+    cells = [c for r in rows[rows.index(["t"]) + 2:] for c in r]
+    assert len(cells) == len(SIGNS) * len(BLANKS) and all(c.startswith("'") for c in cells)
+    assert [words.FILE_CELLS, words.file_cells(len(cells), 0, "'")] in rows
 
 
 def test_two_tenants_of_the_same_names_rules_programs_and_case_numbers_each_count_their_own(url, tmp_path):
@@ -356,7 +485,8 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_trust_let_go": ("self", "s", []), "record_windows_bundle_fetched": ("abc",),
     "record_windows_script_given": ("abc", None), "record_report": ("alarms", "a span", 3),
     "record_provider_read": ("op", "a span"), "record_provider_report": ("a span", 1, 0),
-    "record_time_set": ("UTC", 0), "record_provider_time": ("UTC", 0),
+    "record_time_set": ({"zone": "UTC", "week": 0}, "UTC", 0),
+    "record_provider_time": ({"zone": "UTC", "week": 0}, "UTC", 0),
 }
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
              "RECORD_KINDS", "RECORD_KIND_NAMES", "RECORD_OTHER"}   # the table itself
@@ -405,7 +535,12 @@ def test_the_provider_s_report_is_counts_alone_customer_by_customer_with_a_custo
         fewer = report.provider_made(s, report.provider_span("week", DAY, "", "", "UTC", 0, store.millis(NOW)),
                                      store.millis(NOW), "op@provider", NOW)
         assert len(fewer["tables"][0]["rows"]) == 1 and fewer["tables"][0]["others"][0] == (
-            words.report_customers_others(1)) and fewer["read"] == [s.directory()[0]["tenant"]]
+            words.report_customers_others(1, 1)) and fewer["read"] == [s.directory()[0]["tenant"]]
+        monkeypatch.setattr(report, "DIRECTORY_MOST", 1)   # A-8: a count that stopped at its bound is at least
+        assert report.provider_made(s, report.provider_span("week", DAY, "", "", "UTC", 0, store.millis(NOW)),
+                                    store.millis(NOW), "op@provider", NOW)["tables"][0]["others"][0] == (
+            words.report_customers_others(1, 1, True)) == "at least 1 more customers, not read in this report (the " \
+            "first 1 by name are)"
 
 
 def test_report_py_reads_each_tenant_through_its_own_calls_and_the_directory_only_for_the_provider():
@@ -464,21 +599,71 @@ def test_the_reports_page_reads_by_the_seat_alone_and_each_opening_and_file_is_o
             'name="first"', 1)[0]
         monkeypatch.setattr(report, "LINES_MOST", 1)
         past = c.get("/reports?kind=alarms&grain=day&first=%s&last=%s" % (DAY, DAY))
-        assert past.status_code == 413 and recorded(s, tenant)[-1].endswith(words.report_past("lines", 6, 1))
+        assert past.status_code == 413 and recorded(s, tenant)[-1].endswith(words.report_past("lines", 1))
         monkeypatch.setattr(web, "READINGS_AN_HOUR", 1)
+        makings = []
+        real = report.made
+        monkeypatch.setattr(report, "made", lambda *a, **k: makings.append(a) or real(*a, **k))
         refused = c.get("/reports?kind=sight&grain=day&first=%s&last=%s" % (DAY, DAY))
         assert refused.status_code == 429 and words.STATES["silent"] not in refused.text.split("<main", 1)[-1]
         assert recorded(s, tenant)[-1].startswith(words.READING_REFUSED)
+        assert makings == []   # A-6: an account at its bound costs no making
         monkeypatch.setattr(web, "READINGS_AN_HOUR", 120)
         monkeypatch.setattr(report, "LINES_MOST", 100)
-        application.console.reporting.acquire()
-        application.console.reporting.acquire()
+        makings_ = application.console.makings
+        assert makings_.start(tenant) is None and makings_.start(tenant) is None
         try:
             busy = c.get("/reports?kind=sight&grain=day&first=%s&last=%s" % (DAY, DAY))
-            assert busy.status_code == 503 and escaped(words.REPORT_BUSY) in busy.text
+            assert busy.status_code == 503 and escaped(words.report_busy(report.AT_ONCE)) in busy.text
         finally:
-            application.console.reporting.release()
-            application.console.reporting.release()
+            makings_.stop(tenant)
+            makings_.stop(tenant)
+        assert makings_.held == {}
+    finally:
+        s.close()
+
+
+def test_each_organisation_and_the_provider_have_their_own_makings_and_the_server_a_bound_that_names_nobody():
+    """A-6 (F-8): one organisation's makings never refuse another's until the whole server is at its bound, whose words
+    say the server is busy and nothing of whom; the provider's are its own."""
+    makings = web.Makings(2, 4)
+    first, second = "a1" * 16, "b2" * 16
+    assert makings.start(first) is None and makings.start(first) is None
+    assert makings.start(first) == words.report_busy(2)
+    assert makings.start(second) is None and makings.start(web.PROVIDER_MAKER) is None
+    assert makings.start(second) == words.REPORT_SERVER_BUSY and first not in words.REPORT_SERVER_BUSY
+    assert makings.start(web.PROVIDER_MAKER) == words.REPORT_SERVER_BUSY
+    makings.stop(first)
+    assert makings.start(web.PROVIDER_MAKER) is None
+    for owner in (first, second, web.PROVIDER_MAKER, web.PROVIDER_MAKER):
+        makings.stop(owner)
+    assert makings.held == {}
+
+
+def test_no_making_ends_in_a_fault_a_day_out_of_range_and_a_store_s_fault_are_said_and_the_reading_written(
+        url, tmp_path, clock, monkeypatch):
+    """A-2 (F-10): a day out of the range a report can cut, and a fault of the store's in the making, are said in words
+    - never the fault page - and the reading begun is still a line of the record."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        organisation(s, tmp_path, "alpha", tenant=tenant)
+        for first, last in (("9999-12-31", "9999-12-31"), ("1969-12-31", "1970-01-01"), ("0001-01-01", "0001-01-02")):
+            page = c.get("/reports?kind=alarms&grain=day&first=%s&last=%s" % (first, last))
+            assert page.status_code == 400 and escaped(report.day_range()) in page.text, first
+        real = store.Store.report_fleet
+
+        def failing(self, tenant_):
+            raise store.StoreError("the database failed (OperationalError)")
+        monkeypatch.setattr(store.Store, "report_fleet", failing)
+        held = len(recorded(s, tenant))
+        page = c.get("/reports?kind=alarms&grain=day&first=%s&last=%s" % (DAY, DAY))
+        assert page.status_code == 503 and escaped(words.REPORT_FAULT) in page.text
+        assert recorded(s, tenant)[held:] == [words.record_report("alarms", span("day", zone="UTC", week=0).said(),
+                                                                   0, said=words.REPORT_FAULT)]
+        taken = c.post("/reports/file", data={"form": form_of(page), "kind": "alarms", "grain": "day", "first": DAY,
+                                              "last": DAY})
+        assert taken.status_code == 503 and recorded(s, tenant)[-1].startswith(words.READING_REPORT_FILE)
+        monkeypatch.setattr(store.Store, "report_fleet", real)
     finally:
         s.close()
 
@@ -495,7 +680,12 @@ def test_the_organisation_s_time_is_set_on_settings_by_its_administrator_alone_a
         done = c.post("/settings", data={"form": value, "act": "time", "zone": "Asia/Muscat", "week": "sunday"})
         assert done.status_code == 200 and escaped(words.TIME_SET) in done.text
         assert s.tenant_time(tenant)["zone"] == "Asia/Muscat" and s.tenant_time(tenant)["week"] == 6
-        assert recorded(s, tenant)[-1] == words.record_time_set("Asia/Muscat", 6)
+        assert recorded(s, tenant)[-1] == words.record_time_set({"zone": "UTC", "week": 0}, "Asia/Muscat", 6) == (
+            "the organisation's own time set: the zone Asia/Muscat, the week beginning on Sunday; before it the zone "
+            "UTC, the week beginning on Monday")   # A-11: before and after
+        again = c.post("/settings", data={"form": value, "act": "time", "zone": "Europe/London", "week": "monday"})
+        assert again.status_code == 200 and recorded(s, tenant)[-1].endswith(
+            "before it the zone Asia/Muscat, the week beginning on Sunday")
         fx_ = __import__("test_server_web")
         fx_.add_account(s, tenant, "alpha-analyst", "analyst")
         analyst = client(application)
@@ -503,14 +693,14 @@ def test_the_organisation_s_time_is_set_on_settings_by_its_administrator_alone_a
         assert analyst.get("/reports?kind=sight&grain=week&first=2026-11-01&last=%s" % DAY).status_code == 200
         refused = analyst.post("/settings", data={"form": form_of(analyst.get("/settings")), "act": "time",
                                                   "zone": "UTC", "week": "monday"})
-        assert refused.status_code == 403 and s.tenant_time(tenant)["zone"] == "Asia/Muscat"
+        assert refused.status_code == 403 and s.tenant_time(tenant)["zone"] == "Europe/London"
         assert 'name="zone"' not in analyst.get("/settings").text
     finally:
         s.close()
 
 
 def test_the_provider_s_report_is_the_operators_alone_and_writes_its_record_lines_once_a_day_in_each_customer(
-        url, clock, capsys):
+        url, clock, capsys, monkeypatch):
     p = provider_installation(url, clock, capsys)
     s, op, admin = p["store"], p["op"], p["admin"]
     try:
@@ -529,15 +719,25 @@ def test_the_provider_s_report_is_the_operators_alone_and_writes_its_record_line
         lines = [r["what"] for r in s.record(tenant, limit=store.BATCH)][before:]
         assert len([x for x in lines if x.startswith(words.PROVIDER_READ)]) == 1   # one line a day of each operator
         made = [r["what"] for r in s.installation_record(limit=store.BATCH) if "the provider's report" in r["what"]]
-        assert len(made) == 2
+        assert len(made) == 2 and all(m.startswith(words.READING_PROVIDER_MADE) for m in made)
         taken = op.post("/provider/reports/file", data={"form": form_of(shown), "span": "period", "first": DAY,
                                                          "last": DAY})
         assert taken.status_code == 200 and taken.headers["content-type"] == "text/csv; charset=utf-8"
+        monkeypatch.setattr(web, "READINGS_AN_HOUR", 3)   # A-6: the operator's makings are readings, bounded an hour
+        makings = []
+        real = report.provider_made
+        monkeypatch.setattr(report, "provider_made", lambda *a, **k: makings.append(a) or real(*a, **k))
+        refused = op.get("/provider/reports?span=day&on=%s" % DAY)
+        assert refused.status_code == 429 and makings == []
+        assert [r["what"] for r in s.installation_record(newest=True, limit=1)][0].startswith(words.READING_REFUSED)
+        assert len([x for x in [r["what"] for r in s.record(tenant, limit=store.BATCH)][before:]
+                    if x.startswith(words.PROVIDER_READ)]) == 1
+        monkeypatch.setattr(web, "READINGS_AN_HOUR", 120)
         time_set = op.post("/provider/reports", data={"form": form_of(shown), "act": "time", "zone": "Asia/Muscat",
                                                       "week": "saturday"})
         assert time_set.status_code == 200 and s.provider_time()["week"] == 5
         assert [r["what"] for r in s.installation_record(newest=True, limit=1)] == [
-            words.record_provider_time("Asia/Muscat", 5)]
+            words.record_provider_time({"zone": "UTC", "week": 0}, "Asia/Muscat", 5)]
     finally:
         s.close()
 

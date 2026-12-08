@@ -418,12 +418,12 @@ def server_init(args):
         suffix = s.tenant(tenant)["suffix"]
         if args.zone is not None or args.week_start is not None:   # a recorded act, as the server's command
             s.tenant_time_set(tenant, zone, week, web.now(), (words.SERVER_COMMAND, words.record_server_command(
-                words.record_time_set(zone, week))))
+                words.record_time_set({"zone": store.ZONE_UTC, "week": store.WEEK_MONDAY}, zone, week))))
         if args.provider:
             s.provider_add(store.digest_of(second), web.now())
             if args.zone is not None or args.week_start is not None:
                 s.provider_time_set(zone, week, web.now(), words.SERVER_COMMAND, words.record_server_command(
-                    words.record_provider_time(zone, week)))
+                    words.record_provider_time({"zone": store.ZONE_UTC, "week": store.WEEK_MONDAY}, zone, week)))
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s (nothing of it can be used: give an empty database again)" % exc,
               file=sys.stderr)
@@ -684,8 +684,11 @@ def server_upgrade_store(args):
             now = "the store is of the form %d now" % store.form_of(args.db)
         except store.StoreError:
             now = "its form now could not be read"
-        print("%s: FAILED: %s; the steps said above were made and are kept, the one that failed left nothing: %s"
-              % (me, exc, now), file=sys.stderr)
+        left = ("the one that failed may have left tables or indexes it had made (SQLite makes them outside the "
+                "step's transaction), while the store keeps the form before it; running the move again is harmless"
+                if store.kind(args.db) == "sqlite" else "the one that failed left nothing")   # ADR-0018 A-10 (G-2)
+        print("%s: FAILED: %s; the steps said above were made and are kept, %s: %s" % (me, exc, left, now),
+              file=sys.stderr)
         return 1
     print("%s: %s holds a store of this number's form (%d): the console may start" % (me, where, store.VERSION))
     return 0

@@ -105,6 +105,21 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# ended_back: ADR-0018 A-10 (G-1), run by the EXIT trap - where the run ends while the store's move has not ended well,
+# the code before is put back in its place (this number's taken away where there was none), and it is said
+ended_back() {
+    [ -n "${moving-}" ] || return 0
+    rm -rf -- "$venv"
+    if [ -n "$old" ]; then
+        mv -- "$old" "$venv"
+        old=""
+        if [ -n "${stopped-}" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; else left="the unit is left as it was"; fi
+        printf '%s\n' "install-server.sh: the run ended before the store's move ended well: the code before is put back in $venv and $left, over the store as the move left it (its form is read by raqib2 server upgrade-store --check)" >&2
+    else
+        printf '%s\n' "install-server.sh: the run ended before the store's move ended well: there was no code before to put back, so this number's is taken away from $venv" >&2
+    fi
+    moving=""
+}
 # store_said VENV [--check]: raqib2 server upgrade-store of the code in VENV on the store, by the service's own user at
 # the real root, the database's URL on its input (ADR-0017 A-1); its code is its word (0, 3 older, 4 none, else refused)
 store_said() {
@@ -277,7 +292,10 @@ main() {
     new="" keynew="" old=""
     # ADR-0017 A-1: the code before, kept aside while the new one is put in its place, is put back where the run ends
     # before the new one stands there
-    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi; if [ -n "$old" ]; then if [ -e "$venv" ]; then rm -rf -- "$old"; else mv -- "$old" "$venv"; fi; fi' EXIT
+    # ADR-0018 A-10 (G-1): from the new code's placing until the store's move has ended well (moving), any end of the
+    # run - an interrupt among them - puts the code before back (or, where there was none, takes this number's away)
+    moving=""
+    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi; ended_back; if [ -n "$old" ]; then if [ -e "$venv" ]; then rm -rf -- "$old"; else mv -- "$old" "$venv"; fi; fi' EXIT
     trap 'exit 130' INT TERM HUP
     b="$work/bundle"
     cp -RP -- "$here/." "$b" || refuse "the bundle could not be copied from $here"
@@ -522,13 +540,16 @@ main() {
         rm -rf -- "$old"
         mv -- "$venv" "$old"
     fi
+    if [ "$form" = 3 ]; then moving=1; fi   # G-1: from here until the move has ended well, an end puts the code back
     mv -- "$new" "$venv"
     new=""
     say "installed from the bundle alone, with no network: $(clean "$venv/bin/python" -I -m raqib2.cli --version) in $venv"
     if [ "$form" = 3 ]; then
         moved=0
         store_said "$venv" --cannot-be-undone || moved=$?
+        if [ "$moved" = 0 ]; then moving=""; fi
         if [ "$moved" != 0 ]; then
+            moving=""
             rm -rf -- "$venv"
             if [ -n "$old" ]; then
                 mv -- "$old" "$venv"

@@ -1572,7 +1572,7 @@ def test_c3_the_agent_s_install_writes_the_start_at_sign_in_says_it_and_uninstal
     gone = fx.run("uninstall.sh", "agent")
     assert gone.returncode == 0, gone.stderr
     assert not entry.exists() and entry.parent.is_dir()   # the system's folder stays
-    assert ("removed: the start at sign-in, %s: nothing starts `raqib2 status --keep` at the next sign-in; a status "
+    assert ("removed: the start at sign-in, %s (its path judged for a link a moment before, and removed by its name alone): nothing starts `raqib2 status --keep` at the next sign-in; a status "
             "command a person runs now goes on until it is ended or its person signs out" % entry) in gone.stdout
     assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
     assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
@@ -1689,6 +1689,10 @@ def test_g1_an_entry_of_ours_in_a_folder_others_may_write_is_taken_away_or_kept_
         assert "still starts `raqib2 status --keep` at sign-in" in lines[1] and "nothing starts" not in lines[1]
         gone = fx.run("uninstall.sh", "agent")
         assert gone.returncode == 0, gone.stderr
+        # ADR-0018 A-10 (G-5): the uninstall judges every part of the entry's path for a link, as the install does
+        assert entry.is_file() and ("the start at sign-in, %s, is NOT removed: a part of its path is a link" % entry
+                                    ) in gone.stdout
+        assert "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
 
 
 def test_g1_the_uninstall_says_an_entry_of_our_mark_that_no_install_named(fx):
@@ -1763,6 +1767,39 @@ def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_pu
     assert newer.returncode == 2 and "newer than this store knows" in newer.stderr
     assert "nothing was replaced - the code, the unit and the store are as they were" in newer.stderr
     assert (venv / "code-before").exists() and unit.read_text() == unit_before
+
+
+INTERRUPTED = """
+if [ "$5" = upgrade-store ] && [ "$8" = --cannot-be-undone ]; then
+    p=$PPID top=""
+    while [ "$p" -gt 1 ]; do
+        case "$(tr '\\000' ' ' < /proc/$p/cmdline)" in "sh "*/install-server.sh" "*) top=$p ;; esac
+        p=$(cut -d ' ' -f 4 /proc/$p/stat)
+    done
+    [ -n "$top" ] && kill -TERM "$top"
+    exit 0
+fi
+"""
+
+
+def test_an_interrupt_before_the_store_s_move_ended_well_puts_the_code_before_back_and_says_so(fx, given):
+    """ADR-0018 A-10 (G-1): from the new code's placing until the move has ended well, any end of the installer - an
+    interrupt among them - puts the code before back and says so; the store is left at the form the move left it."""
+    first = server(fx, *given["more"])
+    assert first.returncode == 0, first.stderr
+    venv = fx.at("opt", "raqib2", "server")
+    sfx.older(given["url"], 7)
+    (venv / "code-before").write_text("the code before\n")
+    stand_in = fx.tmp / "venv-python"   # the new venv's python: at the move, the installer is sent TERM
+    text = stand_in.read_text()
+    stand_in.write_text(text.replace("\n", "\n" + INTERRUPTED, 1))
+    interrupted = server(fx, *given["more"])
+    said = interrupted.stdout + interrupted.stderr
+    assert interrupted.returncode == 130, said
+    assert "the run ended before the store's move ended well: the code before is put back in %s" % venv in said
+    assert (venv / "code-before").read_text() == "the code before\n"   # the code before, in its place
+    assert not fx.at("opt", "raqib2", ".server.old").exists() and store.form_of(given["url"]) == 7
+    stand_in.write_text(text)
 
 
 def _set_form(url, version):

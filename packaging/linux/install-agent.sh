@@ -399,8 +399,8 @@ EOF
             if ! unlinked "$entry"; then   # ADR-0017 A-8 (G-6): every part of its path judged for a link
                 kept=1
                 say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT taken away: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
-            elif rm -f -- "$entry"; then
-                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is taken away: its folder can be written by others than root"
+            elif rm -f -- "$entry"; then   # ADR-0018 A-10 (G-6): the time between judging and removing is said
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is taken away: its folder can be written by others than root. Its path was judged for a link a moment before it was removed by its name: a link another made in that moment is not seen, and the removal reaches a file of that one name alone"
             else
                 kept=1
                 say "the start at sign-in: the entry an earlier install of ours wrote, $entry, could NOT be taken away (its removal failed, said above); it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"

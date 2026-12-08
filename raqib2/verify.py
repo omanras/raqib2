@@ -232,6 +232,8 @@ def verify(path, files=(), expected=None, say=print):
     """Check the archive at path (decisions 10, 11; A-2, A-3, A-5); files: [(endpoint's name, its own file's path)],
     more than one for an endpoint taken; expected: the manifest's SHA-256 received by another road. Returns AGREES,
     DOES_NOT, UNREADABLE or AGREES_ALONE, having said each step, and last each check not made."""
+    said = say
+    say = lambda text: said(escaped(text))   # ADR-0018 A-10 (G-3): every line written escaped, whatever it names
     report = Report(say)
     try:
         if len(files) > FILES_MOST:
@@ -249,9 +251,24 @@ def verify(path, files=(), expected=None, say=print):
         report.code = AGREES_ALONE
     if report.code == UNREADABLE:
         report.not_made.append("everything past the point said above")
-    say("raqib2 verify: %s (exit %d); not checked: %s" % (WORDS[report.code], report.code, "; ".join(
-        report.not_made + report.not_proved) or "nothing of what it checks"))
+    try:   # G-3: the last line inside its guard too
+        say("raqib2 verify: %s (exit %d); not checked: %s" % (WORDS[report.code], report.code, "; ".join(
+            report.not_made + report.not_proved) or "nothing of what it checks"))
+    except Exception as exc:
+        said("raqib2 verify: %s (exit %d); its list of what was not checked could not be written (%s)" % (
+            WORDS[report.code], report.code, type(exc).__name__))
     return report.code
+
+
+def escaped(text):
+    """G-3: a line as the verifier writes it - printable ASCII as it is, every other character as its escape (a name
+    taken from an archive may hold any), so that no output's encoding can refuse it."""
+    out = []
+    for ch in str(text):
+        n = ord(ch)
+        out.append(ch if 32 <= n < 127 else "\\x%02x" % n if n < 256 else "\\u%04x" % n if n < 65536 else
+                   "\\U%08x" % n)
+    return "".join(out)
 
 
 def _verify(z, entries, root, files, expected, report):
@@ -446,6 +463,9 @@ def _runs(data, files, report):
         given.setdefault(endpoint, []).append(path)
     endpoints = sorted({r.get("endpoint") for r in runs if isinstance(r.get("endpoint"), str)} | {
         row.get("endpoint") for row in lines if isinstance(row.get("endpoint"), str)})
+    for endpoint in sorted(set(given) - set(endpoints)):   # G-4: a file given and not used is named, never passed over
+        report.not_made.append("the file%s given for %s: not read - the archive names no such endpoint (%s)" % (
+            "s" if len(given[endpoint]) > 1 else "", endpoint, ", ".join(given[endpoint])))
     for endpoint in endpoints:
         mine = [r for r in runs if r.get("endpoint") == endpoint]
         kept = {row.get("digest"): row.get("seq") for row in lines if row.get("endpoint") == endpoint

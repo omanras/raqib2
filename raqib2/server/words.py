@@ -2565,12 +2565,29 @@ REPORT_FILE = "Take as a file"
 REPORT_GRAIN_WRONG = "Refused: a report is cut by day, by week, by month, or as one period."
 REPORT_KIND_WRONG = "Refused: a report is one of the six of the list."
 REPORT_SPAN_ORDER = "Refused: a span's last day comes on or after its first."
+
+
+def report_day_range(first, last):
+    """A-2 (F-10): a day out of the range a report can cut, said in words."""
+    return "Refused: a report cuts the days from %s to %s alone; a day before or after them is not taken." % (
+        first, last)
+
+
+REPORT_FAULT = ("The report could not be made: the store failed while it was read. Nothing of it is shown; the reading "
+                "is written in the record. Ask again; if it fails again, the server's log says the kind of the fault.")
 REPORT_DAY_WRONG = ("Refused: a day is given as YYYY-MM-DD, in ASCII digits, a real day of the calendar, with no space "
                     "before or after it.")
 REPORT_ZONE_ODD = "Refused: the organisation's zone does not cut this span into days that follow one another."
 REPORT_ZONE_GONE = ("Refused: the zone this organisation's days are cut by is not one this server knows now; its "
                     "administrator sets it again on the Settings page.")
-REPORT_BUSY = "Refused: two reports are being made at once, the most this console makes; ask again in a moment."
+REPORT_SERVER_BUSY = ("Refused: the server is making as many reports as it makes at once; ask again in a moment.")
+
+
+def report_busy(each):
+    """A-6: an organisation's own makings, or the provider's, at their bound - judged by what it makes alone."""
+    return "Refused: %d reports of yours are being made at once, the most made at once; ask again in a moment." % each
+
+
 
 
 def report_span_long(days):
@@ -2586,11 +2603,12 @@ def report_span_said(first, last, grain, zone, week):
         first, last, REPORT_GRAINS[grain], zone, WEEKDAY_NAMES[week])
 
 
-def report_past(what, count, most):
-    """Decision 3: a span past a bound measured on the indexes - refused in words, never counted in part."""
-    return ("Refused: the span holds %d %s, past the bound of %d a report counts; nothing of it was counted. Narrow "
-            "the span." % (count, {"lines": "kept lines", "findings": "of the server's own findings",
-                                   "record": "lines of the record"}[what], most))
+def report_past(what, most):
+    """Decision 3, A-3, A-8: a span past a bound measured on the indexes - refused in words, never counted in part; the
+    measure stopped at its bound, so the count is said as more than it."""
+    return ("Refused: the span holds more than %d %s, the bound a report counts; nothing of it was counted. Narrow "
+            "the span." % (most, {"lines": "kept lines", "findings": "of the server's own findings",
+                                  "record": "lines of the record"}[what]))
 
 
 def report_sight_past(most):
@@ -2659,6 +2677,9 @@ def report_blind_now(count, of):
 
 
 REPORT_ALARMS = "Alarms kept"
+REPORT_ROW = "Row"   # A-5: a named row, or one of the console's own, kept apart
+REPORT_ROW_NAMED = "named as it came"
+REPORT_ROW_FIXED = "the console's own row"
 REPORT_BY_RULE = "By rule"
 REPORT_BY_LEVEL = "By level"
 REPORT_BY_TECHNIQUE = "By technique, as declared"
@@ -2697,6 +2718,9 @@ def report_chain(count, problems):
     """Decision 2 (e): whether the record's chain over the span is whole."""
     if not count:
         return "The record holds no line in this span: there is no chain of it to check."
+    if problems is None:   # A-2: said, never a fault
+        return ("The record's chain over the span could NOT be checked whole: its lines pass what a report checks, or "
+                "the store failed in the check. Its %d lines are counted; their chain is not said whole." % count)
     if not problems:
         return "The record's chain over the span - its %d lines and their link to the line before them - is whole." % (
             count)
@@ -2767,17 +2791,26 @@ def record_provider_read(operator, span):
                             "%s: %s (one line a day of each operator)" % (operator, span))
 
 
-def record_provider_report(span, read, others, file=False):
-    return ("%s the provider's report across customers: %s - %d customers read, each inside its own; %d more not read"
-            % ("took" if file else "made", span, read, others))
+READING_PROVIDER_MADE = "made the provider's report "   # A-6: an operator's readings, in the installation's record
+READING_PROVIDER_TAKEN = "took the provider's report "
 
 
-def record_time_set(zone, week):
-    return "the organisation's own time set: the zone %s, the week beginning on %s" % (zone, WEEKDAY_NAMES[week])
+def record_provider_report(span, read, others, file=False, said=None):
+    return (READING_PROVIDER_TAKEN if file else READING_PROVIDER_MADE) + (
+        "across customers: %s - %s" % (span, said if said else "%d customers read, each inside its own; %d more not read"
+                                       % (read, others)))
 
 
-def record_provider_time(zone, week):
-    return "the provider's own time set: the zone %s, the week beginning on %s" % (zone, WEEKDAY_NAMES[week])
+def record_time_set(before, zone, week):
+    """A-11: the organisation's own time set - the zone and week before and after, since the change moves where a
+    day's alarms fall. before: {zone, week} as it was (UTC and Monday where none was set)."""
+    return ("the organisation's own time set: the zone %s, the week beginning on %s; before it the zone %s, the week "
+            "beginning on %s" % (zone, WEEKDAY_NAMES[week], before["zone"], WEEKDAY_NAMES[before["week"]]))
+
+
+def record_provider_time(before, zone, week):
+    return ("the provider's own time set: the zone %s, the week beginning on %s; before it the zone %s, the week "
+            "beginning on %s" % (zone, WEEKDAY_NAMES[week], before["zone"], WEEKDAY_NAMES[before["week"]]))
 
 
 ZONE_NOT_KNOWN = ("Refused: the zone is not one this server knows. A zone is given by its name in the common list of "
@@ -2829,8 +2862,11 @@ def report_customer_seen(c):
     return report_none_unseen(c).replace("none kept, not seen for so long: ", "not wholly seen: ")
 
 
-def report_customers_others(count):
-    return "%d more customers, not read in this report (the first %d by name are)" % (count, 200)
+def report_customers_others(count, shown, at_least=False):
+    """A-8: the customers past those shown, counted in the directory alone - said as at least where the count stopped
+    at its bound."""
+    return "%s%d more customers, not read in this report (the first %d by name are)" % (
+        "at least " if at_least else "", count, shown)
 
 
 FILE_REPORT = "Report"

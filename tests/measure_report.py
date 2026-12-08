@@ -9,7 +9,12 @@ any other is emptied of the store's tables after). The lines are the engine's fo
 keeps them, by the store's own tables, over thirty days; two hundred endpoints are heard by the store's own method; the
 server's findings and the record are written by the store's own writers of them, chained. Each report is the console's
 own (report.made), by day over thirty-one days of the zone Asia/Muscat, the median of three. It prints times in
-seconds."""
+seconds. ADR-0018 A-7: then the provider's report (report.provider_made) over a week at two hundred customers, each
+with five endpoints, two hundred kept lines, ten findings and twenty lines of the record, the median of three.
+
+    python tests/measure_report.py --db URL --customers-only
+
+times the provider's report alone."""
 
 import argparse
 import statistics
@@ -68,6 +73,40 @@ def fill(s, tenant, say):
         LINES, ENDPOINTS, FINDINGS, RECORD, time.perf_counter() - begun))
 
 
+CUSTOMERS, CUSTOMER_LINES = 200, 200
+
+
+def customers(s, say):
+    """A-7: two hundred customers, each its own tenant, filled by the store's own tables and writers."""
+    begun = time.perf_counter()
+    for k in range(CUSTOMERS):
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Customer %03d" % k, "2026-10-28T00:00:00.000Z")
+        names = ["endpoint-%d.example" % e for e in range(5)]
+        for name in names:
+            s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], "2026-11-22T00:00:00.000Z")
+        with s._engine.begin() as c:
+            rows, fields = [], []
+            for i in range(CUSTOMER_LINES):
+                raw, name = line(i), names[i % 5]
+                rows.append({"tenant": tenant, "seq": i + 1, "endpoint_key": store.name_key(name), "endpoint": name,
+                             "run_key": store.run_key("host.example", "run-1"), "host": "host.example", "run": "run-1",
+                             "n": i + 1, "kind": "finding", "alarm": 1, "digest": event.digest(raw), "prev": None,
+                             "after": None, "broken": None, "reason": None, "line": raw,
+                             "received": store._instant_text(store.millis("2026-11-22T00:00:00.000Z") + i * 60000)})
+                fields.append(store._fields(tenant, i + 1, raw))
+            c.execute(store.insert(store.EVENTS), rows)
+            c.execute(store.insert(store.EVENT_FIELDS), fields)
+        with s._engine.begin() as c:
+            s._lock(c, tenant)
+            for j in range(10):
+                store.Store._finding(c, tenant, store.GAP, names[j % 5], "2026-11-23T00:00:%02d.000Z" % j, detail="g")
+            for j in range(20):
+                store.Store._record_entry(c, tenant, "measurer", "signed in", "2026-11-23T01:00:%02d.000Z" % j)
+    say("filled %d customers, each of 5 endpoints, %d lines, 10 findings, 20 lines of the record, in %.1f s" % (
+        CUSTOMERS, CUSTOMER_LINES, time.perf_counter() - begun))
+
+
 def timed(work):
     times = []
     for _ in range(3):
@@ -80,9 +119,26 @@ def timed(work):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", required=True)
+    parser.add_argument("--customers-only", action="store_true")
     args = parser.parse_args(argv)
     if store.kind(args.db) != "sqlite":
         fx.refuse_held(args.db)
+    if args.customers_only:
+        s = store.open(args.db)
+        try:
+            customers(s, print)
+            now = store.millis("2026-11-28T12:00:00.000Z")
+            span = report.provider_span("week", "2026-11-25", "", "", "Asia/Muscat", 6, now)
+            median, times = timed(lambda: report.provider_made(s, span, now, "measurer@provider", "x"))
+            got = report.provider_made(s, span, now, "measurer@provider", "x")
+            print("database: %s; the provider's report over a week at %d customers (%d read): %.2f s (median of "
+                  "three: %s)" % (store.kind(args.db), CUSTOMERS, len(got["read"]), median,
+                                  ", ".join("%.2f" % t for t in times)))
+        finally:
+            s.close()
+            if store.kind(args.db) != "sqlite":
+                fx.drop(args.db)
+        return 0
     s = store.open(args.db)
     try:
         tenant = store.new_tenant_id()
