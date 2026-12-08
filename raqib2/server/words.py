@@ -2194,7 +2194,8 @@ def clock_jumped(before):
             "server kept before it." % before)
 
 
-ABSENCE_SAID = "The server judged no silence of any endpoint then: a blind time of the whole fleet."
+ABSENCE_SAID = ("The server judged no silence of any endpoint then, nor for the six minutes after it (its hold after an "
+                "absence): a blind time of the whole fleet.")   # ADR-0017 A-8 (G-3)
 SEARCH_INTRO = ("The organisation's kept lines - or, by a kind of the server's own, its own findings - in a span, "
                 "newest first. Every field is optional but the span; each is exact. A technique finds its "
                 "sub-techniques. The words are looked for in a line's summary, whatever their case.")
@@ -2303,7 +2304,9 @@ CASE_SIZE = "Bytes of its lines"
 CASE_NOTES = "Notes"
 CASE_MAKE = "Make a case"
 CASE_MAKE_DO = "Make it"
-CASE_NAME_WRONG = "A case's name is a text of 1 to 200 bytes, with no control character."
+CASE_NAME_WRONG = ("A case's name is a text of 1 to 200 bytes, with no space at an end, no control character - none "
+                   "below 32, none from 127 to 159 - and none of the characters that reorder what is read (U+061C, "
+                   "U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069); every other character is taken.")   # A-6
 CASE_NOT_HELD = "Not held: nothing was added."
 CASE_NOT_FOUND = "This organisation holds no such case."
 CASE_CLOSED_TAKES_NOTHING = "The case is closed: it takes nothing more, and is never opened again."
@@ -2315,10 +2318,12 @@ CASE_ITEMS_RUNS = "Its runs of sending"
 CASE_ITEMS_NONE = "None."
 CASE_MORE = "More"
 CASE_NOTE = "Add a note"
-CASE_NOTE_FIELD = "The note (at most 4000 bytes; added, never changed)"
+CASE_NOTE_FIELD = "The note (at most 4000 bytes; added, never changed; a case holds at most 200)"
 CASE_NOTE_DO = "Add the note"
-CASE_NOTE_WRONG = ("A note is a text of 1 to 4000 bytes, with no control character but a tab and a line's end; "
-                   "nothing was added.")
+CASE_NOTE_WRONG = ("A note is a text of 1 to 4000 bytes, with no control character but a tab and a line's end - none "
+                   "other below 32, none from 127 to 159 - and none of the characters that reorder what is read "
+                   "(U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069); every other character is taken. "
+                   "Nothing was added.")   # A-6
 CASE_NOTED = "The note was added."
 CASE_CLOSE = "Close the case"
 CASE_CLOSE_DO = "Close it"
@@ -2332,6 +2337,9 @@ CASE_EXPORT = "Export the case"
 CASE_EXPORT_DO = "Export it"
 CASE_EXPORT_SAID = ("One archive, made now and given once, kept nowhere on the server: every file named with its SHA-256 "
                     "in a manifest. Your own password again, and your code where your second factor is on.")
+CASE_EXPORT_BOUNDS = ("An archive is at most 64 MiB and is made within 120 seconds, at most two at once. The time is "
+                      "judged between the store's reads, so one slow read can run past it; the two at once are counted "
+                      "in this console's process, not across consoles that share a database.")   # A-4 (F-13)
 CASE_EXPORT_OPEN = "This case is open: its archive is not called final; only a closed case's archive is."
 CASE_EXPORT_FINAL = "This case is closed: its archive is called final."
 CASE_EXPORTS = "Its exports"
@@ -2360,9 +2368,10 @@ CASE_ADD_NONE_OPEN = "No case of this organisation is open: make one on the Case
 CASE_ADD_WRONG = ("What was given is not of its form: numbers - or, for runs, ids - apart by commas or spaces, at most "
                   "2000 of a kind, and an open case of this organisation; nothing was added.")
 CASE_ADD_NOTHING = "Nothing was named: nothing was added."
-CASE_BOUNDS = ("A case holds at most 2000 kept lines, 2000 findings, 500 runs and 48 MiB of lines; an adding past a "
-               "bound is refused whole.")
-CASE_BOUND_WHAT = {"lines": "kept lines", "findings": "findings", "runs": "runs", "size": "bytes of lines"}
+CASE_BOUNDS = ("A case holds at most 2000 kept lines, 2000 findings, 500 runs, 48 MiB of lines and 200 notes; an "
+               "adding past a bound is refused whole.")
+CASE_BOUND_WHAT = {"lines": "kept lines", "findings": "findings", "runs": "runs", "size": "bytes of lines",
+                   "notes": "notes"}
 
 
 def case_bound(what, most):
@@ -2389,9 +2398,11 @@ def case_anew_made(number):
 
 def case_export_past(what, most):
     """ADR-0017 decision 5: at a bound nothing is given; the page names the bound."""
-    if what == "size":
+    if what == "size":   # A-4 (F-8): what can be done
         return ("Refused: the archive would pass %d MiB, its bound; nothing was given, and the refusal is a line of the "
-                "record. Make a smaller case." % (most // (1024 * 1024)))
+                "record. What can be done: close this case and make a new one from it - it carries the items alone, "
+                "not the notes nor the acts - or make a new case and add fewer kept lines to it from the timeline "
+                "and the search." % (most // (1024 * 1024)))
     return ("Refused: the archive was not made within %d seconds, its bound; nothing was given, and the refusal is a "
             "line of the record." % most)
 
@@ -2457,7 +2468,7 @@ ARCHIVE_HOLDS_NOT = (
     "The quiet lines are on the endpoint: counted, and not held here - a run's count less its lines held whole "
     "(D-12).",
     "Whose a tree is stays on the machine.",
-    "Each line is what an endpoint said; the console holds it as it came.",
+    "Each line is what an endpoint said, as the console holds it.",   # A-5 (F-6)
     "Nothing was removed by age: retention is not built.",
     "Techniques are as the endpoint's engine declared them.",
     "A case is a chosen set, not all that is held.",
@@ -2469,12 +2480,16 @@ ARCHIVE_CAN = (
     "each kept line's digest against its bytes;",
     "the server's own findings' chain over the case's range, link by link;",
     "the record's lines of the case's acts, and their links where they are neighbours;",
-    "with an endpoint's own file, each run's chain value, and each kept line among the lines its runs counted.")
+    "with an endpoint's own files, each run proved by the file whose first lines make its chain value, and each "
+    "kept line among the lines a file's runs counted; what no file given proves is not proved, never disproved.")
 ARCHIVE_CANNOT = (
     "that the server held these lines as they were sent;",
     "that an endpoint's lines are true;",
     "that nothing was left out;",
-    "a run's chain value without the endpoint's own file.")
+    "a run's chain value without the endpoint's own file;",
+    "a finding's alarm and moment: its chained line holds its tenant, its number, its time, its kind, its endpoint, "
+    "when it was last heard, its beat, its detail and its link, and not those two;",
+    "the store's own check of the findings' chain written in export.json: it is the server's word of itself.")
 ARCHIVE_CHAIN_RULE = ("A run's chain value: before its first line it is the word first; after each line, the SHA-256, in "
                       "small hexadecimal digits, of the value before, one space, and the line's digest - the SHA-256 "
                       "of the line's bytes without its line's end (a newline, and one carriage return before it). A "
@@ -2483,18 +2498,23 @@ ARCHIVE_FILES = (
     ("ABOUT.txt", "these words, the same in every archive"),
     ("case.json", "the case: its name, its state, who made and closed it, its items and its notes"),
     ("export.json", "when, by whom and the export's number; the heads of the record and of the server's findings then; "
-                    "the counts; the findings' chain over the case's range, or why it is left out"),
+                    "the counts; the findings' chain over the case's range, or why it is left out, and the store's "
+                    "own check of it - the server's word of itself"),
     ("lines.jsonl", "each kept line's own columns of the server: its number, its endpoint, when received, its digest, "
                     "its chain's links, its break, its file"),
     ("lines/", "each kept line exactly as kept, byte for byte, named by its number"),
     ("findings.jsonl", "the server's own findings of the case, as kept, each with its line and its link"),
     ("findings-chain.jsonl", "the link of every finding of the organisation from the case's first to its last"),
     ("runs.jsonl", "each run's count, how many of its lines are held whole, and its chain value or that it is not "
-                   "kept"),
+                   "kept - as at the export: a run still sending counts more later, and a later export says more"),
     ("record.jsonl", "the administrators' record's lines of the case's acts, as kept"),
     ("MANIFEST.sha256", "every other file with its SHA-256, in the form sha256sum -c reads, from inside this folder"))
 ARCHIVE_VERIFY = ("raqib2 verify ARCHIVE checks it offline, on the standard library alone (--file ENDPOINT FILE gives "
-                  "an endpoint's own file): it ends 0 where it agrees, 1 where it does not, 2 where it cannot be read.")
+                  "an endpoint's own file, again for each of its files; --digest SHA256 the manifest's digest received "
+                  "by another road): it ends 0 where it agrees and the digest is the one given, 3 where it agrees with "
+                  "itself and no digest was given, 1 where it does not agree, 2 where it cannot be read; its last line "
+                  "names each check not made.")   # A-2
+ARCHIVE_RUNS_SAID = "the runs are as at the export: a run still sending counts more later"   # A-5 (F-9)
 
 
 def archive_about():

@@ -74,8 +74,9 @@ def test_the_schema_moves_from_3_to_4_without_loss_and_every_endpoint_is_then_in
         c.execute(store.update(store.SCHEMA).values(version=3, copying=None))
     made.dispose()
     assert set(fx.held_tables(url)) & {"raqib2_groups", "raqib2_members", "raqib2_policies"} == set()
-    with pytest.raises(store.StoreError, match="older than this store's"):
+    with pytest.raises(store.Older, match="older than this number's"):
         store.open_source(url)
+    fx.moved(url)   # ADR-0017 A-1: the one road
     with store.open(url) as s:
         assert s.version == store.VERSION == 8
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost

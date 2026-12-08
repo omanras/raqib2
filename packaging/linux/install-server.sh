@@ -15,7 +15,9 @@
 # account that cannot log in; a virtual environment /opt/raqib2/server from the bundle's wheels alone (made
 # under a new name, marked, then put in its place); the state /var/lib/raqib2 (0700, raqib2's); the store,
 # made by raqib2 itself by `raqib2 server init`, which prints the console's one-time code once, where the store
-# is not yet made; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
+# is not yet made - ADR-0017 A-1: a store of an older form is read by the new code before anything is replaced and
+# moved forward by `raqib2 server upgrade-store` after the new code is in place and before the unit starts (the
+# service stopped for it); where the move fails the code before is put back and the unit left stopped, and said; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
 # raqib2-server.service, hardened; and enables and restarts it, and says the address.
 #
 # A console other machines reach (ADR-0005 B-2): --cert FILE --key FILE, a certificate of the organisation's own
@@ -96,6 +98,16 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# store_said VENV [--check]: raqib2 server upgrade-store of the code in VENV on the store, by the service's own user at
+# the real root, the database's URL on its input (ADR-0017 A-1); its code is its word (0, 3 older, 4 none, else refused)
+store_said() {
+    if [ -n "$real" ]; then
+        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$1/bin/python" -I -m raqib2.cli server upgrade-store --db-file - ${2-})
+    else
+        printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server upgrade-store --db-file - ${2-})
+    fi
+}
 # ipv4 TEXT: four numbers of 0 to 255, dot-separated, with no leading zero.
 ipv4() {
     rest="$1." count=0
@@ -244,8 +256,10 @@ main() {
     # The bundle, copied where only root reaches, checked there, and used from there alone.
     mkdir -p "$r/var/tmp"
     work=$(mktemp -d "$r/var/tmp/raqib2-install.XXXXXX")
-    new="" keynew=""
-    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi' EXIT
+    new="" keynew="" old=""
+    # ADR-0017 A-1: the code before, kept aside while the new one is put in its place, is put back where the run ends
+    # before the new one stands there
+    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi; if [ -n "$old" ]; then if [ -e "$venv" ]; then rm -rf -- "$old"; else mv -- "$old" "$venv"; fi; fi' EXIT
     trap 'exit 130' INT TERM HUP
     b="$work/bundle"
     cp -RP -- "$here/." "$b" || refuse "the bundle could not be copied from $here"
@@ -469,10 +483,45 @@ main() {
         || fail "the bundle's wheels could not be installed (pip's words are above)"
     printf '%s\n' "$MARK server: made by install-server.sh, from the bundle's wheels alone" > "$new/raqib2-install"
     chmod 755 "$new"
-    if [ -e "$venv" ]; then rm -rf -- "$venv"; fi
+    # ADR-0017 A-1: the store's form, read by the new code before anything is replaced: of this number's form, older
+    # (moved by its own command below, before the unit starts), none (made by server init below), or refused here
+    say "the store's form: read by this number's code before anything is replaced (raqib2 server upgrade-store --check: it changes nothing)"
+    form=0
+    store_said "$new" --check || form=$?
+    case "$form" in
+        0|4) ;;
+        3) say "the store is of an older form: it is moved forward after the new code is in place and before the unit starts (raqib2 server upgrade-store); the move cannot be undone, and the number before will not open the store again" ;;
+        *) refuse "this number cannot take the store (its words are above): nothing was replaced - the code, the unit and the store are as they were" ;;
+    esac
+    stopped=""
+    if [ "$form" = 3 ] && [ -z "$no_systemd" ] && system systemctl is-active --quiet raqib2-server.service; then
+        system systemctl stop raqib2-server.service
+        stopped=1
+        say "raqib2-server.service is stopped for the store's move: no console holds the store while it moves"
+    fi
+    if [ -e "$venv" ]; then
+        old="$r/opt/raqib2/.server.old"
+        rm -rf -- "$old"
+        mv -- "$venv" "$old"
+    fi
     mv -- "$new" "$venv"
     new=""
     say "installed from the bundle alone, with no network: $(clean "$venv/bin/python" -I -m raqib2.cli --version) in $venv"
+    if [ "$form" = 3 ]; then
+        moved=0
+        store_said "$venv" || moved=$?
+        if [ "$moved" != 0 ]; then
+            rm -rf -- "$venv"
+            if [ -n "$old" ]; then
+                mv -- "$old" "$venv"
+                old=""
+                if [ -n "$stopped" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; else left="the unit is left as it was"; fi
+                fail "the store's move failed (its words are above): the code before is put back in $venv and $left - start it once the store is mended or restored from the backup taken before; nothing else was written"
+            fi
+            fail "the store's move failed (its words are above): there was no code before to put back, so this number's is taken away from $venv; no unit is written"
+        fi
+    fi
+    if [ -n "$old" ]; then rm -rf -- "$old"; old=""; fi
 
     if [ ! -e "$state" ]; then
         mark_add "wrote /var/lib/raqib2"
@@ -622,7 +671,7 @@ main() {
     # ADR-0013 decisions 4, 7: the state, in which the console keeps the installation's settings made on its page;
     # and its unit starts it again when it ends itself, as the page offers
     args="$args --state /var/lib/raqib2 --unit-restarts"
-    say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already keeps the suffix and the provider it was made with, and init says so)"
+    say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already - of this number's form, moved above where it was older - keeps the suffix and the provider it was made with, and init says so)"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
             "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation" $init_args) \

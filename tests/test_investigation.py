@@ -120,36 +120,27 @@ def test_the_five_things_are_written_in_the_act_that_keeps_the_line_and_a_digest
             last[k] is None for k in ("rule_id", "level", "techniques", "engine_time", "program"))
 
 
-def downgraded(url):
-    """The store as version 6 left it: no table of version 7, none of its indexes, its number 6."""
-    made = store._engine(url)
-    with made.begin() as c:
-        for index in store.SEVENTH_INDEXES:
-            index.drop(c)
-        store.EVENT_FIELDS.drop(c)
-        c.execute(store.update(store.SCHEMA).values(version=6, copying=None))
-    made.dispose()
-
-
 def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_tenant(url, tmp_path, monkeypatch):
-    """A-6 (F-13): the batches counted, the tenants paged under a lowered bound; A-9: the count said at the opening."""
+    """A-6 (F-13): the batches counted, the tenants paged under a lowered bound; A-9, ADR-0017 A-1: the count said by
+    the move, the one road that fills them."""
     with store.open(url) as s:
         filled = [organisation(s, tmp_path, word) for word in ("alpha", "beta", "gamma")]
         tenants = sorted(f["tenant"] for f in filled)
         before = {t: s.copy_rows(t, "event_fields") for t in tenants}
         events = {t: s.events(t) for t in tenants}
-        assert s.filled is None   # made at the seventh form: no step ran
-    downgraded(url)
+    fx.older(url, 6)   # the store as the sixth form left it: none of the seventh's tables and indexes, its number 6
     assert "raqib2_event_fields" not in fx.held_tables(url)
-    with pytest.raises(store.Older, match="older than this store's"):
-        store.open_source(url)
+    for opening in (store.open_source, store.open):
+        with pytest.raises(store.Older, match="older than this number's"):
+            opening(url)
     monkeypatch.setattr(store, "FILL_BATCH", 4)    # six lines a tenant: a batch of four, one of two
     monkeypatch.setattr(store, "FILL_TENANTS", 2)  # three tenants: a read of two, then one of one
     batches, real = [], store._fill_batch
     monkeypatch.setattr(store, "_fill_batch", lambda c, tenant, after, batch: (
         batches.append((tenant, after, batch)), real(c, tenant, after, batch))[1])
+    assert fx.moved(url) == [(6, 7, 18), (7, 8, None)]
     with store.open(url) as s:
-        assert s.version == store.VERSION == 8 and s.filled == 18
+        assert s.version == store.VERSION == 8
         for t in tenants:
             assert s.copy_rows(t, "event_fields") == before[t] and s.events(t) == events[t]
     assert [(t, b) for t, _a, b in batches] == [(t, 4) for t in tenants for _ in range(2)]
@@ -162,26 +153,7 @@ def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_t
         engine.dispose()
     assert {"raqib2_events_endpoint", "raqib2_events_received", "raqib2_findings_moment", "raqib2_runs_made",
             "raqib2_event_fields_rule", "raqib2_event_fields_program", "raqib2_record_who"} <= held
-    with store.open(url) as s:
-        assert s.filled is None   # moved once
-
-
-def test_the_server_s_opening_says_how_many_lines_the_step_filled_and_how_long_it_took(tmp_path, capsys,
-                                                                                       monkeypatch):
-    """A-9 (F-9): `raqib2 server run` moves a store of the sixth form forward and says the fill in a line."""
-    monkeypatch.setattr(web, "serve", lambda *a, **k: None)
-    at = fx.sqlite_url(tmp_path)
-    assert cli.main(["server", "init", "--db", at, "--organisation", "Alpha organisation"]) == 0
-    with store.open(at) as s:
-        organisation(s, tmp_path, "alpha", tenant=s.tenant_named("Alpha organisation"))
-    downgraded(at)
-    capsys.readouterr()
-    assert cli.main(["server", "run", "--db", at]) == 0
-    said = capsys.readouterr().out.splitlines()
-    assert re.match(r"raqib2 server run: the store was moved to its seventh form: 6 lines held before were read "
-                    r"and filled, in [0-9]+\.[0-9] s, before the console started\Z", said[0]), said
-    assert cli.main(["server", "run", "--db", at]) == 0
-    assert "seventh form" not in capsys.readouterr().out
+    assert fx.moved(url) == []   # moved once
 
 
 def test_the_fill_reads_each_tenant_apart_and_fills_only_what_has_none(url, tmp_path, monkeypatch):
@@ -463,7 +435,9 @@ def test_a_blind_time_is_never_shown_as_a_quiet_one(url, tmp_path, clock):
         s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(50, 10), beat=3600)
         for k in range(1, 20):   # the timer passing every half minute, to the span's end
             assert s.silences(tenant, when(50, 30 * k)) == 0
-        quiet = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(55), when(60))).text
+        held = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(55), when(60))).text
+        assert escaped(words.ABSENCE_SAID) in held and escaped(words.TIMELINE_QUIET) not in held   # in its hold (G-3)
+        quiet = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(56, 1), when(60))).text
         assert escaped(words.TIMELINE_QUIET) in quiet and escaped(words.ABSENCE_SAID) not in quiet
         assert escaped(words.TIMER_NEVER) not in quiet and "timer last finished" not in quiet
     finally:

@@ -6,13 +6,15 @@
 <dt>{{ w.CASE_NAME }}</dt><dd class="text">{{ case.name }}</dd>
 <dt>{{ w.CASE_STATE }}</dt><dd><span class="state state-{{ case.state }}">{{ w.STATES[case.state] }}</span></dd>
 <dt>{{ w.CASE_MADE }}</dt><dd><span class="time">{{ case.made }}</span> {{ case.maker }}</dd>
-{% if case.closed %}<dt>{{ w.CASE_CLOSED_AT }}</dt><dd><span class="time">{{ case.closed }}</span> {{ case.closer }}</dd>{% endif %}
-{% if case.source %}<dt>{{ w.CASE_SOURCE }}</dt><dd><a href="/case?n={{ case.source }}">{{ case.source }}</a></dd>{% endif %}
+{% if not refused and case.closed %}<dt>{{ w.CASE_CLOSED_AT }}</dt><dd><span class="time">{{ case.closed }}</span> {{ case.closer }}</dd>{% endif %}
+{% if not refused and case.source %}<dt>{{ w.CASE_SOURCE }}</dt><dd><a href="/case?n={{ case.source }}">{{ case.source }}</a></dd>{% endif %}
 <dt>{{ w.CASE_LINES }}</dt><dd class="num">{{ case.lines }}</dd>
 <dt>{{ w.CASE_FINDINGS }}</dt><dd class="num">{{ case.findings }}</dd>
 <dt>{{ w.CASE_RUNS }}</dt><dd class="num">{{ case.runs }}</dd>
 <dt>{{ w.CASE_SIZE }}</dt><dd class="num">{{ case.size }}</dd>
+<dt>{{ w.CASE_NOTES }}</dt><dd class="num">{{ case.notes }}</dd>
 </dl>
+{% if not refused %}
 <p class="aside">{{ w.CASE_READ }} {{ w.CASE_CHOSEN }} {{ w.CASE_BOUNDS }}</p>
 {% if rows is not none %}
 <h2>{{ w.CASE_ITEMS_LINES }}</h2>
@@ -58,6 +60,7 @@
 <p class="aside">{{ w.ARCHIVE_CANNOT_SAID }}</p>
 <ul class="aside">{% for said in w.ARCHIVE_CANNOT %}<li>{{ said }}</li>{% endfor %}</ul>
 <p class="aside">{{ w.ARCHIVE_VERIFY }}</p>
+<p class="aside">{{ w.CASE_EXPORT_BOUNDS }}</p>
 {% if export %}
 <form method="post" action="/case/export" class="guarded">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -96,5 +99,6 @@
 <label>{{ w.CASE_NAME }} <input name="name" maxlength="200" required autocomplete="off"></label>
 <button type="submit">{{ w.CASE_ANEW_DO }}</button>
 </form>
+{% endif %}
 {% endif %}
 {% endblock %}

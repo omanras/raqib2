@@ -78,6 +78,9 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# unlinked FILE: no part of the path of FILE's folder is a link - the folder, resolved, is the folder as written
+# (ADR-0017 A-8, G-6: an entry of ours is removed by its name, and never through a link at any part of its path)
+unlinked() { [ "$(readlink -f -- "$(dirname -- "$1")" 2>/dev/null)" = "$(dirname -- "$1")" ]; }
 mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> "$markfile"; }
 mark_drop() { grep -vxF -- "$1" "$markfile" > "$markfile.new" || true; chmod 644 "$markfile.new"; mv -f -- "$markfile.new" "$markfile"; }
 
@@ -372,25 +375,35 @@ EOF
 
     status_cmd="/opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep"
     if [ -n "$no_autostart" ]; then
+        kept=""
         if [ -n "$entry_ours" ]; then
-            rm -f -- "$entry"
-            say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is removed (--no-autostart)"
+            if ! unlinked "$entry"; then
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT removed: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            elif rm -f -- "$entry"; then
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is removed (--no-autostart)"
+            else
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, could NOT be removed (its removal failed, said above); it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            fi
         elif [ -e "$entry" ] || [ -L "$entry" ]; then
             say "the start at sign-in: $entry is there and is not ours: it is left as it is (--no-autostart)"
         fi
-        if [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        if [ -z "$kept" ] && [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
         say "the start at sign-in: left out (--no-autostart): nothing starts \`raqib2 status --keep\` at sign-in; a person may run it: $status_cmd"
     elif [ -n "$left_out" ]; then   # D-4: said in a line of its own; the watch is installed all the same
         # ADR-0016 A-11 (G-1): an entry of ours in a folder others may write is taken away - by its name, never
         # through a link - so that the mark and the disk agree; where its folder is a link it is kept, still named
         kept=""
         if [ -n "$entry_ours" ]; then
-            if [ -L "$autostart" ]; then
+            if ! unlinked "$entry"; then   # ADR-0017 A-8 (G-6): every part of its path judged for a link
                 kept=1
-                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT taken away: its folder is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
-            else
-                rm -f -- "$entry"
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT taken away: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            elif rm -f -- "$entry"; then
                 say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is taken away: its folder can be written by others than root"
+            else
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, could NOT be taken away (its removal failed, said above); it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
             fi
         fi
         if [ -z "$kept" ] && [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi

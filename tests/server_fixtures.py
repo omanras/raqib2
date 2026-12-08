@@ -99,6 +99,37 @@ def database(param, tmp_path):
         drop(url)
 
 
+# ADR-0017 A-1: the tables each step of the store makes - the store "as an older number left it" is this number's with
+# the later steps' tables taken away and its form written back (not a store truly made by an older number's code)
+STEP_TABLES = {1: ("RUN_VALUES", "CHAINS"), 2: ("OUTPUTS", "OUTPUT_PRIVATE"),
+               3: ("GROUPS", "MEMBERS", "POLICIES", "POLICY_SAID"), 4: ("PLACES_SAID",), 5: ("NOTICES_SAID",),
+               6: ("EVENT_FIELDS",), 7: ("CASES", "CASE_ITEMS", "CASE_NOTES", "CASE_ACTS")}
+
+
+def older(url, version):
+    """The store at url set back to the form version: every table and index a later step makes, dropped (each step's
+    own, in the order backwards), and its form written."""
+    engine = store._engine(url)
+    try:
+        with engine.begin() as c:
+            for step in range(store.VERSION - 1, version - 1, -1):
+                if step == 6:
+                    for index in store.SEVENTH_INDEXES:
+                        index.drop(c)
+                for name in reversed(STEP_TABLES[step]):
+                    getattr(store, name).drop(c, checkfirst=True)
+            c.execute(store.update(store.SCHEMA).values(version=version, copying=None))
+    finally:
+        engine.dispose()
+
+
+def moved(url):
+    """The store at url moved forward by its one road (ADR-0017 A-1); the steps it said, as (from, to, got)."""
+    said = []
+    store.move(url, lambda before, after, got: said.append((before, after, got)))
+    return said
+
+
 def written_run(path, run, host, count):
     """count lines of one run, written by the engine's writer to path; each line's bytes, without its newline."""
     facts = event.facts({"run": run, "mode": "host", "platform": "linux"}, host=host, beat=60.0)

@@ -11,7 +11,8 @@ The exceptions are one named list, INSTALLATION (ADR-0003 A-2 and B-1): the meth
 and not of a tenant. The methods the copy alone uses are named as the copy's (COPY, A-5).
 
 Decision 5: one table holds the schema's version, in one row under its own key. open() refuses a schema newer
-than VERSION and moves an older one forward step by step (STEPS). Version 2 (ADR-0009) adds two tables and changes
+than VERSION, and (ADR-0017 A-1) an older one too: move() alone moves a store forward, step by step (STEPS), by its
+own command (MOVE_COMMAND), which says each step; form_of() reads the form and changes nothing. Version 2 (ADR-0009) adds two tables and changes
 nothing held: a run's lines held whole and its chain value (RUN_VALUES), and a run's chain at each run of the
 engine (CHAINS); a run begun before it has neither, and is said as not kept. Version 3 (ADR-0011) adds one table
 and changes nothing held: a tenant's one output to a collector (OUTPUTS) - its settings, its token sealed, the marks
@@ -112,6 +113,15 @@ VERSION = 8           # decision 5: the schema this store makes and works on (2:
 #                       things read from each kept line, and the indexes of the timeline and the search; 8: ADR-0017
 #                       decision 1, cases - their items, notes and acts)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
+MOVE_COMMAND = "raqib2 server upgrade-store"   # ADR-0017 A-1: the one command that moves a store forward (move())
+# ADR-0017 A-1: what each step makes, in the words the move says
+STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the tables of the output (ADR-0011)",
+             3: "the tables of groups and policies (ADR-0012)",
+             4: "the table of what an endpoint said of its protected places (ADR-0014)",
+             5: "the table of what an endpoint said it told its person (ADR-0015)",
+             6: "the table of the five things read from each kept line, filled, and the indexes of the timeline and "
+                "the search (ADR-0016)",
+             7: "the tables of cases, their items, notes and acts (ADR-0017)"}
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
@@ -292,6 +302,11 @@ CASE_BYTES_MOST = 48 * 1024 * 1024
 CASE_ADD_MOST = 2 * TIMELINE_MOST   # a timeline's findings and absences, a thousand of each, in one field
 CASE_KINDS = ("line", "finding", "run")
 NOTE_MOST = 4000         # decision 1: the bytes of a note, of UTF-8
+CASE_NOTES_MOST = 200    # A-4 (F-8): a case's notes at most
+# A-6 (F-10): what a case's name and a note refuse beside the controls below 32 - the controls from 127 to 159, and the
+# characters that reorder what is read
+REORDERING = frozenset("\u061c\u200e\u200f" + "".join(chr(c) for c in range(0x202A, 0x202F)) +
+                       "".join(chr(c) for c in range(0x2066, 0x206A)))
 # the kinds of a case's acts, each one line of the record written in the act's own transaction
 CASE_ACT_KINDS = ("made", "added", "noted", "closed", "made from", "made anew", "exported", "refused")
 CASE_EXPORTED = "case exported"   # decision 3: the finding of the server's own that says an export's manifest's digest
@@ -823,7 +838,11 @@ class Enrolled(StoreError):
 
 
 class Older(StoreError):
-    """A store of an older schema opened to be read alone (a source): it is not moved forward there (decision 5)."""
+    """A store of an older form: refused by every opening; moved forward by move() alone (ADR-0017 A-1)."""
+
+
+class Empty(StoreError):
+    """The database holds no store (ADR-0017 A-1: a store is made there by `raqib2 server init`, never moved)."""
 
 
 class Stale(StoreError):
@@ -890,28 +909,80 @@ def millis(at):
 # --- opening ---------------------------------------------------------------------------------------------------
 
 def open(url):
-    """The store at url: its schema made where the database holds none, moved forward where older (decision 5).
-    ADR-0016 A-9: its filled says how many lines held before the seventh form's step filled at this opening (None:
-    no such step ran), for the caller to say with the time it took (no method here reads a clock)."""
+    """The store at url: its schema made where the database holds none (decision 5). ADR-0017 A-1: a store of an older
+    form is refused (Older), never moved here - move() alone moves it, by its own command."""
     engine = _engine(url)
-    said = {}
     try:
-        version = _schema(engine, make=True, said=said)
+        version = _schema(engine, make=True)
     except BaseException:
         engine.dispose()
         raise
-    opened = Store(engine, version)
-    opened.filled = said.get("filled")
-    return opened
+    return Store(engine, version)
+
+
+def _held_file(url):
+    """A SQLite file that is not there is not made by a reading: Empty, before an engine is made."""
+    parsed = _url(url)
+    if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:") and not (
+            os.path.exists(parsed.database)):
+        raise Empty("no database is at the source (a SQLite file that is not there is not made)")
+
+
+def form_of(url):
+    """ADR-0017 A-1: the form (the schema's version) of the store at url, read and nothing changed - for the
+    installer to learn before it replaces anything. Empty where the database holds no store; StoreError where it
+    holds another's tables, is marked by a copy, or is newer than this code."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        return _guard(lambda: _form(engine))
+    finally:
+        engine.dispose()
+
+
+def move(url, said):
+    """ADR-0017 A-1: the one road that moves a store forward - each step from STEPS in a transaction of its own,
+    said after it by said(from, to, what it filled or None). Refuses (before any step) a database that holds no store
+    (Empty), another's tables, a store marked by a copy, and one newer than this code. A step that fails leaves
+    nothing of itself; the steps before it are kept. Returns (the form found, the form now)."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            found = _form(engine)
+            version = found
+            while version < VERSION:
+                step = STEPS.get(version)
+                if step is None:
+                    raise StoreError("no step moves a schema of version %d forward" % version)
+                with engine.begin() as c:
+                    got = step(c)
+                    c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(version=version + 1))
+                said(version, version + 1, got)
+                version += 1
+            return found, version
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
+def named(url):
+    """ADR-0017 A-1: the database a URL names, in words that hold no user and no password: a SQLite file by its
+    path; another by its kind, its host, its port and its database's name."""
+    parsed = _url(url)
+    kind = parsed.get_backend_name()
+    if kind == "sqlite":
+        return "the SQLite file %s" % (parsed.database or "in memory")
+    host = parsed.host or parsed.query.get("host")   # a host may be given in the URL's query, as libpq takes it
+    host = host if isinstance(host, str) and host else "the local host"
+    return "the %s database %s on %s%s" % (kind, parsed.database or "(its default)", host,
+                                          ":%d" % parsed.port if parsed.port else "")
 
 
 def open_source(url):
     """The store at url opened to be read (a copy's source, decision 4): it makes nothing, moves nothing forward,
     creates no file, and every method that writes refuses before it reaches the database."""
-    parsed = _url(url)
-    if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:") and not (
-            os.path.exists(parsed.database)):
-        raise StoreError("no database is at the source (a SQLite file that is not there is not made)")
+    _held_file(url)
     engine = _engine(url)
     try:
         version = _schema(engine, make=False)
@@ -1191,46 +1262,46 @@ def _guard(work):
         raise StoreError("the database failed (%s)" % type(exc).__name__) from None
 
 
-def _schema(engine, make, mark=False, said=None):
+def _form(engine):
+    """The form of the store the engine reaches, read alone: Empty where it holds none of the store's tables; refused
+    where it holds some and no version, where a copy's mark is on it (A-4), or where it is newer than this code."""
+    names = set(inspect(engine).get_table_names())
+    if SCHEMA.name not in names:
+        if names & {table.name for table in metadata.sorted_tables}:
+            raise StoreError("the database holds tables of the store but no schema version")
+        raise Empty("the database holds no store")
+    with engine.connect() as c:
+        rows = list(c.execute(select(SCHEMA.c.version, SCHEMA.c.copying)))
+    if len(rows) != 1:
+        raise StoreError("the schema's version table holds %d rows, not one" % len(rows))
+    version, copying = rows[0]
+    if copying is not None:
+        raise StoreError("the database is marked as being copied into, and the copy did not end agreeing: "
+                         "refused (copy again into an empty database)")
+    if version > VERSION:
+        raise StoreError("the schema is version %d, newer than this store knows (%d): refused" % (version, VERSION))
+    return version
+
+
+def _schema(engine, make, mark=False):
     """Decision 5: the schema's version, made (make) where the database holds none of the store's tables; a
-    database marked as being copied into is refused (A-4). said: where a step's count is put (ADR-0016 A-9: the
-    lines the seventh form's step filled, as "filled")."""
+    database marked as being copied into is refused (A-4). ADR-0017 A-1: a store of an older form is refused here
+    (Older), in words that name the one command that moves it (move())."""
     def work():
-        names = set(inspect(engine).get_table_names())
         ours = {table.name for table in metadata.sorted_tables}
-        if SCHEMA.name not in names:
-            if names & ours:
-                raise StoreError("the database holds tables of the store but no schema version")
+        try:
+            version = _form(engine)
+        except Empty:
             if not make:
-                raise StoreError("the database holds no store")
+                raise
             with engine.begin() as c:
                 metadata.create_all(c)
                 c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=MARK if mark else None))
             return VERSION
-        with engine.connect() as c:
-            rows = list(c.execute(select(SCHEMA.c.version, SCHEMA.c.copying)))
-        if len(rows) != 1:
-            raise StoreError("the schema's version table holds %d rows, not one" % len(rows))
-        version, copying = rows[0]
-        if copying is not None:
-            raise StoreError("the database is marked as being copied into, and the copy did not end agreeing: "
-                             "refused (copy again into an empty database)")
-        if version > VERSION:
-            raise StoreError("the schema is version %d, newer than this store knows (%d): refused" % (
-                version, VERSION))
-        if version < VERSION and not make:
-            raise Older("the schema is version %d, older than this store's (%d); a source is not moved "
-                             "forward: open it once with the server first" % (version, VERSION))
-        while version < VERSION:
-            step = STEPS.get(version)
-            if step is None:
-                raise StoreError("no step moves a schema of version %d forward" % version)
-            with engine.begin() as c:
-                got = step(c)
-                c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(version=version + 1))
-            if said is not None and version == 6:
-                said["filled"] = got
-            version += 1
+        if version < VERSION:
+            raise Older("the store is of the form %d, older than this number's (%d): nothing was changed. It is moved "
+                        "forward by `%s` alone, which says each step; the move cannot be undone" % (
+                            version, VERSION, MOVE_COMMAND))
         missing = ours - set(inspect(engine).get_table_names())
         if missing:
             raise StoreError("the schema is version %d but %d of the store's tables are not there" % (
@@ -1811,14 +1882,25 @@ def _run_ref(endpoint_key, run):
     return "%s %s" % (endpoint_key, run)
 
 
-def _note_fits(text):
-    """ADR-0017 decision 1: a note - 1 to NOTE_MOST bytes of UTF-8, no control character but a tab and a line's end."""
+def _shown_fits(text, bound, allowed=""):
+    """ADR-0017 A-6: a text a case shows as a person wrote it - 1 to bound bytes of UTF-8, no control character but
+    those allowed (none below 32, none from 127 to 159) and none of the characters that reorder what is read."""
     try:
         size = len(text.encode("utf-8")) if isinstance(text, str) else 0
     except UnicodeEncodeError:
         return False
-    return 0 < size <= NOTE_MOST and not any((ord(ch) < 32 and ch not in "\t\r\n") or ord(ch) == 127
-                                             for ch in text)
+    return 0 < size <= bound and not any((ord(ch) < 32 and ch not in allowed) or 127 <= ord(ch) <= 159 or
+                                         ch in REORDERING for ch in text)
+
+
+def _note_fits(text):
+    """ADR-0017 decision 1, A-6: a note - 1 to NOTE_MOST bytes, a tab and a line's end its only controls."""
+    return _shown_fits(text, NOTE_MOST, "\t\r\n")
+
+
+def _case_name_fits(name):
+    """ADR-0017 decision 1, A-6: a case's name - 1 to NAME bytes, no control, nothing that reorders what is read."""
+    return _shown_fits(name, NAME)
 
 
 def _finding_said(tenant, row):
@@ -1883,7 +1965,6 @@ class Store:
         self._engine = engine
         self.version = version
         self.kind = engine.dialect.name
-        self.filled = None   # ADR-0016 A-9: the lines the seventh form's step filled at this opening (open())
 
     @property
     def read_only(self):
@@ -4266,11 +4347,12 @@ class Store:
                 EVENTS.c.received < until).order_by(EVENTS.c.seq.desc()).limit(limit + 1))],
                 "findings": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
                     mine, FINDINGS.c.endpoint_key == ekey).order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
-                # A-1: an absence whose blind time (from its heard to its at) touches the span, whenever its
-                # finding was written - its own bound; heard is the server's own text of its last pass
+                # A-1: an absence whose blind time touches the span, whenever its finding was written - its own
+                # bound; heard is the server's own text of its last pass. ADR-0017 A-8 (G-3): its blind time reaches
+                # from its heard to its at and the HOLD after it, in which the timer judges no silence
                 "absences": [dict(r._mapping) for r in c.execute(select(FINDINGS).where(
                     FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key.is_(None), FINDINGS.c.kind == ABSENT,
-                    FINDINGS.c.moment >= low, FINDINGS.c.heard < until)
+                    FINDINGS.c.moment >= low - HOLD * 1000, FINDINGS.c.heard < until)
                     .order_by(FINDINGS.c.seq.desc()).limit(limit + 1))],
                 "runs": [dict(r._mapping) for r in c.execute(
                     select(RUNS.c.run, RUNS.c.count, RUNS.c.made, RUN_VALUES.c.whole, RUN_VALUES.c.chain)
@@ -4588,8 +4670,9 @@ class Store:
         character), numbered after the tenant's last; its line of the record, said(number), in the same write.
         Returns its number."""
         _tenant(tenant), _time(at, "at"), _text(who, NAME, "who")
-        if not _printable(name, NAME):
-            raise StoreError("name: a text of 1 to %d bytes, no control character" % NAME)
+        if not _case_name_fits(name):
+            raise StoreError("name: a text of 1 to %d bytes, no control character, nothing that reorders what is "
+                             "read" % NAME)
         with self._write() as c:
             self._lock(c, tenant)
             number = self._case_put(c, tenant, name, at, who)
@@ -4676,6 +4759,8 @@ class Store:
             case_ = self._case_row(c, tenant, number)
             if case_.state != CASE_OPEN:
                 raise Closed("the case is closed: it takes nothing more")
+            if case_.notes >= CASE_NOTES_MOST:
+                raise Bound("notes", CASE_NOTES_MOST)
             n = case_.notes + 1
             c.execute(insert(CASE_NOTES).values(tenant=tenant, case_number=number, n=n, at=at, who=who, text=text,
                                                 digest=digest))
@@ -4704,8 +4789,9 @@ class Store:
         as an act of its own: one line of the record, said(new number), an act of both cases. Returns the new
         number."""
         _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
-        if not _printable(name, NAME):
-            raise StoreError("name: a text of 1 to %d bytes, no control character" % NAME)
+        if not _case_name_fits(name):
+            raise StoreError("name: a text of 1 to %d bytes, no control character, nothing that reorders what is "
+                             "read" % NAME)
         with self._write() as c:
             self._lock(c, tenant)
             old = self._case_row(c, tenant, number)

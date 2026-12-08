@@ -161,6 +161,7 @@ def made(s, tenant, number, who, at, clock=time.monotonic, most=None, seconds=No
             making.put(CHAIN, jsonl(links))
             chain["file"] = CHAIN
             chain["check"] = s.findings_check(tenant, after=low - 1, limit=high - low + 1)   # decision 12
+            chain["check_is"] = "the store's own check of its chain: the server's word of itself"   # A-5
     runs = sorted(_parts(s, tenant, number, "runs", BATCH_SMALL, making), key=lambda r: r["ref"].encode("ascii"))
     making.put(RUNS, jsonl([{"endpoint": r["endpoint"], "run": r["run"], "count": r["count"], "begun": written(
         r["made"]), "whole": r["whole"], "counted": r["count"] - r["whole"] if r["whole"] is not None else None,
@@ -187,7 +188,9 @@ def made(s, tenant, number, who, at, clock=time.monotonic, most=None, seconds=No
     making.put(EXPORT, (canonical({
         "case": number, "export": export, "made": at, "by": who, "state": case_["state"],
         "final": case_["state"] == store.CASE_CLOSED, "said": words.ARCHIVE_STATE[case_["state"]], "heads": heads,
-        "counts": dict(counts, record=len(record)), "findings_chain": chain,
+        "counts": dict(counts, record=len(record)), "findings_chain": chain, "runs_said": words.ARCHIVE_RUNS_SAID,
+        "finding_line_holds": ["tenant", "seq", "at", "kind", "endpoint", "heard", "beat", "detail", "prev"],
+        "finding_line_holds_not": ["alarm", "moment"],   # A-5 (F-11)
         "bounds": {"lines": store.CASE_LINES_MOST, "findings": store.CASE_FINDINGS_MOST, "runs": store.CASE_RUNS_MOST,
                    "size": store.CASE_BYTES_MOST, "archive": making.most, "seconds": making.seconds,
                    "chain": store.FINDINGS_RANGE_MOST}}) + "\n").encode("ascii"))

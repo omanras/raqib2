@@ -161,6 +161,7 @@ SPAN_DEFAULT = 24
 SPAN_PARAMS = ("hours", "since", "until")
 SEARCH_PARAMS = ("endpoint", "kind", "rule", "technique", "level", "broken", "program", "words", "unread")
 SEAL_DIGITS = 32                 # decision 5: the hexadecimal digits of a next page's seal
+SEAL_SECONDS = 3600              # ADR-0017 A-8 (G-5): a seal ends an hour after the opening it was made at
 READINGS_AN_HOUR = 120           # A-7: the reading lines (timelines, searches) one account writes in a clock hour
 TIME_MOST = 40                   # the characters of a time typed that are read at all
 BODY_MOST = 64 * 1024
@@ -1394,11 +1395,21 @@ class Console:
                                for source in ("lines", "findings", "absences", "runs") if got["bounded"][source]])
         return self.page("timeline.html", seat, "timeline", **values)
 
-    def page_seal(self, seat, canon, before):
+    def page_seal(self, seat, canon, before, stamp):
         """ADR-0016 decision 5: the seal of a search's next page - its tenant, who, its fields and span, where it reads
-        from - by the console's own key: a next page that carries it was written in the record at its opening."""
-        said = json.dumps([seat.tenant, seat.account, canon, before], ensure_ascii=True)
+        from, and (ADR-0017 A-8, G-5) the second its opening was written - by the console's own key: a next page that
+        carries it was written in the record at its opening, within SEAL_SECONDS of it."""
+        said = json.dumps([seat.tenant, seat.account, canon, before, stamp], ensure_ascii=True)
         return hmac.new(self.page_key, said.encode("ascii"), hashlib.sha256).hexdigest()[:SEAL_DIGITS]
+
+    def sealed_at(self, form, seat, canon, before):
+        """G-5: the second the opening of a next page's search was written, where its seal is this console's and it
+        was made within SEAL_SECONDS; else None (the page is a search of its own, written in the record)."""
+        stamp = field(form, "sealed", 20)
+        if before is None or not SEQ.match(stamp) or not 0 <= seconds(now()) - int(stamp) <= SEAL_SECONDS:
+            return None
+        return int(stamp) if same(field(form, "seal", SEAL_DIGITS), self.page_seal(seat, canon, before,
+                                                                                int(stamp))) else None
 
     def search(self, request, form, seat):
         """ADR-0016 decisions 3, 4 and 5: the search of fixed fields across the seat's tenant alone - the span (at
@@ -1423,7 +1434,9 @@ class Console:
         before = field(form, "before", 20)
         before = int(before) if SEQ.match(before) else None
         canon = sorted([(k, v) for k, v in kept.items()] + [("since", since), ("until", until)])
-        sealed = before is not None and same(field(form, "seal", SEAL_DIGITS), self.page_seal(seat, canon, before))
+        stamp = self.sealed_at(form, seat, canon, before)
+        sealed = stamp is not None
+        stamp = stamp if sealed else int(seconds(now()))
         try:
             got = self.store.search_fleet(seat.tenant, since, until, before=before, limit=PAGE, **values)
         except store.StoreError:
@@ -1437,7 +1450,8 @@ class Console:
             if refused:
                 return self.page("search.html", seat, "search", 429, message=refused, tone="alarm", **page)
         if got["next"] is not None:
-            page["next"] = canon + [("before", got["next"]), ("seal", self.page_seal(seat, canon, got["next"]))]
+            page["next"] = canon + [("before", got["next"]), ("sealed", stamp),
+                                    ("seal", self.page_seal(seat, canon, got["next"], stamp))]
         page["adding"] = self.adding(seat, None, **{got["source"]: [r["seq"] for r in got["rows"]]})
         page.update(got=got, rows=rows, span=words.span_said(since, until),
                     bounded=words.search_bounded(got["read"], got["reached"]) if got["bounded"] else None)
@@ -1465,7 +1479,7 @@ class Console:
             if not may:
                 raise HTTPException(403)
             name = field(form, "name", store.NAME)
-            if name_problem(name) is not None or name != name.strip():
+            if not store._case_name_fits(name) or name != name.strip():   # A-6
                 message, tone, status = words.CASE_NAME_WRONG, "alarm", 400
             else:
                 number = self.store.case_make(seat.tenant, name, now(), seat.account,
@@ -1497,10 +1511,12 @@ class Console:
                           if len(rows) > PAGE else None)
             parts[part] = rows[:PAGE]
         values = {"case": held, "may": seat.role in CAN["case_set"], "export": seat.role in CAN["case_export"],
-                  "confirm": confirm, "rows": None, "more": more, "here": "/case?" + urllib.parse.urlencode({"n": number})}
+                  "confirm": confirm, "rows": None, "more": more, "here": "/case?" + urllib.parse.urlencode({"n": number}),
+                  "refused": False}
         shown = len(parts["lines"]) + len(parts["findings"]) + len(parts["runs"])
         refused = self.reading_written(seat, words.record_case_opened(number, held["name"], shown))
-        if refused:
+        if refused:   # A-4 (F-5): past the bound, no more than the list of cases shows of it, and no act's form
+            values.update(may=False, export=False, case={k: held[k] for k in LISTED_OF_A_CASE}, refused=True)
             return self.page("case.html", seat, "case", 429, message=" ".join(m for m in (message, refused) if m),
                              tone="alarm", **values)
         values["rows"] = {"lines": [shown_(r) for r in parts["lines"]],
@@ -1537,8 +1553,11 @@ class Console:
                 text = field(form, "note", store.NOTE_MOST)
                 if not store._note_fits(text):
                     return self.case_view(request, seat, number, words.CASE_NOTE_WRONG, "alarm", 400)
-                self.store.case_note(seat.tenant, number, text, at, seat.account,
-                                     lambda n, digest: words.record_case_noted(number, name, n, digest))
+                try:
+                    self.store.case_note(seat.tenant, number, text, at, seat.account,
+                                         lambda n, digest: words.record_case_noted(number, name, n, digest))
+                except store.Bound as exc:   # A-4 (F-8): a case's notes are bounded
+                    return self.case_view(request, seat, number, words.case_bound(exc.what, exc.most), "alarm", 400)
                 return self.case_view(request, seat, number, words.CASE_NOTED)
             if act == "close":
                 if held["state"] != store.CASE_OPEN:
@@ -1549,7 +1568,7 @@ class Console:
                 self.store.case_close(seat.tenant, number, at, seat.account, words.record_case_closed(number, name))
                 return self.case_view(request, seat, number, words.CASE_CLOSED_SAID)
             new_name = field(form, "name", store.NAME)
-            if name_problem(new_name) is not None or new_name != new_name.strip():
+            if not store._case_name_fits(new_name) or new_name != new_name.strip():   # A-6
                 return self.case_view(request, seat, number, words.CASE_NAME_WRONG, "alarm", 400)
             if held["state"] != store.CASE_CLOSED:
                 return self.case_view(request, seat, number, words.CASE_ANEW_ONLY_CLOSED, "alarm", 400)
@@ -1569,8 +1588,10 @@ class Console:
             raise HTTPException(403)
         number = self.case_number(request, form)
         held = self.store.case(seat.tenant, number) if number is not None else None
-        if held is None:
-            return self.page("cases.html", seat, "cases", 404, rows=[], may=True, older=None,
+        if held is None:   # A-4 (F-7): said as not held, with the list as it is - never as an organisation with none
+            rows = self.store.cases(seat.tenant, limit=PAGE + 1)
+            older = "/cases?" + urllib.parse.urlencode({"before": rows[PAGE - 1]["number"]}) if len(rows) > PAGE else None
+            return self.page("cases.html", seat, "cases", 404, rows=rows[:PAGE], may=True, older=older,
                              message=words.CASE_NOT_HELD, tone="alarm")
         given = {}
         for kind, form_of_one in (("lines", SEQ), ("findings", SEQ), ("runs", store.RUN_ID)):
@@ -1640,9 +1661,8 @@ class Console:
                 return self.case_view(request, seat, number, words.CASE_EXPORT_RACE, "alarm", 409)
         finally:
             self.exporting.release()
-        return Response(got["data"], media_type="application/zip", headers={
-            "content-disposition": 'attachment; filename="%s"' % got["name"],
-            "x-raqib2-manifest-sha256": got["manifest"]})
+        return Response(got["data"], media_type="application/zip", headers={   # A-5: no digest in a header
+            "content-disposition": 'attachment; filename="%s"' % got["name"]})
 
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
@@ -3330,6 +3350,7 @@ def search_values(q):
     return values, kept, wrong
 
 
+LISTED_OF_A_CASE = ("number", "name", "state", "made", "maker", "lines", "findings", "runs", "size", "notes")   # A-4
 RUN_REF = re.compile(r"[0-9a-f]{64} [A-Za-z0-9_-]{1,64}\Z")   # ADR-0017: a run's item's ref, a case's next page
 
 

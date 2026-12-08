@@ -33,32 +33,35 @@ def url(request, tmp_path):
     yield from fx.database(request.param, tmp_path)
 
 
-def sent(s, tmp_path, tenant, word, endpoint="same-endpoint.example"):
+def sent(s, tmp_path, tenant, word, endpoint="same-endpoint.example", differ=False):
     """A run the engine wrote, sent by the agent's run of sending: its findings kept whole, its starts counted alone,
-    so that a run's count, chain value and kept lines are what an endpoint's own file proves. Returns the file."""
+    so that a run's count, chain value and kept lines are what an endpoint's own file proves. Returns the file.
+    differ (A-7): the tenant's own words in its lines and its run's ids, so that its lines, runs and chain values are
+    its own - the endpoint's name, the rules and the order numbers the same."""
     s.endpoint_heard(tenant, endpoint, fx.ENGINE_VERSION, "p-1", [], when(0))
     path = tmp_path / ("%s-sent.jsonl" % word)
-    lines = fx.engine_lines(path, "same-run", "same-host.example", 60.0, [
+    mark = "%s " % word if differ else ""
+    lines = fx.engine_lines(path, "%ssame-run" % mark.strip() if differ else "same-run", "same-host.example", 60.0, [
         ("watch", when(1), None),
-        ("finding", when(2), {"summary": "Same Words in a summary", "path": "/srv/same", "rule": "SAME-RULE",
+        ("finding", when(2), {"summary": "%sSame Words in a summary" % mark, "path": "/srv/same", "rule": "SAME-RULE",
                               "image": "same-program", "attack": ["T1059.001"]}),
         ("watch", when(3), None),
-        ("finding", when(4), {"summary": "other words", "path": "/srv/same", "rule": "OTHER-RULE"})])
+        ("finding", when(4), {"summary": "%sother words" % mark, "path": "/srv/same", "rule": "OTHER-RULE"})])
     for i, line in enumerate(lines):
-        s.take_run(tenant, endpoint, "same-sending", i, line, when(10 + i))
+        s.take_run(tenant, endpoint, "%s-sending" % word if differ else "same-sending", i, line, when(10 + i))
     return path
 
 
-def filled_case(s, tmp_path, tenant, word, who="same-admin"):
+def filled_case(s, tmp_path, tenant, word, who="same-admin", differ=False):
     """A tenant's case 1, of the same name in every tenant: its kept lines, a finding of the server's own, its run,
     and a note."""
-    path = sent(s, tmp_path, tenant, word)
+    path = sent(s, tmp_path, tenant, word, differ=differ)
     s.gap_add(tenant, "same-endpoint.example", "%s gap detail" % word, when(20))
     number = s.case_make(tenant, "Same case", when(30), who, lambda n: words.record_case_made(n, "Same case"))
     kept = [e["seq"] for e in s.events(tenant)]
     s.case_add(tenant, number, when(31), who, lambda g: words.record_case_added(number, "Same case", g), lines=kept,
                findings=[f["seq"] for f in s.findings(tenant) if f["kind"] == store.GAP],
-               runs=[("same-endpoint.example", "same-sending")])
+               runs=[("same-endpoint.example", "%s-sending" % word if differ else "same-sending")])
     s.case_note(tenant, number, "%s note\nof two lines" % word, when(32), who,
                 lambda n, d: words.record_case_noted(number, "Same case", n, d))
     return number, path, kept
@@ -85,14 +88,11 @@ def test_a_store_of_the_seventh_form_is_moved_forward_and_nothing_held_changes(u
     with store.open(url) as s:
         a = organisation(s, tmp_path, "alpha")
         before = fx.everything(s, a["tenant"])
-    made = store._engine(url)
-    with made.begin() as c:
-        for table in (store.CASE_ACTS, store.CASE_NOTES, store.CASE_ITEMS, store.CASES):
-            table.drop(c)
-        c.execute(store.update(store.SCHEMA).values(version=7))
-    made.dispose()
-    with pytest.raises(store.Older):
-        store.open_source(url)
+    fx.older(url, 7)
+    for opening in (store.open_source, store.open):
+        with pytest.raises(store.Older):
+            opening(url)
+    assert fx.moved(url) == [(7, 8, None)]
     with store.open(url) as s:
         assert s.version == 8 and s.cases(a["tenant"]) == []
         after = fx.everything(s, a["tenant"])
@@ -296,14 +296,20 @@ def test_two_tenants_of_the_same_names_rules_order_numbers_and_cases_each_export
         for word in ("alpha", "beta"):
             tenant = store.new_tenant_id()
             s.tenant_add(tenant, "Same organisation %s" % word, when(0))
-            tenants[word] = (tenant, filled_case(s, tmp_path, tenant, word))
+            tenants[word] = (tenant, filled_case(s, tmp_path, tenant, word, differ=True))
         (a, (na, _pa, ka)), (b, (nb, _pb, kb)) = tenants["alpha"], tenants["beta"]
         assert na == nb == 1 and ka == kb   # the same numbers of cases and of lines
+        held = {word: {"digests": [e["digest"] for e in s.events(t)], "runs": [r["run"] for r in s.runs(
+            t, "same-endpoint.example")], "chains": [r["chain"] for r in s.runs(t, "same-endpoint.example")]}
+                for word, (t, _x) in tenants.items()}
+        assert all(set(held["alpha"][k]).isdisjoint(held["beta"][k]) for k in held["alpha"])   # A-7: each its own
         got = {word: case.made(s, t, 1, "same-admin", when(40)) for word, (t, _x) in tenants.items()}
         for word, other in (("alpha", "beta"), ("beta", "alpha")):
             text = repr(files_of(got[word]["data"])[0])
             mine, theirs = tenants[word][0], tenants[other][0]
             assert mine in text and theirs not in text
+            for k in ("digests", "runs", "chains"):
+                assert all(x in text for x in held[word][k]) and not any(x in text for x in held[other][k]), k
             assert "%s gap detail" % word in text and "%s gap detail" % other not in text
             assert "%s note" % word in text and "%s note" % other not in text
             assert "organisation %s" % other not in text
@@ -364,35 +370,60 @@ def rewritten(path, out, change):
 
 
 def test_the_verifier_agrees_with_an_archive_and_the_endpoint_s_own_file_and_says_the_manifest_s_digest(url, tmp_path):
+    """A-2: four codes - agrees with the digest given, agrees with itself where none was - and the last line names
+    each check not made; A-3: a run proved by the file that makes its chain value, and what no file proves said
+    apart, never as disagreeing."""
     with store.open(url) as s:
         tenant = store.new_tenant_id()
         s.tenant_add(tenant, "Same organisation", when(0))
         number, engine_file, _kept = filled_case(s, tmp_path, tenant, "alpha")
         path, got = archive_at(s, tmp_path, tenant, number)
     said = []
-    assert verify.verify(str(path), [("same-endpoint.example", str(engine_file))], say=said.append) == verify.AGREES
-    assert "the manifest's SHA-256: %s" % got["manifest"] in said and said[-1] == "raqib2 verify: AGREES (exit 0)"
-    assert "run same-sending of same-endpoint.example: the file's first 4 lines are the lines it counted" in said
-    assert "the kept lines of same-endpoint.example among the lines its runs counted: 2 of 2" in said
-    assert verify.verify(str(path), say=said.append, expected=got["manifest"]) == verify.AGREES
+    assert verify.verify(str(path), [("same-endpoint.example", str(engine_file))], expected=got["manifest"],
+                         say=said.append) == verify.AGREES == 0
+    assert "the manifest's SHA-256: %s" % got["manifest"] in said and said[-1].startswith("raqib2 verify: AGREES (exit 0)")
+    assert ("run same-sending of same-endpoint.example: proved by the file %s - its first 4 lines are the lines the run "
+            "counted" % engine_file) in said
+    assert "the kept lines of same-endpoint.example found among the lines the files given hold, up to their runs' " \
+           "count: 2 of 2" in said
+    assert "not checked: each finding's alarm and moment, which its chained line does not hold; the store's own check " \
+           "written in export.json: the server's word of itself" in said[-1]
+    said = []
+    assert verify.verify(str(path), say=said.append) == verify.AGREES_ALONE == 3   # never the code of the first
+    assert said[-1].startswith("raqib2 verify: AGREES WITH ITSELF (no digest given) (exit 3); not checked: the "
+                               "manifest's SHA-256 against the one received by another road")
+    assert "the runs and kept lines of same-endpoint.example against its own files (none given)" in said[-1]
     assert verify.verify(str(path), say=said.append, expected="00" * 32) == verify.DOES_NOT
     changed = tmp_path / "changed.jsonl"
     changed.write_bytes(engine_file.read_bytes().replace(b"other words", b"other WORDS"))
     said = []
-    assert verify.verify(str(path), [("same-endpoint.example", str(changed))], say=said.append) == verify.DOES_NOT
-    assert any("not the lines it counted" in x for x in said) and any("not among" in x for x in said)
-    assert cli.main(["verify", str(path), "--file", "same-endpoint.example", str(engine_file)]) == 0
+    assert verify.verify(str(path), [("same-endpoint.example", str(changed))], expected=got["manifest"],
+                         say=said.append) == verify.AGREES   # not proved is not disagreeing (A-3)
+    assert "run same-sending of same-endpoint.example: not proved by the files given - none of them makes its chain " \
+           "value over its first 4 lines" in said
+    assert any(x.startswith("line ") and "not proved by the files given" in x for x in said)
+    assert "not proved by the files given of same-endpoint.example: 1 runs, 1 kept lines" in said[-1]
+    said = []   # A-3: more than one file for an endpoint - the run proved by the one that makes its value
+    assert verify.verify(str(path), [("same-endpoint.example", str(changed)), ("same-endpoint.example",
+                                                                               str(engine_file))],
+                         expected=got["manifest"], say=said.append) == verify.AGREES
+    assert "proved by the file %s" % engine_file in "\n".join(said) and "not proved" not in said[-1]
+    assert cli.main(["verify", str(path), "--file", "same-endpoint.example", str(engine_file)]) == 3
     assert cli.main(["verify", str(path), "--digest", got["manifest"]]) == 0
     assert cli.main(["verify", str(path), "--digest", "not-a-digest"]) == 2
 
 
-def test_the_verifier_refuses_plain_wrong_archives_with_its_three_codes(url, tmp_path):
+def test_the_verifier_refuses_plain_wrong_archives_with_its_codes_in_words_and_no_traceback(url, tmp_path, capsys):
+    """A-2: every failure of form is cannot be read, in words, no traceback - an entry marked as encrypted, bytes
+    shorter than declared, a field of another type, a file of the form missing; the entries counted from the end
+    record before they are parsed."""
     with store.open(url) as s:
         tenant = store.new_tenant_id()
         s.tenant_add(tenant, "Same organisation", when(0))
         number, _engine_file, kept = filled_case(s, tmp_path, tenant, "alpha")
-        path, _got = archive_at(s, tmp_path, tenant, number)
+        path, got = archive_at(s, tmp_path, tenant, number)
     line_name = "raqib2-case-1/" + case.LINE_FILE % kept[0]
+
     wrong = {
         "a file changed": (rewritten(path, tmp_path / "1.zip", lambda n, d: (n, d.replace(b"Same", b"SAME")
                                                                               if n == line_name else d)),
@@ -400,30 +431,74 @@ def test_the_verifier_refuses_plain_wrong_archives_with_its_three_codes(url, tmp
         "a name missing": (rewritten(path, tmp_path / "2.zip", lambda n, d: None if n == line_name else (n, d)),
                            verify.DOES_NOT),
         "a name not in the manifest": (rewritten(path, tmp_path / "3.zip", lambda n, d: (
-            n.replace("ABOUT.txt", "ABOUT-again.txt"), d)), verify.DOES_NOT),
+            n.replace("lines/0", "lines/x0") if n == line_name else n, d)), verify.DOES_NOT),
         "a name outside the archive's own folder": (rewritten(path, tmp_path / "4.zip", lambda n, d: (
             "another-folder/ABOUT.txt" if n.endswith("ABOUT.txt") else n, d)), verify.UNREADABLE),
         "a name with a step up": (rewritten(path, tmp_path / "5.zip", lambda n, d: (
             "raqib2-case-1/../ABOUT.txt" if n.endswith("ABOUT.txt") else n, d)), verify.UNREADABLE),
         "a name twice": (rewritten(path, tmp_path / "6.zip", lambda n, d: (
             n.replace("ABOUT.txt", "case.json"), d)), verify.UNREADABLE),
+        "a file of the form missing": (rewritten(path, tmp_path / "7.zip", lambda n, d: None if n.endswith(
+            "runs.jsonl") else (n, d)), verify.UNREADABLE),
+        "a field of another type": (with_manifest(rewritten(path, tmp_path / "8.zip", lambda n, d: (n, d.replace(
+            b'"seq":1,"what"', b'"seq":"1","what"') if n.endswith("record.jsonl") else d))), verify.UNREADABLE),
     }
     for what, (archive, code) in wrong.items():
         said = []
-        assert verify.verify(str(archive), say=said.append) == code, (what, said)
-        assert said[-1].endswith("(exit %d)" % code)
+        assert verify.verify(str(archive), say=said.append, expected=got["manifest"]) == code, (what, said)
+        assert "(exit %d)" % code in said[-1] and "Traceback" not in "\n".join(said), what
     flipped = bytearray(path.read_bytes())
     at = bytes(flipped).index(b"Same Words")
     flipped[at] = ord("s")   # a byte changed in place: the archive's own check of the entry fails
-    (tmp_path / "7.zip").write_bytes(bytes(flipped))
-    assert verify.verify(str(tmp_path / "7.zip"), say=lambda x: None) == verify.DOES_NOT
-    (tmp_path / "8.zip").write_bytes(b"not an archive at all")
-    assert verify.verify(str(tmp_path / "8.zip"), say=lambda x: None) == verify.UNREADABLE
-    with zipfile.ZipFile(path) as z, zipfile.ZipFile(tmp_path / "9.zip", "w", zipfile.ZIP_DEFLATED) as out:
+    (tmp_path / "9.zip").write_bytes(bytes(flipped))
+    assert verify.verify(str(tmp_path / "9.zip"), say=lambda x: None) == verify.DOES_NOT
+    (tmp_path / "10.zip").write_bytes(b"not an archive at all")
+    assert verify.verify(str(tmp_path / "10.zip"), say=lambda x: None) == verify.UNREADABLE
+    with zipfile.ZipFile(path) as z, zipfile.ZipFile(tmp_path / "11.zip", "w", zipfile.ZIP_DEFLATED) as out:
         for info in z.infolist():
             out.writestr(info.filename, z.read(info))   # compressed: not as the console stores it
-    assert verify.verify(str(tmp_path / "9.zip"), say=lambda x: None) == verify.UNREADABLE
+    assert verify.verify(str(tmp_path / "11.zip"), say=lambda x: None) == verify.UNREADABLE
+    encrypted = bytearray(path.read_bytes())
+    encrypted[6] |= 0x1   # the first entry's flags, in its local header, and in the central one: marked encrypted
+    central = bytes(encrypted).index(b"PK\x01\x02")
+    encrypted[central + 8] |= 0x1
+    (tmp_path / "12.zip").write_bytes(bytes(encrypted))
+    said = []
+    assert verify.verify(str(tmp_path / "12.zip"), say=said.append) == verify.UNREADABLE
+    assert "marked as encrypted" in said[0]
+    short = path.read_bytes()
+    first = zipfile.ZipFile(path).infolist()[0]
+    cut = first.header_offset + 30 + len(first.filename) + first.file_size - 3
+    (tmp_path / "13.zip").write_bytes(short[:cut] + short[cut + 3:])   # an entry three bytes short of its size
+    said = []
+    assert verify.verify(str(tmp_path / "13.zip"), say=said.append) == verify.UNREADABLE
+    assert "Traceback" not in "\n".join(said)
+    many = bytearray(path.read_bytes())
+    end = bytes(many).rindex(b"PK\x05\x06")
+    many[end + 8:end + 12] = (60000).to_bytes(2, "little") * 2   # the end record says sixty thousand entries
+    (tmp_path / "14.zip").write_bytes(bytes(many))
+    said = []
+    assert verify.verify(str(tmp_path / "14.zip"), say=said.append) == verify.UNREADABLE
+    assert "the archive's end record says 60000 entries" in said[0]
     assert verify.verify(str(tmp_path / "no-such.zip"), say=lambda x: None) == verify.UNREADABLE
+    capsys.readouterr()
+    assert cli.main(["verify", str(tmp_path / "8.zip")]) == 2
+    out = capsys.readouterr()
+    assert "Traceback" not in out.out + out.err and "CANNOT BE READ" in out.out
+
+
+def with_manifest(path):
+    """The archive at path with its manifest made again for the files it holds: of the form, its digests its own."""
+    with zipfile.ZipFile(path) as z:
+        entries = [(i.filename, z.read(i)) for i in z.infolist()]
+    files = {n: d for n, d in entries if not n.endswith(case.MANIFEST)}
+    root = entries[0][0].partition("/")[0]
+    files[root + "/" + case.MANIFEST] = "".join("%s  %s\n" % (hashlib.sha256(d).hexdigest(), n.partition("/")[2])
+                                                for n, d in sorted(files.items())).encode("ascii")
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as z:
+        for name in sorted(files):
+            z.writestr(zipfile.ZipInfo(name, date_time=case.DATE), files[name])
+    return path
 
 
 # --- decisions 1, 2, 5, 7, 9, 10 on the console's pages -----------------------------------------------------------------
@@ -562,9 +637,9 @@ def test_an_export_is_a_guarded_act_given_once_its_digest_on_the_page_in_the_rec
         assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
         assert got.headers["content-disposition"] == 'attachment; filename="raqib2-case-1-export-1.zip"'
         assert got.headers["cache-control"] == "no-store"
-        digest = got.headers["x-raqib2-manifest-sha256"]
+        assert not [h for h in got.headers if "manifest" in h or "sha256" in h]   # A-5: no digest in a header
         files = files_of(got.content)[0]
-        assert hashlib.sha256(files[case.MANIFEST]).hexdigest() == digest
+        digest = hashlib.sha256(files[case.MANIFEST]).hexdigest()
         line = [r for r in s.record(tenant) if r["what"].startswith("exported the case 1")]
         assert len(line) == 1 and digest in line[0]["what"] and "Same Words" not in line[0]["what"]
         assert line[0]["what"] == words.record_case_exported(1, "Same case", 1, "open", {
@@ -628,5 +703,178 @@ def test_an_operator_entered_as_administrator_exports_and_each_act_is_in_that_cu
         assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
         whos = [r["who"] for r in s.record(alpha) if r["what"].startswith(("made the case", "exported the case"))]
         assert whos == ["op-one@provider", "op-one@provider"]
+    finally:
+        s.close()
+
+
+# --- ADR-0017 Amendment A: A-4, A-6, A-7 ----------------------------------------------------------------------------
+
+def test_an_archive_holding_a_silence_is_checked_with_its_heard_and_beat(url, tmp_path):
+    """A-7 (F-12): a finding of the server's own with heard and beat - a silence - in an archive the verifier agrees
+    with, its line against its row."""
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Same organisation", when(0))
+        s.endpoint_heard(tenant, "same-endpoint.example", fx.ENGINE_VERSION, "p-1", [], when(0), beat=60)
+        assert sum(s.silences(tenant, when(0, second)) for second in range(0, 271, 30)) == 1   # the timer passing
+        (silence,) = [f for f in s.findings(tenant) if f["kind"] == store.SILENT]
+        assert silence["heard"] == when(0) and silence["beat"] == 60
+        s.case_make(tenant, "Same case", when(6), "who", lambda n: "made")
+        s.case_add(tenant, 1, when(6), "who", lambda g: "added", findings=[silence["seq"]])
+        path, got = archive_at(s, tmp_path, tenant, 1)
+    row = json.loads(files_of(path.read_bytes())[0][case.FINDINGS])
+    assert row["kind"] == store.SILENT and row["heard"] == when(0) and row["beat"] == 60
+    said = []
+    assert verify.verify(str(path), expected=got["manifest"], say=said.append) == verify.AGREES, said
+    assert any("1 agree" in x and "heard, beat" in x for x in said)
+    broken = rewritten(path, tmp_path / "beat.zip", lambda n, d: (n, d.replace(b'"beat":60', b'"beat":61')
+                                                                   if n.endswith(case.FINDINGS) else d))
+    assert verify.verify(str(with_manifest(broken)), say=lambda x: None) == verify.DOES_NOT
+
+
+def test_no_archive_reaches_a_disk_by_any_road_of_the_page(url, tmp_path, clock, monkeypatch):
+    """A-7 (F-12): the export on the page, every open of a file for writing and every new file watched while it
+    runs - none - and web.py's export names no open of a file."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        sent(s, tmp_path, tenant, "alpha")
+        made_on_the_page(c)
+        s.case_add(tenant, 1, when(31), "alpha-admin", lambda g: "added", lines=[1, 2])
+        page = c.get("/case?n=1")
+        written_ = []
+        real_open, real_os_open = open, os.open
+
+        def watched_open(file, mode="r", *a, **k):
+            if any(m in str(mode) for m in "wax+"):
+                written_.append(("open", str(file)))
+            return real_open(file, mode, *a, **k)
+
+        def watched_os_open(path, flags, *a, **k):
+            if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT):
+                written_.append(("os.open", str(path)))
+            return real_os_open(path, flags, *a, **k)
+        before = {os.path.join(b, n) for folder in (str(tmp_path), os.getcwd()) for b, _d, names in os.walk(folder)
+                  for n in names}
+        monkeypatch.setattr("builtins.open", watched_open)
+        monkeypatch.setattr(os, "open", watched_os_open)
+        got = c.post("/case/export", data={"form": form_of(page), "case": "1", "mine": PASSWORD})
+        monkeypatch.undo()
+        assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
+        after = {os.path.join(b, n) for folder in (str(tmp_path), os.getcwd()) for b, _d, names in os.walk(folder)
+                 for n in names}
+        assert written_ == [] and {p for p in after - before if not p.endswith(("-journal", "-wal", "-shm"))} == set()
+        with open(web.__file__, encoding="ascii") as handle:
+            tree = ast.parse(handle.read())
+        (export,) = [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "case_export"]
+        assert not {n.id for n in ast.walk(export) if isinstance(n, ast.Name)} & {"open", "tempfile", "os"}
+    finally:
+        s.close()
+
+
+def test_a_second_organisation_asks_the_pages_for_the_first_s_case_and_order_numbers_and_holds_none(url, tmp_path,
+                                                                                                  clock):
+    """A-7 (F-12): the same numbers asked by another organisation at /case, /case/add and /case/export - not held,
+    the same answer as a number nobody holds, nothing of the first said."""
+    s, alpha, application, c = console(url, clock)
+    try:
+        sent(s, tmp_path, alpha, "alpha", differ=True)
+        made_on_the_page(c, "Alpha secret case")
+        s.case_add(alpha, 1, when(31), "alpha-admin", lambda g: "added", lines=[1, 2])
+        beta = store.new_tenant_id()
+        s.tenant_add(beta, "Beta organisation", when(0))
+        add_account(s, beta, "beta-admin", "administrator")
+        b = client(application)
+        assert sign_in(b, "Beta organisation", "beta-admin").status_code == 303
+        form = form_of(b.get("/cases"))
+        for number in ("1", "99"):
+            assert b.get("/case?n=%s" % number).status_code == 404
+            got = b.post("/case/add", data={"form": form, "case": number, "lines": "1 2"})
+            assert got.status_code == 404 and escaped(words.CASE_NOT_HELD) in got.text
+            assert "Alpha secret" not in got.text and escaped(words.CASES_NONE) in got.text   # beta holds none: true
+            assert b.post("/case/export", data={"form": form, "case": number, "mine": PASSWORD}).status_code == 404
+        assert made_on_the_page(b, "Beta case").status_code == 200   # beta's own case 1
+        sent(s, tmp_path, beta, "beta", differ=True)
+        own = b.post("/case/add", data={"form": form, "case": "1", "lines": "1 2"})
+        assert own.status_code == 200 and "alpha Same Words" not in own.text and "beta Same Words" in own.text
+        assert b.post("/case/add", data={"form": form, "case": "1", "lines": "3"}).status_code == 404   # alpha's 3rd?
+        assert [r["seq"] for r in s.case_part(alpha, 1, "lines")] == [1, 2] and s.case(alpha, 1)["name"] == (
+            "Alpha secret case")
+        assert not any("beta" in w or "Beta" in w for w in recorded(s, alpha))
+    finally:
+        s.close()
+
+
+def test_past_the_hour_s_bound_a_case_s_page_shows_no_more_than_the_list_does(url, tmp_path, clock, monkeypatch):
+    """A-4 (F-5)."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        sent(s, tmp_path, tenant, "alpha")
+        made_on_the_page(c)
+        s.case_add(tenant, 1, when(31), "alpha-admin", lambda g: "added", lines=[1, 2])
+        s.case_note(tenant, 1, "a note of the case", when(31), "alpha-admin", lambda n, d: "noted")
+        s.case_close(tenant, 1, when(32), "alpha-admin", "closed")
+        s.case_anew(tenant, 1, "Same case again", when(33), "alpha-admin", lambda n: "anew")
+        monkeypatch.setattr(web, "READINGS_AN_HOUR", 1)
+        assert "Same Words in a summary" in c.get("/case?n=2").text
+        refused = c.get("/case?n=2")
+        assert refused.status_code == 429
+        listed = c.get("/cases").text
+        for absent in ("Same Words in a summary", "a note of the case", 'action="/case/export"', 'name="note"',
+                       escaped(words.CASE_SOURCE), escaped(words.CASE_CLOSED_AT), escaped(words.CASE_ACTS),
+                       'action="/case"'):
+            assert absent not in refused.text, absent
+        for shown in ("Same case again", escaped(words.STATES["open"])):
+            assert shown in refused.text and shown in listed
+    finally:
+        s.close()
+
+
+def test_a_case_holds_at_most_two_hundred_notes_and_a_note_and_a_name_refuse_what_reorders_what_is_read(
+        url, tmp_path, clock, monkeypatch):
+    """A-4 (F-8), A-6 (F-10)."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        assert store.CASE_NOTES_MOST == 200 and "200 notes" in words.CASE_BOUNDS
+        made_on_the_page(c)
+        form = form_of(c.get("/cases"))
+        for wrong in ("a" + chr(0x202E) + "b", "a" + chr(0x2067) + "b", "a" + chr(0x85) + "b", "a" + chr(0x9B) + "b",
+                      "a" + chr(0x061C) + "b", "a" + chr(0x200F) + "b"):
+            note = c.post("/case", data={"form": form, "case": "1", "act": "note", "note": wrong})
+            assert note.status_code == 400 and escaped(words.CASE_NOTE_WRONG) in note.text
+            name = c.post("/cases", data={"form": form, "name": wrong})
+            assert name.status_code == 400 and escaped(words.CASE_NAME_WRONG) in name.text
+            with pytest.raises(store.StoreError):
+                s.case_note(tenant, 1, wrong, when(31), "who", lambda n, d: "x")
+            with pytest.raises(store.StoreError):
+                s.case_make(tenant, wrong, when(31), "who", lambda n: "x")
+        taken = "a note in Arabic: " + chr(0x645) + chr(0x644) + "\n\tand a tab"
+        assert c.post("/case", data={"form": form, "case": "1", "act": "note", "note": taken}).status_code == 200
+        monkeypatch.setattr(store, "CASE_NOTES_MOST", 2)
+        assert c.post("/case", data={"form": form, "case": "1", "act": "note", "note": "two"}).status_code == 200
+        past = c.post("/case", data={"form": form, "case": "1", "act": "note", "note": "three"})
+        assert past.status_code == 400 and escaped(words.case_bound("notes", 2)) in past.text
+        assert s.case(tenant, 1)["notes"] == 2
+    finally:
+        s.close()
+
+
+def test_a_next_page_s_seal_ends_an_hour_after_its_opening(url, tmp_path, clock, monkeypatch):
+    """A-8 (G-5): within the hour a sealed next page writes no line; after it, it is a search of its own, written."""
+    from test_investigation import next_page
+    s, tenant, application, c = console(url, clock)
+    try:
+        organisation(s, tmp_path, "alpha", tenant=tenant)
+        monkeypatch.setattr(web, "PAGE", 2)
+        first = searched(c, broken="no", since=when(0), until=when(60), hours="")
+        assert 'name="sealed"' in first.text
+        count = len(recorded(s, tenant))
+        assert next_page(c, first).status_code == 200 and len(recorded(s, tenant)) == count
+        clock.t += web.SEAL_SECONDS + 1
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        count = len(recorded(s, tenant))
+        again = next_page(c, type("Page", (), {"text": first.text.replace(
+            form_of(first), form_of(c.get("/search")))})())
+        assert again.status_code == 200 and len(recorded(s, tenant)) == count + 1
+        assert recorded(s, tenant)[-1].startswith(words.READING_SEARCH)
     finally:
         s.close()

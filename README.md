@@ -444,8 +444,9 @@ another C library, in words, before it writes anything.
 The store's seventh form takes five things out of each kept line, in the act that keeps it, by the engine's own form
 and nothing else: the rule's id, the level, the techniques, the engine's own time and the program's name. A thing a
 line does not hold in that form is kept as not read and shown as "not read from the line", never as empty; the line
-stays the evidence. Opening a store held before fills its lines once, tenant by tenant, in bounded batches, in the one
-step that moves its version. A copy carries what was read, as held.
+stays the evidence. Moving a store held before to this form fills its lines once, tenant by tenant, in bounded
+batches, in the one step that moves its version (`raqib2 server upgrade-store`, below). A copy carries what was read,
+as held.
 
 Each endpoint's page leads to its timeline: one list, newest first, in the order the server received, over a span of
 at most seven days (the last day by default) - the kept lines with the server's time and the engine's, the server's
@@ -480,10 +481,33 @@ writes at most 120 timelines and searches in the record in a clock hour; past it
 hour turns, and the refusal is one line of that hour - a reading that is not recorded is not shown. The timeline shows
 an absence of the server's whose blind time touches the span, whenever it was written; where the span reaches past
 the timer's last pass, or the timer never passed, it says so in the timer's own words; and it says a quiet span only
-where the server was judging through all of it. Opening a store of the sixth form, `raqib2 server run` fills its kept
-lines once and says, in a line, how many and in how long, before the console starts. Not measured: how long a large
-tenant's fill holds the server's start, and that on PostgreSQL the indexes made in the same step hold the writes to the
-events' table while it runs.
+where the server was judging through all of it. Not measured: how long a large tenant's fill holds the store's move,
+and that on PostgreSQL the indexes made in the same step hold the writes to the events' table while it runs.
+
+## Moving a store forward (ADR-0017 Amendment A, A-1)
+
+A number of raqib2 that works on a newer form of the store than the one it finds moves it forward by one command of
+its own, and by nothing else: `raqib2 server upgrade-store --db-file FILE` (or --db URL, or the variable RAQIB2_DB).
+It names the database (a SQLite file by its path; another by its kind, host, port and name, never its user or
+password), says before it begins that the move cannot be undone and that the number before will not open the store
+again - a backup taken before is the only way back - and says each step as it ends: from which form to which, what it
+made and filled, how long. It refuses a store newer than its number, a store under a copy's mark and a database that
+holds no store; a step that fails leaves nothing of itself, the steps before it are kept, and it ends 1 saying the
+form the store is of. `--check` reads the form and changes nothing. `raqib2 server run`, the console's own run, never
+changes a store's form: on an older store it refuses, in words that name that command; so do the server's own
+commands and `raqib2 db copy` (a copy's source is moved first). `server init --unless-made` takes an older store as a
+store that is made.
+
+install-server.sh runs that road. Before it replaces anything it reads the store's form with the new code (`--check`,
+by the service's own user); it refuses a store the new number cannot take, with nothing replaced. Where the store is
+older it stops raqib2-server.service, keeps the code before aside, puts the new code in place, and runs the move
+before the unit starts again; where the move fails it puts the code before back, leaves the unit stopped (or as it
+was, where it was not running), says which, and writes nothing more. 0.22.0 refused a store made by 0.21.0 on both
+the installer's command and the server's run (ADR-0017 A-0, measured by the Table), and by the code's history so did
+every number that moved the store's form since the server's run first read the store as a source. Not measured: the move of a
+store truly made by an older number's code (the tests make an older store by this number's tables with the later
+steps' tables taken away and its form written back); the move on a large tenant; the installer's road at a real root
+with systemd.
 
 ## A case and its export with a manifest (ADR-0017, P5.2)
 
@@ -491,11 +515,12 @@ The Cases page holds the organisation's cases: a case is a named set of its kept
 runs, with notes. An analyst and an administrator make one, add to it from a timeline or a search (what the page shows,
 by order numbers, a run by its id, in a posted body - what is taken out of the field is not added), add notes (never
 changed), close it (asked again: it cannot be undone) and make a new case from a closed one, with its items. An auditor
-reads. A case holds at most 2000 kept lines, 2000 findings, 500 runs and 48 MiB of lines; past a bound an adding is
-refused whole, naming the bound. A case is never deleted. Each act is one line of the record, written in the act's own
+reads. A case holds at most 2000 kept lines, 2000 findings, 500 runs, 48 MiB of lines and 200 notes; past a bound an
+adding is refused whole, naming the bound. A case's name and a note refuse the controls (below 32, and 127 to 159) and
+the characters that reorder what is read (ADR-0017 A-6). A case is never deleted. Each act is one line of the record, written in the act's own
 transaction; opening a case's page is a reading, under the same bound of an hour as a timeline and a search. The store
 is of its eighth form: four tables, keyed by the tenant first, copied by `raqib2 db copy` and compared row by row; a
-store of the seventh form is moved forward at the server's run, nothing held changed.
+store of the seventh form is moved forward by `raqib2 server upgrade-store` (above), nothing held changed.
 
 Exporting a case is a guarded act (the password again, and the code where the second factor is on) of an analyst or an
 administrator. The archive is made in memory and given once as the answer's attachment - never written to the
@@ -510,10 +535,17 @@ archive is at most 64 MiB, made within 120 seconds, two at once; past a bound no
 of the record. Only a closed case's archive is called final.
 
 `raqib2 verify ARCHIVE [--file ENDPOINT FILE]... [--digest SHA256]` checks an archive offline, on the standard library
-alone (it imports nothing of the server or the engine): the names against the manifest, each file's SHA-256, each
-line's digest, the findings' chain over the range, the record's lines and their links between neighbours, and, with an
-endpoint's own file, each run's chain value and each kept line among the lines its runs counted. It ends 0 where it
-agrees, 1 where it does not, 2 where it cannot be read. Measured (P5.2, on SQLite and PostgreSQL, a case at its
+alone (it imports nothing of the server or the engine): the entries counted from the archive's end record before any
+is parsed, the names against the manifest, each file's SHA-256, each line's digest, the findings' chain over the
+range, the record's lines and their links between neighbours, and, with an endpoint's own files (one or more), each
+run proved by the file that makes its chain value and each kept line among the lines a file's runs counted - what no
+file given proves is said apart as not proved, never as disagreeing. It ends 0 where it agrees and the manifest's
+digest is the one given, 3 where it agrees with itself and no digest was given, 1 where it does not agree, 2 where it
+cannot be read (in words, never a traceback); its last line names each check not made - among them a finding's alarm
+and moment, which its chained line does not hold, and the store's own check written in export.json, the server's word
+of itself. The archive's runs are as at the export. The making's 120 seconds are judged between the store's reads, and
+the two at once are counted in the console's own process (ADR-0017 A-4). A search's next page carries its words in a
+posted body, never an address, and its seal ends an hour after its opening (ADR-0017 A-8, G-4, G-5). Measured (P5.2, on SQLite and PostgreSQL, a case at its
 bounds): the export's time and bytes, in docs/review/2026-12-08-P5.2-questions.md. Not measured: another system's own
 unzip; other databases; a case over millions of rows. Later: the agent's run kept with each line; an export by an API
 token; a second administrator for the heaviest exports.

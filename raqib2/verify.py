@@ -1,19 +1,27 @@
-"""`raqib2 verify ARCHIVE [--file ENDPOINT FILE]... [--digest SHA256]` (ADR-0017 decision 11): a case's archive
-checked offline, by the standard library alone, outside the server's code - nothing here imports the server, the
-engine or a library.
+"""`raqib2 verify ARCHIVE [--file ENDPOINT FILE]... [--digest SHA256]` (ADR-0017 decision 11, Amendment A-2, A-3,
+A-5): a case's archive checked offline, by the standard library alone, outside the server's code - nothing here
+imports the server, the engine or a library.
 
 What it checks, as decision 10 says a reader can: the names against the manifest - none missing, none extra, none
-twice, none that leaves the archive's own folder, each stored, each size bounded; each file's SHA-256; each kept line's
-digest against its bytes; the server's own findings, each line against its row and its digest, and their chain over
-the case's range link by link; the record's lines, each against its row and its digest, and their links where they
-are neighbours; and, with an endpoint's own file given by hand, each of its runs' chain value and each of its kept
-lines among the lines its runs counted. It says the manifest's SHA-256, to be compared with the one received by
-another road (or compares it with --digest).
+twice, none that leaves the archive's own folder, each stored and not encrypted, each size bounded, the entries
+counted from the archive's end record before any is parsed; each file's SHA-256; each kept line's digest against
+its bytes; the server's own findings, each line against its row and its digest, and their chain over the case's range
+link by link; the record's lines, each against its row and its digest, and their links where they are neighbours; and,
+with an endpoint's own files given by hand (one or more for an endpoint), each of its runs said proved by the file
+whose lines make its chain value, and each kept line found among the lines a file's runs counted - what no file
+given proves is said apart, as not proved, never as disagreeing (A-3: runs of one endpoint may have read different
+files, and a line is not yet tied to its run). It says the manifest's SHA-256, to be compared with the one received
+by another road, or compares it with --digest.
 
-It ends with one of three codes: AGREES (0), DOES_NOT (1: a file, a digest, a link or a run is not as the archive
-says), UNREADABLE (2: not an archive of this form - not a zip, past a bound, an entry not stored, a name not inside its
-folder or twice, a file not of its form). Each read is bounded; an endpoint's file is read a line at a time, no line
-past LINE_MOST, no further than its runs counted.
+It does not check (and says so): a finding's alarm and moment, which its chained line does not hold; the store's own
+check written in export.json, which is the server's word of itself; anything not said above.
+
+It ends with one of four codes (A-2): AGREES (0: every check made agrees, the manifest's digest the one given),
+DOES_NOT (1), UNREADABLE (2: not an archive of this form - not a zip, past a bound, an entry not stored or encrypted, a
+name not inside its folder or twice, a file of the form missing or not of its form; in words, never a traceback), and
+AGREES_ALONE (3: every check made agrees, and no digest was given - the archive agrees with itself, which proves
+nothing of who made it). Its last line names each check that was not made. Each read is bounded; an endpoint's file is
+read a line at a time, no line past LINE_MOST, no further than its runs counted.
 
 The derivations below are the engine's and the store's own, written again here (a test holds them equal): a line's
 digest (raqib.event.digest of raqib.event.bare), a run's chain value (store.chain_value), the one line of a JSON
@@ -25,22 +33,30 @@ import hashlib
 import json
 import os
 import re
+import struct
 import sys
 import zipfile
 
-AGREES, DOES_NOT, UNREADABLE = 0, 1, 2
-WORDS = {AGREES: "AGREES", DOES_NOT: "DOES NOT AGREE", UNREADABLE: "CANNOT BE READ"}
+AGREES, DOES_NOT, UNREADABLE, AGREES_ALONE = 0, 1, 2, 3
+WORDS = {AGREES: "AGREES", DOES_NOT: "DOES NOT AGREE", UNREADABLE: "CANNOT BE READ",
+         AGREES_ALONE: "AGREES WITH ITSELF (no digest given)"}
 ARCHIVE_MOST = 64 * 1024 * 1024   # the console's bound of an archive (raqib2.server.case.ARCHIVE_MOST)
 ENTRIES_MOST = 2000 + 16          # its lines' files at most, and the files beside them
 LINE_MOST = 16 * 1024 * 1024      # an endpoint's file's line, read at most
+FILES_MOST = 64                   # the endpoint's files given at most
 FIRST = "first"                   # the engine's prev of a run's first line, and a chain value before its first line
 MANIFEST = "MANIFEST.sha256"
+FORM = ("ABOUT.txt", "case.json", "export.json", "lines.jsonl", "findings.jsonl", "runs.jsonl", "record.jsonl",
+        MANIFEST)                 # A-2: the files of the form: one missing is cannot be read
 ROOT = re.compile(r"raqib2-case-[1-9][0-9]{0,18}\Z")
 NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?\Z")
 LISTED = re.compile(r"([0-9a-f]{64})  (.+)\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 LINE_FILE = "lines/%020d.line"
-JSON_MOST = 64 * 1024 * 1024
+END_RECORD, END_SIZE, COMMENT_MOST = b"PK\x05\x06", 22, 65535
+ENCRYPTED = 0x1 | 0x40            # an entry's flags of encryption, of either kind
+COVERED = ("tenant", "n (its seq)", "at", "kind", "endpoint", "heard", "beat", "detail", "prev")   # A-5
+NOT_COVERED = ("alarm", "moment")
 
 
 class Unreadable(Exception):
@@ -101,7 +117,7 @@ def lines_of(handle, most=None):
 
 class Report:
     def __init__(self, say):
-        self.say, self.code = say, AGREES
+        self.say, self.code, self.not_made, self.not_proved = say, AGREES, [], []
 
     def wrong(self, text):
         self.code = max(self.code, DOES_NOT)
@@ -111,60 +127,81 @@ class Report:
         self.say(text)
 
 
+def counted(path, size):
+    """A-2: the archive's entries as its end record says them, read from its last bytes before any entry is parsed:
+    refused past ENTRIES_MOST, or where the end record is not found, or is of the larger form the console never
+    writes."""
+    tail = min(size, END_SIZE + COMMENT_MOST)
+    with open(path, "rb") as handle:
+        handle.seek(size - tail)
+        data = handle.read(tail)
+    at = data.rfind(END_RECORD)
+    if at < 0 or len(data) - at < END_SIZE:
+        raise Unreadable("not a zip archive (no end record)")
+    _sig, disk, first, here, total, _cd_size, cd_at, _comment = struct.unpack("<4s4H2LH", data[at:at + END_SIZE])
+    if 0xFFFF in (disk, first, here, total) or cd_at == 0xFFFFFFFF or disk or first or here != total:
+        raise Unreadable("the archive's end record is not of the form the console writes")
+    if not 1 <= total <= ENTRIES_MOST:
+        raise Unreadable("the archive's end record says %d entries; one of a case holds 1 to %d" % (
+            total, ENTRIES_MOST))
+    return total
+
+
 def opened(path):
     """The archive's entries, judged before any is read: {name inside its folder: ZipInfo}, its folder, its zip."""
     try:
         size = os.path.getsize(path)
-    except OSError as exc:
-        raise Unreadable("the archive cannot be opened (%s)" % type(exc).__name__) from None
-    if size > ARCHIVE_MOST:
-        raise Unreadable("the archive passes %d bytes, the console's bound" % ARCHIVE_MOST)
-    try:
+        if size > ARCHIVE_MOST:
+            raise Unreadable("the archive passes %d bytes, the console's bound" % ARCHIVE_MOST)
+        total = counted(path, size)
         z = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError, ValueError) as exc:
-        raise Unreadable("not a zip archive (%s)" % type(exc).__name__) from None
-    infos = z.infolist()
-    if not infos or len(infos) > ENTRIES_MOST:
+    except (zipfile.BadZipFile, OSError, ValueError, struct.error) as exc:
+        raise Unreadable("not a zip archive, or it cannot be opened (%s)" % type(exc).__name__) from None
+    try:
+        infos = z.infolist()
+        if len(infos) != total:
+            raise Unreadable("the archive holds %d entries, and its end record says %d" % (len(infos), total))
+        roots, entries, held = set(), {}, 0
+        for info in infos:
+            name = info.filename
+            if not name.isascii() or "\\" in name or "\x00" in name or name.startswith("/") or ":" in name:
+                raise Unreadable("an entry's name is not a plain name inside the archive's own folder")
+            root, slash, rest = name.partition("/")
+            if not slash or not ROOT.match(root) or not NAME.match(rest) or any(
+                    part in (".", "..") for part in rest.split("/")):
+                raise Unreadable("an entry's name is not inside the archive's own folder")
+            if info.flag_bits & ENCRYPTED:
+                raise Unreadable("an entry is marked as encrypted: the console encrypts none")
+            if info.compress_type != zipfile.ZIP_STORED or info.compress_size != info.file_size:
+                raise Unreadable("an entry is not stored as the console stores it")
+            if info.file_size > ARCHIVE_MOST or rest in entries:
+                raise Unreadable("an entry is past its bound, or named twice")
+            held += info.file_size
+            roots.add(root)
+            entries[rest] = info
+        if len(roots) != 1 or held > ARCHIVE_MOST:
+            raise Unreadable("the archive's entries are not of one folder, or pass its bound")
+    except BaseException:
         z.close()
-        raise Unreadable("the archive holds %d entries; one of a case holds 1 to %d" % (len(infos), ENTRIES_MOST))
-    roots, entries, total = set(), {}, 0
-    for info in infos:
-        name = info.filename
-        if not name.isascii() or "\\" in name or "\x00" in name or name.startswith("/") or ":" in name:
-            z.close()
-            raise Unreadable("an entry's name is not a plain name inside the archive's own folder")
-        root, slash, rest = name.partition("/")
-        if not slash or not ROOT.match(root) or not NAME.match(rest) or any(
-                part in (".", "..") for part in rest.split("/")):
-            z.close()
-            raise Unreadable("an entry's name is not inside the archive's own folder")
-        if info.compress_type != zipfile.ZIP_STORED or info.compress_size != info.file_size:
-            z.close()
-            raise Unreadable("an entry is not stored as the console stores it")
-        if info.file_size > ARCHIVE_MOST or rest in entries:
-            z.close()
-            raise Unreadable("an entry is past its bound, or named twice")
-        total += info.file_size
-        roots.add(root)
-        entries[rest] = info
-    if len(roots) != 1 or total > ARCHIVE_MOST:
-        z.close()
-        raise Unreadable("the archive's entries are not of one folder, or pass its bound")
+        raise
     return entries, roots.pop(), z
 
 
 def read(z, info, report):
-    """An entry's bytes; None where its archive's own check of them fails (a file changed after it was made)."""
+    """An entry's bytes; None where the archive's own check of them (CRC) fails - a file changed after it was made.
+    Bytes shorter than declared, or any other fault of reading, are not of the form (Unreadable)."""
     try:
         return z.read(info)
-    except zipfile.BadZipFile:
+    except zipfile.BadZipFile as exc:
+        if "CRC" not in str(exc):
+            raise Unreadable("an entry cannot be read (%s)" % type(exc).__name__) from None
         report.wrong("%s: its bytes fail the archive's own check of them (changed since it was made)" %
                      info.filename.partition("/")[2])
         return None
 
 
 def rows_of(data, what):
-    """The rows of a JSON-lines file: each one JSON object on its own line, in the one form."""
+    """The rows of a JSON-lines file: each one JSON object on its own line."""
     if data is None:
         return None
     out = []
@@ -192,33 +229,40 @@ def object_of(data, what):
 
 
 def verify(path, files=(), expected=None, say=print):
-    """Check the archive at path (decisions 10, 11); files: [(endpoint's name, its own file's path)]; expected: the
-    manifest's SHA-256 received by another road. Returns AGREES, DOES_NOT or UNREADABLE, having said each step."""
+    """Check the archive at path (decisions 10, 11; A-2, A-3, A-5); files: [(endpoint's name, its own file's path)],
+    more than one for an endpoint taken; expected: the manifest's SHA-256 received by another road. Returns AGREES,
+    DOES_NOT, UNREADABLE or AGREES_ALONE, having said each step, and last each check not made."""
     report = Report(say)
     try:
+        if len(files) > FILES_MOST:
+            raise Unreadable("more than %d endpoint's files given" % FILES_MOST)
         entries, root, z = opened(path)
-    except Unreadable as exc:
-        say("CANNOT BE READ: %s" % exc)
-        say("raqib2 verify: %s (exit %d)" % (WORDS[UNREADABLE], UNREADABLE))
-        return UNREADABLE
-    try:
         with z:
             _verify(z, entries, root, files, expected, report)
     except Unreadable as exc:
         say("CANNOT BE READ: %s" % exc)
         report.code = UNREADABLE
-    say("raqib2 verify: %s (exit %d)" % (WORDS[report.code], report.code))
+    except Exception as exc:   # A-2: every other failure of form ends as cannot be read, in words, never a traceback
+        say("CANNOT BE READ: a file of the archive is not of its form (%s)" % type(exc).__name__)
+        report.code = UNREADABLE
+    if report.code == AGREES and expected is None:
+        report.code = AGREES_ALONE
+    if report.code == UNREADABLE:
+        report.not_made.append("everything past the point said above")
+    say("raqib2 verify: %s (exit %d); not checked: %s" % (WORDS[report.code], report.code, "; ".join(
+        report.not_made + report.not_proved) or "nothing of what it checks"))
     return report.code
 
 
 def _verify(z, entries, root, files, expected, report):
     say = report.told
     say("the archive's folder: %s; %d files" % (root, len(entries)))
-    if MANIFEST not in entries:
-        report.wrong("no manifest (%s)" % MANIFEST)
-        return
+    missing = [name for name in FORM if name not in entries]
+    if missing:
+        raise Unreadable("a file of the form is not in the archive: %s" % ", ".join(missing))
     manifest = read(z, entries[MANIFEST], report)
     if manifest is None:
+        report.not_made.append("the files against the manifest (the manifest failed the archive's own check)")
         return
     mine = digest(manifest)
     listed = {}
@@ -234,8 +278,8 @@ def _verify(z, entries, root, files, expected, report):
         raise Unreadable("the manifest is not of the form sha256sum reads") from None
     say("the manifest's SHA-256: %s" % mine)
     if expected is None:
-        say("compare it with the one received by another road - the console's page, its record, a finding of its own "
-            "sent by its output: without that, the manifest proves nothing of who made these files")
+        report.not_made.append("the manifest's SHA-256 against the one received by another road (none given: "
+                               "without it the manifest proves nothing of who made these files)")
     elif expected.lower() == mine:
         say("it is the one received by another road")
     else:
@@ -262,10 +306,13 @@ def _verify(z, entries, root, files, expected, report):
     _findings(data, export, report)
     _record(data, report)
     _runs(data, files, report)
+    report.not_made.append("each finding's %s, which its chained line does not hold" % " and ".join(NOT_COVERED))
+    if isinstance(export.get("findings_chain"), dict) and "check" in export["findings_chain"]:
+        report.not_made.append("the store's own check written in export.json: the server's word of itself")
 
 
 def _lines(data, report):
-    rows = rows_of(data.get("lines.jsonl"), "lines.jsonl") or []
+    rows = rows_of(data.get("lines.jsonl"), "lines.jsonl")
     named, checked, only = set(), 0, 0
     for row in rows:
         seq = row.get("seq")
@@ -285,10 +332,12 @@ def _lines(data, report):
         report.wrong("%s: a line's file that lines.jsonl does not name" % name)
     report.told("kept lines: %d, each against its digest: %d agree; %d came as their digest alone (on the endpoint)" % (
         len(rows), checked, only))
+    if only:
+        report.not_made.append("the %d lines that came as their digest alone (their bytes are on the endpoint)" % only)
 
 
 def _findings(data, export, report):
-    rows = rows_of(data.get("findings.jsonl"), "findings.jsonl") or []
+    rows = rows_of(data.get("findings.jsonl"), "findings.jsonl")
     ok = 0
     for row in rows:
         text = row.get("line")
@@ -306,7 +355,8 @@ def _findings(data, export, report):
             report.wrong("finding %s: its digest is not its line's" % row.get("seq"))
         else:
             ok += 1
-    report.told("the server's own findings: %d, each line against its row and its digest: %d agree" % (len(rows), ok))
+    report.told("the server's own findings: %d, each line against its row (%s) and its digest: %d agree" % (
+        len(rows), ", ".join(COVERED), ok))
     chain = export.get("findings_chain")
     if not rows:
         return
@@ -315,11 +365,11 @@ def _findings(data, export, report):
         return
     if chain.get("left_out"):
         report.told("the findings' chain over the range: %s" % chain["left_out"])
+        report.not_made.append("the findings' chain over the range (left out at the export)")
         return
-    links = rows_of(data.get("findings-chain.jsonl"), "findings-chain.jsonl")
-    if links is None:
-        report.wrong("the findings' chain over the range is named and not in the archive")
-        return
+    if "findings-chain.jsonl" not in data:
+        raise Unreadable("export.json names the findings' chain, and its file is not in the archive")
+    links = rows_of(data["findings-chain.jsonl"], "findings-chain.jsonl")
     by = {}
     head, seq = None, chain["from"] - 1
     for link in links:
@@ -342,7 +392,7 @@ def _findings(data, export, report):
 
 
 def _record(data, report):
-    rows = rows_of(data.get("record.jsonl"), "record.jsonl") or []
+    rows = rows_of(data.get("record.jsonl"), "record.jsonl")
     ok = linked = 0
     before = None
     for row in rows:
@@ -366,58 +416,77 @@ def _record(data, report):
                 linked += 1
         before = row
     report.told("the record's lines of the case's acts: %d, each against its row and digest: %d agree; links between "
-                "neighbours: %d agree" % (len(rows), ok, linked))
+                "neighbours: %d agree (the links of lines that are not neighbours are not checked)" % (
+                    len(rows), ok, linked))
+
+
+def _file_read(path, wanted, most, kept):
+    """One endpoint's file read once, a line at a time, up to most lines: {count: its chain value} for the counts
+    wanted, the digests of kept lines found, and how many whole lines were read."""
+    values, value, count, seen = {0: FIRST}, FIRST, 0, set()
+    try:
+        with open(path, "rb") as handle:
+            for raw in lines_of(handle, most):
+                d = digest(raw)
+                value, count = chain_value(value, d), count + 1
+                if d in kept:
+                    seen.add(d)
+                if count in wanted:
+                    values[count] = value
+    except OSError as exc:
+        raise Unreadable("a file given cannot be read (%s)" % type(exc).__name__) from None
+    return values, seen, count
 
 
 def _runs(data, files, report):
-    runs = rows_of(data.get("runs.jsonl"), "runs.jsonl") or []
-    lines = rows_of(data.get("lines.jsonl"), "lines.jsonl") or []
-    given = dict(files)
-    for endpoint in sorted({r.get("endpoint") for r in runs if isinstance(r.get("endpoint"), str)} - set(given)):
-        report.told("the runs of %s: not checked against the endpoint's own file (none given)" % endpoint)
+    runs = rows_of(data.get("runs.jsonl"), "runs.jsonl")
+    lines = rows_of(data.get("lines.jsonl"), "lines.jsonl")
+    given = {}
     for endpoint, path in files:
+        given.setdefault(endpoint, []).append(path)
+    endpoints = sorted({r.get("endpoint") for r in runs if isinstance(r.get("endpoint"), str)} | {
+        row.get("endpoint") for row in lines if isinstance(row.get("endpoint"), str)})
+    for endpoint in endpoints:
         mine = [r for r in runs if r.get("endpoint") == endpoint]
-        kept = {row.get("digest"): row.get("seq") for row in lines if row.get("endpoint") == endpoint}
-        wanted = sorted({r["count"] for r in mine if r.get("chain") is not None and isinstance(r.get("count"), int)})
-        most = max([r.get("count") for r in mine if isinstance(r.get("count"), int)] or [0])
-        values, value, count, seen = {0: FIRST}, FIRST, 0, set()
-        try:
-            with open(path, "rb") as handle:
-                left = iter(wanted)
-                target = next(left, None)
-                for raw in lines_of(handle, most):
-                    d = digest(raw)
-                    value, count = chain_value(value, d), count + 1
-                    if d in kept:
-                        seen.add(d)
-                    while target is not None and count == target:
-                        values[target] = value
-                        target = next(left, None)
-        except OSError as exc:
-            raise Unreadable("the file given for %s cannot be read (%s)" % (endpoint, type(exc).__name__)) from None
+        kept = {row.get("digest"): row.get("seq") for row in lines if row.get("endpoint") == endpoint
+                and row.get("whole") is not False}
+        if endpoint not in given:
+            report.not_made.append("the runs and kept lines of %s against its own files (none given)" % endpoint)
+            continue
+        wanted = {r["count"] for r in mine if r.get("chain") is not None and isinstance(r.get("count"), int)}
+        most = max([r["count"] for r in mine if isinstance(r.get("count"), int)] or [0])
+        read = [(path,) + _file_read(path, wanted, most, kept) for path in given[endpoint]]
+        runs_unproved = lines_unproved = 0
         for r in mine:
             if r.get("chain") is None:
                 report.told("run %s of %s: %s" % (r.get("run"), endpoint, r.get("said")))
-            elif r["count"] not in values:
-                report.wrong("run %s of %s: the file holds %d whole lines, fewer than the %d it counted" % (
-                    r.get("run"), endpoint, count, r["count"]))
-            elif values[r["count"]] != r["chain"]:
-                report.wrong("run %s of %s: the file's first %d lines are not the lines it counted" % (
-                    r.get("run"), endpoint, r["count"]))
+                continue
+            proving = [path for path, values, _seen, _count in read if values.get(r["count"]) == r["chain"]]
+            if proving:
+                report.told("run %s of %s: proved by the file %s - its first %d lines are the lines the run counted" % (
+                    r.get("run"), endpoint, proving[0], r["count"]))
             else:
-                report.told("run %s of %s: the file's first %d lines are the lines it counted" % (
-                    r.get("run"), endpoint, r["count"]))
-        for d, seq in sorted(kept.items(), key=lambda x: x[1]):
-            if d not in seen:
-                report.wrong("line %s of %s: not among the %d lines its runs counted in the file" % (seq, endpoint, count))
-        report.told("the kept lines of %s among the lines its runs counted: %d of %d" % (endpoint, len(seen), len(kept)))
+                runs_unproved += 1
+                report.told("run %s of %s: not proved by the files given - none of them makes its chain value over "
+                            "its first %d lines" % (r.get("run"), endpoint, r["count"]))
+        found = set().union(*[seen for _path, _values, seen, _count in read]) if read else set()
+        for d, seq in sorted(kept.items(), key=lambda x: x[1] if isinstance(x[1], int) else 0):
+            if d not in found:
+                lines_unproved += 1
+                report.told("line %s of %s: not proved by the files given - not among the lines their runs counted" %
+                            (seq, endpoint))
+        report.told("the kept lines of %s found among the lines the files given hold, up to their runs' count: %d of %d"
+                    % (endpoint, len(kept) - lines_unproved, len(kept)))
+        if runs_unproved or lines_unproved:
+            report.not_proved.append("not proved by the files given of %s: %d runs, %d kept lines" % (
+                endpoint, runs_unproved, lines_unproved))
 
 
 def main(argv=None):
     top = argparse.ArgumentParser(prog="raqib2 verify", description=__doc__.split("\n\n")[0])
     top.add_argument("archive", metavar="ARCHIVE")
     top.add_argument("--file", nargs=2, action="append", default=[], metavar=("ENDPOINT", "FILE"),
-                     help="an endpoint's own engine's file, collected from it, set against its runs and kept lines")
+                     help="an endpoint's own engine's file, collected from it; given again for each of its files")
     top.add_argument("--digest", metavar="SHA256", help="the manifest's SHA-256 as received by another road")
     args = top.parse_args(argv)
     if args.digest is not None and not HEX.match(args.digest.lower()):

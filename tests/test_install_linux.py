@@ -24,7 +24,9 @@ import sys
 
 import pytest
 
+import server_fixtures as sfx
 from raqib2 import agent, bundle, cli
+from raqib2.server import store
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGING = os.path.join(ROOT, "packaging", "linux")
@@ -56,7 +58,7 @@ fi
 if [ "$3" = raqib2.cli ] && [ "$4" = server ]; then
     url=$(cat)
     printf '%%s\\n' "$url" > '%(given)s'
-    case "$url" in sqlite:*) ;; *) echo "raqib2 server init: made (a stand-in, for a database of its own)"; exit 0 ;; esac
+    case "$url" in sqlite:*) ;; *) [ -e '%(real_db)s' ] || { echo "raqib2 server init: made (a stand-in, for a database of its own)"; exit 0; } ;; esac
     shift 3
     printf '%%s\\n' "$url" | '%(real)s' -I -c 'import os, sys; t = sys.argv.pop(1); sys.path[:0] = [t, os.path.join(t, "engine")]; from raqib2.cli import main; sys.exit(main(sys.argv[1:]))' '%(tree)s' "$@"
     exit $?
@@ -75,6 +77,7 @@ class Fx:
         self.tmp = tmp_path
         self.log, self.cmdlines, self.given = tmp_path / "calls.log", tmp_path / "cmdlines", tmp_path / "given"
         self.pip_fails = tmp_path / "pip-fails"
+        self.real_db = tmp_path / "real-db"   # ADR-0017 A-1: where it is, a database of its own is the real cli's too
         for path in (self.log, self.cmdlines):
             path.write_text("")
         self.said = tmp_path / "python-says"
@@ -87,7 +90,7 @@ class Fx:
         (self.root / "usr" / "bin").mkdir(parents=True)
         words = {"log": self.log, "said": self.said, "libc": self.libc, "uid": self.uid, "venv_python": tmp_path / "venv-python",
                  "real": sys.executable, "tree": ROOT, "cmdlines": self.cmdlines, "given": self.given,
-                 "pip_fails": self.pip_fails}
+                 "pip_fails": self.pip_fails, "real_db": self.real_db}
         self.write(tmp_path / "venv-python", VENV_PYTHON % words)
         self.write(self.root / "usr" / "bin" / "python3", PYTHON3 % words)
         self.write(self.root / "usr" / "bin" / "id", ID % words)
@@ -1623,7 +1626,7 @@ def test_d4_uninstall_leaves_an_entry_that_is_not_ours_says_it_and_goes_on(fx):
     assert entry.read_text() == "[Desktop Entry]\nExec=someone-else\n" and not fx.at("opt", "raqib2").exists()
 
 
-@pytest.mark.parametrize("how", ["folder open", "folder a link"])
+@pytest.mark.parametrize("how", ["folder open", "folder a link", "a folder above a link"])
 def test_g1_an_entry_of_ours_in_a_folder_others_may_write_is_taken_away_or_kept_named_and_said(fx, tmp_path, how):
     """ADR-0016 A-11 (P4.6b G-1): an entry an earlier install of ours wrote, standing in an autostart folder that is not
     root's alone to write, is taken away by its name and its mark dropped - or, where the folder is a link, kept and
@@ -1638,6 +1641,12 @@ def test_g1_an_entry_of_ours_in_a_folder_others_may_write_is_taken_away_or_kept_
         os.rename(str(entry), str(open_folder / entry.name))
         os.rmdir(str(entry.parent))
         os.symlink(str(open_folder), str(entry.parent))
+    elif how == "a folder above a link":   # ADR-0017 A-8 (G-6): a link at a folder above the entry's own
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        elsewhere = tmp_path / "elsewhere-xdg"
+        os.rename(str(entry.parent.parent), str(elsewhere))
+        os.symlink(str(elsewhere), str(entry.parent.parent))
+        os.chmod(str(elsewhere / "autostart"), 0o777)
     else:
         assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
         os.chmod(str(entry.parent), 0o777)
@@ -1654,7 +1663,7 @@ def test_g1_an_entry_of_ours_in_a_folder_others_may_write_is_taken_away_or_kept_
         assert "the start at sign-in: none was written by an install of ours" in gone.stdout
     else:
         assert entry.is_file() and "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
-        assert "is NOT taken away: its folder is a link" in lines[0] and "stays named in" in lines[0]
+        assert "is NOT taken away: a part of its path is a link" in lines[0] and "stays named in" in lines[0]
         assert "still starts `raqib2 status --keep` at sign-in" in lines[1] and "nothing starts" not in lines[1]
         gone = fx.run("uninstall.sh", "agent")
         assert gone.returncode == 0, gone.stderr
@@ -1669,3 +1678,69 @@ def test_g1_the_uninstall_says_an_entry_of_our_mark_that_no_install_named(fx):
     assert gone.returncode == 0, gone.stderr
     assert "holds our mark, but" in gone.stdout and "it still starts `raqib2 status --keep` at sign-in" in gone.stdout
     assert "none was written by an install of ours" not in gone.stdout and fx.at(*ENTRY).is_file()
+
+
+
+# --- ADR-0017 A-1: the installer's road over a store of an older form, both ways ----------------------------------
+
+@pytest.fixture(params=sfx.PARAMS, ids=sfx.IDS)
+def given(request, fx):
+    """The database of an install: the state's own SQLite file, or each database the tests are given - then a file
+    root's alone names it, and the venv's stand-in hands it to raqib2's own cli (fx.real_db)."""
+    if request.param == 0:
+        yield {"url": "sqlite:///" + str(fx.at("var", "lib", "raqib2", "raqib2.db")), "more": []}
+        return
+    url = sfx.GIVEN[request.param - 1]
+    sfx.refuse_held(url)
+    fx.real_db.write_text("")
+    try:
+        yield {"url": url, "more": ["--db-file", str(secret_file(fx, url=url))]}
+    finally:
+        sfx.drop(url)
+
+
+def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_puts_the_code_back_if_it_fails(
+        fx, given):
+    """ADR-0017 A-1 (A-0, G-1): the form read by the new code before anything is replaced; the move by its own
+    command after the new code is in place and before the unit; where the move fails, the code before put back and
+    nothing more written; a store the new number cannot take refused with nothing replaced."""
+    first = server(fx, *given["more"])
+    assert first.returncode == 0, first.stderr
+    venv, unit = fx.at("opt", "raqib2", "server"), fx.at("etc", "systemd", "system", "raqib2-server.service")
+    sfx.older(given["url"], 7)   # the store as the seventh form left it
+    (venv / "code-before").write_text("the code before\n")
+    again = server(fx, *given["more"])
+    said = again.stdout + again.stderr
+    assert again.returncode == 0, said
+    for words in ("the store's form: read by this number's code before anything is replaced",
+                  "holds a store of the form 7, older than this number's (8)",
+                  "The move cannot be undone: raqib2 of the number before will not open the store again",
+                  "the form 7 to 8: the tables of cases, their items, notes and acts (ADR-0017)",
+                  "holds a store of this number's form (8): the console may start",
+                  "raqib2 server init: the store is made already"):
+        assert words in said, words
+    assert said.index("read by this number's code") < said.index("installed from the bundle alone") < said.index(
+        "the form 7 to 8") < said.index("the unit: ")
+    assert store.form_of(given["url"]) == store.VERSION and not (venv / "code-before").exists()
+    assert not fx.at("opt", "raqib2", ".server.old").exists() and not codes(again.stdout)
+    unit_before = unit.read_text()
+    _set_form(given["url"], 0)   # a form no step moves: the move fails at its first step
+    (venv / "code-before").write_text("the code before\n")
+    failed = server(fx, *given["more"])
+    said = failed.stdout + failed.stderr
+    assert failed.returncode == 1, said
+    assert "FAILED: no step moves a schema of version 0 forward" in said
+    assert "the store's move failed (its words are above): the code before is put back in" in said
+    assert "the unit is left as it was" in said and "the unit: " not in said
+    assert (venv / "code-before").read_text() == "the code before\n" and unit.read_text() == unit_before
+    assert not fx.at("opt", "raqib2", ".server.old").exists()
+    _set_form(given["url"], store.VERSION + 1)
+    newer = server(fx, *given["more"])
+    assert newer.returncode == 2 and "newer than this store knows" in newer.stderr
+    assert "nothing was replaced - the code, the unit and the store are as they were" in newer.stderr
+    assert (venv / "code-before").exists() and unit.read_text() == unit_before
+
+
+def _set_form(url, version):
+    """The store's form written by hand, as one who holds the database could (sfx.tamper)."""
+    sfx.tamper(url, lambda st: st.update(st.SCHEMA).values(version=version))

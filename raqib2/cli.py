@@ -36,6 +36,7 @@ DB_VARIABLE = "RAQIB2_DB"   # ADR-0005 decision 4: the database's URL, off the c
 END_CODE = 75               # ADR-0013 decision 7: the service ended itself, for its unit to start it again
 LISTEN = "127.0.0.1:8443"   # decision 2: the loopback address, where no certificate is given
 CODE_BYTES = 24             # the first run's one-time code: 192 random bits
+CHECK_OLDER, CHECK_NONE = 3, 4   # ADR-0017 A-1: `server upgrade-store --check`'s words for the installer, as codes
 
 
 def parser():
@@ -140,6 +141,21 @@ def parser():
             who = command.add_mutually_exclusive_group(required=True)
             who.add_argument("--operator", metavar="NAME", help="the last operator")
             who.add_argument("--account", metavar="NAME", help="the one administrator (NAME or NAME@SUFFIX)")
+    upgrade = server_commands.add_parser(
+        "upgrade-store", help="move the store forward to this number's form: the one road that does",
+        description="ADR-0017 A-1: move the store forward to this number's form - the one road that does; the "
+                    "console's run and every other command refuse a store of an older form. It names the database, "
+                    "says before it begins that the move cannot be undone and that the number before will not open "
+                    "the store again, and says each step: from which form to which, what it made and filled, how "
+                    "long. It refuses a store newer than this number, a store under a copy's mark, and a database "
+                    "that holds no store. It ends 0 where the store is of this number's form (moved, or already), 1 "
+                    "where a step failed (the steps before it are kept; that one left nothing), 2 where it was "
+                    "refused. --check reads the form and changes nothing: 0 this number's form, %d older (to be "
+                    "moved), %d no store (to be made by server init), 2 refused." % (CHECK_OLDER, CHECK_NONE))
+    upgrade.add_argument("--db", metavar="URL", help="the store (default: the variable %s)" % DB_VARIABLE)
+    upgrade.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL (- : the "
+                                                           "input)")
+    upgrade.add_argument("--check", action="store_true", help="read the store's form and change nothing")
     agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
                                 description="The endpoint's agent: it sends the engine's own lines to the console.")
     agent_commands = agent.add_subparsers(dest="agent_command", metavar="COMMAND")
@@ -353,6 +369,10 @@ def server_init(args):
     if args.unless_made:
         try:
             store.open_source(args.db).close()
+        except store.Older as exc:   # ADR-0017 A-1: a store of an older form is a store that is made
+            print("raqib2 server init: the store is made already, of an older form: %s. Nothing is made and no "
+                  "one-time code is printed" % exc)
+            return 0
         except store.StoreError:
             pass
         else:
@@ -513,22 +533,15 @@ def server_run(args):
     args.db = db_of(args, "server run")
     if args.db is None:
         return 2
-    try:
+    try:   # ADR-0017 A-1: the server's run never changes a store's form; an older one is refused, naming the road
         store.open_source(args.db).close()
-    except store.Older:
-        pass   # ADR-0016 A-9: a store of an older form is the server's to move forward, below, and say so
-    except store.StoreError as exc:
-        print("raqib2 server run: refused: %s (a store is made by raqib2 server init)" % exc, file=sys.stderr)
-        return 2
-    try:
-        begun = time.monotonic()
         s = store.open(args.db)
+    except store.Older as exc:
+        print("raqib2 server run: refused: %s" % exc, file=sys.stderr)
+        return 2
     except store.StoreError as exc:
         print("raqib2 server run: refused: %s (a store is made by raqib2 server init)" % exc, file=sys.stderr)
         return 2
-    if s.filled is not None:   # ADR-0016 A-9: the seventh form's step filled the lines held before, at this opening
-        print("raqib2 server run: the store was moved to its seventh form: %d lines held before were read and filled, "
-              "in %.1f s, before the console started" % (s.filled, time.monotonic() - begun))
     unit = {"listen": "%s:%d" % ("[%s]" % address if address.version == 6 else address, port), "cert": args.cert,
             "key": args.key, "origin": origin}   # ADR-0013: the unit's own arguments, as judged above
     from raqib2.server import installation
@@ -584,6 +597,59 @@ def server_run(args):
     return 0
 
 
+def server_upgrade_store(args):
+    """ADR-0017 A-1: the one road that moves a store forward (store.move), each step said; --check reads the form."""
+    me = "raqib2 server upgrade-store"
+    modules = _server_modules("server upgrade-store")
+    if modules is None:
+        return 2
+    store, _web = modules
+    args.db = db_of(args, "server upgrade-store")
+    if args.db is None:
+        return 2
+    try:
+        where = store.named(args.db)
+        found = store.form_of(args.db)
+    except store.Empty as exc:
+        print("%s: %s: %s (a store is made there by raqib2 server init)" % (me, "no store" if args.check else
+                                                                           "refused", exc),
+              file=sys.stdout if args.check else sys.stderr)
+        return CHECK_NONE if args.check else 2
+    except store.StoreError as exc:
+        print("%s: refused: %s; nothing was changed" % (me, exc), file=sys.stderr)
+        return 2
+    if found == store.VERSION:
+        print("%s: %s holds a store of this number's form (%d): nothing to move" % (me, where, found))
+        return 0
+    if args.check:
+        print("%s: %s holds a store of the form %d, older than this number's (%d): it is to be moved forward by %s, "
+              "which cannot be undone; nothing was changed" % (me, where, found, store.VERSION, store.MOVE_COMMAND))
+        return CHECK_OLDER
+    print("%s: %s holds a store of the form %d; this number (raqib2 %s) works on the form %d. The move cannot be "
+          "undone: raqib2 of the number before will not open the store again, and a backup of the database taken "
+          "before it is the only way back. Each step is said as it ends." % (me, where, found, __version__,
+                                                                           store.VERSION))
+    begun = [time.monotonic()]
+
+    def said(before, after, got):
+        filled = "; %d lines held before were read and filled" % got if isinstance(got, int) else ""
+        print("%s: the form %d to %d: %s%s, in %.1f s" % (me, before, after, store.STEP_SAID.get(before, "made"),
+                                                       filled, time.monotonic() - begun[0]))
+        begun[0] = time.monotonic()
+    try:
+        store.move(args.db, said)
+    except store.StoreError as exc:
+        try:
+            now = "the store is of the form %d now" % store.form_of(args.db)
+        except store.StoreError:
+            now = "its form now could not be read"
+        print("%s: FAILED: %s; the steps said above were made and are kept, the one that failed left nothing: %s"
+              % (me, exc, now), file=sys.stderr)
+        return 1
+    print("%s: %s holds a store of this number's form (%d): the console may start" % (me, where, store.VERSION))
+    return 0
+
+
 def server_forget(args):
     """ADR-0013 decision 8: the shell's way back - the settings made on the console put aside, closed as they were;
     the unit's arguments rule at the service's next start, which writes it in the record."""
@@ -630,6 +696,8 @@ def main(argv=None):
         return server_factor_key(args)
     if args.command == "server" and args.server_command == "forget":
         return server_forget(args)
+    if args.command == "server" and args.server_command == "upgrade-store":
+        return server_upgrade_store(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
         return server_own_command(args)
     if args.command == "status":

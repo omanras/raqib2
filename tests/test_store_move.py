@@ -1,0 +1,110 @@
+"""ADR-0017 A-1 (A-0, G-1, G-2, F-1): a store is moved forward by one command of its own and by nothing else. The
+server's run, the server's own commands and a copy refuse a store of an older form in words that name that command;
+`server init --unless-made` takes it as made; `server upgrade-store` names the database, says that the move cannot be
+undone and each step, and refuses what it must; --check reads the form and changes nothing. On SQLite and on each
+database RAQIB2_TEST_DATABASES names; none skips. The older store is this number's with the later steps' tables
+taken away and its form written back (server_fixtures.older): not a store truly made by an older number's code."""
+
+import re
+
+import pytest
+
+import server_fixtures as fx
+from raqib2 import cli
+from raqib2.server import copy, store, web
+from test_investigation import organisation, when
+
+
+@pytest.fixture(params=fx.PARAMS, ids=fx.IDS)
+def url(request, tmp_path):
+    yield from fx.database(request.param, tmp_path)
+
+
+def initialised(url, tmp_path, capsys):
+    assert cli.main(["server", "init", "--db", url, "--organisation", "Alpha organisation"]) == 0
+    with store.open(url) as s:
+        organisation(s, tmp_path, "alpha", tenant=s.tenant_named("Alpha organisation"))
+        held = fx.everything(s, s.tenant_named("Alpha organisation"))
+    capsys.readouterr()
+    return held
+
+
+def test_the_server_s_run_never_moves_a_store_and_names_the_one_command_that_does(url, tmp_path, capsys,
+                                                                                monkeypatch):
+    served = []
+    monkeypatch.setattr(web, "serve", lambda *a, **k: served.append(a))
+    initialised(url, tmp_path, capsys)
+    fx.older(url, 6)
+    assert cli.main(["server", "run", "--db", url]) == 2
+    said = capsys.readouterr().err
+    assert "raqib2 server run: refused: the store is of the form 6, older than this number's (8): nothing was " \
+           "changed. It is moved forward by `raqib2 server upgrade-store` alone" in said
+    assert served == [] and store.form_of(url) == 6 and "raqib2_event_fields" not in fx.held_tables(url)
+    for command in (["server", "operator-code", "--db", url], ["server", "factor-reset", "--db", url, "--account",
+                                                               "x"]):
+        assert cli.main(command) == 2 and "raqib2 server upgrade-store" in capsys.readouterr().err
+    lines = []
+    assert copy.copy(url, fx.sqlite_url(tmp_path, "target.db"), say=lines.append) == copy.REFUSED
+    assert "raqib2 server upgrade-store" in lines[-1] and store.form_of(url) == 6
+    assert cli.main(["server", "upgrade-store", "--db", url]) == 0
+    capsys.readouterr()
+    assert cli.main(["server", "run", "--db", url]) == 0 and len(served) == 1
+
+
+def test_the_move_names_the_database_says_it_cannot_be_undone_and_each_step_and_nothing_held_changes(url, tmp_path,
+                                                                                                   capsys):
+    held = initialised(url, tmp_path, capsys)
+    fx.older(url, 6)
+    assert cli.main(["server", "upgrade-store", "--db", url, "--check"]) == cli.CHECK_OLDER
+    checked = capsys.readouterr().out
+    assert "holds a store of the form 6, older than this number's (8): it is to be moved forward by raqib2 server " \
+           "upgrade-store, which cannot be undone; nothing was changed" in checked and store.form_of(url) == 6
+    assert cli.main(["server", "upgrade-store", "--db", url]) == 0
+    said = capsys.readouterr().out.splitlines()
+    assert said[0].startswith("raqib2 server upgrade-store: %s holds a store of the form 6; this number (raqib2 "
+                              % store.named(url))
+    assert "The move cannot be undone: raqib2 of the number before will not open the store again, and a backup of " \
+           "the database taken before it is the only way back" in said[0]
+    assert re.fullmatch(r"raqib2 server upgrade-store: the form 6 to 7: the table of the five things read from each "
+                        r"kept line, filled, and the indexes of the timeline and the search \(ADR-0016\); 6 lines held "
+                        r"before were read and filled, in [0-9]+\.[0-9] s", said[1]), said[1]
+    assert re.fullmatch(r"raqib2 server upgrade-store: the form 7 to 8: the tables of cases, their items, notes and "
+                        r"acts \(ADR-0017\), in [0-9]+\.[0-9] s", said[2]), said[2]
+    assert said[3].endswith("holds a store of this number's form (8): the console may start") and len(said) == 4
+    assert "password" not in "\n".join(said) and "secret" not in "\n".join(said)
+    with store.open(url) as s:
+        after = fx.everything(s, s.tenant_named("Alpha organisation"))
+    assert {k: v for k, v in after.items() if k not in ("counts", "rows")} == {
+        k: v for k, v in held.items() if k not in ("counts", "rows")}
+    assert cli.main(["server", "upgrade-store", "--db", url]) == 0
+    assert "nothing to move" in capsys.readouterr().out
+    assert cli.main(["server", "upgrade-store", "--db", url, "--check"]) == 0
+
+
+def test_the_move_refuses_a_newer_store_a_copy_s_mark_and_a_database_that_holds_none(url, tmp_path, capsys):
+    assert cli.main(["server", "upgrade-store", "--db", url, "--check"]) == cli.CHECK_NONE
+    assert cli.main(["server", "upgrade-store", "--db", url]) == 2
+    assert re.search(r"refused: (the database holds no store|no database is at the source \(a SQLite file that is not "
+                     r"there is not made\)) \(a store is made there by raqib2 server init\)", capsys.readouterr().err)
+    nowhere = fx.sqlite_url(tmp_path, "not-there.db")
+    assert cli.main(["server", "upgrade-store", "--db", nowhere, "--check"]) == cli.CHECK_NONE
+    assert not (tmp_path / "not-there.db").exists()
+    store.open_empty(url).close()   # a copy's mark
+    assert cli.main(["server", "upgrade-store", "--db", url]) == 2
+    assert "marked as being copied" in capsys.readouterr().err
+    fx.drop(url)
+    initialised(url, tmp_path, capsys)
+    fx.tamper(url, lambda st: st.update(st.SCHEMA).values(version=store.VERSION + 1))
+    for more in ([], ["--check"]):
+        assert cli.main(["server", "upgrade-store", "--db", url] + more) == 2
+        assert "newer than this store knows" in capsys.readouterr().err
+
+
+def test_init_unless_made_takes_a_store_of_an_older_form_as_made_and_prints_no_code(url, tmp_path, capsys):
+    initialised(url, tmp_path, capsys)
+    fx.older(url, 7)
+    assert cli.main(["server", "init", "--db", url, "--organisation", "Alpha organisation", "--unless-made"]) == 0
+    said = capsys.readouterr().out
+    assert "the store is made already, of an older form: the store is of the form 7" in said
+    assert "raqib2 server upgrade-store" in said and not re.search(r"^[A-Za-z0-9_-]{32}$", said, re.M)
+    assert store.form_of(url) == 7

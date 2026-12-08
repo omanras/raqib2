@@ -125,23 +125,62 @@ def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
             opening(url)
 
 
-def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
+def test_an_older_schema_is_moved_forward_step_by_step_by_its_one_road_and_no_opening_moves_it(url, monkeypatch):
+    """ADR-0017 A-1: move() alone moves a store, step by step, each said; every opening refuses an older store."""
     store.open(url).close()
     steps, now = [], store.VERSION   # the database is made at this store's version (8: ADR-0017)
     monkeypatch.setattr(store, "VERSION", now + 2)
     monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
-        store.open(url)
+        store.move(url, lambda *a: None)
     monkeypatch.setattr(store, "STEPS", {now: lambda c: steps.append(now), now + 1: lambda c: steps.append(now + 1)})
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
-    assert steps == []
+    for opening in (store.open_source, store.open):
+        with pytest.raises(store.Older, match="older than this number's .* moved forward by `raqib2 server "
+                                              "upgrade-store` alone"):
+            opening(url)
+    assert steps == [] and store.form_of(url) == now
+    said = []
+    assert store.move(url, lambda *a: said.append(a)) == (now, now + 2)
+    assert steps == [now, now + 1] and said == [(now, now + 1, None), (now + 1, now + 2, None)]
     with store.open(url) as s:
         assert s.version == now + 2
-    assert steps == [now, now + 1]
-    with store.open(url) as s:
-        assert s.version == now + 2
-    assert steps == [now, now + 1]
+    assert store.move(url, lambda *a: said.append(a)) == (now + 2, now + 2) and steps == [now, now + 1]
+
+
+def test_a_step_that_fails_leaves_nothing_of_itself_and_the_steps_before_it_are_kept(url, monkeypatch):
+    store.open(url).close()
+    now = store.VERSION
+    monkeypatch.setattr(store, "VERSION", now + 2)
+
+    def failing(c):
+        c.execute(store.insert(store.TENANTS).values(tenant="ab" * 16, key="k", name="n", made=fx.at(0),
+                                                       suffix="s", factor=0))
+        raise store.StoreError("a made-up step that fails")
+    monkeypatch.setattr(store, "STEPS", {now: lambda c: None, now + 1: failing})
+    with pytest.raises(store.StoreError, match="a made-up step that fails"):
+        store.move(url, lambda *a: None)
+    assert store.form_of(url) == now + 1   # the step before it is kept
+    engine = store._engine(url)
+    try:
+        with engine.connect() as c:   # the failed step left nothing of itself
+            assert c.execute(store.select(store.func.count()).select_from(store.TENANTS)).scalar_one() == 0
+    finally:
+        engine.dispose()
+
+
+def test_a_database_with_no_store_another_s_tables_or_a_copy_s_mark_is_not_moved(url, tmp_path):
+    with pytest.raises(store.Empty):
+        store.form_of(fx.sqlite_url(tmp_path, "not-there.db"))
+    assert not (tmp_path / "not-there.db").exists()
+    with pytest.raises(store.Empty):
+        store.move(url, lambda *a: None)
+    store.open_empty(url).close()   # a copy's mark
+    for read in (store.form_of, lambda u: store.move(u, lambda *a: None)):
+        with pytest.raises(store.StoreError, match="marked as being copied"):
+            read(url)
+    assert "SQLite file" in store.named(fx.sqlite_url(tmp_path, "x.db"))
+    said = store.named("postgresql+psycopg:///raqib2?host=db.example&user=made-up-user&password=a-made-up-secret")
+    assert said == "the postgresql database raqib2 on db.example" and "secret" not in said and "user" not in said
 
 
 # --- A-2: a database the store cannot use ------------------------------------------------------------------------
@@ -931,7 +970,8 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key",
           "changed_by_another",   # ADR-0013 decision 9: words of the agent's, read; no database
           "not_the_policys",   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
-          "taken", "techniques_of"}   # ADR-0016 decisions 1 and 6: what a line holds, read; no database
+          "taken", "techniques_of",   # ADR-0016 decisions 1 and 6: what a line holds, read; no database
+          "move", "form_of", "named"}   # ADR-0017 A-1: the one road forward, the form read, the database named
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():

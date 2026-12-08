@@ -239,8 +239,10 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
         store.PLACES_SAID.drop(c)   # nor version 5's (ADR-0014 E-4)
         c.execute(store.update(store.SCHEMA).values(version=1, copying=None))
     made.dispose()
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
+    for opening in (store.open_source, store.open):   # ADR-0017 A-1: no opening moves it
+        with pytest.raises(store.Older, match="older than this number's"):
+            opening(url)
+    assert [step[:2] for step in fx.moved(url)] == [(v, v + 1) for v in range(1, store.VERSION)]
     with store.open(url) as s:
         assert s.version == store.VERSION == 8 and s.events(tenant) == held and s.output(tenant) is None
         (run,) = [r for r in s.runs(tenant, name) if r["run"] == "old-run"]

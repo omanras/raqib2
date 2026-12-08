@@ -37,6 +37,13 @@ postgresql+psycopg:///raqib2?host=db.example&user=raqib2&password=PASSWORD; the 
 --cert FILE --key FILE (the console serves https itself), or --origin https://console.example (behind the
 organisation's own proxy). Run again, it keeps what was configured unless it is given anew, and says each change.
 
+A newer number over an older one: install-server.sh reads the store's form with the new code before it replaces
+anything, and refuses a store the new number cannot take. Where the store is of an older form it stops the service,
+puts the new code in place, and moves the store forward by its own command - raqib2 server upgrade-store, which says
+each step and that the move cannot be undone (the number before will not open the store again: take a backup of the
+database first) - before the unit starts. Where the move fails, the code before is put back and the unit is left
+stopped, and it says so. The console's own run never moves a store: on an older one it refuses, naming that command.
+
 A console other machines reach (each endpoint on another machine needs one). The better way is a certificate of
 the organisation's own authority: --cert FILE --key FILE --listen 0.0.0.0:8443. An organisation with none:
 
