@@ -127,3 +127,20 @@ what follows; its fixes are read with the next task's review. GitHub is not runn
 - A-11 (the builder's questions). Q-1 to Q-8 and Q-10: confirmed as built, with what A-4, A-5, A-6 change. Q-9:
   changing the zone is recorded, not guarded: confirmed (D-21) - and the record's line says the zone before and
   after, since the change moves where a day's alarms fall.
+
+## Amendment B (the Table, 2026-12-08) - P6.1b landed
+
+- B-0 (what was read). The gate here, as root, both ways, at P6.1b's commit: 1475 passed (SQLite) and 1655
+  (PostgreSQL); the engine's own 4864 passed, 112 skipped. Nothing on GitHub: tried again at this commit, and
+  its jobs were not started (ADR-0015 D-0). Measured by the builder: the provider's report over a week at two
+  hundred small customers, 1.97 s (SQLite) and 4.67 s (PostgreSQL); a step made to fail on SQLite leaves what it
+  had made and the store at its form before, and the move run again ends well.
+- B-1 (the fixes are read once more). P6.1b was not reviewed by itself. The next task's reviewer reads: the cell
+  that begins a formula and its list of blanks and signs; the record's chain in batches and a report that never
+  ends in a fault; the measure's bound; a silence judged after the span; the fixed rows; the bounds of the
+  makings and the hour's bound judged first; the installer's end before the move ended well.
+- B-2 (the builder's questions of P6.1b). Q-1: the list of blanks and signs: confirmed. Q-2: four makings at
+  once on the whole server: confirmed. Q-3: the bound judged before and again at the line; two begun at once at
+  the bound's edge may both be made, and the second is not shown: confirmed, said. Q-4: the days a report cuts:
+  confirmed. Q-5: each endpoint read twice: confirmed, with its cost as measured. Q-6: SQLite's tables are not
+  made inside the step's transaction; said and held, not changed.

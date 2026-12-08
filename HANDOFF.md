@@ -1,28 +1,28 @@
-# HANDOFF - P6.1b  (the fixes of P6.1's review: ADR-0018 Amendment A; 2026-12-08)
+# HANDOFF - P6.2  (what leaves in the forms other systems read: OCSF, CEF, the record; ADR-0019; 2026-12-08)
 
-Task: fix what ADR-0018 Amendment A rules (A-1 to A-11), on this branch. Read Amendment A whole and the
-packet docs/review/2026-12-08-P6.1.md (F-1 to F-13 and G-1 to G-6, by file and line).
+Task: build ADR-0019, decisions 1 to 12. Read it whole, with ADR-0011 and its amendments (the output),
+THREAT_MODEL T-4, T-7, T-9, T-11, T-18, D-19, D-20, O-4, O-7; raqib2/server/output.py whole and its tests;
+the engine's own ruled mapping to OCSF (engine/tests/test_event.py, C11) and its contract (engine/raqib/event.py).
 
 Scope:
-  raqib2/  packaging/  tests/  README.md  docs/review/2026-12-08-P6.1b-questions.md
+  raqib2/  tests/  README.md  docs/review/2026-12-08-P6.2-questions.md
 
-What is asked (each by its ruling):
-  1. A-1 (high), first: no cell begins a formula after any leading blank or in a wide form; counted in
-     the head; the test tries every form.
-  2. A-2 (high): the record's chain over a span checked whole in the store's batches, or said as not
-     checked whole; no making of a report ends in a fault page - a day out of range and a store's fault
-     are said in words.
-  3. A-3 the measure stops at its bound and one; sight's reads bounded on both sides. A-4 a silence by
-     whether its not-heard time touches the span. A-5 fixed rows apart from named rows.
-  4. A-6 the hour's bound judged before a making; the provider's makings under it; two at once for each
-     organisation and the provider, and the server's own bound with its words; README.
-  5. A-7 the provider's report timed both ways at 200 customers, in your questions file. A-8 the words.
-  6. A-10: G-1 any end of the installer before the move ended well puts the code before back; G-2 the
-     words of a failed step on SQLite made true and held; G-3, G-4 the verifier; G-5 the uninstaller
-     judges the entry's path; G-6 said. A-11 the zone's record line says before and after.
-  7. A-9 the tests named hold the thing itself.
+What is asked (each by its decision):
+  1. The store's tenth form: the output's form, kind of destination, path, the record's mark; by the
+     move command alone; copied (11).
+  2. The reader of a kept line by the engine's contract, "not read" named and never filled (2).
+  3. The forms: the present one unchanged; OCSF 1.3.0 by the engine's ruled mapping, with the server's
+     findings and the fallback to a Base Event (3); CEF with its escapes, keys, bounds, counts (4);
+     techniques and levels by fixed tables (5). The mapping's table written in README as built.
+  4. The record as a third stream with its mark, its links, never its chained line; no pass writes a
+     record line; a change of the output told first to the destination before (6).
+  5. The new kind of destination, its address and secret, TLS always checked; the collector taking the
+     new forms (7). Bounds, order, the key that stays the same (8). Failure as ADR-0011 (9).
+  6. One tenant in every line that leaves (10). The page's words for each form and kind.
+  7. The parsers of the standard library and the stand-in receiver in tests (12).
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
-as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
-steps; every read bounded; every tenant's data its own (rule 11). tools/, .github/, HANDOFF.md, docs/ (but
-your questions file), engine/ are not yours. One commit: `landed: P6.1b ...` or `STOP: P6.1b ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits:
+ASCII outside docs/; no real name, address, path, account or SID (a destination in tests is a .example name
+or the loopback); no exploit code or attack steps; no certificate check ever turned off or gone round;
+every wait and read bounded; every tenant's data its own. tools/, .github/, HANDOFF.md, docs/ (but your
+questions file), engine/ are not yours. One commit: `landed: P6.2 ...` or `STOP: P6.2 ...`.
