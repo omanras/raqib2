@@ -75,7 +75,7 @@ from starlette.routing import Route
 from raqib import event
 
 from raqib2 import agent as wire
-from raqib2.server import machine, store, web, words
+from raqib2.server import apart, machine, store, web, words
 
 LOG = logging.getLogger("raqib2.server.web")
 BODY_MOST = 1024 * 1024        # decision 3: a body of lines, one mebibyte at most
@@ -887,7 +887,9 @@ class Timer:
         self.outputs = console.outputs if console is not None else None   # ADR-0011: the console's sending
         self.stop = threading.Event()
         self.thread = None
-        self.faults = 0
+        self.faults, self.faults_lock = 0, threading.Lock()
+        self.apart = getattr(console, "apart", None) or apart.SHARED   # ADR-0023 decision 6
+        self.unpassed = set()   # decision 6: the customers whose last pass was late or failed (a finding open)
 
     def tick(self):
         """The walk over tenants (timer_tenants, the installation's, here alone), tenant by tenant: each tenant's
@@ -914,49 +916,29 @@ class Timer:
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)
+            # ADR-0023 decision 6: each customer passed apart - a deadline of its own, four at once - so that one slow
+            # or failing is a finding of the installation's and the next customer's silences are judged on time
+            got = self.apart.each("timer", tenants, lambda tenant: self.tenant_pass(tenant, at, before),
+                                  apart.TIMER_SECONDS)
+            late = 0
             for tenant in tenants:
-                try:
-                    self.store.factor_pending_clear(tenant, before)
-                except store.StoreError as exc:
-                    self.faults += 1
-                    LOG.error(words.LOG_TIMER, type(exc).__name__)
-                while True:
-                    try:
-                        done = self.store.silences(tenant, at)
-                    except store.StoreError as exc:
-                        self.faults += 1
-                        LOG.error(words.LOG_TIMER, type(exc).__name__)
-                        break
+                kind, value = got[tenant]
+                if kind == apart.DONE:
+                    done, since = value
                     written += done
-                    if done < store.BATCH:
-                        break
-                if self.console is not None:
-                    try:   # ADR-0022 decisions 4, 19: starts and marks swept; a provider's discovery once a day
-                        self.console.sso_tick(tenant, at)
-                    except Exception as exc:
-                        self.faults += 1
-                        LOG.error(words.LOG_TIMER, type(exc).__name__)
-                try:   # ADR-0021 decision 5: collections past their end, ended as not answered; A-9, A-12
-                    self.store.collections_due(tenant, at, words.record_collection)
-                except store.StoreError as exc:
-                    self.faults += 1
-                    LOG.error(words.LOG_TIMER, type(exc).__name__)
-                try:   # ADR-0020 decisions 5, 15 (rule 4), A-6: tokens past their end, readers that stopped, hours over
-                    self.store.read_tokens_due(tenant, at, lambda name, id, ends, hours: (
-                        words.READ_SERVER, words.record_read_by_date(name, id, ends, hours)), words.read_quiet_detail,
-                        lambda name, id, hours: (words.read_who(name), words.record_read_hours(name, id, hours)))
-                except store.StoreError as exc:
-                    self.faults += 1
-                    LOG.error(words.LOG_READ_DUE, type(exc).__name__)
-                if self.outputs is not None:
-                    try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
-                        self.store.output_failing(tenant, at)
-                        since = self.outputs.due(tenant, at)
-                        if since is not None:
-                            due[tenant] = since
-                    except Exception as exc:
-                        self.faults += 1
-                        LOG.error(words.LOG_TIMER, type(exc).__name__)
+                    if since is not None:
+                        due[tenant] = since
+                    if tenant in self.unpassed:
+                        self.unpassed.discard(tenant)
+                        self.passed_said(tenant, None, at)
+                    continue
+                late += 1
+                if kind == apart.FAULT:
+                    self.fault(value)
+                self.unpassed.add(tenant)
+                self.passed_said(tenant, "late" if kind == apart.LATE else "fault", at)
+            if late:
+                LOG.error(words.LOG_PASS_LATE, late)
             if len(tenants) < store.BATCH:
                 if due:
                     try:   # decision 4, A-7: the passes begin in threads of their own; the tick goes on
@@ -966,6 +948,76 @@ class Timer:
                         LOG.error(words.LOG_TIMER, type(exc).__name__)
                 return written
             after = tenants[-1]
+
+    def tenant_pass(self, tenant, at, before):
+        """One customer's pass of the timer (decision 6: run apart, by its deadline): its factors' pending keys, its
+        endpoints' silences, its sign-in's sweeps, its collections and reading tokens due, its output. Returns (the
+        lines written, the time its output is due from, or None)."""
+        written, due_since = 0, None
+        try:
+            self.store.factor_pending_clear(tenant, before)
+        except store.StoreError as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        while True:
+            try:
+                done = self.store.silences(tenant, at)
+            except store.StoreError as exc:
+                self.fault()
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
+                break
+            written += done
+            if done < store.BATCH:
+                break
+        if self.console is not None:
+            try:   # ADR-0022 decisions 4, 19: starts and marks swept; a provider's discovery once a day
+                self.console.sso_tick(tenant, at)
+            except Exception as exc:
+                self.fault()
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # ADR-0021 decision 5: collections past their end, ended as not answered; A-9, A-12
+            self.store.collections_due(tenant, at, words.record_collection)
+        except store.StoreError as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # ADR-0020 decisions 5, 15 (rule 4), A-6: tokens past their end, readers that stopped, hours over
+            self.store.read_tokens_due(tenant, at, lambda name, id, ends, hours: (
+                words.READ_SERVER, words.record_read_by_date(name, id, ends, hours)), words.read_quiet_detail,
+                lambda name, id, hours: (words.read_who(name), words.record_read_hours(name, id, hours)))
+        except store.StoreError as exc:
+            self.fault()
+            LOG.error(words.LOG_READ_DUE, type(exc).__name__)
+        if self.outputs is not None:
+            try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
+                self.store.output_failing(tenant, at)
+                since = self.outputs.due(tenant, at)
+                if since is not None:
+                    due_since = since
+            except Exception as exc:
+                self.fault()
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
+        return written, due_since
+
+    def fault(self, exc=None):
+        with self.faults_lock:
+            self.faults += 1
+        if exc is not None:
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+
+    def passed_said(self, tenant, why, at):
+        """Decision 6: a customer's pass late or failing - a finding of the installation's with an alarm (one open row),
+        and a line of the installation's record where opened; its pass on time again ends it. A fault is logged."""
+        try:
+            held = self.store.customer(tenant)
+            suffix = held["suffix"] if held else "-"
+            if why is None:
+                if self.store.finding_ended(tenant, store.PASS_KIND, at) is not None:
+                    self.store.installation_record_add(words.SERVER_START, words.record_passed_again(suffix), at)
+            elif self.store.finding(store.PASS_KIND, tenant, why, at):
+                self.store.installation_record_add(words.SERVER_START, words.record_not_passed(
+                    suffix, store.WHY[why]), at)
+        except Exception as exc:
+            self.fault(exc)
 
     def stores_tick(self, at):
         """ADR-0023, each its own guarded step: engines idle closed (decision 5), customers not served looked at again

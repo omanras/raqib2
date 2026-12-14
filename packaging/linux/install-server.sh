@@ -50,6 +50,10 @@
 # The database: SQLite under /var/lib/raqib2 unless --db-file FILE names a file (root's, read by no other) whose
 # first line is the URL, or the variable RAQIB2_DB holds it. The URL stands on no command line. A SQLite URL
 # outside the state is refused.
+# ADR-0023 A-17: --stores-file FILE (root's, 0600 at most) names, where the database is not SQLite, the organisation's
+# own database made beforehand at the machine (a line 'SUFFIX URL'): it is handed to `raqib2 server init` on its
+# standard input, after the URL, and written nowhere. A-10: a store held before the split is split with the factor key
+# and the key folder given, so that each customer's sealed fields are sealed again under its own key.
 #
 # Run again, it keeps what was configured (the database, the address, the certificate, the origin) unless it is
 # given anew, and says each change; a certificate it made is made anew only for other names.
@@ -141,11 +145,23 @@ store_said() {
 # split_said VENV: ADR-0023 decision 4 - raqib2 server split-store of the code in VENV on the store held before the split,
 # by the service's own user at the real root, the database's URL on its input; 0 where every organisation agrees
 split_said() {
+    # ADR-0023 A-10: the factor key (where one is) and the key folder, so that each customer's sealed fields are sealed
+    # again under its own key; the folder made first where it is not, as the unit's own below makes it
+    seals=""
+    if [ ! -d "$etc/keys" ]; then
+        if [ -e "$etc/keys" ] || [ -L "$etc/keys" ]; then refuse "$etc/keys is there and is not a folder: not touched"; fi
+        mkdir -m 700 -- "$etc/keys"
+        mark_add "wrote /etc/raqib2/keys"
+    fi
+    if [ -n "$real" ]; then system chown raqib2:raqib2 "$etc/keys"; fi
+    chmod 700 "$etc/keys"
+    if [ -f "$etc/factor.key" ]; then seals="--factor-key $etc/factor.key"; elif [ -f "$state/factor.key" ]; then seals="--factor-key $state/factor.key"; fi
+    seals="$seals --keys $etc/keys"
     if [ -n "$real" ]; then
         printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
-            "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone)
+            "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
     else
-        printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone)
+        printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
     fi
 }
 # ipv4 TEXT: four numbers of 0 to 255, dot-separated, with no leading zero.
@@ -177,7 +193,7 @@ mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> 
 prev() { if [ -f "$markfile" ]; then sed -n "s/^config $1 //p" "$markfile" | head -n 1; fi; }
 
 main() {
-    organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
+    organisation="" db_file="" stores_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
     suffix="" provider="" zone="" week_start=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -187,6 +203,7 @@ main() {
             --zone) value "$@"; zone=$2; shift 2 ;;
             --week-start) value "$@"; week_start=$2; shift 2 ;;
             --db-file) value "$@"; db_file=$2; shift 2 ;;
+            --stores-file) value "$@"; stores_file=$2; shift 2 ;;
             --db) refuse "--db URL is not taken: the URL would stand on a command line; give --db-file FILE" ;;
             --listen) value "$@"; listen=$2; shift 2 ;;
             --cert) value "$@"; cert=$2; shift 2 ;;
@@ -289,6 +306,13 @@ main() {
         IFS= read -r db < "$db_file" || [ -n "$db" ] || refuse "--db-file: $db_file holds no URL on its first line"
     elif [ -n "$db_variable" ]; then
         db=$db_variable
+    fi
+    if [ -n "$stores_file" ]; then   # ADR-0023 A-17: root's, read by no other; handed on the input, written nowhere
+        if [ -L "$stores_file" ] || [ ! -f "$stores_file" ]; then refuse "--stores-file: no regular file at $stores_file"; fi
+        info=$(stat -c '%u %a' -- "$stores_file")
+        mode=${info#* }
+        case "$mode" in *00) ;; *) refuse "--stores-file: $stores_file can be read by others (mode $mode): 0600, root's" ;; esac
+        if [ "${info%% *}" != 0 ] && [ "${info%% *}" != "$runner" ]; then refuse "--stores-file: $stores_file is not root's"; fi
     fi
     if [ -n "$db" ]; then
         case "$db" in
@@ -757,12 +781,13 @@ main() {
     # and its unit starts it again when it ends itself, as the page offers
     args="$args --state /var/lib/raqib2 --unit-restarts"
     say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already - of this number's form, moved above where it was older - keeps the suffix and the provider it was made with, and init says so)"
+    if [ -n "$stores_file" ]; then init_args="$init_args --stores-file -"; fi   # A-17: after the URL, on the input
     if [ -n "$real" ]; then
-        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+        { printf '%s\n' "$db"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
             "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation" $init_args) \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     else
-        printf '%s\n' "$db_here" | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
+        { printf '%s\n' "$db_here"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
             --db-file - --organisation="$organisation" $init_args) \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     fi

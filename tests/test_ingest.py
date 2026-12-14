@@ -647,8 +647,9 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
         if method in store.INSTALLATION:
             assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants"),
                                         ("tick", "operator_factor_pending_clear"),   # ADR-0008 A-5
-                                        ("stores_tick", "installation_record_add")}, (function, method)   # ADR-0023
-        elif function in ("bind", "enrol", "tick", "bundle_of", "script_of", "fetch"):   # ADR-0007: bound by a token
+                                        ("stores_tick", "installation_record_add"),   # ADR-0023
+                                        ("passed_said", "installation_record_add")}, (function, method)   # decision 6
+        elif function in ("bind", "enrol", "tick", "tenant_pass", "bundle_of", "script_of", "fetch"):   # ADR-0007
             assert first == "tenant", (function, method)
         else:
             assert first == "seat.tenant", (function, method, first)

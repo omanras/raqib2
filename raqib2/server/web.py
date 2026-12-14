@@ -137,7 +137,7 @@ from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
 from raqib2 import agent
-from raqib2.server import case, installation, machine, output, policy, reading, report, sso, store, words
+from raqib2.server import apart, case, installation, machine, output, policy, reading, report, sso, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -156,6 +156,8 @@ SESSION_BYTES, FORM_BYTES = 32, 32
 SESSION_IDLE = 30 * 60           # seconds without use after which a session ends
 SESSION_MOST = 12 * 3600         # seconds after its beginning at which a session ends however used
 FREE_ATTEMPTS = 3                # attempts of one count before it is slowed
+CONTINUE_SOURCE = "continue\0"    # ADR-0023 A-5: the count of "continue" by its source, of a kind of its own -
+CONTINUE_SIDE = "\0continue"      # never a sign-in's source nor any organisation's
 WAIT_FIRST = 2                   # seconds: the first wait, doubled at each attempt after
 SOURCE_WAIT_MOST = 900           # B-2: the source's wait grows to this, the longest; counts older are swept
 ACCOUNT_WAIT_MOST = 5            # B-2: the wait by the names typed, across all sources, never passes this
@@ -488,6 +490,7 @@ def factor_key_make(path):
 COUNTS_KEY = "sign-in-counts.key"   # ADR-0023 (ruled, D): the key of the sign-in counts' digests of names
 KEY_SUFFIX = ".key"                 # ADR-0023 (ruled, A): a customer's key is <tenant id>.key in the key folder
 CUSTOMER_KEYS_KEPT = 1000           # the customers' keys a console keeps read at once
+KEY_PLACES = ("accounts", "second-factor", "output", "settings")   # A-9: the pages of sealed fields, which say a key missing
 
 
 def key_in(folder, name):
@@ -500,6 +503,41 @@ def key_in(folder, name):
     except OSError as exc:
         raise ValueError("the key folder: a key cannot be made there (%s)" % type(exc).__name__) from None
     return factor_key_read(path)
+
+
+class KeyMissing(Exception):
+    """ADR-0023 A-9: a customer's key missing, unreadable, or another than the one it was made with (args[0]: a word of
+    store.WHY). Never made anew: nothing of that customer is sealed, its sealed fields read as not set, and a page says
+    it in words - never a fault page."""
+
+
+def key_id_of(key):
+    """A-9: a key's identifier - the first bytes of its digest (SHA-256), in hexadecimal - kept in the directory."""
+    return hashlib.sha256(key).hexdigest()[:store.KEY_ID]
+
+
+def keys_problem(folder, state=None, stores=None):
+    """A-9: the installation's key folder judged at the console's start - a folder, the service's user's own, open to
+    no other (0700), and neither inside the state nor inside a stores' folder (a customer's partition). The problem in
+    words, or None."""
+    try:
+        st = os.stat(folder)
+    except OSError:
+        return "no folder at %s" % folder
+    if not stat.S_ISDIR(st.st_mode):
+        return "%s is not a folder" % folder
+    if os.name != "nt" and st.st_uid != os.geteuid():
+        return "the folder is not the service's user's own"
+    if os.name != "nt" and st.st_mode & 0o077:
+        return "the folder can be reached by others (mode %o): 0700" % (st.st_mode & 0o777)
+    real = os.path.realpath(folder)
+    for name, place in (("the state", state), ("a stores' folder", stores)):
+        if place is None:
+            continue
+        place = os.path.realpath(place)
+        if real == place or real.startswith(place.rstrip(os.sep) + os.sep):
+            return "the folder lies inside %s: it is kept beside the factor key, never with a customer's store" % name
+    return None
 
 
 def factor_key_read(path):
@@ -617,9 +655,11 @@ class Console:
         # ADR-0023 decision 2 (ruled, A): the installation's key folder, beside the factor key - each customer's own
         # key, made there at its first need, and the key the sign-in counts' digests of names are made with (D)
         self.keys, self.customer_keys, self.keys_lock = keys, {}, threading.Lock()
+        self.keys_said = {}   # A-9: tenant -> the word of a key's trouble said (its finding open), in this process
         if keys is not None:
             s.counting(base64.urlsafe_b64decode(key_in(keys, COUNTS_KEY)))
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
+        self.apart = apart.SHARED   # ADR-0023 decision 6: each customer read apart, by a deadline of its own
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
         # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start (and again
         # when ADR-0013 puts another in force while it serves)
@@ -859,20 +899,107 @@ class Console:
     def customer_sealer(self, tenant, make=False):
         """ADR-0023 decision 2 (ruled, A): the customer's own key, in the installation's key folder (0600, never on the
         customer's partition), made at its first sealing; None where no folder was given, where the owner is no
-        customer, or (make False) where its key is not made yet."""
+        customer, or (make False) where its key is not made yet. A-9: its identifier kept in the directory from its
+        making; a key missing, unreadable or of another identifier is never made anew - KeyMissing, and a finding of
+        the installation with an alarm."""
         if self.keys is None or self.sealer is None or not isinstance(tenant, str) or not store.TENANT_ID.match(tenant):
             return None
         with self.keys_lock:
             held = self.customer_keys.get(tenant)
-            if held is None:
-                name = tenant + KEY_SUFFIX
-                if not make and not os.path.lexists(os.path.join(self.keys, name)):
-                    return None
-                held = Fernet(key_in(self.keys, name))
-                if len(self.customer_keys) >= CUSTOMER_KEYS_KEPT:
-                    self.customer_keys.clear()
-                self.customer_keys[tenant] = held
+        if held is not None:
             return held
+        try:
+            held = self.key_read(tenant, make)
+        except KeyMissing as exc:
+            self.key_said(tenant, exc.args[0])
+            raise
+        if held is None:
+            return None
+        with self.keys_lock:
+            if len(self.customer_keys) >= CUSTOMER_KEYS_KEPT:
+                self.customer_keys.clear()
+            self.customer_keys[tenant] = held
+        self.key_said(tenant, None)
+        return held
+
+    def key_read(self, tenant, make):
+        """A-9: the customer's key read from its file and judged by the identifier the directory keeps - made only
+        where none was ever made (no identifier kept, and no file), and its identifier kept at its making."""
+        path = os.path.join(self.keys, tenant + KEY_SUFFIX)
+        kept = self.store.customer_key(tenant)
+        if not os.path.lexists(path):
+            if kept is not None:
+                raise KeyMissing("key missing")
+            if not make:
+                return None
+            try:
+                factor_key_make(path)
+            except OSError:
+                raise KeyMissing("key unreadable") from None
+        try:
+            data = factor_key_read(path)
+        except ValueError:
+            raise KeyMissing("key unreadable") from None
+        made = key_id_of(data)
+        if kept is None:   # made now, or made before the directory kept identifiers: kept from here on
+            kept = self.store.customer_key_set(tenant, made)
+        if kept != made:
+            raise KeyMissing("key another")
+        return Fernet(data)
+
+    def key_said(self, tenant, why):
+        """A-9 (rule 4): a key's trouble said once while it lasts - a finding of the installation with an alarm (one open
+        row for the customer), a line of the installation's record and a log line naming no customer; its end, once
+        the key reads well again, ends the finding. A fault in saying it is logged by its kind alone."""
+        with self.keys_lock:
+            before = self.keys_said.get(tenant)
+            if before == why:
+                return
+            if why is None:
+                self.keys_said.pop(tenant, None)
+            else:
+                self.keys_said[tenant] = why
+        at = now()
+        try:
+            held = self.store.customer(tenant)
+            suffix = held["suffix"] if held else "-"
+            if why is None:
+                if self.store.finding_ended(tenant, store.KEY_KIND, at) is not None:
+                    self.store.installation_record_add(words.SERVER_START, words.record_key_well(suffix), at)
+                return
+            if self.store.finding(store.KEY_KIND, tenant, why, at):
+                self.store.installation_record_add(words.SERVER_START, words.record_key_trouble(
+                    suffix, store.WHY[why]), at)
+            LOG.error(words.LOG_KEY_TROUBLE)
+        except store.StoreError as exc:
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+
+    def keys_checked(self):
+        """A-9: every customer's key read at the console's start - each one missing, unreadable or another said, for
+        each customer and not the first found alone. Returns how many are in trouble."""
+        if self.keys is None or self.sealer is None:
+            return 0
+        bad, after = 0, None
+        while True:   # the directory alone, by name (as keys_unopened walks it): no customer's store opened
+            listed = self.store.directory(after=after, limit=store.BATCH)
+            for entry in listed:
+                try:
+                    self.customer_sealer(entry["tenant"])
+                except KeyMissing:
+                    bad += 1
+                except store.StoreError:
+                    continue
+            if len(listed) < store.BATCH:
+                return bad
+            after = listed[-1]["name"]
+
+    def key_missing(self, seat):
+        """A-9: the words a customer's page says while its key is in trouble, or None."""
+        if seat is None or seat.tenant is None:
+            return None
+        with self.keys_lock:
+            why = self.keys_said.get(seat.tenant)
+        return words.key_missing(store.WHY[why]) if why else None
 
     def output_private_ok(self, tenant):
         """ADR-0011 A-4: a private network's address is taken in an installation of one organisation; in a
@@ -889,24 +1016,25 @@ class Console:
         return self.unseal_as(self.sealed_for(seat), sealed)
 
     def unseal_as(self, owner, sealed):
-        """The value sealed for owner: by the customer's own key first, then by the installation's (a field sealed
-        before the customer had a key of its own, ADR-0023, is read as before until it is set again)."""
+        """The value sealed for owner. ADR-0023 A-10: where the installation's key folder is given, a customer's field
+        is opened by that customer's own key alone - never by the installation's (the split sealed each one again); a
+        key in trouble (A-9) reads it as not set. The operators' by the installation's key."""
         if self.sealer is None or not sealed:
             return None
-        try:
-            mine = self.customer_sealer(owner[0])
-        except ValueError:
-            mine = None
-        for sealer in (mine, self.sealer):
-            if sealer is None:
-                continue
+        sealer = self.sealer
+        if self.keys is not None and isinstance(owner[0], str) and store.TENANT_ID.match(owner[0]):
             try:
-                said = json.loads(sealer.decrypt(sealed.encode("ascii")).decode("utf-8"))
-            except (InvalidToken, ValueError, UnicodeError):
-                continue
-            if isinstance(said, list) and len(said) == 2 and said[0] == owner:
-                return said[1]
+                sealer = self.customer_sealer(owner[0])
+            except KeyMissing:
+                return None
+            if sealer is None:   # no key made for it: nothing of it was sealed by one
+                return None
+        try:
+            said = json.loads(sealer.decrypt(sealed.encode("ascii")).decode("utf-8"))
+        except (InvalidToken, ValueError, UnicodeError):
             return None
+        if isinstance(said, list) and len(said) == 2 and said[0] == owner:
+            return said[1]
         return None
 
     def cannot_open(self, seat, me, code):
@@ -950,6 +1078,21 @@ class Console:
                 continue
         return held > 0
 
+    def customer_unread(self, customer, got, seconds_):
+        """ADR-0023 decision 6: the words of a customer's row whose reads did not end well - not reached in its time,
+        not served, busy, or not read - or None where they did."""
+        kind, value = got
+        if kind == apart.DONE:
+            return None
+        if kind == apart.LATE:
+            return words.customer_not_reached(seconds_)
+        if isinstance(value, store.NotServed):
+            return words.customer_not_served(self.store.served(customer) or words.NOT_SERVED_UNSAID)
+        if isinstance(value, store.Busy):
+            return words.CUSTOMER_BUSY
+        LOG.error(words.LOG_CUSTOMER_UNREAD, type(value).__name__)
+        return words.REPORT_CUSTOMER_UNREAD
+
     def served_said(self, at):
         """ADR-0023 decision 4 and Amendment A-3: every change into "not served" and every "served again" since the
         last - at the console's start and at each timer's pass - kept by the store in the directory (its state; a
@@ -972,6 +1115,12 @@ class Console:
         """ADR-0023 A-4: busy - no connection of the customer's store came within its wait: 503, its number alone."""
         seat = await run_in_threadpool(self.entered_seat, request)
         return self.render("error.html", 503, code=503, seat=seat)
+
+    async def key_missing_page(self, request, exc):
+        """A-9: an act that would seal a field of a customer whose key is in trouble: refused in words, never a fault."""
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", 503, code=503, seat=seat, said=words.key_missing(store.WHY.get(
+            exc.args[0] if exc.args else "", words.KEY_MISSING_SAID)))
 
     async def not_served_page(self, request, exc):
         """ADR-0023 decision 4: a page of a customer whose store is not served - its number and words alone."""
@@ -997,6 +1146,24 @@ class Console:
                 field(form, "form", 128), value):
             raise HTTPException(403)
 
+    def continue_counted(self, request):
+        """ADR-0023 A-5 (B-3): "continue" counted by its source, by a count of its own kind - apart from the sign-in's,
+        so that an ordinary sign-in is not counted twice - and with the start's bound (judge_at); the wait it asks."""
+        at = now()
+        t = seconds(at)
+        source = self.source(request)
+        try:
+            waits = self.store.attempt(CONTINUE_SOURCE + source, CONTINUE_SIDE, source, at,
+                                       written(t - SOURCE_WAIT_MOST), judge_at(t))
+        except store.Conflict:
+            return 1
+        return max(waits.values())
+
+    def continue_passed(self, request):
+        """A-5: a sign-in that passed forgets its source's count of "continue", as the sign-in's own is forgotten."""
+        source = self.source(request)
+        self.store.attempt_passed(CONTINUE_SOURCE + source, CONTINUE_SIDE, source)
+
     def counted(self, request, organisation, name):
         """B-1: an attempt counted by the store before its password is looked at; the wait it asks, in seconds."""
         at = now()
@@ -1018,6 +1185,7 @@ class Console:
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
+        values.setdefault("key_missing", self.key_missing(seat) if place in KEY_PLACES else None)   # A-9
         page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
         return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
@@ -1129,6 +1297,9 @@ class Console:
             return self.door(request, "sign_in.html", "sign-in")
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
         typed = field(form, "name", store.NAME + store.WORD).strip()
+        wait = self.continue_counted(request)   # ADR-0023 A-5: counted by its source, before anything is read
+        if wait:
+            return self.door(request, "sign_in.html", "sign-in", 429, message=words.sign_in_wait(wait), tone="alarm")
         _name, suffix = signed_name(typed)
         tenant = self.store.tenant_signing(suffix) or store.NO_TENANT
         if self.store.served(tenant) is not None:   # ADR-0023 A-6: a customer not served answered as one not known
@@ -1166,6 +1337,17 @@ class Console:
         if wait:
             return self.door(request, "sign_in_local.html", "sign-in-local", 429, message=words.sign_in_wait(wait),
                              tone="alarm", typed=typed)
+        digested = []
+        try:
+            return self.signed_local(request, typed, password, name, tenant, operator, side, digested)
+        except (store.NotServed, store.Busy):   # ADR-0023 B-2 Q-4: a store turning not served or busy while it is
+            if not digested:                    # answered - the one refusal, at the one cost, never a 503
+                password_digest(password[:PASSWORD_MOST], DUMMY_SALT, kdf())
+            return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
+                             tone="alarm", typed=typed)
+
+    def signed_local(self, request, typed, password, name, tenant, operator, side, digested):
+        """sign_in_local's reads and writes after its count (ADR-0008 decisions 1 and 2, ADR-0022 decision 11)."""
         if name_problem(name) is not None:
             account = None
         elif operator:
@@ -1176,6 +1358,7 @@ class Console:
         glass = self.store.account_break_glass(tenant, name)   # A-2: the store's one test, one read whatever is found
         salt, kind = (account["salt"], account["kdf"]) if account else (DUMMY_SALT, kdf())
         digest = password_digest(password[:PASSWORD_MOST], salt, kind)
+        digested.append(True)
         if account is None or len(password) > PASSWORD_MOST or not same(digest, account["digest"]):
             return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
                              tone="alarm", typed=typed)
@@ -1188,6 +1371,7 @@ class Console:
             self.store.record_add(tenant, name, said, at)
             self.store.console_finding(tenant, said, at, kind=store.SSO_LOCAL)
         self.store.attempt_passed(self.source(request), side, name)
+        self.continue_passed(request)
         t = seconds(at)
         earlier = self.bind(request)
         if earlier is not None:
@@ -1457,6 +1641,7 @@ class Console:
         source = self.source(request)   # A-6: what its start and its return counted, passed
         self.store.attempt_passed(source, pending["counted_org"], pending["counted_name"])
         self.store.attempt_passed(source, tenant, pending["returned"])
+        self.continue_passed(request)
         response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SSO_FRESH_DONE,
                              next=FRESH_ACTS[pending["act"]])
         self.binding_end(response)
@@ -1530,6 +1715,7 @@ class Console:
         source = self.source(request)   # A-6: a sign-in passes what its start counted, and its return's own count
         self.store.attempt_passed(source, started["counted_org"], started["counted_name"])
         self.store.attempt_passed(source, tenant, started["returned"])
+        self.continue_passed(request)
         response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SIGN_IN_BACK,
                              next="/sign-in/code" if pending else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
@@ -2885,8 +3071,10 @@ class Console:
             customer = field(form, "tenant", 32)
             try:
                 held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
-            except store.NotServed:   # ADR-0023 decision 4: no act of a customer whose store is not served
+            except store.NotServed:   # ADR-0023 decisions 4, 6: no act of a customer whose store is not served
                 return self.provider_page(request, None, seat, said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
+            except store.Busy:   # decision 6: nor of one whose store is busy - refused in words
+                return self.provider_page(request, None, seat, said=(words.CUSTOMER_BUSY, "alarm", 503))
             if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
@@ -3022,16 +3210,18 @@ class Console:
         listed = self.store.directory(after=name_param(request, "after"), limit=PROVIDER_PAGE + 1, search=q)
         more, listed = len(listed) > PROVIDER_PAGE, listed[:PROVIDER_PAGE]
         rows = []
-        for entry in listed:   # D-10: each customer through its own calls, one after another
+
+        def provider_page_read(customer):   # D-10: each customer through its own calls
+            return (self.store.alarms(customer, at), self.store.open_alarms(customer),
+                    self.store.output_private(customer), self.store.sso_private(customer))
+        got = self.apart.each("page", [e["tenant"] for e in listed], provider_page_read, apart.PAGE_SECONDS)
+        for entry in listed:   # ADR-0023 decision 6: a deadline for each customer, four at once
             customer = entry["tenant"]
-            try:
-                counts = self.store.alarms(customer, at)
-                alarms = self.store.open_alarms(customer)
-                private, sso_private = self.store.output_private(customer), self.store.sso_private(customer)
-            except store.NotServed:   # ADR-0023 decision 4: a row that says so, never left out, never a nought
-                rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"],
-                             "served": self.store.served(customer) or words.NOT_SERVED_UNSAID})
+            said = self.customer_unread(customer, got[customer], apart.PAGE_SECONDS)
+            if said is not None:   # decisions 4, 6: a row that says so, never left out, never a nought
+                rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": said})
                 continue
+            counts, alarms, private, sso_private = got[customer][1]
             code = self.store.customer_code(customer)
             rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": None,
                          "endpoints": counts["endpoints"], "silent": counts["silent"],
@@ -4701,6 +4891,7 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
     console = Console(s, origin, cert=cert, listen=listen, bundles=bundles, factor_key=factor_key, key=key,
                       state=state, unit=unit, started=started, restarts=restarts, keys=keys)
     console.served_said(now())   # ADR-0023 decision 4, E: a customer not served said at the start, with an alarm
+    console.keys_checked()   # ADR-0023 A-9: every customer's key read at the start; each one in trouble said
     console.unopened = console.keys_unopened()   # C-1: said at the start, and on the operators' and accounts' pages
     if console.unopened:
         LOG.error(words.FACTOR_KEYS_UNOPENED)
@@ -4720,6 +4911,7 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
                                                                    store.NotServed: console.not_served_page,
                                                                    store.Busy: console.busy_page,   # A-4
+                                                                   KeyMissing: console.key_missing_page,   # A-9
                                                                    Exception: console.fault},
                       max_body_size=BODY_MOST, lifespan=lifespan)
     console.reading = reading.Reading(s, console)   # ADR-0020: a program reads the console

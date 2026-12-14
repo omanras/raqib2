@@ -691,8 +691,42 @@ def installation_findings(n):
     return "%d finding(s) of the installation, each an alarm (ADR-0023 A-3):" % n
 
 
-def installation_finding(suffix, why, first, last):
+def installation_finding(suffix, why, first, last, kind="store not served"):
+    """A-3, A-9, decision 6: a finding of the installation, by its kind."""
+    if kind == "customer key":
+        return "the customer %s: %s - its sealed fields read as not set - since %s, last seen %s" % (
+            suffix, why, first, last)
+    if kind == "customer not passed":
+        return "the customer %s: %s - since %s, last seen %s" % (suffix, why, first, last)
     return "the customer %s is not served: %s - since %s, last seen %s" % (suffix, why, first, last)
+
+
+# ADR-0023 A-9: a customer's key missing, unreadable or another - never made anew
+KEY_MISSING_SAID = "its key is missing"
+LOG_KEY_TROUBLE = ("ALARM: a customer's key is missing, unreadable or not the one it was made with (ADR-0023 A-9): it "
+                   "is never made anew; its sealed fields read as not set; a finding of the installation says which")
+
+
+def key_missing(why):
+    return ("This organisation's key, which seals its second factors, its output's token and its single sign-on "
+            "secret, is in trouble: %s. It is never made anew: those fields read as not set, and nothing of them can "
+            "be set until the key is put back from the installation's backup of its key folder (ADR-0023 A-9)." % why)
+
+
+def record_key_trouble(suffix, why):
+    return "the customer %s: %s; its sealed fields read as not set (ADR-0023 A-9)" % (suffix, why)
+
+
+def record_not_passed(suffix, why):
+    return "the customer %s: %s; the others were passed on time (ADR-0023 decision 6)" % (suffix, why)
+
+
+def record_passed_again(suffix):
+    return "the customer %s: the timer's pass of it ends within its deadline again (ADR-0023 decision 6)" % suffix
+
+
+def record_key_well(suffix):
+    return "the customer %s: its key reads well again (ADR-0023 A-9)" % suffix
 
 
 def owed_lines(n):
@@ -3012,6 +3046,25 @@ PROVIDER_REPORT_SAID = ("One row for each customer, counts alone: no endpoint's 
                         "line, no place, no person. Each customer is read inside its own, one after another; no read "
                         "joins two customers (D-2, D-10). Each making is in the installation's record, and in each "
                         "customer's own record one line a day of each operator.")
+def provider_read_apart(seconds_, at_once):
+    """ADR-0023 decision 6: where each customer's counts were read from, and how."""
+    return ("Each customer's store is its own (ADR-0023, D-10): each customer's counts are read from its own store, at "
+            "most %d at once, each by a deadline of %d seconds of its own; a customer not read in that time, not served "
+            "or of an older form is a row that says so, never left out and never a nought." % (at_once, seconds_))
+
+
+PROVIDER_READ_APART = provider_read_apart(10, 4)   # apart.REPORT_SECONDS, apart.AT_ONCE (a test holds them equal)
+
+
+def customer_not_reached(seconds_):
+    return "not reached in %d s: its store did not answer within its deadline (ADR-0023 decision 6)" % seconds_
+
+
+CUSTOMER_BUSY = ("its store is busy now: no connection came within its wait (ADR-0023 decision 5); nothing was read or "
+                 "done - ask again")
+LOG_CUSTOMER_UNREAD = "a customer's counts could not be read: a fault of the kind %s (its row says so)"
+LOG_PASS_LATE = ("ALARM: %d customer(s) whose timer's pass did not end within its deadline, or failed (ADR-0023 "
+                 "decision 6): each is a finding of the installation; the others were passed on time")
 PROVIDER_ONE_STORE = ("Each customer's store is its own (ADR-0023, D-10): the customers' counts are read from each "
                       "one's store, one after another.")
 PROVIDER_REPORT_INTRO = ("Statistics across the customers, over a day, a week, a month or a period of the provider's "

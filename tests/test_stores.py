@@ -140,7 +140,7 @@ def test_one_form_init_makes_the_directory_and_the_organisation_s_store_and_its_
 
 def test_a_customer_s_fields_are_sealed_by_its_own_key_in_the_installation_s_key_folder(url, tmp_path):
     """Ruled, A: a key for each customer in the installation's key folder (0600), never in its store; one key opens one
-    customer; a field sealed before by the installation's key is read as before."""
+    customer; A-10: a customer's field is never opened by the installation's key."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     factor = Fernet.generate_key()
@@ -158,7 +158,7 @@ def test_a_customer_s_fields_are_sealed_by_its_own_key_in_the_installation_s_key
         mine = Fernet(web.factor_key_read(str(keys / (a + ".key"))))
         assert json.loads(mine.decrypt(sealed.encode("ascii"))) == [[a, "alpha-admin"], "alpha secret"]
         before = Fernet(factor).encrypt(json.dumps([[b, "beta-admin"], "beta secret"]).encode("ascii")).decode("ascii")
-        assert console.unseal_as([b, "beta-admin"], before) == "beta secret"   # sealed before: read as before
+        assert console.unseal_as([b, "beta-admin"], before) is None   # A-10: the factor key's road is removed
         assert console.seal_as([store.PROVIDER_SUFFIX, "op"], "x") and sorted(os.listdir(str(keys))) == held
         assert s._directory.count_key == base64.urlsafe_b64decode(web.factor_key_read(str(keys / web.COUNTS_KEY)))
         for t in (a, b):
@@ -176,69 +176,7 @@ def test_every_sqlite_connection_keeps_its_temporary_tables_and_sorts_in_memory(
     assert store.PRAGMAS == {"sqlite": ("PRAGMA temp_store = MEMORY",)}
 
 
-def filled_with_markers(s, tenant, word, tmp_path):
-    """A customer filled through the console's own calls with markers of its own in every text a customer can put;
-    then a report, an export, a timeline and a search run."""
-    mark = "%s-marker" % word
-    endpoint = "%s-endpoint.example" % mark
-    who = "%s-admin" % mark
-    s.endpoint_heard(tenant, endpoint, fx.ENGINE_VERSION, "%s-policy" % mark, ["%s blind" % mark], AT)
-    lines = fx.written_run(tmp_path / ("%s.jsonl" % word), "%s-run" % mark, "%s-host.example" % mark, 3)
-    for i, line in enumerate(lines):
-        s.take(tenant, endpoint, line, fx.at(10 + i))
-    s.account_add(tenant, who, "administrator", fx.KDF, fx.SALT, fx.SECRET, AT, (who, "%s account made" % mark))
-    group = store.new_tenant_id()
-    s.group_add(tenant, group, "%s-group" % mark, AT, (who, "%s group made" % mark))
-    s.policy_add(tenant, group, 1, json.dumps({"added": [], "agent": {"beat": 60}, "format": 1, "overlay": {
-        "%s-RULE" % word.upper(): {"status": "off"}}}, sort_keys=True, separators=(",", ":")), AT, (who, "%s policy" % mark), reason="%s reason" % mark,
-        offs={"%s-RULE" % word.upper(): "%s reason" % mark})
-    s.output_set(tenant, fx.output_settings("https://%s-collector.example:8088" % mark, token=fx.SEALED_OTHER), AT,
-                 (who, "%s output" % mark))
-    number = s.case_make(tenant, "%s case" % mark, AT, who, lambda n: "%s case %d made" % (mark, n))
-    s.case_note(tenant, number, "%s note" % mark, AT, who, lambda n, d: "%s note %d" % (mark, n))
-    s.case_add(tenant, number, AT, who, lambda counts: "%s added" % mark, lines=[1])
-    s.record_add(tenant, who, "%s reason of an act" % mark, AT)
-    now = store.millis(fx.at(0, 30))
-    span = report.span_of("period", "2026-11-27", "2026-11-28", "UTC", 0, now)
-    for kind in report.KINDS:
-        report.file_of(report.made(s, tenant, kind, span, now, word, who, fx.at(0, 30)))
-    case.made(s, tenant, number, who, fx.at(0, 31))
-    s.timeline(tenant, endpoint, fx.at(0), fx.at(0, 50))
-    s.search_fleet(tenant, fx.at(0), fx.at(0, 50), words="%s" % mark)
-    return [mark]
-
-
-def test_a_customer_s_markers_are_in_no_file_or_database_but_its_own_and_the_temporary_folder_is_empty(
-        url, tmp_path, monkeypatch):
-    """Decision 3: on SQLite every byte written for a customer lies under its own folder, and nothing in the
-    temporary folder given to the process; on a database server, every table of B's database is read for A's
-    markers (a database for each customer: its WAL is the server's and NOT read - said in README)."""
-    temp = tmp_path / "temporary"
-    temp.mkdir()
-    monkeypatch.setenv("TMPDIR", str(temp))
-    monkeypatch.setattr(__import__("tempfile"), "tempdir", None)
-    state = tmp_path / "state"
-    state.mkdir()
-    at = "sqlite:///" + str(state / "raqib2.db") if store.kind(url) == "sqlite" else url
-    with store.open(at) as s:
-        a, b = tenant_of(s, "Alpha organisation"), tenant_of(s, "Beta organisation")
-        marks = {a: filled_with_markers(s, a, "alpha", tmp_path), b: filled_with_markers(s, b, "beta", tmp_path)}
-        urls = {t: fx.store_url(s, t) for t in (a, b)}
-    assert os.listdir(str(temp)) == []
-    if store.kind(url) == "sqlite":
-        files = [os.path.join(base, n) for base, _d, names in os.walk(str(state)) for n in names]
-        assert files
-        for path in files:
-            with open(path, "rb") as handle:
-                data = handle.read()
-            for t in (a, b):
-                inside = path.startswith(str(state / "stores" / t) + os.sep)
-                for mark in marks[t]:
-                    assert (mark.encode("utf-8") in data) <= inside, (path, mark)
-    for t, other in ((a, b), (b, a)):
-        assert held_in(urls[t], marks[t][0]) and not held_in(urls[t], marks[other][0])
-    for mark in marks[a] + marks[b]:
-        assert not held_in(at, mark)
+# the marker test (decision 3) is rebuilt in tests/test_stores_p102.py (ADR-0023 A-14): a marker of its own for each text
 
 
 # --- 3. the acts across two stores, each in decision 5's order, failed between its writes ------------------------

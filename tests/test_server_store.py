@@ -123,7 +123,7 @@ def customer_store(url):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:   # ADR-0023: a directory of its own form, and a store for each customer at VERSION
-        assert s.directory_version == store.DIRECTORY_VERSION == 1 and s.version == store.VERSION
+        assert s.directory_version == store.DIRECTORY_VERSION == 2 and s.version == store.VERSION
         tenant = tenant_of(s)
         assert s._store_of(tenant).version == store.VERSION == 13   # 13: ADR-0022
     with store.open(url) as s:
@@ -970,6 +970,7 @@ def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_t
     assert {t.name for t in store.directory_metadata.sorted_tables} == set(store.DIRECTORY_TABLES) == {
         "raqib2_directory", "raqib2_customers", "raqib2_owed",   # ADR-0023 decision 2: the directory's own
         "raqib2_installation_findings",   # ADR-0023 A-3: the installation's own findings
+        "raqib2_customer_keys",   # ADR-0023 A-9: each customer's key's identifier, never the key
         "raqib2_attempts", "raqib2_operators", "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
         "raqib2_installation_record",   # ADR-0008: the installation's
         "raqib2_first_run",   # ADR-0023 decision 2: the first administrators' codes

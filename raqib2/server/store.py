@@ -248,8 +248,8 @@ MARK = "being copied"   # A-4: the mark of a database a copy is writing
 # ADR-0023 (D-10): the installation's directory and a store of each customer's own
 MADE_MARK = "being made"   # decision 5: a customer's store made, before the directory names it
 SPLIT_MARK = "being split"   # decision 4: a store or a directory the split is writing, until every one agrees
-DIRECTORY_VERSION = 1   # decision 2: the directory's own form (a store of its own, its own steps)
-DIRECTORY_STEPS = {}    # {version: step(connection)}, as STEPS (none yet)
+DIRECTORY_VERSION = 2   # decision 2: the directory's own form (a store of its own, its own steps); 2: A-9's key_id
+DIRECTORY_STEPS = {}    # {version: step(connection)}, as STEPS
 STORES_FOLDER = "stores"   # decision 1: on SQLite, each customer's store in stores/<tenant id>/ beside the directory
 #                            (beside a directory of another file's name than STORE_FILE, in <its name>.stores/)
 STORE_FILE = "raqib2.db"   # and its one file there
@@ -264,7 +264,11 @@ DIRECTORY_POOL = 5      # A-2: the directory's own pool, apart from the customer
 UNREACHABLE_PASSES = 2  # A-2: a store not reached at this many timer's passes in a row is not served (unreachable)
 OWED_PASS = 50          # A-15: the owed lines of one customer a timer's pass writes at most
 NOT_SERVED_KIND = "store not served"   # A-3: the kind of a finding of the installation
+KEY_KIND = "customer key"   # A-9: a finding of the installation - a customer's key missing, unreadable or another
+PASS_KIND = "customer not passed"   # decision 6: the timer's pass of a customer late or failing
+KEY_ID = 16   # A-9: a customer's key known by the first 8 bytes of its SHA-256, in hexadecimal, kept in the directory
 OPEN_MOST = 64          # decision 5: customers' engines open at once; the least used closed first
+STRANGERS_MOST = 1024   # A-6: tenants named by no directory kept as asked (answered by the store of no tenant, no read)
 IDLE_MOST = 10 * 60     # decision 5: seconds an engine unused is kept open (swept by the timer's passes)
 CONNECTIONS_MOST = 60   # decision 5: every customer's connection at once on a server of the database's own (not SQLite)
 BUSY_SAID = ("busy: no connection of the store came within its wait (ADR-0023 decision 5); nothing was read or "
@@ -770,6 +774,12 @@ CUSTOMERS = Table(
     PrimaryKeyConstraint("tenant", name="raqib2_customers_pk"),
     UniqueConstraint("key", name="raqib2_customers_name"),
     UniqueConstraint("suffix", name="raqib2_customers_suffix"))
+
+CUSTOMER_KEYS = Table(
+    "raqib2_customer_keys", directory_metadata,          # A-9 (the directory's form 2): each customer's key, by its
+    Column("tenant", Unicode(32), nullable=False),       # identifier alone, from its making - never the key
+    Column("key_id", Unicode(KEY_ID), nullable=False),
+    PrimaryKeyConstraint("tenant", name="raqib2_customer_keys_pk"))
 
 INSTALLATION_FINDINGS = Table(
     "raqib2_installation_findings", directory_metadata,  # Amendment A-3: the installation's own findings, each an alarm
@@ -1352,7 +1362,7 @@ SPLIT_ORDER = ORDER + tuple(CARRIED)   # decision 4: the split's walk, one tenan
 UNTENANTED = (SCHEMA.name,)   # ADR-0023: a customer's store holds no table of no tenant but its schema's
 # ADR-0023 decision 2: the directory's tables - the installation's own (ADR-0008, ADR-0018 decision 6), and its
 # customers, their first administrators' codes and the lines owed to their records; none carries a customer's data
-DIRECTORY_TABLES = (DIRECTORY.name, CUSTOMERS.name, OWED.name, INSTALLATION_FINDINGS.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name,
+DIRECTORY_TABLES = (DIRECTORY.name, CUSTOMERS.name, CUSTOMER_KEYS.name, OWED.name, INSTALLATION_FINDINGS.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name,
                     PROVIDER.name, FIRST_RUN.name, OPERATOR_CODES.name, INSTALLATION_RECORD.name, PROVIDER_TIME.name)
 OWN_TABLES = {"provider": (PROVIDER, "one"), "operators": (OPERATORS, "key"),
               "installation_record": (INSTALLATION_RECORD, "seq"), "provider_time": (PROVIDER_TIME, "one"),
@@ -1736,23 +1746,63 @@ def open_single(url):
                                  "stopped?); nothing was read or changed")
             return _schema(engine, make=False)
         version = _guard(work)
+        connection, pid = _guard(lambda: _read_held(engine))
     except BaseException:
         engine.dispose()
         raise
-    return Source(engine, version)
+    return Held(engine, version, connection, pid)
+
+
+def _read_held(engine):
+    """Amendment A-11: one read of the store held before the split, open from the split's start to its end, so that a
+    writer waits or is refused - on SQLite a read transaction (its shared lock: a writer's commit waits, then is
+    refused); on PostgreSQL a read-only transaction of one snapshot that holds every table of the store in SHARE mode
+    (a writer waits). Returns (the connection, its session's number on a database server, or None)."""
+    named = engine.dialect.name
+    names = sorted(inspect(engine).get_table_names()) if named == "postgresql" else []
+    c = engine.connect()
+    try:
+        pid = None
+        if named == "postgresql":   # the lock first, before the snapshot is taken: nothing written between
+            c.execution_options(isolation_level="REPEATABLE READ")
+            quote = engine.dialect.identifier_preparer.quote
+            _held_said(c, HELD[named] % ", ".join(quote(n) for n in names))
+            pid = c.execute(select(func.pg_backend_pid())).scalar()
+        elif named in HELD:
+            _held_said(c, HELD[named])
+        c.execute(select(SCHEMA.c.version)).all()   # on SQLite its shared lock taken here, and held until the end
+    except BaseException:
+        c.close()
+        raise
+    return c, pid
+
+
+HELD = {"sqlite": "BEGIN", "postgresql": "LOCK TABLE %s IN SHARE MODE"}   # A-11: written by hand, by kind - the one
+#                                                    statement that holds the old store's read; NOT tested on the others
+
+
+def _held_said(c, said):
+    """A-11: HELD's statement given to the driver's own cursor, in the connection's transaction."""
+    cursor = c.connection.cursor()
+    try:
+        cursor.execute(said)
+    finally:
+        cursor.close()
 
 
 ACTIVITY = Table("pg_stat_activity", MetaData(), Column("datname", Unicode(WORD)), Column("pid", Integer))   # A-11
 
 
-def others(engine):
+def others(engine, but=None):
     """Amendment A-11: the other sessions connected to the database the engine reaches (a database server's own list),
-    or 0 where the kind keeps none."""
+    or 0 where the kind keeps none; but: the number of a session of this process's own (the split's held read)."""
     if engine.dialect.name != "postgresql":
         return 0
     with engine.connect() as c:
-        return c.execute(select(func.count()).select_from(ACTIVITY).where(
-            ACTIVITY.c.datname == func.current_database(), ACTIVITY.c.pid != func.pg_backend_pid())).scalar_one()
+        where = [ACTIVITY.c.datname == func.current_database(), ACTIVITY.c.pid != func.pg_backend_pid()]
+        if but is not None:
+            where.append(ACTIVITY.c.pid != but)
+        return c.execute(select(func.count()).select_from(ACTIVITY).where(*where)).scalar_one()
 
 
 def still(source):
@@ -1763,7 +1813,7 @@ def still(source):
         path = engine.url.database.split("?", 1)[0]
         path = path[len("file:"):] if path.startswith("file:") else path
         return not any(os.path.lexists(path + end) for end in ("-journal", "-wal"))
-    return _guard(lambda: others(engine)) == 0
+    return _guard(lambda: others(engine, but=getattr(source, "held_pid", None))) == 0
 
 
 def _made_empty(url, cls):
@@ -1778,7 +1828,7 @@ def _made_empty(url, cls):
             with engine.begin() as c:
                 metadata.create_all(c)
                 for table in directory_metadata.sorted_tables:
-                    if table.name not in (DIRECTORY.name, CUSTOMERS.name, OWED.name):
+                    if table.name not in (DIRECTORY.name, CUSTOMERS.name, CUSTOMER_KEYS.name, OWED.name):
                         table.create(c)
                 c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=MARK if cls is Target else None))
             return VERSION
@@ -8216,6 +8266,32 @@ class Source(Store):
         raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
 
 
+class Held(Source):
+    """Amendment A-11: the store held before the split, read through one connection in one read held open from the
+    split's start to its end (open_single); closed with the store."""
+
+    def __init__(self, engine, version, connection, pid=None):
+        super().__init__(engine, version)
+        self._held, self.held_pid = connection, pid
+        self._held_lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _read(self):
+        with self._held_lock:
+            if self._held is None:
+                raise StoreError("the store held before was closed")
+            yield self._held
+
+    def close(self):
+        held, self._held = self._held, None
+        if held is not None:
+            try:
+                held.close()
+            except SQLAlchemyError:
+                pass
+        super().close()
+
+
 class Target(Store):
     """A copy's target (open_empty): marked as being copied into until copied(); it alone takes copy_put."""
 
@@ -8243,7 +8319,12 @@ WHY = {"missing": "its store is missing", "older": "its store is of an older for
        "another": "its database holds no store of this customer's own",
        "unreadable": "its store cannot be read", "being made": "its making did not end",
        "unreachable": "its database could not be reached at two of the timer's passes in a row",   # A-2
-       "not served": "its store is not served"}   # decision 4: why not served
+       "not served": "its store is not served",   # decision 4: why not served
+       "key missing": "its key is missing from the installation's key folder: never made anew",   # A-9
+       "key unreadable": "its key cannot be read (its mode, its owner or its bytes)",
+       "key another": "its key is not the key it was made with (another identifier)",
+       "late": "the timer's pass of it did not end within its deadline",   # decision 6
+       "fault": "the timer's pass of it failed"}
 
 
 def _one_tenant(name):
@@ -8704,6 +8785,31 @@ class Directory(Store):
             return [dict(r._mapping) for r in c.execute(select(f).where(*([f.c.ended.is_(None)] if open_only else []))
                                                          .order_by(f.c.n.desc()).limit(limit))]
 
+    @_written
+    def customer_key_set(self, tenant, key_id):
+        """A-9: the identifier of a customer's key kept, where none is kept yet; returns the one kept now (the one given,
+        or the one kept before - never replaced), or None where the directory names no such customer."""
+        _tenant(tenant)
+        if not isinstance(key_id, str) or not re.fullmatch(r"[0-9a-f]{%d}" % KEY_ID, key_id):
+            raise StoreError("key_id: %d hexadecimal digits" % KEY_ID)
+        k = CUSTOMER_KEYS
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.tenant == tenant)).first() is None:
+                return None
+            held = c.execute(select(k.c.key_id).where(k.c.tenant == tenant)).scalar()
+            if held is None:
+                c.execute(insert(k).values(tenant=tenant, key_id=key_id))
+                held = key_id
+            return held
+
+    @_guarded
+    def customer_key(self, tenant):
+        """A-9: the identifier of the customer's key kept (None: none made yet)."""
+        _tenant(tenant)
+        with self._read() as c:
+            return c.execute(select(CUSTOMER_KEYS.c.key_id).where(CUSTOMER_KEYS.c.tenant == tenant)).scalar()
+
     @_guarded
     def owed_tenants(self, limit=BATCH):
         """A-15: the customers owed a line, each once, at most limit."""
@@ -8944,6 +9050,7 @@ class Stores:
         self._rows = {}                          # tenant -> its directory row, as read
         self._unserved = {}                      # tenant -> the word of WHY its store is not served
         self._nobody = None
+        self._strangers = collections.OrderedDict()   # A-6: tenant -> the sweep it was last asked at (named by none)
         self._bound = threading.BoundedSemaphore(CONNECTIONS_MOST) if self.kind != "sqlite" else None
         self._unreachable = {}   # A-2: tenant -> the timer's passes in a row its database was not reached at
         self._changes = []       # A-3: (kind, tenant, why) - "not served" or "served again" - to be said with a time
@@ -9048,11 +9155,19 @@ class Stores:
                 self._used[tenant] = self._at
                 return held
             unserved = self._unserved.get(tenant)
+            if tenant in self._strangers:   # A-6: a tenant named by none, kept as an open store is - no read again
+                self._strangers.move_to_end(tenant)
+                self._strangers[tenant] = self._at
+                return self._nobody_store()
         if unserved is not None:
             raise NotServed("the customer is not served: %s (ADR-0023 decision 4); its calls are answered busy until "
                             "it is" % WHY.get(unserved, unserved))
         row = self._directory.customer_row(tenant)   # A-6: one read of the directory, named or not, before a store
         if row is None:
+            with self._lock:   # A-6: bounded apart from the engines (a stranger's ids never close a customer's)
+                self._strangers[tenant] = self._at
+                while len(self._strangers) > STRANGERS_MOST:
+                    self._strangers.popitem(last=False)
             return self._nobody_store()
         with self._lock:
             self._rows[tenant] = row
@@ -9078,6 +9193,7 @@ class Stores:
 
     def _kept(self, tenant, s):
         with self._lock:
+            self._strangers.pop(tenant, None)   # named now
             if tenant in self._open:   # another thread opened it first: one engine each customer
                 s.close()
                 return self._open[tenant]
@@ -9110,6 +9226,8 @@ class Stores:
             gone = [self._open.pop(t) for t in idle]
             for t in idle:
                 self._used.pop(t, None)
+            for t in [t for t, used in self._strangers.items() if used < now_ - IDLE_MOST * 1000]:
+                del self._strangers[t]   # A-6: idle as an engine is, and forgotten as it is
         for s in gone:
             s.close()
         return len(gone)
@@ -9207,6 +9325,25 @@ class Stores:
         _tenant(tenant), _text(who, NAME, "who"), _time(at, "at")
         self._writable()
         return self._directory.owe_line(tenant, who, what, at)
+
+    def customer_key(self, tenant):
+        """A-9: the identifier of the customer's key kept in the directory (None: none made yet, or no such customer)."""
+        return self._directory.customer_key(tenant)
+
+    def customer_key_set(self, tenant, key_id):
+        """A-9: the identifier of a customer's key kept where none is; the one kept now returned."""
+        self._writable()
+        return self._directory.customer_key_set(tenant, key_id)
+
+    def finding(self, kind, tenant, why, at):
+        """A-9, decision 6: a finding of the installation opened, or seen again; whether it was opened now."""
+        self._writable()
+        return self._directory.finding_open(kind, tenant, why, at)
+
+    def finding_ended(self, tenant, kind, at):
+        """A-9, decision 6: the open finding of a customer and a kind ended; {first} of it, or None."""
+        self._writable()
+        return self._directory.findings_ended(tenant, kind, at)
 
     def counting(self, key):
         """Ruled, D: the installation's key the sign-in counts' digests of names are made with."""
@@ -9561,6 +9698,16 @@ def directory_stores(url):
     return [{"tenant": r["tenant"], "suffix": r["suffix"],
              "url": "sqlite:///" + os.path.join(folder, *r["store"].split("/")) if folder else r["store"]}
             for r in rows]
+
+
+def _directory_step_1(c):
+    """The directory's form 1 to 2 (ADR-0023 A-9): the table of each customer's key's identifier, made empty; a key
+    made before is known by its file at the console's next start with --keys."""
+    CUSTOMER_KEYS.create(c, checkfirst=True)
+    return "the table of each customer's key's identifier"
+
+
+DIRECTORY_STEPS[1] = _directory_step_1
 
 
 def move_directory(url, said):

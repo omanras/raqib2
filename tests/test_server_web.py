@@ -354,7 +354,7 @@ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_c
     assert {a.status_code for a in answers} == {403}
     assert {NOTICE.search(a.text).group(1) for a in answers} == {words.SIGN_IN_REFUSED}
     # A-3; ADR-0022 decision 5: the name-first page and Continue (each reads the suffix alone) come before them
-    assert seen[0] == seen[1] == seen[2] and seen[0][3:6] == ["tenant_signing", "attempt", "account"]
+    assert seen[0] == seen[1] == seen[2] and seen[0][4:7] == ["tenant_signing", "attempt", "account"]
     assert kinds == [alpha["store"].account(alpha["tenant"], "alpha-admin")["kdf"], web.kdf(), web.kdf()]
 
 
@@ -376,9 +376,12 @@ def test_the_account_s_wait_never_passes_five_seconds_and_the_source_s_grows(tmp
                        headers={"x-forwarded-for": "192.0.2.99"}).status_code == 303   # the owner is not shut out
         names = iter(range(100))
 
-        def wrong():
-            return sign_in(client(application, https=True), "Alpha organisation", "name-%d" % next(names), "x",
-                           headers={"x-forwarded-for": "192.0.2.200"})
+        def wrong():   # the password page alone: "continue" has a count of its own (ADR-0023 A-5)
+            other = client(application, https=True)
+            page = other.get("/sign-in/local")
+            return other.post("/sign-in/local", data={"form": form_of(page), "password": "x",
+                                                      "name": "name-%d@alpha-organisation" % next(names)},
+                              headers={"x-forwarded-for": "192.0.2.200"})
 
         for _ in range(web.FREE_ATTEMPTS):
             assert wrong().status_code == 403
@@ -728,14 +731,15 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "tenant_signing": {"sign_in", "plain", "whose", "installation_line", "installation_alarm",   # ADR-0013
                            "endpoints_counted", "sign_in_local", "oidc_start"},   # ADR-0022: the name first
         "first_run_open": {"first_run_page", "first_run"},
-        "first_run_take": {"first_run_page"}, "attempt": {"counted"},
-        "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed", "oidc_fresh"},
+        "first_run_take": {"first_run_page"}, "attempt": {"counted", "continue_counted"},   # ADR-0023 A-5
+        "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed", "oidc_fresh",
+                           "continue_passed"},
         "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line", "sso_private_ok",
                      "installation_alarm", "endpoints_counted"},   # ADR-0013 decision 1: whose the settings are
         "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
         "operator": {"sign_in_local", "own", "provider_page", "keys_unopened"},
-        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
+        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted", "keys_checked"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
         "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
         "operator_entries": {"provider_page"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
@@ -745,7 +749,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
         "installation_record_add": {"first_run_page", "sign_in_local", "sign_in_code", "sign_out", "second_factor",
                                     "provider_page", "say_unopened", "installation_line", "installation_alarm",
-                                    "served_said"},   # ADR-0023 decision 4: a customer not served, said
+                                    "served_said",   # ADR-0023 decision 4: a customer not served, said
+                                    "key_said"},   # ADR-0023 A-9: a customer's key in trouble, said
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
         # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
         "provider_time": {"provider_report_asked", "provider_report_values"},
@@ -754,6 +759,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     }
     assert set(may) <= set(store.INSTALLATION)
     for function, _owner, method, first in calls:
+        function = {"signed_local": "sign_in_local",   # ADR-0023 B-2 Q-4: its own reads, after its count
+                    "provider_page_read": "provider_page"}.get(function, function)   # decision 6: each apart
         assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",
                               "operator_factor_pending_clear"} | set(store.COPY), (function, method)
         if method in store.INSTALLATION:

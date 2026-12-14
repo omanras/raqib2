@@ -23,6 +23,8 @@ import json
 import os
 import secrets
 
+from cryptography.fernet import Fernet, InvalidToken
+
 from raqib2 import verify
 from raqib2.server import store, web, words
 
@@ -139,6 +141,11 @@ def _copy(source, target, say, batch):
             after = rows[-1][store.OWN_TABLES[table][1]]
             if len(rows) < batch:
                 break
+    if hasattr(source, "customer_key"):   # ADR-0023 A-9: each customer's key's identifier carried with its row
+        for tenant in tenants:
+            kept = source.customer_key(tenant)
+            if kept is not None:
+                target.customer_key_set(tenant, kept)
     return _compare(source, target, tenants, copied, say, batch, ended, at)
 
 
@@ -304,7 +311,76 @@ BEFORE_SPLIT = ".before-split"     # and the old store's name once the directory
 SPLIT_WHO = "the split"            # who a customer's record says wrote an entered operator's leaving
 
 
-def split(url, say=print, undone=False, places=None, batch=store.BATCH):
+SEALED = {"accounts": ("factor_key", "factor_pending"), "outputs": ("token",), "sso": ("secret",)}   # A-10
+
+
+class Sealers:
+    """ADR-0023 A-10: the split's seals - the installation's factor key, which sealed every customer's fields before,
+    and the installation's key folder, where each customer's own key is made (or read, where an earlier run made it)
+    and its identifier kept in the new directory (A-9)."""
+
+    def __init__(self, factor_key, keys):
+        self.factor, self.keys = Fernet(factor_key), keys
+        self.mine = {}   # tenant -> (its Fernet, its key's identifier)
+        self.sealed, self.unopened = 0, 0
+
+    def of(self, tenant):
+        if tenant not in self.mine:
+            data = web.key_in(self.keys, tenant + web.KEY_SUFFIX)
+            self.mine[tenant] = (Fernet(data), web.key_id_of(data))
+        return self.mine[tenant]
+
+    def again(self, tenant, sealed):
+        """The field sealed again under the customer's own key - the same words sealed, its owner its own; as it was
+        where the factor key does not open it, or it is not of this customer (counted, said)."""
+        try:
+            plain = self.factor.decrypt(sealed.encode("ascii"))
+            owner = json.loads(plain.decode("utf-8"))[0]
+        except (InvalidToken, ValueError, UnicodeError, TypeError, IndexError, KeyError):
+            owner = None
+        if not isinstance(owner, list) or not owner or owner[0] != tenant:
+            self.unopened += 1
+            return sealed
+        self.sealed += 1
+        return self.of(tenant)[0].encrypt(plain).decode("ascii")
+
+    def opened(self, tenant, sealed, mine):
+        """A-10: what a field holds, opened - by the customer's own key (mine) or by the factor key - to be compared."""
+        try:
+            return (self.of(tenant)[0] if mine else self.factor).decrypt(sealed.encode("ascii")).decode("utf-8")
+        except (InvalidToken, ValueError, UnicodeError):
+            return ["not opened", sealed]
+
+
+def _resealed(table, rows, tenant, sealers):
+    if sealers is None or table not in SEALED:
+        return rows
+    return [dict(row, **{k: sealers.again(tenant, row[k]) for k in SEALED[table] if row.get(k)}) for row in rows]
+
+
+def _opened(table, rows, tenant, sealers, mine):
+    if sealers is None or table not in SEALED:
+        return rows
+    return [dict(row, **{k: sealers.opened(tenant, row[k], mine) for k in SEALED[table] if row.get(k)})
+            for row in rows]
+
+
+def _sealed_held(source, tenants, batch):
+    """A-10: how many of the customers' fields the store held before holds sealed."""
+    held = 0
+    for tenant in tenants:
+        for table, names in SEALED.items():
+            after = None
+            while True:
+                rows = source.copy_rows(tenant, table, after=after, limit=batch)
+                held += sum(1 for row in rows for k in names if row.get(k))
+                if len(rows) < batch:
+                    break
+                after = _after(table, rows[-1])
+    return held
+
+
+def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_key=None, keys=None):
     """Decision 4: with the console stopped, each organisation of the store held before at url moved into a store of
     its own - made empty and marked, its rows put as they were held (copy_put whole: ruled C), and compared as a copy is
     - one tenant at a time; the directory made last from the old store's own tables; the marks taken off only when all
@@ -312,7 +388,9 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
     name; on a database server it stays as it is, and the directory and each organisation's store are in the empty
     databases places names (directory, and each suffix). Any failure leaves the old store untouched and what was made
     marked, so that no opening takes it; run again, it removes what it marked and begins again. Returns AGREE, DIFFER
-    or REFUSED."""
+    or REFUSED. A-10: factor_key (the installation's factor key) and keys (its key folder): each customer's sealed
+    fields sealed again under its own key, made there, and compared opened; where fields are sealed and either is not
+    given, it is refused before anything is made."""
     places = places or {}
     try:
         kind = store.kind(url)
@@ -343,6 +421,14 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
     try:
         tenants = source.provider_tenants()
         held = {t: source.tenant(t) for t in tenants}
+        sealed = _sealed_held(source, tenants, batch)
+        if sealed and (factor_key is None or keys is None):
+            say("REFUSED: the store holds %d of its customers' fields sealed by the installation's factor key (second "
+                "factors, outputs' tokens, single sign-on's secrets): the split seals each again under its customer's "
+                "own key (ADR-0023 A-10) - give --factor-key FILE and --keys DIR, as the console's unit names them; "
+                "nothing was changed" % sealed)
+            return REFUSED
+        sealers = Sealers(factor_key, keys) if sealed else None
         if not sqlite:
             missing = [held[t]["suffix"] for t in tenants if held[t]["suffix"] not in places]
             if missing:
@@ -361,7 +447,7 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
                                                             type(exc).__name__))
             return REFUSED
         try:
-            got = _split_walk(source, target, tenants, held, say, batch)
+            got = _split_walk(source, target, tenants, held, say, batch, sealers)
             if got == AGREE and not store.still(source):   # A-11: read again before it agrees
                 say("the store held before is not still (a journal beside it, or another session on it): nothing "
                     "agrees")
@@ -450,9 +536,10 @@ def _removed_files(file_):
             os.unlink(name)
 
 
-def _split_walk(source, target, tenants, held, say, batch):
-    """Decision 4: one tenant at a time - its store made, every row put as held, then compared as a copy compares;
-    then the directory's own tables; the entered sessions' leavings."""
+def _split_walk(source, target, tenants, held, say, batch, sealers=None):
+    """Decision 4: one tenant at a time - its store made, every row put as held (A-10: its sealed fields sealed again
+    under its own key), then compared as a copy compares (the sealed fields opened); then the directory's own tables;
+    the entered sessions' leavings."""
     agree = True
     for tenant in tenants:
         counted = {}
@@ -462,11 +549,13 @@ def _split_walk(source, target, tenants, held, say, batch):
                 rows = source.copy_rows(tenant, table, after=after, limit=batch)
                 if not rows:
                     break
-                counted[table] += target.copy_put(tenant, table, rows, whole=True)
+                counted[table] += target.copy_put(tenant, table, _resealed(table, rows, tenant, sealers), whole=True)
                 after = _after(table, rows[-1])
                 if len(rows) < batch:
                     break
-        same = _split_same(source, target, tenant, counted, batch)
+        if sealers is not None and tenant in sealers.mine:   # A-9: its key's identifier, kept from its making
+            target.customer_key_set(tenant, sealers.mine[tenant][1])
+        same = _split_same(source, target, tenant, counted, batch, sealers)
         say("%s: %s" % (held[tenant]["suffix"], "every row of the small tables compared whole, the count of the large "
                         "ones, each run's head and the record's own check: the same" if same else "NOT THE SAME"))
         agree = agree and same
@@ -502,6 +591,10 @@ def _split_walk(source, target, tenants, held, say, batch):
         "written in its record" % len(entered))
     say("carried live, in the same installation under the same keys: reading tokens, enrolment tokens, waiting "
         "collections, the outputs and single sign-on as they were (ADR-0023, ruled C)")
+    if sealers is not None:
+        say("%d of the customers' sealed fields sealed again, each under its own customer's key in the key folder, and "
+            "compared opened (ADR-0023 A-10): the factor key opens none of them now; %d the factor key did not open "
+            "are carried as they were and read as not set" % (sealers.sealed, sealers.unopened))
     if code is not None:
         say("the installation's own first-run code was open: it is not carried (its form names no organisation); the "
             "split prints the installation's new first-run code, which takes its place, shown once:")
@@ -536,18 +629,20 @@ def _own_all(s, table, batch):
         after = got[-1][store.OWN_TABLES[table][1]]
 
 
-def _split_same(source, target, tenant, counted, batch):
-    """Decision 4: one tenant compared as a copy compares - the small tables whole, the large ones by count, each
-    run's head worked out again from the bytes put, and the record's own check."""
+def _split_same(source, target, tenant, counted, batch, sealers=None):
+    """Decision 4: one tenant compared as a copy compares - the small tables whole (A-10: the sealed fields opened, the
+    old by the factor key, the new by the customer's own), the large ones by count, each run's head worked out again
+    from the bytes put, and the record's own check."""
     for table in store.SPLIT_ORDER:
         held, put = source.copy_count(tenant, table), target.copy_count(tenant, table)
         if not held == put == counted[table]:
             return False
-        if table in store.SMALL or table in store.CARRIED:
+        if table in store.SMALL or table in store.CARRIED or table in SEALED:
             after = None
             while True:
                 mine = source.copy_rows(tenant, table, after=after, limit=batch)
-                if mine != target.copy_rows(tenant, table, after=after, limit=batch):
+                if _opened(table, mine, tenant, sealers, False) != _opened(table, target.copy_rows(
+                        tenant, table, after=after, limit=batch), tenant, sealers, True):
                     return False
                 if len(mine) < batch:
                     break

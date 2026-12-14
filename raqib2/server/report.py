@@ -36,7 +36,7 @@ import re
 import unicodedata
 import zoneinfo
 
-from raqib2.server import store, words
+from raqib2.server import apart, store, words
 
 KINDS = ("sight", "alarms", "endpoints", "places", "acts", "cases")   # decision 2: (a) to (f), fixed
 GRAINS = ("day", "week", "month", "period")   # decision 3, D-22: as is customary
@@ -587,11 +587,15 @@ def customer_counts(s, customer, span, now):
                 "said": None}
     except Refused as exc:
         return {"said": exc.args[0]}
+    except store.NotServed:   # ADR-0023 decisions 4, 6: said, never a nought
+        return {"said": words.customer_not_served(s.served(customer) or words.NOT_SERVED_UNSAID)}
+    except store.Busy:
+        return {"said": words.CUSTOMER_BUSY}
     except store.StoreError:
         return {"said": words.REPORT_CUSTOMER_UNREAD}
 
 
-def provider_made(s, span, now, who, at):
+def provider_made(s, span, now, who, at, reads=None):
     """Decision 6: one row for each customer, at most CUSTOMERS_MOST, read one after another through each customer's own
     calls (D-10), counts alone - nothing of a customer's content; the others in one row, not read. {span, zone, week,
     rows: [{tenant, name, suffix, counts}], others: their number, tables, ...}."""
@@ -612,9 +616,15 @@ def provider_made(s, span, now, who, at):
                 break
             after = got[-1]["name"]
     rows, read = [], []
+    got = (reads or apart.SHARED).each("report", [e["tenant"] for e in shown], lambda customer: customer_counts(
+        s, customer, span, now), apart.REPORT_SECONDS)   # ADR-0023 decision 6: each by a deadline of its own
     for entry in shown:
         customer = entry["tenant"]
-        counts = customer_counts(s, customer, span, now)
+        kind, counts = got[customer]
+        if kind == apart.LATE:
+            counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
+        elif kind == apart.FAULT:
+            counts = {"said": words.REPORT_CUSTOMER_UNREAD}
         rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "counts": counts})
         read.append(customer)
     columns = [words.REPORT_CUSTOMER, words.REPORT_SUFFIX] + list(words.PROVIDER_COLUMNS) + [words.REPORT_SAID]
@@ -632,7 +642,7 @@ def provider_made(s, span, now, who, at):
     return {"kind": "provider", "title": words.PROVIDER_REPORT_TITLE, "organisation": words.PROVIDER_REPORT_WHOSE,
             "span": span.said(), "first": span.first.isoformat(), "last": span.last.isoformat(), "grain": "period",
             "zone": span.zone, "week": span.week, "said": [words.PROVIDER_REPORT_SAID, words.REPORT_NOT_SENT,
-                                                            words.PROVIDER_ONE_STORE],
+                                                            words.PROVIDER_READ_APART],
             "sight": None, "timer": None, "tables": tables, "made": at, "by": who, "read": read, "others": others,
             "rows": len(cells) + (1 if others else 0)}
 

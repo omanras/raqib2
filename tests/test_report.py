@@ -503,7 +503,8 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_case_refused": (3, "n", "busy", 2), "record_code_made": ("op",), "record_code_withdrawn": ("op",),
     "record_credential_withdrawn": ("n",), "record_customer_added": ("sf",), "record_customer_code": ("sf", "made"),
     "record_customer_made": ("op",), "record_not_served": ("alpha", "its store is missing"),
-    "record_served_again": ("alpha",), "record_enrolled": ("n", "linux", "abc"), "record_entered": ("op", "auditor", ""),
+    "record_served_again": ("alpha",), "record_key_trouble": ("alpha", "its key is missing"),
+    "record_key_well": ("alpha",), "record_not_passed": ("alpha", "late"), "record_passed_again": ("alpha",), "record_enrolled": ("n", "linux", "abc"), "record_entered": ("op", "auditor", ""),
     "record_factor_required": (True,), "record_factor_reset": ("t", "b"), "record_first_operator": ("n",),
     "record_forgotten": ("w",), "record_group_made": ("n", None), "record_group_removed": ("n", "p1-abc", None),
     "record_group_renamed": ("o", "n", "p1-abc", None), "record_left": ("op", "auditor"),
@@ -539,7 +540,9 @@ INSTALLATION_ALONE = {"record_customer_added", "record_customer_code", "record_f
                       "record_operator_removed", "record_private_customer", "record_provider_report",
                       "record_provider_time", "RECORD_OPERATOR_CODE", "RECORD_OPERATOR_CODE_WITHDRAWN",
                       "record_sso_private_customer",   # ADR-0022: the installation's own line
-                      "record_not_served", "record_served_again"}   # ADR-0023 decision 4: the installation's own
+                      "record_not_served", "record_served_again",   # ADR-0023 decision 4: the installation's own
+                      "record_key_trouble", "record_key_well",   # A-9
+                      "record_not_passed", "record_passed_again"}   # decision 6
 
 
 def test_the_record_s_kinds_are_one_fixed_table_and_every_line_the_console_writes_is_of_a_known_kind():

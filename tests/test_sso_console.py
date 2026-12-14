@@ -207,6 +207,7 @@ def test_a_return_without_its_binding_or_its_state_once_or_in_time_is_refused_be
 
 def test_continue_reads_the_suffix_alone_and_a_suffix_not_known_answers_as_one_without_single_sign_on(
         url, clock, provider, lifted, monkeypatch):
+    monkeypatch.setattr(web, "FREE_ATTEMPTS", 20)   # ADR-0023 A-5: "continue" has a count of its own by source
     got = installation(url, clock, provider)
     s, application = got["store"], got["app"]
     organisation(s, "Beta organisation", "beta-admin")
@@ -225,7 +226,7 @@ def test_continue_reads_the_suffix_alone_and_a_suffix_not_known_answers_as_one_w
         page = c.post("/sign-in", data={"form": form, "name": typed})
         pages[typed] = (page.status_code, page.text.replace(html.escape(typed), "TYPED"), list(calls))
     one, two = pages.values()
-    assert one == two and one[0] == 200 and one[2] == ["tenant_signing", "sso_lead", "tenant_signing"]
+    assert one == two and one[0] == 200 and one[2] == ["attempt", "tenant_signing", "sso_lead", "tenant_signing"]
     assert 'action="/sign-in/local"' in one[1]
     calls.clear()
     lead = c.post("/sign-in", data={"form": form, "name": "anyone@alpha-organisation"})

@@ -216,6 +216,12 @@ def parser():
     split.add_argument("--stores-file", metavar="FILE",
                        help="where the store is not SQLite: the directory's empty database on a line 'directory URL', "
                             "and each organisation's on a line 'SUFFIX URL', each made beforehand at the machine")
+    split.add_argument("--factor-key", metavar="FILE",
+                       help="ADR-0023 A-10: the installation's factor key, which sealed the customers' fields before: "
+                            "each is sealed again under its customer's own key (needed where any field is sealed)")
+    split.add_argument("--keys", metavar="DIR",
+                       help="ADR-0023 A-10: the installation's key folder, where each customer's own key is made (0700, "
+                            "the service's user's own, never under the state or a stores' folder)")
     split.add_argument("--end-before", action="store_true",
                        help="end the old store kept by the split: delete it (on SQLite), saying what stays on the device")
     split.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
@@ -372,7 +378,12 @@ def db_of(args, command):
             if args.db_file == "-":
                 # The input already open, never its path: a process whose user was changed may not open
                 # /dev/stdin again (measured on Ubuntu 26.04: "Permission denied", and no store was made).
-                data = sys.stdin.buffer.read(DB_FILE_MOST + 1)
+                # ADR-0023 A-17: where --stores-file - is given too, its lines follow the URL on the input
+                stores_too = getattr(args, "stores_file", None) == "-"
+                data = sys.stdin.buffer.read((STORES_FILE_MOST + DB_FILE_MOST if stores_too else DB_FILE_MOST) + 1)
+                if stores_too:
+                    first, _nl, rest = data.partition(b"\n")
+                    args.stores_input, data = rest, first
             else:
                 with open(args.db_file, "rb") as handle:
                     st = os.fstat(handle.fileno())
@@ -394,20 +405,25 @@ def db_of(args, command):
     return url
 
 
-def stores_of(path, command):
+def stores_of(path, command, given=None):
     """ADR-0023, ruled B: the databases made beforehand at the machine, from a regular file others cannot read (so that
     no URL stands on a command line) - {name: URL}, a line 'NAME URL' each (an organisation's suffix, or the word
     directory); None (said) where it cannot be read."""
     try:
-        with open(path, "rb") as handle:
-            st = os.fstat(handle.fileno())
-            if not stat.S_ISREG(st.st_mode):
-                raise ValueError("not a regular file")
-            if os.name != "nt" and st.st_mode & 0o077:
-                raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
-            if os.name != "nt" and st.st_uid not in (os.geteuid(), 0):   # ADR-0023 A-17: its owner checked
-                raise ValueError("it is neither the user's who runs the command nor root's")
-            data = handle.read(STORES_FILE_MOST + 1)
+        if path == "-":   # A-17: on the input, after the URL of --db-file - (the installer's: written nowhere)
+            if given is None:
+                raise ValueError("- is taken only with --db-file -, its lines after the URL's")
+            data = given
+        else:
+            with open(path, "rb") as handle:
+                st = os.fstat(handle.fileno())
+                if not stat.S_ISREG(st.st_mode):
+                    raise ValueError("not a regular file")
+                if os.name != "nt" and st.st_mode & 0o077:
+                    raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
+                if os.name != "nt" and st.st_uid not in (os.geteuid(), 0):   # ADR-0023 A-17: its owner checked
+                    raise ValueError("it is neither the user's who runs the command nor root's")
+                data = handle.read(STORES_FILE_MOST + 1)
         if len(data) > STORES_FILE_MOST:
             raise ValueError("longer than %d bytes" % STORES_FILE_MOST)
         places = {}
@@ -525,7 +541,8 @@ def server_init(args):
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s; nothing was made" % exc, file=sys.stderr)
         return 2
-    places = stores_of(args.stores_file, "server init") if args.stores_file is not None else {}
+    places = stores_of(args.stores_file, "server init", getattr(args, "stores_input", None)) if (
+        args.stores_file is not None) else {}
     if places is None:
         return 2
     try:
@@ -722,9 +739,11 @@ def server_run(args):
     args.db = db_of(args, "server run")
     if args.db is None:
         return 2
-    if args.keys is not None and not os.path.isdir(args.keys):
-        print("raqib2 server run: refused: --keys: no folder at %s" % args.keys, file=sys.stderr)
-        return 2
+    if args.keys is not None:   # ADR-0023 A-9: the key folder's mode, owner and place, judged at the start
+        problem = web.keys_problem(args.keys, state=args.state, stores=_stores_folder_of(store, args.db))
+        if problem is not None:
+            print("raqib2 server run: refused: --keys: %s" % problem, file=sys.stderr)
+            return 2
     try:   # ADR-0017 A-1: the server's run never changes a store's form; an older one is refused, naming the road
         store.open_source(args.db).close()
         s = store.open(args.db)
@@ -1010,6 +1029,17 @@ def server_customer_add(args):
     return 0
 
 
+def _stores_folder_of(store, url):
+    """A-9: the folder of the customers' stores beside a SQLite directory, or None."""
+    try:
+        parsed = store._url(url)
+    except store.StoreError:
+        return None
+    if parsed.get_backend_name() != "sqlite" or parsed.database in (None, "", ":memory:"):
+        return None
+    return store.stores_folder(parsed.database)
+
+
 def server_split_store(args):
     """ADR-0023 decisions 4 and 9: the split, or the end of the old store it kept."""
     me = "raqib2 server split-store"
@@ -1029,7 +1059,21 @@ def server_split_store(args):
     from raqib2.server import copy
     if args.end_before:
         return copy.end_before(args.db, lambda line: print("%s: %s" % (me, line)), args.cannot_be_undone)
-    return copy.split(args.db, lambda line: print("%s: %s" % (me, line)), args.cannot_be_undone, places=places)
+    store, web = modules
+    factor_key = None
+    try:   # A-10: the seals the split needs, judged before anything is done
+        if args.factor_key is not None:
+            factor_key = web.factor_key_read(args.factor_key)
+    except ValueError as exc:
+        print("%s: refused: --factor-key: %s; nothing was changed" % (me, exc), file=sys.stderr)
+        return 2
+    if args.keys is not None:
+        problem = web.keys_problem(args.keys, stores=_stores_folder_of(store, args.db))
+        if problem is not None:
+            print("%s: refused: --keys: %s; nothing was changed" % (me, problem), file=sys.stderr)
+            return 2
+    return copy.split(args.db, lambda line: print("%s: %s" % (me, line)), args.cannot_be_undone, places=places,
+                      factor_key=factor_key, keys=args.keys)
 
 
 def server_stores(args):
