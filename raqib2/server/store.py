@@ -35,7 +35,10 @@ common list, and the day its week begins (TENANT_TIME: no row is UTC and Monday)
 the installation's), and the indexes by time the reports read by (NINTH_INDEXES). Version 10 (ADR-0019 decision 11,
 P6.2) adds one table and changes nothing held: beside each output, its form, its kind of destination, a receiver's path,
 the administrators' record's own mark, the destination before a change while it waits to be told, and the counts of
-what was not read, cut or replaced (OUTPUT_FORM); an output held before keeps the present form. What is kept stays in the server's
+what was not read, cut or replaced (OUTPUT_FORM); an output held before keeps the present form. Version 12 (ADR-0021
+decision 15, P8.1) adds four tables and changes nothing held: the marks of runs' folds (RUN_MARKS, from the move on),
+what an endpoint said of collections (COLLECTS_SAID), collections (COLLECTIONS) and their lines (COLLECTED) - never in
+EVENTS, read by their case's page and export alone. What is kept stays in the server's
 one time (T-21): the zone decides only where a report's day, week and month begin. Each act on a group, a policy or an endpoint's group is a
 line in the tenant's record and a finding of the server's own (POLICY; an alarm where a rule goes off or away, A-4), so that it leaves by the output
 where the output is on (decision 5). Amendment A: group names one whatever their case (group_key); one endpoint's group
@@ -115,14 +118,15 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, Ope
 
 from raqib import event
 
-VERSION = 11          # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
+VERSION = 12          # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
 #                       it said it told the person at the machine, in counts; 7: ADR-0016 decisions 1 and 7, the five
 #                       things read from each kept line, and the indexes of the timeline and the search; 8: ADR-0017
 #                       decision 1, cases - their items, notes and acts; 9: ADR-0018 decisions 9 and 11, the indexes
 #                       of the reports by time, and each organisation's own time and the provider's; 10: ADR-0019
 #                       decision 11, the output's form, its kind of destination, its path and the record's mark;
-#                       11: ADR-0020 decision 19, the reading tokens and their hours' counts)
+#                       11: ADR-0020 decision 19, the reading tokens and their hours' counts; 12: ADR-0021 decision
+#                       15, collections, collected lines, the marks of runs' folds and what an endpoint said of them)
 STEPS = {}            # decision 5: {version: step(connection)} moving a schema of that version to the next
 MOVE_COMMAND = "raqib2 server upgrade-store"   # ADR-0017 A-1: the one command that moves a store forward (move())
 # ADR-0017 A-1: what each step makes, in the words the move says
@@ -137,7 +141,9 @@ STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the 
                 "provider's (ADR-0018)",
              9: "the table of the output's form, its kind of destination, its path and the record's mark, an output "
                 "held before keeping the present form, its record sent from now (ADR-0019)",
-             10: "the tables of the reading tokens and their hours' counts, a store held before holding none (ADR-0020)"}
+             10: "the tables of the reading tokens and their hours' counts, a store held before holding none (ADR-0020)",
+             11: "the tables of collections and their lines, of the marks of runs' folds and of what an endpoint said of "
+                 "collections; marks begin at the move, and what was counted before has none (ADR-0021)"}
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
@@ -152,7 +158,9 @@ ORDER = ("tenants", "endpoints", "events", "record", "accounts", "credentials", 
          "cases", "case_items", "case_notes", "case_acts",   # ADR-0017 decision 1: cases, their items, notes and acts
          "tenant_time",   # ADR-0018 decision 11: each organisation's own time
          "output_form",   # ADR-0019 decision 11: the output's form, kind, path and the record's mark (arrives as A-7)
-         "read_tokens", "read_hours")   # ADR-0020 decision 19: every reading token arrives ended, with no digest
+         "read_tokens", "read_hours",   # ADR-0020 decision 19: every reading token arrives ended, with no digest
+         "run_marks", "collects_said",   # ADR-0021 decisions 6, 16: the marks of runs' folds, what an endpoint said
+         "collections", "collected")   # and collections with their lines, whole (one waiting arrives ended)
 KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields": "seq", "record": "seq",
         "accounts": "key", "credentials": "id", "findings": "seq", "runs": ("endpoint_key", "run"),
         "run_values": ("endpoint_key", "run"), "chains": ("endpoint_key", "run_key"), "outputs": "tenant",
@@ -161,12 +169,17 @@ KEYS = {"tenants": "tenant", "endpoints": "key", "events": "seq", "event_fields"
         "notices_said": "endpoint_key", "cases": "number", "case_items": ("case_number", "kind", "ref"),
         "case_notes": ("case_number", "n"), "case_acts": ("case_number", "n"),
         "tenant_time": "tenant", "output_form": "tenant",
-        "read_tokens": "id", "read_hours": ("id", "hour")}   # a tuple: paged by its columns
+        "read_tokens": "id", "read_hours": ("id", "hour"),
+        "run_marks": ("endpoint_key", "run", "count"), "collects_said": "endpoint_key",
+        "collections": ("case_number", "number"), "collected": ("case_number", "collection", "place")}   # a tuple:
+#                                                                                       paged by its columns
 SMALL = ("tenants", "endpoints", "record", "accounts", "credentials", "findings", "runs", "run_values",
          "chains", "outputs", "output_private", "groups", "members", "policies",
          "policy_said", "places_said", "notices_said",
          "cases", "case_items", "case_notes", "case_acts",
-         "tenant_time", "output_form", "read_tokens", "read_hours")   # A-4: row by row; events (and what was read from each, ADR-0016) by count
+         "tenant_time", "output_form", "read_tokens", "read_hours",
+         "run_marks", "collects_said", "collections")   # A-4: row by row; events (and what was read from each, ADR-0016)
+#                                                         and collected lines (ADR-0021) by count
 NOT_COPIED = ("sessions", "sign-in attempts", "the first-run code",
               "enrolment tokens")   # ADR-0003 A-4 and ADR-0004: what a copy does not carry
 INSTALLATION = ("provider_tenants", "tenant_add", "tenant_named", "first_run_open", "first_run_take", "attempt",
@@ -392,6 +405,62 @@ READ_ENDS = (READ_ENDED, READ_BY_DATE, READ_BY_COPY)                       # a c
 READ_FAILED, READER_QUIET = "reading token tried", "reader stopped reading"
 PLACE_SAID = ' in the protected place "'   # the engine's summary's own words before a place's label (T-15)
 FINDING_KINDS += (READ_FAILED, READER_QUIET)
+# ADR-0021 (P8.1): the collection on request. Decision 6: a mark of a run's fold at every MARK_EVERY-th line it counts
+# and at the first line it counts in each clock hour. Decision 5: the bounds, chosen and not measured, each named once
+# here (collect.BOUNDS lists them, and README's table is held to that list by a test).
+MARK_EVERY = 4096
+COLLECT_SPAN_HOURS = 24          # a span: at most this long,
+COLLECT_BACK_DAYS = 30           # beginning no earlier than this many days before the asking, ending no later than it
+COLLECT_LINES_MOST = 20000       # one collection: its lines,
+COLLECT_BYTES_MOST = 8 * 1024 * 1024   # the bytes of its lines,
+COLLECT_DIGESTS_MOST = 100000    # and the digests after them for its proof (decision 7)
+COLLECTIONS_MOST = 20            # a case's collections
+COLLECT_ENDPOINT_MOST = 2        # waiting per endpoint: one in hand and one more
+COLLECT_TENANT_MOST = 20         # waiting per tenant
+COLLECT_A_DAY = 50               # asked per tenant in any 24 hours by the server's clock
+COLLECT_BEGIN_HOURS = 72         # an endpoint that has not begun to answer within this is ended as not answered
+COLLECT_GIVE_HOURS = 1           # one that began has this long from its first part to its last
+COLLECT_PART_LINES = 500         # a part: its lines,
+COLLECT_PART_BYTES = 1024 * 1024   # its body's bytes,
+COLLECT_PART_DIGESTS = 10000     # and the digests one part carries
+COLLECT_REASON_LEAST, COLLECT_REASON_MOST = 8, 500   # decision 3: a reason's characters
+COLLECT_STRAY_AN_HOUR = 100      # decision 12: an endpoint's answers to no request of it written in an hour
+COLLECT_WAITING, COLLECT_GIVING = "waiting", "being given"   # a collection's states while it is in hand,
+COLLECT_WHOLE, COLLECT_PART, COLLECT_NONE = "given whole", "given in part", "not given"   # and its one end
+COLLECT_STATES = (COLLECT_WAITING, COLLECT_GIVING, COLLECT_WHOLE, COLLECT_PART, COLLECT_NONE)
+COLLECT_OPEN = (COLLECT_WAITING, COLLECT_GIVING)
+PROVED, NOT_AGREE, NOT_PROVED = "proved", "does not agree", "not proved"   # decision 7: a proof's three words
+COLLECT_STRAY = "collection answer to no request"   # decision 12: a finding of the server's own for that endpoint
+FINDING_KINDS += (COLLECT_STRAY,)
+COLLECT_ACT_KINDS = ("collection asked", "collection answered", "collection ended", "collection withdrawn")
+CASE_ACT_KINDS += COLLECT_ACT_KINDS
+# decision 5: the one named list of the bounds of a collection - README's table is held to it whole by a test
+COLLECT_BOUNDS = (
+    ("COLLECT_SPAN_HOURS", COLLECT_SPAN_HOURS, "a span's hours at most"),
+    ("COLLECT_BACK_DAYS", COLLECT_BACK_DAYS, "the days before the asking a span may begin, at most"),
+    ("COLLECT_LINES_MOST", COLLECT_LINES_MOST, "a collection's lines"),
+    ("COLLECT_BYTES_MOST", COLLECT_BYTES_MOST, "a collection's bytes of lines"),
+    ("COLLECT_DIGESTS_MOST", COLLECT_DIGESTS_MOST, "the digests after a collection's lines, for its proof"),
+    ("COLLECTIONS_MOST", COLLECTIONS_MOST, "a case's collections"),
+    ("CASE_BYTES_MOST", CASE_BYTES_MOST, "a case's bytes, of kept and collected lines together"),
+    ("COLLECT_ENDPOINT_MOST", COLLECT_ENDPOINT_MOST, "collections waiting of one endpoint: one in hand, one more"),
+    ("COLLECT_TENANT_MOST", COLLECT_TENANT_MOST, "collections waiting of one organisation"),
+    ("COLLECT_A_DAY", COLLECT_A_DAY, "collections asked by one organisation in any 24 hours"),
+    ("COLLECT_BEGIN_HOURS", COLLECT_BEGIN_HOURS, "the hours an endpoint has to begin to answer"),
+    ("COLLECT_GIVE_HOURS", COLLECT_GIVE_HOURS, "the hours from a collection's first part to its last"),
+    ("COLLECT_PART_LINES", COLLECT_PART_LINES, "a part's lines"),
+    ("COLLECT_PART_BYTES", COLLECT_PART_BYTES, "a part's bytes of lines"),
+    ("COLLECT_PART_DIGESTS", COLLECT_PART_DIGESTS, "a part's digests"),
+    ("COLLECT_REASON_LEAST", COLLECT_REASON_LEAST, "a reason's characters at least"),
+    ("COLLECT_REASON_MOST", COLLECT_REASON_MOST, "a reason's characters at most"),
+    ("COLLECT_STRAY_AN_HOUR", COLLECT_STRAY_AN_HOUR, "an endpoint's answers to no request written in an hour"),
+    ("MARK_EVERY", MARK_EVERY, "the lines of a run between two of its marks, at most (and one each clock hour)"))
+# decision 13: the words of what was not given, each a value of its own (words.collect_said says each); those that stop
+# a collection short make it given in part, or not given
+COLLECT_SAID = ("older", "gaps", "holes", "silence", "prev", "fold", "cut", "backlog", "clock", "run", "file",
+                "refused", "withdrawn", "closed", "unanswered", "not taking", "no run", "empty", "digests",
+                "alarm missing", "alarms unchecked", "copy")
+COLLECT_STOPPED = ("cut", "run", "file", "refused", "withdrawn", "closed", "unanswered", "not taking", "no run", "copy")
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
@@ -958,13 +1027,93 @@ NINTH_INDEXES = (
     Index("raqib2_installation_record_who", INSTALLATION_RECORD.c.who, INSTALLATION_RECORD.c.at))   # A-6: an
 #                                                                    operator's readings of an hour
 
+RUN_MARKS = Table(
+    "raqib2_run_marks", metadata,                        # ADR-0021 decision 6 (version 12): a mark of a run's fold -
+    Column("tenant", Unicode(32), nullable=False),       # a value, not a line: no line's content is kept by it
+    Column("endpoint_key", Unicode(DIGEST), nullable=False),
+    Column("run", Unicode(WORD), nullable=False),        # the agent's run
+    Column("count", BigInteger, nullable=False, autoincrement=False),   # the lines it had counted at the mark
+    Column("fold", Unicode(DIGEST)),                     # its chain value after them (None: not kept)
+    Column("at", Unicode(TIME), nullable=False),         # the server's time of the line that made the mark
+    Column("moment", BigInteger, nullable=False),        # millis(at)
+    PrimaryKeyConstraint("tenant", "endpoint_key", "run", "count", name="raqib2_run_marks_pk"),
+    Index("raqib2_run_marks_moment", "tenant", "endpoint_key", "run", "moment"))
+
+COLLECTS_SAID = Table(
+    "raqib2_collects_said", metadata,                    # decisions 10, 14, 15: what an endpoint last said of
+    Column("tenant", Unicode(32), nullable=False),       # collections (no row: never said - an older agent)
+    Column("endpoint_key", Unicode(DIGEST), nullable=False),
+    Column("collects", Integer, nullable=False),         # 1: its beat said collects (its service's alone)
+    Column("at", Unicode(TIME), nullable=False),         # its last beat
+    Column("unwritten", BigInteger, nullable=False),     # decision 12: answers to no request past the hour's bound
+    PrimaryKeyConstraint("tenant", "endpoint_key", name="raqib2_collects_said_pk"))
+
+COLLECTIONS = Table(
+    "raqib2_collections", metadata,                      # decisions 1 to 15: a request, held inside its case
+    Column("tenant", Unicode(32), nullable=False),
+    Column("case_number", BigInteger, nullable=False, autoincrement=False),
+    Column("number", BigInteger, nullable=False, autoincrement=False),   # 1, 2, ... within the case
+    Column("id", Unicode(32), nullable=False),           # random; what the endpoint is asked by
+    Column("endpoint_key", Unicode(DIGEST), nullable=False),
+    Column("endpoint", Unicode(NAME), nullable=False),
+    Column("asker", Unicode(NAME), nullable=False),
+    Column("asked", Unicode(TIME), nullable=False),
+    Column("since", Unicode(TIME), nullable=False),      # the span, by the server's time
+    Column("until", Unicode(TIME), nullable=False),
+    Column("bounds", Unicode(REASON), nullable=False),   # the bounds it was asked within (JSON)
+    Column("reason_digest", Unicode(DIGEST), nullable=False),   # the reason's SHA-256 and characters (its text is a
+    Column("reason_size", Integer, nullable=False),             # note of the case)
+    Column("run", Unicode(WORD)),                        # the agent's run of the snapshot (None: none was held)
+    Column("snapshot", BigInteger, nullable=False),      # decision 6: that run's count at the asking,
+    Column("snapshot_fold", Unicode(DIGEST)),            # and its fold (None: not kept)
+    Column("place_from", BigInteger),                    # the first place asked (None: chosen by the endpoint's clock)
+    Column("place_to", BigInteger, nullable=False),      # the mark (or the snapshot) the proof folds to
+    Column("mark_fold", Unicode(DIGEST)),                # its fold (None: not kept)
+    Column("low_at", Unicode(TIME)),                     # the server's time of the mark below (None: none)
+    Column("high_at", Unicode(TIME)),                    # and of the mark above (None: the snapshot)
+    Column("backlog", Integer, nullable=False),          # 1: lines not counted when asked are asked too
+    Column("ends", BigInteger, nullable=False),          # the millisecond it is ended by, not answered
+    Column("state", Unicode(WORD), nullable=False),      # one of COLLECT_STATES
+    Column("said", LONG_TEXT, nullable=False),           # decision 13: the words of what was not given (a JSON list)
+    Column("parts", BigInteger, nullable=False),         # the parts taken
+    Column("stage", Integer, nullable=False),            # 0 lines, 1 the digests after, 2 not counted when asked
+    Column("given_from", BigInteger),                    # the first place given (None: none yet)
+    Column("lines", BigInteger, nullable=False),         # the lines given, counted when asked,
+    Column("size", BigInteger, nullable=False),          # and the bytes of every line given
+    Column("backlog_lines", BigInteger, nullable=False),   # the lines not counted when asked
+    Column("digests", BigInteger, nullable=False),       # the digests after the lines
+    Column("before", Unicode(DIGEST)),                   # decision 7: the fold before the first line, the agent's word
+    Column("fold", Unicode(DIGEST)),                     # that fold carried through what was taken
+    Column("after", LONG_TEXT, nullable=False),          # the digests after, one a line
+    Column("proof", Unicode(WORD)),                      # PROVED, NOT_AGREE or NOT_PROVED (None: in hand)
+    Column("begun", Unicode(TIME)),                      # its first part, and its end
+    Column("ended", Unicode(TIME)),
+    PrimaryKeyConstraint("tenant", "case_number", "number", name="raqib2_collections_pk"),
+    UniqueConstraint("tenant", "id", name="raqib2_collections_id"),
+    Index("raqib2_collections_endpoint", "tenant", "endpoint_key", "state"),
+    Index("raqib2_collections_state", "tenant", "state", "ends"))
+
+COLLECTED = Table(
+    "raqib2_collected", metadata,                        # decision 2: collected lines, in a table of their own - never
+    Column("tenant", Unicode(32), nullable=False),       # in EVENTS; read by their case's page and export alone
+    Column("case_number", BigInteger, nullable=False, autoincrement=False),
+    Column("collection", BigInteger, nullable=False, autoincrement=False),
+    Column("place", BigInteger, nullable=False, autoincrement=False),   # its place in the agent's run
+    Column("line", LONG_BYTES, nullable=False),          # exactly as given
+    Column("digest", Unicode(DIGEST), nullable=False),   # the SHA-256 of those bytes
+    Column("engine_time", Unicode(TIME)),                # the engine's own time (None: not read)
+    Column("kind", Unicode(WORD)),                       # the engine's kind (None: not read)
+    Column("counted", Integer, nullable=False),          # 1: counted when asked; 0: not (never proved)
+    PrimaryKeyConstraint("tenant", "case_number", "collection", "place", name="raqib2_collected_pk"))
+
 TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record": RECORD, "accounts": ACCOUNTS,
           "credentials": CREDENTIALS, "findings": FINDINGS, "runs": RUNS, "run_values": RUN_VALUES, "chains": CHAINS,
           "outputs": OUTPUTS, "output_private": OUTPUT_PRIVATE, "groups": GROUPS, "members": MEMBERS,
           "policies": POLICIES, "policy_said": POLICY_SAID, "places_said": PLACES_SAID, "notices_said": NOTICES_SAID,
           "event_fields": EVENT_FIELDS, "cases": CASES, "case_items": CASE_ITEMS, "case_notes": CASE_NOTES,
           "case_acts": CASE_ACTS, "tenant_time": TENANT_TIME, "output_form": OUTPUT_FORM,
-          "read_tokens": READ_TOKENS, "read_hours": READ_HOURS}
+          "read_tokens": READ_TOKENS, "read_hours": READ_HOURS, "run_marks": RUN_MARKS, "collects_said": COLLECTS_SAID,
+          "collections": COLLECTIONS, "collected": COLLECTED}
 
 UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
               OPERATOR_CODES.name, INSTALLATION_RECORD.name,   # the tables of no tenant, by intent (ADR-0008)
@@ -1382,6 +1531,17 @@ def _step_10(c):
 
 
 STEPS[10] = _step_10
+
+
+def _step_11(c):
+    """Version 11 to 12 (ADR-0021 decision 15): the tables of collections, of collected lines, of the marks of runs'
+    folds and of what an endpoint said of collections, made; nothing held is changed: marks begin at the move, so what
+    was counted before has none (its places are chosen by the endpoint's clock), and no endpoint has said it collects."""
+    for table in (RUN_MARKS, COLLECTS_SAID, COLLECTIONS, COLLECTED):
+        table.create(c, checkfirst=True)
+
+
+STEPS[11] = _step_11
 
 
 def _form_row(tenant, form, kind, path, record_mark):
@@ -2204,6 +2364,32 @@ def _shown_fits(text, bound, allowed=""):
 def _note_fits(text):
     """ADR-0017 decision 1, A-6: a note - 1 to NOTE_MOST bytes, a tab and a line's end its only controls."""
     return _shown_fits(text, NOTE_MOST, "\t\r\n")
+
+
+def reason_fits(text):
+    """ADR-0021 decision 3: a collection's reason - COLLECT_REASON_LEAST to COLLECT_REASON_MOST characters, the controls
+    and the characters that reorder what is read refused as a note refuses them (ADR-0017 A-6)."""
+    return isinstance(text, str) and COLLECT_REASON_LEAST <= len(text) <= COLLECT_REASON_MOST and _shown_fits(
+        text, 4 * COLLECT_REASON_MOST, "\t\r\n")
+
+
+def folded_digest(raw):
+    """ADR-0021 decision 7: the digest a run's fold took of a line given (as the agent sends it, its newline aside) -
+    the agent's own digest of a line that travels as its digest (wire.digest_entry), else the line's bytes'."""
+    entry = wire.digest_entry(raw)
+    return entry["sha256"] if entry is not None else event.digest(raw)
+
+
+def _line_read(raw):
+    """ADR-0021 decision 15: the engine's time and kind of a collected line, by the engine's own form (None: not
+    read)."""
+    time_ = taken(raw)["time"]
+    try:
+        obj = json.loads(raw.decode("ascii"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        obj = None
+    kind_ = obj.get("kind") if isinstance(obj, dict) else None
+    return time_, kind_ if isinstance(kind_, str) and kind_ in LINE_KINDS else None
 
 
 def _case_name_fits(name):
@@ -4493,6 +4679,8 @@ class Store:
                 # tests/test_ingest.py's test of the cursor that follows the server's count, whose run sent again is
                 # one break ("again") and no line counted twice
                 c.execute(delete(RUN_VALUES).where(values))
+                c.execute(delete(RUN_MARKS).where(RUN_MARKS.c.tenant == tenant,   # ADR-0021: its marks with them
+                                                  RUN_MARKS.c.endpoint_key == name_key(endpoint), RUN_MARKS.c.run == run))
                 c.execute(update(CHAINS).where(CHAINS.c.tenant == tenant, CHAINS.c.endpoint_key == name_key(endpoint),
                                                CHAINS.c.run == run).values(run=BEGUN_AGAIN))
             if raw is None and gap is not None:
@@ -4505,20 +4693,35 @@ class Store:
                 got = self._count(c, tenant, endpoint, run, counted, received)
             digest, whole = got.pop("digest"), 1 if got.pop("whole") else 0
             if held is None:
+                fold = chain_value(CHAIN_FIRST, digest) if digest is not None else None
                 c.execute(insert(RUNS).values(tenant=tenant, endpoint_key=name_key(endpoint), run=run, count=1,
                                               made=millis(received)))
                 c.execute(insert(RUN_VALUES).values(tenant=tenant, endpoint_key=name_key(endpoint), run=run,
-                                                    whole=whole, chain=chain_value(CHAIN_FIRST, digest)
-                                                    if digest is not None else None))
+                                                    whole=whole, chain=fold))
             else:
                 c.execute(update(RUNS).where(mine).values(count=count + 1))
                 was = c.execute(select(RUN_VALUES.c.whole, RUN_VALUES.c.chain).where(values)).first()
+                fold = None
                 if was is not None:   # None: the run was begun before version 2 - its values are not kept
-                    c.execute(update(RUN_VALUES).where(values).values(
-                        whole=was.whole + whole, chain=chain_value(was.chain, digest)
-                        if was.chain is not None and digest is not None else None))
+                    fold = chain_value(was.chain, digest) if was.chain is not None and digest is not None else None
+                    c.execute(update(RUN_VALUES).where(values).values(whole=was.whole + whole, chain=fold))
+            self._mark(c, tenant, name_key(endpoint), run, count + 1, fold, received)
         got["count"] = count + 1
         return got
+
+    @staticmethod
+    def _mark(c, tenant, ekey, run, count, fold, received):
+        """ADR-0021 decision 6: a mark of the run's fold where its count is a MARK_EVERY-th, or where the line is the
+        first it counts in its clock hour (by the server's time) - (count, fold, time): a value, never a line."""
+        moment = millis(received)
+        if count % MARK_EVERY:
+            last = c.execute(select(RUN_MARKS.c.moment).where(
+                RUN_MARKS.c.tenant == tenant, RUN_MARKS.c.endpoint_key == ekey, RUN_MARKS.c.run == run)
+                .order_by(RUN_MARKS.c.count.desc()).limit(1)).scalar()
+            if last is not None and last // HOUR == moment // HOUR:
+                return
+        c.execute(insert(RUN_MARKS).values(tenant=tenant, endpoint_key=ekey, run=run, count=count, fold=fold,
+                                           at=received, moment=moment))
 
     @_guarded
     def runs(self, tenant, endpoint, limit=BATCH, skip=0):
@@ -5751,10 +5954,11 @@ class Store:
             new_findings = [q for q in findings if ("finding", _seq_ref(q)) not in again]
             new_runs = [(e, r) for e, r in runs if ("run", _run_ref(name_key(e), r)) not in again]
             size = sum(int(sizes[q] or 0) for q in new_lines)
+            collected = self._collected_size(c, tenant, number)   # ADR-0021 decision 5: collected bytes with them
             for what, held, more, most in (("lines", case_.lines, len(new_lines), CASE_LINES_MOST),
                                            ("findings", case_.findings, len(new_findings), CASE_FINDINGS_MOST),
                                            ("runs", case_.runs, len(new_runs), CASE_RUNS_MOST),
-                                           ("size", case_.size, size, CASE_BYTES_MOST)):
+                                           ("size", case_.size + collected, size, CASE_BYTES_MOST)):
                 if held + more > most:
                     raise Bound(what, most)
             got = {"lines": len(new_lines), "findings": len(new_findings), "runs": len(new_runs), "again": len(again),
@@ -5800,16 +6004,25 @@ class Store:
             return n
 
     @_written
-    def case_close(self, tenant, number, at, who, what):
+    def case_close(self, tenant, number, at, who, what, said=None):
         """ADR-0017 decision 1: the tenant's open case closed - it takes nothing more and is never opened again; its
-        line of the record, what, in the same write."""
+        line of the record, what, in the same write. ADR-0021 decision 13: its collections in hand end with it, each
+        its own line, said(kind, name, row)."""
         _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number)
         if not isinstance(what, str) or not what:
             raise StoreError("what: a text")
         with self._write() as c:
             self._lock(c, tenant)
-            if self._case_row(c, tenant, number).state != CASE_OPEN:
+            case_ = self._case_row(c, tenant, number)
+            if case_.state != CASE_OPEN:
                 raise Closed("the case is closed already")
+            open_ = [self._collect_row(r) for r in c.execute(select(COLLECTIONS).where(
+                COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.case_number == number,
+                COLLECTIONS.c.state.in_(COLLECT_OPEN)).order_by(COLLECTIONS.c.number))]
+            if open_ and said is None:
+                raise StoreError("said: the words of a collection's end, where the case holds one in hand")
+            for row in open_:
+                self._collect_end(c, tenant, row, at, [{"word": "closed"}], who, said, case_.name)
             c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(
                 state=CASE_CLOSED, closed=at, closer=who))
             self._case_act(c, tenant, number, who, what, at, "closed")
@@ -5966,6 +6179,495 @@ class Store:
         for row in rows:
             if part == "lines":
                 row["line"] = bytes(row["line"])
+        return rows
+
+    # ADR-0021 (P8.1): the collection on request. Every read and write takes the tenant first, from the caller's seat
+    # alone (an endpoint's credential, or a session); collected lines are read by their case's page and export alone
+
+    @staticmethod
+    def _collect_row(row):
+        out = dict(row._mapping)
+        out["said"] = json.loads(out["said"])
+        out["bounds"] = json.loads(out["bounds"])
+        return out
+
+    @staticmethod
+    def _endpoint_held(c, tenant, ekey):
+        if c.execute(select(ENDPOINTS.c.key).where(ENDPOINTS.c.tenant == tenant,
+                                                   ENDPOINTS.c.key == ekey)).first() is None:
+            raise Unknown("no endpoint of that name in this tenant")
+
+    @staticmethod
+    def _collected_size(c, tenant, number):
+        """Decision 5: the bytes of the lines a case's collections hold, beside its kept lines' (CASES.size)."""
+        return int(c.execute(select(func.coalesce(func.sum(COLLECTIONS.c.size), 0)).where(
+            COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.case_number == number)).scalar() or 0)
+
+    @_guarded
+    def collects_said(self, tenant, endpoint):
+        """Decisions 10, 14: what the tenant's endpoint last said of collections - {collects, at} - or None: never."""
+        _tenant(tenant), _text(endpoint, NAME, "endpoint")
+        with self._read() as c:
+            row = c.execute(select(COLLECTS_SAID.c.collects, COLLECTS_SAID.c.at).where(
+                COLLECTS_SAID.c.tenant == tenant, COLLECTS_SAID.c.endpoint_key == name_key(endpoint))).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_written
+    def collection_ask(self, tenant, number, endpoint, since, until, at, who, reason, id, said):
+        """ADR-0021 decisions 3 to 6, 14: an administrator's asking, in one transaction - the request's row, the reason
+        kept as a note of the case (never changed), and its line of the record, said("collection asked", case's name,
+        row) - its reason's SHA-256 and length, never its text. The span (since, until: the one written form; at most
+        COLLECT_SPAN_HOURS, ending no later than at, beginning no earlier than COLLECT_BACK_DAYS before it) is refused
+        as StoreError; past a bound (the case's collections or notes, the endpoint's, the tenant's waiting, the tenant's
+        day) it is Bound and nothing is written; a case closed is Closed. The span is turned into places of the
+        endpoint's present run between two marks (decision 6). An endpoint whose agent never said it collects, or that
+        sent no line, is ended at once in words of its own and nothing waits (decision 14). Returns the row."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number), _text(endpoint, NAME,
+                                                                                               "endpoint")
+        low, high, since, until = self._span(since, until, COLLECT_BACK_DAYS + 1)
+        moment = millis(at)
+        if high - low > COLLECT_SPAN_HOURS * HOUR or high > moment or low < moment - COLLECT_BACK_DAYS * DAY:
+            raise StoreError("the span: at most %d hours, ending no later than the asking, beginning no earlier than "
+                             "%d days before it" % (COLLECT_SPAN_HOURS, COLLECT_BACK_DAYS))
+        if not reason_fits(reason):
+            raise StoreError("reason: %d to %d characters, no control but a tab and a line's end, nothing that "
+                             "reorders what is read" % (COLLECT_REASON_LEAST, COLLECT_REASON_MOST))
+        if not isinstance(id, str) or not READ_ID.match(id):
+            raise StoreError("id: 32 hexadecimal digits")
+        ekey = name_key(endpoint)
+        digest = hashlib.sha256(reason.encode("utf-8")).hexdigest()
+        with self._write() as c:
+            self._lock(c, tenant)
+            case_ = self._case_row(c, tenant, number)
+            if case_.state != CASE_OPEN:
+                raise Closed("the case is closed: it takes nothing more")
+            self._endpoint_held(c, tenant, ekey)
+            counted = select(func.count()).select_from(COLLECTIONS)
+            for what, query, most in (
+                    ("collections", counted.where(COLLECTIONS.c.tenant == tenant,
+                                                  COLLECTIONS.c.case_number == number), COLLECTIONS_MOST),
+                    ("waiting of the endpoint", counted.where(COLLECTIONS.c.tenant == tenant,
+                                                              COLLECTIONS.c.endpoint_key == ekey,
+                                                              COLLECTIONS.c.state.in_(COLLECT_OPEN)),
+                     COLLECT_ENDPOINT_MOST),
+                    ("waiting of the organisation", counted.where(COLLECTIONS.c.tenant == tenant,
+                                                                  COLLECTIONS.c.state.in_(COLLECT_OPEN)),
+                     COLLECT_TENANT_MOST)):
+                if c.execute(query).scalar_one() >= most:
+                    raise Bound(what, most)
+            day = c.execute(select(func.count()).select_from(CASE_ACTS).where(
+                CASE_ACTS.c.tenant == tenant, CASE_ACTS.c.kind == "collection asked",
+                CASE_ACTS.c.at > _instant_text(moment - DAY))).scalar_one()
+            if day >= COLLECT_A_DAY:
+                raise Bound("asked in 24 hours", COLLECT_A_DAY)
+            if case_.notes >= CASE_NOTES_MOST:
+                raise Bound("notes", CASE_NOTES_MOST)
+            run = c.execute(select(RUNS.c.run, RUNS.c.count, RUN_VALUES.c.chain).select_from(RUNS.outerjoin(
+                RUN_VALUES, and_(RUN_VALUES.c.tenant == RUNS.c.tenant, RUN_VALUES.c.endpoint_key == RUNS.c.endpoint_key,
+                                 RUN_VALUES.c.run == RUNS.c.run))).where(RUNS.c.tenant == tenant,
+                                                                         RUNS.c.endpoint_key == ekey)
+                .order_by(RUNS.c.made.desc(), RUNS.c.run.desc()).limit(1)).first()
+            row = {"tenant": tenant, "case_number": number, "id": id, "endpoint_key": ekey, "endpoint": endpoint,
+                   "asker": who, "asked": at, "since": since, "until": until, "reason_digest": digest,
+                   "reason_size": len(reason), "run": None, "snapshot": 0, "snapshot_fold": None, "place_from": None,
+                   "place_to": 0, "mark_fold": None, "low_at": None, "high_at": None, "backlog": 0,
+                   "ends": moment + COLLECT_BEGIN_HOURS * HOUR, "state": COLLECT_WAITING, "said": "[]", "parts": 0,
+                   "stage": 0, "given_from": None, "lines": 0, "size": 0, "backlog_lines": 0, "digests": 0,
+                   "before": None, "fold": None, "after": "", "proof": None, "begun": None, "ended": None}
+            room = CASE_BYTES_MOST - case_.size - self._collected_size(c, tenant, number)
+            row["bounds"] = json.dumps({"lines": COLLECT_LINES_MOST, "bytes": max(0, min(COLLECT_BYTES_MOST, room)),
+                                        "digests": COLLECT_DIGESTS_MOST, "part_lines": COLLECT_PART_LINES,
+                                        "part_bytes": COLLECT_PART_BYTES, "part_digests": COLLECT_PART_DIGESTS},
+                                       sort_keys=True)
+            if run is not None:
+                row.update(run=run.run, snapshot=run.count, snapshot_fold=run.chain)
+                row.update(self._places(c, tenant, ekey, run, low, high))
+            row["number"] = (c.execute(select(func.max(COLLECTIONS.c.number)).where(
+                COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.case_number == number)).scalar() or 0) + 1
+            n = case_.notes + 1
+            c.execute(insert(CASE_NOTES).values(tenant=tenant, case_number=number, n=n, at=at, who=who, text=reason,
+                                                digest=digest))
+            c.execute(update(CASES).where(CASES.c.tenant == tenant, CASES.c.number == number).values(notes=n))
+            c.execute(insert(COLLECTIONS).values(**row))
+            row["note"] = n
+            row = dict(row, said=[], bounds=json.loads(row["bounds"]))
+            self._case_act(c, tenant, number, who, said("collection asked", case_.name, row), at, "collection asked")
+            took = c.execute(select(COLLECTS_SAID.c.collects).where(COLLECTS_SAID.c.tenant == tenant,
+                                                                    COLLECTS_SAID.c.endpoint_key == ekey)).scalar()
+            if not took:   # decision 14: an older agent never says it - said at once, and nothing waits
+                row = self._collect_end(c, tenant, row, at, [{"word": "not taking"}], who, said, case_.name)
+            elif run is None:
+                row = self._collect_end(c, tenant, row, at, [{"word": "no run"}], who, said, case_.name)
+            return row
+
+    @staticmethod
+    def _places(c, tenant, ekey, run, low, high):
+        """Decision 6: the span, by the server's time, turned into places of the run between two marks - the latest
+        mark before its start (none, and the run's first line marked: its start), the earliest at or after its
+        end (none: the snapshot, and lines not counted when asked are asked too). Where no mark reaches its start (lines
+        counted before the twelfth form), the first place is the endpoint's to choose by each line's own time."""
+        where = [RUN_MARKS.c.tenant == tenant, RUN_MARKS.c.endpoint_key == ekey, RUN_MARKS.c.run == run.run]
+        got = {}
+        below = c.execute(select(RUN_MARKS.c.count, RUN_MARKS.c.at).where(*where, RUN_MARKS.c.moment < low)
+                          .order_by(RUN_MARKS.c.count.desc()).limit(1)).first()
+        first = c.execute(select(RUN_MARKS.c.count).where(*where).order_by(RUN_MARKS.c.count).limit(1)).scalar()
+        if below is not None:
+            got.update(place_from=below.count, low_at=below.at)
+        elif first == 1:
+            got.update(place_from=0)
+        above = c.execute(select(RUN_MARKS.c.count, RUN_MARKS.c.fold, RUN_MARKS.c.at).where(
+            *where, RUN_MARKS.c.moment >= high).order_by(RUN_MARKS.c.count).limit(1)).first()
+        if above is not None and above.count <= run.count:
+            got.update(place_to=above.count, mark_fold=above.fold, high_at=above.at)
+        else:
+            got.update(place_to=run.count, mark_fold=run.chain, backlog=1)
+        if got.get("place_from") is not None and got["place_from"] > got["place_to"]:
+            got["place_from"] = got["place_to"]
+        return got
+
+    @_written
+    def collection_withdraw(self, tenant, number, collection, at, who, said):
+        """Decision 4: a collection in hand withdrawn (not guarded: it weakens nothing), its line of the record in the
+        same write; Unknown where the tenant's case holds none of that number, Closed where it has ended."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who"), _case_number(number), _case_number(collection)
+        with self._write() as c:
+            self._lock(c, tenant)
+            case_ = self._case_row(c, tenant, number)
+            row = c.execute(select(COLLECTIONS).where(COLLECTIONS.c.tenant == tenant,
+                                                      COLLECTIONS.c.case_number == number,
+                                                      COLLECTIONS.c.number == collection)).first()
+            if row is None:
+                raise Unknown("no such collection")
+            if row.state not in COLLECT_OPEN:
+                raise Closed("the collection has ended")
+            return self._collect_end(c, tenant, self._collect_row(row), at, [{"word": "withdrawn"}], who, said,
+                                     case_.name, kind="collection withdrawn")
+
+    @_written
+    def collection_heard(self, tenant, endpoint, collects, at, said):
+        """Decisions 10, 14: a beat of the tenant's endpoint said whether it collects (its service's alone); kept where
+        it changed. An endpoint that stops saying it ends its collections in hand with that word; one past its end is
+        ended not answered. Returns the oldest in hand for the beat's answer, or None."""
+        _tenant(tenant), _text(endpoint, NAME, "endpoint"), _time(at, "at")
+        ekey, collects = name_key(endpoint), 1 if collects else 0
+        with self._write() as c:
+            self._lock(c, tenant)
+            self._endpoint_held(c, tenant, ekey)
+            held = c.execute(select(COLLECTS_SAID.c.collects).where(COLLECTS_SAID.c.tenant == tenant,
+                                                                    COLLECTS_SAID.c.endpoint_key == ekey)).first()
+            if held is None:
+                c.execute(insert(COLLECTS_SAID).values(tenant=tenant, endpoint_key=ekey, collects=collects, at=at,
+                                                       unwritten=0))
+            elif held.collects != collects:
+                c.execute(update(COLLECTS_SAID).where(COLLECTS_SAID.c.tenant == tenant,
+                                                      COLLECTS_SAID.c.endpoint_key == ekey)
+                          .values(collects=collects, at=at))
+            rows = [self._collect_row(r) for r in c.execute(select(COLLECTIONS).where(
+                COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.endpoint_key == ekey,
+                COLLECTIONS.c.state.in_(COLLECT_OPEN)).order_by(COLLECTIONS.c.asked, COLLECTIONS.c.case_number,
+                                                                COLLECTIONS.c.number).limit(COLLECT_TENANT_MOST))]
+            given = None
+            for row in rows:
+                name = c.execute(select(CASES.c.name).where(CASES.c.tenant == tenant,
+                                                            CASES.c.number == row["case_number"])).scalar()
+                if not collects:
+                    self._collect_end(c, tenant, row, at, [{"word": "not taking"}], None, said, name)
+                elif row["ends"] < millis(at):
+                    self._collect_end(c, tenant, row, at, [{"word": "unanswered"}], None, said, name)
+                elif given is None:
+                    given = row
+            return given
+
+    @_written
+    def collection_part(self, tenant, endpoint, id, part, given, at, said):
+        """Decisions 7, 11 to 13: one part an endpoint gives (given: judged whole by the API - kind 0 lines counted
+        when asked, 1 the digests after them, 2 lines not counted when asked, 3 its end with the endpoint's words;
+        place or places, lines, digests, before, said). Taken only where its id is a request of the tenant, made for this endpoint, in
+        hand, before its end, its part the next, in its order and at its places; anything else is one answer, None,
+        and a finding of the server's own for the endpoint (bounded: COLLECT_STRAY_AN_HOUR an hour, past it one line
+        counts the rest) - no other row written. At a bound the lines that fit are taken and the collection is cut,
+        naming the bound; the last part ends it, judged. Returns {ended} or None."""
+        _tenant(tenant), _text(endpoint, NAME, "endpoint"), _time(at, "at")
+        ekey, moment = name_key(endpoint), millis(at)
+        with self._write() as c:
+            self._lock(c, tenant)
+            self._endpoint_held(c, tenant, ekey)
+            row = c.execute(select(COLLECTIONS).where(COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.id == id)).first() \
+                if isinstance(id, str) and READ_ID.match(id) else None
+            row = self._collect_row(row) if row is not None else None
+            if not self._part_fits(row, ekey, part, given, moment):
+                self._stray(c, tenant, endpoint, at)
+                return None
+            case_ = self._case_row(c, tenant, row["case_number"])
+            kind, lines, ended = given["kind"], list(given.get("lines", ())), []
+            change = {"parts": row["parts"] + 1, "stage": kind}
+            if row["given_from"] is None and kind in (0, 1):
+                change.update(given_from=given["place"], before=given["before"], fold=given["before"])
+            fold = change.get("fold", row["fold"])
+            if kind == 3:
+                pass
+            elif kind in (0, 2):
+                room = {"lines": COLLECT_LINES_MOST - row["lines"] - row["backlog_lines"],
+                        "bytes": row["bounds"]["bytes"] - row["size"],
+                        "case": CASE_BYTES_MOST - case_.size - self._collected_size(c, tenant, row["case_number"])}
+                taken, size = [], 0
+                for raw in lines:
+                    if len(taken) + 1 > room["lines"]:
+                        ended.append({"word": "cut", "bound": "lines"})
+                        break
+                    if size + len(raw) > min(room["bytes"], room["case"]):
+                        ended.append({"word": "cut", "bound": "bytes" if room["bytes"] <= room["case"] else "case"})
+                        break
+                    taken.append(raw)
+                    size += len(raw)
+                places = ([given["place"] + i for i in range(len(taken))] if kind == 0 else
+                          list(given["places"][:len(taken)]))
+                rows = []
+                for place, raw in zip(places, taken):
+                    read = _line_read(raw)
+                    rows.append({"tenant": tenant, "case_number": row["case_number"], "collection": row["number"],
+                                 "place": place, "line": raw, "digest": event.digest(raw), "engine_time": read[0],
+                                 "kind": read[1], "counted": 1 if kind == 0 else 0})
+                    if kind == 0:
+                        fold = chain_value(fold, folded_digest(raw))
+                if rows:
+                    c.execute(insert(COLLECTED), rows)
+                if kind == 0:
+                    change.update(lines=row["lines"] + len(rows), fold=fold)
+                else:
+                    change.update(backlog_lines=row["backlog_lines"] + len(rows))
+                change["size"] = row["size"] + size
+            else:
+                for d in given["digests"]:
+                    fold = chain_value(fold, d)
+                change.update(digests=row["digests"] + len(given["digests"]), fold=fold,
+                              after=row["after"] + "".join(d + "\n" for d in given["digests"]))
+            if row["begun"] is None:
+                change.update(begun=at, ends=moment + COLLECT_GIVE_HOURS * HOUR, state=COLLECT_GIVING)
+            c.execute(update(COLLECTIONS).where(COLLECTIONS.c.tenant == tenant,
+                                                COLLECTIONS.c.case_number == row["case_number"],
+                                                COLLECTIONS.c.number == row["number"]).values(**change))
+            row.update(change)
+            if row["parts"] == 1:
+                self._case_act(c, tenant, row["case_number"], row["asker"], said("collection answered", case_.name,
+                                                                                 row), at, "collection answered")
+            if ended or kind == 3:
+                said_ = list(given.get("said", [])) + ended
+                judged = row["given_from"] is not None and not any(w["word"] in COLLECT_STOPPED for w in said_ if
+                                                                   w["word"] != "cut")
+                if judged:
+                    said_ = self._judged(c, tenant, row) + said_
+                self._collect_end(c, tenant, row, at, said_, None, said, case_.name, judged=judged)
+                return {"ended": True}
+            return {"ended": False}
+
+    @staticmethod
+    def _part_fits(row, ekey, part, given, moment):
+        """Decision 12: a part of a request of this endpoint, in hand, before its end, the next, in its order and at
+        its places, within its bounds of a part - else not taken."""
+        if row is None or row["endpoint_key"] != ekey or row["state"] not in COLLECT_OPEN or row["ends"] < moment:
+            return False
+        if part != row["parts"] + 1 or given is None or given["kind"] < row["stage"]:
+            return False
+        kind = given["kind"]
+        if kind == 3:   # its end, with the endpoint's words
+            return True
+        if kind == 2:
+            return bool(row["backlog"]) and all(p >= row["place_to"] for p in given["places"])
+        if row["given_from"] is None:
+            if given.get("before") is None:
+                return False
+            least = row["place_from"] if row["place_from"] is not None else 0
+            if not least <= given["place"] <= row["place_to"]:
+                return False
+            start = given["place"]
+        else:
+            start = row["given_from"] + row["lines"] + row["digests"]
+            if given["place"] != start or (kind == 0 and row["digests"]):
+                return False
+        size = len(given.get("lines", ())) if kind == 0 else len(given["digests"])
+        if start + size > row["place_to"]:
+            return False
+        return kind != 1 or row["digests"] + size <= COLLECT_DIGESTS_MOST
+
+    def _stray(self, c, tenant, endpoint, at):
+        """Decision 12: an answer to no request of this endpoint - a finding of the server's own, at most
+        COLLECT_STRAY_AN_HOUR of them an hour; past it counted, and the next written first says how many were not."""
+        ekey = name_key(endpoint)
+        where = and_(COLLECTS_SAID.c.tenant == tenant, COLLECTS_SAID.c.endpoint_key == ekey)
+        if c.execute(select(COLLECTS_SAID.c.endpoint_key).where(where)).first() is None:
+            c.execute(insert(COLLECTS_SAID).values(tenant=tenant, endpoint_key=ekey, collects=0, at=at, unwritten=0))
+        held = c.execute(select(func.count()).select_from(FINDINGS).where(
+            FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == ekey, FINDINGS.c.kind == COLLECT_STRAY,
+            FINDINGS.c.moment > millis(at) - HOUR)).scalar_one()
+        if held >= COLLECT_STRAY_AN_HOUR:
+            c.execute(update(COLLECTS_SAID).where(where).values(unwritten=COLLECTS_SAID.c.unwritten + 1))
+            return
+        count = c.execute(select(COLLECTS_SAID.c.unwritten).where(where)).scalar() or 0
+        detail = "a part of a collection answered no request of this endpoint held now: taken by none"
+        if count:
+            detail = "%d answers to no request were not written before this one, past %d in an hour; %s" % (
+                count, COLLECT_STRAY_AN_HOUR, detail)
+            c.execute(update(COLLECTS_SAID).where(where).values(unwritten=0))
+        self._finding(c, tenant, COLLECT_STRAY, endpoint, at, detail=detail, alarm=1)
+
+    def _judged(self, c, tenant, row):
+        """Decisions 7, 13: what is judged of lines given whole - the proof's own word aside - from the lines read in
+        bounded batches: each line's prev against the line before it of its engine's run, the engine's holes, a
+        silence of the engine's heartbeat past two of its beats, an alarm line the server holds of these places that is
+        not among them; and the server's own gap findings of the endpoint in the span. Words, each of its own."""
+        out, after = [], None
+        heads, beats, prevs, holes, silences, kept = {}, {}, 0, 0, [], set()
+        mine = [COLLECTED.c.tenant == tenant, COLLECTED.c.case_number == row["case_number"],
+                COLLECTED.c.collection == row["number"], COLLECTED.c.counted == 1]
+        while True:
+            got = list(c.execute(select(COLLECTED.c.place, COLLECTED.c.line, COLLECTED.c.digest).where(
+                *mine, *([COLLECTED.c.place > after] if after is not None else [])).order_by(COLLECTED.c.place)
+                .limit(BATCH)))
+            for r in got:
+                kept.add(r.digest)
+                try:
+                    obj = json.loads(bytes(r.line).decode("ascii"))
+                except (UnicodeDecodeError, ValueError, RecursionError):
+                    obj = None
+                if not isinstance(obj, dict) or not isinstance(obj.get("watch"), dict):
+                    continue
+                key = (str(obj["watch"].get("host")), str(obj["watch"].get("run")))
+                prev = obj.get(event.PREV)
+                if key in heads and isinstance(prev, str) and prev != heads[key]:
+                    prevs += 1
+                heads[key] = r.digest
+                if obj.get("kind") == "hole":
+                    holes += 1
+                time_ = obj.get("time")
+                if obj.get("kind") == "heartbeat" and isinstance(time_, str) and TIME_FORM.match(time_) and (
+                        event.instant(time_)):
+                    beat = obj["watch"].get("beat")
+                    beat = beat if isinstance(beat, (int, float)) and not isinstance(beat, bool) and beat > 0 else BEAT
+                    if key in beats and millis(time_) - millis(beats[key]) > 2 * beat * 1000:
+                        silences.append((beats[key], time_))
+                    beats[key] = time_
+            if len(got) < BATCH:
+                break
+            after = got[-1].place
+        if prevs:
+            out.append({"word": "prev", "count": prevs})
+        if holes:
+            out.append({"word": "holes", "count": holes})
+        if silences:
+            out.append({"word": "silence", "count": len(silences), "from": silences[0][0], "to": silences[0][1]})
+        gaps = c.execute(select(func.count()).select_from(FINDINGS).where(
+            FINDINGS.c.tenant == tenant, FINDINGS.c.endpoint_key == row["endpoint_key"], FINDINGS.c.kind == GAP,
+            FINDINGS.c.moment >= millis(row["since"]), FINDINGS.c.moment <= millis(row["until"]))).scalar_one()
+        if gaps:
+            out.append({"word": "gaps", "count": gaps})
+        if row["low_at"] is not None and row["high_at"] is not None and row["given_from"] == row["place_from"] and (
+                row["lines"] == row["place_to"] - row["place_from"]):
+            alarms = list(c.execute(select(EVENTS.c.digest).where(
+                EVENTS.c.tenant == tenant, EVENTS.c.endpoint_key == row["endpoint_key"], EVENTS.c.alarm == 1,
+                EVENTS.c.received > row["low_at"], EVENTS.c.received < row["high_at"])
+                .limit(COLLECT_LINES_MOST + 1)).scalars())
+            if len(alarms) > COLLECT_LINES_MOST:
+                out.append({"word": "alarms unchecked"})
+            else:
+                missing = sum(1 for d in alarms if d not in kept)
+                if missing:
+                    out.append({"word": "alarm missing", "count": missing})
+        return out
+
+    def _collect_end(self, c, tenant, row, at, said_, who, said, name, kind="collection ended", judged=False):
+        """Decision 13: a collection ended with one state - given whole, given in part, not given - its words each of
+        its own, never empty, and its proof (decision 7); its line of the record (counts and digests, never a line's
+        content) in the same write. Returns the row as ended."""
+        words_ = [dict(w) for w in row["said"]] + [dict(w) for w in said_]
+        if judged and row["place_from"] is None and not any(w["word"] == "clock" for w in words_):
+            words_.append({"word": "clock"})
+        if row["backlog_lines"]:
+            words_.append({"word": "backlog", "count": row["backlog_lines"]})
+        proof = NOT_PROVED
+        if judged and row["given_from"] is not None:
+            if row["given_from"] + row["lines"] + row["digests"] == row["place_to"]:
+                proof = (NOT_PROVED if row["mark_fold"] is None or row["fold"] is None else
+                         PROVED if row["fold"] == row["mark_fold"] else NOT_AGREE)
+            if proof == NOT_PROVED and not any(w["word"] == "digests" for w in words_):
+                words_.append({"word": "digests"})
+        if proof == NOT_AGREE:
+            words_.append({"word": "fold"})
+        if any(w["word"] == "alarm missing" for w in words_):
+            proof = NOT_AGREE
+        stopped = any(w["word"] in COLLECT_STOPPED for w in words_)
+        given = row["lines"] + row["backlog_lines"]
+        state = COLLECT_NONE if not given and (stopped or not judged) else COLLECT_PART if stopped else COLLECT_WHOLE
+        if judged and not row["lines"] and not stopped and not any(w["word"] == "empty" for w in words_):
+            words_.append({"word": "empty", "before": None, "after": None})
+        change = {"state": state, "said": json.dumps(words_, sort_keys=True), "proof": proof, "ended": at}
+        c.execute(update(COLLECTIONS).where(COLLECTIONS.c.tenant == tenant,
+                                            COLLECTIONS.c.case_number == row["case_number"],
+                                            COLLECTIONS.c.number == row["number"]).values(**change))
+        row = dict(row, **change)
+        row["said"] = words_
+        self._case_act(c, tenant, row["case_number"], who or row["asker"], said(kind, name, row), at, kind)
+        return row
+
+    @_written
+    def collections_due(self, tenant, at, said):
+        """Decision 5, the server's timer's: each of the tenant's collections in hand past its end (not begun within
+        COLLECT_BEGIN_HOURS, or begun and not ended within COLLECT_GIVE_HOURS) ended as not answered; at most BATCH at a
+        call. Returns how many."""
+        _tenant(tenant), _time(at, "at")
+        with self._write() as c:
+            self._lock(c, tenant)
+            rows = [self._collect_row(r) for r in c.execute(select(COLLECTIONS).where(
+                COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.state.in_(COLLECT_OPEN),
+                COLLECTIONS.c.ends < millis(at)).order_by(COLLECTIONS.c.ends).limit(BATCH))]
+            for row in rows:
+                name = c.execute(select(CASES.c.name).where(CASES.c.tenant == tenant,
+                                                            CASES.c.number == row["case_number"])).scalar()
+                self._collect_end(c, tenant, row, at, [{"word": "unanswered"}], None, said, name)
+            return len(rows)
+
+    @_guarded
+    def collections(self, tenant, number):
+        """Decision 1: the tenant's case's collections, each its request, state, words, counts and proof (never a
+        line) - at most COLLECTIONS_MOST; [] where the tenant holds no such case."""
+        _tenant(tenant), _case_number(number)
+        with self._read() as c:
+            return [self._collect_row(r) for r in c.execute(select(COLLECTIONS).where(
+                COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.case_number == number).order_by(COLLECTIONS.c.number)
+                .limit(COLLECTIONS_MOST))]
+
+    @_guarded
+    def collections_counted(self, tenant, numbers):
+        """ADR-0020 decision 6 (cases), ADR-0021 decision 2: of each of the tenant's cases named, its collections'
+        numbers, states and counts - never a line, nor a word of what was not given. {case: [...]}."""
+        _tenant(tenant)
+        numbers = [_case_number(n) for n in numbers][:BATCH_MOST]
+        out = {n: [] for n in numbers}
+        with self._read() as c:
+            for chunk in _chunks(numbers):
+                for r in c.execute(select(COLLECTIONS.c.case_number, COLLECTIONS.c.number, COLLECTIONS.c.state,
+                                          COLLECTIONS.c.lines, COLLECTIONS.c.backlog_lines, COLLECTIONS.c.size,
+                                          COLLECTIONS.c.proof).where(COLLECTIONS.c.tenant == tenant,
+                                                                     COLLECTIONS.c.case_number.in_(chunk))
+                                   .order_by(COLLECTIONS.c.case_number, COLLECTIONS.c.number)):
+                    out[r.case_number].append({"number": r.number, "state": r.state, "lines": r.lines,
+                                               "not_counted": r.backlog_lines, "bytes": r.size, "proof": r.proof})
+        return out
+
+    @_guarded
+    def collected(self, tenant, number, collection, after=None, limit=BATCH):
+        """Decisions 2, 18: a collection's lines, by place, after the place given, at most limit - each {place, line
+        (its bytes as given), digest, engine_time, kind, counted}; [] where the tenant's case holds none."""
+        _tenant(tenant), _case_number(number), _case_number(collection), _limit(limit), _seq(after, "after")
+        with self._read() as c:
+            rows = [dict(r._mapping) for r in c.execute(select(
+                COLLECTED.c.place, COLLECTED.c.line, COLLECTED.c.digest, COLLECTED.c.engine_time, COLLECTED.c.kind,
+                COLLECTED.c.counted).where(COLLECTED.c.tenant == tenant, COLLECTED.c.case_number == number,
+                                           COLLECTED.c.collection == collection,
+                                           *([COLLECTED.c.place > after] if after is not None else []))
+                .order_by(COLLECTED.c.place).limit(limit))]
+        for row in rows:
+            row["line"] = bytes(row["line"])
         return rows
 
     # accounts (ADR-0003 decision 4)
@@ -6171,7 +6873,7 @@ class Store:
             where.append(_past(keys, after))
         with self._read() as c:
             rows = [dict(row._mapping) for row in c.execute(select(t).where(*where).order_by(*keys).limit(limit))]
-        if table == "events":
+        if table in ("events", "collected"):
             for row in rows:
                 row["line"] = bytes(row["line"])
         return rows
@@ -6236,6 +6938,9 @@ class Store:
             if table == "read_tokens" and any(row["digest"] is not None or row["ended"] is None for row in rows):
                 raise StoreError("a reading token is carried ended and without its digest (ADR-0020 decision 19); "
                                  "nothing was put")
+            if table == "collections" and any(row["state"] in COLLECT_OPEN for row in rows):
+                raise StoreError("a collection in hand is carried ended by the copy, never waiting (ADR-0021 decision "
+                                 "16); nothing was put")
             if table == "output_form":   # ADR-0019: the record's mark at now too, and nothing waits to be told
                 top = c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0
                 rows = [dict(row, record_mark=top, told=None, told_seq=None) for row in rows]

@@ -2486,6 +2486,9 @@ def case_export_past(what, most):
                 "record. What can be done: close this case and make a new one from it - it carries the items alone, "
                 "not the notes nor the acts - or make a new case and add fewer kept lines to it from the timeline "
                 "and the search." % (most // (1024 * 1024)))
+    if what == "entries":   # ADR-0021: a case's collected lines are a file each
+        return ("Refused: the archive would hold more than %d files, its bound; nothing was given, and the refusal is "
+                "a line of the record." % most)
     return ("Refused: the archive was not made within %d seconds, its bound; nothing was given, and the refusal is a "
             "line of the record." % most)
 
@@ -2591,6 +2594,11 @@ ARCHIVE_FILES = (
     ("runs.jsonl", "each run's count, how many of its lines are held whole, and its chain value or that it is not "
                    "kept - as at the export: a run still sending counts more later, and a later export says more"),
     ("record.jsonl", "the administrators' record's lines of the case's acts, as kept"),
+    ("collections.jsonl", "where the case holds a collection (ADR-0021): each collection's request, its state, its "
+                          "proof and the words of what was not given"),
+    ("collected/N/", "each line a collection N gave, exactly as given, named by its place in the agent's run"),
+    ("collected/N/proof.jsonl", "the fold before its first line (the endpoint's word), the digests after its last, and "
+                                "the mark or snapshot the server folds to"),
     ("MANIFEST.sha256", "every other file with its SHA-256, in the form sha256sum -c reads, from inside this folder"))
 ARCHIVE_VERIFY = ("raqib2 verify ARCHIVE checks it offline, on the standard library alone (--file ENDPOINT FILE gives "
                   "an endpoint's own file, again for each of its files; --digest SHA256 the manifest's digest received "
@@ -2610,6 +2618,7 @@ def archive_about():
     out += ["", ARCHIVE_NOT_SIGNED, "", "A reader can check:"] + ["- " + said for said in ARCHIVE_CAN]
     out += ["", "A reader cannot check:"] + ["- " + said for said in ARCHIVE_CANNOT]
     out += ["", ARCHIVE_CHAIN_RULE, "", ARCHIVE_VERIFY, ""]
+    out += ["Collections (ADR-0021):"] + ["- " + said for said in COLLECT_ABOUT] + [""]
     return "\n".join(out)
 
 
@@ -2846,7 +2855,9 @@ RECORD_KINDS = (
                                                          "took the report ", "was refused a reading: ",
                                                          "was refused a timeline, a search or a case: ")),
     ("cases", ("made the case ", "added to the case ", "noted in the case ", "closed the case ", "exported the case ",
-               "was refused an export of the case ")),
+               "was refused an export of the case ",
+               "asked collection ", "the endpoint began to give collection ", "withdrew collection ",   # ADR-0021
+               "ended collection ")),
     ("the organisation's own time", ("the organisation's own time set: ",)),
     ("the installation's settings", ("the installation's settings", "a trust kept let go", "ALARM: ")),
     ("reading tokens and their readings", ("made the reading token ", "ended the reading token ",   # ADR-0020
@@ -3135,6 +3146,7 @@ def read_quiet_detail(name, since, hours):
 
 
 FINDING_KINDS["reading token tried"] = "a reading token tried with a secret not right"
+FINDING_KINDS["collection answer to no request"] = "a part of a collection that answered no request held"   # ADR-0021
 FINDING_KINDS["reader stopped reading"] = "a reader stopped reading"
 LOG_READ_FAULT = "the reading API: a fault of the kind %s; its detail is not logged"
 LOG_READ_UNRECORDED = "the reading API: a reading's line of the record could not be written (%s): refused"
@@ -3201,7 +3213,15 @@ READ_UNSAID = {
     "note": "no note",
     "refused": "not refused",
     "timer": "the server's timer judged through the span",
+    "jumps_not_judged": "every run's last time on this page is carried by its seal: none let go",   # ADR-0020 B-2
 }
+
+
+def read_jumps_dropped(count, most):
+    """ADR-0020 B-2 (Q-3): runs the timeline's seal let go past its bound - a jump across the page's edge is not judged
+    for them."""
+    return ("%d run(s) let go by the seal's bound of %d runs: a jump of their clock across this page's edge is NOT "
+            "judged for them" % (count, most))
 
 
 def read_jump_after(held):
@@ -3213,3 +3233,140 @@ def read_jump_after(held):
 def read_more_tokens(shown):
     """A-9 (F-10): the Settings page lists at most so many tokens."""
     return "More tokens are held than the %d listed here (live, or ended in the last 90 days)." % shown
+
+
+# ADR-0021 (P8.1): the collection on request. Decision 13: the fixed words of what was not given, each a value of its
+# own, never empty and never "nothing happened"; decision 7: a proof's three words; decision 8: what it does not prove
+COLLECT_BOUND_SAID = {"lines": "the collection's lines", "bytes": "the collection's bytes of lines",
+                      "digests": "the digests after the lines", "case": "the case's bytes (kept and collected lines "
+                      "together)", "part": "a part's bytes: a line longer than a part"}
+COLLECT_PROOF = {"proved": "proved - these are the lines the server counted at these places",
+                 "does not agree": "does not agree - these are not the lines the server counted at these places",
+                 "not proved": "not proved - no mark or snapshot was reached within the bound of digests, or the "
+                               "lines were not given whole"}
+COLLECT_RESIDUAL = (
+    "A proof says the lines are those the endpoint sent when they were counted - not that they are true.",
+    "An endpoint held by the one investigated, when the lines were written, gives a rightly chained record of what it "
+    "liked (T-5).",
+    "One held at the collection can refuse, say the file gone, or give lines not yet counted that prove nothing - each "
+    "said as such, never agreed.",
+    "A server that is taken can write any mark (T-9). The proof rests on SHA-256 and on a store not changed.")
+COLLECT_ABOUT = (
+    "A collection is the lines of the engine's events file one endpoint gave, over one span, for this case: the "
+    "endpoint's word, exactly as given.",
+    "Collected lines may hold paths that name people, and secrets the engine did not mask (O-7): nothing is masked.",
+    "The console folds from the value before through the lines and the digests after; equal to the server's value at "
+    "the mark: proved; not equal: does not agree; no mark or snapshot within the bound of digests: not proved.",
+    "Lines not counted when asked are given after the others and never proved.") + COLLECT_RESIDUAL
+COLLECT_STATE_SAID = {"waiting": "waiting: asked, not yet begun", "being given": "being given",
+                      "given whole": "given whole", "given in part": "given in part", "not given": "not given"}
+COLLECT_NOT_TAKING = "the endpoint's agent does not take collections"
+COLLECT_PERSON_TOLD = ("The person at the machine is told, before a line leaves: that the organisation collected this "
+                       "machine's watcher's lines, for which span, when asked and how many lines were given - for 30 "
+                       "days, whatever the policy shows; never the case, the reason or who asked.")
+COLLECT_ASK_SAID = ("Ask the endpoint for the lines of its engine's file over one span (at most 24 hours, ending no later "
+                    "than now, beginning no earlier than 30 days ago), for this case: an administrator's guarded act. "
+                    "The reason (8 to 500 characters) is kept as a note of the case; the record keeps its SHA-256 and "
+                    "length.")
+COLLECT_ASKED_DONE = "Asked: the collection waits for the endpoint's next beat."
+COLLECT_ASKED_ENDED = "Asked and ended at once: see its words below."
+COLLECT_WITHDRAWN_DONE = "Withdrawn."
+COLLECT_ENDED_ALREADY = "That collection has ended: nothing was withdrawn."
+COLLECT_NOT_HELD = "No such collection of this case."
+COLLECT_SPAN_WRONG = ("Refused: the span is its start and its end in the one written form (2026-11-28T10:00:00.000Z), at "
+                      "most 24 hours long, ending no later than now and beginning no earlier than 30 days ago; nothing "
+                      "was asked.")
+COLLECT_REASON_WRONG = ("Refused: the reason is 8 to 500 characters, no control but a tab and a line's end, nothing that "
+                        "reorders what is read; nothing was asked.")
+COLLECT_ENDPOINT_WRONG = "Refused: no endpoint of that name in the organisation; nothing was asked."
+COLLECT_LINES_TITLE = "Collected lines"
+COLLECT_LINES_SAID = ("The endpoint's word, exactly as given, shown as text: never followed or rendered. They may hold "
+                      "paths that name people and secrets the engine did not mask.")
+COLLECT_TITLE = "Collections"
+COLLECT_SPAN = "Span (server's time)"
+COLLECT_COUNTS = "Lines given / not counted when asked / bytes / digests after"
+COLLECT_PROOF_TITLE = "Proof"
+COLLECT_IN_HAND = "not yet judged: the collection is in hand"
+COLLECT_WITHDRAW_DO = "Withdraw this collection"
+COLLECT_PLACE = "Place"
+COLLECT_TIME = "Engine's time"
+COLLECT_KIND = "Kind"
+COLLECT_COUNTED = "Counted when asked"
+COLLECT_LINE = "The line, as text"
+COLLECT_NOT_READ = "not read"
+COLLECT_WAS_COUNTED = "counted"
+COLLECT_NOT_COUNTED = "not counted when asked: never proved"
+COLLECT_ASK = "Collect from an endpoint"
+COLLECT_SINCE = "From"
+COLLECT_UNTIL = "To"
+COLLECT_REASON = "Reason"
+COLLECT_ASK_DO = "Ask the endpoint"
+COLLECT_NONE_YET = "No collection."
+
+
+def collect_bound(what, most):
+    """Decision 5: an asking past a bound, refused whole, in words that name it."""
+    return "Refused: past the bound of %s (%d); nothing was asked." % (what, most)
+
+
+def collect_said(entry):
+    """Decision 13: one word of what was not given, from the store's value of it - fixed words, its numbers and times
+    alone (never a line's bytes)."""
+    word = entry.get("word")
+    if word == "older":
+        return "the span begins before the file's first line (its first line's time: %s)" % entry.get("first")
+    if word == "gaps":
+        return "a gap inside the span: %d of the server's own gap findings of this endpoint fall in it" % entry["count"]
+    if word == "holes":
+        return "a gap inside the span: %d of the engine's holes are among the lines" % entry["count"]
+    if word == "silence":
+        return ("a silence inside the span: no engine heartbeat for longer than two of its beats, %d time(s); the "
+                "first from %s to %s" % (entry["count"], entry["from"], entry["to"]))
+    if word == "prev":
+        return "%d line(s) whose prev does not follow the line before it of its run" % entry["count"]
+    if word == "cut":
+        return "cut at a bound: %s" % COLLECT_BOUND_SAID.get(entry.get("bound"), "not named")
+    if word == "backlog":
+        return "%d line(s) not counted when asked: given after the others, never proved" % entry["count"]
+    if word == "file":
+        return "the file not there or not readable: %s" % entry.get("how")
+    if word == "refused":
+        return "refused by the agent: %s" % entry.get("refused")
+    if word == "empty":
+        return "no line in the span, and these were seen around it: the line before at %s, the line after at %s" % (
+            entry.get("before") or "none", entry.get("after") or "none")
+    if word in ("alarm missing",):
+        return "%d alarm line(s) the server holds of these places are not among the lines given" % entry["count"]
+    return COLLECT_FIXED[word]
+
+
+COLLECT_FIXED = {
+    "fold": "a fold that does not agree: these are not the lines the server counted at these places",
+    "clock": "chosen by the endpoint's clock: no mark of the server reaches the span's start",
+    "run": "the run asked is not the run the agent reads now",
+    "withdrawn": "withdrawn",
+    "closed": "the case closed",
+    "unanswered": "not answered by its end",
+    "not taking": COLLECT_NOT_TAKING,
+    "no run": "the endpoint has sent no line of the engine's file: there is no run to collect from",
+    "digests": "not proved: no mark or snapshot within the bound of digests, or the lines not given whole",
+    "alarms unchecked": "the alarm lines the server holds of these places were not checked: more than the bound",
+    "copy": "ended by a copy of the store, not answered"}
+
+
+def record_collection(kind, name, row):
+    """Decision 4: a collection's line of the record - who (the line's own), the case, the endpoint, the span, the
+    bounds and the reason's SHA-256 and length at the asking; counts and digests at its answer and its end - never a
+    line's content, never the reason's text."""
+    head = "collection %d of the case %d (%s), of the endpoint %s, over %s to %s" % (
+        row["number"], row["case_number"], name, row["endpoint"], row["since"], row["until"])
+    if kind == "collection asked":
+        return ("asked %s; within %d lines, %d bytes of lines, %d digests after; the reason's SHA-256 %s, %d "
+                "characters (its text the case's note %d)" % (head, row["bounds"]["lines"], row["bounds"]["bytes"],
+                                                              row["bounds"]["digests"], row["reason_digest"],
+                                                              row["reason_size"], row.get("note", 0)))
+    if kind == "collection answered":
+        return "the endpoint began to give %s" % head
+    return "%s %s: %s; %d lines, %d bytes, %d not counted when asked, %d digests after; the fold %s; its proof: %s" % (
+        "withdrew" if kind == "collection withdrawn" else "ended", head, row["state"], row["lines"], row["size"],
+        row["backlog_lines"], row["digests"], row["fold"] or "none", row["proof"] or "none")

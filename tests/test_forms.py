@@ -612,7 +612,7 @@ def test_the_tenth_form_keeps_an_output_held_before_in_the_present_form_its_reco
         a = filled(s, tmp_path)
         tenant = a["tenant"]
     fx.older(url, 9)
-    assert fx.moved(url) == [(9, 10, None), (10, 11, None)]
+    assert fx.moved(url) == [(9, 10, None), (10, 11, None), (11, 12, None)]
     with store.open(url) as s:
         row = s.output(tenant)
         assert (row["form"], row["kind"], row["path"], row["told"]) == ("raqib2", "collector", None, None)
@@ -838,7 +838,7 @@ def test_a_moved_tenth_form_is_the_same_as_a_fresh_one(url, tmp_path):
             engine.dispose()
     fresh = shape()
     fx.older(url, 9)
-    assert fx.moved(url) == [(9, 10, None), (10, 11, None)] and shape() == fresh
+    assert fx.moved(url) == [(9, 10, None), (10, 11, None), (11, 12, None)] and shape() == fresh
 
 
 def test_every_kind_of_the_engine_s_contract_has_its_cef_name_and_no_kind_stops_an_output(url, tmp_path,

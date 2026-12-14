@@ -560,6 +560,124 @@ bounds): the export's time and bytes, in docs/review/2026-12-08-P5.2-questions.m
 unzip; other databases; a case over millions of rows. Later: the agent's run kept with each line; an export by an API
 token; a second administrator for the heaviest exports.
 
+## The collection on request (ADR-0021, P8.1)
+
+What a collection is: one request, of one endpoint of the organisation, for one open case, for the lines of the engine's
+events file over one span. It reads that one file, which the agent already reads, and nothing else - never a path the
+server names, never another file, the inventory, memory or a process. Nothing on the endpoint is stopped, changed, run
+or isolated (D-1). What it is not: a response action, a live shell, a standing stream of every line, a collection
+across many endpoints in one act, or a collection by a reading token. It is a stated exception to D-12 (the server keeps
+the alarms alone), the commander's to overrule: collected lines live only inside their case, in a table of their own -
+never among the kept lines - so the timeline, the search, the reports, the output and the reading API never read them
+(a test holds each of those reads byte for byte the same before and after a collection is held); the reading API's
+`cases` gives a collection's number, state and counts, never a line. They go when the case's data goes: retention is
+not built, and until it is they stay.
+
+Who asks: an administrator alone, from the case's page, by a guarded act (the password again, and the code where the
+second factor is on): the endpoint by its name, the span (its start and its end in the one written form, by the
+server's time) and a reason of 8 to 500 characters. An analyst works the case and asks an administrator; an auditor, a
+reading token and a provider's operator not entered as the customer's administrator ask none. There is no second
+administrator's approval - an organisation of one administrator must be able to collect: the guarded act, the record's
+line and the telling of the person stand in its place. The asking writes, in one transaction, the request, the reason
+as a note of the case (never changed) and one line of the administrators' record - who, the case, the endpoint, the
+span, the bounds and the reason's SHA-256 and length, never its text; nothing reaches the endpoint before it commits,
+and where the line cannot be written the asking is refused. Withdrawing (an administrator's, not guarded: it weakens
+nothing), the endpoint's first answer and the end each write one line of counts and digests, never a line's content.
+Closing the case ends what it holds in hand.
+
+How it travels: the endpoint learns of a request only in the answer to its beat, and only where its beat said
+`collects: 1` - the endpoint's service alone says it, where its road to the person stands; `raqib2 agent run` alone
+never says it and is never asked. The agent judges the request whole (one not of its form is refused in a fixed word),
+takes the smaller of each bound and its own, and gives in `POST /api/v1/collected`, on the same server, wire and
+credential as its lines: a pass sends its lines first and then one part at most. No new port is opened and no new
+destination called; the capture path makes no call. A part is taken only where it answers a request of that
+credential's organisation, made for its endpoint, in hand, before its end, the next part in its order; anything else
+gets one answer (404, "no such collection") and is a finding of the server's own for that endpoint ("collection answer
+to no request", an alarm), at most 100 an hour, past which one line counts the rest.
+
+The person is told, before a line leaves: the state's answer on the road of ADR-0015 carries for 30 days one fixed line
+- that the organisation collected this machine's watcher's lines, for which span, when asked and how many lines were
+given - and each person the service answers gets it with their notices (`raqib2 status` says it; kept running, it hands
+it to the system's notifier). A policy that shows no notices does not silence it. It never says the case, the reason or
+who asked. Where the road does not stand nothing is given.
+
+Where a span falls: the store keeps, for each agent's run, a mark of its fold at every 4096th line it counts and at the
+first line it counts in each clock hour - a value, never a line. At the asking the span is turned into places of the
+endpoint's present run between two marks (the latest before its start; the earliest at or after its end, or the run's
+count at the asking). Where no mark reaches its start - lines counted before the twelfth form - the endpoint chooses
+the places by each line's own time, said "chosen by the endpoint's clock". Lines not counted when asked are given after
+the others where their own time falls in the span, said apart, and never proved.
+
+What proves the lines: the agent gives the fold of its run before the first line given (its own word) and the digests
+of the lines after the last one given up to the mark; the console folds from that value through the lines and the
+digests and compares with the server's value at the mark: "proved - these are the lines the server counted at these
+places", "does not agree", or "not proved" (no mark within the bound of digests). The engine's own prev is checked line
+by line, and each alarm line the server holds of those places must be among them. What it does not prove, said on the
+page and in the archive: the lines are those the endpoint sent when they were counted - not that they are true; an
+endpoint held by the one investigated when the lines were written gives a rightly chained record of what it liked
+(T-5); one held at the collection can refuse, say the file gone, or give lines not yet counted that prove nothing; a
+server that is taken can write any mark (T-9). The proof rests on SHA-256 and on a store not changed.
+
+Silence is an alarm: a collection ends given whole, given in part or not given, and each of these is a word of its own,
+never empty: the span older than the file holds (its first line's time), a gap inside the span (the server's own gap
+findings of the endpoint in it, and the engine's holes among the lines), a silence of the engine's heartbeat past two
+of its beats, a line whose prev does not follow, a fold that does not agree, a cut at a bound (named), not counted when
+asked, chosen by the endpoint's clock, the run asked not the one the agent reads now, the file not there or not
+readable, refused by the agent (its word), withdrawn, the case closed, not answered by its end, the endpoint's agent
+does not take collections; an empty span given whole says the times of the lines seen around it. An older agent never
+says `collects`: the asking says so at once and nothing waits; an agent that stops saying it ends what waits; a new
+agent with an older server is never asked.
+
+Secrets (O-7 open, the careful side): nothing is masked on the endpoint - a masked line would not fold. A collected line
+is shown on its case's page alone, as text with each byte past printable ASCII escaped, never followed or rendered,
+paged at 200, to the roles that read the case. No log, error, record line or finding holds a line's bytes. The export
+carries each line exactly as given (`collected/N/PLACE.line`), each collection's request and words
+(`collections.jsonl`) and its proof (`collected/N/proof.jsonl`: the value before, each line's digest, the digests after
+and the mark), all under the manifest; ABOUT.txt says that collected lines are the endpoint's word and may hold paths
+that name people and secrets the engine did not mask. `raqib2 verify` folds each collection offline and says proved,
+does not agree or not proved, by the console's words. An archive holds at most 50,000 files: a case whose collected
+lines pass it is refused in words.
+
+The store is of its twelfth form: the tables of collections, collected lines, runs' marks and what an endpoint said of
+collections, keyed tenant first; moved to by `raqib2 server upgrade-store` alone (marks begin at the move). A copy
+carries them whole; a collection still in hand arrives ended by the copy, not answered.
+
+#### A collection's bounds
+
+| bound | value | what it bounds |
+|---|---|---|
+| `COLLECT_SPAN_HOURS` | 24 | a span's hours at most |
+| `COLLECT_BACK_DAYS` | 30 | the days before the asking a span may begin, at most |
+| `COLLECT_LINES_MOST` | 20,000 | a collection's lines |
+| `COLLECT_BYTES_MOST` | 8,388,608 | a collection's bytes of lines |
+| `COLLECT_DIGESTS_MOST` | 100,000 | the digests after a collection's lines, for its proof |
+| `COLLECTIONS_MOST` | 20 | a case's collections |
+| `CASE_BYTES_MOST` | 50,331,648 | a case's bytes, of kept and collected lines together |
+| `COLLECT_ENDPOINT_MOST` | 2 | collections waiting of one endpoint: one in hand, one more |
+| `COLLECT_TENANT_MOST` | 20 | collections waiting of one organisation |
+| `COLLECT_A_DAY` | 50 | collections asked by one organisation in any 24 hours |
+| `COLLECT_BEGIN_HOURS` | 72 | the hours an endpoint has to begin to answer |
+| `COLLECT_GIVE_HOURS` | 1 | the hours from a collection's first part to its last |
+| `COLLECT_PART_LINES` | 500 | a part's lines |
+| `COLLECT_PART_BYTES` | 1,048,576 | a part's bytes of lines |
+| `COLLECT_PART_DIGESTS` | 10,000 | a part's digests |
+| `COLLECT_REASON_LEAST` | 8 | a reason's characters at least |
+| `COLLECT_REASON_MOST` | 500 | a reason's characters at most |
+| `COLLECT_STRAY_AN_HOUR` | 100 | an endpoint's answers to no request written in an hour |
+| `MARK_EVERY` | 4,096 | the lines of a run between two of its marks, at most (and one each clock hour) |
+
+The bounds are chosen, not measured, the narrow side; each is named once in the code (the store's one list), and this
+table is held to that list by a test. Measured (P8.1, in process): the whole road on SQLite and PostgreSQL - asked,
+recorded, answered in the beat, given in parts, held, proved, exported, verified - each refusal and each word above,
+two organisations alike; finding a place by folding an engine's file of a million lines from its start, 12.4 s
+(329,555,519 bytes, SQLite's machine); the taking-in of a line counted, 2.70 ms without marks and 3.17 ms with them on
+SQLite, 3.63 ms and 4.61 ms on PostgreSQL (3000 lines); an export of a case at its bound of bytes with six collections
+(2880 collected lines, 46,080,000 bytes), 0.23 s on SQLite and 0.49 s on PostgreSQL, an archive of 47,619,547 bytes
+(tests/measure_collect.py). Not measured, and said: any of it on Windows - the same code is the agent's and the
+service's there, the road to the person the pipe, and GitHub's runners are not running (ADR-0015 D-0); a real machine
+with a person at it; a file of many days; a fleet asking at its bounds; a proxy before the console. Later: masking
+(O-7), signing each request (O-11), retention, a bound on the engine's events file on the endpoint.
+
 ## General reports, with statistics; an organisation's own time (ADR-0018, D-14, D-21, D-22, P6.1)
 
 The Reports page holds six reports, fixed: the fleet's sight; alarms kept by rule, by level, by technique as declared
@@ -680,7 +798,7 @@ same calls.
 | `findings` | order, kind, endpoint, at, alarm, blind | since, until, endpoint, kind | yes |
 | `endpoints` | name, group, heard, state, blind, engine, policy | endpoint | no |
 | `timeline` | source, at | endpoint, since, until | no |
-| `cases` | number, name, state, made, maker, closed, closer, lines, findings, runs, notes | state | yes |
+| `cases` | number, name, state, made, maker, closed, closer, lines, findings, runs, notes, collections | state | yes |
 | `reports` | report, zone, week_begins, grain, first, last, span, said, sight, timer, tables | report, grain, first, last | no |
 
 Every field's type, every filter's form and every word a value not held is given by are the code's own lists
@@ -715,6 +833,7 @@ Every field's type, every filter's form and every word a value not held is given
 | `name` | text |
 | `not_read` | list of words, or a word |
 | `notes` | whole number; one case by its number: list of {n, at, who, text} |
+| `collections` | list of {number, state, lines, not_counted, bytes, proof} |
 | `number` | whole number |
 | `order` | whole number |
 | `policy` | {state, in_force, held} |
@@ -775,6 +894,7 @@ Every field's type, every filter's form and every word a value not held is given
 | `note` | no note |
 | `refused` | not refused |
 | `timer` | the server's timer judged through the span |
+| `jumps_not_judged` | every run's last time on this page is carried by its seal: none let go |
 
 A value not held is its field's own word, never null, nought or empty; an empty list stays a list and says none by
 itself (a line all of whose five things were read has `not_read` [], a span with no blind time has `blind` []).

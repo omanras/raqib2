@@ -672,7 +672,8 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     # ours: nothing of the engine or of the server
     ours = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
             and (n.module or "").startswith("raqib")]
-    assert ours == [("raqib2", ["winlist", "winnet"])]   # and the reading of Windows' adapters (ADR-0010 dec. 7)
+    assert ours == [("raqib2", ["collection", "winlist", "winnet"])]   # Windows' adapters (ADR-0010 dec. 7);
+    #                                                                     ADR-0021: the collection's own, of stdlib
     others = []
     for name in ("winlist.py", "winnet.py"):
         with open(os.path.join(ROOT, "raqib2", name), encoding="ascii") as handle:

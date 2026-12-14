@@ -733,8 +733,8 @@ def test_the_eleventh_form_moved_from_the_tenth_equals_one_made_fresh(url):
     assert "raqib2_read_tokens" in fresh and "raqib2_read_hours" in fresh
     fx.older(url, 10)
     assert "raqib2_read_tokens" not in schema_of(url) and store.form_of(url) == 10
-    assert fx.moved(url) == [(10, 11, None)]
-    assert schema_of(url) == fresh and store.form_of(url) == store.VERSION == 11
+    assert fx.moved(url) == [(10, 11, None), (11, 12, None)]
+    assert schema_of(url) == fresh and store.form_of(url) == store.VERSION == 12
 
 
 # --- decision 20: README held to the code --------------------------------------------------------------------------
@@ -1224,6 +1224,35 @@ def test_a_jump_of_the_endpoint_s_clock_across_a_page_s_edge_is_judged(url, tmp_
             rows += page["rows"]
         (first,) = [r for r in rows if r["source"] == "line" and r["summary"] == "first"]
         assert first["jump"] == words.read_jump_after(at)   # across the edge: said on the older line
+    finally:
+        s.close()
+
+
+def test_a_seal_that_lets_runs_go_says_a_jump_across_the_edge_was_not_judged_for_them(url, tmp_path, clock,
+                                                                                       monkeypatch):
+    """ADR-0020 B-2 (Q-3): where a timeline's seal let runs go past its bound, the answer says by a value of its own that
+    a jump across the page's edge was not judged for them; else its own word."""
+    s, a, _b = two(url)
+    try:
+        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        at = web.now()
+        s.endpoint_heard(a, ENDPOINT, fx.ENGINE_VERSION, "p", [], at)
+        for run, summary in (("run-a", "a first"), ("run-b", "b first"), ("run-a", "a second")):
+            path = tmp_path / ("%s.jsonl" % run)
+            got = fx.engine_lines(path, run, "h.example", 60.0, [
+                ("finding", at, {"summary": summary, "path": "/srv/a", "rule": "JUMP-RULE"})])
+            s.take(a, ENDPOINT, got[-1], at)
+        token, _id = made_token(s, a)
+        monkeypatch.setattr(reading, "PAGE", 1)
+        monkeypatch.setattr(reading, "JUMPS_MOST", 1)
+        said = []
+        page = asked(c, token, "timeline", {"endpoint": ENDPOINT}).json()
+        said.append(page["jumps_not_judged"])
+        while page["next"] != words.READ_UNSAID["next"]:
+            page = asked(c, token, "timeline", {"endpoint": ENDPOINT, "next": page["next"]}).json()
+            said.append(page["jumps_not_judged"])
+        assert words.read_jumps_dropped(1, 1) in said and said[0] == words.READ_UNSAID["jumps_not_judged"]
+        assert said[-1] == words.READ_UNSAID["jumps_not_judged"]   # the last page carries no seal
     finally:
         s.close()
 

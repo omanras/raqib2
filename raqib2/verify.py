@@ -41,7 +41,8 @@ AGREES, DOES_NOT, UNREADABLE, AGREES_ALONE = 0, 1, 2, 3
 WORDS = {AGREES: "AGREES", DOES_NOT: "DOES NOT AGREE", UNREADABLE: "CANNOT BE READ",
          AGREES_ALONE: "AGREES WITH ITSELF (no digest given)"}
 ARCHIVE_MOST = 64 * 1024 * 1024   # the console's bound of an archive (raqib2.server.case.ARCHIVE_MOST)
-ENTRIES_MOST = 2000 + 16          # its lines' files at most, and the files beside them
+ENTRIES_MOST = 50000              # the console's bound of an archive's files (raqib2.server.case.ENTRIES_MOST):
+#                                   its lines' files and the files beside them, and its collections' (ADR-0021)
 LINE_MOST = 16 * 1024 * 1024      # an endpoint's file's line, read at most
 FILES_MOST = 64                   # the endpoint's files given at most
 FIRST = "first"                   # the engine's prev of a run's first line, and a chain value before its first line
@@ -49,7 +50,8 @@ MANIFEST = "MANIFEST.sha256"
 FORM = ("ABOUT.txt", "case.json", "export.json", "lines.jsonl", "findings.jsonl", "runs.jsonl", "record.jsonl",
         MANIFEST)                 # A-2: the files of the form: one missing is cannot be read
 ROOT = re.compile(r"raqib2-case-[1-9][0-9]{0,18}\Z")
-NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?\Z")
+NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?\Z|collected/[1-9][0-9]{0,4}/[A-Za-z0-9._-]+\Z")   # ADR-0021
+PROVED, NOT_AGREE, NOT_PROVED = "proved", "does not agree", "not proved"   # ADR-0021 decision 7: the console's words
 LISTED = re.compile(r"([0-9a-f]{64})  (.+)\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 LINE_FILE = "lines/%020d.line"
@@ -323,9 +325,72 @@ def _verify(z, entries, root, files, expected, report):
     _findings(data, export, report)
     _record(data, report)
     _runs(data, files, report)
+    _collections(data, report)
     report.not_made.append("each finding's %s, which its chained line does not hold" % " and ".join(NOT_COVERED))
     if isinstance(export.get("findings_chain"), dict) and "check" in export["findings_chain"]:
         report.not_made.append("the store's own check written in export.json: the server's word of itself")
+
+
+def folded(raw):
+    """ADR-0021 decision 7: the digest a run's fold took of a line given, as the agent sends it: a quiet line's (one of
+    the engine's run, of a quiet kind, no alarm, a prev of the chain's shape) of its bytes without a carriage return
+    before its end; any other's of its bytes."""
+    try:
+        text = bare(raw).decode("ascii")
+        obj = json.loads(text) if text and "\n" not in text else None
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        obj = None
+    watch = obj.get("watch") if isinstance(obj, dict) else None
+    quiet = isinstance(watch, dict) and all(
+        isinstance(p, str) and 0 < len(p.encode("utf-8", "surrogatepass")) <= 200 and not any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in p) for p in (watch.get("host"), watch.get("run"))) and (
+        obj.get("kind") in ("tree", "note", "watch", "heartbeat") and obj.get("alarm") is not True and isinstance(
+            obj.get("prev"), str) and (obj["prev"] == FIRST or HEX.match(obj["prev"])))
+    return digest(bare(raw)) if quiet else digest(raw)
+
+
+def _collections(data, report):
+    """ADR-0021 decision 17: each collection folded offline - from the value before, through the lines counted when
+    asked (each its file's bytes, its digest against them), through the digests after - to the mark or snapshot it
+    names: proved, does not agree, or not proved, by the console's words; set against the console's own word."""
+    if "collections.jsonl" not in data:
+        return
+    for row in rows_of(data["collections.jsonl"], "collections.jsonl"):
+        n, folder = row.get("number"), row.get("folder")
+        proof = rows_of(data.get("%sproof.jsonl" % folder), "%sproof.jsonl" % folder) if isinstance(
+            folder, str) else []
+        heads = [r for r in proof if r.get("kind") == "head"]
+        if len(heads) != 1:
+            report.wrong("collection %s: its proof holds no head" % n)
+            continue
+        head = heads[0]
+        value, count, word = head.get("before"), 0, NOT_PROVED
+        lines = sorted([r for r in proof if r.get("kind") == "line"], key=lambda r: r.get("place", -1))
+        for line in lines:
+            raw = data.get(line.get("file"))
+            if raw is None or digest(raw) != line.get("digest"):
+                report.wrong("collection %s: the line at place %s is not the one its proof names" % (
+                    n, line.get("place")))
+                raw = None
+            if line.get("counted") and value is not None:
+                value = chain_value(value, folded(raw)) if raw is not None else None
+                count += 1
+        for after in [r for r in proof if r.get("kind") == "after"]:
+            if value is not None and isinstance(after.get("digest"), str) and HEX.match(after["digest"]):
+                value, count = chain_value(value, after["digest"]), count + 1
+        mark = head.get("mark") if isinstance(head.get("mark"), dict) else {}
+        if value is not None and head.get("given_from") is not None and head["given_from"] + count == mark.get(
+                "count") and mark.get("fold") is not None:
+            word = PROVED if value == mark["fold"] else NOT_AGREE
+        report.told("collection %s: %s" % (n, {PROVED: "proved - these are the lines the server counted at these "
+                                                       "places", NOT_AGREE: "does not agree", NOT_PROVED: "not proved"}[
+            word]))
+        if row.get("proof") is not None and word != row["proof"] and not (
+                word == PROVED and row["proof"] == NOT_AGREE and "alarm missing" in [
+                    w.get("word") for w in row.get("said") or [] if isinstance(w, dict)]):
+            report.wrong("collection %s: folded here %s, and the console said %s" % (n, word, row["proof"]))
+    report.not_made.append("whether collected lines are true: a collection proves the lines are those the endpoint "
+                           "sent when they were counted, and lines not counted when asked prove nothing")
 
 
 def _lines(data, report):

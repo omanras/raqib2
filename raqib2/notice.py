@@ -58,6 +58,7 @@ gives no tray the command goes on without one and says so. On Linux there is no 
 serves the desktops, and that is said.
 """
 
+import calendar
 import collections
 import glob
 import importlib.util
@@ -78,6 +79,7 @@ LEVELS = ("all", "high", "none")
 DEFAULT = {"level": "all", "places_always": True}
 PLACE_RULES = ("PROTECTED-PATH", "PROTECTED-PATH-UNPLACED")   # a reach of a protected place
 NOT_SHOWN = "what is found on this machine is not shown here"   # decision 5: the one fixed line
+COLLECTED_MOST, COLLECTED_DAYS = 20, 30   # ADR-0021 decision 9: the collections told, kept, and for how many days
 PLACE_UNREAD = "a place whose label could not be believed"
 # decision 3: a place's label, at the end of the engine's own sentence of a reach (a label holds no quote mark)
 PLACE_SAID = re.compile(r'in the protected place "([^"\x00-\x1f\x7f]{1,80})" \((?:file|folder|file or folder)\) '
@@ -293,6 +295,7 @@ class Maker:
         self.owners, self.owners_run, self.owners_key = {}, None, None
         self.catalog = titles
         self.fault = None
+        self.collected = []   # ADR-0021 decision 9: the collections the person is told of, as the agent keeps them
 
     def titles(self, added):
         if self.catalog is None:
@@ -483,12 +486,47 @@ class Maker:
             if left > 0:
                 self.let_go[caller] = left
 
+    def collected_told(self, entry):
+        """ADR-0021 decision 9: a collection told, before its lines leave - kept in place of one of its id."""
+        with self.lock:
+            self.collected = [e for e in self.collected if e.get("id") != entry.get("id")][-(COLLECTED_MOST - 1):] + [
+                dict(entry)]
+
+    def collections_set(self, entries):
+        """ADR-0021 decision 9: the collections told, as the agent's state keeps them (its counts grow as parts are
+        taken); an entry not of its form is passed over."""
+        kept = [dict(e) for e in entries if isinstance(e, dict) and all(
+            isinstance(e.get(k), str) and printable(e[k], 32) for k in ("id", "since", "until", "asked", "at"))
+            and isinstance(e.get("lines"), int) and not isinstance(e.get("lines"), bool)][-COLLECTED_MOST:]
+        with self.lock:
+            held = {e["id"]: e for e in kept}
+            for e in self.collected:   # one told in this pass, not yet in the state, stays
+                held.setdefault(e.get("id"), e)
+            self.collected = list(held.values())[-COLLECTED_MOST:]
+
+    def collected_lines(self):
+        """ADR-0021 decision 9: the fixed lines of the collections of the last COLLECTED_DAYS days (its `at` by this
+        machine's clock) - to anyone who asks, whatever the policy shows."""
+        lines, now = [], self.now()
+        for e in self.collected:
+            at = parse_time(e.get("at"))
+            if at is not None and at >= now - COLLECTED_DAYS * 86400:
+                lines.append("COLLECTED: the organisation collected this machine's watcher's lines from %s to %s, "
+                             "asked at %s: %d lines given%s" % (printable(e["since"], 32), printable(e["until"], 32),
+                                                                 printable(e["asked"], 32), e["lines"], "" if e.get(
+                                                                     "done") else " (being given)"))
+        return lines
+
     def answer(self, caller, request, setting, facts):
         """The answer to one request of the fixed list, for the caller (its owner as the system said it, or None):
         a dict, never holding another person's notice. A count let go is kept until told() (G-4)."""
         with self.lock:
             out = {"v": 1, "answer": request[0], "service": "runs", "since": self.since, "looked": self.looked,
                    "watch": facts.get("watch")}
+        collected = self.collected_lines()   # ADR-0021 decision 9: told whatever the policy shows
+        with self.lock:
+            if collected:
+                out["collected"] = collected
             if shows_none(setting):
                 out["not_shown"] = NOT_SHOWN
                 return out
@@ -1255,10 +1293,13 @@ def keep_upto(since, number, home=None):
 
 
 def state_lines(got):
-    """The state, in words."""
+    """The state, in words; ADR-0021 decision 9: and the collections of this machine's watcher's lines, each its
+    fixed line, whatever the policy shows."""
     lines = ["the service runs since %s; it last looked at %s; the engine's watch: %s" % (
         printable(got.get("since"), 32) or "?", printable(got.get("looked"), 32) or "not yet",
         printable(got.get("watch"), 32) or "not said")]
+    for line in collected_of(got):
+        lines.append(line)
     if got.get("not_shown"):
         lines.append(printable(got["not_shown"], 120))
     else:
@@ -1267,6 +1308,22 @@ def state_lines(got):
         lines.append("shown here: %s%s" % (level, "; a reach of a protected place always" if got.get(
             "places_always") else ""))
     return lines
+
+
+def collected_of(got):
+    """ADR-0021 decision 9: the collection lines an answer carries, each bounded and printable."""
+    said = got.get("collected") if isinstance(got, dict) else None
+    return [printable(line, 400) for line in said[:COLLECTED_MOST] if printable(line, 400)] if isinstance(
+        said, list) else []
+
+
+def parse_time(text):
+    """A time of the one written form, in seconds since 1970 (None where it is not of it)."""
+    try:
+        return calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")) if isinstance(text, str) and len(
+            text) == 24 and text.endswith("Z") else None
+    except ValueError:
+        return None
 
 
 def notice_line(notice):
@@ -1395,6 +1452,7 @@ class App:
         self.icon = icon   # C-4: a maker of the icon (on_action, menu, tip); the engine's tray where None
         self.view = ("looking", ("looking",), ())   # C-4: (kind, the state's lines, the last notices), read by the icon
         self.told = 0
+        self.collected_seen, self.collected_new = set(), []   # ADR-0021: collection lines said
 
     def say(self, text):
         if self.said is not None:   # D-3: no console - its own file, the last lines alone
@@ -1444,8 +1502,11 @@ class App:
         for notice in notices:
             self.say(notice_line(notice))
         self.told += len(notices)   # C-4: what the icon shows, one tuple replaced whole (its thread reads it)
+        fresh = [line for line in collected_of(state) if line not in self.collected_seen]   # ADR-0021 decision 9
+        self.collected_seen.update(fresh)
+        self.collected_new = fresh
         if state.get("not_shown"):   # D-6: under none the menu holds the one fixed line alone, whatever it held
-            self.view = ("none", (NOT_SHOWN,), ())
+            self.view = ("none", (NOT_SHOWN,) + tuple(collected_of(state)), ())   # ADR-0021: and what was collected
         else:
             self.view = ("answered", tuple(lines), (self.view[2] + tuple(notice_line(n) for n in notices))[
                 -ICON_NOTICES:])
@@ -1503,6 +1564,10 @@ class App:
                 for notice in notices:
                     if notifier is not None:
                         self.handed(notifier, notice)
+                for line in self.collected_new:   # ADR-0021 decision 9: a notice of a collection, to each person
+                    if notifier is not None and notifier.notify("COLLECTED", line[:200], self.mono(),
+                                                                limit_id="collected %s" % line[:120]) != "sent":
+                        self.say("a collection's notice was not shown by the system's notifier")
                 if notifier is not None:   # P4.5b (A-2): what the notifier folded, handed on in its time
                     for event, count, status in notifier.tick(self.mono()) or ():
                         if status != "sent":

@@ -277,3 +277,62 @@ def test_as_root_p46_after_every_end_of_the_watch_its_group_is_looked_at_and_wha
     finally:
         if s.child is not None:
             s.end_child()
+
+
+def test_as_root_a_collection_is_told_on_the_socket_before_its_first_part_leaves_whatever_the_policy(tmp_path,
+                                                                                                    monkeypatch):
+    """ADR-0021 decision 9: the service and its socket - the state's fixed line and the notice of a collection, to
+    callers of other numbers, under a policy that shows none, before the first part of it leaves; never its case, its
+    reason or who asked."""
+    assert os.geteuid() == 0
+    import server_fixtures as fx
+    import test_collect as collect
+    import test_ingest as ingest
+    from raqib2 import agent, service
+    from raqib2.server import web
+    monkeypatch.setitem(web.SCRYPT, "n", 16)
+    clock = ingest.Clock()
+    monkeypatch.setattr(web, "now", clock)
+    monkeypatch.setattr(agent, "now", clock.seconds)
+    monkeypatch.setattr(agent, "sleep", clock.sleep)
+    base = tempfile.mkdtemp()
+    os.chmod(base, 0o755)
+    try:
+        code = os.path.join(base, "code")
+        os.mkdir(code)
+        os.chmod(code, 0o755)
+        shutil.copy(notice.__file__, os.path.join(code, "notice.py"))
+        os.chmod(os.path.join(code, "notice.py"), 0o644)
+        s, tenant, application, c, one, events = collect.road(fx.sqlite_url(tmp_path), tmp_path, clock)
+        collect.two_hours(one, events, clock, [])
+        reason = "a reason no person at the machine reads"
+        assert collect.ask(c, "alpha-laptop.example", "2026-11-28T10:00:00.000Z", "2026-11-28T10:59:59.000Z",
+                           reason=reason).status_code == 200
+        folder = os.path.join(base, "run")
+        sup = service.Supervisor(one.home, road=folder)
+        monkeypatch.setattr(sup, "setting_now", lambda: {"level": "none", "places_always": False})
+        sup.road_look()
+        heard = []
+        try:
+            assert sup.road_stands()
+
+            def tell(entry):
+                told = sup.collection_tell(entry)
+                heard.append((len([x for x in one.transport.said if x[0] == "collected"]),
+                              ask_as(ALICE, code, folder, "state")["answer"],
+                              ask_as(BOB, code, folder, "notices 0")["answer"]))
+                return told
+            clock.t += 61
+            assert one.step(said={"collects": 1}, tell=tell) == ("sent", 0)
+        finally:
+            sup.road_close()
+        ((parts_before, state, notices),) = heard
+        assert parts_before == 0 and [x[0] for x in one.transport.said].count("collected") == 1
+        for got in (state, notices):
+            assert got["not_shown"] == notice.NOT_SHOWN and got["collected"] == [
+                "COLLECTED: the organisation collected this machine's watcher's lines from 2026-11-28T10:00:00.000Z "
+                "to 2026-11-28T10:59:59.000Z, asked at 2026-11-28T12:00:00.000Z: 0 lines given (being given)"]
+            assert reason not in json.dumps(got) and "a case" not in json.dumps(got) and "alpha-admin" not in (
+                json.dumps(got))
+    finally:
+        shutil.rmtree(base, ignore_errors=True)

@@ -253,6 +253,7 @@ class Api:
                 Route("/api/v1/lines", self.route(self.lines), methods=["POST"]),
                 Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST + IDENTITY_BYTES), methods=["POST"]),
                 Route("/api/v1/policy", self.route(self.policy_of, most=SMALL_MOST), methods=["POST"]),   # ADR-0012
+                Route("/api/v1/collected", self.route(self.collected), methods=["POST"]),   # ADR-0021 decision 11
                 Route("/api/v1/bundle", self.fetched(self.bundle_of), methods=["GET"]),
                 Route(machine.SCRIPT_PATH + "{key}", self.fetched(self.script_of), methods=["GET"])]
 
@@ -529,6 +530,13 @@ class Api:
         except store.Conflict:
             return answer(429, seconds=1)
         more_ = {"identity": kept} if kept else {}
+        try:   # ADR-0021 decisions 10, 14: what it says of collections kept; a request in hand to a beat that collects
+            held = self.store.collection_heard(seat.tenant, seat.endpoint, given.get("collects") == 1, at,
+                                               words.record_collection)
+        except store.Conflict:
+            return answer(429, seconds=1)
+        if held is not None and given.get("collects") == 1:
+            more_["collect"] = request_of(held)
         if takes:   # ADR-0012 decision 7: the word of its group's policy, to an agent that takes policies alone; A-6:
             state = self.store.endpoint_policy(seat.tenant, seat.endpoint)   # its own group read alone, and a group
             if state is not None and state["kept"]:                          # not kept gives it none
@@ -553,6 +561,26 @@ class Api:
         if row is None or row["word"] != asked:
             return answer(404, policy=state["word"])
         return answer(200, "policy", policy=row["word"], document=row["document"])
+
+    # ADR-0021 decisions 11, 12: a part of a collection, on the road the lines go
+
+    def collected(self, request, given, seat):
+        """POST /api/v1/collected {id, part, kind, place or places, lines or digests, before, last, said}: one part of
+        a collection, taken by the store only where it answers a request of this credential's tenant, made for its
+        endpoint, in hand, before its end, the next part in its order. Anything else gets the one answer (404, the
+        same words, after the same calls) and is a finding of the server's own for that endpoint, bounded; no error
+        names a tenant, an id or a value sent, and nothing of a line is logged (rule 11)."""
+        part = part_of(given)
+        if part is None:
+            return answer(400)
+        try:
+            got = self.store.collection_part(seat.tenant, seat.endpoint, given["id"], given["part"], part, web.now(),
+                                             words.record_collection)
+        except store.Conflict:
+            return answer(429, seconds=1)
+        if got is None:
+            return answer(404, COLLECT_NONE)
+        return answer(200, "collected", ended=got["ended"])
 
     # ADR-0007 decision 4, A-6 and A-7: the endpoint's bundle and the script, to a good token alone
 
@@ -726,6 +754,102 @@ def notices_of(given):
                 road=road)
 
 
+COLLECT_NONE = "no such collection"   # ADR-0021 decision 12: the one answer to a part that answers no request held
+PART_KINDS = {"lines": 0, "digests": 1, "not counted": 2, "end": 3}   # decision 6: a part's kinds, in their order
+# decision 13: what the endpoint may say at a collection's end - its words, each judged, never a line's bytes
+PART_SAID = {"older": {"first"}, "empty": {"before", "after"}, "cut": {"bound"}, "digests": set(), "file": {"how"},
+             "run": set(), "refused": {"refused"}, "clock": set()}
+FILE_HOW = ("not there", "not readable")
+SAID_MOST = 16
+
+
+def request_of(row):
+    """Decision 10: a collection in hand as a beat's answer carries it - its id, the run, the places (from None: the
+    endpoint's to choose by each line's time), the span, whether lines not counted when asked are asked too, the
+    bounds, the part the server takes next, its end, and when it was asked (the person is told it)."""
+    return {"id": row["id"], "run": row["run"], "from": row["place_from"], "to": row["place_to"],
+            "since": row["since"], "until": row["until"], "backlog": bool(row["backlog"]), "most": row["bounds"],
+            "part": row["parts"] + 1, "ends": store._instant_text(row["ends"]), "asked": row["asked"]}
+
+
+def part_of(given):
+    """Decisions 11, 12: a part judged whole before the store is asked - its fields, each of its form and bound (at
+    most store.COLLECT_PART_LINES lines of store.COLLECT_PART_BYTES bytes, or store.COLLECT_PART_DIGESTS digests); the
+    endpoint's words of its end, each one of PART_SAID with its own values. Returns the part as the store takes it,
+    or None."""
+    if not isinstance(given, dict) or not {"id", "part", "kind"} <= set(given) <= {
+            "id", "part", "kind", "place", "places", "lines", "digests", "before", "said"}:
+        return None
+    if not isinstance(given["id"], str) or not store.READ_ID.match(given["id"]) or count_of(given["part"], 1) is None:
+        return None
+    kind = PART_KINDS.get(given["kind"]) if isinstance(given["kind"], str) else None
+    if kind is None or (kind == 3) != ("said" in given) or (kind == 3 and set(given) != {"id", "part", "kind",
+                                                                                          "said"}):
+        return None
+    out = {"kind": kind, "lines": [], "digests": []}
+    if kind == 3:
+        pass
+    elif kind in (0, 2):
+        lines = given.get("lines", [])
+        if not isinstance(lines, list) or len(lines) > store.COLLECT_PART_LINES or "digests" in given:
+            return None
+        size = 0
+        for entry in lines:
+            try:
+                raw = base64.b64decode(entry.encode("ascii"), validate=True) if isinstance(entry, str) else None
+            except (ValueError, binascii.Error, UnicodeEncodeError):
+                raw = None
+            if raw is None:
+                return None
+            size += len(raw)
+            out["lines"].append(raw)
+        if size > store.COLLECT_PART_BYTES:
+            return None
+    else:
+        digests = given.get("digests", [])
+        if not isinstance(digests, list) or len(digests) > store.COLLECT_PART_DIGESTS or "lines" in given or not all(
+                isinstance(d, str) and SHA256.match(d) for d in digests):
+            return None
+        out["digests"] = list(digests)
+    if kind == 3:
+        pass
+    elif kind == 2:
+        places = given.get("places")
+        if not isinstance(places, list) or len(places) != len(out["lines"]) or "place" in given or not all(
+                count_of(p) is not None for p in places) or any(a >= b for a, b in zip(places, places[1:])):
+            return None
+        out["places"] = places
+    else:
+        if count_of(given.get("place")) is None or "places" in given:
+            return None
+        out["place"] = given["place"]
+    before = given.get("before")
+    if before is not None and not (isinstance(before, str) and (before == store.CHAIN_FIRST or SHA256.match(before))):
+        return None
+    out["before"] = before
+    said = given.get("said", [])
+    if not isinstance(said, list) or len(said) > SAID_MOST:
+        return None
+    out["said"] = []
+    for entry in said:
+        word = entry.get("word") if isinstance(entry, dict) else None
+        if word not in PART_SAID or set(entry) != PART_SAID[word] | {"word"}:
+            return None
+        for key in PART_SAID[word]:
+            value = entry[key]
+            if key in ("first", "before", "after"):
+                if not (value is None and key != "first") and not (isinstance(value, str) and web.time_param(value)):
+                    return None
+            elif key == "bound" and value not in ("lines", "bytes", "digests", "part"):
+                return None
+            elif key == "how" and value not in FILE_HOW:
+                return None
+            elif key == "refused" and value not in wire.COLLECT_REFUSALS:
+                return None
+        out["said"].append(dict(entry))
+    return out
+
+
 def origin_of(text):
     """A-4: the address the console heard an endpoint from: an address with no zone, or said as not one."""
     return address_of(text) or words.NOT_AN_ADDRESS
@@ -785,6 +909,11 @@ class Timer:
                     written += done
                     if done < store.BATCH:
                         break
+                try:   # ADR-0021 decision 5: collections past their end, ended as not answered
+                    self.store.collections_due(tenant, at, words.record_collection)
+                except store.StoreError as exc:
+                    self.faults += 1
+                    LOG.error(words.LOG_TIMER, type(exc).__name__)
                 try:   # ADR-0020 decisions 5, 15 (rule 4), A-6: tokens past their end, readers that stopped, hours over
                     self.store.read_tokens_due(tenant, at, lambda name, id, ends, hours: (
                         words.READ_SERVER, words.record_read_by_date(name, id, ends, hours)), words.read_quiet_detail,

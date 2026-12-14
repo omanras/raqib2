@@ -1209,6 +1209,21 @@ class Supervisor:
         return ("the road to the person: %d caller(s) ended by a fault of the service's own since its start (the last: "
                 "%s)" % (counts["fault"], kind))
 
+    def road_stands(self):
+        """ADR-0021 decision 10: whether the road to the person stands now - opened, and not failed."""
+        return self.road is not None and self.road.failed is None
+
+    def collection_tell(self, entry):
+        """ADR-0021 decision 9: the person told, before a line of a collection leaves - the state's fixed line for 30
+        days and a notice of the same to each person the service answers, whatever the policy shows; never the case,
+        the reason or who asked. False where the road does not stand: then nothing is given."""
+        if not self.road_stands():
+            return False
+        self.maker.collected_told(entry)
+        self.say("the person at the machine is told: the organisation collects this machine's watcher's lines from "
+                 "%s to %s (asked at %s)" % (entry["since"], entry["until"], entry["asked"]))
+        return True
+
     def notices_said(self):
         """Decision 7: what the beat carries of the notices - counts alone, since the service's start."""
         return self.maker.counted()
@@ -1740,6 +1755,8 @@ class Supervisor:
         blind = self.blind_now()
         own = (self.own_blind() + list(self.blind), self.unread_now)
         said_now = self.policy_said()
+        self.maker.collections_set(a.state.get("told") or [])   # ADR-0021 decision 9: what the person is told, kept
+        collects = self.road_stands() and last is None   # decision 10: said only where the road to the person stands
         if own != self.blind_said or said_now != self.policy_said_last or self.force_beat:
             a.state["beat_at"] = 0   # C-5: what the service says, or what cannot be read, changed: said in this pass;
         deadline = self.mono() + PASS_MOST   # ADR-0012: so is what it says of its policy, and a policy taken or refused
@@ -1756,7 +1773,10 @@ class Supervisor:
             said, asked = a.step(self.beat_now(), self.word_held(), blind, batches=BATCHES, before=before,
                                  said=dict(said_now, notices=self.notices_said(),   # ADR-0015 decision 7
                                            **({"road": self.road_counted()} if self.road_where else {}),   # A-4
-                                           **({"watch_counts": counts} if counts else {})))   # D-8, D-13
+                                           **({"watch_counts": counts} if counts else {}),   # D-8, D-13
+                                           **({"collects": 1} if collects else {})),   # ADR-0021 decision 10
+                                 tell=self.collection_tell if collects else None)
+            self.maker.collections_set(a.state.get("told") or [])
         except agent.Withdrawn:
             self.note(agent.NOT_ENROLLED)
             self.send_at = self.mono() + UNENROLLED_LOOK

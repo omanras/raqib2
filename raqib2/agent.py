@@ -55,6 +55,10 @@ where it names none: keep what is held). A request may be bounded in its answer'
 most and seconds: the policy's document). The policy held and the endpoint's own record (POLICY_HELD, POLICY_RECORD)
 are private files of the home, judged at every load as its others; raqib2/policy.py and raqib2/service.py take it.
 
+ADR-0021 (P8.1): an agent whose service said `collects` (raqib2/service.py, where its road to the person stands) reads a
+collection's request in its beat's answer and gives one part of it a pass after its lines, in POST /api/v1/collected
+(raqib2/collection.py); `agent run` alone never says it and is never asked.
+
 `raqib2 agent status` says, from the state file alone: enrolled to which server and as what name, last sent, the
 server's last answer, lines waiting, the engine's file, the last fault. A credential withdrawn is "not enrolled
 any more". now() is the one function that reads a clock, and sleep() the one that waits: tests replace both, and
@@ -85,7 +89,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from raqib2 import winlist, winnet
+from raqib2 import collection, winlist, winnet
 
 API = "/api/v1/"
 STATE, CREDENTIAL, SERVICE = "state.json", "credential", "service.json"   # SERVICE: the endpoint's service's
@@ -957,6 +961,9 @@ def fitted(body, digest):
     return body
 
 
+COLLECT_REFUSALS = collection.REFUSALS   # ADR-0021 decision 10: the agent's fixed words of a refusal (the API's list)
+COLLECT_PART_DIGESTS = 10000   # ADR-0021: the agent's own bound of the digests one part carries
+COLLECT_SKIP = 20000           # ADR-0021: the lines one pass looks at for lines not counted when asked, at most
 UNSAID = object()   # Agent.answered: no beat was answered in this pass
 POLICY_WORD = re.compile(r"(none|p[1-9][0-9]{0,17}-[0-9a-f]{12})\Z")   # ADR-0012 decision 3: a word a beat names
 
@@ -1334,6 +1341,8 @@ class Agent:
         status, got = self.send("beat", body, credential)
         if status != 200 or got.get("word") != "heard":
             raise Fault("the server answered the beat %d %s" % (status, got.get("word", "with no word")))
+        if body.get("collects") == 1:   # ADR-0021 decision 10: read only by an agent that said it collects
+            self.collect_taken(got.get("collect"))
         named = got.get("policy")
         self.answered = named if isinstance(named, str) and POLICY_WORD.match(named) else None
         self.state["identity_kept"] = digest if got.get("identity") == "kept" else None
@@ -1344,7 +1353,239 @@ class Agent:
         self.state["waiting"], self.state["more"], self.state["beat_at"] = waiting, more, now()
         self.state["file_said"] = self.state.get("file")
 
-    def step(self, beat=BEAT, policy="none", blind=(), batches=10000, before=None, said=None):
+    # ADR-0021: the collection on request - the endpoint's service alone (`agent run` never says collects)
+
+    @staticmethod
+    def collect_digest(raw):
+        """Decision 7: the digest the run's fold took of a line - what this agent sends in its place, or its bytes'."""
+        entry = digest_entry(raw)
+        return entry["sha256"] if entry is not None else hashlib.sha256(raw).hexdigest()
+
+    def collect_taken(self, request):
+        """Decision 10: the request a beat's answer carried - judged whole; one not of its form refused whole, in a
+        fixed word (where its id can be answered). None: the server holds none in hand for it now, and one held here
+        ended there (withdrawn, its case closed, its end passed): let go, said in the state."""
+        held = self.state.get("collect")
+        if request is None:
+            if held:
+                self.collect_done(held, "a collection ended at the server: let go")
+            return
+        if held and isinstance(request, dict) and request.get("id") == held["id"]:
+            return
+        if held:
+            self.collect_done(held, "a collection ended at the server, another asked: let go")
+        got = collection.judged(request)
+        if got is None:
+            rid, part = (request.get("id"), request.get("part")) if isinstance(request, dict) else (None, None)
+            if isinstance(rid, str) and collection.ID.match(rid) and isinstance(part, int) and not isinstance(
+                    part, bool) and 1 <= part <= collection.BIG:
+                self.state["collect"] = {"id": rid, "stage": "end", "part": part - 1, "request": None,
+                                         "said": [{"word": "refused", "refused": collection.REFUSED_FORM}],
+                                         "found": {}, "given": 0, "backlog": 0}
+            self.state["collect_said"] = "a collection asked was not of its form: refused, %s" % written(now())
+            return
+        self.state["collect"] = {"id": got["id"], "request": got, "stage": "begin", "part": got["part"] - 1,
+                                 "said": [], "found": {}, "given": 0, "backlog": 0}
+
+    def collect_done(self, held, why=None):
+        self.state["collect"] = None
+        for entry in self.state.get("told", []):
+            if entry.get("id") == held["id"]:
+                entry["done"] = True
+        self.state["collect_said"] = "%s, %s" % (why or "a collection given", written(now()))
+
+    def collect_begin(self, handle, k, tell):
+        """Decisions 1, 6, 9: the places the request names, found in the one file this agent reads - of the run it
+        reads now, or not given - the fold before the first, and the person told before any line leaves; the places
+        chosen by each line's own time where the request names none."""
+        r = k["request"]
+
+        def ended(word):
+            k.update(stage="end", said=k["said"] + [word])
+
+        if handle is None:
+            return ended({"word": "file", "how": "not there" if str(self.state.get("file") or "").startswith(
+                "not there") else "not readable"})
+        if (self.state.get("cursor") or {}).get("run") != r["run"]:
+            return ended({"word": "run"})
+        most = dict(r["most"], part_lines=min(r["most"]["part_lines"], LINES_MOST),
+                    part_bytes=min(r["most"]["part_bytes"], LINE_MOST),
+                    part_digests=min(r["most"]["part_digests"], COLLECT_PART_DIGESTS))
+        reader = collection.Lines(handle, 0, self.collect_digest, LINE_MOST)
+        value, place, offset, a, clock = FIRST, 0, 0, r["from"], r["from"] is None
+        found = {"first": None, "before": None, "after": None}
+        fold_a, offset_a, last_in, last_time = (FIRST, 0, None, None) if a == 0 else (None, None, None, None)
+        while place < r["to"]:
+            got = reader.next()
+            if got is None:
+                break
+            raw, digest, _size, after = got
+            t = collection.time_of(raw) if raw is not None else None
+            if place == 0:
+                found["first"] = t
+            if clock and a is None and t is not None and t >= r["since"]:
+                a, fold_a, offset_a, found["before"], found["after"] = place, value, offset, last_time, t
+            if clock and a is not None and t is not None and t <= r["until"]:
+                last_in = place
+            value, place, offset = collection.fold(value, digest), place + 1, after
+            last_time = t if t is not None else last_time
+            if not clock and place == a:
+                fold_a, offset_a, found["before"] = value, offset, last_time
+        if place < r["to"]:   # the file holds fewer lines than the server counted of this run: not the run asked
+            return ended({"word": "run"})
+        if clock and a is None:
+            a, fold_a, offset_a, found["before"] = r["to"], value, offset, last_time
+        b = (last_in + 1 if last_in is not None else a) if clock else r["to"]
+        if a == b and found["after"] is None:   # an empty span: the line after it, where there is one
+            peek = collection.Lines(handle, offset_a, self.collect_digest, LINE_MOST).next() if b == r["to"] else None
+            found["after"] = collection.time_of(peek[0]) if peek and peek[0] is not None else None
+        if b - a > most["lines"]:
+            b = a + most["lines"]
+            k["said"] = k["said"] + [{"word": "cut", "bound": "lines"}]
+        entry = {"id": k["id"], "since": r["since"], "until": r["until"], "asked": r["asked"], "lines": 0,
+                 "at": written(now()), "done": False}
+        if not tell(dict(entry)):   # decision 9: told before the lines leave, or nothing leaves
+            return ended({"word": "refused", "refused": collection.NOT_TOLD})
+        told = [e for e in self.state.get("told", []) if isinstance(e, dict) and e.get("id") != k["id"] and (
+            parse_written(e.get("at")) or 0) >= now() - collection.TOLD_DAYS * 86400]
+        self.state["told"] = (told + [entry])[-collection.TOLD_MOST:]
+        k.update(stage="lines", place=a, offset=offset_a, a=a, b=b, to=r["to"], before=fold_a, bytes=0, sent=False,
+                 most=most, found=found)
+
+    def collect_next(self, handle, k):
+        """Decisions 6, 7, 11: the next part - lines (at most a part's lines and bytes, within the collection's), then
+        the digests after them up to the mark, then lines not counted when asked whose time falls in the span, then its
+        end with its words. (part, what the state becomes once it is taken), or (None, None): nothing this pass."""
+        base = {"id": k["id"], "part": k["part"] + 1}
+        r, most = k["request"], k.get("most")
+        while True:
+            if k["stage"] == "lines":
+                if k["place"] < k["b"]:
+                    reader = collection.Lines(handle, k["offset"], self.collect_digest, LINE_MOST)
+                    lines, size, place, offset, cut = [], 0, k["place"], k["offset"], None
+                    while place < k["b"] and len(lines) < most["part_lines"]:
+                        got = reader.next()
+                        if got is None:
+                            cut = "run"
+                            break
+                        raw, _digest, length, after = got
+                        if raw is None or length > most["part_bytes"]:
+                            cut = "part"
+                            break
+                        if k["bytes"] + size + length > most["bytes"]:
+                            cut = "bytes"
+                            break
+                        if lines and size + length > most["part_bytes"]:
+                            break
+                        lines.append(raw)
+                        size, place, offset = size + length, place + 1, after
+                    new = {"place": place, "offset": offset, "bytes": k["bytes"] + size, "given": k["given"] +
+                           len(lines), "sent": True}
+                    if cut == "run":
+                        new.update(stage="end", said=k["said"] + [{"word": "run"}])
+                    elif cut:
+                        new.update(b=place, said=k["said"] + [{"word": "cut", "bound": cut}])
+                    if lines:
+                        part = dict(base, kind="lines", place=k["place"], lines=[collection.base64_of(x) for x in lines])
+                        if not k["sent"]:
+                            part["before"] = k["before"]
+                        return part, new
+                    k.update({key: v for key, v in new.items() if key not in ("sent",)})
+                    if k["stage"] == "end":
+                        continue
+                k["stage"] = "digests"
+            elif k["stage"] == "digests":
+                if k["to"] - k["b"] > most["digests"]:
+                    k.update(stage="backlog", said=k["said"] + [{"word": "digests"}])
+                    continue
+                if k["place"] < k["to"] or not k["sent"]:
+                    reader = collection.Lines(handle, k["offset"], self.collect_digest, LINE_MOST)
+                    digests, place, offset = [], k["place"], k["offset"]
+                    while place < k["to"] and len(digests) < most["part_digests"]:
+                        got = reader.next()
+                        if got is None:
+                            break
+                        digests.append(got[1])
+                        place, offset = place + 1, got[3]
+                    part = dict(base, kind="digests", place=k["place"], digests=digests)
+                    if not k["sent"]:
+                        part["before"] = k["before"]
+                    return part, {"place": place, "offset": offset, "sent": True}
+                k["stage"] = "backlog"
+            elif k["stage"] == "backlog":
+                room = (most["lines"] - k["given"] - k["backlog"], most["bytes"] - k["bytes"])
+                if not r["backlog"] or room[0] <= 0 or room[1] <= 0:
+                    k["stage"] = "end"
+                    continue
+                reader = collection.Lines(handle, k["offset"], self.collect_digest, LINE_MOST)
+                lines, places, size, place, offset, looked = [], [], 0, k["place"], k["offset"], 0
+                done = False
+                while len(lines) < min(most["part_lines"], room[0]) and looked < COLLECT_SKIP:
+                    got = reader.next()
+                    if got is None:
+                        done = True
+                        break
+                    raw, _digest, length, after = got
+                    looked += 1
+                    t = collection.time_of(raw) if raw is not None else None
+                    if place >= k["to"] and t is not None and r["since"] <= t <= r["until"]:
+                        if length > most["part_bytes"] or size + length > min(most["part_bytes"], room[1]):
+                            done = True
+                            break
+                        lines.append(raw)
+                        places.append(place)
+                        size += length
+                    place, offset = place + 1, after
+                new = {"place": place, "offset": offset, "bytes": k["bytes"] + size, "backlog": k["backlog"] +
+                       len(lines)}
+                if done:
+                    new["stage"] = "end"
+                if lines:
+                    return dict(base, kind="not counted", places=places,
+                                lines=[collection.base64_of(x) for x in lines]), new
+                k.update(new)
+                if not done:
+                    return None, None   # looked at its bound of lines this pass: on at the next
+            else:
+                found, r, said = k.get("found") or {}, k["request"], list(k["said"])
+                if r is not None and found.get("first") and r["since"] < found["first"]:
+                    said.append({"word": "older", "first": found["first"]})
+                if r is not None and k.get("sent") and not k["given"] and not k["backlog"] and not any(
+                        w["word"] in ("run", "file", "refused") for w in said):
+                    said.append({"word": "empty", "before": found.get("before"), "after": found.get("after")})
+                return dict(base, kind="end", said=said), {"stage": "done"}
+
+    def collect_part(self, handle, credential, tell):
+        """Decision 11: one part of the collection in hand at most, on the road the lines go (POST
+        /api/v1/collected), after the lines of the pass; begun with the person told (tell(entry): False where the
+        road to the person does not stand - then nothing is given)."""
+        k = self.state.get("collect")
+        if not k:
+            return
+        if k["stage"] == "begin":
+            self.collect_begin(handle, k, tell)
+        if k["stage"] != "end" and (handle is None or (self.state.get("cursor") or {}).get("run") != k["request"]["run"]):
+            k.update(stage="end", said=k["said"] + [{"word": "run"} if handle is not None else {
+                "word": "file", "how": "not readable"}])
+        part, new = self.collect_next(handle, k)
+        if part is None:
+            return
+        status, got = self.send("collected", part, credential)
+        if status == 200 and got.get("word") == "collected":
+            k.update(new)
+            k["part"] = part["part"]
+            for entry in self.state.get("told", []):
+                if entry.get("id") == k["id"]:
+                    entry["lines"] = k["given"] + k["backlog"]
+            if got.get("ended") or k["stage"] == "done":
+                self.collect_done(k)
+            return
+        if status == 404:
+            self.collect_done(k, "a part of a collection answered no request held at the server: let go")
+            return
+        raise Fault("the server answered a part of a collection %d %s" % (status, got.get("word", "with no word")))
+
+    def step(self, beat=BEAT, policy="none", blind=(), batches=10000, before=None, said=None, tell=None):
         """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch (at
         most batches of them, each after before() where it is given, which ends the pass by False), a beat where one
         is due (said: what the endpoint's service says of its policy, in each beat). Returns ("sent", 0), ("wait",
@@ -1366,6 +1607,8 @@ class Agent:
             if (now() >= self.state.get("beat_at", 0) + beat
                     or self.state.get("file") != self.state.get("file_said")):
                 self.send_beat(handle, credential, beat, policy, blind, said)
+            if tell is not None and self.state.get("collect") and (before is None or before()):
+                self.collect_part(handle, credential, tell)   # ADR-0021 decision 11: after the lines, one part
             self.state["fault"] = self.state.get("file")
             return "sent", 0
         except Unreachable as exc:

@@ -32,6 +32,7 @@ import zipfile
 from raqib2.server import store, words
 
 ARCHIVE_MOST = 64 * 1024 * 1024   # decision 5: an archive's bytes at most
+ENTRIES_MOST = 50000              # ADR-0021: an archive's files at most (a collected line is a file of its own)
 SECONDS_MOST = 120                # decision 5: its making's seconds at most
 EXPORTS_AT_ONCE = 2               # decision 5: archives made at once at most (the console's to hold)
 BATCH = 100                       # the rows of one read of the case's lines (each holds a line's bytes)
@@ -45,6 +46,8 @@ ABOUT, CASE, EXPORT, LINES, FINDINGS, CHAIN, RUNS, RECORD = (
     "record.jsonl")
 LINE_FILE = "lines/%020d.line"
 MANIFEST = "MANIFEST.sha256"
+COLLECTIONS, COLLECTED, COLLECTED_LINE, PROOF = (   # ADR-0021 decision 17: a collection's files
+    "collections.jsonl", "collected/%d/", "%020d.line", "proof.jsonl")
 DIFFER = (EXPORT, RECORD, MANIFEST)   # decision 4: the files two exports of one case may differ in
 ENTRY = 30 + 46                       # a stored entry's two headers, beside its name twice and its bytes
 END = 22                              # the archive's last record
@@ -106,6 +109,8 @@ class Making:
         self.size += ENTRY + 2 * len(name.encode("ascii")) + len(data)
         if self.size > self.most:
             raise Past("size", self.most)
+        if len(self.files) >= ENTRIES_MOST:
+            raise Past("entries", ENTRIES_MOST)
         self.files[name] = data
 
 
@@ -170,8 +175,11 @@ def made(s, tenant, number, who, at, clock=time.monotonic, most=None, seconds=No
     record = _parts(s, tenant, number, "record", BATCH_SMALL, making)
     making.put(RECORD, jsonl([{k: r[k] for k in RECORD_COLUMNS} for r in record]))
     notes = _parts(s, tenant, number, "notes", BATCH_SMALL, making)
+    collected = _collections(s, tenant, number, making)   # ADR-0021 decision 17
     counts = {"lines": len(lines), "findings": len(findings), "runs": len(runs),
               "size": sum(len(line["line"]) for line in lines), "notes": len(notes)}
+    if collected:
+        counts["collections"] = collected
     making.put(CASE, (canonical({
         "case": {k: case_[k] for k in ("number", "name", "state", "made", "maker", "closed", "closer", "source")},
         "counts": counts,
@@ -204,6 +212,49 @@ def made(s, tenant, number, who, at, clock=time.monotonic, most=None, seconds=No
     return {"data": data, "name": "raqib2-case-%d-export-%d.zip" % (number, export), "export": export,
             "manifest": sha256(manifest.encode("ascii")), "state": case_["state"], "counts": counts,
             "size": len(data)}
+
+
+def _collections(s, tenant, number, making):
+    """ADR-0021 decision 17: each collection of the case - its request and words (collections.jsonl), each line given
+    exactly as given (collected/N/PLACE.line), and its proof (collected/N/proof.jsonl): the value before, each line's
+    place, digest and whether it was counted when asked, the digests after, and the mark or snapshot it folds to.
+    Returns how many; none written where the case holds none."""
+    held = s.collections(tenant, number)
+    if not held:
+        return 0
+    rows = []
+    for k in held:
+        folder, given, after = COLLECTED % k["number"], [], None
+        while True:   # bounded reads, the time judged after each
+            got = s.collected(tenant, number, k["number"], after=after, limit=BATCH)
+            making.weigh(got)
+            making.within()
+            for line in got:
+                name = folder + COLLECTED_LINE % line["place"]
+                making.put(name, line["line"])
+                given.append({"kind": "line", "place": line["place"], "file": name, "digest": line["digest"],
+                              "folded": store.folded_digest(line["line"]), "counted": bool(line["counted"])})
+            if len(got) < BATCH:
+                break
+            after = got[-1]["place"]
+        head = {"kind": "head", "collection": k["number"], "given_from": k["given_from"], "before": k["before"],
+                "mark": {"count": k["place_to"], "fold": k["mark_fold"], "is": "a mark" if k["high_at"] else
+                         "the snapshot at the asking", "at": k["high_at"]},
+                "lines": k["lines"], "digests": k["digests"], "proof": k["proof"],
+                "rule": words.ARCHIVE_CHAIN_RULE}
+        after_ = [{"kind": "after", "digest": d} for d in k["after"].split("\n") if d]
+        making.put(folder + PROOF, jsonl([head] + given + after_))
+        rows.append({"number": k["number"], "endpoint": k["endpoint"], "asker": k["asker"], "asked": k["asked"],
+                     "since": k["since"], "until": k["until"], "bounds": k["bounds"],
+                     "reason_sha256": k["reason_digest"], "reason_characters": k["reason_size"], "run": k["run"],
+                     "snapshot": k["snapshot"], "snapshot_fold": k["snapshot_fold"], "place_from": k["place_from"],
+                     "place_to": k["place_to"], "state": k["state"], "said": k["said"],
+                     "said_words": [words.collect_said(w) for w in k["said"]], "proof": k["proof"],
+                     "proof_said": words.COLLECT_PROOF.get(k["proof"]), "lines": k["lines"],
+                     "not_counted": k["backlog_lines"], "bytes": k["size"], "digests": k["digests"],
+                     "begun": k["begun"], "ended": k["ended"], "folder": folder})
+    making.put(COLLECTIONS, jsonl(rows))
+    return len(held)
 
 
 def archived(root, files):

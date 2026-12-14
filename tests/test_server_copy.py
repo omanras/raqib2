@@ -47,6 +47,14 @@ def source(tmp_path, name="source.db"):
                    runs=[(filled[0]["endpoint"], "alpha-sending")])
         s.case_note(tenant, number, "alpha note", fx.at(49), who, lambda n, d: "alpha act noted")
         s.case_exported(tenant, number, 1, fx.at(49), who, "alpha act exported", "alpha exported", "a1" * 32, 99)
+        # ADR-0021 decision 16: a collection in hand, one part of it given - carried whole, and ended by the copy
+        said = lambda kind, name, row: "alpha act %s" % kind
+        s.collection_heard(tenant, filled[0]["endpoint"], True, fx.at(49), said)
+        s.collection_ask(tenant, number, filled[0]["endpoint"], fx.at(0), fx.at(30), fx.at(49), who,
+                         "alpha reason of a collection", "ab" * 16, said)
+        s.collection_part(tenant, filled[0]["endpoint"], "ab" * 16, 1, {"kind": 0, "place": 0, "before": "first",
+                                                                        "lines": [b"alpha collected line"]},
+                          fx.at(49), said)
         # ADR-0018 decisions 6 and 11: the organisation's own time and the provider's - carried whole
         s.tenant_time_set(tenant, "Asia/Muscat", 6, fx.at(50), (who, "alpha act time"))
         s.provider_time_set("Europe/London", 2, fx.at(50), "op", "provider time")
@@ -65,7 +73,7 @@ def source(tmp_path, name="source.db"):
 def held(at, tenants):
     with store.open_source(at) as s:
         got = {t: fx.everything(s, t) for t in tenants}   # the runs too (ADR-0009 C-1)
-        for table in ("outputs", "output_form", "read_tokens"):   # ADR-0019: its form's row; ADR-0020: tokens
+        for table in ("outputs", "output_form", "read_tokens", "collections"):   # ADR-0019, ADR-0020, ADR-0021
             at_ = store.ORDER.index(table)
             for t in tenants:   # ADR-0011 A-7: an output arrives off, its marks at the copy's now: held but for those
                 got[t]["rows"][at_] = copy._arrived(table, got[t]["rows"][at_])
@@ -90,13 +98,17 @@ NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code,
               "answered its true count, and no line counted is counted again")
 READ_ENDED = ("copy: every reading token is carried ended and without its digest (ADR-0020 decision 19): no token "
               "opens the copy, its name and id kept so that the record's lines still name it; a token is made anew there")
+COLLECTIONS_ENDED = ("copy: collections, their lines and the marks of runs' folds are carried whole; a collection "
+                     "still in hand arrives ended by the copy, not answered, so that two stores never take one answer "
+                     "(ADR-0021 decision 16)")
 AGREED = [
     NOT_COPIED,
     READ_ENDED,
+    COLLECTIONS_ENDED,
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
-    "record: 23 rows copied; the source holds 23, the target 23; every row compared whole: the same",
+    "record: 25 rows copied; the source holds 25, the target 25; every row compared whole: the same",
     "accounts: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "credentials: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "findings: 6 rows copied; the source holds 6, the target 6; every row compared whole: the same",
@@ -114,12 +126,16 @@ AGREED = [
     "event_fields: 14 rows copied; the source holds 14, the target 14; compared by count: the same",   # ADR-0016
     "cases: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0017
     "case_items: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
-    "case_notes: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
-    "case_acts: 4 rows copied; the source holds 4, the target 4; every row compared whole: the same",
+    "case_notes: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
+    "case_acts: 6 rows copied; the source holds 6, the target 6; every row compared whole: the same",
     "tenant_time: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0018
     "output_form: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",   # ADR-0019
     "read_tokens: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",   # ADR-0020
     "read_hours: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "run_marks: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",   # ADR-0021
+    "collects_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "collections: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
+    "collected: 1 rows copied; the source holds 1, the target 1; compared by count: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -155,10 +171,18 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
                         "notices_said, event_fields, cases, case_items, case_notes, case_acts, tenant_time, output_form, "
-                        "read_tokens, read_hours; "
+                        "read_tokens, read_hours, run_marks, collects_said, collections, collected; "
                         "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
+    with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:   # ADR-0021
+        (was,), (now_,) = f.collections(filled[0]["tenant"], 1), t.collections(filled[0]["tenant"], 1)
+        assert was["state"] == store.COLLECT_GIVING and was["proof"] is None
+        assert now_["state"] == store.COLLECT_PART and now_["said"] == [{"word": "copy"}] and (
+            now_["proof"] == store.NOT_PROVED and now_["ended"] is not None)
+        assert {k: v for k, v in now_.items() if k not in ("state", "said", "proof", "ended")} == {
+            k: v for k, v in was.items() if k not in ("state", "said", "proof", "ended")}
+        assert t.collected(filled[0]["tenant"], 1, 1) == f.collected(filled[0]["tenant"], 1, 1)
     with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t:   # ADR-0020 decision 19
         carried = t.copy_rows(filled[0]["tenant"], "read_tokens")
         assert len(carried) == 2 and all(r["digest"] is None and r["ended"] for r in carried)
@@ -283,8 +307,8 @@ def test_it_says_what_it_compared_and_no_tenant_s_data(tmp_path):
     at, filled = source(tmp_path)
     _code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     said = "\n".join(lines)
-    assert lines[2] == NOT_COPIED and lines[3] == READ_ENDED
-    assert [line.split(":")[0] for line in lines[4:4 + len(store.ORDER)]] == list(store.ORDER)
+    assert lines[2] == NOT_COPIED and lines[3] == READ_ENDED and lines[4] == COLLECTIONS_ENDED
+    assert [line.split(":")[0] for line in lines[5:5 + len(store.ORDER)]] == list(store.ORDER)
     assert [m for f in filled for m in fx.marks(f) if m in said] == []
     assert "sqlite:" not in said and str(tmp_path) not in said
 

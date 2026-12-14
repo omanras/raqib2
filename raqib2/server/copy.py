@@ -19,6 +19,8 @@ It serves the provider, not a tenant: what it says is counts and words, never a 
 never a URL (which may hold a password): only the kinds of the two databases.
 """
 
+import json
+
 from raqib2.server import store, web, words
 
 AGREE, DIFFER, REFUSED = 0, 1, 2
@@ -94,6 +96,8 @@ def _copy(source, target, say, batch):
         % ", ".join(store.NOT_COPIED))
     say("copy: every reading token is carried ended and without its digest (ADR-0020 decision 19): no token opens "
         "the copy, its name and id kept so that the record's lines still name it; a token is made anew there")
+    say("copy: collections, their lines and the marks of runs' folds are carried whole; a collection still in hand "
+        "arrives ended by the copy, not answered, so that two stores never take one answer (ADR-0021 decision 16)")
     at = web.now()
     tenants = source.provider_tenants()
     copied = {}
@@ -132,7 +136,12 @@ def _carried(table, row):
 
 def _ended(table, row, at):
     """ADR-0020 decision 19: a reading token arrives ended - at the copy's start where it was not - and without its
-    digest; no token opens a copy."""
+    digest; no token opens a copy. ADR-0021 decision 16: a collection in hand arrives ended by the copy, not answered,
+    so that two stores never take one answer."""
+    if table == "collections" and row["state"] in store.COLLECT_OPEN:
+        said = json.loads(row["said"]) + [{"word": "copy"}]
+        return dict(row, state=store.COLLECT_PART if row["lines"] or row["backlog_lines"] else store.COLLECT_NONE,
+                    said=json.dumps(said, sort_keys=True), proof=store.NOT_PROVED, ended=at)
     if table != "read_tokens":
         return row
     if row["ended"] is not None:
@@ -168,6 +177,8 @@ def _arrived(table, rows):
         return [{k: v for k, v in row.items() if k not in ("record_mark", "told", "told_seq")} for row in rows]
     if table == "read_tokens":   # ADR-0020 decision 19: ended, without its digest
         return [{k: v for k, v in row.items() if k not in ("digest", "ended", "ender", "end_how")} for row in rows]
+    if table == "collections":   # ADR-0021 decision 16: one in hand arrives ended by the copy
+        return [{k: v for k, v in row.items() if k not in ("state", "said", "proof", "ended")} for row in rows]
     if table != "outputs":
         return rows
     return [{k: v for k, v in row.items() if k not in store.OUTPUT_ARRIVES and not k.endswith("_mark")}
@@ -183,7 +194,8 @@ def _same_rows(source, target, tenant, table, batch):
         theirs = target.copy_rows(tenant, table, after=after, limit=batch)
         if _arrived(table, mine) != _arrived(table, theirs) or any(r.get("enabled") for r in (
                 theirs if table == "outputs" else [])) or any(r["digest"] is not None or r["ended"] is None for r in (
-                theirs if table == "read_tokens" else [])):
+                theirs if table == "read_tokens" else [])) or any(r["state"] in store.COLLECT_OPEN for r in (
+                theirs if table == "collections" else [])):
             return False
         if len(mine) < batch:
             return True

@@ -87,7 +87,8 @@ FIELDS = {
     "findings": ("order", "kind", "endpoint", "at", "alarm", "blind"),
     "endpoints": ("name", "group", "heard", "state", "blind", "engine", "policy"),
     "timeline": ("source", "at"),
-    "cases": ("number", "name", "state", "made", "maker", "closed", "closer", "lines", "findings", "runs", "notes"),
+    "cases": ("number", "name", "state", "made", "maker", "closed", "closer", "lines", "findings", "runs", "notes",
+              "collections"),   # ADR-0021 decision 2: a collection's number, state and counts - never a line
     "reports": ("report", "zone", "week_begins", "grain", "first", "last", "span", "said", "sight", "timer", "tables"),
 }
 TIMELINE_FIELDS = {   # decision 6 (e): a timeline's row by its source (ADR-0016 decision 2 and A-1), after FIELDS's
@@ -113,7 +114,8 @@ TYPES = {
     "lines": "whole number; one case by its number: list of order numbers",
     "findings": "whole number; one case by its number: list of order numbers",
     "runs": "whole number; one case by its number: list of {endpoint, run}",
-    "notes": "whole number; one case by its number: list of {n, at, who, text}"}
+    "notes": "whole number; one case by its number: list of {n, at, who, text}",
+    "collections": "list of {number, state, lines, not_counted, bytes, proof}"}
 FORMS = {
     "since": "a time of the one form, UTC; with until, or neither (the last day)",
     "until": "a time of the one form, UTC, not taken; with since, or neither",
@@ -261,11 +263,14 @@ def endpoint_fields(row, state, t):
                                                 "in_force": shown["word"], "held": shown["held"]}}
 
 
-def case_fields(row):
-    """Decision 6 (f): a case - its number, name, state, who and when made and closed, and its counts."""
+def case_fields(row, collections):
+    """Decision 6 (f): a case - its number, name, state, who and when made and closed, and its counts; ADR-0021
+    decision 2: and each of its collections' number, state and counts, never a line nor a word of what was not
+    given."""
     return {"number": row["number"], "name": row["name"], "state": row["state"], "made": row["made"],
             "maker": row["maker"], "closed": row["closed"], "closer": row["closer"],
-            "lines": row["lines"], "findings": row["findings"], "runs": row["runs"], "notes": row["notes"]}
+            "lines": row["lines"], "findings": row["findings"], "runs": row["runs"], "notes": row["notes"],
+            "collections": [dict(k) for k in collections]}
 
 
 # --- the app ---------------------------------------------------------------------------------------------------
@@ -483,7 +488,7 @@ class Reading:
         row = self.store.case(seat.tenant, number)
         if row is None:
             raise Refusal("not held")
-        out = case_fields(row)
+        out = case_fields(row, self.store.collections_counted(seat.tenant, [number])[number])
         for part in CASE_ITEMS:
             out[part] = self.case_items(seat, number, part)
         return {"kind": kind, "row": out}, 1 + sum(len(out[part]) for part in CASE_ITEMS)   # A-10: its items counted
@@ -681,8 +686,10 @@ class Reading:
         for run, r in oldest.items():
             carried.pop(run, None)
             carried[run] = r["engine_time"]
+        dropped = 0
         while len(carried) > JUMPS_MOST:
             del carried[next(iter(carried))]
+            dropped += 1
         rows = []
         for _t, source, r in page:
             if source == "lines":
@@ -704,6 +711,9 @@ class Reading:
                 if more else None,
                 "silent_as_it_began": {"since": before["heard"] or before["at"]} if before else None,
                 "bounded": words.read_timeline_more(PAGE) if more else words.READ_NOT_BOUNDED,
+                # ADR-0020 B-2 (Q-3): runs the seal let go past its bound - a jump across the edge not judged for them
+                "jumps_not_judged": words.read_jumps_dropped(dropped, JUMPS_MOST) if dropped and more else
+                words.READ_UNSAID["jumps_not_judged"],
                 "sight": self.sight(seat, since, until, at)}, len(rows)
 
     def list_cases(self, seat, values, at, query, stamp, where, since, until):
@@ -711,7 +721,8 @@ class Reading:
             raise Refusal("seal")
         held = self.store.cases(seat.tenant, before=where, limit=PAGE + 1, state=values.get("state"))
         more, held = len(held) > PAGE, held[:PAGE]
-        rows = [case_fields(r) for r in held]
+        counted = self.store.collections_counted(seat.tenant, [r["number"] for r in held])
+        rows = [case_fields(r, counted[r["number"]]) for r in held]
         return {"kind": "cases", "rows": rows,
                 "next": self.seal(seat, query, stamp, held[-1]["number"], "", "") if more else None}, len(
             rows)

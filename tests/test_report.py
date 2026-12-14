@@ -520,6 +520,10 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_read_hours": ("puller", "ab" * 16, [{"hour": "2026-12-01T00:00:00.000Z", "requests": 1, "rows": 2,
                                                  "refusals": 0}]),
     "record_provider_time": ({"zone": "UTC", "week": 0}, "UTC", 0),
+    # ADR-0021 decision 4: a collection's lines - at its end (its asking and its answer are held by tests/test_collect.py)
+    "record_collection": ("collection ended", "n", {"number": 1, "case_number": 3, "endpoint": "e", "since": "s",
+                                                    "until": "u", "state": "given whole", "lines": 1, "size": 2,
+                                                    "backlog_lines": 0, "digests": 0, "fold": None, "proof": None}),
 }
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
              "RECORD_KINDS", "RECORD_KIND_NAMES", "RECORD_OTHER"}   # the table itself

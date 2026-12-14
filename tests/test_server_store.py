@@ -116,7 +116,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 11   # 10: ADR-0019 decision 11; 11: ADR-0020 decision 19
+        assert s.version == store.VERSION == 12   # 10: ADR-0019 decision 11; 11: ADR-0020 decision 19; 12: ADR-0021
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -189,7 +189,7 @@ def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is
     assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
     said = capsys.readouterr().err
     assert store.form_of(url) == store.VERSION - 1
-    left = "raqib2_read_tokens" in fx.held_tables(url)   # the last step's own table (ADR-0020 decision 19)
+    left = "raqib2_collections" in fx.held_tables(url)   # the last step's own table (ADR-0021 decision 15)
     if store.kind(url) == "sqlite":
         assert left and "may have left tables or indexes it had made" in said   # as measured
     else:
@@ -696,7 +696,22 @@ def writers(r, tenant, filled, other):
         "read_token_failed": lambda: r.read_token_failed(tenant, "c7" * 16, fx.at(0), lambda n, i: "act"),
         "read_tokens_due": lambda: r.read_tokens_due(tenant, fx.at(0), lambda n, i, e, h: ("a", "b"),
                                                      lambda n, since, h: "c", lambda n, i, h: ("a", "d")),
+        # ADR-0021: a collection asked, withdrawn, a beat's word of it, a part, and the timer's ends
+        "collection_ask": lambda: r.collection_ask(tenant, 1, filled["endpoint"], fx.at(0), fx.at(1), fx.at(2),
+                                                   "admin", "a reason given", "c9" * 16, COLLECT_SAID),
+        "collection_withdraw": lambda: r.collection_withdraw(tenant, 1, 1, fx.at(0), "admin", COLLECT_SAID),
+        "collection_heard": lambda: r.collection_heard(tenant, filled["endpoint"], True, fx.at(0), COLLECT_SAID),
+        "collection_part": lambda: r.collection_part(tenant, filled["endpoint"], "c9" * 16, 1, PART, fx.at(0),
+                                                     COLLECT_SAID),
+        "collections_due": lambda: r.collections_due(tenant, fx.at(0), COLLECT_SAID),
     }
+
+
+def COLLECT_SAID(kind, name, row):   # ADR-0021: the words of a collection's line of the record, as a test gives them
+    return "%s %d" % (kind, row["number"])
+
+
+PART = {"kind": 0, "place": 0, "before": "first", "lines": [b"a line given"]}   # ADR-0021: a part, judged
 
 
 DOCUMENT = '{"added":[],"agent":{},"format":1,"overlay":{}}'   # ADR-0012: a policy's document, in its fixed order
@@ -1044,6 +1059,15 @@ WALK = {
     "finding_one": "the second's own finding of that number, or none",
     "findings_read": "the second's own findings alone",
     "blind_times": "the second's own absences alone",
+    # ADR-0021: collections - the first's endpoint, case and request, under the second, are not held
+    "collects_said": "the first's endpoint, by its name under the second, said nothing there",
+    "collection_ask": "the first's endpoint, asked under the second, is not held: nothing written",
+    "collection_withdraw": "the second's case holds no collection of that number",
+    "collection_heard": "the first's endpoint, by its name under the second, is not held",
+    "collection_part": "the first's endpoint is not held; the first's id under the second's own endpoint is a finding "
+                       "of the second's alone, and takes nothing",
+    "collections_due": "the second's own collections alone", "collections": "the second's own case's alone",
+    "collections_counted": "the second's own cases' alone", "collected": "the second's own collection's lines alone",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -1053,7 +1077,8 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "not_the_policys",   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
           "taken", "techniques_of",   # ADR-0016 decisions 1 and 6: what a line holds, read; no database
           "move", "form_of", "named",   # ADR-0017 A-1: the one road forward, the form read, the database named
-          "statistics"}   # ADR-0020 A-11: the database asked to read its statistics
+          "statistics",   # ADR-0020 A-11: the database asked to read its statistics
+          "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1126,6 +1151,13 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.case_exported(first, case_one, 1, fx.at(46), who, "alpha act exported", "alpha exported", "a1" * 32, 77)
         s.case_close(first, case_one, fx.at(46), who, "alpha act closed")
         s.case_anew(first, case_one, "alpha case anew", fx.at(46), who, lambda n: "alpha act anew")
+        # ADR-0021: the first's collection in its new case, one part of it given
+        s.collection_heard(first, a["endpoint"], True, fx.at(46), COLLECT_SAID)
+        asked = s.collection_ask(first, 2, a["endpoint"], fx.at(0), fx.at(45), fx.at(46), who,
+                                 "alpha reason of a collection", "a9" * 16, COLLECT_SAID)
+        assert asked["state"] == store.COLLECT_WAITING and asked["place_from"] == 0 and asked["place_to"] == 1
+        assert s.collection_part(first, a["endpoint"], "a9" * 16, 1, dict(PART, lines=[b"alpha collected line"]),
+                                 fx.at(47), COLLECT_SAID) == {"ended": False}
         s.tenant_time_set(first, "Asia/Muscat", 6, fx.at(46), (who, "alpha act time"))   # ADR-0018 decision 11
         s.silences(first, fx.at(47))   # ADR-0018 A-9: the first's absence, by a pass long after its last
         s.silences(first, fx.at(48, 20))
@@ -1149,7 +1181,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         marks = fx.marks(a) + ["alpha-form-value", digest, alpha_read, "a8" * 32, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
                                "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "alpha case",
-                               "alpha note", "a1" * 32, "alpha exported"]
+                               "alpha note", "a1" * 32, "alpha exported", "alpha collected line",
+                               "alpha reason of a collection", "a9" * 16]
         # ADR-0016 A-6 (P4.6b Q-8, P5.1 F-14): the first's counts are refused as numbers - as an integer anywhere in
         # an answer, and in its text where neither side of the digits is a character of any generator's alphabet
         # (hexadecimal, base32, base64 and its url form: A-Z a-z 0-9 + / = _ -). A value made at random is longer
@@ -1334,7 +1367,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0] and (
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                                      0] and (
             full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
@@ -1538,5 +1572,21 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         walk("finding_one", lambda: s.finding_one(b, 1))
         assert all(f["tenant"] == b for f in walk("findings_read", lambda: s.findings_read(b, since, until))["rows"])
         assert all(f["tenant"] == b for f in walk("blind_times", lambda: s.blind_times(b, since, until))["rows"])
+        # ADR-0021: the first's endpoint, case and request, named under the second, are not held; the second's own
+        assert walk("collects_said", lambda: s.collects_said(b, a["endpoint"])) is None
+        for name, act in (
+                ("collection_ask", lambda: s.collection_ask(b, 2, a["endpoint"], fx.at(0), fx.at(45), fx.at(59, 59),
+                                                            "b", "beta reason given", "b9" * 16, COLLECT_SAID)),
+                ("collection_withdraw", lambda: s.collection_withdraw(b, 2, 1, fx.at(59, 59), "b", COLLECT_SAID)),
+                ("collection_heard", lambda: s.collection_heard(b, a["endpoint"], True, fx.at(59, 59), COLLECT_SAID)),
+                ("collection_part", lambda: s.collection_part(b, a["endpoint"], "a9" * 16, 2, PART, fx.at(59, 59),
+                                                              COLLECT_SAID))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("collection_part", lambda: s.collection_part(b, "beta-endpoint.example", "a9" * 16, 2, PART,
+                                                                 fx.at(59, 59), COLLECT_SAID)) is None
+        assert walk("collections_due", lambda: s.collections_due(b, fx.at(59, 59), COLLECT_SAID)) == 0
+        assert walk("collections", lambda: s.collections(b, 2)) == []
+        assert walk("collections_counted", lambda: s.collections_counted(b, [1, 2])) == {1: [], 2: []}
+        assert walk("collected", lambda: s.collected(b, 2, 1)) == []
         assert walked == set(WALK)
         assert mine(first) == before

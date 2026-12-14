@@ -105,7 +105,8 @@ def database(param, tmp_path):
 STEP_TABLES = {1: ("RUN_VALUES", "CHAINS"), 2: ("OUTPUTS", "OUTPUT_PRIVATE"),
                3: ("GROUPS", "MEMBERS", "POLICIES", "POLICY_SAID"), 4: ("PLACES_SAID",), 5: ("NOTICES_SAID",),
                6: ("EVENT_FIELDS",), 7: ("CASES", "CASE_ITEMS", "CASE_NOTES", "CASE_ACTS"),
-               8: ("TENANT_TIME", "PROVIDER_TIME"), 9: ("OUTPUT_FORM",), 10: ("READ_TOKENS", "READ_HOURS")}
+               8: ("TENANT_TIME", "PROVIDER_TIME"), 9: ("OUTPUT_FORM",), 10: ("READ_TOKENS", "READ_HOURS"),
+               11: ("RUN_MARKS", "COLLECTS_SAID", "COLLECTIONS", "COLLECTED")}
 
 
 def older(url, version):

@@ -196,7 +196,10 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        "time_set": ("administrator",),
        # ADR-0020 decisions 1, 5: a reading token made (a guarded act) and ended - an organisation's administrator's
        # (an operator, entered as one, makes none: decision 2)
-       "read_make": ("administrator",), "read_end": ("administrator",)}
+       "read_make": ("administrator",), "read_end": ("administrator",),
+       # ADR-0021 decisions 3, 4: a collection asked (a guarded act) and withdrawn - an organisation's administrator's
+       # (an operator only while entered as one); an analyst and an auditor read what it gave on the case's page
+       "collect_ask": ("administrator",), "collect_withdraw": ("administrator",)}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -212,6 +215,7 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/enrolment", "/enrolment/add-machine.sh", "/enrolment/add-machine.cmd", STYLESHEET_PATH, "/api/v1/enrol", "/api/v1/lines",
          "/api/v1/beat", "/api/v1/bundle", "/api/v1/script",
          "/groups", "/group", "/settings", "/api/v1/policy",   # ADR-0012
+         "/api/v1/collected",   # ADR-0021
          "/installation",   # ADR-0013
          "/timeline", "/search",   # ADR-0016
          "/cases", "/case", "/case/add", "/case/export",   # ADR-0017
@@ -1546,7 +1550,17 @@ class Console:
         values = {"case": held, "may": seat.role in CAN["case_set"], "export": seat.role in CAN["case_export"],
                   "confirm": confirm, "rows": None, "more": more, "here": "/case?" + urllib.parse.urlencode({"n": number}),
                   "refused": False}
-        shown = len(parts["lines"]) + len(parts["findings"]) + len(parts["runs"])
+        collections = [collection_shown(r) for r in self.store.collections(seat.tenant, number)]   # ADR-0021
+        given = None
+        asked = seq_param(request, "collection") if request.method == "GET" else None
+        if asked is not None and any(r["number"] == asked for r in collections):   # decision 18: paged at a page
+            rows = self.store.collected(seat.tenant, number, asked, after=seq_param(request, "place"), limit=PAGE + 1)
+            given = {"number": asked, "rows": [collected_shown(r) for r in rows[:PAGE]],
+                     "more": "/case?" + urllib.parse.urlencode({"n": number, "collection": asked,
+                                                               "place": rows[PAGE - 1]["place"]})
+                     if len(rows) > PAGE else None}
+        shown = len(parts["lines"]) + len(parts["findings"]) + len(parts["runs"]) + (
+            len(given["rows"]) if given else 0)
         refused = self.reading_written(seat, words.record_case_opened(number, held["name"], shown))
         if refused:   # A-4 (F-5): past the bound, no more than the list of cases shows of it, and no act's form
             values.update(may=False, export=False, case={k: held[k] for k in LISTED_OF_A_CASE}, refused=True)
@@ -1556,6 +1570,8 @@ class Console:
                           "findings": [finding_shown(r) for r in parts["findings"]],
                           "runs": [dict(run_shown(r), endpoint=r["endpoint"]) for r in parts["runs"]],
                           "notes": parts["notes"], "acts": parts["acts"]}
+        values.update(collections=collections, given=given, may_collect=seat.role in CAN["collect_ask"] and (
+            held["state"] == store.CASE_OPEN), may_withdraw=seat.role in CAN["collect_withdraw"])
         return self.page("case.html", seat, "case", status, message=message, tone=tone, **values)
 
     def case_number(self, request, form):
@@ -1572,9 +1588,11 @@ class Console:
         if request.method != "POST":
             return self.case_view(request, seat, number)
         self.check_post(request, form, seat.form)
+        act = field(form, "act", store.WORD)
+        if act in ("collect", "withdraw"):   # ADR-0021: an administrator's alone
+            return self.collect_act(request, form, seat, number, act)
         if seat.role not in CAN["case_set"]:
             raise HTTPException(403)
-        act = field(form, "act", store.WORD)
         if act not in ("note", "close", "anew"):
             raise HTTPException(400)
         held = self.store.case(seat.tenant, number)
@@ -1598,7 +1616,8 @@ class Console:
                 if not self.confirmed(form, seat, "case_close", str(number), 0):
                     return self.case_view(request, seat, number, words.CASE_CLOSE_ASK, "alarm", 409, confirm=(
                         self.confirm_value(seat, "case_close", str(number), 0)))
-                self.store.case_close(seat.tenant, number, at, seat.account, words.record_case_closed(number, name))
+                self.store.case_close(seat.tenant, number, at, seat.account, words.record_case_closed(number, name),
+                                      said=words.record_collection)   # ADR-0021: its collections in hand end
                 return self.case_view(request, seat, number, words.CASE_CLOSED_SAID)
             new_name = field(form, "name", store.NAME)
             if not store._case_name_fits(new_name) or new_name != new_name.strip():   # A-6
@@ -1610,6 +1629,57 @@ class Console:
             return self.case_view(request, seat, number, words.case_anew_made(new))
         except store.Closed:
             return self.case_view(request, seat, number, words.CASE_CLOSED_TAKES_NOTHING, "alarm", 400)
+
+    def collect_act(self, request, form, seat, number, act):
+        """ADR-0021 decisions 3, 4: a collection asked from the case's page - an administrator's guarded act (the
+        password again, and the code where the second factor is on): the endpoint by its name, the span and a reason,
+        each judged before the store is asked; the request's row, the reason as a note and the record's line in one
+        transaction, before anything can reach the endpoint. Withdrawn: an administrator's, not guarded (it weakens
+        nothing). Every refusal is said in words, and nothing is written of it."""
+        if seat.role not in CAN["collect_ask" if act == "collect" else "collect_withdraw"]:
+            raise HTTPException(403)
+        held = self.store.case(seat.tenant, number)
+        if held is None:
+            raise HTTPException(404)
+        if act == "withdraw":
+            text = field(form, "collection", 20)
+            if not SEQ.match(text) or int(text) < 1:
+                return self.case_view(request, seat, number, words.COLLECT_NOT_HELD, "alarm", 404)
+            try:
+                self.store.collection_withdraw(seat.tenant, number, int(text), now(), seat.account,
+                                               words.record_collection)
+            except store.Unknown:
+                return self.case_view(request, seat, number, words.COLLECT_NOT_HELD, "alarm", 404)
+            except store.Closed:
+                return self.case_view(request, seat, number, words.COLLECT_ENDED_ALREADY, "alarm", 409)
+            return self.case_view(request, seat, number, words.COLLECT_WITHDRAWN_DONE)
+        refused = self.guarded(request, seat, form)
+        if refused:
+            return self.case_view(request, seat, number, refused[0], "alarm", refused[1])
+        at = now()
+        since, until = time_param(field(form, "since", 24)), time_param(field(form, "until", 24))
+        t = store.millis(at)
+        if since is None or until is None or not (
+                t - store.COLLECT_BACK_DAYS * store.DAY <= store.millis(since) < store.millis(until) <= t
+                and store.millis(until) - store.millis(since) <= store.COLLECT_SPAN_HOURS * store.HOUR):
+            return self.case_view(request, seat, number, words.COLLECT_SPAN_WRONG, "alarm", 400)
+        reason = field(form, "reason", 4 * store.COLLECT_REASON_MOST)
+        if not store.reason_fits(reason):
+            return self.case_view(request, seat, number, words.COLLECT_REASON_WRONG, "alarm", 400)
+        endpoint = field(form, "endpoint", store.NAME)
+        if name_problem(endpoint) is not None:
+            return self.case_view(request, seat, number, words.COLLECT_ENDPOINT_WRONG, "alarm", 400)
+        try:
+            row = self.store.collection_ask(seat.tenant, number, endpoint, since, until, at, seat.account, reason,
+                                            secrets.token_hex(16), words.record_collection)
+        except store.Unknown:
+            return self.case_view(request, seat, number, words.COLLECT_ENDPOINT_WRONG, "alarm", 404)
+        except store.Closed:
+            return self.case_view(request, seat, number, words.CASE_CLOSED_TAKES_NOTHING, "alarm", 400)
+        except store.Bound as exc:
+            return self.case_view(request, seat, number, words.collect_bound(exc.what, exc.most), "alarm", 400)
+        return self.case_view(request, seat, number, words.COLLECT_ASKED_DONE if row["state"] == store.COLLECT_WAITING
+                              else words.COLLECT_ASKED_ENDED)
 
     def case_add(self, request, form, seat):
         """ADR-0017 decision 2: things added to an open case from the timeline and the search, by their order numbers
@@ -3724,6 +3794,25 @@ def search_values(q):
 
 LISTED_OF_A_CASE = ("number", "name", "state", "made", "maker", "lines", "findings", "runs", "size", "notes")   # A-4
 RUN_REF = re.compile(r"[0-9a-f]{64} [A-Za-z0-9_-]{1,64}\Z")   # ADR-0017: a run's item's ref, a case's next page
+
+
+def line_text(raw):
+    """ADR-0021 decision 18: a collected line as text - its bytes read as ASCII, each other byte and each control
+    character written as an escape, so that nothing of it is followed or rendered (the page escapes it again)."""
+    return "".join(ch if 32 <= ord(ch) < 127 else "\\x%02x" % ord(ch) for ch in raw.decode("latin-1"))
+
+
+def collection_shown(row):
+    """ADR-0021 decisions 1, 13: a collection as its case's page shows it - its request, state, counts, proof and the
+    words of what was not given, each its own; never a line."""
+    return dict(row, state_said=words.COLLECT_STATE_SAID[row["state"]], said_words=[
+        words.collect_said(w) for w in row["said"]], proof_said=words.COLLECT_PROOF.get(row["proof"]) if row[
+        "proof"] else None, open=row["state"] in store.COLLECT_OPEN)
+
+
+def collected_shown(row):
+    return {"place": row["place"], "text": line_text(row["line"]), "digest": row["digest"],
+            "time": row["engine_time"], "kind": row["kind"], "counted": bool(row["counted"])}
 
 
 def shown_(row):

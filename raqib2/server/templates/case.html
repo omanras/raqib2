@@ -50,6 +50,46 @@
 </tbody>
 </table>
 {% if more.acts %}<p><a href="{{ more.acts }}">{{ w.CASE_MORE }}</a></p>{% endif %}
+<h2>{{ w.COLLECT_TITLE }}</h2>
+<p class="aside">{{ w.COLLECT_PERSON_TOLD }}</p>
+<ul class="aside">{% for said in w.COLLECT_RESIDUAL %}<li>{{ said }}</li>{% endfor %}</ul>
+{% for k in collections %}
+<div class="collection">
+<dl class="about">
+<dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ k.number }}</dd>
+<dt>{{ w.ENDPOINT }}</dt><dd>{{ k.endpoint }}</dd>
+<dt>{{ w.CASE_BY }}</dt><dd><span class="time">{{ k.asked }}</span> {{ k.asker }}</dd>
+<dt>{{ w.COLLECT_SPAN }}</dt><dd><span class="time">{{ k.since }}</span> - <span class="time">{{ k.until }}</span></dd>
+<dt>{{ w.CASE_STATE }}</dt><dd><span class="state">{{ k.state_said }}</span></dd>
+<dt>{{ w.COLLECT_COUNTS }}</dt><dd class="num">{{ k.lines }} / {{ k.backlog_lines }} / {{ k.size }} / {{ k.digests }}</dd>
+<dt>{{ w.COLLECT_PROOF_TITLE }}</dt><dd>{{ k.proof_said or w.COLLECT_IN_HAND }}</dd>
+</dl>
+{% if k.said_words %}<ul class="notice alarm">{% for said in k.said_words %}<li>{{ said }}</li>{% endfor %}</ul>{% endif %}
+<p><a href="/case?n={{ case.number }}&amp;collection={{ k.number }}">{{ w.COLLECT_LINES_TITLE }}</a></p>
+{% if k.open and may_withdraw %}
+<form method="post" action="/case" class="withdrawing">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="case" value="{{ case.number }}">
+<input type="hidden" name="act" value="withdraw">
+<input type="hidden" name="collection" value="{{ k.number }}">
+<button type="submit">{{ w.COLLECT_WITHDRAW_DO }}</button>
+</form>
+{% endif %}
+</div>
+{% else %}<p class="notice calm">{{ w.COLLECT_NONE_YET }}</p>{% endfor %}
+{% if given %}
+<h2>{{ w.COLLECT_LINES_TITLE }} {{ given.number }}</h2>
+<p class="aside">{{ w.COLLECT_LINES_SAID }}</p>
+<table class="events collected">
+<thead><tr><th scope="col">{{ w.COLLECT_PLACE }}</th><th scope="col">{{ w.COLLECT_TIME }}</th><th scope="col">{{ w.COLLECT_KIND }}</th><th scope="col">{{ w.COLLECT_COUNTED }}</th><th scope="col">{{ w.COLLECT_LINE }}</th></tr></thead>
+<tbody>
+{% for r in given.rows %}
+<tr><td class="num">{{ r.place }}</td><td class="time">{{ r.time or w.COLLECT_NOT_READ }}</td><td>{{ r.kind or w.COLLECT_NOT_READ }}</td><td>{% if r.counted %}{{ w.COLLECT_WAS_COUNTED }}{% else %}{{ w.COLLECT_NOT_COUNTED }}{% endif %}</td><td><pre class="text">{{ r.text }}</pre></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if given.more %}<p><a href="{{ given.more }}">{{ w.CASE_MORE }}</a></p>{% endif %}
+{% endif %}
 {% endif %}
 <h2>{{ w.CASE_EXPORT }}</h2>
 <p class="aside">{% if case.state == "closed" %}{{ w.CASE_EXPORT_FINAL }}{% else %}{{ w.CASE_EXPORT_OPEN }}{% endif %}</p>
@@ -69,6 +109,22 @@
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.CASE_EXPORT_DO }}</button>
+</form>
+{% endif %}
+{% if may_collect %}
+<form method="post" action="/case" class="guarded collecting">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="case" value="{{ case.number }}">
+<input type="hidden" name="act" value="collect">
+<h2>{{ w.COLLECT_ASK }}</h2>
+<p class="aside">{{ w.COLLECT_ASK_SAID }}</p>
+<label>{{ w.ENDPOINT }} <input name="endpoint" maxlength="200" required autocomplete="off"></label>
+<label>{{ w.COLLECT_SINCE }} <input name="since" maxlength="24" required autocomplete="off"></label>
+<label>{{ w.COLLECT_UNTIL }} <input name="until" maxlength="24" required autocomplete="off"></label>
+<label>{{ w.COLLECT_REASON }}<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.COLLECT_ASK_DO }}</button>
 </form>
 {% endif %}
 {% if may and case.state == "open" %}
