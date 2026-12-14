@@ -257,19 +257,37 @@ BINDING_COOKIE, BINDING_PATH, BINDING_SECONDS = "__Secure-raqib2_oidc", "/sign-i
 BACK_PATH = "/sign-in/oidc/back"
 SSO_SESSION_MOST = 8 * 3600      # decision 14: a session that came by the provider ends eight hours after it began
 SSO_OWNER = "@sso"               # decision 3: a sealed secret's owner beside its tenant - a name no account can have
-SSO_COUNTED = "@sso"             # decision 19: the name a return that signed in passes the source's count under
 STATE_MOST = 512                 # the characters of a state read at all
-# decision 15: the act a fresh mark is for, by the page that does it (the fixed list of guarded acts' pages), and
-# the page a mark leads back to
-FRESH_ACTS = {"/accounts": "accounts", "/case": "case", "/case/export": "case", "/endpoint": "endpoint",
-              "/enrolment": "enrolment", "/group": "group", "/groups": "group", "/installation": "installation",
-              "/output": "output", "/second-factor": "second-factor", "/settings": "settings"}
-FRESH_PAGES = {"accounts": "/accounts", "case": "/cases", "endpoint": "/fleet", "enrolment": "/enrolment",
-               "group": "/groups", "installation": "/installation", "output": "/output",
-               "second-factor": "/second-factor", "settings": "/settings"}
+# decision 15, Amendment A-14: a fresh mark is for one act, by its own name (its page's word, a dot, the act) - the
+# fixed list of guarded acts - and it leads back to the act's page; FRESH_PATHS: a request's path, its page's word and
+# the act a form names where it names none
+FRESH_PAGE_ACTS = {"accounts": ("add", "provider", "way", "require", "reset", "unbind"), "output": ("set", "trial"),
+                   "settings": ("sso_discover", "sso_set", "sso_roles", "read_make"), "enrolment": ("make", "machine"),
+                   "group": ("place-add", "place-change", "place-remove", "switch", "threshold", "add", "remove-rule",
+                             "notices", "beat", "back", "copy", "rename", "remove"), "groups": ("make",),
+                   "endpoint": ("move",), "case": ("collect", "export"), "second-factor": ("begin", "off"),
+                   "installation": ("request", "certificate", "pair", "back", "address", "trust", "restart", "letgo")}
+FRESH_RETURN = {"accounts": "/accounts", "output": "/output", "settings": "/settings", "enrolment": "/enrolment",
+                "group": "/groups", "groups": "/groups", "endpoint": "/fleet", "case": "/cases",
+                "second-factor": "/second-factor", "installation": "/installation"}
+FRESH_ACTS = {"%s.%s" % (page, act): FRESH_RETURN[page] for page, acts in FRESH_PAGE_ACTS.items() for act in acts}
+FRESH_PATHS = {"/accounts": ("accounts", "add"), "/output": ("output", None), "/settings": ("settings", None),
+               "/enrolment": ("enrolment", None), "/group": ("group", None), "/groups": ("groups", "make"),
+               "/endpoint": ("endpoint", "move"), "/case": ("case", None), "/case/export": ("case", "export"),
+               "/second-factor": ("second-factor", None), "/installation": ("installation", None)}
 FRESH_OF_PLACE = {"accounts": "accounts", "case": "case", "cases": "case", "endpoint": "endpoint",
-                  "enrolment": "enrolment", "group": "group", "groups": "group", "installation": "installation",
+                  "enrolment": "enrolment", "group": "group", "groups": "groups", "installation": "installation",
                   "output": "output", "second-factor": "second-factor", "settings": "settings"}
+
+
+def act_of(request, form):
+    """Amendment A-14: the guarded act a request does, by its own name from FRESH_ACTS - or None."""
+    page, fixed = FRESH_PATHS.get(request.url.path, (None, None))
+    if page is None:
+        return None
+    act = fixed if fixed in ("export", "move") else (field(form, "act", store.WORD) or fixed)
+    name = "%s.%s" % (page, act)
+    return name if name in FRESH_ACTS else None
 
 
 def totp(key, step):
@@ -539,12 +557,13 @@ class Seat:
     its role, its session's value against forged posts, and its session's digest."""
 
     def __init__(self, tenant, organisation, account, role, form, digest, operator=None, factor=False,
-                 required=False, suffix=None, provider=False):
+                 required=False, suffix=None, provider=False, made=None):
         self.tenant, self.organisation, self.account, self.role = tenant, organisation, account, role
         self.form, self.digest = form, digest
         self.operator = operator   # ADR-0008: the provider's operator's own name; None for an account
         self.factor, self.required, self.suffix = factor, required, suffix
         self.provider = provider   # ADR-0022: an account that comes by the organisation's provider (decision 15)
+        self.made = made           # A-10: when its session was made
 
 
 # --- the console -------------------------------------------------------------------------------------------------
@@ -758,7 +777,7 @@ class Console:
         by_provider = row["way"] == "provider"   # ADR-0022 decision 16: an administrator by the provider, always
         return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest, factor=row["factor"],
                     required=bool(held["factor"]) or (by_provider and row["role"] == "administrator"),
-                    suffix=held["suffix"], provider=by_provider)
+                    suffix=held["suffix"], provider=by_provider, made=row["made"])
 
     def leave(self, digest, operator, at, lapsed=False, end=False, still=True):
         """ADR-0008 C-2: an operator's session leaves the customer it is in - read as the binding is in one write of
@@ -915,7 +934,8 @@ class Console:
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
-        values.setdefault("fresh", FRESH_OF_PLACE.get(place))   # ADR-0022 decision 15: the page's guarded acts' mark
+        page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
+        values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
         return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
 
     def door(self, request, name, place, status=200, **values):
@@ -1061,17 +1081,16 @@ class Console:
         else:
             account = self.store.account(tenant, name)
         on = self.store.sso_lead(tenant) is not None   # ADR-0022 decision 11: read alike for every attempt
-        way = self.store.account_way(tenant, name)["way"] if name_problem(name) is None else "local"
+        glass = self.store.account_break_glass(tenant, name)   # A-2: the store's one test, one read whatever is found
         salt, kind = (account["salt"], account["kdf"]) if account else (DUMMY_SALT, kdf())
         digest = password_digest(password[:PASSWORD_MOST], salt, kind)
         if account is None or len(password) > PASSWORD_MOST or not same(digest, account["digest"]):
             return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
                              tone="alarm", typed=typed)
-        at = now()
-        if not operator and on and way != "break-glass":   # decision 11: the one answer; the password is kept
-            self.store.record_add(tenant, name, words.record_local_refused(name), at)
+        if not operator and on and not glass:   # decision 11, A-3: the one answer at the one cost - no line of its own
             return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
                              tone="alarm", typed=typed)
+        at = now()
         if not operator and on:   # decision 11: a break-glass sign-in while it is on - a line and an alarm
             said = words.sso_local_alarm(name)
             self.store.record_add(tenant, name, said, at)
@@ -1081,7 +1100,7 @@ class Console:
         earlier = self.bind(request)
         if earlier is not None:
             self.end(earlier, at)
-        pending = account["factor_key"] is not None
+        pending = account["factor_key"] is not None or (on and not operator)   # A-2: never whole before the code
         secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
         if operator:
             self.store.operator_session_add(store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
@@ -1133,6 +1152,10 @@ class Console:
             except sso.SettingRefused as exc:
                 self.store.sso_checked(tenant, now(), words.sso_differs([exc.args[0]]))
                 return
+            except sso.CallFailed as exc:   # A-11 (rule 4): a line of its record; two in a row a finding, once
+                self.store.sso_check_failed(tenant, now(), words.sso_fetch_failed_line(exc.words()),
+                                            words.sso_check_alarm(store.SSO_CHECK_ALARM))
+                return
             changes = ["%s %s" % (word, found[key]) for key, word in (
                 ("authorization", "the authorization address"), ("token", "the token address"),
                 ("keys", "the keys address"), ("auth", "the client's authentication")) if found[key] != held[key]]
@@ -1161,9 +1184,28 @@ class Console:
 
     def binding_set(self, response, tenant, row, verifier):
         """Decision 6: the binding cookie - SameSite=Lax (sent on the provider's navigation back), HttpOnly, Secure,
-        path /sign-in/oidc, ten minutes - holding the pending row's value and the PKCE verifier alone."""
-        response.set_cookie(BINDING_COOKIE, "%s.%s.%s" % (tenant, row, verifier), max_age=BINDING_SECONDS,
-                            path=BINDING_PATH, secure=True, httponly=True, samesite="lax")
+        path /sign-in/oidc, ten minutes - holding the pending row's value and the PKCE verifier alone. Amendment A-7:
+        sealed by the server's own key (Fernet: the library's authenticated encryption), read before the store is."""
+        sealed = self.sealer.encrypt(json.dumps([tenant, row, verifier]).encode("ascii")).decode("ascii")
+        response.set_cookie(BINDING_COOKIE, sealed, max_age=BINDING_SECONDS, path=BINDING_PATH, secure=True,
+                            httponly=True, samesite="lax")
+
+    def binding_read(self, request):
+        """A-7: the binding cookie's (tenant, row, verifier) where the server's own seal opens it within its ten
+        minutes; else None - and nothing of the store read or written."""
+        raw = request.cookies.get(BINDING_COOKIE, "")
+        if self.sealer is None or not raw or len(raw) > 1024:
+            return None
+        try:
+            got = json.loads(self.sealer.decrypt(raw.encode("ascii"), ttl=BINDING_SECONDS).decode("ascii"))
+        except (InvalidToken, ValueError, UnicodeError):
+            return None
+        if not isinstance(got, list) or len(got) != 3 or not all(isinstance(x, str) for x in got):
+            return None
+        tenant, row, verifier = got
+        if not store.TENANT_ID.match(tenant) or not TOKEN.match(row) or not TOKEN.match(verifier):
+            return None
+        return tenant, row, verifier
 
     def binding_end(self, response):
         response.delete_cookie(BINDING_COOKIE, path=BINDING_PATH, secure=True, httponly=True, samesite="lax")
@@ -1188,26 +1230,28 @@ class Console:
         fresh = request.query_params.get("fresh")
         if fresh is not None:
             seat = self.bind(request)
-            if seat is None or seat.operator is not None or not seat.provider or fresh not in FRESH_PAGES:
+            if seat is None or seat.operator is not None or not seat.provider or fresh not in FRESH_ACTS:
                 return self.oidc_refused(request)
             tenant, counted_name, session = seat.tenant, seat.account, seat.digest
         else:
             typed = request.query_params.get("name", "")[:store.NAME + store.WORD].strip()
             _name, suffix = signed_name(typed)
-            tenant = self.store.tenant_signing(suffix) if suffix != store.PROVIDER_SUFFIX else None
-            tenant, counted_name, session = tenant or store.NO_TENANT, typed, None
+            tenant = self.store.tenant_signing(suffix)   # A-5: the same reads whatever the suffix
+            tenant = tenant if tenant is not None and suffix != store.PROVIDER_SUFFIX else store.NO_TENANT
+            counted_name, session = typed, None
         wait = self.counted(request, tenant, counted_name)
         if wait:
             return self.oidc_refused(request, words.sign_in_wait(wait), 429)
-        setting = self.store.sso(tenant) if tenant != store.NO_TENANT else None
+        setting = self.store.sso(tenant)   # A-5: read for every suffix - one not held answers None by the same read
         origin = self.sso_origin()
-        if setting is None or not setting["enabled"] or origin is None:
+        if setting is None or not setting["enabled"] or origin is None or self.sealer is None:
             return self.oidc_refused(request)
         state, nonce, row, verifier = (sso.random_value() for _ in range(4))
         try:
             self.store.sso_pending_add(tenant, store.digest_of(row), "fresh" if fresh else "sign-in",
-                                       store.digest_of(state), store.digest_of(nonce), at, act=fresh, session=session)
-        except store.Bound:
+                                       store.digest_of(state), store.digest_of(nonce), at, act=fresh, session=session,
+                                       counted=(tenant, counted_name[:store.NAME]))   # A-6: what it counted
+        except store.StoreError:
             return self.oidc_refused(request, words.SSO_NOT_REACHED, 429)
         query = {"response_type": "code", "client_id": setting["client_id"], "redirect_uri": origin + BACK_PATH,
                  "scope": setting["scopes"], "state": state, "nonce": nonce,
@@ -1235,15 +1279,25 @@ class Console:
         token verified whole. A sign-in finds its account by iss and sub, or binds the one the name claim names (made
         first, never bound elsewhere), its role from the claim by the table; it ends the earlier session, makes a new
         one, and answers a page of the console's own that leads on. A fresh sign-in marks its session for its act."""
-        raw = request.cookies.get(BINDING_COOKIE, "")
-        tenant, _dot, rest = raw.partition(".")
-        row, _dot2, verifier = rest.partition(".")
-        if not store.TENANT_ID.match(tenant) or not TOKEN.match(row) or not TOKEN.match(verifier):
+        bound = self.binding_read(request)   # A-7: the server's own seal, before any read or write of the store
+        if bound is None:
             return self.oidc_refused(request)
+        tenant, row, verifier = bound
+        returned = "@return " + store.digest_of(row)   # A-7: counted by its source before its first write
+        wait = self.counted(request, tenant, returned)
+        if wait:
+            return self.oidc_refused(request, words.sign_in_wait(wait), 429)
+        try:
+            return self.oidc_returned(request, tenant, row, verifier, returned)
+        except store.StoreError:   # an organisation not held, two returns of one state at once: the one answer
+            return self.oidc_refused(request)
+
+    def oidc_returned(self, request, tenant, row, verifier, returned):
         at = now()
         pending = self.store.sso_pending_take(tenant, store.digest_of(row), at)
         if pending is None:
             return self.oidc_refused(request)
+        pending["returned"] = returned
         q = request.query_params
         state = q.get("state", "")[:STATE_MOST]
         if not same(store.digest_of(state), pending["state"]):
@@ -1257,7 +1311,8 @@ class Console:
             return self.oidc_refuse(request, tenant, "iss")
         if "error" in q:   # decision 6: by its code, from a short list; the description never read
             word = sso.error_word(q.get("error"))
-            return self.oidc_refuse(request, tenant, "not reached", said=words.sso_provider_said(word), detail=word)
+            return self.oidc_refuse(request, tenant, "provider error", said=words.sso_provider_said(word),
+                                    detail=word)
         code = q.get("code", "")
         if not 0 < len(code) <= sso.CODE_MOST or not all(33 <= ord(ch) < 127 for ch in code):
             return self.oidc_refuse(request, tenant, "code")
@@ -1284,10 +1339,10 @@ class Console:
         except sso.Refused as exc:
             return self.oidc_refuse(request, tenant, exc.kind)
         if pending["purpose"] == "fresh":
-            return self.oidc_fresh(request, tenant, pending, claims, at)
-        return self.oidc_signed(request, tenant, setting, claims, at)
+            return self.oidc_fresh(request, tenant, setting, pending, claims, at)
+        return self.oidc_signed(request, tenant, setting, claims, at, pending)
 
-    def oidc_fresh(self, request, tenant, pending, claims, at):
+    def oidc_fresh(self, request, tenant, setting, pending, claims, at):
         """Decision 15: a fresh sign-in - its token of the session's own subject, and an auth_time no earlier than
         the start, less the skew - marks the session for its act, five minutes, once; else the act is refused."""
         session = self.store.session(tenant, pending["session"])
@@ -1297,14 +1352,43 @@ class Console:
         auth_time = claims.get("auth_time")
         if auth_time is None or auth_time < seconds(pending["made"]) - sso.SKEW:
             return self.oidc_refuse(request, tenant, "fresh", said=words.SSO_FRESH_OLD)
+        account = self.store.account(tenant, session["account"])   # A-1: a fresh sign-in is a sign-in - its roles
+        refused = self.oidc_role(request, tenant, setting, claims, account, at) if account else (
+            self.oidc_refused(request))
+        if refused is not None:   # no match: its sessions ended, no mark made
+            return refused
         self.store.sso_fresh_add(tenant, pending["session"], pending["act"], at,
                                  (session["account"], words.record_fresh(pending["act"])))
+        source = self.source(request)   # A-6: what its start and its return counted, passed
+        self.store.attempt_passed(source, pending["counted_org"], pending["counted_name"])
+        self.store.attempt_passed(source, tenant, pending["returned"])
         response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SSO_FRESH_DONE,
-                             next=FRESH_PAGES[pending["act"]])
+                             next=FRESH_ACTS[pending["act"]])
         self.binding_end(response)
         return response
 
-    def oidc_signed(self, request, tenant, setting, claims, at):
+    def oidc_role(self, request, tenant, setting, claims, account, at):
+        """Decision 13, Amendment A-1 - at every return that vouches for a person, a sign-in's and a fresh one's alike:
+        the highest role a row of the table gives the values the roles claim holds is written to the account's row (a
+        line of the record where it changes), before anything else is done; no match (or the values sent elsewhere)
+        ends the account's sessions and gives no entry and no mark. None where it may go on; else the answer."""
+        if not setting["group_claim"]:
+            return None
+        name = account["name"]
+        values = sso.values_of(claims, setting["group_claim"])
+        role = sso.role_matched(values, setting["roles"]) if values != sso.MOVED else None
+        if role is None:
+            self.store.sessions_end(tenant, name, at, (words.SSO_WHO, words.record_no_role(name, values == sso.MOVED)))
+            return self.oidc_refused(request, words.SSO_NO_ROLE)
+        if role != account["role"]:
+            try:
+                self.store.account_role_set(tenant, name, role, at, (words.SSO_WHO, words.record_role_changed(
+                    name, account["role"], role)))
+            except store.StoreError:
+                return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
+        return None
+
+    def oidc_signed(self, request, tenant, setting, claims, at, started):
         """Decisions 12, 13, 14, 16: the account the token names - bound by iss and sub, or the one made first under
         the name claim's value, bound now for good (one bound to another sub: refused, recorded, an alarm) - its role
         from the claim by the table (no match: the fixed words, its sessions ended, no session), then a new session:
@@ -1314,35 +1398,30 @@ class Console:
         name = self.store.account_by_subject(tenant, iss, sub)
         provider_name = sso.name_of(claims, setting["name_claim"])
         if name is None:
+            if setting["name_claim"] == "email" and claims.get("email_verified") is not True:   # A-8
+                return self.oidc_refuse(request, tenant, "email not verified", said=words.SSO_NO_ACCOUNT)
             held = self.store.account_by_provider_name(tenant, provider_name) if provider_name else None
             if held is None:
                 return self.oidc_refuse(request, tenant, "no account", said=words.SSO_NO_ACCOUNT)
-            if held["sub"] is not None:
+            if held["sub"] is not None:   # A-9: a name bound to another subject - its own kind, an alarm
                 said = words.sso_bound_elsewhere(held["name"])
                 return self.oidc_refuse(request, tenant, "bound elsewhere", detail=held["name"], alarm=said)
             try:
                 self.store.account_bind(tenant, held["name"], iss, sub, at, (held["name"], words.record_sso_bound(
                     held["name"], iss)))
-            except store.StoreError:
-                return self.oidc_refuse(request, tenant, "bound elsewhere", detail=held["name"])
+            except store.StoreError:   # A-9: two first sign-ins of one name at once - their own kind, an alarm
+                return self.oidc_refuse(request, tenant, "bound at once", detail=held["name"],
+                                        alarm=words.sso_bound_at_once(held["name"]))
             name = held["name"]
+            first = self.store.account(tenant, name)
+            if first is not None and first["role"] == "administrator":   # A-8: an administrator's first binding
+                self.store.console_finding(tenant, words.sso_admin_bound(name), at, kind=store.SSO_BOUND)
         account = self.store.account(tenant, name)
         if account is None:
             return self.oidc_refuse(request, tenant, "no account", said=words.SSO_NO_ACCOUNT)
-        if setting["group_claim"]:   # decision 13: the highest role a row of the table matches
-            values = sso.values_of(claims, setting["group_claim"])
-            role = sso.role_matched(values, setting["roles"]) if values != sso.MOVED else None
-            if role is None:
-                self.store.sessions_end(tenant, name, at, (words.SSO_WHO, words.record_no_role(
-                    name, values == sso.MOVED)))
-                return self.oidc_refused(request, words.SSO_NO_ROLE)
-            if role != account["role"]:
-                try:
-                    before = self.store.account_role_set(tenant, name, role, at, (words.SSO_WHO, words.record_role_changed(
-                        name, account["role"], role)))
-                except store.StoreError:
-                    return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
-                account = dict(account, role=role) if before is not None else account
+        refused = self.oidc_role(request, tenant, setting, claims, account, at)
+        if refused is not None:
+            return refused
         t = seconds(at)
         earlier = self.bind(request)   # a strict cookie may not be sent on this navigation: where it is, ended
         if earlier is not None:
@@ -1353,7 +1432,9 @@ class Console:
                                written(t - SSO_SESSION_MOST), pending=pending)
         if not pending:
             self.store.record_add(tenant, name, words.record_sso_signed_in(provider_name or name), at)
-        self.store.attempt_passed(self.source(request), tenant, SSO_COUNTED)
+        source = self.source(request)   # A-6: a sign-in passes what its start counted, and its return's own count
+        self.store.attempt_passed(source, started["counted_org"], started["counted_name"])
+        self.store.attempt_passed(source, tenant, started["returned"])
         response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SIGN_IN_BACK,
                              next="/sign-in/code" if pending else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
@@ -1450,8 +1531,8 @@ class Console:
         if wait:
             return words.sign_in_wait(wait), 429
         me = self.own(seat)
-        if seat.provider:   # ADR-0022 decision 15: in the password's place, the session's fresh mark for this act
-            act = FRESH_ACTS.get(request.url.path)
+        if seat.provider:   # ADR-0022 decision 15, A-14: in the password's place, the session's mark for this act
+            act = act_of(request, form)
             if me is None or act is None or not self.store.sso_fresh_spend(seat.tenant, seat.digest, act, now()):
                 return words.SSO_FRESH_NEEDED, 403
         elif me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST], me["salt"], me["kdf"]),
@@ -2550,6 +2631,13 @@ class Console:
                         message = words.ACCOUNT_PROVIDER_ADDED
                 else:
                     tone, status = "alarm", 400
+            elif act == "unbind":   # ADR-0022 A-10: after an issuer's change, one account at a time, recorded
+                try:
+                    self.store.account_unbind(seat.tenant, name, now(), (seat.account, words.record_unbound(name)))
+                except store.StoreError:
+                    message, tone, status = words.ACCOUNT_NOT_HELD, "alarm", 400
+                else:
+                    message = words.ACCOUNT_UNBOUND
             elif act == "way":   # ADR-0022 decision 11: break-glass marked, or the mark taken away, in one write
                 way = "break-glass" if field(form, "glass", 8) == "on" else "local"
                 try:
@@ -3293,7 +3381,8 @@ class Console:
             settings = dict({k: held[k] for k in ("issuer", "client_id", "trust", "name_claim", "group_claim",
                                                   "scopes")}, enabled=bool(held["enabled"]), secret=None, found=None,
                             roles=rows)
-            self.store.sso_set(seat.tenant, settings, at, (seat.account, words.record_sso([words.sso_roles_said(rows)])))
+            self.store.sso_set(seat.tenant, settings, at, (seat.account, words.record_sso([words.sso_roles_said(rows)])),
+                               alarm=lambda changes: words.sso_alarm(changes, held["issuer"]))   # A-13: each row
             return words.SSO_ROLES_DONE, "calm", 200, None
         try:
             issuer = sso.issuer_judged(typed["issuer"], private_ok)
@@ -3316,7 +3405,9 @@ class Console:
                 seat, issuer, trust, found))
         try:
             client = sso.client_judged(typed["client_id"])
-            name_claim = sso.claim_judged(typed["name_claim"], sso.NAME_CLAIM)
+            name_claim = sso.claim_judged(typed["name_claim"])   # A-8: no default - the administrator names it
+            if name_claim is None:
+                raise sso.SettingRefused(words.SSO_NAME_CLAIM_NEEDED)
             group_claim = sso.claim_judged(typed["group_claim"])
             scopes = sso.scopes_judged(typed["scopes"], typed["scope_more"])
             secret_typed = field(form, "secret", 300)
@@ -3333,13 +3424,14 @@ class Console:
         enabled = typed["enabled"]
         if enabled and self.sso_origin() is None:
             return words.SSO_NO_ORIGIN, "alarm", 400, shown
-        if held is not None and held["enabled"] and not enabled and seat.provider:
+        if held is not None and held["enabled"] and (not enabled or held["issuer"] != issuer) and not self.glass_seat(
+                seat, held):   # A-10: a break-glass administrator's, in a session made at /sign-in/local since it was on
             return words.SSO_OFF_BY_GLASS, "alarm", 403, shown
         settings = {"issuer": issuer, "client_id": client, "secret": sealed, "trust": trust, "name_claim": name_claim,
                     "group_claim": group_claim, "scopes": scopes, "enabled": enabled, "found": found, "roles": None}
         try:
             self.store.sso_set(seat.tenant, settings, at, (seat.account, words.record_sso(sso_changes(held, settings))),
-                               alarm=lambda on, before: words.sso_alarm(on, before, issuer))
+                               alarm=lambda changes: words.sso_alarm(changes, issuer), keep=seat.digest)
         except store.SecretNeeded:
             return words.SSO_SECRET_AGAIN, "alarm", 400, shown
         except store.BreakGlass:
@@ -3348,6 +3440,15 @@ class Console:
             return (words.SSO_SECRET_NEEDED if held is None else words.SSO_DISCOVER_FIRST), "alarm", 400, shown
         self.sso_road.forget(seat.tenant)   # its keys fetched anew from the addresses kept now
         return words.SSO_SET_DONE, "calm", 200, None
+
+    def glass_seat(self, seat, held):
+        """Amendment A-10: whether a seat may turn single sign-on off or change its issuer while it is on - a
+        break-glass administrator (the store's one test) in a session made at /sign-in/local since it was turned on:
+        never a provider's person, a local session opened before, or an entered operator."""
+        if seat.operator is not None or seat.provider or seat.made is None or not held.get("on_since"):
+            return False
+        return seconds(seat.made) >= seconds(held["on_since"]) and self.store.account_break_glass(seat.tenant,
+                                                                                                  seat.account)
 
     def sso_seal(self, seat, issuer, trust, found):
         """Decision 4: what discovery found, carried to the act that keeps it - its JSON, and a value sealed by the
@@ -4086,7 +4187,7 @@ def sso_form_of(held, form=None):
                 "scopes": [sc for sc in sso.SCOPES_TICKED if field(form, "scope_" + sc, 8) == "on"],
                 "scope_more": field(form, "scope_more", 64).strip(), "enabled": field(form, "enabled", 8) == "on"}
     if held is None:
-        return {"issuer": "", "client_id": "", "trust": "", "name_claim": sso.NAME_CLAIM, "group_claim": "",
+        return {"issuer": "", "client_id": "", "trust": "", "name_claim": "", "group_claim": "",
                 "scopes": [], "scope_more": "", "enabled": False}
     scopes = held["scopes"].split(" ")
     more = [sc for sc in scopes if sc != "openid" and sc not in sso.SCOPES_TICKED]

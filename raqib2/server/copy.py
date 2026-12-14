@@ -21,6 +21,7 @@ never a URL (which may hold a password): only the kinds of the two databases.
 
 import json
 
+from raqib2 import verify
 from raqib2.server import store, web, words
 
 AGREE, DIFFER, REFUSED = 0, 1, 2
@@ -147,9 +148,11 @@ def _ended(table, row, at):
     digest; no token opens a copy. ADR-0021 decision 16: a collection in hand arrives ended by the copy, not answered,
     so that two stores never take one answer."""
     if table == "collections" and row["state"] in store.COLLECT_OPEN:
-        said = json.loads(row["said"]) + [{"word": "copy"}]
+        said = json.loads(row["said"]) + [{"word": "copy"}, {"word": "alarms unchecked", "why": ["stopped"]}]
+        proof = verify.proof_word([w.get("word") for w in said if isinstance(w, dict)], row["given_from"], 0,
+                                  row["place_to"], None, None)   # ADR-0022 A-20 (G-9): the one rule of proof
         return dict(row, state=store.COLLECT_PART if row["lines"] or row["backlog_lines"] else store.COLLECT_NONE,
-                    said=json.dumps(said, sort_keys=True), proof=store.NOT_PROVED, ended=at)
+                    said=json.dumps(said, sort_keys=True), proof=proof, ended=at)
     if table != "read_tokens":
         return row
     if row["ended"] is not None:

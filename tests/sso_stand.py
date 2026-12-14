@@ -131,6 +131,7 @@ class Provider:
         self.signer = signer
         self.seen, self.codes, self.answers, self.tokens = [], {}, {}, []
         self.now = time.time   # the tests set the console's clock here, so that iat and exp follow it
+        self.secret = SECRET   # the client's secret the token endpoint checks, by Basic or posted
         self.silent = silent or set()   # paths answered by holding the connection and saying nothing
         self.lock = threading.Lock()
         self.release = threading.Event()
@@ -208,6 +209,12 @@ class Provider:
             self._send(handler, 200, json.dumps(self.keys_document).encode())
         elif method == "POST" and path == "/realm/token":
             form = dict(urllib.parse.parse_qsl(body.decode("ascii")))
+            pair = "%s:%s" % (urllib.parse.quote(CLIENT, safe=""), urllib.parse.quote(self.secret, safe=""))
+            basic = handler.headers.get("Authorization") == "Basic " + base64.b64encode(pair.encode()).decode()
+            posted = form.get("client_id") == CLIENT and form.get("client_secret") == self.secret
+            if not (basic or posted):   # A-15 (F-17): the client's authentication, each form, checked
+                self._send(handler, 401, b'{"error":"invalid_client"}')
+                return
             with self.lock:
                 held = self.codes.pop(form.get("code"), None)
             verifier = form.get("code_verifier", "")

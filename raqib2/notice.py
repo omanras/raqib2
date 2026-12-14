@@ -1457,6 +1457,17 @@ class App:
         self.told = 0
         self.collected_seen, self.collected_new = collections.OrderedDict(), []   # ADR-0021: collections said
 
+    def collected_fresh(self, state):
+        """ADR-0021 decision 9, A-15: the collections' lines of the state not said before - one notice for a collection,
+        not one a part - and what the status keeps of them, bounded (ADR-0022 A-20, G-7: the one place of it)."""
+        fresh = [line for line in collected_of(state) if line.split(": ", 2)[:2] and line.rsplit(":", 1)[0] not in
+                 self.collected_seen]
+        for line in fresh:
+            self.collected_seen[line.rsplit(":", 1)[0]] = True
+        while len(self.collected_seen) > COLLECTED_MOST * 4:
+            self.collected_seen.popitem(last=False)
+        return fresh
+
     def say(self, text):
         if self.said is not None:   # D-3: no console - its own file, the last lines alone
             self.said.add(text)
@@ -1505,13 +1516,7 @@ class App:
         for notice in notices:
             self.say(notice_line(notice))
         self.told += len(notices)   # C-4: what the icon shows, one tuple replaced whole (its thread reads it)
-        fresh = [line for line in collected_of(state) if line.split(": ", 2)[:2] and line.rsplit(":", 1)[0] not in
-                 self.collected_seen]   # ADR-0021 decision 9, A-15: one notice for a collection, not one a part
-        for line in fresh:
-            self.collected_seen[line.rsplit(":", 1)[0]] = True
-        while len(self.collected_seen) > COLLECTED_MOST * 4:   # A-15: what the status keeps of them, bounded
-            self.collected_seen.popitem(last=False)
-        self.collected_new = fresh
+        self.collected_new = self.collected_fresh(state)
         if state.get("not_shown"):   # D-6: under none the menu holds the one fixed line alone, whatever it held
             self.view = ("none", (NOT_SHOWN,) + tuple(collected_of(state)), ())   # ADR-0021: and what was collected
         else:

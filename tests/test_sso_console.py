@@ -31,9 +31,10 @@ def logged(caplog):
     return "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("raqib2"))
 
 
-@pytest.fixture(autouse=True)
-def many_starts(monkeypatch):
-    """The tests' many starts from one source are not slowed here; one test below holds them counted."""
+@pytest.fixture
+def refusals(monkeypatch):
+    """For a test that refuses on purpose more than three times from the test client's one source: its free tries
+    raised, so that what it holds is the refusal itself and not the source's wait (which a test below holds)."""
     monkeypatch.setattr(web, "FREE_ATTEMPTS", 60)
 
 
@@ -64,7 +65,8 @@ def sso_on(c, clock, key, p, roles=None, **more):
     found = act(c, clock, "/settings", key, act="sso_discover", issuer=p.issuer, trust=p.trust)
     assert found.status_code == 200 and escaped(words.SSO_FOUND_SAYS) in found.text, NOTICE.findall(found.text)
     data = dict(act="sso_set", issuer=p.issuer, trust=p.trust, client_id=stand.CLIENT, secret=stand.SECRET,
-                confirmed=CONFIRMED.search(found.text).group(1), enabled="on", scope_email="on")
+                confirmed=CONFIRMED.search(found.text).group(1), enabled="on", scope_email="on",
+                name_claim="preferred_username")
     data.update(more)
     done = act(c, clock, "/settings", key, **{k: v for k, v in data.items() if v is not None})
     assert done.status_code == 200 and escaped(words.SSO_SET_DONE) in done.text, NOTICE.findall(done.text)
@@ -163,7 +165,7 @@ def test_a_person_made_first_signs_in_through_the_provider_bound_once_by_rs256_a
     got["store"].close()
 
 
-def test_a_return_without_its_binding_or_its_state_once_or_in_time_is_refused_before_the_token(url, clock, provider,
+def test_a_return_without_its_binding_or_its_state_once_or_in_time_is_refused_before_the_token(refusals, url, clock, provider,
                                                                                                lifted, caplog):
     caplog.set_level(logging.DEBUG)
     got = installation(url, clock, provider)
@@ -196,8 +198,8 @@ def test_a_return_without_its_binding_or_its_state_once_or_in_time_is_refused_be
                     "state": query["state"], "iss": provider.issuer})
     assert notice(said) == words.sso_provider_said("access_denied") and "MADE-UP-DESCRIPTION" not in said.text
     assert tokens() == 1
-    marks = [answer_a["code"], answer_a["state"], query_a["nonce"], query_a["code_challenge"], binding.split(".")[1],
-             binding.split(".")[2], stand.SECRET, "MADE-UP-DESCRIPTION"] + provider.tokens
+    marks = [answer_a["code"], answer_a["state"], query_a["nonce"], query_a["code_challenge"], binding,
+             stand.SECRET, "MADE-UP-DESCRIPTION"] + provider.tokens
     held = repr(s.record(tenant)) + repr(s.findings(tenant)) + repr([s.copy_rows(tenant, t) for t in store.ORDER])
     assert logged(caplog) and [m for m in marks if m in logged(caplog) or m in held] == []
     got["store"].close()
@@ -260,7 +262,8 @@ def test_the_setting_is_fetched_confirmed_by_a_person_its_secret_sealed_and_aske
     assert held["enabled"] == 1 and held["secret"] != stand.SECRET and held["keys"] == provider.issuer + "/keys"
     assert application.console.sso_secret(tenant, held["secret"]) == stand.SECRET
     alarms = [f for f in s.findings(tenant) if f["kind"] == store.SSO_CHANGED]
-    assert [a["detail"] for a in alarms] == [words.sso_alarm(True, None, provider.issuer)]
+    assert [a["detail"] for a in alarms] == [words.sso_alarm({"on": True, "issuer": None, "changed": [],
+                                                              "roles": ([], [], [])}, provider.issuer)]
     page = admin.get("/settings")
     assert stand.SECRET not in page.text and escaped(words.SSO_NOT_MEASURED) in page.text
     (tmp_path / "other").mkdir()
@@ -268,6 +271,7 @@ def test_the_setting_is_fetched_confirmed_by_a_person_its_secret_sealed_and_aske
     two = provider.trust + other_authority   # a change of the trust: the secret again, or nothing changes
     found = act(admin, clock, "/settings", key, act="sso_discover", issuer=provider.issuer, trust=two)
     base = dict(act="sso_set", issuer=provider.issuer, trust=two, client_id=stand.CLIENT, enabled="on",
+                name_claim="preferred_username",
                 confirmed=CONFIRMED.search(found.text).group(1))
     refused = act(admin, clock, "/settings", key, **base)
     assert refused.status_code == 400 and notice(refused) == words.SSO_SECRET_AGAIN and s.sso(tenant) == held
@@ -326,6 +330,7 @@ def test_break_glass_is_kept_its_sign_in_an_alarm_and_other_local_passwords_refu
     assert local(glass, "alpha-admin@alpha-organisation", PASSWORD).headers["location"] == "/sign-in/code"
     (alarm,) = [f for f in s.findings(tenant) if f["kind"] == store.SSO_LOCAL]
     assert alarm["alarm"] == 1 and alarm["detail"] == words.sso_local_alarm("alpha-admin")
+    assert words.sso_local_alarm("alpha-admin") in [r["what"] for r in s.record(tenant)]   # and its record line
     assert give_code(glass, code_now(key)).headers["location"] == "/fleet"
     clock.t += web.STEP
     unmark = act(admin, clock, "/accounts", key, act="way", name="alpha-admin")
@@ -337,7 +342,7 @@ def test_break_glass_is_kept_its_sign_in_an_alarm_and_other_local_passwords_refu
 
 # --- decisions 12, 13: accounts and roles ---------------------------------------------------------------------------
 
-def test_roles_follow_the_claim_by_the_table_at_the_next_sign_in_and_no_match_gives_no_entry(url, clock, provider,
+def test_roles_follow_the_claim_by_the_table_at_the_next_sign_in_and_no_match_gives_no_entry(refusals, url, clock, provider,
                                                                                              lifted):
     got = installation(url, clock, provider, roles="administrator raqib-admins\nanalyst raqib-analysts",
                        group_claim="groups")
@@ -346,10 +351,11 @@ def test_roles_follow_the_claim_by_the_table_at_the_next_sign_in_and_no_match_gi
     c, done = signed(application, provider, groups=["other", "raqib-analysts"])
     assert done.status_code == 200 and s.account(tenant, "person")["role"] == "analyst"
     assert words.record_role_changed("person", "auditor", "analyst") in [r["what"] for r in s.record(tenant)]
-    assert c.get("/fleet").status_code == 200   # a row changed at the stand-in: nothing until the next sign-in
-    assert s.account(tenant, "person")["role"] == "analyst"
-    c2, done2 = signed(application, provider, groups=["raqib-admins"])
-    assert s.account(tenant, "person")["role"] == "administrator"
+    c2, query = started(application)   # the stand-in now holds the person in another row: nothing before its return
+    answer = provider.give(query, preferred_username="person@sign-in.example", groups=["raqib-admins"])
+    assert c.get("/fleet").status_code == 200 and s.account(tenant, "person")["role"] == "analyst"
+    back(c2, answer)
+    assert s.account(tenant, "person")["role"] == "administrator"   # and at its return, the role written
     assert c2.get("/fleet").headers["location"] == "/second-factor"   # decision 16: an administrator, always
     for claims in (dict(groups=["nothing-matched"]), dict(groups=None, _claim_names={"groups": "src1"})):
         c3, refused = signed(application, provider, **claims)
@@ -360,7 +366,7 @@ def test_roles_follow_the_claim_by_the_table_at_the_next_sign_in_and_no_match_gi
 
 
 def test_a_name_bound_to_another_subject_is_refused_and_an_alarm_and_a_name_not_held_gives_no_entry(
-        url, clock, provider, lifted):
+        refusals, url, clock, provider, lifted):
     got = installation(url, clock, provider)
     s, tenant, application = got["store"], got["tenant"], got["app"]
     person(s, tenant)
@@ -386,19 +392,19 @@ def fresh(c, p, page, **claims):
 
 
 def test_a_person_by_the_provider_does_a_guarded_act_only_by_a_fresh_sign_in_spent_once_for_its_act(
-        url, clock, provider, lifted):
+        refusals, url, clock, provider, lifted):
     got = installation(url, clock, provider)
     s, tenant, application = got["store"], got["tenant"], got["app"]
     person(s, tenant, role="administrator")
     c, _done = signed(application, provider)
     assert c.get("/fleet").headers["location"] == "/second-factor"
     page = c.get("/second-factor")
-    assert "/sign-in/oidc/start?fresh=second-factor" in page.text
+    assert "/sign-in/oidc/start?fresh=second-factor.begin" in page.text
     refused = c.post("/second-factor", data={"form": form_of(page), "act": "begin"})
     assert notice(refused) == words.SSO_FRESH_NEEDED
     for claims in (dict(auth_time=None), dict(auth_time=int(web.seconds(web.now())) - 3600)):
-        assert notice(fresh(c, provider, "second-factor", **claims)) == words.SSO_FRESH_OLD
-    marked = fresh(c, provider, "second-factor")
+        assert notice(fresh(c, provider, "second-factor.begin", **claims)) == words.SSO_FRESH_OLD
+    marked = fresh(c, provider, "second-factor.begin")
     assert notice(marked) == words.SSO_FRESH_DONE and NEXT.search(marked.text).group(1) == "/second-factor"
     begun = c.post("/second-factor", data={"form": form_of(page), "act": "begin"})
     key = re.search(r"secret=([A-Z2-7]+)", begun.text).group(1)
@@ -408,17 +414,17 @@ def test_a_person_by_the_provider_does_a_guarded_act_only_by_a_fresh_sign_in_spe
     again = c.post("/second-factor", data={"form": form_of(page), "act": "off", "code": code_now(key)})
     assert notice(again) == words.SSO_FRESH_NEEDED and s.account(tenant, "person")["factor_key"]   # spent once
     clock.t += web.STEP
-    fresh(c, provider, "second-factor")
+    fresh(c, provider, "second-factor.begin")
     other = c.post("/accounts", data={"form": form_of(page), "act": "provider", "name": "x", "provider_name": "x",
                                       "role": "auditor", "code": code_now(key)})
     assert notice(other) == words.SSO_FRESH_NEEDED   # only for its act
     clock.t += web.STEP
-    fresh(c, provider, "accounts")
+    fresh(c, provider, "accounts.provider")
     wrong = c.post("/accounts", data={"form": form_of(page), "act": "provider", "name": "y", "provider_name": "y",
                                       "role": "auditor", "code": "000000"})
     assert notice(wrong) == words.OWN_PASSWORD_WRONG   # decision 16: the console's own code beside it
     clock.t += web.STEP
-    fresh(c, provider, "accounts")
+    fresh(c, provider, "accounts.provider")
     done = c.post("/accounts", data={"form": form_of(page), "act": "provider", "name": "y", "provider_name": "y",
                                      "role": "auditor", "code": code_now(key)})
     assert notice(done) == words.ACCOUNT_PROVIDER_ADDED
@@ -429,7 +435,7 @@ def test_a_person_by_the_provider_does_a_guarded_act_only_by_a_fresh_sign_in_spe
 
 # --- decision 19: one tenant; decision 4: the daily fetch -----------------------------------------------------------
 
-def test_two_organisations_b_holds_nothing_of_a_and_a_s_silent_provider_delays_nothing_of_b(url, clock, tmp_path,
+def test_two_organisations_b_holds_nothing_of_a_and_a_s_silent_provider_delays_nothing_of_b(refusals, url, clock, tmp_path,
                                                                                             lifted, monkeypatch,
                                                                                             caplog):
     caplog.set_level(logging.DEBUG)

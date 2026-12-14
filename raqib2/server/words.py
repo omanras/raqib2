@@ -2842,7 +2842,7 @@ RECORD_KINDS = (
     ("signing in and out", ("signed in", "signed out", "a sign-in: ", "first run: ")),
     ("second factors", ("second factor", "a second factor could not be checked")),
     ("accounts", ("account added: ", "account's sessions ended: ", "account marked break-glass: ",   # ADR-0022
-                  "account no more break-glass: ")),
+                  "account no more break-glass: ", "account unbound from its provider's subject: ")),
     ("enrolment and machines", ("enrolment token ", "an enrolment token ", "the endpoint's bundle fetched",
                                 "the Windows endpoint's bundle fetched", "the script of the token ",
                                 "the script for Windows of the token ", "endpoint enrolled: ",
@@ -3221,6 +3221,7 @@ READ_UNSAID = {
     "timer": "the server's timer judged through the span",
     "jumps_not_judged": "every run's last time on this page is carried by its seal: none let go",   # ADR-0020 B-2
     "proof": "not yet judged: the collection is in hand",   # ADR-0021 A-3
+    "alarms_unchecked": "not yet looked at: the collection is in hand",   # ADR-0022 A-17
 }
 
 
@@ -3359,7 +3360,18 @@ def collect_said(entry):
 COLLECT_UNCHECKED = {"places": "places of the span were given as digests alone or not given",
                      "cut": "the lines were cut at a bound",
                      "before places": "lines of this run were kept before the server kept their places",
-                     "no lines": "no line was given", "bound": "more than the bound"}
+                     "no lines": "no line was given", "bound": "more than the bound",
+                     "clock": "the endpoint's clock chose the places: alarm lines of the span outside them were not "
+                              "looked for",   # ADR-0022 A-20 (G-5)
+                     "stopped": "the collection was stopped before its end was judged"}
+
+
+def collect_unchecked(why):
+    """ADR-0022 A-17: the word beside a collection's proof - its alarm lines not checked, and why - or None."""
+    if why is None:
+        return None
+    return "the alarm lines the server holds of these places were NOT checked: %s" % "; ".join(
+        COLLECT_UNCHECKED.get(w, "not said") for w in why)
 
 
 COLLECT_FIXED = {
@@ -3447,7 +3459,6 @@ SIGN_OUT_SAYS = ("Signed out of the console. Where you came by your organisation
 SSO_FRESH_SAYS = ("You came by your organisation's sign-in: an act that asks your password asks instead that you "
                   "sign in at your provider again first. Confirm first, then do the act within five minutes; what you "
                   "typed is not carried across the provider.")
-SSO_FRESH_LINK = "Confirm at your organisation's sign-in"
 SSO_FRESH_DONE = "Confirmed at your organisation's sign-in: the act may be done once within five minutes."
 SSO_FRESH_NEEDED = ("This act asks that you confirm at your organisation's sign-in first (the link above), then do it "
                     "within five minutes; nothing was changed.")
@@ -3551,8 +3562,9 @@ SSO_DISCOVER_FIRST = ("Fetch the provider's addresses first, read them, then Set
 SSO_CONFIRM_STALE = ("The addresses shown are older than fifteen minutes, or were set already: fetch them again; "
                      "nothing was changed.")
 SSO_FETCHES_SPENT = "Ten fetches of the provider's addresses an hour: try again later; nothing was fetched."
-SSO_OFF_BY_GLASS = ("Single sign-on is turned off by a break-glass administrator (or an operator entered as an "
-                    "administrator), who signs in by password; nothing was changed.")
+SSO_OFF_BY_GLASS = ("While single sign-on is on, it is turned off, and its issuer changed, by a break-glass "
+                    "administrator in a session made at the password page since it was turned on - never by a person "
+                    "who came by the provider, a session opened before, or an entered operator; nothing was changed.")
 SSO_SET_DONE = "Single sign-on is set, and the act is in the record."
 SSO_ROLES_DONE = "The role table is set, and the act is in the record."
 SSO_PRIVATE_SET = "The setting of a private network's address for the sign-in provider is made, in both records."
@@ -3577,14 +3589,20 @@ def record_sso(changes):
     return "single sign-on set: " + "; ".join(changes)
 
 
-def sso_alarm(turned_on, before, issuer):
-    """Decision 2: turning on and a change of the issuer - the finding's words (T-7)."""
+def sso_alarm(changes, issuer):
+    """Decision 2, Amendment A-13: every change that can change who gets in - the finding's words (T-7)."""
     said = []
-    if turned_on:
+    if changes["on"]:
         said.append("single sign-on turned on, its issuer %s" % issuer)
-    if before is not None:
-        said.append("the sign-in provider's issuer changed from %s to %s" % (before, issuer))
-    return "; ".join(said)
+    if changes["issuer"] is not None:
+        said.append("the sign-in provider's issuer changed from %s to %s" % (changes["issuer"], issuer))
+    if changes["changed"]:
+        said.append("changed: %s" % ", ".join(changes["changed"]))
+    added, changed, removed = changes["roles"]
+    for word, values in (("added", added), ("changed", changed), ("taken out", removed)):
+        if values:
+            said.append("rows of the role table %s: %s" % (word, ", ".join(values)))
+    return "single sign-on, a change of who gets in: " + "; ".join(said)
 
 
 def sso_differs(changes):
@@ -3604,7 +3622,9 @@ SSO_REFUSED_SAID = {"form": "the token's form", "algorithm": "the token's algori
                     "no role": "no role matched", "moved": "the roles claim sent elsewhere",
                     "bound elsewhere": "the name of an account bound to another sub",
                     "fresh": "a fresh sign-in not honoured", "unsealed": "the secret not opened by the server's key",
-                    "not reached": "the provider not reached"}
+                    "not reached": "the provider not reached", "provider error": "the provider's error",   # A-15
+                    "email not verified": "the name claim email not vouched for (email_verified)",   # A-8
+                    "bound at once": "two first sign-ins of one name at once"}   # A-9
 
 
 def record_sso_refused(kind, detail=None):
@@ -3633,9 +3653,6 @@ def sso_local_alarm(name):
     return ("a sign-in: the break-glass administrator %s gave its password while single sign-on is on (its code is "
             "asked next)" % name)
 
-
-def record_local_refused(name):
-    return "a sign-in: the password of %s refused - single sign-on is on and the account is not break-glass" % name
 
 
 def sso_bound_elsewhere(name):
@@ -3702,3 +3719,64 @@ def sso_roles_said(rows):
     """Decision 13: the role table set, as the record says it."""
     return "the role table: %s" % ("; ".join("%s %s" % (role, value) for value, role in rows) or "no row")
 SSO_OPENID = "openid (always)"
+
+
+# --- ADR-0022 Amendment A (P9.1b) ------------------------------------------------------------------------------------
+
+FINDING_KINDS["administrator bound to the provider"] = "an administrator's account bound to the provider's subject"
+SSO_NAME_CLAIM_NEEDED = ("The claim that names a person: name one - there is no default. It must be one the provider "
+                         "vouches for and a person cannot change; nothing was changed.")
+SSO_NAME_CLAIM_SAYS = ("Name a claim the provider vouches for and a person cannot change (where it is email, the "
+                       "token's email_verified must be true): an account made first is bound to the first token whose "
+                       "claim names it.")
+ACCOUNT_UNBOUND = "The account is unbound from its provider's subject; its next sign-in binds it again."
+SSO_FRESH_LINK = "Confirm this act at your organisation's sign-in"
+SSO_CHECKED = "The provider's addresses last fetched"
+SSO_CHECK_NONE = "not yet fetched by the server's timer"
+SSO_SAID = (
+    "No hourly re-check: a person taken out at the provider keeps a session to its end, eight hours at most - taken "
+    "under D-17, not on the careful side, the commander's to overrule.",
+    "A shared client secret, not private_key_jwt: taken the same way.",
+    "Turning single sign-on on ends every session of the organisation but the one that did it; turning it off, or "
+    "changing its issuer, ends every session a provider made, and no other.",
+    "Turned off at the server's own machine, for one organisation: raqib2 server sso-off (a record line and a "
+    "finding with an alarm).",
+    "After a change of the issuer, an account stays bound to the old one and is refused until an administrator "
+    "unbinds it on the Accounts page, one account at a time.",
+    "A token whose header holds no kid is refused, and a claim is named by a plain path: a real provider may differ.")
+
+
+def sso_bound_at_once(name):
+    return "two first sign-ins through the provider named the account %s at once: the second refused" % name
+
+
+def sso_admin_bound(name):
+    """Amendment A-8: an administrator's first binding - the account named, never its subject."""
+    return "the administrator's account %s was bound to its subject at the provider at its first sign-in" % name
+
+
+def record_unbound(name):
+    return "account unbound from its provider's subject: %s" % name
+
+
+def sso_fetch_failed_line(said):
+    """Amendment A-11: the daily fetch failed - a line of the organisation's own record, in fixed words."""
+    return "single sign-on: the daily fetch of the provider's addresses failed: %s" % said
+
+
+def sso_check_alarm(n):
+    return ("single sign-on: the provider's discovery could not be fetched %d times in a row by the server's daily "
+            "fetch; the confirmed addresses serve on, unchecked" % n)
+
+
+def record_sso_off(name):
+    return "single sign-on turned off for %s (raqib2 server sso-off)" % name
+
+
+def sso_off_alarm(name):
+    return ("single sign-on of %s was turned off by the server's own command; every session its provider made is "
+            "ended" % name)
+UNBIND = "Unbind from the provider's subject"
+UNBIND_SAYS = ("After a change of the issuer an account stays bound to the old one and is refused; unbind it here, one "
+               "account at a time: its next sign-in through the provider binds it again (an administrator's is an "
+               "alarm).")

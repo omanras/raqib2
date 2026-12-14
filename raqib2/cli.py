@@ -137,12 +137,17 @@ def parser():
                     "organisation's backups of the database, or every second factor is lost with it.")
     key.add_argument("--make", required=True, metavar="FILE", help="the new file")
     for name, said in (("factor-reset", "reset the second factor of one locked out with nobody above"),
-                       ("operator-code", "a one-time code for the provider's operator, where it has none")):
+                       ("operator-code", "a one-time code for the provider's operator, where it has none"),
+                       ("sso-off", "turn one organisation's single sign-on off, at the server's own machine")):
         command = server_commands.add_parser(name, help=said, description=(
             "ADR-0008 A-2, the server's own command, written in the record as such. factor-reset: the second factor "
             "of the last operator (--operator NAME), or of the one administrator of an installation with no "
             "provider (--account NAME). operator-code: where the installation has a provider and no operator, a "
-            "one-time code for a first operator, good for seven days."))
+            "one-time code for a first operator, good for seven days. sso-off (ADR-0022 A-10): one organisation's "
+            "single sign-on turned off (--organisation SUFFIX; none where the installation holds one alone), every "
+            "session its provider made ended, a line of its record and a finding with an alarm."))
+        if name == "sso-off":
+            command.add_argument("--organisation", metavar="SUFFIX", help="the organisation's sign-in suffix")
         command.add_argument("--db", metavar="URL", help="the store (default: the variable %s)" % DB_VARIABLE)
         command.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
         if name == "factor-reset":
@@ -492,6 +497,19 @@ def server_own_command(args):
 
 def _own_command(s, store, web, args, command, at):
     from raqib2.server import words
+    if args.server_command == "sso-off":   # ADR-0022 A-10: the way out of a dead end, at the server's own machine
+        suffix = args.organisation.strip().lower() if args.organisation else None
+        tenant = s.tenant_signing(suffix)
+        if tenant is None or suffix == store.PROVIDER_SUFFIX:
+            print("raqib2 %s: refused: no organisation of that suffix (or several, and none named)" % command,
+                  file=sys.stderr)
+            return 2
+        name = s.tenant(tenant)["name"]
+        was = s.sso_off(tenant, at, (words.SERVER_COMMAND, words.record_server_command(words.record_sso_off(name))),
+                        words.sso_off_alarm(name))
+        print("raqib2 %s: single sign-on of %s is %s; every session its provider made is ended; the act is in its "
+              "record and is a finding with an alarm" % (command, name, "turned off" if was else "off"))
+        return 0
     operators = s.operators(limit=2)
     if args.server_command == "operator-code":
         if s.provider() is None or operators:
@@ -750,7 +768,7 @@ def main(argv=None):
         return server_forget(args)
     if args.command == "server" and args.server_command == "upgrade-store":
         return server_upgrade_store(args)
-    if args.command == "server" and args.server_command in ("factor-reset", "operator-code"):
+    if args.command == "server" and args.server_command in ("factor-reset", "operator-code", "sso-off"):
         return server_own_command(args)
     if args.command == "status":
         return status_main(args)

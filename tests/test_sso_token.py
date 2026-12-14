@@ -1,7 +1,7 @@
-"""ADR-0022 decisions 9 and 10: the ID token's reader, alone - every refusal by a test, each claim at the edge of its
-skew taken and one past it refused. RFC 7515's published RS256 and ES256 examples (its Appendix A.2 and A.3) are NOT
-used here: they could not be reproduced byte for byte without the RFC's text at hand, and none is invented; the tokens
-are signed by keys made at the tests' run (docs/review/2026-12-14-P9.1-questions.md, question 1)."""
+"""ADR-0022 decisions 9 and 10, Amendment A-4: the ID token's reader, alone - RFC 7515's printed examples A.2 (RS256)
+and A.3 (ES256) verified as printed by the reader's own function of signature, one byte changed in each part refused;
+every refusal by a test, each claim at the edge of its skew taken and one past it refused. Tokens beside them are signed
+by keys made at the tests' run."""
 
 import json
 
@@ -12,6 +12,57 @@ from raqib2.server import sso, store
 ISSUER = "https://sign-in.example/realm"
 NOW = 1_800_000_000
 NONCE = "a-made-up-nonce"
+
+
+# RFC 7515 Appendix A.2 and A.3 as printed (docs/review/2026-12-14-P9.1-rfc7515-examples.md), each line of a value
+# joined with nothing between
+RFC_PAYLOAD = "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+A2_HEADER = "eyJhbGciOiJSUzI1NiJ9"
+A2_N = ("ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAkd_wWJcyQoTbji9k0l8W26mPddxHmfHQp-Vaw-4qPCJrcS2mJPMEzP1Pt0Bm4d4Ql"
+        "L-yRT-SFd2lZS-pCgNMsD1W_YpRPEwOWvG6b32690r2jZ47soMZo9wGzjb_7OMg0LOL-bSf63kpaSHSXndS5z5rexMdbBYUs"
+        "LA9e-KXBdQOS-UTo7WTBEMa2R2CapHg665xsmtdVMTBQY4uDZlxvb3qCo5ZwKh9kG4LT6_I5IhlJH7aGhyxXFvUK-DWNmoud"
+        "F8NAco9_h9iaGNj8q2ethFkMLs91kzk2PAcDTW9gb54h4FRWyuXpoQ")
+A2_SIGNATURE = ("cC4hiUPoj9Eetdgtv3hF80EGrhuB__dzERat0XF9g2VtQgr9PJbu3XOiZj5RZmh7AAuHIm4Bh-0Qc_lF5YKt_O8W2Fp5jujG"
+                "bds9uJdbF9CUAr7t1dnZcAcQjbKBYNX4BAynRFdiuB--f_nZLgrnbyTyWzO75vRK5h6xBArLIARNPvkSjtQBMHlb1L07Qe7K"
+                "0GarZRmB_eSN9383LcOLn6_dO--xi12jzDwusC-eOkHWEsqtFZESc6BfI7noOPqvhJ1phCnvWh6IeYI2w9QOYEUipUTI8np6"
+                "LbgGY9Fs98rqVt5AXLIhWkWywlVmtVrBp0igcN_IoypGlUPQGe77Rw")
+A3_HEADER = "eyJhbGciOiJFUzI1NiJ9"
+A3_X, A3_Y = "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"
+A3_SIGNATURE = "DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q"
+
+
+def printed(algorithm, key, header, payload, signature):
+    """The printed example through the reader's own parts: each part strict base64url, the signature by the reader's
+    own function of signature; False where any is refused."""
+    try:
+        sso.part_of(header), sso.part_of(payload)
+        return sso.signature_checked(algorithm, key, (header + "." + payload).encode("ascii"), sso.part_of(signature))
+    except sso.Refused:
+        return False
+
+
+def test_rfc_7515_a2_and_a3_verify_as_printed_and_one_byte_changed_in_each_part_fails():
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+    _kid, rs, rsa_key = sso.key_of({"kty": "RSA", "kid": "a2", "n": A2_N, "e": "AQAB"})
+    _kid, es, ec_key = sso.key_of({"kty": "EC", "kid": "a3", "crv": "P-256", "x": A3_X, "y": A3_Y})
+    assert (rs, es) == ("RS256", "ES256") and rsa_key.key_size == 2048
+    examples = ((rs, rsa_key, A2_HEADER, A2_SIGNATURE), (es, ec_key, A3_HEADER, A3_SIGNATURE))
+    for algorithm, key, header, signature in examples:
+        assert printed(algorithm, key, header, RFC_PAYLOAD, signature), algorithm
+        parts = [header, RFC_PAYLOAD, signature]
+        for n in range(3):
+            for at in (1, len(parts[n]) // 2):
+                changed = list(parts)
+                one = changed[n]
+                changed[n] = one[:at] + ("A" if one[at] != "A" else "B") + one[at + 1:]
+                assert not printed(algorithm, key, *changed), (algorithm, n, at)
+        assert not printed("ES256" if algorithm == "RS256" else "RS256", key, header, RFC_PAYLOAD, signature)
+    raw = sso.part_of(A3_SIGNATURE)
+    signing = (A3_HEADER + "." + RFC_PAYLOAD).encode("ascii")
+    der = encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
+    for wrong in (raw[:63], raw + b"\x00", b"\x00" + raw, der):   # 63 or 65 bytes, and the DER form: refused
+        assert not sso.signature_checked("ES256", ec_key, signing, wrong), len(wrong)
+    assert sso.signature_checked("ES256", ec_key, signing, raw)
 
 
 def kept(*pairs):

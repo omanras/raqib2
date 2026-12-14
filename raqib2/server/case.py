@@ -242,6 +242,9 @@ def _collections(s, tenant, number, making):
                 "mark": {"count": k["place_to"], "fold": k["mark_fold"], "is": "a mark" if k["high_at"] else
                          "the snapshot at the asking", "at": k["high_at"]},
                 "lines": k["lines"], "digests": k["digests"], "proof": k["proof"],
+                # ADR-0022 A-17: beside the proof, why the alarm lines the server holds were not checked (None: checked)
+                "alarms_unchecked": store.unchecked_of(k["said"]),
+                "alarms_unchecked_said": words.collect_unchecked(store.unchecked_of(k["said"])),
                 "rule": words.ARCHIVE_CHAIN_RULE}
         after_ = [{"kind": "after", "digest": d} for d in k["after"].split("\n") if d]
         making.put(folder + PROOF, jsonl([head] + given + after_))

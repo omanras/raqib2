@@ -962,7 +962,6 @@ def fitted(body, digest):
 
 
 COLLECT_REFUSALS = collection.REFUSALS   # ADR-0021 decision 10: the agent's fixed words of a refusal (the API's list)
-COLLECT_PART_DIGESTS = 10000   # ADR-0021: the agent's own bound of the digests one part carries
 COLLECT_SKIP = 20000           # ADR-0021: the lines one pass looks at for lines not counted when asked, at most
 UNSAID = object()   # Agent.answered: no beat was answered in this pass
 POLICY_WORD = re.compile(r"(none|p[1-9][0-9]{0,17}-[0-9a-f]{12})\Z")   # ADR-0012 decision 3: a word a beat names
@@ -1380,7 +1379,7 @@ class Agent:
             self.collect_done(held, "a collection ended at the server, another asked: let go")
         if isinstance(request, dict) and request.get("id") in self.state.get("collect_ended", []):
             return   # A-8: ended here (refused by the server, or not taken in its tries): never taken again
-        got = collection.judged(request)
+        got = collection.judged(request, now())   # ADR-0022 A-18: thirty days by the agent's own clock
         if got is None:
             rid, part = (request.get("id"), request.get("part")) if isinstance(request, dict) else (None, None)
             if isinstance(rid, str) and collection.ID.match(rid) and isinstance(part, int) and not isinstance(
@@ -1669,6 +1668,23 @@ class Agent:
         if k["tries"] >= collection.TRIES:
             self.collect_done(k, "a part of a collection not taken in %d tries: ended here" % collection.TRIES)
 
+    def collect_guarded(self, handle, credential, tell):
+        """ADR-0022 A-20 (G-6): one part, and no fault of the collection's own work - a read of the file among them -
+        reaching the lines' answer or their pacing: such a fault ends the collection here with its word (the file not
+        readable), said in the state, its end sent at a later pass. The road's own faults (the server not reached, a
+        wait asked, a credential withdrawn) are the lines' and go on as they do."""
+        try:
+            self.collect_part(handle, credential, tell)
+        except (Unreachable, Wait, Withdrawn):
+            raise
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            k = self.state.get("collect")
+            if k:
+                k.update(stage="end", pending=None, scan=None,
+                         said=list(k.get("said") or []) + [{"word": "file", "how": "not readable"}])
+            self.state["collect_said"] = "a collection's own work failed (%s): ended here, its end sent next, %s" % (
+                type(exc).__name__, written(now()))
+
     def step(self, beat=BEAT, policy="none", blind=(), batches=10000, before=None, said=None, tell=None):
         """One pass: the file opened and looked at, a gap found said first, its whole lines sent batch by batch (at
         most batches of them, each after before() where it is given, which ends the pass by False), a beat where one
@@ -1692,7 +1708,7 @@ class Agent:
                     or self.state.get("file") != self.state.get("file_said")):
                 self.send_beat(handle, credential, beat, policy, blind, said)
             if tell is not None and self.state.get("collect") and (before is None or before()):
-                self.collect_part(handle, credential, tell)   # ADR-0021 decision 11: after the lines, one part
+                self.collect_guarded(handle, credential, tell)   # ADR-0021 decision 11: after the lines, one part
             self.state["fault"] = self.state.get("file")
             return "sent", 0
         except Unreachable as exc:

@@ -490,10 +490,10 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     # ADR-0022: single sign-on's lines
     "record_sso": (["issuer https://sign-in.example", "turned on"],), "record_sso_refused": ("state",),
     "record_sso_signed_in": ("person@sign-in.example",), "record_sso_bound": ("n", "https://sign-in.example"),
-    "record_role_changed": ("n", "auditor", "analyst"), "record_no_role": ("n", False), "record_local_refused": ("n",),
+    "record_role_changed": ("n", "auditor", "analyst"), "record_no_role": ("n", False),
     "record_fresh": ("accounts",), "record_sessions_ended": ("n",), "record_way": ("n", "break-glass"),
     "record_provider_account": ("n", "analyst", "n@sign-in.example"), "record_sso_private": (True, "op"),
-    "record_sso_private_customer": ("Alpha", True),
+    "record_sso_private_customer": ("Alpha", True), "record_unbound": ("n",), "record_sso_off": ("Alpha",),
     "record_account_added": ("n", "analyst"), "record_address": ("127.0.0.1:8443", None, "x"),
     "record_alarm": ("s",), "record_bundle_fetched": ("abc",),
     "record_case_added": (3, "n", {"lines": 1, "findings": 0, "runs": 0, "size": 1, "again": 0}),

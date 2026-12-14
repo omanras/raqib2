@@ -726,7 +726,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
                            "endpoints_counted", "sign_in_local", "oidc_start"},   # ADR-0022: the name first
         "first_run_open": {"first_run_page", "first_run"},
         "first_run_take": {"first_run_page"}, "attempt": {"counted"},
-        "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed"},
+        "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed", "oidc_fresh"},
         "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line", "sso_private_ok",
                      "installation_alarm", "endpoints_counted"},   # ADR-0013 decision 1: whose the settings are
         "provider_take": {"first_run_page"},
@@ -760,10 +760,10 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
             assert (method, first) == ("sso_lead", "tenant"), (method, first)
         elif function == "sign_in_local":
             assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant"),
-                                       ("sso_lead", "tenant"), ("account_way", "tenant"),   # ADR-0022 decision 11
+                                       ("sso_lead", "tenant"), ("account_break_glass", "tenant"),   # ADR-0022 A-2
                                        ("console_finding", "tenant")}, (method, first)
         elif function in ("oidc_start", "oidc_back", "oidc_refuse", "oidc_fresh", "oidc_signed", "sso_tick",
-                          "sso_daily_fetch", "sso_private_ok"):
+                          "sso_daily_fetch", "sso_private_ok", "oidc_returned", "oidc_role"):
             # ADR-0022 decision 19: the start's tenant, read from its suffix (or the session's); the return's, from
             # the binding cookie its start set; the timer's, its own walk's - each read under its tenant first
             assert first == "tenant", (function, method, first)

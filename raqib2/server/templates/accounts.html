@@ -40,6 +40,18 @@
 </form>
 </section>
 <section class="card narrow">
+<h2>{{ w.UNBIND }}</h2>
+<p class="aside">{{ w.UNBIND_SAYS }}</p>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="unbind">
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.UNBIND }}</button>
+</form>
+</section>
+<section class="card narrow">
 <h2>{{ w.BREAK_GLASS_MARK }}</h2>
 <p class="aside">{{ w.BREAK_GLASS_SAYS }}</p>
 <form method="post" action="/accounts" class="stack">

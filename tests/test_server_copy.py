@@ -198,7 +198,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
     with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:   # ADR-0021
         (was,), (now_,) = f.collections(filled[0]["tenant"], 1), t.collections(filled[0]["tenant"], 1)
         assert was["state"] == store.COLLECT_GIVING and was["proof"] is None
-        assert now_["state"] == store.COLLECT_PART and now_["said"] == [{"word": "copy"}] and (
+        assert now_["state"] == store.COLLECT_PART and now_["said"] == [{"word": "copy"}, {"word": "alarms unchecked", "why": ["stopped"]}] and (
             now_["proof"] == store.NOT_PROVED and now_["ended"] is not None)
         assert {k: v for k, v in now_.items() if k not in ("state", "said", "proof", "ended")} == {
             k: v for k, v in was.items() if k not in ("state", "said", "proof", "ended")}

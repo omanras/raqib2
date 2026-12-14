@@ -25,6 +25,7 @@ from test_ingest import (PASSWORD, add_account, clock, console_of, enrolled, fas
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADMIN = "alpha-admin"
+STOPPED = {"word": "alarms unchecked", "why": ["stopped"]}   # ADR-0022 A-17: a stopped collection's word
 MARK = "SECRET-MARK-of-the-tests"   # a line's bytes looked for where none may be
 
 
@@ -301,7 +302,8 @@ def test_a_beat_without_collects_is_never_answered_and_agent_run_alone_never_say
     two_hours(one, events, clock, [], collects=False)
     ask(c, "alpha-laptop.example", "2026-11-28T10:00:00.000Z", "2026-11-28T10:59:59.000Z")
     (k,) = s.collections(tenant, 1)
-    assert k["state"] == store.COLLECT_NONE and k["said"] == [{"word": "not taking"}]   # its agent never said it
+    assert k["state"] == store.COLLECT_NONE and k["said"] == [{"word": "not taking"}, STOPPED]   # its agent never said it
+    # (ADR-0022 A-17: a stopped one says its alarm lines were not checked)
     assert [w for w in words.COLLECT_FIXED.values() if w == words.COLLECT_NOT_TAKING]
     s.collection_heard(tenant, "alpha-laptop.example", True, web.now(), said_)
     assert ask(c, "alpha-laptop.example", "2026-11-28T10:00:00.000Z", "2026-11-28T10:59:59.000Z").status_code == 200
@@ -319,7 +321,7 @@ def test_a_beat_without_collects_is_never_answered_and_agent_run_alone_never_say
     clock.t += 3601
     api.Timer(s).tick()
     second = s.collections(tenant, 1)[1]
-    assert second["state"] == store.COLLECT_NONE and second["said"] == [{"word": "stopped taking"}]
+    assert second["state"] == store.COLLECT_NONE and second["said"] == [{"word": "stopped taking"}, STOPPED]
 
 
 def test_an_older_server_answering_a_new_agent_s_beat_never_makes_it_give(tmp_path, clock, monkeypatch):
@@ -442,7 +444,9 @@ def test_no_read_of_the_timeline_search_reports_output_or_reading_api_changes_wh
         assert reads() == before
         assert s.collections_counted(tenant, [1]) == {1: [{"number": 1, "state": store.COLLECT_WHOLE, "lines": 1,
                                                            "not_counted": 0, "bytes": len(MARK),
-                                                           "proof": store.NOT_AGREE}]}   # not the line counted
+                                                           "proof": store.NOT_AGREE,   # not the line counted
+                                                           "alarms_unchecked": store.unchecked_of(  # ADR-0022 A-17
+                                                               s.collections(tenant, 1)[0]["said"]) or []}]}
         held = [t for t in store.ORDER if t != "collected"]
         assert MARK not in json.dumps([s.copy_rows(tenant, t, limit=store.BATCH_MOST) for t in held], default=repr)
 
@@ -501,10 +505,14 @@ def test_lines_counted_fold_to_the_mark_one_changed_or_the_value_before_changed_
         path.write_bytes(got["data"])
         said = []
         assert verify.verify(str(path), say=said.append) == verify.AGREES_ALONE, said
+        why = {k["number"]: verify.unchecked_of(k["said"]) for k in s.collections(tenant, 1)}
+        unchecked = "; the alarm lines the server holds of these places were NOT checked (%s) - the console's word, " \
+                    "taken and not judged here"   # ADR-0022 A-17: said beside the proof wherever it is not checked
         assert [line for line in said if line.startswith("collection ")] == [
-            "collection 1: proved - these are the lines the server counted at these places",
-            "collection 2: does not agree", "collection 3: proved - these are the lines the server counted at these "
-            "places", "collection 4: does not agree", "collection 5: not proved"]
+            "collection %d: %s%s" % (n, word, "" if why[n] is None else unchecked % ", ".join(why[n])) for n, word in (
+                (1, "proved - these are the lines the server counted at these places"), (2, "does not agree"),
+                (3, "proved - these are the lines the server counted at these places"), (4, "does not agree"),
+                (5, "not proved"))]
 
 
 def test_a_line_not_counted_when_asked_is_said_so_and_never_proved(url):
@@ -599,14 +607,15 @@ def test_a_request_not_begun_in_72_hours_ends_by_the_timer_and_a_case_closed_end
     clock.t += 3601
     timer.tick()
     (k,) = s.collections(tenant, 1)
-    assert k["state"] == store.COLLECT_NONE and k["said"] == [{"word": "unanswered"}] and k["proof"] == store.NOT_PROVED
+    assert k["state"] == store.COLLECT_NONE and k["said"] == [{"word": "unanswered"}, STOPPED] and (
+        k["proof"] == store.NOT_PROVED)   # ADR-0022 A-17: and its alarm lines not checked
     s.collection_ask(tenant, 1, "alpha-laptop.example", "2026-11-28T10:00:00.000Z", "2026-11-28T10:59:59.000Z",
                      web.now(), ADMIN, "a reason of the tests", "dd" * 16, said_)
     with pytest.raises(store.StoreError):   # the words of its end are needed where one is in hand
         s.case_close(tenant, 1, web.now(), ADMIN, "closed")
     s.case_close(tenant, 1, web.now(), ADMIN, "closed", said=said_)
     (k,) = [x for x in s.collections(tenant, 1) if x["id"] == "dd" * 16]
-    assert k["state"] == store.COLLECT_NONE and k["said"] == [{"word": "closed"}]
+    assert k["state"] == store.COLLECT_NONE and k["said"] == [{"word": "closed"}, STOPPED]
 
 
 def test_a_part_not_of_its_form_is_not_understood_and_a_request_not_of_its_form_is_refused_whole():
@@ -621,10 +630,11 @@ def test_a_part_not_of_its_form_is_not_understood_and_a_request_not_of_its_form_
     request = {"id": "aa" * 16, "run": "r", "from": 0, "to": 3, "since": fx.at(0), "until": fx.at(1),
                "backlog": False, "most": dict.fromkeys(collection.MOST_KEYS, 5), "part": 1, "ends": fx.at(2),
                "asked": fx.at(3)}
-    assert collection.judged(request) == request
+    arrival = collection.seconds(fx.at(3))   # ADR-0022 A-18: the agent's own clock when it came
+    assert collection.judged(request, arrival) == request
     for bad in (dict(request, run="a run/../x"), dict(request, extra=1), dict(request, to=-1),
                 dict(request, since=fx.at(5))):
-        assert collection.judged(bad) is None
+        assert collection.judged(bad, arrival) is None
     held = agent.Agent.__new__(agent.Agent)
     held.state = {}
     held.collect_taken(dict(request, run=None))

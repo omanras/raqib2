@@ -269,13 +269,15 @@ FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, B
                  "console certificate ending",   # ADR-0013 A-4
                  "rules not the policy's",   # ADR-0014 B-0 (P4.4)
                  "sign-in provider changed", "signed in without the provider",   # ADR-0022 decisions 2, 4, 11
-                 "provider's sign-in refused")   # ADR-0022 decision 12
+                 "provider's sign-in refused",   # ADR-0022 decision 12
+                 "administrator bound to the provider")   # ADR-0022 A-8
 ANOTHER = "rules changed by another"   # ADR-0013 decision 9: an endpoint says its engine's rules were changed by another
 CONSOLE = "console settings"           # ADR-0013 decisions 5, 7: a start of the console that fell back (an alarm)
 CONSOLE_ENDING = "console certificate ending"   # A-4: the pair in force has ended, or ends within thirty days
 SSO_CHANGED = "sign-in provider changed"   # ADR-0022 decisions 2, 4: turned on, its issuer changed, its addresses moved
 SSO_LOCAL = "signed in without the provider"   # decision 11: a break-glass administrator's password while it is on
 SSO_REFUSED = "provider's sign-in refused"     # decision 12: a name bound to another sub (an alarm)
+SSO_BOUND = "administrator bound to the provider"   # Amendment A-8: an administrator's account's first binding
 WAYS = ("local", "break-glass", "provider")    # decisions 11, 12: an account's way (no row: local)
 BREAK_GLASS_MOST = 3                           # decision 11: at least one while single sign-on is on, at most three
 SSO_PURPOSES = ("sign-in", "fresh")            # decisions 6, 15: what a start is for
@@ -283,6 +285,11 @@ SSO_AUTHS = ("client_secret_basic", "client_secret_post")   # decision 3, open c
 SSO_PENDING_MOST = 500                         # decision 19: the live starts of one organisation at most
 SSO_PENDING_SECONDS = 10 * 60                  # and the seconds after which a start is swept
 SSO_FRESH_SECONDS = 5 * 60                     # decision 15: a fresh mark's life
+SUB_MOST = 255                                 # Amendment A-9: the one bound of a sub, the reader's and the store's
+SSO_CHECK_ALARM = 2                            # A-11: the daily fetches failed in a row that are a finding, once
+SSO_CHECK_WHO = "the server's daily fetch"     # A-11: who the record says fetched the provider's addresses
+CHECK_TAKEN = "taken: the addresses confirmed are those the provider names"
+CHECK_AGAIN = "single sign-on: the provider's discovery fetched again after %d failure(s) in a row"
 # ADR-0013 decision 9: the words in which an endpoint says it (raqib2/service.py: to_catalog, check_placed), read in
 # what it says of a refusal; a test holds them to the agent's own
 CATALOG_SAID = "brought to the catalog as it comes: "
@@ -1181,6 +1188,9 @@ SSO = Table(
     Column("confirmed", Unicode(TIME)),                  # when the addresses were confirmed (None: a copy's arrival)
     Column("checked", Unicode(TIME)),                    # decision 4: the timer's last daily fetch
     Column("differs", Unicode(REASON)),                  # what that fetch found changed (None: nothing)
+    Column("check_word", Unicode(REASON)),               # A-11: the last fetch's word (taken, differs, or its failure)
+    Column("check_failures", Integer, nullable=False, default=0),   # A-11: the fetches failed in a row
+    Column("on_since", Unicode(TIME)),                   # A-10: when it was last turned on (None: off)
     Column("set_at", Unicode(TIME), nullable=False),
     Column("set_by", Unicode(NAME), nullable=False),
     PrimaryKeyConstraint("tenant", name="raqib2_sso_pk"))
@@ -1209,7 +1219,7 @@ ACCOUNT_WAYS = Table(
     Column("provider_name", Unicode(NAME)),              # the name claim's value (may hold @); None but by the provider
     Column("provider_key", Unicode(DIGEST)),             # digest_of(provider_name): one account of it in the tenant
     Column("iss", Unicode(REASON)),                      # bound at the first sign-in, for good (None: not yet)
-    Column("sub", Unicode(NAME)),
+    Column("sub", Unicode(SUB_MOST)),                    # A-9: one bound of a sub, the reader's (255 bytes)
     Column("subject_key", Unicode(DIGEST)),              # subject_of(iss, sub): one account of it in the tenant
     Column("bound", Unicode(TIME)),
     PrimaryKeyConstraint("tenant", "account_key", name="raqib2_account_ways_pk"),
@@ -1227,6 +1237,9 @@ SSO_PENDING = Table(
     Column("moment", BigInteger, nullable=False),        # millis(made)
     Column("act", Unicode(WORD)),                        # decision 15: a fresh sign-in's act (None: a sign-in)
     Column("session", Unicode(DIGEST)),                  # and the session it is for
+    Column("counted_org", Unicode(32), nullable=False),  # A-6: what its start counted - the organisation's id (or
+    Column("counted_name", Unicode(NAME + WORD), nullable=False),   # NO_TENANT) and the name typed - passed at a
+                                                         # sign-in, as a password's success passes its counts
     PrimaryKeyConstraint("tenant", "digest", name="raqib2_sso_pending_pk"),
     Index("raqib2_sso_pending_moment", "tenant", "moment"))
 
@@ -2001,6 +2014,21 @@ def _output_settings(settings):
             path == "/" or OUTPUT_PATH.match(path))):
         raise StoreError("path: a receiver's path - / and parts of letters, digits and . _ ~ -, never . or ..")
     return dict(settings)
+
+
+def unchecked_of(said):
+    """ADR-0022 Amendment A-17: of a collection's words, why the alarm lines the server holds were not checked - the
+    reasons of its word "alarms unchecked" - or None where they were checked (or it is in hand)."""
+    for entry in said if isinstance(said, list) else []:
+        if isinstance(entry, dict) and entry.get("word") == "alarms unchecked":
+            return list(entry.get("why") or ["bound"])
+    return None
+
+
+def _break_glass_where(tenant):
+    """ADR-0022 Amendment A-2: the one test of break-glass, as conditions of ACCOUNT_WAYS joined to ACCOUNTS."""
+    return [ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.way == "break-glass", ACCOUNTS.c.role == "administrator",
+            ACCOUNTS.c.factor_key.is_not(None)]
 
 
 def subject_of(iss, sub):
@@ -4145,7 +4173,7 @@ class Store:
         it alone), with an alarm (detail: the server's words). ADR-0022: or a break-glass sign-in while single sign-on
         is on (SSO_LOCAL), or a provider's sign-in refused as an alarm (SSO_REFUSED). Its number."""
         _tenant(tenant), _text(detail, REASON, "detail"), _time(at, "at")
-        if kind not in (CONSOLE, CONSOLE_ENDING, SSO_LOCAL, SSO_REFUSED):   # ADR-0022 decisions 11, 12: the sign-in's
+        if kind not in (CONSOLE, CONSOLE_ENDING, SSO_LOCAL, SSO_REFUSED, SSO_BOUND):   # ADR-0022 decisions 11, 12, A-8
             raise StoreError("kind: a finding of the console's own settings")
         with self._write() as c:
             self._lock(c, tenant)
@@ -6737,6 +6765,8 @@ class Store:
         if part != row["parts"] + 1 or given is None or given["kind"] < row["stage"]:
             return False
         kind = given["kind"]
+        if any(not isinstance(raw, bytes) or b"\n" in raw for raw in given.get("lines", ())):
+            return False   # ADR-0022 A-19: a line holding a line feed would break the archive's file of lines
         if kind == 2:   # A-9: after the last place taken of them, and none before the places asked
             places = given["places"]
             return bool(row["backlog"]) and bool(places) and places[0] >= row["place_to"] and (
@@ -6854,6 +6884,8 @@ class Store:
         if row["place_from"] is not None and (row["given_from"] != row["place_from"] or row["lines"] != (
                 row["place_to"] - row["place_from"])):
             why.append("places")
+        if row["place_from"] is None:   # ADR-0022 A-20 (G-5): the clock chose the places - the span outside them unread
+            why.append("clock")
         if any(w["word"] == "cut" for w in said_):
             why.append("cut")
         first_mark = c.execute(select(RUN_MARKS.c.count).where(
@@ -6912,6 +6944,8 @@ class Store:
                  else COLLECT_PART if stopped else COLLECT_WHOLE)
         if not words_ and state != COLLECT_WHOLE:
             words_.append({"word": "nothing"})
+        if not judged and not any(w["word"] == "alarms unchecked" for w in words_):   # ADR-0022 A-17, A-20 (G-5):
+            words_.append({"word": "alarms unchecked", "why": ["stopped"]})   # a stopped one's alarm lines unchecked
         change = {"state": state, "said": json.dumps(words_, sort_keys=True), "proof": proof, "ended": at}
         c.execute(update(COLLECTIONS).where(COLLECTIONS.c.tenant == tenant,
                                             COLLECTIONS.c.case_number == row["case_number"],
@@ -6986,11 +7020,15 @@ class Store:
             for chunk in _chunks(numbers):
                 for r in c.execute(select(COLLECTIONS.c.case_number, COLLECTIONS.c.number, COLLECTIONS.c.state,
                                           COLLECTIONS.c.lines, COLLECTIONS.c.backlog_lines, COLLECTIONS.c.size,
-                                          COLLECTIONS.c.proof).where(COLLECTIONS.c.tenant == tenant,
-                                                                     COLLECTIONS.c.case_number.in_(chunk))
+                                          COLLECTIONS.c.proof, COLLECTIONS.c.said).where(
+                        COLLECTIONS.c.tenant == tenant, COLLECTIONS.c.case_number.in_(chunk))
                                    .order_by(COLLECTIONS.c.case_number, COLLECTIONS.c.number)):
                     out[r.case_number].append({"number": r.number, "state": r.state, "lines": r.lines,
-                                               "not_counted": r.backlog_lines, "bytes": r.size, "proof": r.proof})
+                                               "not_counted": r.backlog_lines, "bytes": r.size, "proof": r.proof,
+                                               # ADR-0022 A-17: beside the proof, why the alarm lines were not checked
+                                               # ([] checked; None in hand, not yet judged)
+                                               "alarms_unchecked": (unchecked_of(json.loads(r.said)) or []) if (
+                                                   r.state not in COLLECT_OPEN) else None})
         return out
 
     @_guarded
@@ -7064,6 +7102,7 @@ class Store:
         with self._write() as c:
             self._lock(c, tenant)
             was = _factor_off(c, ACCOUNTS, where)
+            self._glass_taken(c, tenant, name_key(name))   # ADR-0022 A-2: the mark goes with the factor
             self._break_glass_held(c, tenant)   # ADR-0022 decision 11: never the last way in, in the same write
             self._record_entry(c, tenant, who, what, at)
         return was
@@ -7187,13 +7226,31 @@ class Store:
     # ADR-0022: single sign-on - its setting, the role table, the allowance, the accounts' ways, starts and marks
 
     @staticmethod
-    def _break_glass_count(c, tenant):
-        """Decision 11: the organisation's break-glass administrators - marked, of the role administrator, with a
-        confirmed second factor."""
+    def _break_glass_count(c, tenant, name=None):
+        """Decision 11, Amendment A-2: the one test of break-glass - marked, of the role administrator, with a
+        confirmed second factor - the organisation's accounts that pass it counted (name: that account alone)."""
+        where = _break_glass_where(tenant)
+        if name is not None:
+            where.append(ACCOUNTS.c.key == name_key(name))
         return c.execute(select(func.count()).select_from(ACCOUNT_WAYS.join(ACCOUNTS, and_(
             ACCOUNTS.c.tenant == ACCOUNT_WAYS.c.tenant, ACCOUNTS.c.key == ACCOUNT_WAYS.c.account_key))).where(
-            ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.way == "break-glass", ACCOUNTS.c.role == "administrator",
-            ACCOUNTS.c.factor_key.is_not(None))).scalar_one()
+            *where)).scalar_one()
+
+    @_guarded
+    def account_break_glass(self, tenant, name):
+        """Amendment A-2: whether the tenant's account passes the one test the store counts break-glass by - one read,
+        whatever is found (an account not there does not)."""
+        _tenant(tenant)
+        if not isinstance(name, str) or not 0 < len(name.encode("utf-8", "surrogatepass")) <= NAME:
+            return False
+        with self._read() as c:
+            return self._break_glass_count(c, tenant, name) == 1
+
+    @staticmethod
+    def _glass_taken(c, tenant, akey):
+        """Amendment A-2: a break-glass mark taken in the write that takes its account's second factor or its role."""
+        c.execute(delete(ACCOUNT_WAYS).where(ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey,
+                                             ACCOUNT_WAYS.c.way == "break-glass"))
 
     @staticmethod
     def _sso_on(c, tenant):
@@ -7234,15 +7291,19 @@ class Store:
         return row.authorization if row is not None and row.enabled else None
 
     @_written
-    def sso_set(self, tenant, settings, at, entry, alarm=None):
+    def sso_set(self, tenant, settings, at, entry, alarm=None, keep=None):
         """Decisions 2, 3, 4, 11: the organisation's single sign-on set by its administrator, with entry in its record
         (which never holds the secret), in one write. settings: issuer, client_id, secret (sealed; None keeps the one
         held), trust, name_claim, group_claim, scopes, enabled, found (the addresses a person confirmed: authorization,
         token, keys, iss_sent, auth; None keeps those held), roles ([(value, role)]; None keeps the table). Refused,
         nothing written: a first setting with no secret or no addresses confirmed; a change of the issuer, the trust
         or an address the server calls with no secret (SecretNeeded); turning on with no addresses confirmed since a
-        copy's arrival, or with no break-glass administrator (BreakGlass). Turning on, and a change of the issuer,
-        are a finding with an alarm (SSO_CHANGED), its words alarm(turned_on, issuer_before)."""
+        copy's arrival, or with no break-glass administrator (BreakGlass). Amendment A-13: every change that can change
+        who gets in - turning it on, the issuer, the client's id, the trust, the confirmed addresses, the name claim,
+        the roles claim, each row of the role table added, changed or taken out - is a finding with an alarm
+        (SSO_CHANGED), its words alarm(changes) of {"on", "issuer", "changed": [...], "roles": (added, changed,
+        taken out)}. A-10: turning it on ends every session of the organisation but keep (the one that did it);
+        turning it off or changing its issuer ends every session a provider made."""
         _tenant(tenant), _time(at, "at")
         who, what = _entry(entry)
         given = _sso_settings(settings)
@@ -7269,21 +7330,91 @@ class Store:
                               iss_sent=1 if found["iss_sent"] else 0, auth=found["auth"], differs=None)
             if given["secret"] is not None:
                 values.update(secret=given["secret"], secret_at=at)
+            was_on = held is not None and bool(held.enabled)
+            turned_on = given["enabled"] and not was_on
+            values["on_since"] = at if turned_on else (held.on_since if given["enabled"] else None)
             if held is None:
-                c.execute(insert(SSO).values(**dict({"tenant": tenant, "checked": None, "differs": None}, **values)))
+                c.execute(insert(SSO).values(**dict({"tenant": tenant, "checked": None, "differs": None,
+                                                      "check_word": None, "check_failures": 0}, **values)))
             else:
                 c.execute(update(SSO).where(SSO.c.tenant == tenant).values(**values))
+            roles_before = {r.value: r.role for r in c.execute(select(SSO_ROLES.c.value, SSO_ROLES.c.role).where(
+                SSO_ROLES.c.tenant == tenant).limit(BATCH))}
+            roles = (set(), set(), set())
             if given["roles"] is not None:
+                after = dict(given["roles"])
+                roles = ({v for v in after if v not in roles_before},
+                         {v for v in after if v in roles_before and roles_before[v] != after[v]},
+                         {v for v in roles_before if v not in after})
                 c.execute(delete(SSO_ROLES).where(SSO_ROLES.c.tenant == tenant))
                 for value, role in given["roles"]:
                     c.execute(insert(SSO_ROLES).values(tenant=tenant, key=digest_of(value), value=value, role=role))
             self._break_glass_held(c, tenant)
             self._record_entry(c, tenant, who, what, at)
-            turned_on = given["enabled"] and not (held is not None and held.enabled)
             issuer_before = held.issuer if held is not None and held.issuer != given["issuer"] else None
-            if alarm is not None and (turned_on or issuer_before is not None):
-                self._finding(c, tenant, SSO_CHANGED, None, at, detail=_cut(alarm(turned_on, issuer_before)), alarm=1)
+            changed = [] if held is None else [k for k, v in (
+                ("client id", given["client_id"] != held.client_id), ("trust", given["trust"] != held.trust),
+                ("addresses", found is not None and (found["authorization"], found["token"], found["keys"]) != (
+                    held.authorization, held.token, held.keys)),
+                ("name claim", given["name_claim"] != held.name_claim),
+                ("roles claim", given["group_claim"] != held.group_claim)) if v]
+            if turned_on:   # A-10: every session of the organisation but the one that did it
+                c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant, *(
+                    [SESSIONS.c.digest != keep] if keep is not None else [])))
+            elif was_on and (not given["enabled"] or issuer_before is not None):   # every session a provider made
+                self._provider_sessions_end(c, tenant)
+            if alarm is not None and (turned_on or issuer_before is not None or changed or any(roles)):
+                self._finding(c, tenant, SSO_CHANGED, None, at, detail=_cut(alarm(
+                    {"on": turned_on, "issuer": issuer_before, "changed": changed,
+                     "roles": tuple(sorted(r) for r in roles)})), alarm=1)
         return self.sso(tenant)
+
+    @staticmethod
+    def _provider_sessions_end(c, tenant):
+        """A-10: every session of the tenant's accounts that come by the provider, ended (and their fresh marks)."""
+        provider_keys = select(ACCOUNT_WAYS.c.account_key).where(ACCOUNT_WAYS.c.tenant == tenant,
+                                                                  ACCOUNT_WAYS.c.way == "provider")
+        c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.account_key.in_(provider_keys)))
+        c.execute(delete(SSO_FRESH).where(SSO_FRESH.c.tenant == tenant, SSO_FRESH.c.session.not_in(
+            select(SESSIONS.c.digest).where(SESSIONS.c.tenant == tenant))))
+
+    @_written
+    def sso_off(self, tenant, at, entry, detail):
+        """Amendment A-10, the server's own command (`raqib2 server sso-off`): the organisation's single sign-on
+        turned off, every session a provider made ended, a line of its record (entry) and a finding with an alarm
+        (detail) - in one write. Returns whether it was on."""
+        _tenant(tenant), _time(at, "at"), _text(detail, REASON, "detail")
+        who, what = _entry(entry)
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(SSO.c.enabled).where(SSO.c.tenant == tenant)).first()
+            was = held is not None and bool(held.enabled)
+            if held is not None:
+                c.execute(update(SSO).where(SSO.c.tenant == tenant).values(enabled=0, on_since=None))
+            self._provider_sessions_end(c, tenant)
+            self._record_entry(c, tenant, who, what, at)
+            self._finding(c, tenant, SSO_CHANGED, None, at, detail=detail, alarm=1)
+            return was
+
+    @_written
+    def account_unbind(self, tenant, name, at, entry):
+        """Amendment A-10: an account that comes by the provider unbound from its subject - after an issuer's change it
+        stays bound to the old one and is refused until this - with entry in the record, its sessions ended. Returns
+        whether it was bound."""
+        _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
+        who, what = _entry(entry)
+        akey = name_key(name)
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
+                ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
+            if held is None or held.way != "provider":
+                raise Unknown("no account that comes by the provider of that name in this tenant")
+            c.execute(update(ACCOUNT_WAYS).where(ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)
+                      .values(iss=None, sub=None, subject_key=None, bound=None))
+            c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.account_key == akey))
+            self._record_entry(c, tenant, who, what, at)
+            return held.subject_key is not None
 
     @_written
     def sso_checked(self, tenant, at, differs):
@@ -7295,14 +7426,36 @@ class Store:
             _text(differs, REASON, "differs")
         with self._write() as c:
             self._lock(c, tenant)
-            held = c.execute(select(SSO.c.differs).where(SSO.c.tenant == tenant)).first()
+            held = c.execute(select(SSO.c.differs, SSO.c.check_failures).where(SSO.c.tenant == tenant)).first()
             if held is None:
                 return False
-            c.execute(update(SSO).where(SSO.c.tenant == tenant).values(checked=at, differs=differs))
+            c.execute(update(SSO).where(SSO.c.tenant == tenant).values(
+                checked=at, differs=differs, check_word=CHECK_TAKEN if differs is None else differs, check_failures=0))
+            if held.check_failures:   # A-11: a fetch that succeeds after failures is recorded
+                self._record_entry(c, tenant, SSO_CHECK_WHO, CHECK_AGAIN % held.check_failures, at)
             if differs is not None and differs != held.differs:
                 self._finding(c, tenant, SSO_CHANGED, None, at, detail=differs, alarm=1)
                 return True
         return False
+
+    @_written
+    def sso_check_failed(self, tenant, at, said, alarm):
+        """Amendment A-11 (rule 4): the daily fetch failed - a line of the organisation's own record (said: the fixed
+        words of its kind, never a body); SSO_CHECK_ALARM failures in a row are a finding with an alarm (alarm: its
+        words), once, until a fetch succeeds. Returns the failures in a row."""
+        _tenant(tenant), _time(at, "at"), _text(said, REASON, "said"), _text(alarm, REASON, "alarm")
+        with self._write() as c:
+            self._lock(c, tenant)
+            held = c.execute(select(SSO.c.check_failures).where(SSO.c.tenant == tenant)).first()
+            if held is None:
+                return 0
+            failures = (held.check_failures or 0) + 1
+            c.execute(update(SSO).where(SSO.c.tenant == tenant).values(checked=at, check_word=said,
+                                                                        check_failures=failures))
+            self._record_entry(c, tenant, SSO_CHECK_WHO, said, at)
+            if failures == SSO_CHECK_ALARM:
+                self._finding(c, tenant, SSO_CHANGED, None, at, detail=alarm, alarm=1)
+            return failures
 
     @_guarded
     def sso_private(self, tenant):
@@ -7443,6 +7596,8 @@ class Store:
                 return None
             c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == name_key(name))
                       .values(role=role))
+            if role != "administrator":   # A-2: the mark goes with the administrator's role
+                self._glass_taken(c, tenant, name_key(name))
             self._break_glass_held(c, tenant)
             self._record_entry(c, tenant, who, what, at)
             return held.role
@@ -7477,7 +7632,7 @@ class Store:
     def account_bind(self, tenant, name, iss, sub, at, entry):
         """Decision 12: at its first sign-in through the provider, the account bound to iss and sub for good, with
         entry in the record - refused where it is bound already, or another account holds that subject."""
-        _tenant(tenant), _text(name, NAME, "name"), _text(iss, REASON, "iss"), _text(sub, NAME, "sub")
+        _tenant(tenant), _text(name, NAME, "name"), _text(iss, REASON, "iss"), _text(sub, SUB_MOST, "sub")
         _time(at, "at")
         who, what = _entry(entry)
         akey = name_key(name)
@@ -7513,7 +7668,7 @@ class Store:
             return ended
 
     @_written
-    def sso_pending_add(self, tenant, digest, purpose, state, nonce, at, act=None, session=None):
+    def sso_pending_add(self, tenant, digest, purpose, state, nonce, at, act=None, session=None, counted=None):
         """Decisions 6, 19: a start waiting for its return - digests alone - its organisation's starts older than
         SSO_PENDING_SECONDS swept in the same write, and at most SSO_PENDING_MOST live (Bound: nothing written)."""
         _tenant(tenant), _hex(digest, "digest"), _hex(state, "state"), _hex(nonce, "nonce"), _time(at, "at")
@@ -7521,6 +7676,10 @@ class Store:
             raise StoreError("purpose: a sign-in, or a fresh sign-in for an act of a session")
         if act is not None:
             _text(act, WORD, "act"), _hex(session, "session")
+        counted_org, counted_name = counted if counted is not None else (NO_TENANT, "")   # A-6: what its start counted
+        _tenant(counted_org)
+        if not isinstance(counted_name, str) or len(counted_name.encode("utf-8", "surrogatepass")) > NAME + WORD:
+            raise StoreError("counted: (an organisation's id, the name typed)")
         moment = millis(at)
         with self._write() as c:
             self._lock(c, tenant)
@@ -7530,7 +7689,8 @@ class Store:
                     SSO_PENDING.c.tenant == tenant)).scalar_one() >= SSO_PENDING_MOST:
                 raise Bound("starts", SSO_PENDING_MOST)
             c.execute(insert(SSO_PENDING).values(tenant=tenant, digest=digest, purpose=purpose, state=state,
-                                                 nonce=nonce, made=at, moment=moment, act=act, session=session))
+                                                 nonce=nonce, made=at, moment=moment, act=act, session=session,
+                                                 counted_org=counted_org, counted_name=counted_name))
 
     @_written
     def sso_pending_take(self, tenant, digest, at):
@@ -7548,7 +7708,8 @@ class Store:
             c.execute(delete(SSO_PENDING).where(SSO_PENDING.c.tenant == tenant, SSO_PENDING.c.digest == digest))
         if row.moment < millis(at) - SSO_PENDING_SECONDS * 1000:
             return None
-        return {k: row._mapping[k] for k in ("purpose", "state", "nonce", "made", "act", "session")}
+        return {k: row._mapping[k] for k in ("purpose", "state", "nonce", "made", "act", "session", "counted_org",
+                                             "counted_name")}
 
     @_written
     def sso_swept(self, tenant, at):

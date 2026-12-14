@@ -116,7 +116,7 @@ TYPES = {
     "findings": "whole number; one case by its number: list of order numbers",
     "runs": "whole number; one case by its number: list of {endpoint, run}",
     "notes": "whole number; one case by its number: list of {n, at, who, text}",
-    "collections": "list of {number, state, lines, not_counted, bytes, proof}"}
+    "collections": "list of {number, state, lines, not_counted, bytes, proof, alarms_unchecked}"}
 FORMS = {
     "since": "a time of the one form, UTC; with until, or neither (the last day)",
     "until": "a time of the one form, UTC, not taken; with since, or neither",

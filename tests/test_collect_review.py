@@ -33,20 +33,31 @@ def request_of(**changed):
 
 # --- A-1 (must): the endpoint holds the bounds itself -----------------------------------------------------------------
 
-def test_the_agent_refuses_a_span_past_its_own_bounds_and_takes_the_smaller_of_each(tmp_path):
-    assert collection.judged(request_of()) is not None
+def test_the_agent_refuses_a_span_past_its_own_bounds_and_takes_the_smaller_of_each(tmp_path, monkeypatch):
+    arrival = collection.seconds("2026-11-28T10:00:00.000Z")
+    monkeypatch.setattr(agent, "now", lambda: arrival)   # ADR-0022 A-18: the agent's own clock at the arrival
+    assert collection.judged(request_of(), arrival) is not None
     assert collection.judged(request_of(since="2026-11-27T09:59:59.000Z", until="2026-11-28T10:00:00.000Z",
-                                        asked="2026-11-28T10:00:00.000Z")) is None   # past 24 hours
+                                        asked="2026-11-28T10:00:00.000Z"), arrival) is None   # past 24 hours
     assert collection.judged(request_of(since="2026-10-28T09:00:00.000Z", until="2026-10-28T10:00:00.000Z",
-                                        asked="2026-11-28T10:00:00.000Z")) is None   # beginning past 30 days
-    assert collection.judged(request_of(until="2026-11-28T11:00:00.000Z", asked=fx.at(3))) is None   # after asking
+                                        asked="2026-11-28T10:00:00.000Z"), arrival) is None   # beginning past 30 days
+    assert collection.judged(request_of(since="2026-10-28T09:00:00.000Z", until="2026-10-28T10:00:00.000Z",
+                                        asked="2026-10-28T10:00:00.000Z"), arrival) is None   # A-18: asked backdated
+    assert collection.judged(request_of(until="2026-11-28T11:00:00.000Z", asked=fx.at(3)), arrival) is None
     held = agent.Agent.__new__(agent.Agent)
     held.state = {}
     held.collect_taken(request_of(most=dict.fromkeys(collection.MOST_KEYS, 2 ** 61)))
     most = held.state["collect"]["most"]
-    assert (most["lines"], most["bytes"], most["digests"]) == (20000, 8 * 1024 * 1024, 100000)
+    assert most == {"lines": 20000, "bytes": 8 * 1024 * 1024, "digests": 100000, "part_lines": 500,
+                    "part_bytes": 1024 * 1024, "part_digests": 10000}   # ADR-0022 A-18: every bound, a part's too
     assert collection.OWN == {"lines": store.COLLECT_LINES_MOST, "bytes": store.COLLECT_BYTES_MOST,
-                              "digests": store.COLLECT_DIGESTS_MOST}   # the endpoint's copy is the server's
+                              "digests": store.COLLECT_DIGESTS_MOST, "part_lines": store.COLLECT_PART_LINES,
+                              "part_bytes": store.COLLECT_PART_BYTES,
+                              "part_digests": store.COLLECT_PART_DIGESTS}   # the endpoint's copy is the server's
+    for key in collection.MOST_KEYS:   # each bound asked past its own alone: the agent's own taken
+        held.state = {}
+        held.collect_taken(request_of(most=dict(dict.fromkeys(collection.MOST_KEYS, 5), **{key: 2 ** 61})))
+        assert held.state["collect"]["most"][key] == collection.OWN[key], key
     assert (collection.SPAN_HOURS, collection.BACK_DAYS) == (store.COLLECT_SPAN_HOURS, store.COLLECT_BACK_DAYS)
     held.state = {}
     held.collect_taken(request_of(since="2026-11-27T09:00:00.000Z"))
@@ -374,7 +385,7 @@ def test_a_collection_stopped_after_its_parts_is_not_proved_by_the_console_and_b
         path.write_bytes(case.made(s, tenant, 1, ADMIN, fx.at(59))["data"])
         said = []
         assert verify.verify(str(path), say=said.append) == verify.AGREES_ALONE, said
-        assert "collection 1: not proved" in said
+        assert any(x.startswith("collection 1: not proved; the alarm lines") for x in said)   # ADR-0022 A-17
     for word in verify.PROOF_STOPS:
         assert verify.proof_word([word], 0, 1, 1, "ab", "ab") == store.NOT_PROVED, word
 
@@ -403,36 +414,14 @@ def test_a_backslash_is_escaped_and_a_line_s_digest_is_of_its_bytes_alike_everyw
         assert verify.folded(line) == store.folded_digest(line) == agent.Agent.collect_digest(line)
 
 
-def test_the_status_says_one_notice_a_collection_and_keeps_a_bounded_memory_of_them():
-    app = notice.App.__new__(notice.App)
-    app.collected_seen, app.collected_new = pycollections.OrderedDict(), []
-    lines = ["COLLECTED: the organisation collected this machine's watcher's lines from %s to %s, asked at %s: %d "
-             "lines given (being given)" % (fx.at(0), fx.at(1), fx.at(2), n) for n in (0, 5, 9)]
-    seen = []
-    for line in lines:
-        fresh = [x for x in [line] if x.rsplit(":", 1)[0] not in app.collected_seen]
-        for x in fresh:
-            app.collected_seen[x.rsplit(":", 1)[0]] = True
-        seen += fresh
-    assert len(seen) == 1   # one notice for the collection, not one for each part's count
-
-
 # --- A-14: a case that can always leave -------------------------------------------------------------------------------
 
-def test_a_case_of_twenty_collections_leaves_whole_and_an_asking_that_would_pass_its_bound_is_refused(url, tmp_path):
+# ADR-0022 A-20 (G-7): the notice's test and the case of twenty collections at their bounds are in
+# tests/test_collect_p91b.py, each through the product's own code; here, the asking that would pass the case's bound.
+
+def test_an_asking_that_would_pass_the_case_s_bound_is_refused(url, tmp_path):
     with store.open(url) as s:
         tenant, (name, second, third) = store_road(s, endpoints=3)
-        for i in range(store.COLLECTIONS_MOST):
-            s.collection_ask(tenant, 1, name, SINCE, KNOWN, fx.at(40), ADMIN, "a reason here", "%032x" % (i + 1),
-                             said_)
-            s.collection_part(tenant, name, "%032x" % (i + 1), 1, {"kind": 0, "place": 0, "before": "first",
-                                                                  "lines": [b"not an event 0"]}, fx.at(41), said_)
-            s.collection_part(tenant, name, "%032x" % (i + 1), 2, {"kind": 3, "said": []}, fx.at(41), said_)
-        got = case.made(s, tenant, 1, ADMIN, fx.at(59))
-        names = {n for n in got["data"] and []}
-        path = tmp_path / "twenty.zip"
-        path.write_bytes(got["data"])
-        assert verify.verify(str(path), say=lambda x: None) == verify.AGREES_ALONE and not names
         s.case_make(tenant, "another case", fx.at(40), ADMIN, lambda n: "made")
         s.collection_ask(tenant, 2, name, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here", "ab" * 16, said_)
         s.collection_ask(tenant, 2, name, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here", "ac" * 16, said_)
@@ -569,7 +558,8 @@ def test_a_waiting_request_is_copied_as_ended_and_the_reading_api_answers_the_sa
     assert copy.copy(src, url, say=lines.append) == copy.AGREE
     with store.open_source(url) as t:
         held = {k["id"]: k for k in t.collections(tenant, 1)}
-        assert held["bb" * 16]["state"] == store.COLLECT_NONE and held["bb" * 16]["said"] == [{"word": "copy"}]
+        assert held["bb" * 16]["state"] == store.COLLECT_NONE and held["bb" * 16]["said"] == [
+            {"word": "copy"}, {"word": "alarms unchecked", "why": ["stopped"]}]   # ADR-0022 A-17
         assert held["aa" * 16]["state"] == store.COLLECT_PART
         assert len([r for r in t.record(tenant, limit=store.BATCH_MOST) if r["who"] == copy.COPY_WHO]) == 2
 

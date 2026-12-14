@@ -719,6 +719,10 @@ def writers(r, tenant, filled, other):
         "sso_swept": lambda: r.sso_swept(tenant, fx.at(0)),
         "sso_fresh_add": lambda: r.sso_fresh_add(tenant, "d4" * 32, "accounts", fx.at(0), ("admin", "act")),
         "sso_fresh_spend": lambda: r.sso_fresh_spend(tenant, "d4" * 32, "accounts", fx.at(0)),
+        # ADR-0022 Amendment A: the server's sso-off, the unbinding, a daily fetch's failure
+        "sso_off": lambda: r.sso_off(tenant, fx.at(0), ("server", "off"), "off"),
+        "account_unbind": lambda: r.account_unbind(tenant, "p", fx.at(0), ("admin", "act")),
+        "sso_check_failed": lambda: r.sso_check_failed(tenant, fx.at(0), "failed", "alarm"),
     }
 
 
@@ -1107,6 +1111,11 @@ WALK = {
     "sso_swept": "the second's own starts and marks alone",
     "sso_fresh_add": "the first's session under the second is not held",
     "sso_fresh_spend": "the first's session's mark under the second is none",
+    # ADR-0022 Amendment A
+    "account_break_glass": "the first's account under the second passes no test",
+    "sso_off": "the second's own: off already, its own record and finding",
+    "account_unbind": "the first's account under the second is not held",
+    "sso_check_failed": "the second holds none: nothing written",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -1118,7 +1127,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "move", "form_of", "named",   # ADR-0017 A-1: the one road forward, the form read, the database named
           "statistics",   # ADR-0020 A-11: the database asked to read its statistics
           "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
-MODULE |= {"subject_of"}   # ADR-0022 decision 12: the key an account is bound by; no database
+MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1669,6 +1678,11 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert isinstance(walk("sso_fresh_add", lambda: s.sso_fresh_add(b, digest, "accounts", t, ("b", "x"))),
                           store.Unknown)
         assert walk("sso_fresh_spend", lambda: s.sso_fresh_spend(b, digest, "accounts", t)) is False
+        assert walk("account_break_glass", lambda: s.account_break_glass(b, who)) is False
+        assert isinstance(walk("account_unbind", lambda: s.account_unbind(b, "alpha-person", t, ("b", "x"))),
+                          store.Unknown)
+        assert walk("sso_check_failed", lambda: s.sso_check_failed(b, t, "beta failed", "beta alarm")) == 0
+        assert walk("sso_off", lambda: s.sso_off(b, t, ("server", "beta off"), "beta off")) is False
         assert s.sso_pending_take(first, "a3" * 32, t)["state"] == "a4" * 32   # the first's own, untouched
         assert s.sso_fresh_spend(first, digest, "accounts", t) is True
         assert walked == set(WALK)

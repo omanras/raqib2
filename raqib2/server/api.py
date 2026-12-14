@@ -800,7 +800,7 @@ def part_of(given):
                 raw = base64.b64decode(entry.encode("ascii"), validate=True) if isinstance(entry, str) else None
             except (ValueError, binascii.Error, UnicodeEncodeError):
                 raw = None
-            if raw is None:
+            if raw is None or b"\n" in raw:   # ADR-0022 A-19: a line cannot break the archive's one file of lines
                 return None
             size += len(raw)
             out["lines"].append(raw)

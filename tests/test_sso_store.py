@@ -47,7 +47,9 @@ def schema(url_):
     engine = store._engine(url_)
     try:
         seen = store.inspect(engine)
-        return {t: (sorted((c["name"], str(c["type"]), c["nullable"]) for c in seen.get_columns(t)),
+        typed = url_.startswith("sqlite")   # A-15: by columns on every database; a type's name by its own product
+        return {t: (sorted((c["name"], str(c["type"]) if typed else type(c["type"]).__name__, c["nullable"])
+                           for c in seen.get_columns(t)),
                     seen.get_pk_constraint(t)["constrained_columns"],
                     sorted((i["name"], tuple(i["column_names"])) for i in seen.get_indexes(t)))
                 for t in seen.get_table_names()}
@@ -61,6 +63,7 @@ def test_the_thirteenth_form_is_reached_by_the_move_alone_and_is_the_same_as_one
         before = fx.everything(s, filled["tenant"])
     fresh_url = fx.sqlite_url(tmp_path, "fresh.db")
     store.make(fresh_url).close()
+    fresh_here = schema(url) if not url.startswith("sqlite") else None   # made fresh at thirteen on this product
     fx.older(url, 12)
     with pytest.raises(store.Older):
         store.open(url)
@@ -68,10 +71,7 @@ def test_the_thirteenth_form_is_reached_by_the_move_alone_and_is_the_same_as_one
     said = fx.moved(url)
     assert said == [(12, 13, None)] and store.form_of(url) == store.VERSION == 13
     assert "single sign-on" in store.STEP_SAID[12] and "ADR-0022" in store.STEP_SAID[12]
-    if url.startswith("sqlite"):
-        assert schema(url) == schema(fresh_url)
-    else:
-        assert sorted(schema(url)) == sorted(schema(fresh_url))
+    assert schema(url) == (schema(fresh_url) if url.startswith("sqlite") else fresh_here)
     with store.open(url) as s:
         after = fx.everything(s, filled["tenant"])
         assert {k: v for k, v in after.items() if k not in ("counts", "rows")} == {
@@ -121,10 +121,12 @@ def test_on_only_with_a_break_glass_administrator_and_no_act_leaves_none_while_o
         with pytest.raises(store.StoreError):   # and is an administrator
             s.account_way_set(t, "plain-analyst", "break-glass", fx.at(4), ("admin", "mark"))
         assert s.account_way_set(t, "glass", "break-glass", fx.at(4), ("admin", "mark")) is True
-        on = s.sso_set(t, setting(enabled=True), fx.at(5), ("admin", "on"), alarm=lambda on, before: "turned on")
+        said = (lambda ch: "on" if ch["on"] else "issuer was %s" % ch["issuer"] if ch["issuer"] else "changed %s %s" % (
+            ch["changed"], ch["roles"]))
+        on = s.sso_set(t, setting(enabled=True), fx.at(5), ("admin", "on"), alarm=said)
         assert on["enabled"] == 1 and on["break_glass"] == 1
         (one,) = alarms(s, t)
-        assert one["detail"] == "turned on" and one["alarm"] == 1
+        assert one["detail"] == "on" and one["alarm"] == 1
         record = len(s.record(t))
         for act in (lambda: s.account_way_set(t, "glass", "local", fx.at(6), ("admin", "unmark")),
                     lambda: s.factor_off(t, "glass", fx.at(6), ("admin", "reset")),
@@ -140,12 +142,19 @@ def test_on_only_with_a_break_glass_administrator_and_no_act_leaves_none_while_o
         with pytest.raises(store.BreakGlass):   # at most three
             s.account_way_set(t, "glass-3", "break-glass", fx.at(7), ("admin", "mark"))
         assert s.factor_off(t, "glass", fx.at(8), ("admin", "reset")) is True   # others remain: taken
+        assert s.account_way(t, "glass")["way"] == "local"   # A-2: the mark goes with the factor, in the same write
+        assert s.account_role_set(t, "glass-0", "analyst", fx.at(8), ("admin", "lowered")) == "administrator"
+        assert s.account_way(t, "glass-0")["way"] == "local" and s.sso(t)["break_glass"] == 1   # and with the role
+        assert s.account_break_glass(t, "glass-1") is True and s.account_break_glass(t, "glass") is False
         s.sso_set(t, setting(enabled=True, secret=fx.SEALED_OTHER, issuer=ISSUER + "/moved"), fx.at(9),
-                  ("admin", "moved"), alarm=lambda on, before: "issuer was %s" % before)
-        assert [a["detail"] for a in alarms(s, t)] == ["turned on", "issuer was %s" % ISSUER]
-        off = s.sso_set(t, setting(enabled=False, secret=None, issuer=ISSUER + "/moved"), fx.at(10), ("a", "off"),
-                        alarm=lambda on, before: "x")
-        assert off["enabled"] == 0 and len(alarms(s, t)) == 2   # turning off is a record line, no alarm
+                  ("admin", "moved"), alarm=said)
+        s.sso_set(t, setting(enabled=True, secret=None, issuer=ISSUER + "/moved", client_id="console-3",
+                             roles=[("v", "administrator")]), fx.at(9), ("admin", "who"), alarm=said)
+        assert [a["detail"] for a in alarms(s, t)] == ["on", "issuer was %s" % ISSUER,
+                                                       "changed ['client id'] (['v'], [], [])"]   # A-13
+        off = s.sso_set(t, setting(enabled=False, secret=None, issuer=ISSUER + "/moved", client_id="console-3",
+                                   roles=None), fx.at(10), ("a", "off"), alarm=said)
+        assert off["enabled"] == 0 and len(alarms(s, t)) == 3   # turning off is a record line, no alarm
 
 
 def test_an_account_by_the_provider_is_made_first_bound_once_and_never_inherited(url):
@@ -212,8 +221,8 @@ def test_a_fresh_mark_is_spent_once_and_only_for_its_act_and_ends(url):
         assert s.sso_fresh_spend(t, session, "accounts", fx.at(1, 31)) is False
 
 
-def test_a_copy_carries_the_setting_its_secret_sealed_the_table_and_the_ways_and_arrives_off(tmp_path):
-    source_url, target_url = fx.sqlite_url(tmp_path, "source.db"), fx.sqlite_url(tmp_path, "target.db")
+def test_a_copy_carries_the_setting_its_secret_sealed_the_table_and_the_ways_and_arrives_off(url, tmp_path):
+    source_url, target_url = url, fx.sqlite_url(tmp_path, "target.db")   # A-15: from each database given
     with store.make(source_url) as s:
         t = organisation(s)
         admin(s, t, "glass")

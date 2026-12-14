@@ -417,11 +417,27 @@ def _collections(data, report):
         mark = head.get("mark") if isinstance(head.get("mark"), dict) else {}
         said = [w.get("word") for w in row.get("said") or [] if isinstance(w, dict)]
         word = proof_word(said, head.get("given_from"), count, mark.get("count"), value, mark.get("fold"))
-        report.told("collection %s: %s" % (n, PROOF_WORDS[word]))
+        why = unchecked_of(row.get("said"))   # ADR-0022 A-17: the word beside the proof, wherever it is said
+        report.told("collection %s: %s%s" % (n, PROOF_WORDS[word], "" if why is None else (
+            "; the alarm lines the server holds of these places were NOT checked (%s) - the console's word, taken "
+            "and not judged here" % ", ".join(why))))
         if row.get("proof") is not None and word != row["proof"]:
             report.wrong("collection %s: folded here %s, and the console said %s" % (n, word, row["proof"]))
     report.not_made.append("whether collected lines are true: a collection proves the lines are those the endpoint "
                            "sent when they were counted, and lines not counted when asked prove nothing")
+    report.not_made.append("the console's own words of a collection - the value before not agreeing with its mark, an "
+                           "alarm line it holds missing among the lines, and its alarm lines not checked: taken from "
+                           "collections.jsonl and not judged here, though the word folded here rests on them (G-10)")
+
+
+def unchecked_of(said):
+    """ADR-0022 A-17: why the console did not check a collection's alarm lines - the reasons of its word "alarms
+    unchecked" - or None where it says it checked them."""
+    for entry in said if isinstance(said, list) else []:
+        if isinstance(entry, dict) and entry.get("word") == "alarms unchecked":
+            why = entry.get("why")
+            return [str(w) for w in why] if isinstance(why, list) and why else ["bound"]
+    return None
 
 
 def _lines(data, report):

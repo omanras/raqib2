@@ -435,13 +435,29 @@ by a shared client secret, the answer taken in the query. SAML is not built.
   (`openid`, `profile` and `email` ticked, one more word at most, never `offline_access`), and on or off - each a
   guarded act and a line of the record that never holds the secret. "Fetch the provider's addresses" fetches
   `<issuer>/.well-known/openid-configuration` once (ten fetches an hour) and shows the authorization, token and keys
-  addresses it names; "Set" keeps them as confirmed by that person, never the document. Its issuer must equal the one
+  addresses it names; "Set" keeps them as confirmed by that person, never the document. There is no default claim
+  that names a person: the administrator names one the provider vouches for and a person cannot change (where it is
+  `email`, the token's `email_verified` must be true), and the first binding of an administrator's account is a
+  finding with an alarm that names the account, never its subject (ADR-0022 A-8). Its issuer must equal the one
   set byte for byte (a trailing slash is another issuer). The secret is sealed by the server's key (`--factor-key`);
   a console without it says single sign-on cannot be set. A change of the issuer, the trust or an address the
   console calls asks the secret again. Turning it on asks the console's own https address (`--origin`, or the
-  installation's address) and at least one break-glass administrator; turning it on and a change of the issuer are a
-  finding with an alarm, which leaves by the output. The server's timer fetches the addresses again once a day: one
-  that changed is not taken, and a finding with an alarm says so until an administrator confirms anew.
+  installation's address) and at least one break-glass administrator. Every change that can change who gets in is a
+  finding with an alarm, which leaves by the output: turning it on, the issuer, the client's id, the trust, the
+  confirmed addresses, the name claim, the roles claim, each row of the role table added, changed or taken out (A-13).
+  The server's timer fetches the addresses again once a day: one that changed is not taken, and a finding with an
+  alarm says so until an administrator confirms anew; a fetch that fails is a line of the organisation's record, two in
+  a row a finding with an alarm, once, until one succeeds, which is recorded; the Settings page shows the last
+  check's time and its word (A-11).
+- **Who turns it off, and what ends (A-10).** While it is on, turning it off or changing its issuer is a guarded act
+  of a break-glass administrator in a session made at `/sign-in/local` since it was turned on - never a person who came
+  by the provider, a local session opened before, or an entered operator. Turning it on ends every session of the
+  organisation but the one that did it; turning it off, or changing the issuer, ends every session a provider made, and
+  no other. Where no break-glass administrator is left to do it, `raqib2 server sso-off --db URL --organisation SUFFIX`,
+  at the server's own machine, turns one organisation's single sign-on off, ends its provider's sessions, and writes a
+  record line and a finding with an alarm; `factor-reset` of the last break-glass administrator stays refused. After a
+  change of the issuer an account stays bound to the old one and is refused until an administrator unbinds it on the
+  Accounts page, one account at a time, a guarded act of its own, recorded.
 - **The road there and back.** `Continue` reads the suffix alone and makes no call out. The start
   (`/sign-in/oidc/start`, a link and a refresh of the console's own page) is counted as a sign-in is, keeps digests
   alone in the store, and sets a binding cookie (SameSite=Lax, path `/sign-in/oidc`, ten minutes) holding its row's
@@ -464,25 +480,33 @@ by a shared client secret, the answer taken in the query. SAML is not built.
   no entry, in fixed words, and ends the account's sessions. A session by the provider ends after 30 minutes idle or
   eight hours at most; an administrator ends an account's sessions at once on the Accounts page.
 - **Break-glass.** While single sign-on is on, one to three administrators with a password and a confirmed second
-  factor, marked on the Accounts page, sign in at `/sign-in/local`; each such sign-in is a record line and a finding
-  with an alarm, and every other local password of the organisation is refused with the one answer (kept, not
-  cleared). The store refuses, in the same write, any act that would leave none. A copy carries the setting with its
+  factor, marked on the Accounts page, sign in at `/sign-in/local`, judged by the store's one test (the mark, the
+  administrator's role, a confirmed factor); taking the factor or the role takes the mark in the same write; their
+  session is never whole before the code; each such sign-in is a record line and a finding with an alarm, and every
+  other local password of the organisation is refused with the one answer at the one cost (kept, not cleared) (A-2,
+  A-3). The store refuses, in the same write, any act that would leave none. A copy carries the setting with its
   sealed secret, the role table, the allowance and the accounts' ways; it arrives off, and a break-glass administrator
   turns it on again after confirming the addresses anew. Pending starts, fresh marks and keys are not carried.
 - **Guarded acts and the second factor.** A person who came by the provider has no password: a guarded act asks
   instead a fresh sign-in at the provider (`prompt=login`, `max_age=0`), which must carry the session's own `sub` and
-  an `auth_time` no earlier than its start; it marks the session for that page's acts for five minutes, spent once.
+  an `auth_time` no earlier than its start, and judges the roles claim as a sign-in does (no match: no mark, the
+  sessions ended; a changed role written first); it marks the session for the one act it was asked for, by the act's
+  own name, five minutes, spent once (A-1, A-14).
   The console's own second factor is still asked of such a person wherever it is on, and always of an administrator.
   The provider's operators sign in as `name@provider` on the password page, never through a customer's provider.
 - **The store.** Its thirteenth form adds six tables, tenant first - the setting, the role table, the provider's
   allowance, the accounts' ways, the pending starts and the fresh marks - moved to by `raqib2 server upgrade-store`
   alone; nothing held changes: every account held before signs in as before, and no organisation's single sign-on is
   on. A store moved is the same as one made fresh at thirteen.
+- **Said, as ruled under D-17 (A-12).** No hourly re-check: a person taken out at the provider keeps a session to its
+  end, eight hours at most - not the careful side, the commander's to overrule. A shared client secret, not
+  `private_key_jwt`, taken the same way. A token whose header holds no `kid` is refused, and a claim is named by a plain
+  path (no namespaced address): differences a real provider may show.
 - **Measured and not measured.** Measured here, in process on SQLite and PostgreSQL, against a stand-in provider of
   the tests' own over TLS on the loopback with a certificate made for the test: discovery, keys, the token endpoint,
   RS256 and ES256 tokens, every refusal of the token's reader and of the return, keys turned over, a stream of
-  unknown key ids, two organisations alike. RFC 7515's published RS256 and ES256 examples are not used (see
-  docs/review/2026-12-14-P9.1-questions.md); the tokens are signed by keys made at the tests' run. NOT measured: no
+  unknown key ids, two organisations alike. RFC 7515's printed A.2 (RS256) and A.3 (ES256) examples verify as printed
+  by the reader's own function of signature, and one byte changed in each part fails (A-4). NOT measured: no
   real provider - Microsoft Entra ID, Okta, Keycloak, Google, AD FS, Auth0 or any other - and no real browser's
   handling of the strict and lax cookies, of `form-action` and of the refresh. Most likely to differ among real
   providers: the shape of the groups claim (ids or names, a list or a string, a path, a reference instead of values
@@ -684,7 +708,19 @@ by line, and each alarm line the server holds of those places must be among them
 page and in the archive: the lines are those the endpoint sent when they were counted - not that they are true; an
 endpoint held by the one investigated when the lines were written gives a rightly chained record of what it liked
 (T-5); one held at the collection can refuse, say the file gone, or give lines not yet counted that prove nothing; a
-server that is taken can write any mark (T-9). The proof rests on SHA-256 and on a store not changed.
+server that is taken can write any mark (T-9). The proof rests on SHA-256 and on a store not changed. Wherever the
+proof is said - the page, `collections.jsonl`, the head of each `collected/N/proof.jsonl`, the reading API's
+`alarms_unchecked` and `raqib2 verify`'s answer - the word that the alarm lines the server holds were NOT checked goes
+with it, with why: places given as digests alone or not given, a cut at a bound, lines kept before the server kept
+their places, no line given, places chosen by the endpoint's clock (alarm lines of the span outside them not looked
+for), or the collection stopped before its end was judged (ADR-0022 A-17, A-20). The verifier takes that word, the
+value before not agreeing and an alarm line missing from the console and does not judge them; it says so. A collected
+line that holds a line feed is refused at its part - the one answer, and a finding with an alarm - and by the store, so
+that no line's bytes can break the archive's one file of lines (A-19). The agent holds its own copy of every bound of a
+collection - its lines, bytes and digests and a part's lines, bytes and digests - and takes the smaller of each and the
+server's; a span's thirty days are measured from the agent's own clock when the request came, never from the time the
+server says it was asked (A-18). A fault of the collection's own work - a read of the file among them - ends it with
+its word and never reaches the lines' answer or their pacing (A-20, G-6).
 
 Silence is an alarm: a collection ends given whole, given in part or not given, and each of these is a word of its own,
 never empty: the span older than the file holds (its first line's time), a gap inside the span (the server's own gap
@@ -932,7 +968,7 @@ Every field's type, every filter's form and every word a value not held is given
 | `name` | text |
 | `not_read` | list of words, or a word |
 | `notes` | whole number; one case by its number: list of {n, at, who, text} |
-| `collections` | list of {number, state, lines, not_counted, bytes, proof} |
+| `collections` | list of {number, state, lines, not_counted, bytes, proof, alarms_unchecked} |
 | `number` | whole number |
 | `order` | whole number |
 | `policy` | {state, in_force, held} |
@@ -995,6 +1031,7 @@ Every field's type, every filter's form and every word a value not held is given
 | `timer` | the server's timer judged through the span |
 | `jumps_not_judged` | every run's last time on this page is carried by its seal: none let go |
 | `proof` | not yet judged: the collection is in hand |
+| `alarms_unchecked` | not yet looked at: the collection is in hand |
 
 A value not held is its field's own word, never null, nought or empty; an empty list stays a list and says none by
 itself (a line all of whose five things were read has `not_read` [], a span with no blind time has `blind` []).
@@ -1078,7 +1115,8 @@ said (an answer in flight across the hour's edge, or the token's end) are kept i
 hour and said with the next hours said (G-4). A held id's wrong tries are counted in the console's process whatever
 the source's wait, and written - without a lock of the organisation's row - at the first of an hour, at its bound
 with the finding, and by the timer once the hour is over: a restart of the console loses what was counted of the hour
-and not yet written (ADR-0021 A-17, G-1). Measured (P8.1b, in process, 3000 lines counted, four threads trying a held
+and not yet written (ADR-0021 A-17, G-1); and past `SOURCES_MOST` sources kept at once the oldest is shed with its count
+not written - a count lost, besides a restart (ADR-0022 A-20, G-8). Measured (P8.1b, in process, 3000 lines counted, four threads trying a held
 id's wrong secret meanwhile from changing sources): the taking-in 2.67 ms a line alone and 11.82 ms beside the flood on
 SQLite (5279 tries meanwhile), 3.78 ms and 20.69 ms on PostgreSQL (8700 tries) - the tries and the taking-in share one
 process and its interpreter's lock here; a console beside a flood from other machines was not measured. A token not good is one

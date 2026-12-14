@@ -27,6 +27,7 @@
 <h2 id="sso">{{ w.SSO_TITLE }}</h2>
 <p class="aside">{{ w.SSO_INTRO }}</p>
 <p class="notice alarm">{{ w.SSO_NOT_MEASURED }}</p>
+<ul class="aside">{% for said in w.SSO_SAID %}<li>{{ said }}</li>{% endfor %}</ul>
 <dl class="facts sso-now">
 <dt>{{ w.SSO_STATE }}</dt><dd>{% if sso and sso.enabled %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
 {% if sso %}
@@ -41,6 +42,7 @@
 <dt>{{ w.SSO_CONFIRMED }}</dt><dd class="mono">{{ sso.confirmed or w.SSO_NOT_CONFIRMED }}</dd>
 {% if sso.differs %}<dt>{{ w.SSO_DIFFERS }}</dt><dd class="notice alarm">{{ sso.differs }}</dd>{% endif %}
 <dt>{{ w.SSO_BREAK_GLASS }}</dt><dd>{{ sso.break_glass }}</dd>
+<dt>{{ w.SSO_CHECKED }}</dt><dd>{% if sso.checked %}<span class="mono">{{ sso.checked }}</span> {{ sso.check_word }}{% else %}{{ w.SSO_CHECK_NONE }}{% endif %}</dd>
 {% endif %}
 </dl>
 {% if sso_why %}<p class="notice alarm" role="status">{{ sso_why }}</p>{% endif %}
@@ -62,6 +64,7 @@
 <label>{{ w.SSO_SECRET }} <input type="password" name="secret" maxlength="256" autocomplete="new-password"></label>
 <label>{{ w.SSO_TRUST }} <textarea name="trust" rows="3" spellcheck="false">{{ sso_form.trust }}</textarea></label>
 <label>{{ w.SSO_NAME_CLAIM }} <input name="name_claim" value="{{ sso_form.name_claim }}" maxlength="194" autocomplete="off" spellcheck="false"></label>
+<p class="aside">{{ w.SSO_NAME_CLAIM_SAYS }}</p>
 <label>{{ w.SSO_GROUP_CLAIM }} <input name="group_claim" value="{{ sso_form.group_claim }}" maxlength="194" autocomplete="off" spellcheck="false"></label>
 <fieldset><legend>{{ w.SSO_SCOPES }}</legend>{{ w.SSO_OPENID }} {% for sc in scopes_ticked %}<label><input type="checkbox" name="scope_{{ sc }}" value="on"{% if sc in sso_form.scopes %} checked{% endif %}> {{ sc }}</label> {% endfor %}<label>{{ w.SSO_SCOPE_MORE }} <input name="scope_more" value="{{ sso_form.scope_more }}" maxlength="64" autocomplete="off"></label></fieldset>
 <label><input type="checkbox" name="enabled" value="on"{% if sso_form.enabled %} checked{% endif %}> {{ w.SSO_ENABLED }}</label>
