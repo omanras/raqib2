@@ -473,3 +473,74 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
 - A-22 (seen, not read). The engine's `test_e7` (protected helper) was red once in the builder's run on
   PostgreSQL and green in every other; the engine was not touched. It is not explained. If it is seen again it
   is read before anything else lands (D-9).
+
+## Amendment B (the Table, 2026-12-15) - P10.1b landed; its rest carried; the standards read; P10 in three
+
+- B-0. P10.1b landed as a7cd319: the five musts of Amendment A (A-1 to A-4, A-20) built, and A-7, A-8, A-12,
+  A-13, A-16, A-18, A-19 whole. The gate green both ways by the builder's word (1683 on SQLite, 2009 on
+  PostgreSQL) and by the Table's own run of the tree this amendment is committed on. GitHub is not running
+  (ADR-0015 D-0). The engine's `test_e7` (A-22) was not seen red again.
+- B-1 (what the next reviewer reads of P10.1b, as its second part). A code voided only after its store is found
+  served and its accounts read, and the command that makes another first administrator's code; no idle
+  connection for a customer on a database server, every connection counted against the one bound, the two-second
+  deadline, busy before "not served: unreachable"; the installation's findings in the directory, a customer's
+  state and reason kept there, "served again" and the absence written in the customer's own store; busy answered
+  as busy on every road, ten at once, the open files' limit read; a line feed in a collected line judged by the
+  store; a customer added in four steps and the act failed between each two; a session bound only while bound to
+  none; the split's read-only opening, its flag asked first, its finish; the ending 6 of `upgrade-store`; a
+  password in a customer's database address refused, in its query too; the owner of the directory's file; the
+  collection guard catching any fault and still passing on the three it must.
+- B-2 (the builder's questions). Q-1: accepted. The request that finds a store not served is answered so at
+  once; the record's line, the log's line and the finding follow within one pass of the timer (30 seconds), and
+  a console stopped before that pass writes them at its next start. README says "within one pass". Q-2:
+  confirmed - on SQLite the bound is each store's pool and the number of stores open, under the open files'
+  limit; the count of 60 is a database server's. Q-3: confirmed. Q-4: not left as a debt: a sign-in whose store
+  turns not served or busy while it is answered gets the one refusal, never a 503 (built in P10.2).
+- B-3 (what P10.1b did not build is carried, none of it dropped). Into P10.2: A-5, by a count of its own for
+  "continue" by source, of its own kind and with the start's bound, so that an ordinary sign-in is not counted
+  twice; A-6's tests that see the reads at the engine; A-9's key identifier, a missing or foreign key never made
+  anew, its finding for each customer, and the checks of `--keys`; A-10 whole; A-11's one read held from the
+  split's start to its end; A-14's marker test rebuilt; A-15's test of a missing key; A-17's `--stores-file` in
+  the installer; A-21's weak tests rebuilt. Until each is built README says what is not held: ruling A is not
+  held for a field sealed before a split, and a missing key is made anew in silence.
+- B-4 (three tasks, not two; under D-17). P10.1b left nine rulings unbuilt at its size, so what remains is cut
+  smaller. P10.2: what B-3 carries, B-2's Q-4, and decision 6. P10.3: decisions 7 and 8, the installer's rest,
+  README's words on what "destroyed" and "handed over" mean, and the measures.
+- B-5 (the published standards: what was read, and how). Read on 2026-12-15, the two that are published freely:
+  NIST SP 800-88 Rev. 2 (its sections 2 to 4 and its appendix on the certificate) and NIST SP 800-86 (its
+  sections 2 to 5). They were read through a reader's summary of the public text, section by section, not clause
+  by clause against the page; the sections named below are as that reading named them. The four of ISO (27017,
+  27018, 27037, 27040) are sold and are still not read. README names the two for the meaning of their terms
+  alone, quotes neither, and claims conformance to none. What is drawn from them, for P10.3:
+  - (a) `store-destroy` is a deletion. It is none of the standard's three acts (clear, purge, destroy): a file
+    removed leaves its blocks on the device (800-88 3.1.1). The command's words, its record's line and README
+    say "deleted, not sanitised".
+  - (b) Destroying the customer's key is not a cryptographic erase of its store (800-88 3.2.2): the store's
+    lines lay on the device unsealed; the key sealed a few fields alone. It makes those fields unreadable only
+    where no copy of the key is left, and a backup of the key folder is such a copy. Said in the same places.
+  - (c) The standard prefers a whole device sanitised to a part of one, and names a part on a shared device as a
+    risk (800-88 4.2). This is what D-10's placement is for: on a partition - better, a volume or a device - of
+    the customer's own, the machine's administrator can sanitise the whole of it and touch no other customer.
+    The product's part is that the volume holds no other customer (decision 3). The sanitising, its verification
+    and its certificate are the administrator's, under the organisation's own programme; the product issues no
+    certificate of sanitisation.
+  - (d) The line of a destroy, in the installation's record, holds: who at the machine, when (UTC), the
+    customer's suffix and identifier, its store's kind, what was removed (the store, the key), the method in the
+    words of (a), and the product's version.
+  - (e) `store-export` is a logical copy, not an image (800-86 4.2.1): it carries the rows that are, not rows
+    deleted, free pages or slack. Said. An image of the partition is the administrator's act, with tools and a
+    write blocker of their own; the product is no write blocker, and opens the store for reading only.
+  - (f) Integrity (800-86 4.2.2). The export's manifest holds the SHA-256 of the file (the standard's text of
+    2006 names SHA-1 and MD5; SHA-256 is taken as the stronger, and said), the product's name and version, the
+    store's form, the time (UTC), who at the machine, the count of rows of each table and the head of each
+    chain. It is said on the terminal and written beside the file. For a detached customer on SQLite the digest
+    of the store's own file is taken before the export and after it, both said, and the export is refused where
+    they differ; for a store being served, and on a database server, the export is one read and the source's
+    digest is not said.
+  - (g) Custody (800-86 3.1.2). A detach, an attach, an export and a destroy are each a line in the
+    installation's record and in the customer's own, written before the store leaves: who, what, when. What
+    becomes of the file after is its holder's own record.
+  - (h) Times (800-86 4.2.3). The export's file carries the time of its own making; the lines' times lie in the
+    rows and are carried as they are. Said.
+  - (i) Readiness (800-86 2.4, 2.5): how long lines are kept is still not ruled (ADR-0016 decision 8); it waits
+    for the commander's word.
