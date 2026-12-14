@@ -11,6 +11,7 @@ run time.
 import base64
 import os
 import re
+import secrets
 
 from raqib import event, eventlog
 
@@ -74,10 +75,49 @@ def held_tables(url):
 
 
 def drop(url):
-    """The tests' own: drop the store's tables, and nothing else, from the database at url."""
+    """The tests' own: drop the store's tables and the directory's (ADR-0023), and nothing else, from the database at
+    url."""
     engine = store._engine(url)
     try:
         store.metadata.drop_all(engine)
+        store.directory_metadata.drop_all(engine)
+    finally:
+        engine.dispose()
+
+
+MADE_PREFIX = "raqib2t_"   # ADR-0023: the databases the tests make for their customers, named so, dropped after
+
+
+def server_engine(url):
+    """The tests' own: an engine of the given database's server that makes and drops databases (the product's role
+    makes none: ruled B)."""
+    return store.create_engine(store._url(url), isolation_level="AUTOCOMMIT")
+
+
+def database_maker(url, made):
+    """ADR-0023 (store.TESTS_MADE): a database made on the given database's server for each customer a test adds, its
+    name kept in made so that it is dropped after the test."""
+    def maker(tenant, suffix):
+        name = MADE_PREFIX + secrets.token_hex(8)
+        engine = server_engine(url)
+        try:
+            with engine.connect() as c:
+                c.exec_driver_sql('CREATE DATABASE "%s" TEMPLATE template0 ENCODING \'UTF8\'' % name)
+        finally:
+            engine.dispose()
+        made.append(name)
+        return store._url(url).set(database=name).render_as_string(hide_password=False)
+    return maker
+
+
+def databases_dropped(url, made):
+    """The tests' own: every database a test made for its customers dropped (its own, by its name's mark)."""
+    engine = server_engine(url)
+    try:
+        with engine.connect() as c:
+            for name in made:
+                assert name.startswith(MADE_PREFIX) and re.match(r"[a-z0-9_]+\Z", name)
+                c.exec_driver_sql('DROP DATABASE IF EXISTS "%s" WITH (FORCE)' % name)
     finally:
         engine.dispose()
 
@@ -91,13 +131,35 @@ def refuse_held(url):
 
 def tamper(url, change):
     """Change a stored row by hand, as one who holds the database could (T-9): change(store) is a statement made
-    of the store's own tables and the library's names the store holds."""
+    of the store's own tables and the library's names the store holds. ADR-0023: given an installation's directory,
+    the statement is made in each database that holds its table - the directory and each customer's own store."""
+    urls = [url] + ([r["url"] for r in store.directory_stores_marked(url)] if held_kind(url) == "directory" else [])
+    done = 0
+    for one in urls:
+        engine = store._engine(one)
+        try:
+            statement = change(store)
+            if statement.table.name in store.inspect(engine).get_table_names():
+                with engine.begin() as c:
+                    c.execute(statement)
+                done += 1
+        finally:
+            engine.dispose()
+    assert done, "no database of the installation holds the table changed"
+
+
+def held_kind(url):
+    """ADR-0023: what the database at url holds - directory, single, customer or empty - read alone."""
     engine = store._engine(url)
     try:
-        with engine.begin() as c:
-            c.execute(change(store))
+        return store._held(engine)
     finally:
         engine.dispose()
+
+
+def stores_of(url):
+    """ADR-0023: the URL itself, or each customer's own store where it holds an installation's directory."""
+    return [r["url"] for r in store.directory_stores_marked(url)] if held_kind(url) == "directory" else [url]
 
 
 def database(param, tmp_path):
@@ -108,10 +170,14 @@ def database(param, tmp_path):
         return
     url = GIVEN[param - 1]
     refuse_held(url)
+    made = []
+    store.TESTS_MADE = database_maker(url, made)   # ADR-0023: a database for each customer
     try:
         yield url
     finally:
+        store.TESTS_MADE = None
         drop(url)
+        databases_dropped(url, made)
 
 
 # ADR-0017 A-1: the tables each step of the store makes - the store "as an older number left it" is this number's with
@@ -126,17 +192,22 @@ STEP_TABLES = {1: ("RUN_VALUES", "CHAINS"), 2: ("OUTPUTS", "OUTPUT_PRIVATE"),
 
 def older(url, version):
     """The store at url set back to the form version: every table and index a later step makes, dropped (each step's
-    own, in the order backwards), and its form written."""
+    own, in the order backwards), and its form written. ADR-0023: given a directory, each customer's own store."""
+    for one in stores_of(url):
+        _older(one, version)
+
+
+def _older(url, version):
     engine = store._engine(url)
     try:
         with engine.begin() as c:
             for step in range(store.VERSION - 1, version - 1, -1):
                 if step == 6:
                     for index in store.SEVENTH_INDEXES:
-                        index.drop(c)
+                        index.drop(c, checkfirst=True)
                 if step == 8:   # ADR-0018 decision 9: the ninth form's indexes
                     for index in store.NINTH_INDEXES:
-                        index.drop(c)
+                        index.drop(c, checkfirst=True)
                 for name in reversed(STEP_TABLES[step]):
                     getattr(store, name).drop(c, checkfirst=True)
             c.execute(store.update(store.SCHEMA).values(version=version, copying=None))
@@ -145,10 +216,21 @@ def older(url, version):
 
 
 def moved(url):
-    """The store at url moved forward by its one road (ADR-0017 A-1); the steps it said, as (from, to, got)."""
+    """The store at url moved forward by its one road (ADR-0017 A-1); the steps it said, as (from, to, got).
+    ADR-0023: given a directory, each customer's own store - the steps of the first said."""
     said = []
-    store.move(url, lambda before, after, got: said.append((before, after, got)))
+    for n, one in enumerate(stores_of(url)):
+        steps = []
+        store.move(one, lambda before, after, got: steps.append((before, after, got)))
+        said = steps if n == 0 else [(b, a, g + steps[i][2] if isinstance(g, int) else g)   # what each filled, summed
+                                     for i, (b, a, g) in enumerate(said)]
     return said
+
+
+def form_of(url):
+    """ADR-0023: the form of the store at url, or of each customer's store a directory names (one form, or a set)."""
+    forms = {store.form_of(one) for one in stores_of(url)}
+    return forms.pop() if len(forms) == 1 else forms
 
 
 def written_run(path, run, host, count):
@@ -243,3 +325,14 @@ def engine_lines(path, run, host, beat, wanted):
         assert got[0] == "written", got
     with open(str(path), "rb") as handle:
         return handle.read().splitlines()
+
+
+def single(url):
+    """ADR-0023: a store of the form held before the split (every organisation in one store), made in an empty
+    database as P9.1b made it - the tests' own, to split and to move; the product makes none."""
+    return store._made_empty(url, store.Store)
+
+
+def store_url(s, tenant):
+    """ADR-0023 decision 1: the URL of a customer's own store, as the installation s's directory names it."""
+    return s.where(s._directory.customer_row(tenant))

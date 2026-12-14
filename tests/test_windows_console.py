@@ -539,8 +539,8 @@ def test_the_rig_s_third_part_holds_the_measured_arguments_and_reads_its_answers
     assert windows_rig.folders_left("x", lambda _p: []) == []
     assert windows_rig.folders_left("x", lambda _p: (_ for _ in ()).throw(OSError("no"))) is None
     assert windows_rig.MSYS == {"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"}   # as the second probe
-    assert windows_rig.code_of("raqib2 server init: ... digest:\nAbcdefghijklmnopqrstuvwxyz012345\n") == \
-        "Abcdefghijklmnopqrstuvwxyz012345"
+    assert windows_rig.code_of("raqib2 server init: ... digest:\n%s.Abcdefghijklmnopqrstuvwxyz012345\n" % ("0" * 32)) == \
+        "0" * 32 + ".Abcdefghijklmnopqrstuvwxyz012345"   # ADR-0023 decision 2: TENANT.CODE
     assert windows_rig.code_of("raqib2 server init: refused\n") is None and windows_rig.code_of("") is None
     assert windows_rig.sqlite_url("C:\\a\\store.db") == "sqlite:///C:/a/store.db"
     own, installed, removed = windows_rig.script_lines(

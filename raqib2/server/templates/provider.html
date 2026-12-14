@@ -3,6 +3,7 @@
 <p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
 {% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL_RECORD }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
+{% if owed %}<div class="notice alarm" role="status">{{ w.owed_lines(owed) }}</div>{% endif %}
 <form method="get" action="/provider" class="search">
 <label>{{ w.SEARCH }}<input name="q" value="{{ q }}" maxlength="200"></label>
 <button type="submit">{{ w.SEARCH_DO }}</button>
@@ -12,6 +13,7 @@
 <thead><tr><th scope="col">{{ w.CUSTOMER }}</th><th scope="col">{{ w.SUFFIX }}</th><th scope="col">{{ w.ENDPOINTS }}</th><th scope="col">{{ w.SILENT_COUNT }}</th><th scope="col">{{ w.ALARMS_HELD }}</th><th scope="col">{{ w.CUSTOMER_CODE }}</th><th scope="col">{{ w.ENTER_AUDITOR }}</th><th scope="col">{{ w.ENTER_ADMIN }}</th><th scope="col">{{ w.PRIVATE_ALLOWED }}</th></tr></thead>
 <tbody>
 {% for r in rows %}
+{% if r.served %}<tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td colspan="7"><strong>{{ w.customer_not_served(r.served) }}</strong></td></tr>{% else %}
 <tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td>{{ r.endpoints }}</td><td>{% if r.silent %}<span class="state state-silent">{{ w.STATES["silent"] }}</span> {% endif %}{{ r.silent }}</td><td>{{ r.alarms }}</td>
 <td>{{ w.CODE_STATES[r.code] }}{% if r.code != "taken" %}
 <form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="code"><input type="hidden" name="tenant" value="{{ r.tenant }}">
@@ -34,7 +36,7 @@
 <label><input type="checkbox" name="allowed" value="on"{% if r.sso_private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.SSO_PRIVATE_ALLOWED }}</button></form></td></tr>
+<button type="submit">{{ w.SSO_PRIVATE_ALLOWED }}</button></form></td></tr>{% endif %}
 {% endfor %}
 </tbody>
 </table>

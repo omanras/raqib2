@@ -20,6 +20,8 @@ never a URL (which may hold a password): only the kinds of the two databases.
 """
 
 import json
+import os
+import secrets
 
 from raqib2 import verify
 from raqib2.server import store, web, words
@@ -28,9 +30,11 @@ AGREE, DIFFER, REFUSED = 0, 1, 2
 COPY_WHO = "the copy"   # ADR-0021 A-15: who the record says ended a collection in hand
 
 
-def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
-    """Copy the store at source_url into the empty database at target_url; returns the exit (AGREE, DIFFER,
-    REFUSED). say: where each line is said. untested: copy into a kind outside store.SUPPORTED."""
+def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False, places=None):
+    """Copy the installation at source_url into the empty database at target_url; returns the exit (AGREE, DIFFER,
+    REFUSED). say: where each line is said. untested: copy into a kind outside store.SUPPORTED. ADR-0023: the
+    directory and each customer's store - on SQLite each made beside the target's directory; else each in the empty
+    database places names for its suffix (made beforehand at the machine, ruled B)."""
     if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= store.BATCH_MOST:
         say("copy: REFUSED: a batch is 1 to %d rows" % store.BATCH_MOST)
         return REFUSED
@@ -53,7 +57,8 @@ def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
         return REFUSED
     try:
         try:
-            target = store.open_empty(target_url)
+            target = store.open_empty(target_url, made=(lambda tenant, suffix: (places or {}).get(suffix)) if places
+                                      else None)
         except store.StoreError as exc:
             say("copy: REFUSED: the target: %s" % exc)
             return REFUSED
@@ -70,8 +75,10 @@ def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
         if got == AGREE and entered:
             _leavings(target_url, entered, say)
         if got == AGREE:   # ADR-0020 A-11 (Q-13): the putting-in ends by asking the target to read its statistics
-            refused = store.statistics(target_url)
-            say("copy: %s" % ("the target was asked to read its statistics" if refused is None else refused))
+            refused = [r for r in (store.statistics(url) for url in [target_url] + [
+                r["url"] for r in store.directory_stores(target_url)]) if r is not None]   # ADR-0023: each store's
+            for said in refused or ["the target was asked to read its statistics"]:
+                say("copy: %s" % said)
         return got
     finally:
         source.close()
@@ -288,3 +295,308 @@ def _compare(source, target, tenants, copied, say, batch, ended=(), at=None):
         return AGREE
     say("copy: NOT ALL AGREE; the target stays marked as being copied: no opening takes it (exit %d)" % DIFFER)
     return DIFFER
+
+
+# --- ADR-0023 decisions 4 and 9: the split - every organisation of a store held before into a store of its own ------
+
+SPLIT_NEW = store.SPLIT_SUFFIX    # on SQLite: the directory being made, beside the old store, until it agrees
+BEFORE_SPLIT = ".before-split"     # and the old store's name once the directory takes its place
+SPLIT_WHO = "the split"            # who a customer's record says wrote an entered operator's leaving
+
+
+def split(url, say=print, undone=False, places=None, batch=store.BATCH):
+    """Decision 4: with the console stopped, each organisation of the store held before at url moved into a store of
+    its own - made empty and marked, its rows put as they were held (copy_put whole: ruled C), and compared as a copy is
+    - one tenant at a time; the directory made last from the old store's own tables; the marks taken off only when all
+    agree. The old store is not written or changed: on SQLite it is renamed BEFORE_SPLIT and the directory takes its
+    name; on a database server it stays as it is, and the directory and each organisation's store are in the empty
+    databases places names (directory, and each suffix). Any failure leaves the old store untouched and what was made
+    marked, so that no opening takes it; run again, it removes what it marked and begins again. Returns AGREE, DIFFER
+    or REFUSED."""
+    places = places or {}
+    try:
+        kind = store.kind(url)
+    except store.StoreError as exc:
+        say("REFUSED: %s" % exc)
+        return REFUSED
+    sqlite = kind == "sqlite"
+    path = store._url(url).database if sqlite else None
+    target_url = "sqlite:///" + path + SPLIT_NEW if sqlite else places.get("directory")
+    if target_url is None:
+        say("REFUSED: on a database server the directory's empty database is named on a line 'directory URL' of "
+            "--stores-file, made beforehand at the machine (ADR-0023, ruled B); nothing was changed")
+        return REFUSED
+    try:
+        done = _split_finished(url, path, target_url, say)
+        if done is not None:
+            return done
+        source = store.open_single(url)
+    except store.StoreError as exc:
+        say("REFUSED: %s; nothing was changed" % exc)
+        return REFUSED
+    try:
+        tenants = source.provider_tenants()
+        held = {t: source.tenant(t) for t in tenants}
+        if not sqlite:
+            missing = [held[t]["suffix"] for t in tenants if held[t]["suffix"] not in places]
+            if missing:
+                say("REFUSED: no database is named for %s on --stores-file (a line 'SUFFIX URL' each, made beforehand "
+                    "at the machine); nothing was changed" % ", ".join(missing))
+                return REFUSED
+        say("the console must be stopped: nothing may write to the store from the split's start to its end")
+        say("%d organisations, each moved into a store of its own: %s" % (len(tenants), ", ".join(
+            held[t]["suffix"] for t in tenants) or "none"))
+        if not undone:
+            say("nothing was changed. The split cannot be undone: raqib2 of the number before opens none of the new "
+                "stores. The old store is kept as it is%s until ended by --end-before. To split it, give %s" % (
+                    " (renamed %s)" % (os.path.basename(path) + BEFORE_SPLIT) if sqlite else "", "--cannot-be-undone"))
+            return REFUSED
+        try:
+            _split_leftovers(path, target_url, [places[held[t]["suffix"]] for t in tenants] if not sqlite else [], say)
+            target = store.open_empty(target_url, made=(lambda tenant, suffix: places.get(suffix)) if not sqlite
+                                      else None, mark=store.SPLIT_MARK)
+        except (store.StoreError, OSError) as exc:
+            say("REFUSED: %s; the old store is untouched" % (exc if isinstance(exc, store.StoreError) else
+                                                            type(exc).__name__))
+            return REFUSED
+        try:
+            got = _split_walk(source, target, tenants, held, say, batch)
+            if got == AGREE:
+                store.split_agreed(target)
+        except Exception as exc:
+            words_ = str(exc) if isinstance(exc, store.StoreError) else "a fault of the kind %s" % type(exc).__name__
+            say("FAILED: %s; the old store is untouched, and what was made stays marked: no opening takes it - run "
+                "again, it is removed by its mark and the split begins again (exit %d)" % (words_, REFUSED))
+            return REFUSED
+        finally:
+            target.close()
+    finally:
+        source.close()
+    if got != AGREE:
+        say("NOT ALL AGREE; the old store is untouched, and what was made stays marked: no opening takes it (exit %d)"
+            % DIFFER)
+        return DIFFER
+    return _split_finish(url, path, target_url, say)
+
+
+def _split_finished(url, path, target_url, say):
+    """A run again of a split that agreed and did not end its last acts: they are ended now. None where there is
+    none."""
+    if path is not None and store.directory_mark(url) == store.SPLIT_DONE:
+        return _split_finish(url, path, url, say, renamed=True)
+    if store.directory_mark(target_url) == store.SPLIT_DONE:
+        say("an earlier run agreed and did not end: its last acts are ended now")
+        return _split_finish(url, path, target_url, say)
+    return None
+
+
+def _split_leftovers(path, target_url, store_urls, say):
+    """What an earlier run of the split left, removed by its own mark (store.SPLIT_MARK) - on SQLite its files and
+    folders, on a database server the tables of its own in each database named; anything else is refused."""
+    removed = 0
+    if path is not None:
+        before = path + BEFORE_SPLIT
+        if os.path.lexists(before):
+            if os.path.exists(path) and os.path.samefile(before, path):
+                os.unlink(before)   # the second name the split gave the old store, and nothing else
+                removed += 1
+            else:
+                raise store.StoreError("an old store is kept already beside it (%s): a split ended before; end it by "
+                                       "--end-before first" % os.path.basename(before))
+        if store.split_leftover(target_url) == "directory":
+            _removed_files(path + SPLIT_NEW)
+            removed += 1
+        elif os.path.lexists(path + SPLIT_NEW):
+            raise store.StoreError("%s is there and is no split's: not touched" % os.path.basename(path + SPLIT_NEW))
+        base = store.stores_folder(path)
+        for name in sorted(os.listdir(base))[:store.BATCH_MOST] if os.path.isdir(base) else []:
+            folder = os.path.join(base, name)
+            file_ = os.path.join(folder, store.STORE_FILE)
+            if store.TENANT_ID.match(name) and store.split_leftover("sqlite:///" + file_) == "store":
+                _removed_files(file_)
+                if not os.listdir(folder):
+                    os.rmdir(folder)
+                removed += 1
+    else:
+        for url in [target_url] + store_urls:
+            if store.split_leftover(url) is not None:
+                store.split_leftover_dropped(url)
+                removed += 1
+    if removed:
+        say("what an earlier run of the split left, by its own mark, is removed: %d" % removed)
+
+
+def _removed_files(file_):
+    for name in (file_, file_ + "-journal"):
+        if os.path.lexists(name):
+            os.unlink(name)
+
+
+def _split_walk(source, target, tenants, held, say, batch):
+    """Decision 4: one tenant at a time - its store made, every row put as held, then compared as a copy compares;
+    then the directory's own tables; the entered sessions' leavings."""
+    agree = True
+    for tenant in tenants:
+        counted = {}
+        for table in store.SPLIT_ORDER:
+            counted[table], after = 0, None
+            while True:
+                rows = source.copy_rows(tenant, table, after=after, limit=batch)
+                if not rows:
+                    break
+                counted[table] += target.copy_put(tenant, table, rows, whole=True)
+                after = _after(table, rows[-1])
+                if len(rows) < batch:
+                    break
+        same = _split_same(source, target, tenant, counted, batch)
+        say("%s: %s" % (held[tenant]["suffix"], "every row of the small tables compared whole, the count of the large "
+                        "ones, each run's head and the record's own check: the same" if same else "NOT THE SAME"))
+        agree = agree and same
+    at = web.now()
+    code = None
+    for table in store.SPLIT_OWN:
+        after, put = None, []
+        while True:
+            rows = source.copy_own_rows(table, after=after, limit=batch)
+            put += rows
+            if len(rows) < batch:
+                break
+            after = rows[-1][store.OWN_TABLES[table][1]]
+        if table == "first_run":
+            put, code = _codes_carried(put, at)
+        for i in range(0, len(put), batch):
+            target.copy_own_put(table, put[i:i + batch])
+        same = _own_all(target, table, batch) == put
+        say("%s (the installation's own): %d rows; compared whole: %s" % (table, len(put), "the same" if same else
+                                                                         "NOT THE SAME"))
+        agree = agree and same
+    whole = target.installation_record_check() == []
+    say("the installation's own record: its own check run on the new directory finds it %s" % (
+        "whole" if whole else "NOT WHOLE"))
+    agree = agree and whole and target.provider_tenants() == tenants
+    if not agree:
+        return DIFFER
+    entered = source.copy_entered()
+    for e in entered:   # ADR-0008 C-4: sessions are not carried; an operator entered is written as left
+        target.record_add(e["tenant"], words.operator_who(e["operator"]), words.record_left_copied(e["operator"],
+                                                                                                e["role"]), at)
+    say("sessions are not carried: every person signs in again; %d operators entered in a customer have their leaving "
+        "written in its record" % len(entered))
+    say("carried live, in the same installation under the same keys: reading tokens, enrolment tokens, waiting "
+        "collections, the outputs and single sign-on as they were (ADR-0023, ruled C)")
+    if code is not None:
+        say("the installation's own first-run code was open: it is not carried (its form names no organisation); this "
+            "one takes its place, shown once:")
+        say(code)
+    return AGREE
+
+
+def _codes_carried(rows, at):
+    """Decision 2: the first administrators' codes - taken and withdrawn ones carried as they were; an open one of a
+    customer arrives withdrawn (an operator makes another, TENANT.CODE); the installation's own open one is made anew
+    (its words returned, to be said once)."""
+    out, said = [], None
+    for row in rows:
+        if row["used"] is not None or row["withdrawn"] is not None:
+            out.append(row)
+        elif row["first"]:
+            secret = secrets.token_urlsafe(24)
+            out.append(dict(row, digest=store.digest_of(secret), made=at))
+            said = row["tenant"] + "." + secret
+        else:
+            out.append(dict(row, withdrawn=at))
+    return out, said
+
+
+def _own_all(s, table, batch):
+    rows, after = [], None
+    while True:
+        got = s.copy_own_rows(table, after=after, limit=batch)
+        rows += got
+        if len(got) < batch:
+            return rows
+        after = got[-1][store.OWN_TABLES[table][1]]
+
+
+def _split_same(source, target, tenant, counted, batch):
+    """Decision 4: one tenant compared as a copy compares - the small tables whole, the large ones by count, each
+    run's head worked out again from the bytes put, and the record's own check."""
+    for table in store.SPLIT_ORDER:
+        held, put = source.copy_count(tenant, table), target.copy_count(tenant, table)
+        if not held == put == counted[table]:
+            return False
+        if table in store.SMALL or table in store.CARRIED:
+            after = None
+            while True:
+                mine = source.copy_rows(tenant, table, after=after, limit=batch)
+                if mine != target.copy_rows(tenant, table, after=after, limit=batch):
+                    return False
+                if len(mine) < batch:
+                    break
+                after = _after(table, mine[-1])
+    mine, other = source.copy_heads(tenant), target.copy_heads(tenant)
+    if set(mine) != set(other) or any(mine[r]["held"] != other[r]["worked"] or other[r]["held"] != other[r]["worked"]
+                                      for r in mine):
+        return False
+    return target.record_check(tenant) == []
+
+
+def _split_finish(url, path, target_url, say, renamed=False):
+    """Decision 4: the last acts, after all agree - on SQLite the old store given a second name (BEFORE_SPLIT) and the
+    directory put in its place in one rename; then every mark taken off, each store's and the directory's."""
+    if path is not None and not renamed:
+        before = path + BEFORE_SPLIT
+        if any(os.path.lexists(path + end) for end in ("-journal", "-wal")):
+            say("REFUSED: the old store has a journal beside it: it is not still (is the console stopped?); what was "
+                "made agrees and stays marked - run again once it is still")
+            return REFUSED
+        if not os.path.lexists(before):
+            os.link(path, before)   # a second name of the old store's bytes, then the directory takes the first
+        os.replace(path + SPLIT_NEW, path)
+        target_url = url
+    count = store.split_ended(target_url)
+    say("every one agrees: %d stores and the directory, their marks taken away" % count)
+    if path is not None:
+        say("the old store is kept as it was, renamed %s, as the split's own backup, until it is ended by raqib2 server "
+            "split-store --end-before --cannot-be-undone. Until then its bytes hold every organisation" % (
+                os.path.basename(path) + BEFORE_SPLIT))
+    else:
+        say("the old store is left as it is, in the database given; the console is given the directory's URL "
+            "(RAQIB2_DB). Until it is dropped at the machine its bytes hold every organisation")
+    say("the console may start (exit %d)" % AGREE)
+    return AGREE
+
+
+def end_before(url, say=print, undone=False):
+    """Decision 4: the old store the split kept, ended - on SQLite deleted, saying that the bytes of a deleted file stay
+    on the device and in every backup made before until the device is sanitised; on a database server it is the
+    administrator's to drop, and the words say so."""
+    try:
+        kind = store.kind(url)
+    except store.StoreError as exc:
+        say("REFUSED: %s" % exc)
+        return REFUSED
+    if kind != "sqlite":
+        say("on a database server the old store is a database of its own; the console's role holds no right to drop a "
+            "database (ADR-0023, ruled B): it is dropped at the machine. Its bytes stay on the device and in every "
+            "backup made before, holding every organisation, until the device is sanitised; nothing was changed")
+        return REFUSED
+    path = store._url(url).database
+    before = path + BEFORE_SPLIT
+    try:
+        store.held_form(url)
+        if store.directory_mark(url) is not None or store.held_form(url)[0] != "directory":
+            raise store.StoreError("the store at the URL is not a directory whose split ended")
+        if not os.path.isfile(before) or os.path.islink(before) or store.held_form("sqlite:///" + before)[0] != "single":
+            raise store.StoreError("no old store kept by a split is beside it")
+    except store.StoreError as exc:
+        say("REFUSED: %s; nothing was changed" % exc)
+        return REFUSED
+    if not undone:
+        say("it would delete %s, the old store the split kept; nothing was changed. To end it, give "
+            "--cannot-be-undone" % os.path.basename(before))
+        return REFUSED
+    _removed_files(before)
+    say("deleted: %s, the old store the split kept. The bytes of a deleted file stay on the device, and in every "
+        "backup made before, holding every organisation, until the device is sanitised" % os.path.basename(before))
+    return AGREE

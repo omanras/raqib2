@@ -396,8 +396,9 @@ def one(tmp_path, clock, authority, monkeypatch):
     tests' authority, which this server's own store - as the tests stand it in - holds."""
     monkeypatch.setattr(installation, "anchors_of_server", lambda: [authority.cert])
     s = store.make(fx.sqlite_url(tmp_path))
-    code = "a-made-up-one-time-code-of-the-tests"
-    s.tenant_add(store.new_tenant_id(), "Alpha organisation", web.now(), code=store.digest_of(code))
+    code, tenant = "a-made-up-one-time-code-of-the-tests", store.new_tenant_id()
+    s.tenant_add(tenant, "Alpha organisation", web.now(), code=store.digest_of(code))
+    code = tenant + "." + code   # ADR-0023 decision 2: TENANT.CODE
     served = Made(issuer=authority)
     application = console(tmp_path, s, served)
     c = page_of(application)

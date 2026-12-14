@@ -896,7 +896,7 @@ def certificate_args(openssl, config, key, cert):
 def code_of(out):
     """The one-time code `server init` printed: its last line, of its form; None where there is none."""
     lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
-    return lines[-1] if lines and re.match(r"[A-Za-z0-9_-]{20,64}\Z", lines[-1]) else None
+    return lines[-1] if lines and re.match(r"[0-9a-f]{32}\.[A-Za-z0-9_-]{20,64}\Z", lines[-1]) else None   # TENANT.CODE
 
 
 def sqlite_url(path):
@@ -1039,9 +1039,10 @@ def third_part(top, place, say, run, version):
                 s = store.open(url)
                 t = web.seconds(web.now())
                 password, salt = secrets.token_urlsafe(16), secrets.token_hex(web.SALT_BYTES)
-                made = s.first_run_take(store.digest_of(code), "rig-admin", web.kdf(), salt,
+                owner, _dot, secret = code.partition(".")   # ADR-0023 decision 2: TENANT.CODE, as printed
+                made = s.first_run_take(store.digest_of(secret), "rig-admin", web.kdf(), salt,
                                         web.password_digest(password, salt), web.written(t),
-                                        ("rig-admin", "first run: the first administrator made"))
+                                        ("rig-admin", "first run: the first administrator made"), tenant=owner)
                 tenant, secret = made["tenant"], secrets.token_urlsafe(32)
                 s.token_add(tenant, store.digest_of(secret), web.written(t + 3600), 1, web.written(t),
                             ("rig-admin", words.record_machine_token(store.digest_of(secret)[:web.MARK], "windows",

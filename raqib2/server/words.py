@@ -344,7 +344,9 @@ FIRST_RUN_REFUSED = "That is not the one-time code of this installation, or it w
 # --- errors (decision 7): a number and no detail of the fault -----------------------------------------------------
 ERRORS = {400: "The request was not understood.", 403: "Refused.", 404: "Not found.",
           405: "Not a method this address takes.", 413: "Too large.", 429: "Too many requests.",
-          500: "The console failed. Nothing of the fault is shown."}
+          500: "The console failed. Nothing of the fault is shown.",
+          503: "This organisation's store is not served now (ADR-0023): nothing was read or written. The provider's "
+               "operators see why on the master page."}
 ERROR = "An error."
 BACK = "Back to the console"
 
@@ -656,6 +658,37 @@ LEAVE = "Leave"
 def customer_added(suffix):
     return ("The customer was made. Its first administrator is made on the first-run page with this one-time code, "
             "shown once and good for seven days; its people sign in as name@%s:" % suffix)
+
+
+# ADR-0023 (D-10): each customer's store its own
+CUSTOMER_NOT_SERVED = ("That customer's store is not served now: nothing was done. Its row says why; it is served again "
+                       "once its store is (raqib2 server upgrade-store, or its file or database back).")
+ENTER_NOT_WRITTEN = ("The entry's line could not be written in the customer's own record, so it was not entered "
+                     "(ADR-0023 decision 5); nothing else was changed.")
+CUSTOMER_AT_THE_MACHINE = ("On a database server each customer's database is made beforehand at the machine and the "
+                           "customer added there: raqib2 server customer-add --stores-file FILE (ADR-0023, ruled B). "
+                           "Nothing was made.")
+NOT_SERVED_UNSAID = "its store is not served"
+LOG_NOT_SERVED = ("%d customer(s) whose store is not served (ADR-0023 decision 4): each is a line of the installation's "
+                  "record and a row of the master page; no other customer waits for them")
+LOG_SERVED_AGAIN = "%d customer(s) served again: the span each was not is written as the server's absence for it"
+
+
+def customer_not_served(why):
+    return "not served: %s - its endpoints are answered busy and keep their lines" % why
+
+
+def record_not_served(suffix, why):
+    return "the customer %s is not served: %s (ADR-0023 decision 4)" % (suffix, why)
+
+
+def record_served_again(suffix):
+    return "the customer %s is served again (ADR-0023 decision 4)" % suffix
+
+
+def owed_lines(n):
+    return ("%d line(s) are owed to customers' own records by an act across the directory and a customer's store "
+            "(ADR-0023 decision 5): the timer's next pass writes them" % n)
 
 
 def customer_alarms(events, findings):
@@ -3503,6 +3536,8 @@ def sso_call_failed(kind, status=None, said=None):
 
 
 FINDING_KINDS["sign-in provider changed"] = "the organisation's sign-in provider: turned on, or changed"   # ADR-0022
+FINDING_KINDS["sign-in provider silent"] = ("the organisation's sign-in provider did not answer the daily fetch, in a "
+                                            "row")   # ADR-0022 B-2 (Q-9): a silence, never a change
 FINDING_KINDS["signed in without the provider"] = "a break-glass sign-in while single sign-on is on"
 FINDING_KINDS["provider's sign-in refused"] = "a sign-in by the organisation's provider refused, as an alarm"
 

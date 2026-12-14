@@ -525,7 +525,7 @@ def test_the_same_reads_for_each_answer_to_no_request(url, monkeypatch):
         s.endpoint_heard(tenant, other, fx.ENGINE_VERSION, "p-1", [], fx.at(0))
         s.collection_ask(tenant, 1, name, SINCE, KNOWN, fx.at(40), ADMIN, "a reason here", "aa" * 16, said_)
         statements = []
-        monkeypatch.setattr(store.Store, "_write", lambda self: Counting(self._engine.begin(), statements))
+        monkeypatch.setattr(store.CustomerStore, "_write", lambda self: Counting(self._engine.begin(), statements))
         shapes = []
         for endpoint, id, n in ((name, "cc" * 16, 1), (other, "aa" * 16, 1), (name, "aa" * 16, 2)):
             statements[:] = []

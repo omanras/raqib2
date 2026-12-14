@@ -458,10 +458,11 @@ def test_the_rig_s_sixth_part_reads_a_place_from_what_the_endpoint_said_and_the_
     s = store.make("sqlite:///" + (tmp_path / "store.db").as_posix())
     try:
         code, password = "a made-up one-time code of the rig's test", "a made-up password of the rig's test"
-        s.tenant_add(store.new_tenant_id(), windows_rig.ORGANISATION, web.now(), code=store.digest_of(code))
+        made = store.new_tenant_id()
+        s.tenant_add(made, windows_rig.ORGANISATION, web.now(), code=store.digest_of(code))
         salt = "0f" * web.SALT_BYTES
         tenant = s.first_run_take(store.digest_of(code), "rig-admin", web.kdf(), salt, web.password_digest(
-            password, salt), web.now(), ("rig-admin", "first run"))["tenant"]
+            password, salt), web.now(), ("rig-admin", "first run"), tenant=made)["tenant"]
         name = "rig-endpoint.example"
         s.endpoint_heard(tenant, name, "0.19.0+r2.5", "none", [], web.now(), places={"places": [
             {"label": label, "state": "watched", "why": None, "cut": False}], "more": 0, "other": 0})

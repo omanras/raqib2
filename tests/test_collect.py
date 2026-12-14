@@ -553,7 +553,7 @@ def test_a_span_before_the_file_a_gap_and_a_silence_are_each_said_and_an_empty_s
                                                                      "2026-11-28T10:00:00.000Z")
     assert all(words.collect_said(w) for w in k["said"]) and k["lines"] == len(lines)
     # an empty span, the places chosen by the endpoint's clock (no mark reaches its start): the lines around it said
-    engine_ = store._engine(url)   # the run's lines counted before the twelfth form: it holds no mark of them
+    engine_ = store._engine(fx.stores_of(url)[0])   # the run's lines counted before the twelfth form: it holds no mark of them
     try:
         with engine_.begin() as conn:
             for table in (store.RUN_MARKS, store.RUN_LAST):

@@ -826,10 +826,11 @@ def output_written(millis):
 
 def test_a_moved_tenth_form_is_the_same_as_a_fresh_one(url, tmp_path):
     """A-9: the table the step makes on a store held before is the table a new store makes."""
-    store.open(url).close()
+    with store.open(url) as s:   # ADR-0023: a customer's own store
+        s.tenant_add(store.new_tenant_id(), "Alpha organisation", fx.at(0))
 
     def shape():
-        engine = store._engine(url)
+        engine = store._engine(fx.stores_of(url)[0])
         try:
             seen = store.inspect(engine)   # the store's own reader of a database's tables
             return ([(c["name"], str(c["type"]), c["nullable"]) for c in seen.get_columns("raqib2_output_form")],

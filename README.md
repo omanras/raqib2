@@ -611,6 +611,93 @@ store truly made by an older number's code (the tests make an older store by thi
 steps' tables taken away and its form written back); the move on a large tenant; the installer's road at a real root
 with systemd.
 
+## Each customer's store its own (ADR-0023, D-10, P10.1)
+
+Every installation is a directory and one store for each organisation - a single organisation too (decision 9); no
+form lets organisations share a store, and a single organisation sees nothing new on any page. The database the console
+is given (RAQIB2_DB) holds the installation's **directory**, a store of its own form: the customers (id, name, suffix,
+where each one's store is, its form, its state), the provider's operators, their sessions and codes, the
+installation's own record and time, each customer's first administrator's code by its digest, the sign-in counts and
+the lines owed to a customer's record. Nothing of a customer's data: no account, no endpoint, no line, no secret's
+digest. On SQLite each customer's store is one file in a folder of its own, `stores/<tenant id>/raqib2.db` beside the
+directory (0700), which a machine's administrator may make the mount point of a partition of its own; on PostgreSQL
+it is a database of its own, made beforehand at the machine (the console's role makes none, ruled B), named on a line
+`SUFFIX URL` of a file 0600 given to `raqib2 server init --stores-file` or `raqib2 server customer-add --stores-file`.
+On SQLite a customer is still added on the master page; on PostgreSQL the page says the machine's command. A
+customer's database may lie on another database server: its URL is what the directory names (and is kept there as
+given, a password with it - see the questions of P10.1).
+
+Every call of a customer's goes to that customer's store, found from its id; a store opened for a customer refuses any
+call of another tenant (a second guard against a wrong route, T-6), and every call of the installation's. A customer's
+first administrator's code is printed as `TENANT.CODE`, as every other secret names its tenant, so that even that
+lookup begins from a tenant. The provider's pages and the timer read customer by customer, one after another, as
+before; the deadlines of each customer's read are P10.2's (decision 6).
+
+**Keys** (ruled A, D): `raqib2 server run --keys FOLDER` names the installation's key folder (install-server.sh:
+`/etc/raqib2/keys`, beside the factor key, 0700, never under the state): each customer's own key (`<tenant id>.key`,
+0600) is made there at its first sealing and seals that customer's second-factor keys, its output's token and its
+single sign-on's client secret; the key of the sign-in counts is there too. A field sealed before (by the factor key)
+is read as before until it is set again - until then the factor key still opens it. Without `--keys` the factor key
+seals for every customer and the run says so. A key lost is that customer's factors, output and single sign-on set
+again; the folder is backed up with the factor key, never with a customer's store. The sign-in counts keep the
+source's digest and the digest of the organisation and the name typed made with that key (HMAC-SHA-256): the
+directory's bytes alone tell no name.
+
+**Acts across two stores** (decision 5): no transaction spans two stores. Entering a customer writes its line in the
+customer's record first, then the binding (refused where the line cannot be written); leaving takes the binding away
+first with an owed line in the same write, then writes the line - a line owed is said on the master page and written
+by the timer's next pass; adding a customer makes its store marked "being made" first, then the directory's row, then
+takes the mark off - a marked store no directory names is said by `raqib2 server stores --check`; a first
+administrator's code is voided first, then the account made; a code made writes its line first, a code withdrawn is
+voided first with an owed line. Engines are opened on first use and kept in a bounded table (64, the least used closed
+first, any idle ten minutes closed at the timer's pass), each with two connections and two more; on a database server
+every customer's connection at once is bounded by 60 (on SQLite by the 64 engines' pools); past either a call waits a
+second and is answered busy. These numbers are chosen, not measured (P10.2 measures them).
+
+**A store not served** (decision 4, ruled E): a customer whose store is missing, older, marked or unreadable at the
+console's start is not served - a line of the installation's record, a line of the log that names no customer, its row
+on the master page saying why - and no other customer waits for it. Its endpoints are answered 429 `busy` with sixty
+seconds to come back, and keep their queues; its pages and its readers are answered busy too. The timer looks at it
+again at each pass; once served again, the span it was not is written by the timer's own absence (ADR-0004 A-6) in its
+own findings, not as its endpoints' silence.
+
+**The move.** `raqib2 server split-store --cannot-be-undone`, with the console stopped, moves a store held before
+(every organisation in one store) - each organisation into a store of its own, one at a time, made empty and marked,
+its rows put as they were and compared as `db copy` compares (small tables whole, large ones by count, each run's head
+worked out again, the record's own check); the directory last, from the old store's own tables; the marks taken off
+only when all agree. Reading tokens, enrolment tokens, waiting collections, outputs and single sign-on are carried live
+(ruled C); sessions are not, and every person signs in again; a customer's open first-administrator code arrives
+withdrawn (its old form names no tenant: an operator makes another), and the installation's own open first-run code is
+made anew and printed once. The old store is not written or changed: on SQLite it is kept, renamed
+`raqib2.db.before-split`, as the split's own backup, until `raqib2 server split-store --end-before --cannot-be-undone`
+deletes it - and the bytes of a deleted file stay on the device and in every backup made before, holding every
+organisation, until the device is sanitised. On PostgreSQL it is left as it is (`--stores-file` names the directory's
+database on a line `directory URL`), the console is given the directory's URL, and the old database is dropped at the
+machine. A failure leaves the old store untouched and what was made marked, so that no opening takes it; the console
+refuses to start on a store held before or a directory marked; the command run again removes what it marked, by its
+mark, and begins again. `raqib2 server upgrade-store` moves the directory, then each customer's store, each a move of
+its own, said by suffix; a store that fails or cannot be read is said, the others are moved, and it ends 1. On a store
+held before it moves it to this number's form and names the split (`--check` ends 5). install-server.sh runs the
+split as it runs a move: the service stopped, the code before kept aside and put back where the split fails.
+
+**What is held, and what is not** (decision 3). On SQLite every byte the console writes for a customer lies in its
+folder: its database and its journal; every SQLite connection keeps its temporary tables and sorts in memory (`PRAGMA
+temp_store = MEMORY`), and archives, reports and forms are made in memory. Measured here by a test on SQLite: two
+customers filled with markers of their own through the console's calls, then a report of each kind, an export, a
+timeline and a search each - every file under the state read: each one's markers in its own folder alone, the
+directory holding neither, and the temporary folder given to the process empty. On PostgreSQL, with a database for
+each customer (the tests make one on the rig's one server): every table of each database is read, each one's markers
+in its own alone. A database for each customer on one server does NOT hold the claim whole: the server's WAL, its
+commit status, its catalogue of databases and its log are shared, and an image of the WAL's partition holds every
+customer's recent changes - a server (a cluster) for each customer, its data folder on the customer's partition, is the
+form that holds it whole. NOT measured here: a real partition mounted under the state (the field's word, on a real
+machine); a tablespace; PostgreSQL's WAL and log on a partition, or a cluster for each customer (the rig ran one
+server); the memory of the server's process and its swap (a customer's rows pass through one process); the system's
+journal (its lines name no customer); free space and deleted blocks of a partition; a backup made of the whole state
+folder; the judging of a policy, which writes the policy's document in a folder of the system's temporary folder for
+its run and removes it after; the cost of `temp_store` in memory for the reports' large sorts. No published standard
+(ISO/IEC 27017, 27018, 27037, 27040; NIST SP 800-86, 800-88) is claimed or quoted: none was read for this task.
+
 ## A case and its export with a manifest (ADR-0017, P5.2)
 
 The Cases page holds the organisation's cases: a case is a named set of its kept lines, the server's own findings and

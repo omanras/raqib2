@@ -130,9 +130,9 @@ def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_t
         events = {t: s.events(t) for t in tenants}
     fx.older(url, 6)   # the store as the sixth form left it: none of the seventh's tables and indexes, its number 6
     assert "raqib2_event_fields" not in fx.held_tables(url)
-    for opening in (store.open_source, store.open):
-        with pytest.raises(store.Older, match="older than this number's"):
-            opening(url)
+    for opening in (store.open_source, store.open):   # ADR-0023: its customers not served
+        with opening(url) as s:
+            assert set(s.not_served().values()) == {"older"}
     monkeypatch.setattr(store, "FILL_BATCH", 4)    # six lines a tenant: a batch of four, one of two
     monkeypatch.setattr(store, "FILL_TENANTS", 2)  # three tenants: a read of two, then one of one
     batches, real = [], store._fill_batch
@@ -145,7 +145,7 @@ def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_t
             assert s.copy_rows(t, "event_fields") == before[t] and s.events(t) == events[t]
     assert [(t, b) for t, _a, b in batches] == [(t, 4) for t in tenants for _ in range(2)]
     assert [a for _t, a, _b in batches] == [0, 4] * 3   # each from where its last ended
-    engine = store._engine(url)
+    engine = store._engine(fx.stores_of(url)[0])
     try:
         held = {i["name"] for name in ("raqib2_events", "raqib2_findings", "raqib2_runs", "raqib2_event_fields",
                                        "raqib2_record") for i in store.inspect(engine).get_indexes(name)}
@@ -159,7 +159,7 @@ def test_lines_held_before_are_filled_at_the_step_in_bounded_batches_tenant_by_t
 def test_the_fill_reads_each_tenant_apart_and_fills_only_what_has_none(url, tmp_path, monkeypatch):
     with store.open(url) as s:
         a, b = organisation(s, tmp_path, "alpha"), organisation(s, tmp_path, "beta")
-        made = store._engine(url)
+        made = store._engine(fx.store_url(s, b["tenant"]))   # ADR-0023: b's own store
         with made.begin() as c:
             c.execute(store.delete(store.EVENT_FIELDS).where(store.EVENT_FIELDS.c.tenant == b["tenant"],
                                                              store.EVENT_FIELDS.c.seq > 2))

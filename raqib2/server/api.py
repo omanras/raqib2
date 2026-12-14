@@ -89,6 +89,7 @@ TENANT_AT_ONCE = 8             # A-5: and of one tenant
 RATES_MOST = 100000            # the endpoints whose rate the process keeps at once
 SLOWED_MOST = 100000           # the sources the process keeps a wait of at once
 TICK = store.TICK              # decision 5: the server's timer, in seconds
+NOT_SERVED_WAIT = 60           # ADR-0023 decision 4: the seconds an endpoint of a customer not served waits
 LIST_MOST = 64                 # the entries of blind and of gaps
 SECRET_BYTES = 32              # the random part of a token and of a credential
 CREDENTIAL = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{32})\.([A-Za-z0-9_-]{32,128})\Z")
@@ -660,6 +661,11 @@ class Api:
     async def fault(self, request, exc):
         return answer(500)
 
+    async def busy(self, request, exc):
+        """ADR-0023 decision 4: its customer's store is not served - the endpoint is answered busy with a time to come
+        back, and keeps its queue (rule 4); its absence is written when it is served again."""
+        return answer(429, "busy", seconds=NOT_SERVED_WAIT)
+
 
 def cut_text(value, most):
     """ADR-0012 A-3: a text of the endpoint's, kept whole where it is at most `most` bytes of UTF-8 with no control
@@ -861,7 +867,8 @@ def origin_of(text):
 def app(s, console):
     """The API as an ASGI app of its own, which web.app() puts under /api/ in the console's app."""
     api = Api(s, console)
-    inner = Starlette(routes=api.routes(), exception_handlers={HTTPException: api.error, Exception: api.fault})
+    inner = Starlette(routes=api.routes(), exception_handlers={HTTPException: api.error, store.NotServed: api.busy,
+                                                               Exception: api.fault})
     inner.api = api
     return inner
 
@@ -894,6 +901,7 @@ class Timer:
             except Exception as exc:
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
         self.store.operator_factor_pending_clear(before)
+        self.stores_tick(at)
         reading_ = getattr(self.console, "reading", None) if self.console is not None else None
         if reading_ is not None:
             try:   # ADR-0021 A-17 (G-1): the wrong tries of an hour that is over, written once
@@ -954,6 +962,31 @@ class Timer:
                         LOG.error(words.LOG_TIMER, type(exc).__name__)
                 return written
             after = tenants[-1]
+
+    def stores_tick(self, at):
+        """ADR-0023, each its own guarded step: engines idle closed (decision 5), customers not served looked at again
+        and those served again said (decision 4), and the lines owed to customers' records written (decision 5)."""
+        try:
+            self.store.sweep(at)
+        except Exception as exc:
+            self.faults += 1
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:
+            again = self.store.recheck()
+            if again:
+                for tenant in again:
+                    held = self.store.customer(tenant)
+                    self.store.installation_record_add(words.SERVER_START, words.record_served_again(
+                        held["suffix"] if held else "-"), at)
+                LOG.error(words.LOG_SERVED_AGAIN, len(again))
+        except Exception as exc:
+            self.faults += 1
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:
+            self.store.owed_write()
+        except Exception as exc:
+            self.faults += 1
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
 
     def safe(self):
         try:

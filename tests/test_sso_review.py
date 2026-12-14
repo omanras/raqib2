@@ -101,9 +101,10 @@ def test_the_public_start_reads_alike_whatever_the_suffix_until_its_answer(url, 
     s.tenant_add(store.new_tenant_id(), "Beta organisation", web.now())
     calls = []
     for name in ("tenant_signing", "attempt", "sso", "sso_lead", "account"):
-        method = getattr(store.Store, name)
-        monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
-            self, *a, **k))
+        for cls in [c for c in (store.Store, store.Directory) if name in vars(c)]:   # ADR-0023: as held
+            method = vars(cls)[name]
+            monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+                self, *a, **k))
     seen = []
     for typed in ("x@not-held-anywhere", "x@beta-organisation", "x@alpha-organisation"):
         calls.clear()

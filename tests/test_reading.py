@@ -123,8 +123,13 @@ def no_null(value):
 
 def tables_held(s):
     """Every row of every table of the store, as held."""
-    with s._read() as c:
-        return {t.name: sorted(repr(tuple(r)) for r in c.execute(store.select(t))) for t in store.metadata.sorted_tables}
+    held = {}   # ADR-0023: the directory's, then each customer's own store's
+    for one, tables in [(s._directory, store.directory_metadata.sorted_tables)] + [
+            (s._store_of(t), store.metadata.sorted_tables) for t in s.provider_tenants()]:
+        with one._read() as c:
+            for t in tables:
+                held.setdefault(t.name, []).extend(repr(tuple(r)) for r in c.execute(store.select(t)))
+    return {name: sorted(rows) for name, rows in held.items()}
 
 
 # --- decision 8: one tenant first ----------------------------------------------------------------------------------
@@ -279,10 +284,9 @@ def test_the_secret_is_in_no_log_record_error_page_finding_or_copy_and_the_store
     assert secret not in c.get("/findings").text
     # the store holds no secret: every text it holds, tried as a token's secret, opens nothing
     texts = set()
-    with s._read() as conn:
-        for table in store.metadata.sorted_tables:
-            for row in conn.execute(store.select(table)):
-                texts.update(v for v in tuple(row) if isinstance(v, str))
+    for rows in tables_held(s).values():   # ADR-0023: the directory's and each customer's own store's
+        for row in rows:
+            texts.update(re.findall(r"'([^']*)'", row))
     tid = token.split(".")[2]
     for text in sorted(texts):
         for tried in {text[:43], text[-43:]}:
@@ -730,13 +734,15 @@ def schema_of(url_):
 
 
 def test_the_eleventh_form_moved_from_the_tenth_equals_one_made_fresh(url):
-    store.make(url).close()
-    fresh = schema_of(url)
+    with store.make(url) as s:   # ADR-0023: a customer's own store
+        s.tenant_add(store.new_tenant_id(), "Alpha organisation", fx.at(0))
+    fresh = schema_of(fx.stores_of(url)[0])
     assert "raqib2_read_tokens" in fresh and "raqib2_read_hours" in fresh
     fx.older(url, 10)
-    assert "raqib2_read_tokens" not in schema_of(url) and store.form_of(url) == 10
+    own = fx.stores_of(url)[0]   # ADR-0023: the customer's own store
+    assert "raqib2_read_tokens" not in schema_of(own) and fx.form_of(url) == 10
     assert fx.moved(url) == [(10, 11, None), (11, 12, None), (12, 13, None)]
-    assert schema_of(url) == fresh and store.form_of(url) == store.VERSION == 13
+    assert schema_of(own) == fresh and fx.form_of(url) == store.VERSION == 13
 
 
 # --- decision 20: README held to the code --------------------------------------------------------------------------

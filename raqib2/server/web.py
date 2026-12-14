@@ -485,6 +485,23 @@ def factor_key_make(path):
     return True
 
 
+COUNTS_KEY = "sign-in-counts.key"   # ADR-0023 (ruled, D): the key of the sign-in counts' digests of names
+KEY_SUFFIX = ".key"                 # ADR-0023 (ruled, A): a customer's key is <tenant id>.key in the key folder
+CUSTOMER_KEYS_KEPT = 1000           # the customers' keys a console keeps read at once
+
+
+def key_in(folder, name):
+    """ADR-0023 decision 2: a key of the installation's key folder, made there where it is not (0600, as the factor
+    key is), and read as the factor key is: a ValueError in words where it is not the service's own, or is open to
+    others."""
+    path = os.path.join(folder, name)
+    try:
+        factor_key_make(path)
+    except OSError as exc:
+        raise ValueError("the key folder: a key cannot be made there (%s)" % type(exc).__name__) from None
+    return factor_key_read(path)
+
+
 def factor_key_read(path):
     """A-5: the server's own key, from a regular file others cannot read; ValueError, in words, where it is not."""
     try:
@@ -572,7 +589,7 @@ class Console:
     """The console's pages over one store; origin: the https address a browser sees in front of the proxy."""
 
     def __init__(self, s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, key=None, state=None,
-                 unit=None, started=None, restarts=False):
+                 unit=None, started=None, restarts=False, keys=None):
         self.store = s
         self.origin = origin
         # ADR-0013: the state's folder its settings are kept in (None: started without it, by an earlier unit), the
@@ -597,6 +614,11 @@ class Console:
         self.named_kept, self.named_lock = {}, threading.Lock()
         self.ending_said = None   # A-4: when the pair in force was last said as ended or ending (the server's clock)
         self.sealer = Fernet(factor_key) if factor_key is not None else None   # A-5: the server's own key
+        # ADR-0023 decision 2 (ruled, A): the installation's key folder, beside the factor key - each customer's own
+        # key, made there at its first need, and the key the sign-in counts' digests of names are made with (D)
+        self.keys, self.customer_keys, self.keys_lock = keys, {}, threading.Lock()
+        if keys is not None:
+            s.counting(base64.urlsafe_b64decode(key_in(keys, COUNTS_KEY)))
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
         # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start (and again
@@ -829,8 +851,28 @@ class Console:
         return self.seal_as(self.sealed_for(seat), key)
 
     def seal_as(self, owner, key):
+        """ADR-0023 (ruled, A): a customer's field sealed by that customer's own key where the installation's key folder
+        is given; the operators' by the installation's."""
         said = json.dumps([owner, key], ensure_ascii=False).encode("utf-8")
-        return self.sealer.encrypt(said).decode("ascii")
+        return (self.customer_sealer(owner[0], make=True) or self.sealer).encrypt(said).decode("ascii")
+
+    def customer_sealer(self, tenant, make=False):
+        """ADR-0023 decision 2 (ruled, A): the customer's own key, in the installation's key folder (0600, never on the
+        customer's partition), made at its first sealing; None where no folder was given, where the owner is no
+        customer, or (make False) where its key is not made yet."""
+        if self.keys is None or self.sealer is None or not isinstance(tenant, str) or not store.TENANT_ID.match(tenant):
+            return None
+        with self.keys_lock:
+            held = self.customer_keys.get(tenant)
+            if held is None:
+                name = tenant + KEY_SUFFIX
+                if not make and not os.path.lexists(os.path.join(self.keys, name)):
+                    return None
+                held = Fernet(key_in(self.keys, name))
+                if len(self.customer_keys) >= CUSTOMER_KEYS_KEPT:
+                    self.customer_keys.clear()
+                self.customer_keys[tenant] = held
+            return held
 
     def output_private_ok(self, tenant):
         """ADR-0011 A-4: a private network's address is taken in an installation of one organisation; in a
@@ -847,15 +889,25 @@ class Console:
         return self.unseal_as(self.sealed_for(seat), sealed)
 
     def unseal_as(self, owner, sealed):
+        """The value sealed for owner: by the customer's own key first, then by the installation's (a field sealed
+        before the customer had a key of its own, ADR-0023, is read as before until it is set again)."""
         if self.sealer is None or not sealed:
             return None
         try:
-            said = json.loads(self.sealer.decrypt(sealed.encode("ascii")).decode("utf-8"))
-        except (InvalidToken, ValueError, UnicodeError):
+            mine = self.customer_sealer(owner[0])
+        except ValueError:
+            mine = None
+        for sealer in (mine, self.sealer):
+            if sealer is None:
+                continue
+            try:
+                said = json.loads(sealer.decrypt(sealed.encode("ascii")).decode("utf-8"))
+            except (InvalidToken, ValueError, UnicodeError):
+                continue
+            if isinstance(said, list) and len(said) == 2 and said[0] == owner:
+                return said[1]
             return None
-        if not isinstance(said, list) or len(said) != 2 or said[0] != owner:
-            return None
-        return said[1]
+        return None
 
     def cannot_open(self, seat, me, code):
         """ADR-0008 C-1: a code of a key the server's own key does not open - said as what it is, never as a code
@@ -886,13 +938,36 @@ class Console:
                     return False
         for entry in self.store.directory(limit=store.BATCH):
             customer = entry["tenant"]
-            for a in self.store.accounts(customer, limit=store.BATCH):
-                row = self.store.account(customer, a["name"])
-                if row is not None and row["factor_key"]:
-                    held += 1
-                    if self.unseal_as([customer, a["name"]], row["factor_key"]) is not None:
-                        return False
+            try:
+                accounts = self.store.accounts(customer, limit=store.BATCH)
+                for a in accounts:
+                    row = self.store.account(customer, a["name"])
+                    if row is not None and row["factor_key"]:
+                        held += 1
+                        if self.unseal_as([customer, a["name"]], row["factor_key"]) is not None:
+                            return False
+            except store.NotServed:   # ADR-0023 decision 4: a customer not served is said apart (served_said)
+                continue
         return held > 0
+
+    def served_said(self, at):
+        """ADR-0023 decision 4, E: each customer whose store is not served at the console's start - a line of the
+        installation's record each (naming its suffix and why), and one line of the log that names no customer (rule
+        11): the master page says each one's state. Returns how many."""
+        unserved = self.store.not_served()
+        if not unserved:
+            return 0
+        for tenant in sorted(unserved):
+            entry = self.store.customer(tenant)
+            self.store.installation_record_add(words.SERVER_START, words.record_not_served(
+                entry["suffix"] if entry else "-", self.store.served(tenant)), at)
+        LOG.error(words.LOG_NOT_SERVED, len(unserved))
+        return len(unserved)
+
+    async def not_served_page(self, request, exc):
+        """ADR-0023 decision 4: a page of a customer whose store is not served - its number and words alone."""
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", 503, code=503, seat=seat)
 
     def first_run(self):
         """Whether the installation's first run is still open (A-2); once closed it stays closed here."""
@@ -994,8 +1069,10 @@ class Console:
                              tone="alarm")
         at = now()
         digest_ = store.digest_of(code)
+        tenant, dot, secret = code.partition(".")   # ADR-0023 decision 2: a first administrator's code is TENANT.CODE,
+        tenant = tenant if dot and store.TENANT_ID.match(tenant) else None   # found from its tenant first
         kind = None
-        if self.store.first_run_open(digest_, at):
+        if tenant is not None and self.store.first_run_open(store.digest_of(secret), at, tenant=tenant):
             kind = "account"
         elif (self.store.provider(digest_) or {}).get("same"):
             kind = "first operator"
@@ -1021,8 +1098,8 @@ class Console:
                                                    at)
                 signs = words.operator_who(admin)
             else:
-                made = self.store.first_run_take(digest_, admin, kdf(), salt, digest, at,
-                                                 (admin, words.RECORD_FIRST_RUN))
+                made = self.store.first_run_take(store.digest_of(secret), admin, kdf(), salt, digest, at,
+                                                 (admin, words.RECORD_FIRST_RUN), tenant=tenant)
                 signs = admin if self.plain() else "%s@%s" % (admin, made["suffix"])
         except store.StoreError:
             return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
@@ -2768,7 +2845,7 @@ class Console:
                 "trust": output.trust_judged(field(form, "trust", store.TRUST_MOST)),
                 "enabled": field(form, "enabled", 8) == "on", "beginning": field(form, "beginning", 8) == "on"}
 
-    def provider_page(self, request, form, seat):
+    def provider_page(self, request, form, seat, said=None):
         """ADR-0008 decisions 4 and 5, the operators' alone: every customer - its name, its suffix, its endpoints,
         how many are silent, how many alarms it holds, its first administrator's code - read customer by customer
         through each one's own calls, never by a query across them (D-10), a page at a time, searched by name;
@@ -2776,7 +2853,9 @@ class Console:
         resetting its second factor (A-2); entering a customer and leaving it (A-1). Each act in a record."""
         at = now()
         message, tone, status, made = None, "calm", 200, None
-        if request.method == "POST":
+        if said is not None:
+            message, tone, status = said
+        if request.method == "POST" and said is None:
             self.check_post(request, form, seat.form)
             act = field(form, "act", store.WORD)
             if act == "leave":
@@ -2786,7 +2865,10 @@ class Console:
                            "reset", "private", "sso_private"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
-            held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
+            try:
+                held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
+            except store.NotServed:   # ADR-0023 decision 4: no act of a customer whose store is not served
+                return self.provider_page(request, None, seat, said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
             if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
@@ -2810,11 +2892,17 @@ class Console:
                 # written; then the entry, then the binding, by a write that names no customer as expected
                 # C-2: one write - every entry of the operator left, each leaving written, then this entry
                 kept = reason[:store.REASON] if role == "administrator" else None
-                if self.store.operator_enter_one(seat.digest, seat.operator, customer, role, kept, at, seat.account,
-                                                 words.record_entered(seat.operator, role, kept or ""),
-                                                 self.left_words(seat.operator)):
-                    return redirect("/fleet")
-                message, tone, status = words.ENTER_MOVED, "alarm", 409
+                try:
+                    entered = self.store.operator_enter_one(seat.digest, seat.operator, customer, role, kept, at,
+                                                            seat.account, words.record_entered(seat.operator, role,
+                                                                                               kept or ""),
+                                                            self.left_words(seat.operator))
+                except store.StoreError:   # ADR-0023 decision 5: its record cannot be written: the entry is refused
+                    message, tone, status = words.ENTER_NOT_WRITTEN, "alarm", 503
+                else:
+                    if entered:
+                        return redirect("/fleet")
+                    message, tone, status = words.ENTER_MOVED, "alarm", 409
             elif act == "private":   # ADR-0011 A-4: a private network's address, allowed for this customer or not
                 allowed = field(form, "allowed", 8) == "on"
                 self.store.output_private_set(customer, allowed, at, (seat.account, words.record_private(
@@ -2860,7 +2948,7 @@ class Console:
                 else:
                     self.store.installation_record_add(seat.account, words.record_customer_code(held["suffix"],
                                                                                                 "made"), at)
-                    made, message = code, words.customer_code_made(held["suffix"])
+                    made, message = customer + "." + code, words.customer_code_made(held["suffix"])
             elif act == "customer":
                 suffix = field(form, "suffix", store.WORD).strip().lower() or None
                 message = name_problem(name) or (words.SUFFIX_WRONG if suffix is not None and (
@@ -2870,12 +2958,14 @@ class Console:
                     try:
                         suffix = self.store.customer_add(new, name, suffix, at, store.digest_of(code),
                                                          self.code_ends(at))
+                    except store.NeedsDatabase:   # ADR-0023 (ruled, B): made beforehand at the machine
+                        message = words.CUSTOMER_AT_THE_MACHINE
                     except store.StoreError:
                         message = words.CUSTOMER_HELD
                     else:
                         self.store.record_add(new, seat.account, words.record_customer_made(seat.operator), at)
                         self.store.installation_record_add(seat.account, words.record_customer_added(suffix), at)
-                        made, message = code, words.customer_added(suffix)
+                        made, message = new + "." + code, words.customer_added(suffix)
                 if made is None:
                     tone, status = "alarm", 400
             elif act == "operator":   # A-2: a new operator by a code of its own; it chooses its name and password
@@ -2916,18 +3006,25 @@ class Console:
         rows = []
         for entry in listed:   # D-10: each customer through its own calls, one after another
             customer = entry["tenant"]
-            counts = self.store.alarms(customer, at)
-            alarms = self.store.open_alarms(customer)
+            try:
+                counts = self.store.alarms(customer, at)
+                alarms = self.store.open_alarms(customer)
+                private, sso_private = self.store.output_private(customer), self.store.sso_private(customer)
+            except store.NotServed:   # ADR-0023 decision 4: a row that says so, never left out, never a nought
+                rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"],
+                             "served": self.store.served(customer) or words.NOT_SERVED_UNSAID})
+                continue
             code = self.store.customer_code(customer)
-            rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"],
+            rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": None,
                          "endpoints": counts["endpoints"], "silent": counts["silent"],
                          "alarms": words.customer_alarms(alarms["events"], alarms["findings"]),
                          "code": code_state(code, at), "open": code_state(code, at) == "open",
-                         "private": self.store.output_private(customer),
-                         "sso_private": self.store.sso_private(customer)})   # ADR-0022 decision 7
+                         "private": private, "sso_private": sso_private})   # ADR-0022 decision 7
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
+        owed = len(self.store.owed(limit=store.BATCH))   # ADR-0023 decision 5: said while they wait
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
+                         owed=owed,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms
                          operators=self.store.operators(limit=PAGE), message=message, tone=tone,
                          codes=codes[:PAGE], codes_more="/provider?" + urllib.parse.urlencode(
@@ -4570,7 +4667,7 @@ class Guard:
 
 
 def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, key=None, state=None, unit=None,
-        started=None, restarts=False):
+        started=None, restarts=False, keys=None):
     """The console over the store s, as an ASGI app (the console itself is its .console). cert: the certificate it
     serves (key: its key); listen: (address, port) it listens on; bundles: the folder of the endpoint's bundle
     (ADR-0007). ADR-0013: state, the state's folder its settings are kept in; unit, the unit's own arguments
@@ -4578,7 +4675,8 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
     whether its unit starts it again when it ends itself."""
     from raqib2.server import api
     console = Console(s, origin, cert=cert, listen=listen, bundles=bundles, factor_key=factor_key, key=key,
-                      state=state, unit=unit, started=started, restarts=restarts)
+                      state=state, unit=unit, started=started, restarts=restarts, keys=keys)
+    console.served_said(now())   # ADR-0023 decision 4, E: a customer not served said at the start, with an alarm
     console.unopened = console.keys_unopened()   # C-1: said at the start, and on the operators' and accounts' pages
     if console.unopened:
         LOG.error(words.FACTOR_KEYS_UNOPENED)
@@ -4596,6 +4694,7 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
             await run_in_threadpool(console.outputs.wait, output.STOP_SECONDS)
 
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
+                                                                   store.NotServed: console.not_served_page,
                                                                    Exception: console.fault},
                       max_body_size=BODY_MOST, lifespan=lifespan)
     console.reading = reading.Reading(s, console)   # ADR-0020: a program reads the console

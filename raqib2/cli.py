@@ -38,6 +38,11 @@ LISTEN = "127.0.0.1:8443"   # decision 2: the loopback address, where no certifi
 CODE_BYTES = 24             # the first run's one-time code: 192 random bits
 CHECK_OLDER, CHECK_NONE = 3, 4   # ADR-0017 A-1: `server upgrade-store --check`'s words for the installer, as codes
 UNDONE = "--cannot-be-undone"   # ADR-0017 B-3: the flag without which the move changes nothing
+CHECK_SPLIT = 5   # ADR-0023 decision 9: `server upgrade-store --check`'s word for a store held before the split
+STORES_HELP = ("ADR-0023, ruled B: where the database is not SQLite, the organisation's empty database made beforehand "
+               "at the machine, on a line 'SUFFIX URL' (a regular file 0600 at most, so that no URL stands on a command "
+               "line)")
+STORES_FILE_MOST = 64 * 1024
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")   # ADR-0018 decision 11
 
 
@@ -56,6 +61,9 @@ def parser():
     copy.add_argument("--to", dest="target", required=True, metavar="URL", help="the empty database copied to")
     copy.add_argument("--untested", action="store_true",
                       help="copy into a kind of database written for and NOT tested")
+    copy.add_argument("--stores-file", metavar="FILE",
+                      help="ADR-0023: where the target is not SQLite, each customer's empty database made beforehand, "
+                           "one line each: SUFFIX URL (a regular file 0600 at most)")
     verify = commands.add_parser(
         "verify", help="check a case's archive offline",
         description="Check a case's archive (ADR-0017 decision 11) offline, on the standard library alone: the names "
@@ -93,6 +101,7 @@ def parser():
                            "with --provider. What is kept stays in the server's one time")
     init.add_argument("--week-start", metavar="DAY", choices=WEEKDAYS,
                       help="the day its week begins: %s (default monday)" % ", ".join(WEEKDAYS))
+    init.add_argument("--stores-file", metavar="FILE", help=STORES_HELP)
     run = server_commands.add_parser(
         "run", help="serve the console",
         description="Serve the console. Without a certificate it listens on a loopback address alone; it "
@@ -120,6 +129,11 @@ def parser():
                      help="the state's folder (ADR-0013): the installation's settings made on the console are kept "
                           "in a closed folder of it, and rule over these arguments at a start. Without it nothing of "
                           "them is set on the console, and its page says so")
+    run.add_argument("--keys", metavar="DIR",
+                     help="ADR-0023 (ruled A, D): the installation's key folder, beside the factor key and never on a "
+                          "customer's partition - each customer's own key that seals its fields, and the key of the "
+                          "sign-in counts, made there at their first need (0600). Without it the factor key seals for "
+                          "every customer, and the log says so")
     run.add_argument("--unit-restarts", action="store_true",
                      help="its unit starts the service again when it ends itself with code %d (ADR-0013 decision 7): "
                           "the page may offer that start" % END_CODE)
@@ -174,6 +188,46 @@ def parser():
     upgrade.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
                          help="ADR-0017 B-3: move it, knowing that the move cannot be undone; without this flag it "
                               "says what it would do and changes nothing (code %d)" % CHECK_OLDER)
+    add = server_commands.add_parser(
+        "customer-add", help="add a customer at the machine, its database made beforehand (ADR-0023, ruled B)",
+        description="ADR-0023 decision 5 and ruled B: a customer added at the machine - on a database server its "
+                    "database is made there beforehand and named by --stores-file (the console's role makes none); "
+                    "on SQLite its store is made in a folder of its own beside the directory. It prints its first "
+                    "administrator's one-time code once (TENANT.CODE, good for seven days); the act is a line of the "
+                    "installation's record and of the customer's own.")
+    add.add_argument("--db", metavar="URL", help="the installation's directory (default: the variable %s)" % DB_VARIABLE)
+    add.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
+    add.add_argument("--organisation", required=True, metavar="NAME", help="the customer's name")
+    add.add_argument("--suffix", metavar="SUFFIX", help="its sign-in suffix (default: made from its name)")
+    add.add_argument("--stores-file", metavar="FILE", help=STORES_HELP)
+    split = server_commands.add_parser(
+        "split-store", help="move a store held before ADR-0023 into a directory and a store for each organisation",
+        description="ADR-0023 decisions 4 and 9: with the console stopped, every organisation of a store held before "
+                    "is moved into a store of its own, one at a time, each compared as a copy is, and the directory "
+                    "made last; the old store is not written or changed, and is kept - on SQLite renamed %s - until "
+                    "%s. Reading tokens, enrolment tokens and waiting collections are carried live; sessions are not "
+                    "(every person signs in again). It ends 0 where all agree, 1 where one does not, 2 where it was "
+                    "refused or failed - the old store untouched, the new stores marked so that no opening takes them; "
+                    "run again, it removes what it marked and begins again." % ("raqib2.db.before-split",
+                                                                               "ended by --end-before"))
+    split.add_argument("--db", metavar="URL", help="the store held before (default: the variable %s)" % DB_VARIABLE)
+    split.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
+    split.add_argument("--stores-file", metavar="FILE",
+                       help="where the store is not SQLite: the directory's empty database on a line 'directory URL', "
+                            "and each organisation's on a line 'SUFFIX URL', each made beforehand at the machine")
+    split.add_argument("--end-before", action="store_true",
+                       help="end the old store kept by the split: delete it (on SQLite), saying what stays on the device")
+    split.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
+                       help="split it (or end the old store), knowing that it cannot be undone")
+    stores = server_commands.add_parser(
+        "stores", help="say each customer's store: where, its form, and what no directory names",
+        description="ADR-0023 decision 5: each customer's store as the directory names it - its form, or why it "
+                    "cannot be served - and, on SQLite, a folder of stores no directory names (a customer's making that "
+                    "did not end). It changes nothing.")
+    stores.add_argument("--db", metavar="URL", help="the installation's directory (default: the variable %s)" % (
+        DB_VARIABLE))
+    stores.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
+    stores.add_argument("--check", action="store_true", required=True, help="read and say; change nothing")
     agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
                                 description="The endpoint's agent: it sends the engine's own lines to the console.")
     agent_commands = agent.add_subparsers(dest="agent_command", metavar="COMMAND")
@@ -339,6 +393,39 @@ def db_of(args, command):
     return url
 
 
+def stores_of(path, command):
+    """ADR-0023, ruled B: the databases made beforehand at the machine, from a regular file others cannot read (so that
+    no URL stands on a command line) - {name: URL}, a line 'NAME URL' each (an organisation's suffix, or the word
+    directory); None (said) where it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            st = os.fstat(handle.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError("not a regular file")
+            if os.name != "nt" and st.st_mode & 0o077:
+                raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
+            data = handle.read(STORES_FILE_MOST + 1)
+        if len(data) > STORES_FILE_MOST:
+            raise ValueError("longer than %d bytes" % STORES_FILE_MOST)
+        places = {}
+        for n, line in enumerate(data.decode("utf-8").splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            name, _space, url = line.strip().partition(" ")
+            if not url.strip() or name in places:
+                raise ValueError("line %d: NAME URL, each name once" % n)
+            places[name] = url.strip()
+        return places
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        print("raqib2 %s: refused: --stores-file: %s" % (command, exc), file=sys.stderr)
+        return None
+
+
+def _made_by(places):
+    """ADR-0023, ruled B: (tenant, suffix) -> the URL named for that suffix, or None (the store refuses in its words)."""
+    return lambda tenant, suffix: places.get(suffix)
+
+
 def _server_modules(command):
     try:
         from raqib2.server import store, web
@@ -387,6 +474,10 @@ def server_init(args):
     if args.unless_made:
         try:
             store.open_source(args.db).close()
+        except store.Unsplit:   # ADR-0023 decision 9: a store held before the split is a store that is made
+            print("raqib2 server init: the store is made already, of the form held before the split: nothing is "
+                  "made and no one-time code is printed (raqib2 server split-store moves it)")
+            return 0
         except store.Older as exc:   # ADR-0017 A-1: a store of an older form is a store that is made
             print("raqib2 server init: the store is made already, of an older form: %s. Nothing is made and no "
                   "one-time code is printed" % exc)
@@ -410,8 +501,11 @@ def server_init(args):
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s; nothing was made" % exc, file=sys.stderr)
         return 2
+    places = stores_of(args.stores_file, "server init") if args.stores_file is not None else {}
+    if places is None:
+        return 2
     try:
-        s = store.make(args.db)
+        s = store.make(args.db, made=_made_by(places) if places else None)
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s" % exc, file=sys.stderr)
         return 2
@@ -420,6 +514,7 @@ def server_init(args):
         from raqib2.server import words
         tenant = store.new_tenant_id()
         s.tenant_add(tenant, args.organisation, web.now(), code=store.digest_of(code), suffix=args.suffix)
+        code = tenant + "." + code   # ADR-0023 decision 2: TENANT.CODE, found from its tenant first
         suffix = s.tenant(tenant)["suffix"]
         if args.zone is not None or args.week_start is not None:   # a recorded act, as the server's command
             s.tenant_time_set(tenant, zone, week, web.now(), (words.SERVER_COMMAND, words.record_server_command(
@@ -588,10 +683,13 @@ def server_run(args):
     args.db = db_of(args, "server run")
     if args.db is None:
         return 2
+    if args.keys is not None and not os.path.isdir(args.keys):
+        print("raqib2 server run: refused: --keys: no folder at %s" % args.keys, file=sys.stderr)
+        return 2
     try:   # ADR-0017 A-1: the server's run never changes a store's form; an older one is refused, naming the road
         store.open_source(args.db).close()
         s = store.open(args.db)
-    except store.Older as exc:
+    except (store.Older, store.Unsplit) as exc:   # ADR-0023 decision 4: a store held before the split, refused
         print("raqib2 server run: refused: %s" % exc, file=sys.stderr)
         return 2
     except store.StoreError as exc:
@@ -631,9 +729,12 @@ def server_run(args):
         if factor_key is None:
             print("raqib2 server run: no --factor-key: no second factor can be turned on or read (ADR-0008 A-5)",
                   file=sys.stderr)
+        if args.keys is None and factor_key is not None:   # ADR-0023, ruled A: said, as no --factor-key is
+            print("raqib2 server run: no --keys: the server's one key seals every customer's fields, and the sign-in "
+                  "counts' key is the process's own (ADR-0023, ruled A and D, not held)", file=sys.stderr)
         application = web.app(s, origin=origin, cert=cert, key=key, listen=(str(address), port), bundles=args.bundles,
                               factor_key=factor_key, state=args.state, unit=unit, started=started,
-                              restarts=args.unit_restarts)
+                              restarts=args.unit_restarts, keys=args.keys)
         if started is None:
             web.serve(application, str(address), port, cert, key, origin=origin)
         else:
@@ -653,7 +754,11 @@ def server_run(args):
 
 
 def server_upgrade_store(args):
-    """ADR-0017 A-1: the one road that moves a store forward (store.move), each step said; --check reads the form."""
+    """ADR-0017 A-1: the one road that moves a store forward (store.move), each step said; --check reads the form.
+    ADR-0023 decision 4: over an installation's directory - the directory first, then each customer's store, each a
+    move of its own, in the directory's order, said by suffix; a store that fails or cannot be reached is said, the
+    others are moved, and it ends 1. A store held before the split is moved to this number's form as before, and split
+    by its own command after (CHECK_SPLIT)."""
     me = "raqib2 server upgrade-store"
     modules = _server_modules("server upgrade-store")
     if modules is None:
@@ -664,7 +769,7 @@ def server_upgrade_store(args):
         return 2
     try:
         where = store.named(args.db)
-        found = store.form_of(args.db)
+        held, found = store.held_form(args.db)
     except store.Empty as exc:
         print("%s: %s: %s (a store is made there by raqib2 server init)" % (me, "no store" if args.check else
                                                                            "refused", exc),
@@ -673,13 +778,22 @@ def server_upgrade_store(args):
     except store.StoreError as exc:
         print("%s: refused: %s; nothing was changed" % (me, exc), file=sys.stderr)
         return 2
+    if held == "customer":
+        print("%s: refused: %s holds one customer's store; the installation's directory is given, and its stores are "
+              "moved through it; nothing was changed" % (me, where), file=sys.stderr)
+        return 2
+    if held == "directory":
+        return _upgrade_directory(args, store, me, where, found)
     if found == store.VERSION:
-        print("%s: %s holds a store of this number's form (%d): nothing to move" % (me, where, found))
-        return 0
-    if args.check:
-        print("%s: %s holds a store of the form %d, older than this number's (%d): it is to be moved forward by %s, "
-              "which cannot be undone; nothing was changed" % (me, where, found, store.VERSION, store.MOVE_COMMAND))
-        return CHECK_OLDER
+        print("%s: %s holds a store of this number's form (%d), held before the split (ADR-0023): every organisation "
+              "in one store. It is moved once, with the console stopped, by raqib2 server split-store %s; nothing was "
+              "changed" % (me, where, found, UNDONE))
+        return CHECK_SPLIT
+    if args.check:   # ADR-0023 decision 9: held before the split - moved forward, then split (CHECK_SPLIT)
+        print("%s: %s holds a store of the form %d, older than this number's (%d), held before the split: it is to be "
+              "moved forward by %s and then split by raqib2 server split-store, neither of which can be undone; "
+              "nothing was changed" % (me, where, found, store.VERSION, store.MOVE_COMMAND))
+        return CHECK_SPLIT
     if not args.cannot_be_undone:   # ADR-0017 B-3: a move that cannot be undone rests on a flag, not on words read late
         print("%s: %s holds a store of the form %d; this number (raqib2 %s) works on the form %d. It would be moved "
               "forward by these steps:" % (me, where, found, __version__, store.VERSION))
@@ -693,31 +807,188 @@ def server_upgrade_store(args):
           "undone: raqib2 of the number before will not open the store again, and a backup of the database taken "
           "before it is the only way back. Each step is said as it ends." % (me, where, found, __version__,
                                                                            store.VERSION))
+    if _moved(store, me, args.db, "") is None:
+        return 1
+    print("%s: %s holds a store of this number's form (%d), held before the split: it is split by raqib2 server "
+          "split-store %s, with the console stopped, before the console may start" % (me, where, store.VERSION, UNDONE))
+    return 0
+
+
+def _moved(store, me, url, who):
+    """One store's move, each step said (who: the customer's suffix and a colon, or nothing); its form after, or None
+    where a step failed (said)."""
     begun = [time.monotonic()]
 
     def said(before, after, got):
         filled = "; %d lines held before were read and filled" % got if isinstance(got, int) else ""
-        print("%s: the form %d to %d: %s%s, in %.1f s" % (me, before, after, store.STEP_SAID.get(before, "made"),
-                                                       filled, time.monotonic() - begun[0]))
+        print("%s: %sthe form %d to %d: %s%s, in %.1f s" % (me, who, before, after, store.STEP_SAID.get(before, "made"),
+                                                          filled, time.monotonic() - begun[0]))
         begun[0] = time.monotonic()
     try:
-        store.move(args.db, said)
+        store.move(url, said)
     except store.StoreError as exc:
         try:
-            now = "the store is of the form %d now" % store.form_of(args.db)
+            now = "the store is of the form %d now" % store.form_of(url)
         except store.StoreError:
             now = "its form now could not be read"
         left = ("the one that failed may have left tables or indexes it had made (SQLite makes them outside the "
                 "step's transaction), while the store keeps the form before it; running the move again is harmless"
-                if store.kind(args.db) == "sqlite" else "the one that failed left nothing")   # ADR-0018 A-10 (G-2)
-        print("%s: FAILED: %s; the steps said above were made and are kept, %s: %s" % (me, exc, left, now),
+                if store.kind(url) == "sqlite" else "the one that failed left nothing")   # ADR-0018 A-10 (G-2)
+        print("%s: %sFAILED: %s; the steps said above were made and are kept, %s: %s" % (me, who, exc, left, now),
               file=sys.stderr)
+        return None
+    refused = store.statistics(url)   # ADR-0020 A-11 (Q-13): the move ends by asking for the statistics
+    print("%s: %s%s" % (me, who, "the database was asked to read its statistics" if refused is None else
+                        "%s; the move is whole all the same - leave the database's own keeping of statistics on" %
+                        refused))
+    return store.VERSION
+
+
+def _upgrade_directory(args, store, me, where, found):
+    """ADR-0023 decision 4: the directory, then each customer's store, each a move of its own, said by suffix."""
+    try:
+        listed = store.directory_stores(args.db)
+    except store.StoreError as exc:
+        print("%s: refused: %s; nothing was changed" % (me, exc), file=sys.stderr)
+        return 2
+    forms = []
+    for entry in listed:
+        try:
+            forms.append((entry, store.form_of(entry["url"]), None))
+        except store.Newer as exc:   # a store this number cannot take: refused, nothing changed
+            print("%s: refused: %s: %s; nothing was changed" % (me, entry["suffix"], exc), file=sys.stderr)
+            return 2
+        except store.StoreError as exc:
+            forms.append((entry, None, str(exc)))
+    older = [f for f in forms if f[1] is not None and f[1] < store.VERSION]
+    print("%s: %s holds an installation's directory of the form %d (this number's: %d) and names %d customers' "
+          "stores: %d of this number's form, %d older, %d not read" % (
+              me, where, found, store.DIRECTORY_VERSION, len(forms), sum(f[1] == store.VERSION for f in forms),
+              len(older), sum(f[1] is None for f in forms)))
+    for entry, form, why in forms:
+        if form is None:
+            print("%s: %s: its store cannot be read: %s - it is not served until it is" % (me, entry["suffix"], why),
+                  file=sys.stderr)
+        elif form < store.VERSION:
+            print("%s: %s: its store is of the form %d, older: to be moved" % (me, entry["suffix"], form))
+    moving = found < store.DIRECTORY_VERSION or older
+    if args.check or not moving:
+        if not moving:
+            print("%s: nothing to move" % me)
+        return CHECK_OLDER if moving else 0
+    if not args.cannot_be_undone:
+        print("%s: nothing was changed. The move cannot be undone: raqib2 of the number before will not open the stores "
+              "again, and a backup taken before it is the only way back. To move them, take that backup and give %s "
+              "%s" % (me, store.MOVE_COMMAND, UNDONE))
+        return CHECK_OLDER
+    print("%s: The move cannot be undone: raqib2 of the number before will not open the store again, nor any "
+          "customer's store, and a backup taken before it is the only way back. Each step is said as it ends, by its "
+          "customer's suffix." % me)
+    failed = sum(f[1] is None for f in forms)
+    try:
+        store.move_directory(args.db, lambda before, after, got: print("%s: the directory: the form %d to %d" % (
+            me, before, after)))
+    except store.StoreError as exc:
+        print("%s: the directory: FAILED: %s; no customer's store was moved" % (me, exc), file=sys.stderr)
         return 1
-    refused = store.statistics(args.db)   # ADR-0020 A-11 (Q-13): the move ends by asking for the statistics
-    print("%s: %s" % (me, "the database was asked to read its statistics" if refused is None else
-                      "%s; the move is whole all the same - leave the database's own keeping of statistics on" % refused))
-    print("%s: %s holds a store of this number's form (%d): the console may start" % (me, where, store.VERSION))
+    for entry, form, _why in forms:
+        if form is not None and form < store.VERSION and _moved(store, me, entry["url"], entry["suffix"] + ": ") is None:
+            failed += 1
+    if failed:
+        print("%s: %d customers' stores were not moved or not read (said above): each is not served until it is; the "
+              "others are moved" % (me, failed), file=sys.stderr)
+        return 1
+    print("%s: %s and every store it names are of this number's form: the console may start" % (me, where))
     return 0
+
+
+def server_customer_add(args):
+    """ADR-0023 decision 5 and ruled B: a customer added at the machine; its code printed once."""
+    me = "raqib2 server customer-add"
+    modules = _server_modules("server customer-add")
+    if modules is None:
+        return 2
+    store, web = modules
+    args.db = db_of(args, "server customer-add")
+    if args.db is None:
+        return 2
+    places = stores_of(args.stores_file, "server customer-add") if args.stores_file is not None else {}
+    if places is None:
+        return 2
+    from raqib2.server import words
+    try:
+        store.open_source(args.db).close()
+        s = store.open(args.db, made=_made_by(places) if places else None)
+    except store.StoreError as exc:
+        print("%s: refused: %s" % (me, exc), file=sys.stderr)
+        return 2
+    try:
+        code, tenant, at = secrets.token_urlsafe(CODE_BYTES), store.new_tenant_id(), web.now()
+        suffix = s.customer_add(tenant, args.organisation, args.suffix, at, store.digest_of(code),
+                                web.Console.code_ends(at))
+        s.record_add(tenant, words.SERVER_COMMAND, words.record_server_command(words.record_customer_made(words.SERVER_COMMAND)), at)
+        s.installation_record_add(words.SERVER_COMMAND, words.record_server_command(words.record_customer_added(
+            suffix)), at)
+    except store.StoreError as exc:
+        print("%s: refused: %s" % (me, exc), file=sys.stderr)
+        return 2
+    finally:
+        s.close()
+    print("%s: %s" % (me, words.customer_added(suffix)))
+    print(tenant + "." + code)
+    return 0
+
+
+def server_split_store(args):
+    """ADR-0023 decisions 4 and 9: the split, or the end of the old store it kept."""
+    me = "raqib2 server split-store"
+    modules = _server_modules("server split-store")
+    if modules is None:
+        return 2
+    args.db = db_of(args, "server split-store")
+    if args.db is None:
+        return 2
+    places = stores_of(args.stores_file, "server split-store") if args.stores_file is not None else {}
+    if places is None:
+        return 2
+    from raqib2.server import copy
+    if args.end_before:
+        return copy.end_before(args.db, lambda line: print("%s: %s" % (me, line)), args.cannot_be_undone)
+    return copy.split(args.db, lambda line: print("%s: %s" % (me, line)), args.cannot_be_undone, places=places)
+
+
+def server_stores(args):
+    """ADR-0023 decision 5: each customer's store, read and said; on SQLite the folders no directory names."""
+    me = "raqib2 server stores"
+    modules = _server_modules("server stores")
+    if modules is None:
+        return 2
+    store, _web = modules
+    args.db = db_of(args, "server stores")
+    if args.db is None:
+        return 2
+    try:
+        listed = store.directory_stores(args.db)
+        unnamed = store.stores_unnamed(args.db)
+    except store.StoreError as exc:
+        print("%s: refused: %s" % (me, exc), file=sys.stderr)
+        return 2
+    bad = 0
+    for entry in listed:
+        try:
+            form = store.form_of(entry["url"])
+            print("%s: %s: its store is of the form %d%s" % (me, entry["suffix"], form, "" if form == store.VERSION
+                                                              else ", older: raqib2 server upgrade-store moves it"))
+            bad += form != store.VERSION
+        except store.StoreError as exc:
+            print("%s: %s: its store cannot be served: %s" % (me, entry["suffix"], exc))
+            bad += 1
+    for folder, mark in unnamed:
+        print("%s: a folder of the stores no directory names: %s (%s) - a customer's making that did not end; it is "
+              "the administrator's to remove" % (me, folder, mark))
+    print("%s: %d customers named; %d not served as they are; %d folders named by none" % (
+        me, len(listed), bad, len(unnamed)))
+    return 1 if bad or unnamed else 0
 
 
 def server_forget(args):
@@ -757,7 +1028,10 @@ def main(argv=None):
             print("raqib2 db copy: the server's dependencies are not installed (the `server` extra, and the "
                   "driver of each database in its own): %s" % exc.name, file=sys.stderr)
             return 2
-        return copy.copy(args.source, args.target, untested=args.untested)
+        places = stores_of(args.stores_file, "db copy") if args.stores_file is not None else {}
+        if places is None:
+            return 2
+        return copy.copy(args.source, args.target, untested=args.untested, places=places)
     if args.command == "server" and args.server_command == "init":
         return server_init(args)
     if args.command == "server" and args.server_command == "run":
@@ -768,6 +1042,12 @@ def main(argv=None):
         return server_forget(args)
     if args.command == "server" and args.server_command == "upgrade-store":
         return server_upgrade_store(args)
+    if args.command == "server" and args.server_command == "customer-add":
+        return server_customer_add(args)
+    if args.command == "server" and args.server_command == "split-store":
+        return server_split_store(args)
+    if args.command == "server" and args.server_command == "stores":
+        return server_stores(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code", "sso-off"):
         return server_own_command(args)
     if args.command == "status":

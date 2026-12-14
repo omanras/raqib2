@@ -317,7 +317,7 @@ def test_it_refuses_a_target_that_is_not_empty_and_changes_nothing_of_it(url, tm
     code, lines = run(at, url)
     assert code == copy.REFUSED
     assert lines[-1] == ("copy: REFUSED: the target: the target is not empty: it holds %d table(s); nothing was "
-                         "written" % len(store.metadata.tables))
+                         "written" % len(store.directory_metadata.tables))   # ADR-0023: a directory
     with store.open(url) as s:
         mine = fx.fill(s, tmp_path, "gamma")
         before = fx.everything(s, mine["tenant"])
@@ -391,7 +391,7 @@ def test_any_failure_wherever_it_falls_ends_2_with_what_the_target_holds(tmp_pat
     def fails(*_args, **_kwargs):
         raise RuntimeError("a fault with a value in it")
 
-    monkeypatch.setattr(store.Source, where, fails)
+    monkeypatch.setattr(store.Stores if where == "provider_tenants" else store.Store, where, fails)   # ADR-0023
     code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     assert code == copy.REFUSED
     assert lines[-1] == ("copy: FAILED: a fault of the kind RuntimeError; the target holds what was put before it "

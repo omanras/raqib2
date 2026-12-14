@@ -278,9 +278,9 @@ def test_the_timer_walks_tenant_by_tenant_by_the_installation_s_method_alone(alp
         s.tenant_add(other, "Organisation %d" % i, clock())
         s.endpoint_heard(other, "ep-%d.example" % i, "0.17.0", "p", [], clock(), beat=10)
     asked = []
-    method = store.Store.timer_tenants
+    method = store.Stores.timer_tenants   # ADR-0023: the installation's walk, over its directory
     monkeypatch.setattr(store, "BATCH", 2)
-    monkeypatch.setattr(store.Store, "timer_tenants", lambda self, **k: asked.append(k) or method(self, **k))
+    monkeypatch.setattr(store.Stores, "timer_tenants", lambda self, **k: asked.append(k) or method(self, **k))
     clock.t += 31
     assert api.Timer(s).tick() == 3 and len(asked) == 3 and asked[0]["after"] is None   # 4 tenants, 2 a batch
     assert asked[1]["after"] < asked[2]["after"]
@@ -646,7 +646,8 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     for function, _owner, method, first in found:
         if method in store.INSTALLATION:
             assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants"),
-                                        ("tick", "operator_factor_pending_clear")}   # ADR-0008 A-5, (function, method)
+                                        ("tick", "operator_factor_pending_clear"),   # ADR-0008 A-5
+                                        ("stores_tick", "installation_record_add")}, (function, method)   # ADR-0023
         elif function in ("bind", "enrol", "tick", "bundle_of", "script_of", "fetch"):   # ADR-0007: bound by a token
             assert first == "tenant", (function, method)
         else:

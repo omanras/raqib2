@@ -305,23 +305,23 @@ def test_e4_another_organisation_s_endpoint_says_its_places_to_itself_alone(url,
 
 
 def test_e4_the_schema_moves_from_4_to_5_without_loss(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         s.endpoint_heard(a["tenant"], a["endpoint"], fx.ENGINE_VERSION, "none", [], fx.at(48),
                          said={"off": [], "more": 0, "refused": None})
         before = fx.everything(s, a["tenant"])
         state = s.policy_states(a["tenant"], [a["endpoint"]])[a["endpoint"]]
-    made = store._engine(url)
+    made = store._engine(fx.stores_of(url)[0])
     with made.begin() as c:   # the store as version 4 left it: no table of version 5's, and its number
         store.PLACES_SAID.drop(c)
         c.execute(store.update(store.SCHEMA).values(version=4, copying=None))
     made.dispose()
     assert "raqib2_places_said" not in fx.held_tables(url)
-    with pytest.raises(store.Older, match="older than this number's"):
-        store.open_source(url)
+    with store.open_source(url) as s:   # ADR-0023: its customer not served
+        assert set(s.not_served().values()) == {"older"}
     fx.moved(url)   # ADR-0017 A-1: the one road
     with store.open(url) as s:
-        assert s.version == store.VERSION == 13 and "raqib2_places_said" in fx.held_tables(url)
+        assert s.version == store.VERSION == 13 and "raqib2_places_said" in fx.held_tables(fx.stores_of(url)[0])
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         assert s.policy_states(a["tenant"], [a["endpoint"]])[a["endpoint"]] == state and state["places"] is None
 

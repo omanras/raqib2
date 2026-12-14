@@ -89,9 +89,9 @@ def test_a_store_of_the_seventh_form_is_moved_forward_and_nothing_held_changes(u
         a = organisation(s, tmp_path, "alpha")
         before = fx.everything(s, a["tenant"])
     fx.older(url, 7)
-    for opening in (store.open_source, store.open):
-        with pytest.raises(store.Older):
-            opening(url)
+    for opening in (store.open_source, store.open):   # ADR-0023: its customer not served
+        with opening(url) as s:
+            assert set(s.not_served().values()) == {"older"}
     assert fx.moved(url) == [(7, 8, None), (8, 9, None), (9, 10, None), (10, 11, None), (11, 12, None), (12, 13, None)]
     with store.open(url) as s:
         assert s.version == 13 and s.cases(a["tenant"]) == []

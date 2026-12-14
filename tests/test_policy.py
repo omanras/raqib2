@@ -63,19 +63,19 @@ def in_force(s, tenant, gid=store.ALL):
 # --- E1, decision 1: the store's schema 4, from 3 without loss; groups on a page, guarded --------------------------
 
 def test_the_schema_moves_from_3_to_4_without_loss_and_every_endpoint_is_then_in_all(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         s.output_set(a["tenant"], fx.output_settings(), fx.at(50), (a["who"], "alpha act output"))
         before = fx.everything(s, a["tenant"])
-    made = store._engine(url)
+    made = store._engine(fx.stores_of(url)[0])
     with made.begin() as c:   # the store as version 3 left it: none of version 4's tables, and its number
         for table in (store.PLACES_SAID, store.POLICY_SAID, store.POLICIES, store.MEMBERS, store.GROUPS):
             table.drop(c)   # and version 5's (ADR-0014 E-4): the steps run one after the other
         c.execute(store.update(store.SCHEMA).values(version=3, copying=None))
     made.dispose()
     assert set(fx.held_tables(url)) & {"raqib2_groups", "raqib2_members", "raqib2_policies"} == set()
-    with pytest.raises(store.Older, match="older than this number's"):
-        store.open_source(url)
+    with store.open_source(url) as s:   # ADR-0023: its customer not served
+        assert set(s.not_served().values()) == {"older"}
     fx.moved(url)   # ADR-0017 A-1: the one road
     with store.open(url) as s:
         assert s.version == store.VERSION == 13

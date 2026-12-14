@@ -16,7 +16,7 @@ from test_server_web import (FACTOR_KEY, PAGES, PASSWORD, add_account, client, c
 
 KEY = re.compile(r'<code class="made">([A-Z2-7]{32})</code>')
 SPARE = re.compile(r"<li><code>([0-9a-f]{16})</code></li>")
-MADE = re.compile(r'<code class="made">([A-Za-z0-9_-]{30,})</code>')
+MADE = re.compile(r'<code class="made">([A-Za-z0-9_.-]{30,})</code>')   # ADR-0023: TENANT.CODE
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 
 
@@ -111,9 +111,10 @@ def test_a_person_signs_in_by_name_at_suffix_and_every_failure_is_one_answer_by_
         assert "name@suffix" in client(application).get("/sign-in").text   # several: the suffix is spoken of
         calls, kinds = [], []
         for name in ("tenant_signing", "attempt", "account", "operator"):
-            method = getattr(store.Store, name)
-            monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
-                self, *a, **k))
+            for cls in [c for c in (store.Store, store.Directory) if name in vars(c)]:   # ADR-0023: as held
+                method = vars(cls)[name]
+                monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+                    self, *a, **k))
         real = web.password_digest
         monkeypatch.setattr(web, "password_digest", lambda p, salt, kind=None: kinds.append(kind) or real(p, salt, kind))
         seen = []
@@ -507,13 +508,13 @@ def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(ur
         s.operator_session_add(old, "op-one", "a-form-value-of-the-test", "2026-01-01T00:00:00.000Z",
                                "2025-12-01T00:00:00.000Z", "2025-12-01T00:00:00.000Z")
         s.operator_enter_one(old, "op-one", alpha, "auditor", None, web.now(), who, "entered alpha", whats)
-        real = store.Store.operator_leave
+        real = store.Stores.operator_leave   # ADR-0023: the router's, across the directory and the store
 
         def failing(*_a, **_k):
             raise store.Conflict("busy (a test)")
-        monkeypatch.setattr(store.Store, "operator_leave", failing)
+        monkeypatch.setattr(store.Stores, "operator_leave", failing)
         assert p["app"].console.lapse(web.now()) == 0   # C-3: logged, and the rest goes on
-        monkeypatch.setattr(store.Store, "operator_leave", real)
+        monkeypatch.setattr(store.Stores, "operator_leave", real)
         assert p["app"].console.lapse(web.now()) == 1 and s.operator_session(old) is None
         assert [r["what"] for r in s.record(alpha)][-1] == web.Console.left_words("op-one", True)["auditor"]
         # ADR-0008 D-1: a lapse is judged in the write that ends it - a session used since it was read lapsed is

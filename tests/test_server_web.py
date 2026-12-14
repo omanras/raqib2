@@ -96,9 +96,9 @@ def add_account(s, tenant, name, role, who="provider"):
 def made(url_, organisation="Alpha organisation", origin=None):
     """A store as `raqib2 server init` makes it: the organisation, and the digest of a one-time code."""
     s = store.make(url_)
-    code = "a-made-up-one-time-code-of-the-tests"
-    s.tenant_add(store.new_tenant_id(), organisation, web.now(), code=store.digest_of(code))
-    return s, code, web.app(s, origin=origin, factor_key=FACTOR_KEY)
+    code, tenant = "a-made-up-one-time-code-of-the-tests", store.new_tenant_id()
+    s.tenant_add(tenant, organisation, web.now(), code=store.digest_of(code))
+    return s, tenant + "." + code, web.app(s, origin=origin, factor_key=FACTOR_KEY)   # ADR-0023: TENANT.CODE
 
 
 @pytest.fixture
@@ -144,13 +144,15 @@ def test_init_makes_the_store_and_the_organisation_and_prints_the_code_once_kept
     assert cli.main(["server", "init", "--db", at, "--organisation", "Alpha organisation"]) == 0
     out = capsys.readouterr().out.splitlines()
     code = out[-1]
-    assert len(out) == 4 and web.TOKEN.match(code) and "NAME@alpha-organisation" in out[0]   # ADR-0008
+    tenant, _dot, secret = code.partition(".")   # ADR-0023 decision 2: TENANT.CODE
+    assert len(out) == 4 and store.TENANT_ID.match(tenant) and web.TOKEN.match(secret)
+    assert "NAME@alpha-organisation" in out[0]   # ADR-0008
     assert "the organisation's own time: the zone UTC, its week beginning on monday" in out[1]   # ADR-0018
     with open(str(tmp_path / "store.db"), "rb") as handle:
         held = handle.read()
-    assert code.encode("ascii") not in held and store.digest_of(code).encode("ascii") in held
+    assert secret.encode("ascii") not in held and store.digest_of(secret).encode("ascii") in held
     with store.open(at) as s:
-        assert s.first_run_open() and s.first_run_open(store.digest_of(code))
+        assert s.first_run_open() and s.first_run_open(store.digest_of(secret), tenant=tenant)
         assert s.accounts(s.tenant_named("Alpha organisation")) == []
     assert cli.main(["server", "init", "--db", at, "--organisation", "Other organisation"]) == 2
     assert "not empty" in capsys.readouterr().err
@@ -335,9 +337,10 @@ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_c
     calls, kinds = [], []
     for name in ("attempt", "attempt_passed", "tenant_named", "tenant_signing", "account", "session_add", "record_add", "tenant",
                  "session"):
-        method = getattr(store.Store, name)
-        monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
-            self, *a, **k))
+        for cls in [c for c in (store.Store, store.Directory) if name in vars(c)]:   # ADR-0023: as held
+            method = vars(cls)[name]
+            monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+                self, *a, **k))
     real = web.password_digest
     monkeypatch.setattr(web, "password_digest", lambda p, salt, kind=None: kinds.append(kind) or real(p, salt, kind))
     c = client(alpha["app"])
@@ -741,7 +744,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
         "installation_record_add": {"first_run_page", "sign_in_local", "sign_in_code", "sign_out", "second_factor",
-                                    "provider_page", "say_unopened", "installation_line", "installation_alarm"},
+                                    "provider_page", "say_unopened", "installation_line", "installation_alarm",
+                                    "served_said"},   # ADR-0023 decision 4: a customer not served, said
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
         # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
         "provider_time": {"provider_report_asked", "provider_report_values"},

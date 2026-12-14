@@ -101,6 +101,8 @@ this module holds a value of any tenant: a database's own error text (which hold
 
 import base64
 import binascii
+import collections
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -109,6 +111,8 @@ import math
 import os
 import re
 import secrets
+import shutil
+import threading
 import zoneinfo
 
 from raqib2 import agent as wire
@@ -117,9 +121,12 @@ from raqib2 import verify
 from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
                         Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, func, insert,
                         inspect, or_, select, update)
+from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.pool import StaticPool
 
 from raqib import event
 
@@ -237,6 +244,26 @@ CONNECT = {"postgresql": {"client_encoding": "UTF8"}, "mysql": {"charset": "utf8
            "mariadb": {"charset": "utf8mb4"}}   # A-2: what a product needs to give and take Unicode as it is
 ENCODING = {"postgresql": ("server_encoding", ("UTF8",))}   # A-2: the encodings a product may say, by kind
 MARK = "being copied"   # A-4: the mark of a database a copy is writing
+# ADR-0023 (D-10): the installation's directory and a store of each customer's own
+MADE_MARK = "being made"   # decision 5: a customer's store made, before the directory names it
+SPLIT_MARK = "being split"   # decision 4: a store or a directory the split is writing, until every one agrees
+DIRECTORY_VERSION = 1   # decision 2: the directory's own form (a store of its own, its own steps)
+DIRECTORY_STEPS = {}    # {version: step(connection)}, as STEPS (none yet)
+STORES_FOLDER = "stores"   # decision 1: on SQLite, each customer's store in stores/<tenant id>/ beside the directory
+#                            (beside a directory of another file's name than STORE_FILE, in <its name>.stores/)
+STORE_FILE = "raqib2.db"   # and its one file there
+SERVING, BEING_MADE = "serving", "being made"   # decision 2: a customer's state in the directory (others: P10.2)
+CUSTOMER_STATES = (SERVING, BEING_MADE)
+NOT_SERVED = "not served"   # decision 4, E: a customer whose store is missing, older, marked or unreadable (in memory)
+POOL, POOL_MORE, POOL_WAIT = 2, 2, 1   # decision 5: a customer's engine's connections, the more, the seconds waited
+OPEN_MOST = 64          # decision 5: customers' engines open at once; the least used closed first
+IDLE_MOST = 10 * 60     # decision 5: seconds an engine unused is kept open (swept by the timer's passes)
+CONNECTIONS_MOST = 60   # decision 5: every customer's connection at once on a server of the database's own (not SQLite)
+BUSY_SAID = ("busy: no connection of the store came within its wait (ADR-0023 decision 5); nothing was read or "
+             "written - ask again")
+COUNT_KEY_BYTES = 32    # ruled, D: the key the sign-in counts' digests of names are made with (HMAC-SHA-256)
+TESTS_MADE = None       # the tests' own, never the product's (ruled, B): a function (tenant, suffix) -> the URL of an
+#                         empty database made for that customer, where the directory is not SQLite and none is named
 
 TENANT_ID = re.compile(r"[0-9a-f]{32}\Z")   # a tenant's id: random, so it says nothing of how many (T-6)
 NO_TENANT = "0" * 32  # an id no tenant is given: what a sign-in reads under where its organisation is not known
@@ -270,7 +297,8 @@ FINDING_KINDS = (SILENT, HEARD_AGAIN, GAP, FILE, ABSENT, ELSEWHERE, UNWRITTEN, B
                  "rules not the policy's",   # ADR-0014 B-0 (P4.4)
                  "sign-in provider changed", "signed in without the provider",   # ADR-0022 decisions 2, 4, 11
                  "provider's sign-in refused",   # ADR-0022 decision 12
-                 "administrator bound to the provider")   # ADR-0022 A-8
+                 "administrator bound to the provider",   # ADR-0022 A-8
+                 "sign-in provider silent")   # ADR-0022 B-2 (Q-9): its daily fetch failed in a row - a kind of its own
 ANOTHER = "rules changed by another"   # ADR-0013 decision 9: an endpoint says its engine's rules were changed by another
 CONSOLE = "console settings"           # ADR-0013 decisions 5, 7: a start of the console that fell back (an alarm)
 CONSOLE_ENDING = "console certificate ending"   # A-4: the pair in force has ended, or ends within thirty days
@@ -278,6 +306,7 @@ SSO_CHANGED = "sign-in provider changed"   # ADR-0022 decisions 2, 4: turned on,
 SSO_LOCAL = "signed in without the provider"   # decision 11: a break-glass administrator's password while it is on
 SSO_REFUSED = "provider's sign-in refused"     # decision 12: a name bound to another sub (an alarm)
 SSO_BOUND = "administrator bound to the provider"   # Amendment A-8: an administrator's account's first binding
+SSO_SILENT = "sign-in provider silent"   # Amendment B-2 (Q-9): the provider's silence, never "changed" (an alarm)
 WAYS = ("local", "break-glass", "provider")    # decisions 11, 12: an account's way (no row: local)
 BREAK_GLASS_MOST = 3                           # decision 11: at least one while single sign-on is on, at most three
 SSO_PURPOSES = ("sign-in", "fresh")            # decisions 6, 15: what a start is for
@@ -506,7 +535,8 @@ COLLECT_STOPPED = verify.PROOF_STOPS + ("cut",)   # A-10: those the one rule of 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
 LONG_TEXT = UnicodeText().with_variant(mysql.LONGTEXT(), "mysql", "mariadb")
 
-metadata = MetaData()
+metadata = MetaData()             # a customer's store (ADR-0023 decision 1): the tables of one tenant
+directory_metadata = MetaData()   # ADR-0023 decision 2: the installation's directory, a store of its own
 
 SCHEMA = Table(
     "raqib2_schema", metadata,
@@ -635,7 +665,7 @@ SESSIONS = Table(
     Index("raqib2_sessions_account", "tenant", "account_key", "made"))
 
 OPERATORS = Table(
-    "raqib2_operators", metadata,                        # ADR-0008 decision 3: the installation's own directory
+    "raqib2_operators", directory_metadata, # ADR-0008 decision 3: the installation's own directory
     Column("key", Unicode(DIGEST), nullable=False),      # name_key(name)
     Column("name", Unicode(NAME), nullable=False),
     Column("kdf", Unicode(WORD), nullable=False),
@@ -647,7 +677,7 @@ OPERATORS = Table(
     PrimaryKeyConstraint("key", name="raqib2_operators_pk"))
 
 OPERATOR_SESSIONS = Table(
-    "raqib2_operator_sessions", metadata,                # decision 5: bound to no customer, or to one, by one role
+    "raqib2_operator_sessions", directory_metadata, # decision 5: bound to no customer, or to one, by one role
     Column("digest", Unicode(DIGEST), nullable=False),
     Column("operator_key", Unicode(DIGEST), nullable=False),
     Column("operator", Unicode(NAME), nullable=False),
@@ -662,7 +692,7 @@ OPERATOR_SESSIONS = Table(
     Index("raqib2_operator_sessions_operator", "operator_key", "made"))
 
 PROVIDER = Table(
-    "raqib2_provider", metadata,                         # decision 3: held only by `server init --provider`
+    "raqib2_provider", directory_metadata, # decision 3: held only by `server init --provider`
     Column("one", Integer, nullable=False),
     Column("digest", Unicode(DIGEST), nullable=False),   # the first operator's one-time code's digest
     Column("made", Unicode(TIME), nullable=False),
@@ -670,14 +700,14 @@ PROVIDER = Table(
     PrimaryKeyConstraint("one", name="raqib2_provider_pk"))
 
 ATTEMPTS = Table(
-    "raqib2_attempts", metadata,                         # ADR-0003 B-1: the installation's, digests alone
+    "raqib2_attempts", directory_metadata, # ADR-0003 B-1: the installation's, digests alone
     Column("key", Unicode(DIGEST), nullable=False),      # the digest of a source's address, or of the names typed
     Column("failed", Integer, nullable=False),           # the attempts counted since its count began
     Column("last", Unicode(TIME), nullable=False),
     PrimaryKeyConstraint("key", name="raqib2_attempts_pk"))
 
 FIRST_RUN = Table(
-    "raqib2_first_run", metadata,
+    "raqib2_first_run", directory_metadata,
     Column("tenant", Unicode(32), nullable=False),       # the first tenant, named by `raqib2 server init`
     Column("digest", Unicode(DIGEST), nullable=False),   # the one-time code's digest, never the code
     Column("made", Unicode(TIME), nullable=False),
@@ -688,7 +718,7 @@ FIRST_RUN = Table(
     PrimaryKeyConstraint("tenant", name="raqib2_first_run_pk"))
 
 OPERATOR_CODES = Table(
-    "raqib2_operator_codes", metadata,                   # A-2: a new operator's one-time code, kept as its digest
+    "raqib2_operator_codes", directory_metadata, # A-2: a new operator's one-time code, kept as its digest
     Column("digest", Unicode(DIGEST), nullable=False),
     Column("made", Unicode(TIME), nullable=False),
     Column("ends", Unicode(TIME), nullable=False),
@@ -698,7 +728,7 @@ OPERATOR_CODES = Table(
     PrimaryKeyConstraint("digest", name="raqib2_operator_codes_pk"))
 
 INSTALLATION_RECORD = Table(
-    "raqib2_installation_record", metadata,              # A-7: the installation's own record, chained as a tenant's
+    "raqib2_installation_record", directory_metadata, # A-7: the installation's own record, chained as a tenant's
     Column("seq", BigInteger, nullable=False, autoincrement=False),
     Column("at", Unicode(TIME), nullable=False),
     Column("who", Unicode(NAME), nullable=False),
@@ -707,6 +737,39 @@ INSTALLATION_RECORD = Table(
     Column("digest", Unicode(DIGEST), nullable=False),
     Column("line", LONG_TEXT, nullable=False),
     PrimaryKeyConstraint("seq", name="raqib2_installation_record_pk"))
+
+# ADR-0023 decision 2: the directory's own tables beside the installation's above - its form, its customers, and the
+# lines owed to a customer's record by an act across two stores (decision 5). Nothing of a customer's data.
+DIRECTORY = Table(
+    "raqib2_directory", directory_metadata,
+    Column("one", Integer, nullable=False),              # always 1: the table's key, so it holds one row
+    Column("version", Integer, nullable=False),          # DIRECTORY_VERSION
+    Column("mark", Unicode(WORD)),                       # None, or MARK / SPLIT_MARK while a copy or a split writes it
+    PrimaryKeyConstraint("one", name="raqib2_directory_pk"))
+
+CUSTOMERS = Table(
+    "raqib2_customers", directory_metadata,              # decision 2: how the installation knows and finds a customer
+    Column("tenant", Unicode(32), nullable=False),
+    Column("key", Unicode(DIGEST), nullable=False),      # name_key(name): one customer of a name, compared exactly
+    Column("name", Unicode(NAME), nullable=False),
+    Column("suffix", Unicode(WORD), nullable=False),     # its sign-in suffix (ADR-0008 decision 1)
+    Column("store", LONG_TEXT, nullable=False),          # where its store is: a URL, or on SQLite a path under the
+                                                         # directory's own folder (stores/<tenant>/raqib2.db)
+    Column("form", Integer),                             # its store's form as last read (None: not read)
+    Column("state", Unicode(WORD), nullable=False),      # CUSTOMER_STATES
+    Column("made", Unicode(TIME), nullable=False),
+    PrimaryKeyConstraint("tenant", name="raqib2_customers_pk"),
+    UniqueConstraint("key", name="raqib2_customers_name"),
+    UniqueConstraint("suffix", name="raqib2_customers_suffix"))
+
+OWED = Table(
+    "raqib2_owed", directory_metadata,                   # decision 5: a line a customer's record is owed, until written
+    Column("n", BigInteger, nullable=False, autoincrement=False),
+    Column("tenant", Unicode(32), nullable=False),
+    Column("at", Unicode(TIME), nullable=False),
+    Column("who", Unicode(NAME), nullable=False),
+    Column("what", LONG_TEXT, nullable=False),
+    PrimaryKeyConstraint("n", name="raqib2_owed_pk"))
 
 TOKENS = Table(
     "raqib2_tokens", metadata,                           # ADR-0004 decision 2: the enrolment tokens
@@ -1049,7 +1112,7 @@ TENANT_TIME = Table(
     PrimaryKeyConstraint("tenant", name="raqib2_tenant_time_pk"))
 
 PROVIDER_TIME = Table(
-    "raqib2_provider_time", metadata,                    # ADR-0018 decision 6: the provider's own time (the
+    "raqib2_provider_time", directory_metadata, # ADR-0018 decision 6: the provider's own time (the
     Column("one", Integer, nullable=False),              # installation's; no row: UTC and Monday)
     Column("zone", Unicode(WORD), nullable=False),
     Column("week", Integer, nullable=False),
@@ -1261,11 +1324,21 @@ TABLES = {"tenants": TENANTS, "endpoints": ENDPOINTS, "events": EVENTS, "record"
           "collections": COLLECTIONS, "collected": COLLECTED, "event_places": EVENT_PLACES, "run_last": RUN_LAST,
           "sso": SSO, "sso_roles": SSO_ROLES, "sso_private": SSO_PRIVATE, "account_ways": ACCOUNT_WAYS}   # ADR-0022
 
-UNTENANTED = (SCHEMA.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name, PROVIDER.name,
-              OPERATOR_CODES.name, INSTALLATION_RECORD.name,   # the tables of no tenant, by intent (ADR-0008)
-              PROVIDER_TIME.name)   # ADR-0018 decision 6: the provider's own time
+CARRIED = {"tokens": TOKENS}   # ADR-0023, ruled C: carried by the split alone, live (a copy carries none: NOT_COPIED)
+KEYS["tokens"] = "digest"
+SPLIT_ORDER = ORDER + tuple(CARRIED)   # decision 4: the split's walk, one tenant at a time
+
+UNTENANTED = (SCHEMA.name,)   # ADR-0023: a customer's store holds no table of no tenant but its schema's
+# ADR-0023 decision 2: the directory's tables - the installation's own (ADR-0008, ADR-0018 decision 6), and its
+# customers, their first administrators' codes and the lines owed to their records; none carries a customer's data
+DIRECTORY_TABLES = (DIRECTORY.name, CUSTOMERS.name, OWED.name, ATTEMPTS.name, OPERATORS.name, OPERATOR_SESSIONS.name,
+                    PROVIDER.name, FIRST_RUN.name, OPERATOR_CODES.name, INSTALLATION_RECORD.name, PROVIDER_TIME.name)
 OWN_TABLES = {"provider": (PROVIDER, "one"), "operators": (OPERATORS, "key"),
-              "installation_record": (INSTALLATION_RECORD, "seq"), "provider_time": (PROVIDER_TIME, "one")}
+              "installation_record": (INSTALLATION_RECORD, "seq"), "provider_time": (PROVIDER_TIME, "one"),
+              # ADR-0023 decision 4: the split's own - the new operators' codes and the first administrators' codes,
+              # moved with the directory (OWN is what a copy carries; SPLIT_OWN what the split does)
+              "operator_codes": (OPERATOR_CODES, "digest"), "first_run": (FIRST_RUN, "tenant")}
+SPLIT_OWN = OWN + ("operator_codes", "first_run")
 
 
 class StoreError(Exception):
@@ -1326,6 +1399,32 @@ class BreakGlass(StoreError):
     written."""
 
 
+class Busy(Conflict):
+    """ADR-0023 decision 5: no connection of the customer's store came within its wait (the engine's pool, or the
+    installation's count of connections): nothing was read or written; ask again."""
+
+
+class NotServed(StoreError):
+    """ADR-0023 decision 4 (ruled, E): the customer's store is missing, older, marked or cannot be read: none of its
+    calls is answered until it is served again; every other customer is served. Its words name no other customer."""
+
+
+class Elsewhere(StoreError):
+    """ADR-0023 decision 5 (T-6): a call of another tenant made of a customer's own store, or a call of the
+    installation's made of a customer's store or of a customer's made of the directory - a wrong route, refused before
+    anything is read or written."""
+
+
+class NeedsDatabase(StoreError):
+    """ADR-0023 (ruled, B): a customer on a database server is added only with a database made beforehand at the
+    machine and named by a command; nothing was made."""
+
+
+class Unsplit(StoreError):
+    """ADR-0023 decisions 4 and 9: the database holds a store of the form held before the split - every organisation
+    in one store. No console opens it: `raqib2 server split-store` moves it, once."""
+
+
 class Bound(StoreError):
     """ADR-0017 decision 2: an adding that would take a case past a bound (what: "lines", "findings", "runs" or
     "size"; most: the bound): nothing of it was added."""
@@ -1381,16 +1480,40 @@ def millis(at):
 
 # --- opening ---------------------------------------------------------------------------------------------------
 
-def open(url):
-    """The store at url: its schema made where the database holds none (decision 5). ADR-0017 A-1: a store of an older
-    form is refused (Older), never moved here - move() alone moves it, by its own command."""
+def open(url, made=None):
+    """ADR-0023 decision 1: the installation at url - its directory, made where the database holds none (decision 5),
+    and each customer's store found by it (Stores). ADR-0017 A-1: a directory of an older form is refused (Older); a
+    store held before the split (every organisation in one) is refused (Unsplit), naming the one command that moves it.
+    made: where the directory is not SQLite, the URL of an empty database made beforehand for a new customer."""
     engine = _engine(url)
     try:
-        version = _schema(engine, make=True)
+        def work():
+            held = _held(engine)
+            if held == "single":
+                raise Unsplit(UNSPLIT_SAID)
+            if held == "customer":
+                raise StoreError("the database holds one customer's store, not an installation's directory")
+            if held == "empty":
+                return _directory_made(engine)
+            return _directory_form(engine)
+        version = _guard(work)
     except BaseException:
         engine.dispose()
         raise
-    return Store(engine, version)
+    return _stores(Directory(engine, version), url, made)
+
+
+UNSPLIT_SAID = ("the database holds a store of the form held before ADR-0023 - every organisation in one store: no "
+                "console opens it. It is moved once, with the console stopped, by `raqib2 server split-store "
+                "--cannot-be-undone`, which keeps it as it is beside the new stores")
+
+
+def _stores(directory, url, made):
+    try:
+        return Stores(directory, url, made)
+    except BaseException:
+        directory.close()
+        raise
 
 
 def _held_file(url):
@@ -1481,33 +1604,76 @@ def named(url):
                                           ":%d" % parsed.port if parsed.port else "")
 
 
-def open_source(url):
-    """The store at url opened to be read (a copy's source, decision 4): it makes nothing, moves nothing forward,
-    creates no file, and every method that writes refuses before it reaches the database."""
+def open_source(url, made=None):
+    """The installation at url opened to be read (a copy's source, decision 4): it makes nothing, moves nothing forward,
+    creates no file, and every method that writes refuses before it reaches the database - its directory's and every
+    customer's store's. A store held before the split is refused (Unsplit)."""
     _held_file(url)
     engine = _engine(url)
     try:
-        version = _schema(engine, make=False)
+        def work():
+            held = _held(engine)
+            if held == "single":
+                raise Unsplit(UNSPLIT_SAID)
+            if held == "empty":
+                raise Empty("the database holds no store")
+            if held != "directory":
+                raise StoreError("the database holds one customer's store, not an installation's directory")
+            return _directory_form(engine)
+        version = _guard(work)
     except BaseException:
         engine.dispose()
         raise
-    return Source(engine, version)
+    return _stores(Directory(engine, version, read_only=True), url, made)
 
 
-def open_empty(url):
-    """The store at url, made in a database that holds no table at all (a copy's target, decision 4), marked as
-    being copied into until copied() (A-4); it is the only store that may put rows as they were (copy_put)."""
-    return _made_empty(url, Target)
+def open_empty(url, made=None, mark=MARK):
+    """The installation at url, made in a database that holds no table at all (a copy's target, decision 4): its
+    directory marked as being copied into until copied() (A-4), and each customer's store made, marked, as its tenant's
+    row is put; it is the only installation that may put rows as they were (copy_put)."""
+    engine = _engine(url)
+    try:
+        def work():
+            held = inspect(engine).get_table_names()
+            if held:
+                raise StoreError("the target is not empty: it holds %d table(s); nothing was written" % len(held))
+            return _directory_made(engine, mark=mark)
+        version = _guard(work)
+    except BaseException:
+        engine.dispose()
+        raise
+    return _stores(Directory(engine, version, copying=True), url, made)
 
 
-def make(url):
-    """The store made anew in a database that holds no table at all (`raqib2 server init`, ADR-0003 decision 3);
-    a database that holds any table is refused, so that a store is made, and its first-run code kept, once."""
-    return _made_empty(url, Store)
+def make(url, made=None):
+    """The installation made anew in a database that holds no table at all (`raqib2 server init`, ADR-0003 decision
+    3): its directory, and no customer yet; a database that holds any table is refused, so that an installation is
+    made, and its first-run code kept, once."""
+    engine = _engine(url)
+    try:
+        def work():
+            held = inspect(engine).get_table_names()
+            if held:
+                raise StoreError("the target is not empty: it holds %d table(s); nothing was written" % len(held))
+            return _directory_made(engine)
+        version = _guard(work)
+    except BaseException:
+        engine.dispose()
+        raise
+    return _stores(Directory(engine, version), url, made)
 
 
 def copied(target):
-    """A-4: the copy's end - take the mark of a copy away from the target it wrote, so that it may be opened."""
+    """A-4: the copy's end - take the mark of a copy away from every store the target wrote, then from its directory,
+    so that it may be opened."""
+    if isinstance(target, Stores) and target.copying:
+        for tenant in target.provider_tenants():
+            _unmarked(target._store_of(tenant))
+        def work():
+            with target._directory._engine.begin() as c:
+                c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1).values(mark=None))
+        _guard(work)
+        return
     if not isinstance(target, Target):
         raise StoreError("only a copy's target carries a copy's mark")
 
@@ -1517,13 +1683,43 @@ def copied(target):
     _guard(work)
 
 
+def open_single(url):
+    """ADR-0023 decision 4, the split's: a store held before the split, of this number's form, opened to be read alone
+    (Source) - it makes nothing, moves nothing, creates no file. Older: moved first by `raqib2 server upgrade-store`."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            held = _held(engine)
+            if held != "single":
+                raise StoreError("the database holds no store of the form held before the split (it holds %s)" % (
+                    {"directory": "an installation's directory", "customer": "one customer's store",
+                     "empty": "nothing"}[held]))
+            return _schema(engine, make=False)
+        version = _guard(work)
+    except BaseException:
+        engine.dispose()
+        raise
+    return Source(engine, version)
+
+
 def _made_empty(url, cls):
+    """A store held before the split, made in an empty database: the tests' alone (a store as an older number left it);
+    the product makes none."""
     engine = _engine(url)
     try:
         held = _guard(lambda: inspect(engine).get_table_names())
         if held:
             raise StoreError("the target is not empty: it holds %d table(s); nothing was written" % len(held))
-        version = _schema(engine, make=True, mark=cls is Target)
+        def work():
+            with engine.begin() as c:
+                metadata.create_all(c)
+                for table in directory_metadata.sorted_tables:
+                    if table.name not in (DIRECTORY.name, CUSTOMERS.name, OWED.name):
+                        table.create(c)
+                c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=MARK if cls is Target else None))
+            return VERSION
+        version = _guard(work)
     except BaseException:
         engine.dispose()
         raise
@@ -1539,12 +1735,20 @@ def _url(url):
         raise StoreError("not a database URL") from None
 
 
-def _engine(url):
-    """A-2: the engine of url, its first connection made and its encoding asked; any failure in the store's words."""
+def _engine(url, customer=False):
+    """A-2: the engine of url, its first connection made and its encoding asked; any failure in the store's words.
+    ADR-0023 decision 3: on SQLite every connection keeps its temporary tables and sorts in memory (PRAGMAS), so that
+    no file is written outside the database's folder. Decision 5: a customer's engine holds a pool of POOL connections
+    and POOL_MORE more at most, a connection waited for POOL_WAIT seconds at most."""
     parsed = _url(url)
     named = parsed.get_backend_name()
+    bounds = {}
+    if customer and not (named == "sqlite" and parsed.database in (None, "", ":memory:")):
+        bounds = {"pool_size": POOL, "max_overflow": POOL_MORE, "pool_timeout": POOL_WAIT}
     try:
-        engine = create_engine(parsed, connect_args=dict(CONNECT.get(named, {})))
+        engine = create_engine(parsed, connect_args=dict(CONNECT.get(named, {})), **bounds)
+        if named == "sqlite":
+            sa_event.listen(engine, "connect", _pragmas)
     except (NoSuchModuleError, ImportError) as exc:
         raise StoreError("no driver for a database of the kind %s here (%s)" % (named, type(exc).__name__)) from None
     except Exception as exc:
@@ -1565,6 +1769,20 @@ def _engine(url):
         raise StoreError("cannot use the database of the kind %s: its first connection failed (%s)" % (
             named, type(exc).__name__)) from None
     return engine
+
+
+PRAGMAS = {"sqlite": ("PRAGMA temp_store = MEMORY",)}   # ADR-0023 decision 3: the second statement written by hand,
+#                                                         by kind - every sort, index and VACUUM in memory, no file
+
+
+def _pragmas(connection, _record):
+    """ADR-0023 decision 3: each new SQLite connection given PRAGMAS before any use."""
+    cursor = connection.cursor()
+    try:
+        for said in PRAGMAS["sqlite"]:
+            cursor.execute(said)
+    finally:
+        cursor.close()
 
 
 def _step_1(c):
@@ -1643,9 +1861,12 @@ def _step_8(c):
     organisation's own time and the provider's, made; nothing held is changed: an organisation held before has no row,
     and its days are UTC's, its week beginning on Monday, until its administrator sets them."""
     TENANT_TIME.create(c, checkfirst=True)
-    PROVIDER_TIME.create(c, checkfirst=True)
+    held = set(inspect(c).get_table_names())   # ADR-0023: the provider's own only where the installation's are held
+    if FIRST_RUN.name in held:                 # (a store held before the split); never in a customer's store
+        PROVIDER_TIME.create(c, checkfirst=True)
     for index in NINTH_INDEXES:
-        index.create(c, checkfirst=True)
+        if index is not NINTH_INDEXES[-1] or FIRST_RUN.name in held:   # the last: the installation's record's
+            index.create(c, checkfirst=True)
 
 
 STEPS[8] = _step_8
@@ -1835,6 +2056,8 @@ def _guard(work):
         return work()
     except StoreError:
         raise
+    except PoolTimeout:   # ADR-0023 decision 5: no connection of its store came within its wait
+        raise Busy(BUSY_SAID) from None
     except SQLAlchemyError as exc:
         raise StoreError("the database failed (%s)" % type(exc).__name__) from None
 
@@ -1843,6 +2066,8 @@ def _form(engine):
     """The form of the store the engine reaches, read alone: Empty where it holds none of the store's tables; refused
     where it holds some and no version, where a copy's mark is on it (A-4), or where it is newer than this code."""
     names = set(inspect(engine).get_table_names())
+    if DIRECTORY.name in names:   # ADR-0023: the directory's form is its own (_directory_form)
+        raise StoreError("the database holds an installation's directory, not a store")
     if SCHEMA.name not in names:
         if names & {table.name for table in metadata.sorted_tables}:
             raise StoreError("the database holds tables of the store but no schema version")
@@ -1856,8 +2081,12 @@ def _form(engine):
         raise StoreError("the database is marked as being copied into, and the copy did not end agreeing: "
                          "refused (copy again into an empty database)")
     if version > VERSION:
-        raise StoreError("the schema is version %d, newer than this store knows (%d): refused" % (version, VERSION))
+        raise Newer("the schema is version %d, newer than this store knows (%d): refused" % (version, VERSION))
     return version
+
+
+class Newer(StoreError):
+    """A store of a form newer than this code: no opening and no move takes it."""
 
 
 def _schema(engine, make, mark=False):
@@ -2638,6 +2867,8 @@ def _written(method):
             return method(self, *args, **kwargs)
         except StoreError:
             raise
+        except PoolTimeout:   # ADR-0023 decision 5: no connection of its store came within its wait
+            raise Busy(BUSY_SAID) from None
         except (IntegrityError, OperationalError) as exc:
             raise Conflict("the database did not take the write now (%s): another wrote at the same moment, or it "
                            "was busy; nothing of it was written - ask again" % type(exc).__name__) from None
@@ -7442,7 +7673,8 @@ class Store:
     def sso_check_failed(self, tenant, at, said, alarm):
         """Amendment A-11 (rule 4): the daily fetch failed - a line of the organisation's own record (said: the fixed
         words of its kind, never a body); SSO_CHECK_ALARM failures in a row are a finding with an alarm (alarm: its
-        words), once, until a fetch succeeds. Returns the failures in a row."""
+        words) of its own kind (SSO_SILENT, Amendment B-2), once, until a fetch succeeds. Returns the failures in a
+        row."""
         _tenant(tenant), _time(at, "at"), _text(said, REASON, "said"), _text(alarm, REASON, "alarm")
         with self._write() as c:
             self._lock(c, tenant)
@@ -7453,8 +7685,8 @@ class Store:
             c.execute(update(SSO).where(SSO.c.tenant == tenant).values(checked=at, check_word=said,
                                                                         check_failures=failures))
             self._record_entry(c, tenant, SSO_CHECK_WHO, said, at)
-            if failures == SSO_CHECK_ALARM:
-                self._finding(c, tenant, SSO_CHANGED, None, at, detail=alarm, alarm=1)
+            if failures == SSO_CHECK_ALARM:   # Amendment B-2 (Q-9): a silence is a finding of a kind of its own
+                self._finding(c, tenant, SSO_SILENT, None, at, detail=alarm, alarm=1)
             return failures
 
     @_guarded
@@ -7758,9 +7990,9 @@ class Store:
 
     @staticmethod
     def _table(table):
-        if table not in TABLES:
-            raise StoreError("table: one of %s" % ", ".join(ORDER))
-        return TABLES[table]
+        if table not in TABLES and table not in CARRIED:
+            raise StoreError("table: one of %s" % ", ".join(ORDER + tuple(CARRIED)))
+        return TABLES[table] if table in TABLES else CARRIED[table]
 
     @_guarded
     def copy_count(self, tenant, table):
@@ -7806,12 +8038,17 @@ class Store:
                     for row in c.execute(query)}
 
     @_written
-    def copy_put(self, tenant, table, rows):
+    def copy_put(self, tenant, table, rows, whole=False):
         """The copy's: put the tenant's rows of one table as they were held elsewhere (a copy's target only):
         each row whole, of this tenant, after what the tenant holds there; the administrators' record only where
-        each entry continues its chain. Any row refused: nothing of the batch is put. Returns the rows put."""
+        each entry continues its chain. Any row refused: nothing of the batch is put. Returns the rows put. whole
+        (ADR-0023 decision 4, ruled C - the split's, in the same installation under the same keys): every row as it
+        was held - an output, single sign-on, reading tokens, enrolment tokens and collections in hand carried live,
+        none turned off or ended."""
         _tenant(tenant)
         t = self._table(table)
+        if table in CARRIED and not whole:
+            raise StoreError("%s are carried by the split alone (ADR-0023, ruled C); a copy does not carry them" % table)
         if not self.copying:
             raise StoreError("rows are put as they were only into a store opened empty for a copy")
         columns = set(t.c.keys())
@@ -7844,19 +8081,22 @@ class Store:
                             or row["digest"] != event.digest(line)):
                         raise StoreError("an entry of the record that does not continue its chain; nothing was put")
                     seq, head = row["seq"], row["digest"]
-            if table == "outputs":   # ADR-0011 A-7: it arrives off, its marks at now - two consoles never send alike
+            if whole:   # ADR-0023, ruled C: the split carries every row as it was held
+                pass
+            elif table == "outputs":   # ADR-0011 A-7: it arrives off, its marks at now - two consoles never send alike
                 tops = [c.execute(select(func.max(x.c.seq)).where(x.c.tenant == tenant)).scalar() or 0
                         for x in (EVENTS, FINDINGS)]
                 rows = [dict(row, **dict(OUTPUT_ARRIVES, events_mark=tops[0], findings_mark=tops[1])) for row in rows]
-            if table == "read_tokens" and any(row["digest"] is not None or row["ended"] is None for row in rows):
+            if not whole and table == "read_tokens" and any(row["digest"] is not None or row["ended"] is None
+                                                            for row in rows):
                 raise StoreError("a reading token is carried ended and without its digest (ADR-0020 decision 19); "
                                  "nothing was put")
-            if table == "collections" and any(row["state"] in COLLECT_OPEN for row in rows):
+            if not whole and table == "collections" and any(row["state"] in COLLECT_OPEN for row in rows):
                 raise StoreError("a collection in hand is carried ended by the copy, never waiting (ADR-0021 decision "
                                  "16); nothing was put")
-            if table == "sso":   # ADR-0022 decision 21: it arrives off, its addresses to be confirmed anew
+            if not whole and table == "sso":   # ADR-0022 decision 21: it arrives off, its addresses confirmed anew
                 rows = [dict(row, enabled=0, confirmed=None) for row in rows]
-            if table == "output_form":   # ADR-0019: the record's mark at now too, and nothing waits to be told
+            if not whole and table == "output_form":   # ADR-0019: the record's mark at now, nothing waits told
                 top = c.execute(select(func.max(RECORD.c.seq)).where(RECORD.c.tenant == tenant)).scalar() or 0
                 rows = [dict(row, record_mark=top, told=None, told_seq=None) for row in rows]
             if rows:
@@ -7910,3 +8150,1243 @@ class Target(Store):
     @property
     def copying(self):
         return True
+
+
+# --- ADR-0023 (D-10): each customer's store its own, found by the installation's directory ---------------------------
+
+DIRECTORY_SIDE = ("customer_code", "customer_code_make", "customer_code_withdraw")   # decision 2: a customer's first
+#                                                       administrator's code is the directory's, though named by tenant
+COPY_OWN = ("copy_own_rows", "copy_own_put", "copy_entered")   # the copy's methods of the installation's own tables
+TENANT_FIRST = tuple(sorted(name for name, value in vars(Store).items()
+                            if callable(value) and not name.startswith("_") and name != "close"
+                            and name not in INSTALLATION and name not in COPY_OWN and name not in DIRECTORY_SIDE))
+ELSEWHERE_TENANT = ("a call of another organisation was made of this organisation's own store: refused, nothing read or "
+                    "written (a wrong route, T-6)")
+ELSEWHERE_INSTALLATION = ("a call of the installation's was made of a customer's own store: refused, nothing read or "
+                          "written (a wrong route)")
+ELSEWHERE_DIRECTORY = ("a call of a customer's was made of the installation's directory: refused, nothing read or "
+                       "written (a wrong route)")
+WHY = {"missing": "its store is missing", "older": "its store is of an older form",
+       "marked": "its store is marked as not ended (being made, copied or split)",
+       "another": "its database holds no store of this customer's own",
+       "unreadable": "its store cannot be read", "being made": "its making did not end"}   # decision 4: why not served
+
+
+def _one_tenant(name):
+    """Decision 5 (T-6): a method of a customer's store refusing every tenant but its own one (the store's own method
+    found at each call)."""
+    @functools.wraps(getattr(Store, name))
+    def guarded(self, *args, **kwargs):
+        tenant = args[0] if args else kwargs.get("tenant")
+        if not self.nobody and (not isinstance(tenant, str) or tenant != self.tenant_only):
+            raise Elsewhere(ELSEWHERE_TENANT)
+        return getattr(Store, name)(self, *args, **kwargs)
+    return guarded
+
+
+def _refused_here(name, said):
+    def refused(self, *args, **kwargs):
+        raise Elsewhere(said)
+    refused.__name__ = refused.__qualname__ = name
+    return refused
+
+
+class CustomerStore(Store):
+    """Decision 1: one customer's own store - one database (on SQLite one file in a folder of its own) holding one
+    tenant's row and that tenant's rows alone. Every call of another tenant is refused (decision 5, T-6), and every call
+    of the installation's. bound: the installation's count of connections (decision 5), or None."""
+
+    def __init__(self, engine, version, tenant, read_only=False, copying=False, bound=None, nobody=False):
+        super().__init__(engine, version)
+        self.tenant_only, self.nobody = tenant, nobody
+        self._read_only, self._copying, self._bound = read_only, copying, bound
+        self._nobody_lock = threading.Lock() if nobody else None
+
+    @property
+    def read_only(self):
+        return self._read_only
+
+    @property
+    def copying(self):
+        return self._copying
+
+    def _write(self):
+        if self.nobody:   # a tenant the directory does not name: every write is refused as before (Unknown)
+            raise Unknown("no such tenant")
+        if self._read_only:
+            raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
+        return self._bounded(self._engine.begin)
+
+    def _read(self):
+        return self._bounded(self._engine.connect)
+
+    @contextlib.contextmanager
+    def _bounded(self, opener):
+        """Decision 5: a connection of the installation's count, waited for POOL_WAIT seconds at most, then Busy."""
+        lock = self._nobody_lock or self._bound
+        if lock is not None and not lock.acquire(timeout=POOL_WAIT):
+            raise Busy(BUSY_SAID)
+        try:
+            with opener() as c:
+                yield c
+        finally:
+            if lock is not None:
+                lock.release()
+
+
+for _name in TENANT_FIRST:
+    setattr(CustomerStore, _name, _one_tenant(_name))
+for _name in INSTALLATION + COPY_OWN + DIRECTORY_SIDE:
+    setattr(CustomerStore, _name, _refused_here(_name, ELSEWHERE_INSTALLATION))
+
+
+class Directory(Store):
+    """Decision 2: the installation's directory - its customers (where each one's store is, its form and state), the
+    provider's operators, their sessions and codes, the installation's own record and time, the customers' first
+    administrators' codes by their digests, the sign-in counts (digests of names made with the installation's key) and
+    the lines owed to a customer's record. No customer's data."""
+
+    def __init__(self, engine, version, read_only=False, copying=False):
+        super().__init__(engine, version)
+        self._read_only, self._copying = read_only, copying
+        self.count_key = secrets.token_bytes(COUNT_KEY_BYTES)   # ruled, D: replaced by the installation's (counting)
+
+    @property
+    def read_only(self):
+        return self._read_only
+
+    @property
+    def copying(self):
+        return self._copying
+
+    def _write(self):
+        if self._read_only:
+            raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
+        return self._engine.begin()
+
+    @staticmethod
+    def _lock_installation(c):
+        """Decision 5: the directory's lock is its form's one row, written unchanged."""
+        c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1).values(version=DIRECTORY.c.version))
+
+    def _attempt_keys(self, source, organisation, name, api=False):
+        """Ruled, D: the digest of the organisation and the name typed made with the installation's key (HMAC-SHA-256),
+        so that the directory's bytes alone tell no name; the source's as before."""
+        keys = Store._attempt_keys(source, organisation, name, api)
+        side = "api " if api else ""
+        said = (side + "account\0" + json.dumps([organisation, name], ensure_ascii=True)).encode("utf-8")
+        keys["account"] = hmac.new(self.count_key, said, hashlib.sha256).hexdigest()
+        return keys
+
+    # the customers
+
+    @staticmethod
+    def _customer(row):
+        return {"tenant": row.tenant, "name": row.name, "suffix": row.suffix, "store": row.store, "form": row.form,
+                "state": row.state, "made": row.made}
+
+    @_guarded
+    def customer_rows(self, after=None, limit=BATCH):
+        """The customers in the order of their ids, after the id given, at most limit."""
+        _limit(limit)
+        where = [CUSTOMERS.c.tenant > _tenant(after)] if after is not None else []
+        with self._read() as c:
+            return [self._customer(r) for r in c.execute(select(CUSTOMERS).where(*where).order_by(CUSTOMERS.c.tenant)
+                                                         .limit(limit))]
+
+    @_guarded
+    def customer_row(self, tenant):
+        _tenant(tenant)
+        with self._read() as c:
+            row = c.execute(select(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant)).first()
+        return self._customer(row) if row is not None else None
+
+    @staticmethod
+    def _suffix_free(c, tenant, name, suffix):
+        """The suffix a new customer takes (suffix_of where none is said, a number added where held), or StoreError
+        where its id, its name or the suffix said is held."""
+        if c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.tenant == tenant)).first() is not None:
+            raise StoreError("a tenant of that id is held already; nothing was changed")
+        if c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.key == name_key(name))).first() is not None:
+            raise StoreError("a tenant of that name is held already; nothing was changed")
+        held = lambda s: c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.suffix == s)).first() is not None
+        if suffix is not None:
+            if held(suffix):
+                raise StoreError("a tenant of that suffix is held already; nothing was changed")
+            return suffix
+        base = suffix_of(name)
+        suffix, n = base, 1
+        while held(suffix):
+            n += 1
+            suffix = "%s-%d" % (base[:28].strip("-"), n)
+        return suffix
+
+    @_guarded
+    def customer_free(self, tenant, name, suffix):
+        """Decision 5, before a customer's store is made: the suffix it would take, or StoreError where held."""
+        _tenant(tenant), _text(name, NAME, "name"), _suffix(suffix)
+        with self._read() as c:
+            return self._suffix_free(c, tenant, name, suffix)
+
+    @_written
+    def customer_put(self, tenant, name, suffix, where, at, code=None, ends=None, first=None):
+        """Decision 5, adding a customer: its row (serving, of this form), and where code is given the digest of its
+        first administrator's code (first: the installation's own, ADR-0003; else a customer's, good until ends)."""
+        _tenant(tenant), _text(name, NAME, "name"), _time(at, "at"), _suffix(suffix)
+        if not isinstance(where, str) or not where:
+            raise StoreError("where: its store's place")
+        with self._write() as c:
+            self._lock_installation(c)
+            if code is not None and first and c.execute(select(FIRST_RUN.c.tenant).where(FIRST_RUN.c.first == 1)
+                                                        .limit(1)).first() is not None:
+                raise StoreError("the installation's first-run code is kept already; nothing was changed")
+            if self._suffix_free(c, tenant, name, suffix) != suffix:
+                raise StoreError("a tenant of that suffix is held already; nothing was changed")
+            c.execute(insert(CUSTOMERS).values(tenant=tenant, key=name_key(name), name=name, suffix=suffix, store=where,
+                                               form=VERSION, state=SERVING, made=at))
+            if code is not None:
+                c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None,
+                                                   first=1 if first else 0, ends=ends))
+        return suffix
+
+    @_written
+    def customer_form(self, tenant, form):
+        """Decision 2: its store's form as last read."""
+        _tenant(tenant)
+        with self._write() as c:
+            self._lock_installation(c)
+            c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant).values(form=form))
+
+    @_guarded
+    def tenant_signing(self, suffix=None):
+        if suffix is not None and (not isinstance(suffix, str) or not SUFFIX.match(suffix)):
+            suffix = PROVIDER_SUFFIX   # held by no tenant: the same one read, answered None
+        with self._read() as c:
+            if suffix is None:
+                rows = list(c.execute(select(CUSTOMERS.c.tenant).order_by(CUSTOMERS.c.tenant).limit(2)).scalars())
+                return rows[0] if len(rows) == 1 else None
+            return c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.suffix == suffix)).scalar()
+
+    @_guarded
+    def tenant_named(self, name):
+        try:
+            _text(name, NAME, "name")
+        except StoreError:
+            return None
+        with self._read() as c:
+            return c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.key == name_key(name))).scalar()
+
+    @_guarded
+    def directory(self, after=None, limit=BATCH, search=None):
+        _limit(limit)
+        where = _by_name(CUSTOMERS, [], after)
+        if search is not None:
+            text = _text(search, NAME, "search").lower()
+            where.append(or_(func.lower(CUSTOMERS.c.name).contains(text, autoescape=True),
+                             CUSTOMERS.c.suffix.contains(text, autoescape=True)))
+        with self._read() as c:
+            rows = c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.name, CUSTOMERS.c.suffix).where(*where)
+                             .order_by(CUSTOMERS.c.name, CUSTOMERS.c.key).limit(limit))
+            return [dict(row._mapping) for row in rows]
+
+    # the first administrators' codes (decision 2: TENANT.CODE, found from the tenant first)
+
+    @_guarded
+    def first_run_open(self, code=None, at=None, tenant=None):
+        if code is None:
+            with self._read() as c:
+                return c.execute(select(FIRST_RUN.c.tenant).where(FIRST_RUN.c.used.is_(None), FIRST_RUN.c.first == 1)
+                                 .limit(1)).first() is not None
+        _hex(code, "code")
+        if at is not None:
+            _time(at, "at")
+        if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
+            return False
+        with self._read() as c:
+            row = c.execute(select(FIRST_RUN.c.digest).where(FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.digest == code,
+                                                             *_open_code(at))).first()
+        return row is not None and hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii"))
+
+    @_written
+    def code_take(self, tenant, code, at):
+        """Decision 5, a first administrator by code: the code voided first, in the directory alone. Returns {name,
+        suffix} of its customer; any other case is one refusal, which says nothing of why."""
+        refused = StoreError("no first run is open with that code; nothing was changed")
+        _hex(code, "code"), _time(at, "at")
+        if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
+            raise refused
+        with self._write() as c:
+            self._lock_installation(c)
+            row = c.execute(select(FIRST_RUN.c.digest).where(FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.digest == code,
+                                                             *_open_code(at))).first()
+            if row is None or not hmac.compare_digest(row.digest.encode("ascii"), code.encode("ascii")):
+                raise refused
+            done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.used.is_(None))
+                             .values(used=at))
+            held = c.execute(select(CUSTOMERS.c.name, CUSTOMERS.c.suffix).where(CUSTOMERS.c.tenant == tenant)).first()
+            if done.rowcount != 1 or held is None:
+                raise refused
+        return {"name": held.name, "suffix": held.suffix}
+
+    @_written
+    def code_put(self, tenant, code, at, ends):
+        """Decision 5, a code made: after its line in the customer's record, the code - refused where its first
+        administrator was made."""
+        _tenant(tenant), _hex(code, "code"), _time(at, "at"), _time(ends, "ends")
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.tenant == tenant)).first() is None:
+                raise Unknown("no such tenant")
+            row = c.execute(select(FIRST_RUN.c.used).where(FIRST_RUN.c.tenant == tenant)).first()
+            if row is not None and row.used is not None:
+                raise StoreError("its first administrator was made; nothing was changed")
+            c.execute(delete(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant))
+            c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None, first=0, ends=ends))
+
+    @_written
+    def code_withdraw(self, tenant, at, who, what):
+        """Decision 5, a code withdrawn: voided first, with the line owed to its customer's record in the same write.
+        Returns the owed line's number; Unknown where the tenant holds no open code."""
+        _tenant(tenant), _time(at, "at"), _text(who, NAME, "who")
+        with self._write() as c:
+            self._lock_installation(c)
+            done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.used.is_(None),
+                                                     FIRST_RUN.c.withdrawn.is_(None)).values(withdrawn=at))
+            if done.rowcount != 1:
+                raise Unknown("no open code of this tenant")
+            return self._owe(c, tenant, who, what, at)
+
+    # the lines owed (decision 5)
+
+    @staticmethod
+    def _owe(c, tenant, who, what, at):
+        top = c.execute(select(func.max(OWED.c.n))).scalar() or 0
+        c.execute(insert(OWED).values(n=top + 1, tenant=tenant, at=at, who=who, what=what))
+        return top + 1
+
+    @_guarded
+    def owed(self, limit=BATCH, tenant=None):
+        """Decision 5: the lines owed to customers' records, oldest first - [{n, tenant, at, who, what}]."""
+        _limit(limit)
+        where = [OWED.c.tenant == _tenant(tenant)] if tenant is not None else []
+        with self._read() as c:
+            return [dict(r._mapping) for r in c.execute(select(OWED).where(*where).order_by(OWED.c.n).limit(limit))]
+
+    @_guarded
+    def owed_row(self, n):
+        """Decision 5: the owed line of that number, or None."""
+        _seq(n, "n")
+        with self._read() as c:
+            row = c.execute(select(OWED).where(OWED.c.n == n)).first()
+        return dict(row._mapping) if row is not None else None
+
+    @_written
+    def owed_paid(self, n):
+        """Decision 5: an owed line, written in its customer's record, taken away. Returns whether it was there."""
+        _seq(n, "n")
+        with self._write() as c:
+            self._lock_installation(c)
+            return c.execute(delete(OWED).where(OWED.c.n == n)).rowcount == 1
+
+    # an operator's entries and leavings (ADR-0008 C-2, decision 5: never one transaction across two stores)
+
+    @_written
+    def unbind(self, digest, at, who, whats, end=False, lapsed=None):
+        """Decision 5, leaving: the binding taken away first (end: the session ended), with the leaving's line owed to
+        the customer's record in the same write. Returns {tenant, role, owed}, None (in no customer), or False (lapsed
+        is given and the session is not lapsed: nothing written)."""
+        _hex(digest, "digest"), _time(at, "at"), _text(who, NAME, "who")
+        if lapsed is not None:
+            used_before, made_before = lapsed
+            _time(used_before, "used_before"), _time(made_before, "made_before")
+        s = OPERATOR_SESSIONS
+        with self._write() as c:
+            self._lock_installation(c)
+            row = c.execute(select(s.c.tenant, s.c.role, s.c.used, s.c.made).where(s.c.digest == digest)).first()
+            if lapsed is not None and (row is None or not (row.used < used_before or row.made < made_before)):
+                return False
+            left = None
+            if row is not None and row.tenant is not None:
+                left = {"tenant": row.tenant, "role": row.role,
+                        "owed": self._owe(c, row.tenant, who, whats[row.role], at)}
+            if end:
+                c.execute(delete(s).where(s.c.digest == digest))
+            elif left is not None:
+                c.execute(update(s).where(s.c.digest == digest).values(tenant=None, role=None, reason=None))
+        return left
+
+    @_guarded
+    def confirmed(self, digest, operator):
+        """Whether the session of that digest is the operator's, confirmed."""
+        _hex(digest, "digest"), _text(operator, NAME, "operator")
+        s = OPERATOR_SESSIONS
+        with self._read() as c:
+            return c.execute(select(s.c.digest).where(s.c.digest == digest, s.c.operator_key == name_key(operator),
+                                                      s.c.pending == 0)).first() is not None
+
+    @_written
+    def bind(self, digest, operator, tenant, role, reason):
+        """Decision 5, entering: after the entry's line in the customer's record, the binding. False where the
+        session is not the operator's confirmed one now (the line is written: said too much, never too little)."""
+        _hex(digest, "digest"), _text(operator, NAME, "operator"), _tenant(tenant)
+        s = OPERATOR_SESSIONS
+        with self._write() as c:
+            self._lock_installation(c)
+            done = c.execute(update(s).where(s.c.digest == digest, s.c.operator_key == name_key(operator),
+                                             s.c.pending == 0).values(tenant=tenant, role=role, reason=reason))
+            return done.rowcount == 1
+
+
+for _name in TENANT_FIRST:
+    setattr(Directory, _name, _refused_here(_name, ELSEWHERE_DIRECTORY))
+for _name in ("provider_tenants", "timer_tenants", "tenant_add", "customer_add", "first_run_take", "operator_leave",
+              "operator_enter_one", "customer_code_make", "customer_code_withdraw"):
+    setattr(Directory, _name, _refused_here(_name, "asked of the installation (store.Stores), not of its directory alone"))
+
+
+def stores_folder(path):
+    """Decision 1: the folder of the customers' stores beside a SQLite directory at path - stores/ beside the
+    installer's raqib2.db, <its file's name>.stores/ beside any other (so that two directories in one folder, a copy's
+    and its source's, never share one)."""
+    name = os.path.basename(path)
+    if name.endswith(SPLIT_SUFFIX):   # a split's directory being made takes the folder of the name it will take
+        name = name[:-len(SPLIT_SUFFIX)]
+    folder = STORES_FOLDER if name == STORE_FILE else name + "." + STORES_FOLDER
+    return os.path.join(os.path.dirname(os.path.abspath(path)), folder)
+
+
+SPLIT_SUFFIX = ".split-new"   # decision 4: on SQLite the split's directory beside the old store, until it agrees
+
+
+def _held(engine):
+    """Decision 9: what a database holds - "directory", "single" (every organisation in one store, held before the
+    split), "customer" (one customer's store), "empty", or StoreError (another's tables, or ours without a form)."""
+    names = set(inspect(engine).get_table_names())
+    if DIRECTORY.name in names:
+        return "directory"
+    if SCHEMA.name in names:
+        return "single" if FIRST_RUN.name in names else "customer"
+    if names & ({t.name for t in metadata.sorted_tables} | set(DIRECTORY_TABLES)):
+        raise StoreError("the database holds tables of the store but no schema version")
+    if names:
+        raise StoreError("the database holds another's tables, and no store")
+    return "empty"
+
+
+def _directory_form(engine, marks=()):
+    """The directory's form, read alone: refused where marked (but by a mark in marks), or newer than this code."""
+    with engine.connect() as c:
+        rows = list(c.execute(select(DIRECTORY.c.version, DIRECTORY.c.mark)))
+    if len(rows) != 1:
+        raise StoreError("the directory's form table holds %d rows, not one" % len(rows))
+    version, mark = rows[0]
+    if mark is not None and mark not in marks:
+        raise StoreError("the directory is marked as %s, and what marked it did not end: refused (%s)" % (
+            mark, "run raqib2 server split-store again" if mark == SPLIT_MARK else "copy again into an empty database"))
+    if version > DIRECTORY_VERSION:
+        raise StoreError("the directory is of the form %d, newer than this code knows (%d): refused" % (
+            version, DIRECTORY_VERSION))
+    if version < DIRECTORY_VERSION:
+        raise Older("the directory is of the form %d, older than this number's (%d): nothing was changed. It is moved "
+                    "forward by `%s` alone" % (version, DIRECTORY_VERSION, MOVE_COMMAND))
+    missing = set(DIRECTORY_TABLES) - set(inspect(engine).get_table_names())
+    if missing:
+        raise StoreError("the directory is of the form %d but %d of its tables are not there" % (version, len(missing)))
+    return version
+
+
+def _directory_made(engine, mark=None):
+    with engine.begin() as c:
+        directory_metadata.create_all(c)
+        c.execute(insert(DIRECTORY).values(one=1, version=DIRECTORY_VERSION, mark=mark))
+    return DIRECTORY_VERSION
+
+
+def _customer_form(engine, tenant, marks=()):
+    """Decision 1: one customer's store at this form, holding that tenant's row and no other's."""
+    held = _held(engine)
+    if held == "empty":
+        raise Empty("the database holds no store")
+    if held != "customer":
+        raise StoreError("the database holds no customer's store")
+    names = set(inspect(engine).get_table_names())
+    with engine.connect() as c:
+        rows = list(c.execute(select(SCHEMA.c.version, SCHEMA.c.copying)))
+        tenants = list(c.execute(select(TENANTS.c.tenant).limit(2)).scalars()) if TENANTS.name in names else []
+    if len(rows) != 1:
+        raise StoreError("the schema's version table holds %d rows, not one" % len(rows))
+    version, mark = rows[0]
+    if mark is not None and mark not in marks:
+        raise Marked("the store is marked as %s: refused" % mark)
+    if version > VERSION:
+        raise StoreError("the schema is version %d, newer than this store knows (%d): refused" % (version, VERSION))
+    if version < VERSION:
+        raise Older("the store is of the form %d, older than this number's (%d): nothing was changed. It is moved "
+                    "forward by `%s` alone" % (version, VERSION, MOVE_COMMAND))
+    missing = {t.name for t in metadata.sorted_tables} - names
+    if missing:
+        raise StoreError("the schema is version %d but %d of the store's tables are not there" % (version, len(missing)))
+    if tenants != [tenant]:
+        raise Another("the store holds no row of this customer's own, or another's")
+    return version
+
+
+class Marked(StoreError):
+    """A customer's store marked as being made, copied or split, and not ended."""
+
+
+class Another(StoreError):
+    """A customer's store that holds another tenant's row, or none."""
+
+
+def _customer_open(url, tenant, read_only=False, copying=False, bound=None, marks=()):
+    """Decision 1: the customer's store at url, of its one tenant; a SQLite file that is not there is not made."""
+    _held_file(url)
+    engine = _engine(url, customer=True)
+    try:
+        version = _guard(lambda: _customer_form(engine, tenant, marks))
+    except BaseException:
+        engine.dispose()
+        raise
+    return CustomerStore(engine, version, tenant, read_only=read_only, copying=copying, bound=bound)
+
+
+def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=None):
+    """Decision 5: a customer's store made in an empty database, marked (MADE_MARK; a copy's or a split's mark), its
+    one tenant row in it where name is given (a copy puts it as it was held)."""
+    engine = _engine(url, customer=True)
+    try:
+        def work():
+            if inspect(engine).get_table_names():
+                raise StoreError("the database given for the customer's store is not empty: nothing was written")
+            with engine.begin() as c:
+                metadata.create_all(c)
+                c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=mark))
+                if name is not None:
+                    c.execute(insert(TENANTS).values(tenant=tenant, key=name_key(name), name=name, made=at,
+                                                     suffix=suffix, factor=0))
+        _guard(work)
+    except BaseException:
+        engine.dispose()
+        raise
+    return CustomerStore(engine, VERSION, tenant, copying=copying, bound=bound)
+
+
+def _unmarked(s):
+    """Decision 5: the mark taken off a customer's store, last."""
+    def work():
+        with s._engine.begin() as c:
+            c.execute(update(SCHEMA).where(SCHEMA.c.one == 1).values(copying=None))
+    _guard(work)
+    s._copying = False
+
+
+def _nobody():
+    """A store of no tenant, in memory: a tenant the directory does not name is answered as the store held before
+    answered it - nothing found, every write refused (Unknown) - by the same calls."""
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    with engine.begin() as c:
+        metadata.create_all(c)
+        c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=None))
+    return CustomerStore(engine, VERSION, None, read_only=True, nobody=True)
+
+
+def _why(exc):
+    """Decision 4: why a customer's store is not served, in one word of WHY."""
+    if isinstance(exc, Empty):
+        return "missing"
+    if isinstance(exc, Older):
+        return "older"
+    if isinstance(exc, Marked):
+        return "marked"
+    if isinstance(exc, Another):
+        return "another"
+    return "unreadable"
+
+
+def _routed(name):
+    method = getattr(Store, name)
+
+    @functools.wraps(method)
+    def routed(self, *args, **kwargs):
+        tenant = args[0] if args else kwargs.get("tenant")
+        return getattr(self._store_of(tenant), name)(*args, **kwargs)
+    return routed
+
+
+def _directory_said(name):
+    method = getattr(Directory, name, None) or getattr(Store, name)
+
+    @functools.wraps(method)
+    def said(self, *args, **kwargs):
+        return getattr(self._directory, name)(*args, **kwargs)
+    return said
+
+
+ROUTER_DIRECTORY = ("provider", "provider_add", "provider_take", "operator", "operator_add", "operators",
+                    "operator_session_add", "operator_session", "operator_session_used", "operator_session_end",
+                    "operator_enter", "operator_entries", "operator_sessions_lapsed", "copy_entered", "operator_remove",
+                    "operator_factor_off", "operator_factor_pending_clear", "operator_code_add", "operator_code_open",
+                    "operator_code_take", "operator_codes", "operator_code_withdraw", "installation_record_add",
+                    "installation_record", "installation_record_check", "installation_record_reading",
+                    "operator_factor_begin", "operator_factor_confirm", "operator_factor_use", "provider_time",
+                    "provider_time_set", "copy_own_rows", "copy_own_put", "attempt", "attempt_passed",
+                    "customer_code", "tenant_named", "tenant_signing", "directory", "first_run_open", "owed")
+
+
+class Stores:
+    """ADR-0023 decision 1: the installation - its directory, and one store for each customer, found by the directory
+    and opened on first use. Every call of a tenant goes to that tenant's own store (TENANT_FIRST), every call of the
+    installation's to the directory, and no transaction spans two (decision 5). A tenant the directory does not name is
+    answered by a store of no tenant (nothing found, nothing written); a customer whose store is not served by NotServed,
+    and no other waits for it (decision 4, E). Open engines are bounded (OPEN_MOST, the least used closed first; IDLE_MOST
+    unused, closed at the timer's sweep), and on a server of the database's own every customer's connection at once
+    (CONNECTIONS_MOST). made(tenant, suffix): the URL of an empty database for a new customer, where the directory is
+    not SQLite (the machine's, named by a command: ruled, B)."""
+
+    def __init__(self, directory, url, made=None):
+        self._directory = directory
+        self._url, self._made = url, made
+        self.kind, self.version = directory.kind, VERSION   # every customer's store is of this form, or not served
+        self.directory_version = directory.version
+        parsed = _url(url)
+        self._file = (os.path.abspath(parsed.database) if self.kind == "sqlite" and
+                      parsed.database not in (None, "", ":memory:") else None)
+        self._folder = os.path.dirname(self._file) if self._file is not None else None
+        self._lock = threading.RLock()
+        self._open = collections.OrderedDict()   # tenant -> its CustomerStore, the least used first
+        self._used = {}                          # tenant -> the millisecond of the sweep it was last used at
+        self._at = 0                             # the last sweep's millisecond (the timer's; no clock is read here)
+        self._rows = {}                          # tenant -> its directory row, as read
+        self._unserved = {}                      # tenant -> the word of WHY its store is not served
+        self._nobody = None
+        self._bound = threading.BoundedSemaphore(CONNECTIONS_MOST) if self.kind != "sqlite" else None
+        after = None
+        while True:   # decision 4, E: each customer's store looked at once at the opening; one not served is said
+            rows = directory.customer_rows(after=after, limit=min(BATCH, BATCH_MOST))
+            for row in rows:
+                self._rows[row["tenant"]] = row
+                try:
+                    self._store_of(row["tenant"])
+                except NotServed:
+                    pass
+            if len(rows) < min(BATCH, BATCH_MOST):
+                break
+            after = rows[-1]["tenant"]
+
+    @property
+    def read_only(self):
+        return self._directory.read_only
+
+    @property
+    def copying(self):
+        return self._directory.copying
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def close(self):
+        """Let go of every database's connections; reads and writes nothing."""
+        with self._lock:
+            opened, self._open = list(self._open.values()), collections.OrderedDict()
+            nobody, self._nobody = self._nobody, None
+        for s in opened + ([nobody] if nobody is not None else []):
+            s.close()
+        self._directory.close()
+
+    # the route
+
+    def where(self, row):
+        """Decision 1: the URL of a customer's store, from its directory row - on SQLite a path under the directory's
+        own folder."""
+        if self.kind == "sqlite":
+            if self._folder is None:
+                raise StoreError("a directory in memory has no folder for its customers' stores")
+            return "sqlite:///" + os.path.join(self._folder, *row["store"].split("/"))
+        return row["store"]
+
+    def _store_of(self, tenant):
+        _tenant(tenant)
+        with self._lock:
+            held = self._open.get(tenant)
+            if held is not None:
+                self._open.move_to_end(tenant)
+                self._used[tenant] = self._at
+                return held
+            if tenant in self._unserved:
+                raise NotServed("the customer is not served: %s (ADR-0023 decision 4); its calls are answered busy until "
+                                "it is" % WHY[self._unserved[tenant]])
+            row = self._rows.get(tenant)
+        if row is None:
+            row = self._directory.customer_row(tenant)   # one read: a customer added at the machine since
+            if row is None:
+                return self._nobody_store()
+            with self._lock:
+                self._rows[tenant] = row
+        if row["state"] != SERVING:
+            with self._lock:
+                self._unserved[tenant] = row["state"]
+            raise NotServed("the customer is not served: %s (ADR-0023 decision 4)" % WHY.get(row["state"], row["state"]))
+        try:
+            s = _customer_open(self.where(row), tenant, read_only=self.read_only, copying=self.copying,
+                               bound=self._bound, marks=(MARK, SPLIT_MARK) if self.copying else ())
+        except StoreError as exc:
+            with self._lock:
+                self._unserved[tenant] = _why(exc)
+            raise NotServed("the customer is not served: %s (ADR-0023 decision 4); its calls are answered busy until "
+                            "it is" % WHY[_why(exc)]) from None
+        return self._kept(tenant, s)
+
+    def _kept(self, tenant, s):
+        with self._lock:
+            if tenant in self._open:   # another thread opened it first: one engine each customer
+                s.close()
+                return self._open[tenant]
+            self._open[tenant] = s
+            self._used[tenant] = self._at
+            gone = []
+            while len(self._open) > OPEN_MOST:
+                old, held = self._open.popitem(last=False)
+                self._used.pop(old, None)
+                gone.append(held)
+        for held in gone:
+            held.close()
+        return s
+
+    def _nobody_store(self):
+        with self._lock:
+            if self._nobody is None:
+                self._nobody = _nobody()
+            return self._nobody
+
+    # decision 4, 5: what the timer and the master page ask of the installation
+
+    def sweep(self, at):
+        """Decision 5, the timer's: the time now (no clock is read here); every engine unused for IDLE_MOST closed.
+        Returns how many were closed."""
+        now_ = millis(at)
+        with self._lock:
+            self._at = now_
+            idle = [t for t, used in self._used.items() if used < now_ - IDLE_MOST * 1000 and t in self._open]
+            gone = [self._open.pop(t) for t in idle]
+            for t in idle:
+                self._used.pop(t, None)
+        for s in gone:
+            s.close()
+        return len(gone)
+
+    def opened(self):
+        """Decision 5: how many customers' engines are open now."""
+        with self._lock:
+            return len(self._open)
+
+    def not_served(self):
+        """Decision 4, E: {tenant: the word of WHY} of every customer whose store is not served now."""
+        with self._lock:
+            return dict(self._unserved)
+
+    def served(self, tenant):
+        """Decision 4: None where the customer's store is served (or not yet opened), else the words of why not."""
+        with self._lock:
+            why = self._unserved.get(tenant)
+        return WHY.get(why, why) if why is not None else None
+
+    def recheck(self):
+        """Decision 4: each customer not served looked at again; returns the tenants served again."""
+        again = []
+        for tenant in sorted(self.not_served()):
+            row = self._directory.customer_row(tenant)
+            with self._lock:
+                self._unserved.pop(tenant, None)
+                if row is not None:
+                    self._rows[tenant] = row
+            try:
+                self._store_of(tenant)
+            except NotServed:
+                continue
+            again.append(tenant)
+        return again
+
+    def customer(self, tenant):
+        """Decision 2: the directory's row of a customer - {tenant, name, suffix, state} - or None; nothing of its
+        store."""
+        row = self._directory.customer_row(tenant)
+        return {k: row[k] for k in ("tenant", "name", "suffix", "state")} if row is not None else None
+
+    def counting(self, key):
+        """Ruled, D: the installation's key the sign-in counts' digests of names are made with."""
+        if not isinstance(key, bytes) or len(key) < COUNT_KEY_BYTES:
+            raise StoreError("the counts' key: %d bytes at least" % COUNT_KEY_BYTES)
+        self._directory.count_key = key
+
+    # the installation's own, across the directory
+
+    def provider_tenants(self):
+        """The provider's own list of tenants: every customer the directory names, by id."""
+        out, after = [], None
+        while True:
+            rows = self._directory.customer_rows(after=after, limit=min(BATCH, BATCH_MOST))
+            out += [r["tenant"] for r in rows]
+            if len(rows) < min(BATCH, BATCH_MOST):
+                return out
+            after = rows[-1]["tenant"]
+
+    def timer_tenants(self, after=None, limit=BATCH):
+        """ADR-0004 decision 5: the timer's walk - the customers served, by id, after the id given, at most limit
+        (decision 4: a customer not served is not walked; its absence is written when it is served again)."""
+        _limit(limit)
+        out = []
+        while True:
+            rows = self._directory.customer_rows(after=after, limit=limit)
+            for row in rows:
+                with self._lock:
+                    if row["state"] == SERVING and row["tenant"] not in self._unserved:
+                        out.append(row["tenant"])
+            if len(out) >= limit or len(rows) < limit:
+                return out[:limit]
+            after = rows[-1]["tenant"]
+
+    def _place(self, tenant, suffix, where):
+        """Decision 1: (the URL of a new customer's store, what the directory keeps of it): on SQLite a file in a
+        folder of its own under the directory's folder; else a database made beforehand, named (ruled, B)."""
+        if self.kind == "sqlite":
+            if where is not None:
+                raise StoreError("on SQLite a customer's store is made in its own folder beside the directory")
+            if self._folder is None:
+                raise StoreError("a directory in memory has no folder for its customers' stores")
+            base = stores_folder(self._file)
+            folder = os.path.join(base, tenant)
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            os.chmod(folder, 0o700)
+            if os.path.exists(os.path.join(folder, STORE_FILE)):
+                raise StoreError("a store is there already for that id; nothing was written")
+            relative = "%s/%s/%s" % (os.path.basename(base), tenant, STORE_FILE)
+            return "sqlite:///" + os.path.join(folder, STORE_FILE), relative
+        made = self._made or TESTS_MADE
+        if where is None and made is not None:
+            where = made(tenant, suffix)
+        if where is None:
+            raise NeedsDatabase("a customer's database on a server of the database's own is made beforehand at the "
+                             "machine and named by `raqib2 server customer-add --stores-file` (ADR-0023, ruled B); "
+                             "nothing was made")
+        _url(where)
+        return where, where
+
+    def _customer_add(self, tenant, name, at, suffix, code, ends, first, where):
+        _tenant(tenant), _text(name, NAME, "name"), _time(at, "at"), _suffix(suffix)
+        if code is not None:
+            _hex(code, "code")
+        self._writable()
+        suffix = self._directory.customer_free(tenant, name, suffix)   # judged before anything is made
+        url, kept = self._place(tenant, suffix, where)
+        mark = self._directory_mark() if self.copying else MADE_MARK   # a copy's target: its stores keep its mark
+        made = _customer_made(url, tenant, name, suffix, at, mark, copying=self.copying,
+                              bound=self._bound)   # 1: made and marked
+        try:
+            self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first)   # 2
+            if not self.copying:
+                _unmarked(made)   # 3: the mark taken off last
+        except BaseException:
+            made.close()   # a marked store no directory names, or named and marked: never opened (stores --check)
+            raise
+        with self._lock:
+            self._rows.pop(tenant, None)
+        self._kept(tenant, made)
+        return suffix
+
+    def tenant_add(self, tenant, name, at, code=None, suffix=None, where=None):
+        """Decision 5, adding a customer: its store made and marked "being made", its tenant row in it; then the
+        directory's row (code: the digest of the installation's first-run code beside it); then the mark taken off.
+        where: the URL of a database made beforehand for it (not SQLite)."""
+        return self._customer_add(tenant, name, at, suffix, code, None, code is not None, where) and None
+
+    def customer_add(self, tenant, name, suffix, at, code, ends, where=None):
+        """ADR-0008 decision 4 and ADR-0023 decision 5: a new customer, as tenant_add, with the digest of its first
+        administrator's code, good until ends. Returns its suffix."""
+        _hex(code, "code"), _time(ends, "ends")
+        return self._customer_add(tenant, name, at, suffix, code, ends, False, where)
+
+    def first_run_take(self, code, admin, kdf, salt, digest, at, entry, tenant=None):
+        """Decision 5, a first administrator by code (TENANT.CODE): the code voided in the directory first; then the
+        account and its line in the customer's store. A failure between leaves no account and a void code. Returns
+        {tenant, name, suffix}; any other case is one refusal."""
+        self._writable()
+        _hex(code, "code"), _text(admin, NAME, "admin"), _secret(kdf, salt, digest), _time(at, "at")
+        who, what = _entry(entry)
+        got = self._directory.code_take(tenant, code, at)
+        self._store_of(tenant).account_add(tenant, admin, ROLES[0], kdf, salt, digest, at, (who, what))
+        return {"tenant": tenant, "name": got["name"], "suffix": got["suffix"]}
+
+    def _pay(self, n):
+        """Decision 5: an owed line written in its customer's record, then taken away; False where it could not be
+        written now (it waits for the timer's next pass)."""
+        row = self._directory.owed_row(n) if n is not None else None
+        if row is None:
+            return False
+        try:
+            self._store_of(row["tenant"]).record_add(row["tenant"], row["who"], row["what"], row["at"])
+        except StoreError:
+            return False
+        self._directory.owed_paid(n)
+        return True
+
+    def owed_write(self):
+        """Decision 5, the timer's: every line owed to a customer's record written there, then taken away. Returns
+        how many were written."""
+        self._writable()
+        paid = 0
+        for row in self._directory.owed(limit=min(BATCH, BATCH_MOST)):
+            try:
+                self._store_of(row["tenant"]).record_add(row["tenant"], row["who"], row["what"], row["at"])
+            except StoreError:
+                continue
+            self._directory.owed_paid(row["n"])
+            paid += 1
+        return paid
+
+    def operator_leave(self, digest, at, who, whats, end=False, lapsed=None):
+        """ADR-0008 C-2, decision 5: leaving - the binding taken away in the directory first, with an owed line in the
+        same write; then the line in the customer's record, and the owed line taken away. A failure between leaves an
+        owed line, written by the timer's next pass; never a binding without its line. Returns {tenant, role}, None
+        or False, as before."""
+        self._writable()
+        left = self._directory.unbind(digest, at, who, whats, end=end, lapsed=lapsed)
+        if not left:
+            return left
+        self._pay(left.pop("owed"))
+        return left
+
+    def operator_enter_one(self, digest, operator, tenant, role, reason, at, who, entered, whats):
+        """ADR-0008 C-2, decision 5: every entry of the operator left first, each its own leaving; then the entry's line
+        in the customer's record; then the binding in the directory. A customer's store that cannot be written refuses
+        the entry (StoreError); a binding refused after the line leaves a line with no entry - said too much, never too
+        little. False where the session is not the operator's confirmed one."""
+        self._writable()
+        _hex(digest, "digest"), _text(operator, NAME, "operator"), _tenant(tenant), _time(at, "at")
+        _text(who, NAME, "who")
+        if role not in ("auditor", "administrator"):
+            raise StoreError("role: auditor or administrator")
+        if reason is not None:
+            _text(reason, REASON, "reason")
+        if not self._directory.confirmed(digest, operator):
+            return False
+        for row in self._directory.operator_entries(operator):
+            self.operator_leave(row["digest"], at, who, whats)
+        self._store_of(tenant).record_add(tenant, who, entered, at)
+        return self._directory.bind(digest, operator, tenant, role, reason)
+
+    def customer_code_make(self, tenant, code, at, ends, entry):
+        """A-6, decision 5: another code for the tenant's first administrator - the line in its record first, then the
+        code; refused where its first administrator was made or it holds accounts."""
+        self._writable()
+        _tenant(tenant), _hex(code, "code"), _time(at, "at"), _time(ends, "ends")
+        who, what = _entry(entry)
+        held = self._directory.customer_code(tenant)
+        if held is not None and held["used"] is not None:
+            raise StoreError("its first administrator was made; nothing was changed")
+        s = self._store_of(tenant)
+        if s.accounts(tenant, limit=1):
+            raise StoreError("it holds accounts; nothing was changed")
+        s.record_add(tenant, who, what, at)
+        self._directory.code_put(tenant, code, at, ends)
+
+    def customer_code_withdraw(self, tenant, at, entry):
+        """A-6, decision 5: the open code voided first, with an owed line; then the line; then the owed line away."""
+        self._writable()
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        self._pay(self._directory.code_withdraw(tenant, at, who, what))
+
+    # the copy's (decision 4: one tenant's walk)
+
+    def copy_put(self, tenant, table, rows, whole=False):
+        """The copy's and the split's: a tenant's row of TENANTS makes its store (marked as the directory is) and its
+        directory row; every other row goes to that store."""
+        if not self.copying:
+            raise StoreError("rows are put as they were only into a store opened empty for a copy")
+        if table != "tenants":
+            own = self._store_of(tenant)
+            return own.copy_put(tenant, table, rows, whole=True) if whole else own.copy_put(tenant, table, rows)
+        _tenant(tenant)
+        rows = list(rows)
+        if any(not isinstance(row, dict) or row.get("tenant") != tenant for row in rows):
+            raise StoreError("a row of another tenant was given; nothing was put")
+        if len(rows) != 1:
+            raise StoreError("a tenant is put once; nothing was put")
+        row = rows[0]
+        with self._lock:
+            if tenant in self._rows or tenant in self._open:
+                raise StoreError("a tenant is put once; nothing was put")
+        url, kept = self._place(tenant, row.get("suffix"), None)
+        mark = self._directory_mark()
+        s = _customer_made(url, tenant, None, None, None, mark, copying=True, bound=self._bound)
+        try:
+            put = s.copy_put(tenant, "tenants", rows, whole=True) if whole else s.copy_put(tenant, "tenants", rows)
+            self._directory.customer_put(tenant, row["name"], row["suffix"], kept, row["made"])
+        except BaseException:
+            s.close()
+            raise
+        self._kept(tenant, s)
+        return put
+
+    def _writable(self):
+        if self.read_only:
+            raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
+
+    def _directory_mark(self):
+        with self._directory._read() as c:
+            return c.execute(select(DIRECTORY.c.mark)).scalar()
+
+
+for _name in TENANT_FIRST:
+    if not hasattr(Stores, _name):
+        setattr(Stores, _name, _routed(_name))
+for _name in ROUTER_DIRECTORY:
+    setattr(Stores, _name, _directory_said(_name))
+
+
+def held_form(url):
+    """ADR-0023 decision 9: what the database at url holds, read and nothing changed - ("directory", its form),
+    ("single", the form of a store held before the split) or ("customer", its form). Empty where it holds nothing."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            held = _held(engine)
+            if held == "empty":
+                raise Empty("the database holds no store")
+            if held == "directory":
+                return held, _directory_version(engine)
+            return held, _form(engine)
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
+def _directory_version(engine):
+    """The directory's form, read alone (not refused where older: the move reads it); refused where marked or newer."""
+    with engine.connect() as c:
+        rows = list(c.execute(select(DIRECTORY.c.version, DIRECTORY.c.mark)))
+    if len(rows) != 1:
+        raise StoreError("the directory's form table holds %d rows, not one" % len(rows))
+    version, mark = rows[0]
+    if mark is not None:
+        raise StoreError("the directory is marked as %s, and what marked it did not end: refused" % mark)
+    if version > DIRECTORY_VERSION:
+        raise StoreError("the directory is of the form %d, newer than this code knows (%d): refused" % (
+            version, DIRECTORY_VERSION))
+    return version
+
+
+def directory_stores(url):
+    """Decision 4: the customers the directory at url names, in its order (by id) - [{tenant, suffix, url}] - read
+    from the directory alone, no customer's store opened."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                raise StoreError("the database holds no installation's directory")
+            _directory_version(engine)
+            with engine.connect() as c:
+                return [dict(r._mapping) for r in c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.suffix,
+                                                                   CUSTOMERS.c.store).order_by(CUSTOMERS.c.tenant))]
+        rows = _guard(work)
+    finally:
+        engine.dispose()
+    parsed = _url(url)
+    folder = os.path.dirname(os.path.abspath(parsed.database)) if parsed.get_backend_name() == "sqlite" else None
+    return [{"tenant": r["tenant"], "suffix": r["suffix"],
+             "url": "sqlite:///" + os.path.join(folder, *r["store"].split("/")) if folder else r["store"]}
+            for r in rows]
+
+
+def move_directory(url, said):
+    """Decision 4: the directory moved forward, each step of DIRECTORY_STEPS in a transaction of its own, said after it
+    by said(from, to, got); none yet. Returns (the form found, the form now)."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                raise StoreError("the database holds no installation's directory")
+            found = version = _directory_version(engine)
+            while version < DIRECTORY_VERSION:
+                step = DIRECTORY_STEPS.get(version)
+                if step is None:
+                    raise StoreError("no step moves a directory of the form %d forward" % version)
+                with engine.begin() as c:
+                    got = step(c)
+                    c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1).values(version=version + 1))
+                said(version, version + 1, got)
+                version += 1
+            return found, version
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
+def stores_unnamed(url):
+    """Decision 5 (`raqib2 server stores --check`): on SQLite, each folder under the directory's stores/ that the
+    directory names not - [(its path, the mark of the store in it, or "no store")]; read alone, nothing removed."""
+    parsed = _url(url)
+    if parsed.get_backend_name() != "sqlite":
+        return []
+    named_ = {row["tenant"] for row in directory_stores_marked(url)}
+    base = stores_folder(parsed.database)
+    out = []
+    try:
+        names = sorted(os.listdir(base))[:BATCH_MOST]
+    except FileNotFoundError:
+        return []
+    for name in names:
+        if name in named_:
+            continue
+        path = os.path.join(base, name)
+        out.append((path, _mark_of("sqlite:///" + os.path.join(path, STORE_FILE))))
+    return out
+
+
+def _mark_of(url):
+    """The mark of the store at url (a SQLite file's), its word; "no store" where none is there."""
+    try:
+        _held_file(url)
+    except Empty:
+        return "no store"
+    engine = _engine(url)
+    try:
+        def work():
+            if SCHEMA.name not in inspect(engine).get_table_names():
+                return "no store"
+            with engine.connect() as c:
+                return c.execute(select(SCHEMA.c.copying)).scalar() or "not marked"
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
+SPLIT_DONE = "split agreed"   # decision 4: every store and the directory compared and agreeing - the split's last
+#                              acts (the renaming, the marks taken off) are finished by a run again
+
+
+def split_agreed(target):
+    """Decision 4: the point of no return of a split - the directory's mark changed from SPLIT_MARK to SPLIT_DONE in
+    one write, once everything it wrote agrees."""
+    if not isinstance(target, Stores) or not target.copying:
+        raise StoreError("only a split's directory carries its mark")
+
+    def work():
+        with target._directory._engine.begin() as c:
+            done = c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1, DIRECTORY.c.mark == SPLIT_MARK)
+                             .values(mark=SPLIT_DONE))
+            if done.rowcount != 1:
+                raise StoreError("the directory is not a split's, marked as being split")
+    _guard(work)
+
+
+def directory_mark(url):
+    """Decision 4: the mark of the directory at url (None: none, or no directory there) - read alone."""
+    try:
+        _held_file(url)
+    except Empty:
+        return None
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                return None
+            with engine.connect() as c:
+                return c.execute(select(DIRECTORY.c.mark)).scalar()
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
+def split_ended(url):
+    """Decision 4: the last acts of a split that agreed (its directory marked SPLIT_DONE) - the mark of a split taken
+    off each store the directory names, then the directory's. Returns how many stores."""
+    stores = directory_stores_marked(url)
+    for row in stores:
+        engine = _engine(row["url"], customer=True)
+        try:
+            def work():
+                with engine.begin() as c:
+                    c.execute(update(SCHEMA).where(SCHEMA.c.one == 1, SCHEMA.c.copying == SPLIT_MARK).values(
+                        copying=None))
+            _guard(work)
+        finally:
+            engine.dispose()
+    engine = _engine(url)
+    try:
+        def work():
+            with engine.begin() as c:
+                c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1, DIRECTORY.c.mark == SPLIT_DONE).values(
+                    mark=None))
+        _guard(work)
+    finally:
+        engine.dispose()
+    return len(stores)
+
+
+def directory_stores_marked(url):
+    """directory_stores() of a directory whatever its mark (the split's own reading)."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                raise StoreError("the database holds no installation's directory")
+            with engine.connect() as c:
+                return [dict(r._mapping) for r in c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.suffix,
+                                                                   CUSTOMERS.c.store).order_by(CUSTOMERS.c.tenant))]
+        rows = _guard(work)
+    finally:
+        engine.dispose()
+    parsed = _url(url)
+    folder = os.path.dirname(os.path.abspath(parsed.database)) if parsed.get_backend_name() == "sqlite" else None
+    return [{"tenant": r["tenant"], "suffix": r["suffix"],
+             "url": "sqlite:///" + os.path.join(folder, *r["store"].split("/")) if folder else r["store"]}
+            for r in rows]
+
+
+def split_leftover(url):
+    """Decision 4: what a split's run left in the database at url, by its own mark - "directory" or "store" (marked
+    SPLIT_MARK), None where it holds nothing; StoreError where it holds anything else (not the split's)."""
+    try:
+        _held_file(url)
+    except Empty:
+        return None
+    engine = _engine(url)
+    try:
+        def work():
+            held = _held(engine)
+            if held == "empty":
+                return None
+            with engine.connect() as c:
+                if held == "directory" and c.execute(select(DIRECTORY.c.mark)).scalar() == SPLIT_MARK:
+                    return "directory"
+                if held == "customer" and c.execute(select(SCHEMA.c.copying)).scalar() == SPLIT_MARK:
+                    return "store"
+            raise StoreError("the database holds what no split marked: it is not touched")
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
+def split_leftover_dropped(url):
+    """Decision 4, on a database server: the tables of a split's own leftover (split_leftover) dropped - the only
+    tables this module ever drops, each of its own mark."""
+    left = split_leftover(url)
+    if left is None:
+        return
+    engine = _engine(url)
+    try:
+        def work():
+            with engine.begin() as c:
+                (directory_metadata if left == "directory" else metadata).drop_all(c)
+        _guard(work)
+    finally:
+        engine.dispose()

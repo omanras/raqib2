@@ -114,46 +114,67 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 # --- decision 5: the schema has a number, in one row under its key ------------------------------------------------
 
+def customer_store(url):
+    """ADR-0023: an installation at url holding one customer; (the URL of that customer's own store, its tenant)."""
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        return fx.store_url(s, tenant), tenant
+
+
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
+    with store.open(url) as s:   # ADR-0023: a directory of its own form, and a store for each customer at VERSION
+        assert s.directory_version == store.DIRECTORY_VERSION == 1 and s.version == store.VERSION
+        tenant = tenant_of(s)
+        assert s._store_of(tenant).version == store.VERSION == 13   # 13: ADR-0022
     with store.open(url) as s:
-        assert s.version == store.VERSION == 13   # 10: ADR-0019 decision 11; 11: ADR-0020 decision 19; 12: ADR-0021; 13: ADR-0022
-    with store.open(url) as s:
-        assert s.version == store.VERSION
+        assert s.directory_version == store.DIRECTORY_VERSION and s._store_of(tenant).version == store.VERSION
+    assert store.form_of(fx.store_url(store.open(url), tenant)) == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
+    assert [c.name for c in store.DIRECTORY.primary_key.columns] == ["one"]
 
 
 def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
-    store.open(url).close()
+    curl, tenant = customer_store(url)
     monkeypatch.setattr(store, "VERSION", 0)
+    with pytest.raises(store.StoreError, match="newer than this store knows"):
+        store.form_of(curl)
+    with store.open(url) as s:   # ADR-0023 decision 4: that customer is not served; the directory opens
+        assert s.not_served() == {tenant: "unreadable"}
+    monkeypatch.setattr(store, "DIRECTORY_VERSION", 0)
     for opening in (store.open, store.open_source):
-        with pytest.raises(store.StoreError, match="newer than this store knows"):
+        with pytest.raises(store.StoreError, match="newer than this code knows"):
             opening(url)
 
 
 def test_an_older_schema_is_moved_forward_step_by_step_by_its_one_road_and_no_opening_moves_it(url, monkeypatch):
-    """ADR-0017 A-1: move() alone moves a store, step by step, each said; every opening refuses an older store."""
-    store.open(url).close()
+    """ADR-0017 A-1: move() alone moves a store, step by step, each said; every opening refuses an older store (ADR-0023:
+    the customer whose store is older is not served)."""
+    curl, tenant = customer_store(url)
     steps, now = [], store.VERSION   # the database is made at this store's version (8: ADR-0017)
     monkeypatch.setattr(store, "VERSION", now + 2)
     monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
-        store.move(url, lambda *a: None)
+        store.move(curl, lambda *a: None)
     monkeypatch.setattr(store, "STEPS", {now: lambda c: steps.append(now), now + 1: lambda c: steps.append(now + 1)})
     for opening in (store.open_source, store.open):
-        with pytest.raises(store.Older, match="older than this number's .* moved forward by `raqib2 server "
-                                              "upgrade-store` alone"):
-            opening(url)
-    assert steps == [] and store.form_of(url) == now
+        with opening(url) as s:
+            assert s.not_served() == {tenant: "older"}
+            with pytest.raises(store.NotServed, match="its store is of an older form"):
+                s.tenant(tenant)
+    with pytest.raises(store.Older, match="older than this number's .* moved forward by `raqib2 server "
+                                          "upgrade-store` alone"):
+        store._customer_open(curl, tenant)
+    assert steps == [] and store.form_of(curl) == now
     said = []
-    assert store.move(url, lambda *a: said.append(a)) == (now, now + 2)
+    assert store.move(curl, lambda *a: said.append(a)) == (now, now + 2)
     assert steps == [now, now + 1] and said == [(now, now + 1, None), (now + 1, now + 2, None)]
     with store.open(url) as s:
-        assert s.version == now + 2
-    assert store.move(url, lambda *a: said.append(a)) == (now + 2, now + 2) and steps == [now, now + 1]
+        assert s.not_served() == {} and s._store_of(tenant).version == now + 2
+    assert store.move(curl, lambda *a: said.append(a)) == (now + 2, now + 2) and steps == [now, now + 1]
 
 
 def test_a_step_that_fails_leaves_nothing_of_itself_and_the_steps_before_it_are_kept(url, monkeypatch):
-    store.open(url).close()
+    curl, _tenant = customer_store(url)
     now = store.VERSION
     monkeypatch.setattr(store, "VERSION", now + 2)
 
@@ -163,12 +184,12 @@ def test_a_step_that_fails_leaves_nothing_of_itself_and_the_steps_before_it_are_
         raise store.StoreError("a made-up step that fails")
     monkeypatch.setattr(store, "STEPS", {now: lambda c: None, now + 1: failing})
     with pytest.raises(store.StoreError, match="a made-up step that fails"):
-        store.move(url, lambda *a: None)
-    assert store.form_of(url) == now + 1   # the step before it is kept
-    engine = store._engine(url)
+        store.move(curl, lambda *a: None)
+    assert store.form_of(curl) == now + 1   # the step before it is kept
+    engine = store._engine(curl)
     try:
         with engine.connect() as c:   # the failed step left nothing of itself
-            assert c.execute(store.select(store.func.count()).select_from(store.TENANTS)).scalar_one() == 0
+            assert c.execute(store.select(store.func.count()).select_from(store.TENANTS)).scalar_one() == 1
     finally:
         engine.dispose()
 
@@ -177,9 +198,10 @@ def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is
                                                                                             capsys):
     """ADR-0018 A-10 (G-2), measured: a step that fails after it made its tables and indexes leaves the store at the
     form before it; on PostgreSQL nothing of it is left, on SQLite its tables and indexes may be, and the move's words
-    say which; running the move again is harmless."""
-    store.open(url).close()
-    fx.older(url, store.VERSION - 1)
+    say which; running the move again is harmless. ADR-0023 decision 4: upgrade-store moves each customer's store
+    through the directory, said by its suffix."""
+    curl, _tenant = customer_store(url)
+    fx.older(curl, store.VERSION - 1)
     real = store.STEPS[store.VERSION - 1]
 
     def failing(c):
@@ -188,14 +210,14 @@ def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is
     monkeypatch.setitem(store.STEPS, store.VERSION - 1, failing)
     assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
     said = capsys.readouterr().err
-    assert store.form_of(url) == store.VERSION - 1
-    left = "raqib2_sso" in fx.held_tables(url)   # the last step's own table (ADR-0022 decision 20)
+    assert store.form_of(curl) == store.VERSION - 1 and "alpha-organisation: FAILED" in said
+    left = "raqib2_sso" in fx.held_tables(curl)   # the last step's own table (ADR-0022 decision 20)
     if store.kind(url) == "sqlite":
         assert left and "may have left tables or indexes it had made" in said   # as measured
     else:
         assert not left and "the one that failed left nothing" in said
     monkeypatch.setitem(store.STEPS, store.VERSION - 1, real)
-    assert fx.moved(url) == [(store.VERSION - 1, store.VERSION, None)] and store.form_of(url) == store.VERSION
+    assert fx.moved(curl) == [(store.VERSION - 1, store.VERSION, None)] and store.form_of(curl) == store.VERSION
 
 
 def test_a_database_with_no_store_another_s_tables_or_a_copy_s_mark_is_not_moved(url, tmp_path):
@@ -205,9 +227,13 @@ def test_a_database_with_no_store_another_s_tables_or_a_copy_s_mark_is_not_moved
     with pytest.raises(store.Empty):
         store.move(url, lambda *a: None)
     store.open_empty(url).close()   # a copy's mark
-    for read in (store.form_of, lambda u: store.move(u, lambda *a: None)):
+    for opening in (store.open, store.open_source):
         with pytest.raises(store.StoreError, match="marked as being copied"):
-            read(url)
+            opening(url)
+    with pytest.raises(store.StoreError, match="marked as being copied"):
+        store.held_form(url)
+    with pytest.raises(store.StoreError, match="an installation's directory, not a store"):
+        store.move(url, lambda *a: None)
     assert "SQLite file" in store.named(fx.sqlite_url(tmp_path, "x.db"))
     said = store.named("postgresql+psycopg:///raqib2?host=db.example&user=made-up-user&password=a-made-up-secret")
     assert said == "the postgresql database raqib2 on db.example" and "secret" not in said and "user" not in said
@@ -230,6 +256,7 @@ class Failing:
 def test_a_first_connection_that_fails_is_said_in_the_store_s_words_and_every_command_ends_2(tmp_path, monkeypatch,
                                                                                             capsys):
     monkeypatch.setattr(store, "create_engine", lambda *a, **k: Failing())
+    monkeypatch.setattr(store, "sa_event", type("Events", (), {"listen": staticmethod(lambda *a: None)}))
     at = fx.sqlite_url(tmp_path)
     for opening in (store.open, store.open_source, store.open_empty, store.make):
         with pytest.raises(store.StoreError) as got:
@@ -582,9 +609,11 @@ def test_an_entry_changed_in_the_database_or_a_gap_in_its_numbers_is_a_problem_o
         tenant = tenant_of(s)
         for i in range(1, 6):
             s.record_add(tenant, "admin", "act %d" % i, fx.at(i))
-    fx.tamper(url, lambda st: st.update(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 3)
+    with store.open(url) as s:
+        own = fx.store_url(s, tenant)   # ADR-0023: the customer's own store
+    fx.tamper(own, lambda st: st.update(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 3)
               .values(what="act changed"))
-    fx.tamper(url, lambda st: st.delete(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 4))
+    fx.tamper(own, lambda st: st.delete(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 4))
     with store.open(url) as s:
         problems = s.record_check(tenant)
         assert "entry 3: its line is not its row's" in problems and "entry 4: numbered 5" in problems
@@ -750,7 +779,7 @@ def test_a_store_opened_to_be_read_refuses_every_writer_and_the_module_s_writers
         before = fx.everything(s, filled["tenant"])
     tenant, other = filled["tenant"], store.new_tenant_id()
     with store.open_source(url) as r:
-        assert r.read_only and not r.copying and isinstance(r, store.Source)
+        assert r.read_only and not r.copying and isinstance(r, store.Stores)   # ADR-0023: the directory and stores
         calls = writers(r, tenant, filled, other)
         public = {n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v)}
         assert set(calls) == {n for n in public if getattr(getattr(store.Store, n), "writes", False)}
@@ -794,15 +823,17 @@ def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
         with pytest.raises(store.StoreError, match="first-run code is kept already"):
             s.tenant_add(store.new_tenant_id(), "Beta organisation", fx.at(1), code="22" * 32)
         assert s.tenant_named("Alpha organisation") == tenant and s.tenant_named("Beta organisation") is None
-        assert s.first_run_open() is True and s.first_run_open("11" * 32) is True
-        assert s.first_run_open("22" * 32) is False
+        assert s.first_run_open() is True and s.first_run_open("11" * 32, tenant=tenant) is True
+        assert s.first_run_open("22" * 32, tenant=tenant) is False
+        assert s.first_run_open("11" * 32) is False   # ADR-0023 decision 2: found from its tenant first, never alone
+        assert s.first_run_open("11" * 32, tenant=store.new_tenant_id()) is False
         take = lambda code: s.first_run_take(code, "first-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2),
-                                             ("first-admin", "the first run"))
+                                             ("first-admin", "the first run"), tenant=tenant)
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("22" * 32)
         assert s.first_run_open() is True and s.accounts(tenant) == []
         assert take("11" * 32) == {"tenant": tenant, "name": "Alpha organisation", "suffix": "alpha-organisation"}
-        assert s.first_run_open() is False and s.first_run_open("11" * 32) is False
+        assert s.first_run_open() is False and s.first_run_open("11" * 32, tenant=tenant) is False
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("11" * 32)
         assert s.accounts(tenant) == [{"name": "first-admin", "role": "administrator", "made": fx.at(2),
@@ -821,7 +852,7 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         def take(i):
             try:
                 got.append(s.first_run_take("11" * 32, "admin-%d" % i, fx.KDF, fx.SALT, fx.SECRET, fx.at(1),
-                                            ("admin-%d" % i, "the first run"))["tenant"])
+                                            ("admin-%d" % i, "the first run"), tenant=tenant)["tenant"])
             except store.StoreError as exc:
                 got.append(type(exc).__name__)
 
@@ -877,7 +908,7 @@ def test_a_session_is_a_row_named_by_a_digest_swept_and_bounded(url):
 
 
 def attempts(s):
-    with s._engine.connect() as c:
+    with s._directory._engine.connect() as c:   # ADR-0023 decision 2: the counts are the directory's
         return c.execute(store.select(store.ATTEMPTS)).fetchall()
 
 
@@ -898,6 +929,15 @@ def test_an_attempt_is_counted_in_the_step_that_reads_its_wait_by_digests_alone(
         rows = attempts(s)
         assert rows and all(len(row[0]) == 64 for row in rows)
         assert not [row for row in rows if "192.0.2.10" in repr(row) or "Alpha" in repr(row)]
+        # ADR-0023 (ruled, D): the digest of the names typed is made with the installation's key - no plain digest of
+        # the name is held, and another key makes another digest
+        typed = store.json.dumps(["Alpha organisation", "name-x"], ensure_ascii=True)
+        assert store.digest_of("account\0" + typed) not in {row[0] for row in rows}
+        assert store.hmac.new(s._directory.count_key, ("account\0" + typed).encode("utf-8"),
+                              store.hashlib.sha256).hexdigest() in {row[0] for row in rows}
+        s.counting(b"k" * store.COUNT_KEY_BYTES)
+        s.attempt("198.51.100.9", "Alpha organisation", "name-x", fx.at(7), fx.at(0), slow)
+        assert len(attempts(s)) == len(rows) + 2   # its source's count, and the names' under the other key
         s.attempt("198.51.100.7", "Other", "x", fx.at(0, 30), fx.at(0, 20), slow)   # sweeps all before 10:20
         assert len(attempts(s)) == 2
 
@@ -926,10 +966,14 @@ def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_t
         if table.name in store.UNTENANTED:
             continue
         assert [c.name for c in table.primary_key.columns][0] == "tenant", table.name
-    assert set(store.UNTENANTED) == {"raqib2_schema", "raqib2_attempts", "raqib2_operators",
-                                     "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
-                                     "raqib2_installation_record",   # ADR-0008: the installation's
-                                     "raqib2_provider_time"}   # ADR-0018 decision 6: the provider's own time
+    assert set(store.UNTENANTED) == {"raqib2_schema"}   # ADR-0023: a customer's store holds its tenant's tables alone
+    assert {t.name for t in store.directory_metadata.sorted_tables} == set(store.DIRECTORY_TABLES) == {
+        "raqib2_directory", "raqib2_customers", "raqib2_owed",   # ADR-0023 decision 2: the directory's own
+        "raqib2_attempts", "raqib2_operators", "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
+        "raqib2_installation_record",   # ADR-0008: the installation's
+        "raqib2_first_run",   # ADR-0023 decision 2: the first administrators' codes
+        "raqib2_provider_time"}   # ADR-0018 decision 6: the provider's own time
+    assert not {t.name for t in store.metadata.sorted_tables} & set(store.DIRECTORY_TABLES)
     assert [c.name for c in store.ATTEMPTS.columns] == ["key", "failed", "last"]   # digests alone
 
 
@@ -1128,6 +1172,9 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "statistics",   # ADR-0020 A-11: the database asked to read its statistics
           "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
 MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
+MODULE |= {"open_single", "held_form", "directory_stores", "directory_stores_marked", "move_directory",
+           "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
+           "split_leftover_dropped", "stores_folder"}   # ADR-0023: the split's opening, the forms over many, the split's marks
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1359,7 +1406,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert isinstance(walk("tenant_add", lambda: s.tenant_add(store.new_tenant_id(), a["name"], fx.at(1, 5))),
                           store.StoreError)
         take = lambda given: s.first_run_take(given, "gamma-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2, 5),
-                                              ("gamma-admin", "gamma act first run"))
+                                              ("gamma-admin", "gamma act first run"), tenant=gamma)
         assert isinstance(walk("first_run_take", lambda: take(digest)), store.StoreError)
         assert walk("first_run_take", lambda: take(code)) == {"tenant": gamma, "name": "Gamma organisation",
                                                               "suffix": "gamma-organisation"}
@@ -1450,11 +1497,12 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         walk("customer_add", lambda: s.customer_add(delta, "Delta organisation", "delta", fx.at(50), "33" * 32,
                                                     fx.at(59)))
         assert walk("customer_code", lambda: s.customer_code(b)) is None and s.customer_code(delta)["used"] is None
-        assert s.first_run_open("33" * 32, fx.at(51)) and not s.first_run_open("33" * 32, fx.at(59))   # A-6: it ends
+        assert s.first_run_open("33" * 32, fx.at(51), tenant=delta) and not s.first_run_open("33" * 32, fx.at(59),
+                                                                                            tenant=delta)   # A-6
         walk("customer_code_withdraw", lambda: s.customer_code_withdraw(delta, fx.at(52), ("op", "withdrawn")))
-        assert not s.first_run_open("33" * 32, fx.at(53))
+        assert not s.first_run_open("33" * 32, fx.at(53), tenant=delta)
         walk("customer_code_make", lambda: s.customer_code_make(delta, "34" * 32, fx.at(53), fx.at(59), ("op", "made")))
-        assert s.first_run_open("34" * 32, fx.at(54)) and s.customer_code(delta)["withdrawn"] is None
+        assert s.first_run_open("34" * 32, fx.at(54), tenant=delta) and s.customer_code(delta)["withdrawn"] is None
         assert walk("provider", lambda: s.provider()) is None
         walk("provider_add", lambda: s.provider_add("44" * 32, fx.at(50)))
         assert s.provider("44" * 32) == {"open": True, "same": True}

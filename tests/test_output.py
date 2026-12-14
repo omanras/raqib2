@@ -964,18 +964,19 @@ def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_neve
         total = sent_total(s, tenant)
         stand = Stand(refused, SUCCESS, *[refused] * total)   # the first alone taken (ADR-0019 A-3)
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        real = s._finding
+        own = s._store_of(tenant)   # ADR-0023: the customer's own store
+        real = own._finding
 
         def no_aside(c, tenant_, kind, *args, **kwargs):
             if kind == store.OUTPUT_ASIDE:
                 raise store.StoreError("the finding could not be written (a test)")
             return real(c, tenant_, kind, *args, **kwargs)
-        monkeypatch.setattr(s, "_finding", no_aside)
+        monkeypatch.setattr(own, "_finding", no_aside)
         assert sender.offer(tenant, fx.at(51)) is True
         marks = (s.output(tenant)["events_mark"], s.output(tenant)["findings_mark"])   # past the first, taken
         assert marks != (0, 0) and s.output(tenant)["failures"] == 1
         assert [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE] == []
-        monkeypatch.setattr(s, "_finding", real)
+        monkeypatch.setattr(own, "_finding", real)
         stand.answers = [refused] + [SUCCESS] + [refused] * total
         sender.run(tenant)   # the next pass (its wait aside: the pass itself, as the timer begins it)
         (aside,) = [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]

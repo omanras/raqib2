@@ -65,11 +65,11 @@ def test_the_thirteenth_form_is_reached_by_the_move_alone_and_is_the_same_as_one
     store.make(fresh_url).close()
     fresh_here = schema(url) if not url.startswith("sqlite") else None   # made fresh at thirteen on this product
     fx.older(url, 12)
-    with pytest.raises(store.Older):
-        store.open(url)
-    assert store.form_of(url) == 12
+    with store.open(url) as s:   # ADR-0023: the customer whose store is older is not served
+        assert set(s.not_served().values()) == {"older"}
+    assert fx.form_of(url) == 12
     said = fx.moved(url)
-    assert said == [(12, 13, None)] and store.form_of(url) == store.VERSION == 13
+    assert said == [(12, 13, None)] and fx.form_of(url) == store.VERSION == 13
     assert "single sign-on" in store.STEP_SAID[12] and "ADR-0022" in store.STEP_SAID[12]
     assert schema(url) == (schema(fresh_url) if url.startswith("sqlite") else fresh_here)
     with store.open(url) as s:

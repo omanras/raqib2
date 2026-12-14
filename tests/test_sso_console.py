@@ -213,9 +213,10 @@ def test_continue_reads_the_suffix_alone_and_a_suffix_not_known_answers_as_one_w
     calls = []
     for name in ("tenant_signing", "sso_lead", "sso", "account", "account_way", "operator", "attempt",
                  "account_by_provider_name"):
-        method = getattr(store.Store, name)
-        monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
-            self, *a, **k))
+        for cls in [c for c in (store.Store, store.Directory) if name in vars(c)]:   # ADR-0023: as held
+            method = vars(cls)[name]
+            monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+                self, *a, **k))
     pages = {}
     c = client(application, https=True)
     form = form_of(c.get("/sign-in"))

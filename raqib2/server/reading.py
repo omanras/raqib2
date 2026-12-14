@@ -79,6 +79,7 @@ JUMPS_MOST = 256                         # A-9: the runs whose last time a timel
 TOKEN_AT_ONCE, TOKEN_A_MINUTE, TOKEN_AN_HOUR = 2, 60, 1000
 TENANT_AT_ONCE, TENANT_A_MINUTE = 4, 240
 SERVER_AT_ONCE = 32
+NOT_SERVED_WAIT = 60   # ADR-0023 decision 4: the seconds a reader of a customer not served is asked to wait
 SOURCES_MOST = 100000                    # the sources the process keeps a count of failures of at once
 JSON_TYPE = "application/json; charset=utf-8"
 # decision 6: each kind's fields, fixed - nothing else is ever given
@@ -359,6 +360,8 @@ class Reading:
         tenant, id, secret = match.groups() if match else (store.NO_TENANT, store.NO_TENANT, "-")
         try:
             row = self.store.read_token(tenant, id)
+        except store.NotServed:   # ADR-0023 decision 4: its customer's store is not served - busy, a time to come back
+            return error("busy", retry=NOT_SERVED_WAIT)
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
             return error("failed")

@@ -138,6 +138,16 @@ store_said() {
         printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server upgrade-store --db-file - ${2-})
     fi
 }
+# split_said VENV: ADR-0023 decision 4 - raqib2 server split-store of the code in VENV on the store held before the split,
+# by the service's own user at the real root, the database's URL on its input; 0 where every organisation agrees
+split_said() {
+    if [ -n "$real" ]; then
+        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone)
+    else
+        printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone)
+    fi
+}
 # ipv4 TEXT: four numbers of 0 to 255, dot-separated, with no leading zero.
 ipv4() {
     rest="$1." count=0
@@ -386,6 +396,7 @@ main() {
     if [ -e "$state" ] && ! listed /var/lib/raqib2; then refuse "$state is there and was not made by an install of ours: not touched"; fi
     if [ -e "$envfile" ] && ! listed /etc/raqib2/server.env; then refuse "$envfile is there and is not ours: not touched"; fi
     if { [ -e "$etc/factor.key" ] || [ -L "$etc/factor.key" ]; } && ! listed /etc/raqib2/factor.key; then refuse "$etc/factor.key is there and is not ours: not touched"; fi
+    if { [ -e "$etc/keys" ] || [ -L "$etc/keys" ]; } && ! listed /etc/raqib2/keys; then refuse "$etc/keys is there and is not ours: not touched"; fi
     # ADR-0008 C-6: the server's key, judged before anything is written - in /etc/raqib2 a regular file, the
     # service's user's, read by no other; in the state, a regular file (else no new key is made over factors already
     # sealed); in both, the same key (else which seals the factors is not known).
@@ -535,10 +546,16 @@ main() {
     case "$form" in
         0|4) ;;
         3) say "the store is of an older form: it is moved forward after the new code is in place and before the unit starts (raqib2 server upgrade-store); the move cannot be undone, and the number before will not open the store again" ;;
+        5)
+            # ADR-0023 decisions 4 and 9: a store held before the split, every organisation in one - split once, as a move is
+            case "$db" in
+                sqlite:*) say "the store is held before the split (ADR-0023): every organisation is moved into a store of its own after the new code is in place and before the unit starts (raqib2 server split-store), the old store kept as raqib2.db.before-split until ended by its own command; the split cannot be undone" ;;
+                *) refuse "the store is held before the split (ADR-0023) on a database server: each organisation's database is made beforehand at the machine, and the split is run there (raqib2 server split-store --stores-file FILE --cannot-be-undone); nothing was replaced" ;;
+            esac ;;
         *) refuse "this number cannot take the store (its words are above): nothing was replaced - the code, the unit and the store are as they were" ;;
     esac
     stopped="" restarted="" said_stopped=""
-    if [ "$form" = 3 ] && [ -z "$no_systemd" ] && system systemctl is-active --quiet raqib2-server.service; then
+    if { [ "$form" = 3 ] || [ "$form" = 5 ]; } && [ -z "$no_systemd" ] && system systemctl is-active --quiet raqib2-server.service; then
         system systemctl stop raqib2-server.service
         stopped=1
         say "raqib2-server.service is stopped for the store's move: no console holds the store while it moves"
@@ -548,13 +565,17 @@ main() {
         rm -rf -- "$old"
         mv -- "$venv" "$old"
     fi
-    if [ "$form" = 3 ]; then moving=1; fi   # G-1: from here until the move has ended well, an end puts the code back
+    if [ "$form" = 3 ] || [ "$form" = 5 ]; then moving=1; fi   # G-1: until the move has ended well, an end puts the code back
     mv -- "$new" "$venv"
     new=""
     say "installed from the bundle alone, with no network: $(clean "$venv/bin/python" -I -m raqib2.cli --version) in $venv"
-    if [ "$form" = 3 ]; then
+    if [ "$form" = 3 ] || [ "$form" = 5 ]; then
         moved=0
         store_said "$venv" --cannot-be-undone || moved=$?
+        if [ "$form" = 5 ] && { [ "$moved" = 0 ] || [ "$moved" = 5 ]; }; then   # ADR-0023: moved to this form, then split
+            moved=0
+            split_said "$venv" || moved=$?
+        fi
         if [ "$moved" = 0 ]; then moving=""; fi
         if [ "$moved" != 0 ]; then
             moving=""
@@ -715,6 +736,17 @@ main() {
     fi
     say "the server's key that seals second factors: /etc/raqib2/factor.key (0600, the service's alone) - in no copy of the store nor of the state: keep it with the organisation's backups of the database"
     args="$args --factor-key /etc/raqib2/factor.key"
+    # ADR-0023 (ruled A, D): the installation's key folder, beside the factor key and never under the state - each
+    # customer's own key and the sign-in counts' key are made there by the console at their first need
+    if [ ! -d "$etc/keys" ]; then
+        if [ -e "$etc/keys" ] || [ -L "$etc/keys" ]; then refuse "$etc/keys is there and is not a folder: not touched"; fi
+        mkdir -m 700 -- "$etc/keys"
+        mark_add "wrote /etc/raqib2/keys"
+    fi
+    if [ -n "$real" ]; then system chown raqib2:raqib2 "$etc/keys"; fi
+    chmod 700 "$etc/keys"
+    say "the installation's key folder: /etc/raqib2/keys (0700, the service's alone) - each customer's own key, made at its first sealing, and the sign-in counts' key: keep it with the factor key and the organisation's backups, never with a customer's store"
+    args="$args --keys /etc/raqib2/keys"
     # ADR-0013 decisions 4, 7: the state, in which the console keeps the installation's settings made on its page;
     # and its unit starts it again when it ends itself, as the page offers
     args="$args --state /var/lib/raqib2 --unit-restarts"
@@ -760,7 +792,7 @@ UMask=0077
 # where it keeps the installation's settings made on its page (ADR-0013), in a closed folder of its own.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/raqib2
+ReadWritePaths=/var/lib/raqib2 /etc/raqib2/keys
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

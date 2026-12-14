@@ -51,8 +51,9 @@ def seed(url, code, provider_code=None):
         admin = "admin-one"
         password = secrets.token_urlsafe(12)
         salt = secrets.token_hex(web.SALT_BYTES)
-        made = s.first_run_take(store.digest_of(code), admin, web.kdf(), salt, web.password_digest(password, salt),
-                                now, (admin, "first run: the first administrator made"))
+        owner, _dot, secret = code.partition(".")   # ADR-0023 decision 2: TENANT.CODE, as server init prints it
+        made = s.first_run_take(store.digest_of(secret), admin, web.kdf(), salt, web.password_digest(password, salt),
+                                now, (admin, "first run: the first administrator made"), tenant=owner)
         tenant, at = made["tenant"], "@" + made["suffix"]   # ADR-0008: name@suffix
         lines.append((admin + at, "administrator", password))
         lines.append(("analyst-one" + at, "analyst", account(s, tenant, "analyst-one", "analyst", now, admin)))

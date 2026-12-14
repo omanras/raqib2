@@ -153,7 +153,7 @@ def server(fx, *more, env=None):
 
 
 def codes(text):
-    return [line for line in text.splitlines() if re.fullmatch(r"[A-Za-z0-9_-]{32}", line)]
+    return [line for line in text.splitlines() if re.fullmatch(r"(?:[0-9a-f]{32}\.)?[A-Za-z0-9_-]{32}", line)]
 
 
 def secret_file(fx, url=SECRET_URL, name="db.txt", file_mode=0o600):
@@ -170,9 +170,9 @@ def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its
     lines = unit.read_text().splitlines()
     assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 server")
     for line in ("User=raqib2", "Group=raqib2", "EnvironmentFile=/etc/raqib2/server.env",
-                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts",
+                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state /var/lib/raqib2 --unit-restarts",
                  "Restart=on-failure", "SuccessExitStatus=75", "RestartForceExitStatus=75",   # ADR-0013 decision 7
-                 "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2", "PrivateTmp=yes",
+                 "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2 /etc/raqib2/keys", "PrivateTmp=yes",
                  "ProtectHome=yes", "WantedBy=multi-user.target"):
         assert line in lines, line
     env = fx.at("etc", "raqib2", "server.env")
@@ -225,7 +225,7 @@ def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_chang
     assert done.returncode == 0, done.stderr
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 192.0.2.10:443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --state "
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state "
             "/var/lib/raqib2 --unit-restarts")
     assert want in unit.read_text().splitlines()
     assert mode(fx.at("etc", "raqib2", "server.key")) == 0o640 and mode(fx.at("etc", "raqib2", "server.crt")) == 0o644
@@ -243,7 +243,7 @@ def test_a_server_behind_the_organisation_s_proxy_says_its_origin_and_refuses_on
     assert done.returncode == 0, done.stderr
     lines = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text().splitlines()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --origin "
-            "https://console.example --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts") in lines
+            "https://console.example --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state /var/lib/raqib2 --unit-restarts") in lines
     assert "the console: https://console.example (the organisation's proxy" in done.stdout
     refused = server(fx, "--origin", "https://console.example/a/path")
     assert refused.returncode == 2 and "scheme and host alone" in refused.stderr
@@ -614,7 +614,7 @@ def test_a_console_other_machines_reach_by_a_certificate_the_system_s_openssl_ma
     assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3651 * 86400)).returncode == 1
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 0.0.0.0:8443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --state "
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state "
             "/var/lib/raqib2 --unit-restarts")
     assert want in unit.read_text().splitlines()
     mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
@@ -1059,7 +1059,7 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert os.path.islink(str(state / "bundles")) and not (fx.tmp / "elsewhere").exists()
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
-            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts") in unit
+            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state /var/lib/raqib2 --unit-restarts") in unit
     again = server(fx)
     assert again.returncode == 0 and placed.read_bytes() and "wrote /opt/raqib2/bundles" in mark.read_text()
     gone = fx.run("uninstall.sh", "server")
@@ -1719,10 +1719,16 @@ def given(request, fx):
     url = sfx.GIVEN[request.param - 1]
     sfx.refuse_held(url)
     fx.real_db.write_text("")
+    made = []   # ADR-0023 (ruled B): on a database server the installation is made beforehand at the machine - here
+    store.TESTS_MADE = sfx.database_maker(url, made)   # by the tests, its organisation's database made for it
     try:
+        with store.make(url) as s:
+            s.tenant_add(store.new_tenant_id(), "Alpha organisation", sfx.at(0), code=store.digest_of("made-up"))
         yield {"url": url, "more": ["--db-file", str(secret_file(fx, url=url))]}
     finally:
+        store.TESTS_MADE = None
         sfx.drop(url)
+        sfx.databases_dropped(url, made)
 
 
 def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_puts_the_code_back_if_it_fails(
@@ -1739,7 +1745,7 @@ def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_pu
     said = again.stdout + again.stderr
     assert again.returncode == 0, said
     for words in ("the store's form: read by this number's code before anything is replaced",
-                  "holds a store of the form 7, older than this number's (13)",
+                  "its store is of the form 7, older: to be moved",   # ADR-0023: each customer's store
                   "The move cannot be undone: raqib2 of the number before will not open the store again",
                   "the form 7 to 8: the tables of cases, their items, notes and acts (ADR-0017)",
                   "the form 8 to 9: the indexes of the reports by time, and the tables of each organisation's own "
@@ -1749,12 +1755,12 @@ def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_pu
                   "the form 10 to 11: the tables of the reading tokens and their hours' counts",   # ADR-0020
                   "the form 11 to 12: the tables of collections and their lines",   # ADR-0021
                   "the form 12 to 13: the tables of single sign-on",   # ADR-0022
-                  "holds a store of this number's form (13): the console may start",
+                  "and every store it names are of this number's form: the console may start",
                   "raqib2 server init: the store is made already"):
         assert words in said, words
     assert said.index("read by this number's code") < said.index("installed from the bundle alone") < said.index(
         "the form 7 to 8") < said.index("the unit: ")
-    assert store.form_of(given["url"]) == store.VERSION and not (venv / "code-before").exists()
+    assert sfx.form_of(given["url"]) == store.VERSION and not (venv / "code-before").exists()
     assert not fx.at("opt", "raqib2", ".server.old").exists() and not codes(again.stdout)
     unit_before = unit.read_text()
     _set_form(given["url"], 0)   # a form no step moves: the move fails at its first step
@@ -1803,7 +1809,7 @@ def test_an_interrupt_before_the_store_s_move_ended_well_puts_the_code_before_ba
     assert interrupted.returncode == 130, said
     assert "the run ended before the store's move ended well: the code before is put back in %s" % venv in said
     assert (venv / "code-before").read_text() == "the code before\n"   # the code before, in its place
-    assert not fx.at("opt", "raqib2", ".server.old").exists() and store.form_of(given["url"]) == 7
+    assert not fx.at("opt", "raqib2", ".server.old").exists() and sfx.form_of(given["url"]) == 7
     stand_in.write_text(text)
 
 
@@ -1833,3 +1839,28 @@ def test_an_end_with_the_service_stopped_for_the_move_and_not_started_again_says
                                     text.index("        restarted=1"))
     assert stop < moving < ended < restart   # both windows lie between the stop and the start again
     assert text.index("system systemctl restart raqib2-server.service") < restart
+
+
+def test_an_install_over_a_store_held_before_the_split_splits_it_and_keeps_the_old_one(fx):
+    """ADR-0023 decisions 4 and 9: an install over a store of the form held before (every organisation in one store)
+    splits it as it moves a store - the new code in place, before the unit; the old store kept, renamed."""
+    first = server(fx)
+    assert first.returncode == 0, first.stderr
+    state = fx.at("var", "lib", "raqib2")
+    url = "sqlite:///" + str(state / "raqib2.db")
+    shutil.rmtree(str(state / "stores"))   # what this test's first install made, in the test's own root
+    (state / "raqib2.db").unlink()
+    with sfx.single(url) as s:   # in its place, a store as P9.1b made it
+        s.tenant_add(store.new_tenant_id(), "Alpha organisation", sfx.at(0), code=store.digest_of("made-up"))
+        s.record_add(s.tenant_named("Alpha organisation"), "alpha-admin", "alpha act", sfx.at(1))
+    done = server(fx)
+    said = done.stdout + done.stderr
+    assert done.returncode == 0, said
+    assert "the store is held before the split (ADR-0023)" in said and "every one agrees" in said
+    assert said.index("installed from the bundle alone") < said.index("every one agrees") < said.index("the unit: ")
+    assert sfx.held_kind(url) == "directory" and sfx.held_kind(url + ".before-split") == "single"
+    with store.open(url) as s:
+        tenant = s.tenant_named("Alpha organisation")
+        assert [r["what"] for r in s.record(tenant)] == ["alpha act"] and s.not_served() == {}
+    assert "--keys /etc/raqib2/keys" in fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
+    assert oct(fx.at("etc", "raqib2", "keys").stat().st_mode & 0o777) == "0o700"

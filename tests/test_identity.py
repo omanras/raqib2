@@ -506,7 +506,7 @@ def test_identity_findings_have_a_bound_of_their_own_apart_from_the_gaps(alpha):
 
 
 def test_a_second_tenant_neither_reads_nor_changes_the_first_s_identity_nor_its_tokens(url):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         first, second = store.new_tenant_id(), store.new_tenant_id()
         s.tenant_add(first, "Alpha organisation", fx.at(0))
         s.tenant_add(second, "Beta organisation", fx.at(0))
