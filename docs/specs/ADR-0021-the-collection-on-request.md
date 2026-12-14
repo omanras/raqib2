@@ -241,3 +241,88 @@ The tests' claims (each can go red):
 - A collection's bytes count within the case's own bound (decision 5); the archive's bound is not raised.
 - The export carries the lines whole and says so (decisions 17, 18); a masked rendering waits for O-7.
 - The bounds of decision 5 as drafted: chosen, not measured, the narrow side.
+
+## Amendment A (the Table, 2026-12-14) - P8.1 reviewed: REDO, six findings that must be fixed; ruled
+
+The packet is docs/review/2026-12-14-P8.1.md; the builder's questions are
+docs/review/2026-12-14-P8.1-questions.md. P8.1 landed as 4f58894: the gate green both ways (1569 on SQLite, 1811
+on PostgreSQL); GitHub is not running (ADR-0015 D-0). Ruled under D-17; each is the commander's to overrule.
+P8.1b fixes what follows; its fixes are read with the next task's review. The twelfth form is changed in place
+where a ruling needs it: P8.1 was never merged or given a number, so no store of it exists outside the tests.
+
+- A-1 (F-1, must: the endpoint holds the bounds itself). The agent holds its own copy of decision 5's bounds for
+  a collection - the span, the lines, the bytes, the digests - and takes the smaller of each and what the server
+  says. A span past 24 hours, or beginning more than 30 days before the asking, is refused whole in the fixed
+  word. A server that is taken can ask no more than an honest one. Tests hold each.
+- A-2 (F-2, must: whole means whole). Where the server holds the places, `given whole` is said only where the
+  first place given is the first place asked and the lines given are every place of the span. Anything less is
+  `given in part`, with a word of its own naming the places given as digests alone or not given. `empty` is said
+  only where the server's own places or the clock say so. Where the server holds a mark at the first place, the
+  endpoint's value before is checked against it. The test that held the old behaviour is changed to hold this.
+- A-3 (F-3, must; G-2). A collection's proof not yet judged has a word of its own in the reading API and in
+  README's table; a test reads `cases` and a case by its number with a collection waiting and in hand. Every
+  seated answer of the reading API is counted, whatever the fault that ended it (ADR-0020 A-10).
+- A-4 (F-4, F-19, must; Q-7: the held alarm lines). Each line the server keeps whole holds its run and its place
+  from the taking-in on; the check that the held alarm lines are among those given goes by run and place, the
+  line that made the upper mark among them. Wherever the check was not made - no upper mark yet, places chosen
+  by the clock, a cut, digests in place of lines, a line kept before its place was - a word of its own says so
+  and why. The proof never stands on a check not made.
+- A-5 (F-5, must: no cut in silence at the endpoint). A part that is full goes on in the next part. Each stop at
+  a bound - of the part, the collection, the agent's own - sends the cut word naming that bound, the lines not
+  counted when asked among them. A line too long to read is said by its place and counted.
+- A-6 (F-6, must). No heartbeat within two beats of either edge of the span, or none in it at all, is the
+  silence word, as a silence between two heartbeats is.
+- A-7 (F-7: told, lastingly, first). That the person was told is written to the agent's state file before the
+  first part is sent. After a restart the telling is made again where the road stands, and a part goes only
+  after it.
+- A-8 (F-8, F-9: a collection never holds back the lines). The fold from the file's start is bounded in each
+  pass and goes on in the next, from the state kept. A part's failure is never the lines' failure: the lines'
+  sending and its backing off do not hear of it. A part refused with 400 ends the collection at the agent, said;
+  any other failure is tried again at a later pass, five times at most, then ended and said.
+- A-9 (F-10, F-11, F-12, F-13, F-22; Q-6: the one answer and its finding). The agent follows the next part's
+  number as the server says it; a repeat of the last part taken, the same bytes, is answered as taken and writes
+  nothing. A part of this endpoint's own collection that ended at the server is a finding without an alarm; an
+  id not held or another endpoint's is one with an alarm. Places not counted when asked come after the last one
+  taken, or the part is refused with the one answer and its finding. A part with no line and no digest that is
+  not an end is refused the same. An end that gives nothing and says nothing has a word of its own. What was
+  counted past the hour's bound is said by the timer, without waiting for another.
+- A-10 (F-14: one rule of proof). The console and the verifier judge a collection's proof by one function of the
+  code: a collection stopped - withdrawn, not answered, its case closed, ended by a copy - is `not proved` in
+  both, and a test gives both each end.
+- A-11 (F-15, F-20: the cost on every endpoint). A beat reads first; it writes, and takes the tenant's lock,
+  only where what the endpoint says of collections changed or a collection is in hand. A line counted costs no
+  read more for its mark than the run's row already read: the last mark is kept with the run. Both are measured
+  again on both databases and said. The marks are kept until retention is ruled (ADR-0016 decision 8); README
+  says so.
+- A-12 (F-16; Q-5: a blink is not a refusal). A beat without `collects`, from an endpoint that said it before,
+  ends nothing at once. What waits is ended with a word of its own - the endpoint stopped taking collections -
+  only after 24 hours without one beat that says it; a service's stop and a moment's road failure end nothing.
+  An agent that never said it is answered at the asking, as built.
+- A-13 (F-17). On the page a backslash in a collected line is itself escaped: text that looks like an escape is
+  never read as the byte.
+- A-14 (F-18; Q-8: a case that can always leave). A collection's lines are one file of the archive and its proof
+  another, each under the manifest. The asking is refused, in words, where the case's bytes held, with the most
+  that this collection and the others not yet ended may bring - lines and proof - would pass the case's bound or
+  the archive's; a collection ended counts what it holds, its proof with it. A test makes a case at its bounds
+  with twenty collections and exports it.
+- A-15 (F-21, F-23, F-24, F-25). A collection ended by a copy has its line in the record of the store the copy
+  is put into. A line's digest is of its bytes, never of text read from them, in the agent, the server and the
+  verifier alike. The person gets one notice for a collection, not one for each part; what the status keeps of
+  them is bounded. No test writes a file in the repository's root.
+- A-16 (the tests). Tests that can go red for: an operator not entered as administrator, a wrong code of the
+  second factor and a reading token asking; nothing written at the 3rd, the 21st and the 51st (the tables equal
+  before and after); no line's bytes in a finding's detail, an answer of error, the agent's state or the
+  service's log; `not proved` by the agent's own bound of digests; the agent's own cuts and the backlog's; the
+  one answer by the same reads, counted; a waiting request copied as ended; the reading API's own answers equal
+  before and after a collection is held.
+- A-17 (part two: the fixes of P7.1b). G-1 (must): a wrong try of a held id is counted whatever the source's
+  wait, but its writes are bounded for an id in an hour - counted in the process, written at the first, at the
+  bound with its finding, and by the timer at the hour's end - and take no lock of the tenant's row; the taking-
+  in beside a flood of wrong tries is measured and said; what a restart loses of an hour's count is said in
+  README. G-3: the secret as given and with its escapes are both taken out, by a test of both together. G-4: no
+  count is lost at an hour's edge or a token's end: counts that land on an hour already said are said by the
+  timer in a line of their own. G-5: README says the body is read before the token is judged, and that nothing
+  bounds how many are read at once but the server's own bound. The lock of ADR-0020 A-3 is held by a test of
+  tries at the same time.
+- A-18 (the builder's questions). Q-1 to Q-3, Q-9 to Q-14, Q-16: confirmed as built, with what A-2, A-7, A-9 and
+  A-15 change. Q-4: confirmed with A-2. Q-5: A-12. Q-6: A-9. Q-7: A-4. Q-8: A-14. Q-15: A-16.
