@@ -1,30 +1,29 @@
-# HANDOFF - P10.1  (each customer's store its own: the directory, the router, the split; ADR-0023; D-10)
+# HANDOFF - P10.1b  (the fixes of P10.1's review: ADR-0023 Amendment A; 2026-12-14)
 
-Task: build decisions 1 to 5 and 9 of docs/specs/ADR-0023-each-customers-store-its-own.md, with its keys.
-Read the ADR whole first ("Measured before ruling" names the code by file and line; "Ruled" at its end).
+Task: fix what ADR-0023 Amendment A rules (A-1 to A-21), on this branch. Read Amendment A whole and the
+packet docs/review/2026-12-14-P10.1.md (F-1 to F-20 and G-1 to G-6, by file and line).
 
 Scope:
-  raqib2/  tests/  README.md  packaging/linux/install-server.sh  docs/review/2026-12-14-P10.1-questions.md
+  raqib2/  tests/  README.md  packaging/linux/install-server.sh  packaging/linux/uninstall.sh
+  docs/review/2026-12-14-P10.1b-questions.md
 
-What is asked, in this order (each with a test red on the old code):
-  1. The directory - a store of its own, its own form - and the router: every call goes to its
-     customer's store by its tenant; a store refuses any other tenant's call. One form for every
-     installation (decision 9). A key for each customer; the sign-in counts' keyed digest (2, A, D).
-  2. `PRAGMA temp_store = MEMORY`, and the marker test of decision 3 on SQLite and on PostgreSQL
-     (a database for each customer): A's markers in no file or database but A's; the temp folder empty.
-  3. The acts that wrote two stores at once, each in decision 5's order, with owed lines; each failed
-     between its writes by a test. The engines' bounded table; the connections' bound.
-  4. `raqib2 server split-store` (the old store untouched, kept, renamed; ended by its own command),
-     its compare; `upgrade-store` over the directory and each store; a store older, missing or
-     unreadable not served, an alarm, its endpoints answered busy, no other customer waiting (4, E).
-  5. Of P9.1b (ADR-0022 B-2, Q-9): a provider's silence is a finding of a kind of its own.
-  6. README: what is held and what is not (the WAL on one PostgreSQL server, memory, swap, deleted
-     blocks, a partition not mounted here); no standard claimed or quoted.
-Not yours (P10.2): deadlines on the provider's pages, detach, destroy, the export, the measures.
+What is asked (each by its ruling; the musts first, each with a test red on the old code):
+  1. A-1: a code voided only after its store is found served; another code where no account is held.
+  2. A-2: the bound of connections open, none idle on a database server, a deadline; a failure to
+     connect is busy, not served only after two passes. A-4: Busy answered busy; the pool of ten.
+  3. A-3: every change into "not served" a record line, a log line and a finding of the installation
+     kept in the directory; the state kept; "served again" and the span as the server's absence.
+  4. A-20: a line feed in a collected line over the API: the one answer and its finding.
+  5. A-5, A-6: "continue" counted; nothing told a stranger by a store. A-7: adding a customer
+     finished or removed. A-8: a session bound once. A-9, A-10: a key never made anew; its folder
+     checked; the split seals again. A-11, A-12, A-13: the split's reading, its flag, its finish;
+     the move's endings and the installer. A-17, A-18: no password in an address; the owner.
+  6. A-14, A-15: the marker test rebuilt; the tests that are missing; the owed lines' bound.
+  7. A-16, A-19: README and the report's words. A-21: the rest of P9.1b.
 
 Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
 as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
 steps; no new dependency; no file or folder deleted but one this run made, by its own mark; every read
 bounded; every tenant's data its own. tools/, .github/, HANDOFF.md, docs/ (but your questions file),
 engine/ are not yours. Stop only processes you started, by their id.
-One commit: `landed: P10.1 ...` or `STOP: P10.1 ...`.
+One commit: `landed: P10.1b ...` or `STOP: P10.1b ...`.

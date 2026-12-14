@@ -363,3 +363,113 @@ served is a row that says so (decision 4), without a deadline yet.
 - The numbers of decision 5 (64 stores open, ten minutes idle, two connections and two more, 60 in all, a
   second's wait) and of decision 6 (two seconds, ten, four at once) are chosen, not measured, until P10.2's
   measures.
+
+## Amendment A (the Table, 2026-12-14) - P10.1 reviewed: REDO, five findings that must be fixed; ruled
+
+The packet is docs/review/2026-12-14-P10.1.md; the builder's questions are
+docs/review/2026-12-14-P10.1-questions.md. P10.1 landed as 3054e4d: the gate green both ways by the builder's
+word (1676 on SQLite, 1996 on PostgreSQL); GitHub is not running (ADR-0015 D-0). The reviewer ran nothing: each
+finding is read from the code. Ruled under D-17; each is the commander's to overrule - among them, as chosen and
+not measured: the numbers of A-2 and A-4; no password in a customer's database address; a sign-in at a customer
+not served answered as any refusal; the factor key's road removed at the split. P10.1b fixes what follows; its
+fixes are read with the next task's review. Part two is of P9.1b (ADR-0022 Amendment A), whose fixes this review
+read; the condition of ADR-0022 B-2 on question 2 is found held.
+
+- A-1 (F-1, must; questions 4 and 5). A first administrator's code is still voided before the account is made:
+  made the other way, a death between the writes leaves an open code beside an administrator. What changes: the
+  customer's store is opened and found served before the code is voided, and a store not served or busy leaves
+  the code as it was; a new code may be made wherever the customer holds no account - judged by the accounts in
+  its store, not by the code's mark; and where the installation holds no provider's operator, the machine's
+  command that prints the provider's first code makes another. The test makes the new code and enters with it.
+  The split says in its words that it prints the installation's new code.
+- A-2 (F-2, F-15, must; question 9). The bound is of connections open, not of calls. On a database server a
+  customer's engine keeps no idle connection; every connection opened to a customer's database - the one that
+  reads its form among them - is counted from its opening to its closing against the one bound of 60; the
+  directory's own pool is 5 and is said beside it, and README says the server must allow more than their sum. A
+  failure to connect is answered busy and is never "not served" by itself: the timer tries such a store at each
+  pass, and one that could not be reached at two passes in a row is not served, by the kind `unreachable`, with
+  A-3's finding. A connection is asked for with a deadline (two seconds), at the console's start too, so that no
+  customer waits behind another's store. A test on PostgreSQL counts the connections the server itself holds
+  while many customers are called, and holds the bound. The cost of a connection for each call is not measured
+  (P10.2).
+- A-3 (F-3, must; questions 7 and 8). Every change into "not served" - at the start or while the console runs -
+  writes a line in the installation's record and a log line, and opens a finding of the installation, with an
+  alarm. The findings of the installation are a table of the directory (kind, customer, reason by its kind,
+  first seen, last seen, ended): one open row for a customer and a kind, shown at the head of the provider's
+  master page and counted with its alarms. The customer's row in the directory holds the state and its reason,
+  so a start and `stores --check` read it. "Served again" ends the finding, writes its line, and writes the span
+  in the customer's own store as the server's absence, not as its endpoints' silence. Tests: a store removed,
+  and one made older, after the start.
+- A-4 (F-4, must; question 10). Busy is answered busy: 429 `busy` with its wait by the API, 503 by a page,
+  `busy` by the reading API, and no fault line. A customer's pool admits what the API admits of one customer at
+  once and two more (ten), so that a customer's own lines do not reach busy in ordinary use; the server reads
+  its own limit of open files at its start and lowers the number of stores open so that ten for each fit in half
+  of it, saying so in a log line; the unit sets the limit to 4096. A test over HTTP with the pool held.
+- A-5 (F-5). The sign-in's "continue" is counted by its source, as the start is.
+- A-6 (F-6; question 10). A stranger is told nothing by a customer's store. The same reads of the directory, in
+  the same order, for a tenant it names and one it does not, and the tests see the reads at the engine, not at
+  the methods; the store of no tenant never answers busy. At "continue" and at sign-in a customer not served is
+  answered as any refused sign-in is, at the same cost, and the one refusal's words say for every refusal alike
+  that the organisation may be one that cannot be served now. The API still answers 429 `busy` to a customer not
+  served before its credential is read, since the credential lies in that store and an agent refused as unknown
+  would lose its lines: one who holds a customer's identifier (32 random hexadecimal digits, not its suffix)
+  learns that it is down. Said in README. The times are not measured.
+- A-7 (F-7). Adding a customer: the directory's row as `being made`; the store made, marked; the mark taken off;
+  the row as `serving`. A row `being made` at a start is finished where its store is whole and is otherwise a
+  finding of the installation; `customer-add` run again for it finishes it or removes what this act marked and
+  starts over; `stores --check` says which. The test fails the act between each two steps.
+- A-8 (F-8). A session is bound to a customer only while it is bound to none; otherwise the entry is refused,
+  and no line says an entry that was not made.
+- A-9 (F-9; question 6). The directory keeps the identifier of each customer's key (the first bytes of its
+  digest) from its making. A key's file missing, unreadable or of another identifier is never made anew: the
+  customer's sealed fields read as not set, their pages say the key is missing, nothing is a fault page, and a
+  finding of the installation is opened with an alarm - for each customer, not the first found. `--keys`: the
+  folder's mode (0700) and owner are checked at the start, and a folder inside the state or a stores' folder is
+  refused. `packaging/linux/uninstall.sh` names the key folder among what it leaves, and removes it with the
+  state under `--purge`.
+- A-10 (F-10; question 6). The split seals each customer's sealed fields again under that customer's key, and
+  compares them opened. After it no customer's field is opened by the installation's factor key: the road that
+  still read them so is removed. No installation was split by 3054e4d's code outside this tree, so none is moved
+  from it.
+- A-11 (F-11). The split opens the old store for reading only; refuses at its start where a journal's file lies
+  beside it; and holds one read of it open from its start to its end, so that a writer waits or is refused. On a
+  database server the old store's session is read-only, and the split refuses where another session is connected
+  to that database at its start, and reads again before it agrees.
+- A-12 (F-12; question 11). `--cannot-be-undone` is asked before anything is done, a finish among them. A fault
+  in the finish is caught and said in words with the command's own ending. `--check` and the installer know
+  "split agreed" and finish it; the installer does not put the old code back over it.
+- A-13 (F-13). `upgrade-store` ends 0 where every store is of this form and read; 1 where nothing can be used;
+  and by an ending of its own, free today and named in README, where stores were moved and one or more could not
+  be read or moved - also where nothing was older and one could not be read. The installer goes on at that
+  ending: the console starts, and those customers are not served, with A-3's finding. Decision 4's "ends 1" is
+  amended by this.
+- A-14 (F-14). The marker test is rebuilt: a marker of its own for each text, each found in A's store and in no
+  other place; the endpoint's identity and an added rule among them; filled over the console's own routes where
+  a route exists; the pragma read on every engine the code makes - the split's, the copy's and the move's too -
+  by one hook at the making. SQLite's own temporary files cannot be seen once made, so the pragma's read is the
+  proof of them, and README says so.
+- A-15 (F-15, F-16). A test for each claim the packet names as without one. The owed lines: written twice is
+  safe and stays; a pass takes a bounded number for each customer, so that one customer's lines cannot hold
+  every other's back.
+- A-16 (F-17). README says what the directory holds as it is: the owed lines and the digests of the first
+  administrators' codes among it. The provider's report no longer says one store holds every customer: its words
+  say that each customer's store is its own and is read one after another.
+- A-17 (F-18; questions 2, 3 and 15). A customer's database address holds no password: one that does is refused,
+  by `server init`, `customer-add`, `db copy` and the split, with words that name the database's own password
+  file or an entry without a password. The stores' file: its owner is checked (the one who runs the command, or
+  root). `customer-add` prints its code and writes its owed line where the record's line fails. The installer
+  takes `--stores-file` (root's, 0600) and hands it to `server init` on its standard input, written nowhere.
+- A-18 (F-19). A command that makes a store on SQLite refuses where it is not run as the owner of the
+  directory's file, and its words name that user. Every folder made for a store is 0700, each by its own making.
+- A-19 (F-20; the questions). The questions file says what waits for GitHub. Questions 1, 12 and 14 confirmed.
+  Question 13 stays a debt said in README, for P10.2: the policy's document in a temporary folder that is one
+  for every customer. The others are ruled above.
+- A-20 (part two: G-1, must). ADR-0022 A-19 is not met over the API: a collected line holding a line feed gets
+  the one answer and its finding, with an alarm, and a test over HTTP that holds the answer's number.
+- A-21 (part two: G-2 to G-6). Turning single sign-on off on the page raises a finding with an alarm, as every
+  change of who gets in does. The collection's guard keeps any fault of its own work from the lines' answer, not
+  four kinds. The weak tests the packet names are rebuilt, each holding its claim. The unused default name claim
+  is removed. Any fault at the sign-in's return gets the one answer, logged by its kind alone.
+- A-22 (seen, not read). The engine's `test_e7` (protected helper) was red once in the builder's run on
+  PostgreSQL and green in every other; the engine was not touched. It is not explained. If it is seen again it
+  is read before anything else lands (D-9).
