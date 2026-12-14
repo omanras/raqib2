@@ -1,30 +1,28 @@
-# HANDOFF - P9.1  (single sign-on by OpenID Connect: an organisation's own provider; ADR-0022; 2026-12-14)
+# HANDOFF - P9.1b  (the fixes of P9.1's review: ADR-0022 Amendment A; 2026-12-14)
 
-Task: build ADR-0022, decisions 1 to 21. Read it whole, with THREAT_MODEL T-6, T-7, T-18; ADR-0003 and
-ADR-0008 with their amendments (sessions, roles, guarded acts, signing in by name, the second factor);
-ADR-0011 A-4, C-2 and ADR-0019 A-4 (the outbound call, the secret asked again); web.py and output.py there.
+Task: fix what ADR-0022 Amendment A rules (A-1 to A-20), on this branch. Read Amendment A whole and the
+packet docs/review/2026-12-14-P9.1.md (F-1 to F-17 and G-1 to G-10, by file and line).
 
 Scope:
-  raqib2/  tests/  README.md  pyproject.toml (no dependency added)  docs/review/2026-12-14-P9.1-questions.md
+  raqib2/  tests/  README.md  docs/review/2026-12-14-P9.1b-questions.md
 
-What is asked (each by its decision):
-  1. The token's reader on `cryptography` alone, RS256 and ES256, every refusal by a test; the published
-     examples verify (9, 10). First, alone, before any page.
-  2. The outbound road: one bounded call, GET and POST, judged at each call, no redirect; discovery
-     confirmed by a person; the keys kept and fetched again within bounds (4, 7, 8).
-  3. The setting and its secret, by a guarded act, recorded, the alarm at turning on and at a change of
-     issuer; the secret asked again (2, 3). The copy brings it in off (21).
-  4. The name first on every installation; the road there and back - the binding cookie, state, nonce,
-     PKCE, once; the page that leads on; what a stranger learns and does not (5, 6, 19).
-  5. Accounts made first and bound to `iss` and `sub`; roles from a claim by the table; no match, no
-     entry (12, 13, 14). Break-glass, never none, each use an alarm; other local passwords refused (11).
-  6. Guarded acts by a fresh sign-in at the provider; the console's own second factor still asked; the
-     provider's operators never by a customer's provider (15, 16, 17, 18).
-  7. The store's thirteenth form by the move command alone (20). README: what is and is not measured.
+What is asked (each by its ruling; the musts first, each with a test red on the old code):
+  1. A-1: a fresh sign-in judges the roles claim. A-2: break-glass by the store's one test; the mark
+     taken with the factor or the role. A-3: a right password refused costs what a wrong one costs.
+  2. A-4: RFC 7515 A.2 and A.3 as printed (docs/review/2026-12-14-P9.1-rfc7515-examples.md).
+  3. A-17: the word of alarm lines not checked beside the proof, in the verifier, the archive, the API.
+     A-18: the agent's own bounds, a part's among them; thirty days by its own clock.
+     A-19: a collected line with a line feed refused; the case exported and verified.
+  4. A-5: the start's reads. A-6: a sign-in passes what its start counted. A-7: the cookie's seal, the
+     return counted before its first write, the one answer.
+  5. A-8: no default name claim; `email_verified`; the first binding's alarm. A-9: `sub`'s one bound.
+  6. A-10: who turns it off; what ends; `raqib2 server sso-off`; the unbinding. A-11: a provider's
+     silence. A-13: the alarms of a change. A-14: a mark for one act.
+  7. A-12: README and the page. A-15: the stand-in and the tests. A-20: the rest of P8.1b.
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits:
-ASCII outside docs/; no real name, address, path, account or SID (.example names, the loopback); no exploit
-code or attack steps; no cryptography of ours; no certificate check ever turned off; no redirect followed;
-no token, code, state or secret in a log, record, page or error; every call and read bounded; every
-tenant's data its own (rule 11). tools/, .github/, HANDOFF.md, docs/ (but your questions file), engine/ are
-not yours. Stop only processes you started, by their id. One commit: `landed: P9.1 ...` or `STOP: P9.1 ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
+as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
+steps; no new dependency; no certificate check turned off; no code, state, token or secret in a log, page,
+record or finding; every read bounded; every tenant's data its own. tools/, .github/, HANDOFF.md, docs/ (but
+your questions file), engine/ are not yours. Stop only processes you started, by their id.
+One commit: `landed: P9.1b ...` or `STOP: P9.1b ...`.

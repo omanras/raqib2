@@ -302,3 +302,96 @@ The tests' claims (each can go red):
 - E: a shared client secret, sealed (decision 3). `private_key_jwt` is the more careful side and is NOT taken in
   this task: not every provider offers it, and none is measured. Said; a later task's.
 - F: the name is asked first in every installation (decision 5).
+
+## Amendment A (the Table, 2026-12-14) - P9.1 reviewed: REDO, seven findings that must be fixed; ruled
+
+The packet is docs/review/2026-12-14-P9.1.md; the builder's questions are
+docs/review/2026-12-14-P9.1-questions.md. P9.1 landed as 454cd31: the gate green both ways by the builder's word
+(1631 on SQLite, 1911 on PostgreSQL); GitHub is not running (ADR-0015 D-0). Ruled under D-17; each is the
+commander's to overrule. P9.1b fixes what follows; its fixes are read with the next task's review. Part two is
+of P8.1b (ADR-0021 Amendment A), whose fixes this review read.
+
+- A-1 (F-1, must: a fresh sign-in is a sign-in). The return of a fresh sign-in judges the roles claim by the
+  table exactly as a sign-in's return does, before any mark is made. No match ends the account's sessions and
+  makes no mark. A role that changed is written, by `account_role_set`, before any mark, and the act that asked
+  is then judged by the role as written. A test lowers a person at the stand-in between the sign-in and the
+  fresh one.
+- A-2 (F-2, must: break-glass is judged, never read off a mark). `/sign-in/local` lets in, while single sign-on
+  is on, only an account that passes the one test the store counts break-glass by: the mark, the administrator's
+  role, a confirmed second factor. The test is one function used by both. Taking the second factor or the
+  administrator's role from a marked account takes the mark in the same write, and is refused where it would
+  leave none. No session of a break-glass sign-in is whole before the second factor's code.
+- A-3 (F-3, must; Q-11: one answer at one cost). While single sign-on is on, a right password that is refused
+  costs what a wrong one costs: the same reads, the same counted try, the same writes, and no line of its own.
+  The record line of Q-11 is taken out. A test holds that the store's writes of the two are equal.
+- A-4 (F-4, must; Q-1: the RFC's printed examples). RFC 7515's A.2 and A.3 are verified as printed, by the
+  reader's own function of signature, and one byte changed in each part of each fails. The values are filed in
+  docs/review/2026-12-14-P9.1-rfc7515-examples.md, each checked by the Table to verify before it was filed. An
+  ES256 signature of 63 or 65 bytes, and one in DER form, are refused by a test.
+- A-5 (F-5). The public start makes the same reads of the store whatever the suffix: one that does not exist,
+  one without single sign-on and one with it cost the same until the answer, held by a test of the reads.
+- A-6 (F-6; Q-7: a sign-in passes what its start counted). Q-7 is changed. The pending row holds what its start
+  counted, and a return that signs in passes each of them, as a password's success passes its counts (ADR-0020
+  B-1, B-2). The fixture that raises the free tries is taken off the console's tests but where a test says why
+  it needs it; a test signs twelve people in from one source in a row with no wait.
+- A-7 (F-7: the return before its first write). The binding cookie carries the server's own seal, read before
+  any read or write of the store; one without it is the one answer and writes nothing. A return is counted by
+  its source before its first write, as a try is. A cookie that names no organisation, and two returns of one
+  state at once, are the one answer on both databases: no fault leaves the handler.
+- A-8 (F-8: the name claim). There is no default name claim: the administrator names it at the setting, and the
+  page says, beside it, that it must be one the provider vouches for and a person cannot change. Where it is
+  `email`, the token's `email_verified` must be true. The first binding of an administrator's account is a
+  finding with an alarm that names the account, never the subject. README says all three. Taken under D-17.
+- A-9 (F-9). One bound for `sub`, 255 bytes, in the reader and the store (the thirteenth form is changed in
+  place: P9.1 was never merged or given a number). A subject refused for its form, a name bound to another
+  subject, and two first sign-ins of one name at once are each recorded by a kind of their own; the last two
+  raise the alarm.
+- A-10 (F-10, F-12, F-14; Q-8, Q-9: who turns it off, and what ends). Turning single sign-on off, or changing
+  its issuer, is a guarded act of a break-glass administrator in a session made at `/sign-in/local`, and of no
+  one else at the console: not a provider's person, not a local session opened before it was turned on, not an
+  entered operator. Turning it on ends every session of the organisation but the one that did it; turning it off
+  or changing the issuer ends every session a provider made. The way out of Q-9's dead end is one command at the
+  server's own machine, `raqib2 server sso-off`, for one organisation: it turns single sign-on off, ends the
+  provider's sessions, and writes a record line and a finding with an alarm; README names it. `factor-reset`
+  stays refused. After an issuer's change an account stays bound to the old issuer and is refused until an
+  administrator unbinds it, one account at a time, by a guarded act of its own, recorded. Taken under D-17.
+- A-11 (F-11; Q-14: a provider's silence, rule 4). Q-14 is changed. A failed daily fetch is a line in the
+  organisation's own record. Two in a row are a finding with an alarm, once, until a fetch succeeds, which is
+  recorded. The Settings page shows the last check's time and its word.
+- A-12 (F-12: said). README and the Settings page say: no hourly re-check - a person taken out at the provider
+  keeps a session to its end, eight hours at most, taken under D-17 not on the careful side and the commander's
+  to overrule; a shared secret, not `private_key_jwt`, the same; what A-10 ends and does not; the command of the
+  dead end; the unbinding after an issuer's change; that a header without `kid` is refused and that a claim's
+  name is a plain path (Q-2, Q-13), as differences a real provider may show.
+- A-13 (F-15: a change that changes who gets in). Every change of the setting that can change who gets in is a
+  finding with an alarm: the issuer, the client's id, the trust, the confirmed addresses, the name claim, the
+  roles claim, and each row of the role table, added, changed or taken out.
+- A-14 (Q-5: a mark is for one act). Q-5 is changed. A fresh sign-in's mark names its session, its organisation
+  and the one act it was asked for, by the act's own name; it is spent once and serves no other act of the same
+  page. Tests give a mark to another act, another session and another organisation.
+- A-15 (F-13, F-16, F-17 and the tests). F-13: the road's rule of addresses stays the output's one rule,
+  unchanged here; it is the Table's for T-11. F-16: a provider's error is recorded under a kind of its own.
+  F-17: the stand-in refuses a token call whose client's authentication is wrong; a test holds the Basic form
+  and the posted form, each with the unsealed secret. Each line of the packet's "PART ONE tests" is mended: the
+  refusals of `crit`, `jku`, `x5u`, `jwk` through the return with no call made; 200 unknown kids through the
+  return; pages searched for code, state and token; issuer and endpoint without the secret at the console; the
+  break-glass record line; `not before`; the moved form equal to a fresh one by its columns on PostgreSQL; the
+  copy on both databases; what was built and has no test.
+- A-16 (the builder's other questions). Q-2, Q-3, Q-4, Q-6, Q-10, Q-12, Q-13, Q-15, Q-16, Q-18, Q-20: confirmed.
+  Q-17: confirmed, with A-15. Q-19: with A-15.
+- A-17 (part two, G-1, must: the word beside the proof). Wherever a collection's proof is said, the word that
+  the alarm lines were not checked, and why, is said with it: in the verifier's answer, in the head of the
+  archive's proof file, and in the reading API, where a collection carries a field of its own for it, held by
+  README's table. The verifier says that it takes that word from the console and does not judge it (G-10).
+- A-18 (part two, G-2, must; G-3: the agent's own bounds, all of them). The agent holds its own copy of every
+  bound of ADR-0021 decision 5, a part's lines, bytes and digests among them, and takes the smaller. The span's
+  thirty days are measured from the agent's own clock at the request's arrival, never from a time the server
+  says. A test asks each bound past its own.
+- A-19 (part two, G-4, must: a line cannot break the file). A collected line that holds a line feed is refused
+  at the part with the one answer and its finding, with an alarm; the store refuses it too. A test sends one and
+  exports and verifies the case.
+- A-20 (part two, G-5 to G-9). G-5: the word that the alarm lines were not checked is said for every reason the
+  check was not made in full, the clock's places among them, each with a test. G-6: no fault of a collection's
+  own work - a read of the file among them - reaches the lines' answer or pacing. G-7: the three tests named are
+  made to fail where the product is wrong. G-8: README says the count lost past the bound of sources. G-9: a
+  copy ends a collection's proof through `verify.proof_word`.
