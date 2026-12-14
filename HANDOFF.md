@@ -1,28 +1,30 @@
-# HANDOFF - P8.1b  (the fixes of P8.1's review: ADR-0021 Amendment A; 2026-12-14)
+# HANDOFF - P9.1  (single sign-on by OpenID Connect: an organisation's own provider; ADR-0022; 2026-12-14)
 
-Task: fix what ADR-0021 Amendment A rules (A-1 to A-18), on this branch. Read Amendment A whole and the
-packet docs/review/2026-12-14-P8.1.md (F-1 to F-25 and G-1 to G-5, by file and function).
+Task: build ADR-0022, decisions 1 to 21. Read it whole, with THREAT_MODEL T-6, T-7, T-18; ADR-0003 and
+ADR-0008 with their amendments (sessions, roles, guarded acts, signing in by name, the second factor);
+ADR-0011 A-4, C-2 and ADR-0019 A-4 (the outbound call, the secret asked again); web.py and output.py there.
 
 Scope:
-  raqib2/  tests/  README.md  docs/review/2026-12-14-P8.1b-questions.md
+  raqib2/  tests/  README.md  pyproject.toml (no dependency added)  docs/review/2026-12-14-P9.1-questions.md
 
-What is asked (each by its ruling; the musts first, each with a test red on the old code):
-  1. A-1: the agent's own bounds of a collection and of its span. A-2: whole means whole; in part and
-     its word; `empty` only where it is so; the value before against a held mark.
-  2. A-3: the proof's own word in the reading API; every seated answer counted. A-4: run and place with
-     each kept line; the alarm-line check by them; a word wherever it was not made.
-  3. A-5: no cut in silence at the endpoint. A-6: a silence at the span's edges or throughout.
-  4. A-17 G-1 (must): a held id's wrong tries counted, their writes bounded, no tenant lock; measured.
-  5. A-7: told written before the first part. A-8: the fold bounded in a pass; a part's failure never
-     the lines'. A-9: the next part followed, a repeat taken, the findings and their alarms, the timer.
-  6. A-10: one function of proof for console and verifier. A-11: the beat reads first, the mark costs
-     no read; measured. A-12: a blink ends nothing. A-13: the backslash. A-14: one file of lines, one
-     of proof; the asking refused where the case could no longer leave. A-15, A-16: the rest, the tests.
-  7. A-17: the rest of P7.1b - both forms of a secret, counts at an hour's edge, README's words.
+What is asked (each by its decision):
+  1. The token's reader on `cryptography` alone, RS256 and ES256, every refusal by a test; the published
+     examples verify (9, 10). First, alone, before any page.
+  2. The outbound road: one bounded call, GET and POST, judged at each call, no redirect; discovery
+     confirmed by a person; the keys kept and fetched again within bounds (4, 7, 8).
+  3. The setting and its secret, by a guarded act, recorded, the alarm at turning on and at a change of
+     issuer; the secret asked again (2, 3). The copy brings it in off (21).
+  4. The name first on every installation; the road there and back - the binding cookie, state, nonce,
+     PKCE, once; the page that leads on; what a stranger learns and does not (5, 6, 19).
+  5. Accounts made first and bound to `iss` and `sub`; roles from a claim by the table; no match, no
+     entry (12, 13, 14). Break-glass, never none, each use an alarm; other local passwords refused (11).
+  6. Guarded acts by a fresh sign-in at the provider; the console's own second factor still asked; the
+     provider's operators never by a customer's provider (15, 16, 17, 18).
+  7. The store's thirteenth form by the move command alone (20). README: what is and is not measured.
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
-as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
-steps; nothing on an endpoint stopped, changed or run; no new port; the capture path makes no call; no
-line's bytes in a log, error, record or finding; every read bounded; every tenant's data its own. tools/,
-.github/, HANDOFF.md, docs/ (but your questions file), engine/ are not yours. Stop only processes you
-started, by their id. One commit: `landed: P8.1b ...` or `STOP: P8.1b ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits:
+ASCII outside docs/; no real name, address, path, account or SID (.example names, the loopback); no exploit
+code or attack steps; no cryptography of ours; no certificate check ever turned off; no redirect followed;
+no token, code, state or secret in a log, record, page or error; every call and read bounded; every
+tenant's data its own (rule 11). tools/, .github/, HANDOFF.md, docs/ (but your questions file), engine/ are
+not yours. Stop only processes you started, by their id. One commit: `landed: P9.1 ...` or `STOP: P9.1 ...`.

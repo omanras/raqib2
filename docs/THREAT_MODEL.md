@@ -238,6 +238,12 @@ take data out without it being noticed. Or their sign-in was stolen.
   commands included (O-7, below).
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
+- **Amended (ADR-0022).** With single sign-on an administrator sets the provider that vouches for the
+  organisation's people: a taken administrator's quietest way back in is a provider of their own. Turning it on
+  and a change of its issuer are findings with an alarm that leave as written; the secret is asked again at a
+  change of where it goes; and the console now calls, at sign-in, addresses an administrator set - judged at
+  each call as an output's are, over https alone, bounded, no body shown. A way in without the provider is
+  always kept (at least one administrator by password and second factor), and each use of it is an alarm.
 
 ### T-8 The road from the server to every endpoint
 

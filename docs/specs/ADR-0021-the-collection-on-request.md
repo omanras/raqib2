@@ -326,3 +326,25 @@ where a ruling needs it: P8.1 was never merged or given a number, so no store of
   tries at the same time.
 - A-18 (the builder's questions). Q-1 to Q-3, Q-9 to Q-14, Q-16: confirmed as built, with what A-2, A-7, A-9 and
   A-15 change. Q-4: confirmed with A-2. Q-5: A-12. Q-6: A-9. Q-7: A-4. Q-8: A-14. Q-15: A-16.
+
+## Amendment B (the Table, 2026-12-14) - P8.1b landed
+
+- B-0 (what was read). P8.1b landed as c6c5ec3: the gate green both ways (1593 on SQLite, 1854 on PostgreSQL;
+  the engine's own 4864 passed, 112 skipped). GitHub still starts no job (ADR-0015 D-0): its reading of this
+  branch waits, and nothing of the collection is measured on Windows or on a machine with a person at it.
+- B-1 (what the next reviewer reads of P8.1b). The agent's own bounds of a collection and its span; whole
+  meaning every place given as a line, and the words for less; the value before against a held mark; the held
+  alarm lines checked by run and place and the word where the check was not made, shown wherever the proof's
+  word is shown; no cut in silence at the endpoint; a silence at the span's edges; told written before the first
+  part; the fold bounded in a pass and a part's failure never the lines'; a repeat of a part taken, the strays
+  and their alarms; one function of proof for console and verifier; the beat that reads first; a blink that ends
+  nothing; a case that can always leave; and of P7.1b, a held id's wrong tries counted in the process with
+  bounded writes, both forms of a secret taken out, counts at an hour's edge.
+- B-2 (the builder's questions). Q-1: confirmed - where no place was given as a line the collection is `not
+  given`, with the word that names the places given as digests alone. Q-2: confirmed, on one condition the next
+  reviewer checks: the word that the alarm lines were not checked stands beside the proof's word on the page, in
+  the archive, in the verifier's answer and in the reading API, never apart from it. Q-3: one second of leeway
+  on the asking's time, confirmed. Q-4: confirmed. Q-5: confirmed - an id the agent ended is ended at the server
+  by its timer; no end part is added. Q-6: confirmed - the state's line stands before every part, the notice
+  once for a collection. Q-7: 128 bytes a row of proof, chosen, confirmed. Q-8 to Q-10: confirmed; what README
+  says of the flood measure - one process, not other machines - stands.
