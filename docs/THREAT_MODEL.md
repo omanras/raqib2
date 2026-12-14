@@ -215,6 +215,13 @@ A user of one organisation on a shared server - or a fault of ours - shows one t
 - **Measured.** Nothing: not built. The claim is on the roadmap's Phase 1: a second tenant sees nothing of the
   first.
 - **Not measured.** All of it.
+- **Amended (ADR-0023).** Each organisation's rows lie in a store of its own, found through the installation's
+  directory by its id; a store refuses a call of any other tenant; no transaction spans two stores. A backup, a
+  restore or an image of one customer's store holds no other's on SQLite, and on PostgreSQL with a server for
+  each customer; with a database for each on one server the WAL is shared, said. Left: the directory names every
+  customer; the machine, its process, its memory and its swap are shared; whoever holds the machine reads every
+  store and every key (T-9). One key seals for one customer. A customer's store filled to its end fails that
+  customer's writes alone (T-13). A partition really mounted is the field's word, not measured here.
 
 ### T-7 An administrator misuses the console
 

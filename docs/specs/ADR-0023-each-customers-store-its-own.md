@@ -1,0 +1,365 @@
+# ADR-0023 - each customer's store its own
+
+The Table, 2026-12-14, from a read-only designer's draft. Decisions D-2, D-8, D-10, D-11, D-17, D-19, D-20,
+D-22;
+CLAUDE.md rules 4, 7, 8, 10, 11; docs/ROADMAP.md Phase 4 ("each customer's data on storage of its own");
+docs/THREAT_MODEL.md T-6, T-9, T-13, T-21; ADR-0002 (decisions 3, 4, A-1, A-4, B), ADR-0008 (decisions 3 to 5,
+C-2), ADR-0013, ADR-0017 (A-1), ADR-0018 (decision 6), ADR-0020 (decision 2), ADR-0022 (decisions 3, 6, 7).
+
+## Status
+
+Accepted by the Table under D-17; every decision is the commander's to overrule. Built in two tasks: P10.1
+(decisions 1 to 5 and 9, with the keys) and P10.2 (decisions 6 to 8, the installer, the measures). D-10 names
+two placements. The shared server with a store for each customer is built whole. A server of the customer's own
+is given for its data alone - a customer's database may lie on another database server - and a console of the
+customer's own, reached from the provider's, is NOT built: it waits (decision 1). No partition was mounted here:
+that a customer's folder is a partition of its own is the field's word on a real machine.
+
+## Context
+
+D-10: a provider serves its customers with each customer's data on storage of its own, so that a backup, a
+restore, a deletion, and above all a forensic image of a disk taken bit by bit, takes that customer's data and
+no other's. The commander: "not a priority now, but it must be tight"; two placements, chosen customer by
+customer - (a) a server of the customer's own, reached from the provider's console; (b) one shared server, a
+database of its own on a partition of its own for each customer. Until now every organisation of an
+installation lies in one database, told apart by the store alone (ARCHITECTURE, "Tenancy and roles").
+
+## Measured before ruling (read in the code; nothing run)
+
+- Tenant first, everywhere but a named list. Every table but eight carries its tenant first in its key
+  (store.py:1254-1265, UNTENANTED); every method takes the tenant first but those of INSTALLATION
+  (store.py:201-223). A router that sends a call to a customer's store by its first argument is mechanical.
+- Sequences and chains are a tenant's own. A line's number, a finding's, a case's and a collection's are each
+  the tenant's max plus one (store.py:5031, 6144, 6540); the record's chain is per tenant and carries the
+  tenant's id in each chained line (store.py:5385-5394). No shared sequence, no shared chain: a store moved
+  keeps its numbers and its chains, if it keeps its id.
+- Every secret names its tenant. An endpoint's credential is `TENANT.ID.SECRET` (api.py:300-309, 421), an
+  enrolment token and a fetch key `TENANT.SECRET` (api.py:405, 619, 644), a reading token
+  `raqib2-read.TENANT.ID.SECRET` (ADR-0020 decision 4), a session's cookie `TENANT.SECRET` or
+  `provider.SECRET` (web.py:732-741). Each is found from the id first, then by its digest inside the tenant.
+  No shared table of secrets is needed for the ingest, the API or a session.
+- One lookup by secret across tenants. A customer's first administrator's one-time code is found by its digest
+  alone, across every tenant (store.py:3366-3379 first_run_open, 3382-3395 first_run_take): the one place
+  that does not begin from a tenant.
+- One table is both directory and customer. TENANTS holds the name and the suffix the sign-in and the master
+  page need, and the customer's own timer state (`passed`, `hold`) and second-factor rule (store.py:518-531);
+  the tenant's lock is a write of that very row (store.py:2704-2709).
+- Writes that span the installation and a customer in one transaction: an operator's entry and leaving
+  (store.py:3029-3083, ADR-0008 C-2), a customer's making with its code (store.py:2778-2788), the first run's
+  taking (store.py:3382-3400), a code made or withdrawn with its record line (store.py:2799-2827).
+- The installation's sign-in counts hold digests of the organisation and the name typed
+  (store.py:3407-3414), unsalted SHA-256, swept after SOURCE_WAIT_MOST, 900 seconds (web.py:160).
+- One key seals for every customer: the factor key file (web.py:477-503, 599) seals accounts' second-factor
+  keys, outputs' tokens and single sign-on's client secrets, each bound to an owner of [tenant, ...]
+  (web.py:820-855, 1180-1183), and the binding cookie (web.py:1185-1191). Page and confirmation keys live in
+  the process alone (web.py:589-590). The installation's settings and pairs lie in the state folder, never in
+  a database (installation.py, decision 4).
+- Nothing of a customer is written to a file by the code: a case's archive and a report are made in memory and
+  given once (case.py:1-2, report.py:1-2); a posted form spools no file (web.py:675, max_files=0); no request
+  line is logged (web.py:4650), and no log line names a tenant (api.py:891-963).
+- But the database writes beside the code: no pragma is set on SQLite (store.py:1542-1566), so its journal
+  lies beside its file, and its temporary files go to the system's temporary folder - under the unit's
+  PrivateTmp, one for every customer (install-server.sh:758-765). The engine is made with the library's
+  default pool, unbounded per installation (store.py:1546).
+- The walks over customers are serial in one thread: the timer (api.py:904-956), the master page, 50
+  customers a page and five reads each (web.py:2914-2926), the provider's report, 200 customers
+  (report.py:594-620). A slow customer delays every one after it.
+- `db copy` already walks tenant by tenant (copy.py:109-121) and compares tenant by tenant (copy.py:201-275);
+  it copies the installation's own tables too (store.py:227, OWN), ends every reading token and every waiting
+  collection, and carries no session, enrolment token or first-run code (store.py:162-200).
+- `upgrade-store` moves one URL (store.py:1416-1442); the installer's store is one SQLite file under the
+  state, `/var/lib/raqib2/raqib2.db`, the only place the unit may write (install-server.sh:468, 763).
+
+## The published standards named, and not read
+
+D-10 asks that the published standards for shared services and for digital evidence be read at this task. They
+are not read yet, and until they are README claims conformance to none and quotes none. Named, from knowledge
+alone, as what the design aims at: ISO/IEC 27017 and 27018 (cloud services: customers kept apart), ISO/IEC 27037
+(digital evidence: its identification, collection, acquisition and preservation), ISO/IEC 27040 (storage
+security), NIST SP 800-86 (forensics in incident response), NIST SP 800-88 (media sanitisation: what "destroyed"
+can mean). The two of NIST are published freely: the Table reads them before P10.2 is opened, for decisions 7
+and 8 rest on them. The four of ISO are sold, not published: they stay named and not read until the commander
+gives them.
+
+## Decisions (each under D-17, the commander's to overrule)
+
+### 1. The model: a store per customer, found by a directory; one console.
+
+(a) is built: one console, one small directory store of the installation's, and one store per customer, each
+named by its own URL in the directory. On SQLite a customer's store is one file in a folder of its own,
+`stores/<tenant id>/` under the state, which a machine's administrator may make the mount point of a partition
+of its own. On PostgreSQL it is a database of its own; for the claim of decision 3 to hold whole, a server
+(a cluster) of its own, whose data folder - its WAL with it - lies on the customer's partition (decision 3).
+Because a store is a URL, a customer's database may already be on another machine: separate database servers
+are given by (a). FOR: the code is tenant first already; the walk is mechanical; one console keeps one sign-in,
+one master page, one timer, and every rule of ADR-0008 as it is.
+
+(b), a console per customer on a server of its own reached by the provider's console, is NOT built. The road
+that exists - the reading API (ADR-0020) - is bound to one tenant's token, of the reader's role, and gives no
+token to the provider (its decision 2). It could feed the master page's counts and the provider's report (its
+kinds "endpoints", "findings", "reports"), but not entering a customer: that needs the provider's console to
+hold a lasting credential on each customer's console, a trust between consoles (a pinned certificate each way),
+and entry lines written by the customer's console, not the provider's. Each is a design of its own and a
+threat entry of its own (a taken provider's console holds a door into every customer). Later, if ruled.
+
+(c), both, is (a) now and (b) later: the directory names, for each customer, either a store or, later, a
+console; the master page reads both through one interface whose second side does not exist yet.
+
+What the first task delivers and measures: the shared server with a folder per customer on SQLite, and a
+database per customer, and a cluster per customer, on PostgreSQL in the rig. What waits: a partition really
+mounted (a field claim), a tablespace, a customer's console on its own server.
+
+### 2. What the installation's directory holds, and why each is not a customer's data.
+
+The directory is a store of its own (its own URL, its own schema form). It holds, and nothing else:
+- The customers: id, name, suffix, where its store is (a URL; on SQLite a path under the state), its form as
+  last read, a state (serving, not reachable, being made, being moved, detached). The name and the suffix are
+  how the installation knows the customer and how a person reaches it (D-11): the provider's own fact about its
+  customer, not the customer's data. Said, not hidden.
+- The provider's operators, their sessions, their codes, the installation's own record, the provider's time
+  (ADR-0008, ADR-0018): of no customer.
+- A customer's first administrator's code, by its digest (moved out of FIRST_RUN): it is the provider's act of
+  onboarding, and the one lookup by secret (store.py:3366-3395) needs it there. Its code is changed to carry
+  the tenant's id (`TENANT.CODE`), as every other secret does, so that even this lookup begins from a tenant.
+- The sign-in counts: the source's digest and the digest of [organisation, name] typed (ADR-0003 B-1). The
+  second is derived from a person's name: it is made with a key of the installation's key folder
+  (HMAC-SHA-256), so that the directory's bytes alone tell no name; kept 900 seconds at most (ruled, D).
+- Owed lines: a line for a customer's record that a cross-store act could not write yet (decision 5) - the
+  tenant's id and the line's words - kept until written, and said on the master page while it waits.
+The sign-in by name (D-11) reads the directory for the suffix alone, then the customer's store for the account:
+no person's name is in the directory. Endpoints' enrolment and ingest find the customer by the id their secret
+begins with, then the secret's digest in that customer's store: no secret's digest is in the directory. Reading
+tokens, single sign-on's setting, role table, pending starts and fresh marks, accounts and their ways, outputs,
+the private-address allowances (set by the provider, about that customer's outbound road): the customer's own
+store. Single sign-on's binding cookie stays sealed by the installation's key: it is in a browser, not a store.
+
+The seals' keys (ruled, A): a key per customer, in the installation's key folder (beside the
+factor key, 0600, never on the customer's partition), sealing that customer's second-factor keys, output token
+and client secret. Then an image of one customer's partition holds those fields sealed and unreadable; a key
+taken opens one customer, not all; and destroying a customer destroys its key, so that its sealed fields are
+unreadable in every backup that outlives it. The cost: one more file per customer to back up, and a key lost is
+that customer's factors, output and single sign-on set again. The binding cookie and the operators' keys stay
+under the installation's key.
+
+### 3. "A backup or a forensic image of one customer holds no other's", as claims a test can hold.
+
+On SQLite, every byte the server writes for a customer lies under that customer's folder: the database, its
+journal (or its WAL and shared-memory files, should the mode change), and nothing else - for archives, reports
+and forms are never written (measured in the code above). The store sets on every connection to a customer's
+store `PRAGMA temp_store = MEMORY`, so that no sort, index or VACUUM writes a temporary file elsewhere; the cost
+is memory for the reports' large sorts (to be measured). The test: two customers A and B, each
+filled through the console's own calls with marker strings of its own in every text a customer can put - an
+endpoint's name and identity, a line, a rule added, a case's name and note, an account's name, a group, an
+output's address, a record's reason - then a report, an export, a timeline and a search run for each; then
+every file under the state folder and under a temporary folder given to the process (TMPDIR set to an empty
+folder of the test's) is read: A's markers appear in no file outside A's folder, B's in none inside it, and the
+temporary folder is empty. The directory may hold each customer's name and suffix: these are not markers.
+On PostgreSQL, a database per customer on one cluster holds a customer's tables in its own folder (or its own
+tablespace), but the cluster's WAL, its commit status, its catalogue of databases and its log are shared: an
+image of a tablespace's partition holds one customer's relation files, and the WAL's partition holds every
+customer's recent changes. That is the database's documented design; not measured here. So: a cluster per
+customer is the form that holds the claim whole on PostgreSQL; a database per customer is said as holding it
+for the data files and NOT for the WAL. The test on PostgreSQL: A's and B's markers searched per database
+(every table of B's database read for A's markers), and, where the rig runs two clusters, every file of B's data
+folder for A's markers.
+Not covered, said: the server's process memory and its swap (a customer's rows pass through one process);
+the system's journal, which holds the console's log lines - they name no customer (rule 11) - and the unit's
+own; free space and deleted blocks on a partition, which are the partition's own and the administrator's
+matter (NIST SP 800-88); a backup the administrator makes of the whole state folder.
+
+### 4. The move: every organisation out of the one store, once, by a command at the machine.
+
+`raqib2 server split-store --cannot-be-undone`, with the console stopped. It reuses `copy`'s walk and compare,
+for one tenant at a time: for each organisation, a new store is made empty and marked as being copied
+(ADR-0002 A-4), its rows are put by copy_put, and it is compared as `copy` compares (small tables whole, large
+ones by count, each run's head worked again, the record's check); the directory is made last, from the old
+store's own tables, and the mark taken off each store only when all agree. Unlike `db copy`, a move stays in
+the same installation under the same keys: reading tokens, enrolment tokens and waiting collections are carried
+live, not ended (ruled, C); sessions are not carried, and every person signs in again (said).
+After: the old store is not written or changed. It is renamed `raqib2.db.before-split` (on PostgreSQL left as
+it is and named in the words) and kept as the move's own backup until the administrator ends it with
+`raqib2 server split-store --end-before --cannot-be-undone`, which deletes it and says, in words, that the bytes
+of a deleted file stay on the device and in every backup made before, holding every organisation, until the
+device is sanitised. No row is deleted from the old store to "move" a customer: deleted rows are not erased
+bytes (SQLite keeps free pages; PostgreSQL keeps dead tuples until VACUUM, and the device keeps blocks after).
+A partial move: any failure leaves the old store untouched and the new stores marked, so that no opening takes
+them; the command run again removes the marked stores it made (its own, by their mark) and begins again. The
+console refuses to start while a split is marked unfinished.
+Forms over many stores: `upgrade-store` moves the directory, then each customer's store, each a move of its own
+(ADR-0017 A-1), in the directory's order; it says each by suffix. A store that fails or cannot be reached is
+said, the others are moved, and it ends 1. `server run` starts where the directory is of this form; a customer
+whose store is older, missing or unreadable is "not served" (decision 6) - a finding of the installation with an
+alarm, a line of the installation's record, its state on the master page - and no other customer waits for it.
+Its endpoints are answered "busy" with a time to come back, so that each keeps its queue (rule 4), and when it
+is served again the span it was not is written in its own findings as the server's absence for it, not as its
+endpoints' silence.
+Later, one organisation moved alone (to another partition, another database server, out of a placement):
+the same walk for one tenant, its directory row changed last. Not in this task (decision 7, removing, is).
+
+### 5. Locks, connections, bounds, and no transaction across stores.
+
+A customer's store holds one tenant row; the tenant's lock stays the write of that row (store.py:2704), now in
+that store alone. The directory's lock is its schema row. A store opened for a customer refuses every call
+whose tenant is not its one tenant (a second guard against a wrong route: T-6).
+Engines are opened on first use, kept in a bounded table (at most 64 open, the least used closed first, and
+any idle ten minutes closed), each with a pool of two connections and two more at most; on PostgreSQL an
+installation-wide count bounds all connections (at most 60, below the server's own limit); past it a request
+waits at most a second, then is answered busy. Numbers to be measured ("Measured and not measured"). A provider
+of 200
+customers on SQLite: 200 folders, 200 files and journals, at most some 256 open files for the stores; on one
+PostgreSQL cluster 200 databases, at most 60 connections; with a cluster per customer, 200 servers - said as
+the administrator's cost.
+No transaction ever spans two stores, and none is held open in one while another is opened. The acts that
+wrote two at once, each in an order safe to fail between:
+- Entering a customer: the entry's line in the customer's record first, then the binding in the directory. A
+  failure between leaves a line with no entry: said too much, never too little. If the customer's store cannot
+  be written, the entry is refused.
+- Leaving (by the operator, a lapse, a removal, an ended session): the binding taken away in the directory
+  first, with an owed line in the same write; then the line in the customer's record, and the owed line removed.
+  A failure between leaves an owed line, written by the timer's next pass; never a binding without its line.
+- Adding a customer: its store made and marked "being made", its tenant row in it; then the directory's row;
+  then the mark taken off. A failure leaves a marked store no directory names: `raqib2 server stores --check`
+  says it, and a run again removes it.
+- A first administrator by code: the code voided in the directory first, then the account and its line in the
+  customer's store. A failure between leaves no account and a void code: the operator makes another (allowed
+  where the customer holds no account, store.py:2810).
+- A code made: the line in the customer's record first, then the code. Withdrawn: the code voided first, with an
+  owed line; then the line.
+- The provider's reading (ADR-0018 A-6, ADR-0019 B-2): already separate writes, one per customer
+  (web.py:2308-2320); unchanged.
+
+### 6. The provider's pages when each customer is a store.
+
+The master page, the provider's report and the timer read customer by customer as today, but each customer's
+reads run with a deadline of their own (two seconds a customer on a page, ten in the report, the timer's pass
+bounded likewise) and at most four customers at once. A customer whose store does not answer in time, is not
+served, or is of an older form is a row that says so in words - "not reached in 2 s", "not served: its store is
+missing" - never left out, never a nought, never waited for. The timer passes each customer apart: a customer
+slow or failing is a finding of the installation's, and the next customer's silences are judged on time. Every
+read stays bounded per customer as now (PROVIDER_PAGE 50, CUSTOMERS_MOST 200). Entering a customer whose store
+is not served is refused in words. The report drops "until each customer's storage is its own, the customers'
+counts are read from the one store" (words PROVIDER_ONE_STORE) for the words of where each was read from.
+
+### 7. Removing a customer: three acts, each a command at the machine.
+
+None is a page's act: each cannot be undone, or hands data to someone (D-17). Each writes a line in the
+installation's record (who at the machine, which suffix, which act), and the customer's own record gets its
+line before its store leaves.
+- Detach: `raqib2 server store-detach --organisation SUFFIX`: its sign-in, ingest and API refused, its row
+  kept as detached; its store left as it is, where it is. The way back: `store-attach`.
+- Hand over: decision 8, then detach.
+- Destroy: `raqib2 server store-destroy --organisation SUFFIX --cannot-be-undone`, only of a detached customer:
+  its store deleted (its folder on SQLite; its database dropped on PostgreSQL, or words to drop its cluster),
+  its key destroyed, its directory row kept as destroyed, with the date and no other data. It
+  says that the device's blocks and every backup made before still hold it, until sanitised (NIST SP 800-88).
+The master page may mark a customer "to be removed" and show it; nothing more there.
+
+### 8. A customer's own export: the whole store handed over.
+
+`raqib2 server store-export --organisation SUFFIX --to sqlite:///FILE`: the customer's store copied, by the
+walk of decision 4, into a new SQLite file (whatever its own kind), compared as a copy is, with a manifest of
+the file's SHA-256 said on the terminal, to be sent by another road. Any SQLite reader opens it; every chain
+in it can be checked again from its own bytes. What is sealed in it - second-factor keys, the output's token,
+the client secret - stays sealed and is void outside the installation: these are the customer's secrets, not its
+evidence, and are not handed over; the customer's key is not handed over either. The forensic image of a
+partition is the administrator's act at the machine;
+the product's part is only that the partition holds no other customer (decision 3).
+
+### 9. One form for every installation.
+
+From this task on, every installation is a directory and one store per organisation; there is no form in which
+organisations share a store. A single organisation sees nothing new on any page (D-2): its directory names one
+customer; its installer makes `stores/<id>/` under the state; `upgrade-store` (or `split-store` for one held
+before) moves it once. FOR: one code path, one test suite, and no installation that a provider could grow into
+with its customers mixed. The cost: every installation held today is moved, with the console stopped, by a
+command that cannot be undone (its old file kept until ended); an organisation on PostgreSQL makes two databases
+where it made one, beforehand, at the machine (ruled, B); the tests' fixtures change.
+
+### 10. The threat model.
+
+- T-6 rewritten: a customer's rows lie in its own store, reached through the directory by its id; a store
+  refuses a call of any other tenant; one customer's backup, restore or image holds no other's on SQLite, and on
+  PostgreSQL with a cluster per customer. Left: the directory names every customer; the machine and its process
+  are shared.
+- T-9 restated: a machine's administrator, or whoever holds the machine, reads every customer's store and the
+  installation's keys. Nothing in this design changes that; it is said. Encrypting a partition (by the system)
+  protects an image taken of a device switched off, not a running machine; the administrator's matter.
+- A taken operator: as today - may enter any customer, each entry in that customer's record; may read the
+  directory; reaches no store file. Unchanged.
+- T-13 amended: one customer's partition filled to its end fails that customer's writes alone; its endpoints
+  are answered busy and keep their queues; the finding is the installation's; no other customer is harmed. A
+  test claim on SQLite by the database's own page limit (`PRAGMA max_page_count`) set low on A's store: A's
+  ingest is answered busy, B's lines taken, the timer passes B. On PostgreSQL a full tablespace: not measured.
+- T-21 amended: a backup can now be one customer's; the directory's backup holds operators, codes' digests and
+  owed lines; a key per customer is backed up with the installation's keys, never with that customer's store.
+
+## Not in this task
+
+(b), a console per customer reached by the provider's console, and any token of the provider's; one
+organisation moved alone between placements after the split; a tablespace per customer on PostgreSQL made by the
+console; MySQL, MariaDB, SQL Server and Oracle (written for, as before); encrypting a store by a key of its own
+(it needs a dependency); a page that removes, hands over or destroys; reports sent on a schedule.
+
+## Measured and not measured
+
+To be measured here, on SQLite and on PostgreSQL 16 (a database per customer; two clusters where the rig can
+start them): the marker test of decision 3; the full partition by page limit; every cross-store act failed at
+each step between; a store missing, older or slow while others are served. NOT measured, said in README: a real
+partition mounted under the state folder (the field's word, on a real machine); a tablespace; PostgreSQL's WAL
+and log on a partition; swap; the standards' clauses until the task reads them.
+
+## For the builder
+
+Files likely touched: raqib2/server/store.py (the directory's schema, the router, a store's one-tenant guard,
+pragmas, the engines' table and bounds), raqib2/server/copy.py (one tenant's walk; the split and the export),
+raqib2/server/web.py and api.py and reading.py (the store by tenant; the deadlines of decision 6),
+raqib2/server/report.py, raqib2/cli.py (split-store, stores --check, store-export, store-detach, store-attach,
+store-destroy; upgrade-store over many), packaging/linux/install-server.sh (the folder of stores), words.py,
+templates, README.md, tests.
+The order of work, in two tasks.
+P10.1:
+1. The directory's schema and the router; the store's one-tenant guard; a key per customer; the keyed digest of
+   the sign-in counts. Red first: a call with tenant B on A's store is refused; every public method walked.
+2. The pragma and the marker test. Red first: on the old code, B's markers are found in the file A's lies in.
+3. The cross-store acts in their order, with owed lines. Red first: each act failed between its writes leaves
+   what decision 5 says, and never a binding without its line.
+4. split-store and its compare; upgrade-store over many; a store missing or older. Red first: a split of three
+   organisations whose third store fails leaves the old store untouched and the console refusing to start.
+P10.2:
+5. The provider's pages and the timer with deadlines per customer. Red first: a store that sleeps five seconds
+   delays the master page by no more than its deadline, and B's silences are judged on time.
+6. Removing and the export. Red first: a destroyed customer's sign-in, ingest and API get the one refusal.
+7. The installer, README and the measures: the ingest's cost with 1, 50 and 200 customer stores (the engines'
+   table warm and cold); the master page with 50 stores, and with one of them sleeping; the split of an
+   organisation with 100,000 alarm lines (time, and peak memory with temp_store in memory); the reports at
+   100,000 lines with temp_store in memory.
+In P10.1 the provider's pages and the timer read each customer's store one after another, as now; a store not
+served is a row that says so (decision 4), without a deadline yet.
+
+## Ruled on the draft's open choices (each under D-17, the commander's to overrule)
+
+- A, the seals' keys: a key for each customer, in the installation's key folder, never on the customer's
+  partition - the more careful side. A key lost is that customer's second factors, output and single sign-on set
+  again.
+- B, who makes a PostgreSQL customer's database: made beforehand at the machine and named by a command; the
+  console's role holds no right to make or drop a database - the more careful side. It is against the letter of
+  D-20 for one act: adding a customer on PostgreSQL needs the machine. On SQLite a customer is still added on
+  the page. Named as the commander's first to overrule.
+- C, what the split carries: reading tokens, enrolment tokens and waiting collections are carried as they are.
+  The draft marks ending them as the more careful side; the Table finds no harm it prevents: the same
+  installation, the same keys, and each digest goes to its own customer's store and nowhere else. Ending them
+  would break every integration in silence. Sessions are not carried.
+- D, the sign-in counts: they stay in the directory, and the digest of the organisation and the name typed is
+  made with a key of the installation's, so the directory's bytes alone tell no name. Counting them in the
+  customer's own store waits for the measure of its cost (ADR-0008 decision 2: one cost).
+- E, a customer's store older or missing at a start: that customer is not served, the others are, with an alarm
+  - the more careful side for the others.
+- F, one form: every installation is a directory and a store for each organisation, a single organisation among
+  them - the more careful side. Every installation held today is moved once, with the console stopped.
+- G, the old store after the split: kept, renamed, until ended by its own command - the more careful side. Until
+  then its bytes hold every organisation; the command and README say so.
+- H, PostgreSQL: only a server (a cluster) for each customer is said to hold decision 3 whole; a database for
+  each customer is allowed and said as not holding it for the WAL - the more careful side in what is claimed.
+- The numbers of decision 5 (64 stores open, ten minutes idle, two connections and two more, 60 in all, a
+  second's wait) and of decision 6 (two seconds, ten, four at once) are chosen, not measured, until P10.2's
+  measures.

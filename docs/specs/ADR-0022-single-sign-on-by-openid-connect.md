@@ -395,3 +395,22 @@ of P8.1b (ADR-0021 Amendment A), whose fixes this review read.
   own work - a read of the file among them - reaches the lines' answer or pacing. G-7: the three tests named are
   made to fail where the product is wrong. G-8: README says the count lost past the bound of sources. G-9: a
   copy ends a collection's proof through `verify.proof_word`.
+
+## Amendment B (the Table, 2026-12-14) - P9.1b landed; the next reviewer's reading; the questions ruled
+
+- B-0. P9.1b landed as f4fa178: the gate green both ways by the builder's word (1657 on SQLite, 1961 on
+  PostgreSQL); GitHub is not running (ADR-0015 D-0). Not measured: any real provider, any real browser, and two
+  first sign-ins of one name at one instant by real threads.
+- B-1 (what the next reviewer reads of P9.1b). A fresh sign-in judging the roles claim before any mark; break-
+  glass by the store's one test, and the mark taken with the factor or the role; a right password refused at the
+  cost of a wrong one; the RFC's printed examples; the start's reads whatever the suffix; a sign-in passing what
+  its start counted; the binding cookie's seal read before the store, and the return counted before its first
+  write; no default name claim, `email_verified`, the first binding's alarm; who turns single sign-on off, what
+  ends, `raqib2 server sso-off`, the unbinding; a provider's silence; the alarms of a change; a mark for one
+  act; and of P8.1b, the word of alarm lines not checked wherever the proof is said, the agent's own bounds of a
+  part and its own clock, a line feed refused, a fault of a collection's own work kept from the lines.
+- B-2 (the builder's questions). Q-1: confirmed. Q-2: confirmed on one condition the next reviewer checks - a
+  pending row serves one return, right or wrong, so that a stranger's returns are bounded by the starts his
+  source was counted for. Q-3 to Q-5, Q-7, Q-8, Q-10 to Q-15: confirmed. Q-6: the race of two first sign-ins is
+  held by its code path alone, said as not measured. Q-9: changed - a provider's silence is a finding of a kind
+  of its own, never of the kind that says the provider was changed; mended in P10.1's fixes.
