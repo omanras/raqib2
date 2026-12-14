@@ -223,3 +223,23 @@ P7.1b fixes what follows; its fixes are read with the next task's review.
   looked for in an answer as given and with its JSON escapes unmade. G-6: README says that a trial asked before
   a change goes, once the change is told, to the new destination. Tests are added for a collector's address
   changed without its token, the counts beginning again at a change of form, and a change of trust told first.
+
+## Amendment B (the Table, 2026-12-14) - P7.1b landed
+
+- B-0 (what was read). P7.1b landed as ba245eb: the gate green both ways (1549 on SQLite, 1777 on PostgreSQL;
+  the engine's own 4864 passed, 112 skipped). GitHub was tried on 2026-12-14 and still starts no job (ADR-0015
+  D-0): its reading of this branch waits.
+- B-1 (what the next reviewer reads of P7.1b). A store's fault on the timeline answered as failed; every wrong
+  try of a held id counted before the source's wait; no failure lost at the same time and a full map shedding
+  its oldest; the body whole within its time before any seat; binding that reads and does not write; a token's
+  last hour in the record at its end and by the timer; a value not held by its field's own word; the seal
+  carrying each run's last time; no answer uncounted; statistics asked at the end of a move and of a copy put
+  in; the installation's line after the daily lines; and of P6.2b, nothing set aside where no line was taken,
+  and the secret looked for with its escapes unmade.
+- B-2 (the builder's questions). Q-1: confirmed - the one statement written by hand, asking the database to read
+  its statistics, by the database's kind, fixed text with no value in it, is the stated exception to ADR-0002
+  decision 1; the store's test allows that one alone. Q-2: confirmed - a report whose making failed writes its
+  line of the fault and no line of customers read. Q-3: confirmed, with one thing asked of the next task: where
+  a seal dropped runs past its bound, the answer says by a value of its own that a jump across the edge was not
+  judged for them. Q-4: confirmed - no step for `said`, for P7.1 was never merged or given a number. Q-5:
+  confirmed.

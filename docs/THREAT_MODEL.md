@@ -270,6 +270,10 @@ machine of an organisation, received by a service with the system's rights.
   not in the field. No package, update or task travels this road yet.
 - **Measured.** Nothing: not built.
 - **Not measured.** All of it.
+- **Amended (ADR-0021).** A fourth thing travels the road: a request to give the watcher's own kept lines of a
+  span. It names no path and no command; the endpoint reads its one events file and nothing else, takes the
+  smaller of each bound and its own, and tells the person first. A taken server can ask those lines of any
+  endpoint within the bounds, and each asking is told on the machine; it can make nothing run.
 
 ### T-9 The server itself is taken
 
@@ -409,11 +413,12 @@ An organisation uses a watcher of AI agents as a watcher of its employees.
   machine. What leaves the endpoint as events names those trees alone; what it sampled of everything else stays
   on the machine as one file, the latest inventory, holding for each process its program's name, its process id
   and when it started, and nothing more. The product says both in plain words to the user and to the
-  administrator. A collection on request does take every process and its connections, and is recorded (T-7); the
-  inventory is part of a collection only as that. The strict mode of a protected path keeps a reach by any
-  process, and is chosen per path. What a user is shown of the findings on their machine is the policy's choice
-  (D-6); the default the Table builds is all of them, and a policy that shows none is recorded with who chose
-  it. Retention is set, and said on every export.
+  administrator. A collection on request takes the lines of the engine's one events file over a bounded span,
+  for one case, asked by an administrator's guarded act, recorded (T-7) and told to the person before a line
+  leaves; it takes no inventory, no list of processes and no connection (ADR-0021). The strict mode of a
+  protected path keeps a reach by any process, and is chosen per path. What a user is shown of the findings on
+  their machine is the policy's choice (D-6); the default the Table builds is all of them, and a policy that
+  shows none is recorded with who chose it. Retention is set, and said on every export.
 - **Left.** An AI agent's tree shows what a person asked the agent to do. That is what the product is for, and
   it is also knowledge about that person; the roles and the administrators' record are what stands between the
   two. Whether a person may be watched without being told at all is the commander's (O-6).

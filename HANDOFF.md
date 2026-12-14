@@ -1,28 +1,29 @@
-# HANDOFF - P7.1b  (the fixes of P7.1's review: ADR-0020 Amendment A; 2026-12-09)
+# HANDOFF - P8.1  (investigation, third: the collection on request; ADR-0021; 2026-12-14)
 
-Task: fix what ADR-0020 Amendment A rules (A-1 to A-12), on this branch. Read Amendment A whole and the
-packet docs/review/2026-12-09-P7.1.md (F-1 to F-14 and G-1 to G-6, by file and function).
+Task: build ADR-0021, decisions 1 to 19. Read it whole, with THREAT_MODEL T-5, T-7, T-8, T-16; ADR-0009
+(decision 4, A-4), ADR-0015 (decisions 2, 4), ADR-0017 and its amendments (the case, its bounds, the
+archive, the verifier); agent.py, service.py, notice.py; api.py `beat`; store.py `chain_value`, `take_run`.
 
 Scope:
-  raqib2/  tests/  README.md  docs/review/2026-12-09-P7.1b-questions.md
+  raqib2/  tests/  README.md  docs/review/2026-12-14-P8.1-questions.md
 
-What is asked (each by its ruling):
-  1. A-1 (must): a store's fault on the timeline is 500 `failed`, logged; never a 400.
-  2. A-2 (must): every wrong try of a held id counted whatever the source's wait; one source alone
-     makes the finding, by a test. A-3: no failure lost at the same time; a full map sheds its oldest.
-  3. A-4: the body whole within ten seconds and before any seat, or 408 `slow`. A-5: binding reads and
-     does not write before a secret is right; the same reads for a tenant or an id not held; measured.
-  4. A-6: a token's last hour in the record - at its end, and by the timer for an hour over.
-  5. A-8: a value not held by its field's own word. A-9: the page says more tokens than listed; a
-     clock's jump judged across a page's edge. A-10: a case's items counted; no answer uncounted.
-  6. A-11: statistics asked at the end of the move and of a copy put in (Q-13), times taken again;
-     the installation's line after the daily lines (Q-14); README's words (Q-9, Q-11, Q-14, Q-15).
-  7. A-7: the tests named, the two that passed for the wrong reason, README's table held whole.
-  8. A-12: the fixes of P6.2b - nothing set aside where no line was taken, and its test; the sequence
-     named and counted, one cut counted once; the secret looked for with escapes unmade; the tests.
+What is asked (each by its decision):
+  1. The asking: an administrator's guarded act from the case's page, the record's line first in one
+     transaction, the bounds, the withdrawing (3, 4, 5). Collected lines in a table of their own (2).
+  2. Marks of a run's fold at the taking-in, the snapshot at the asking, a span turned into places (6).
+  3. The endpoint: `collects` said by the service alone; the request read in the beat's answer and
+     judged; the person told before a line leaves, whatever the policy; one part a pass (9, 10, 11).
+  4. The route /api/v1/collected: one tenant, one endpoint, once, in order; anything else one answer and
+     a bounded finding (12). The proof and what it does not prove (7, 8). The fixed words (13).
+  5. Old and new agents and servers (14). The twelfth form by the move command alone; the copy (15, 16).
+  6. The archive's new files under its manifest and the verifier's fold offline (17). The page (18).
+  7. README: what a collection is and is not, the bounds' table held to the code's one list by a test.
+  8. ADR-0020 B-2 (Q-3): a seal that dropped runs says a jump across the edge was not judged for them.
 
-Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it. Hard limits
-as before: ASCII outside docs/; no real name, address, path, account or SID; no exploit code or attack
-steps; no certificate check ever turned off; no route of this API writes but its own counts and the record;
-every read bounded; every tenant's data its own (rule 11). tools/, .github/, HANDOFF.md, docs/ (but your
-questions file), engine/ are not yours. One commit: `landed: P7.1b ...` or `STOP: P7.1b ...`.
+Exit: gate green both ways as root. GitHub is not running (ADR-0015 D-0): say what waits for it; nothing of
+this is measured on Windows - say so. Hard limits: ASCII outside docs/; no real name, address, path, account
+or SID (.example names, the loopback); no exploit code or attack steps; nothing on an endpoint stopped,
+changed or run (rule 6); no new listening port; the capture path makes no call (rule 5); no line's bytes in
+a log, error, record or finding; every read bounded; every tenant's data its own (rule 11). tools/,
+.github/, HANDOFF.md, docs/ (but your questions file), engine/ are not yours. One commit:
+`landed: P8.1 ...` or `STOP: P8.1 ...`.
