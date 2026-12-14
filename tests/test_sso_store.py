@@ -5,7 +5,7 @@ off and no start. On SQLite and on each database the tests are given."""
 
 import pytest
 import server_fixtures as fx
-from raqib2.server import copy, store
+from raqib2.server import copy, store, words
 
 ISSUER = "https://sign-in.example/realm"
 FOUND = {"authorization": ISSUER + "/authorize", "token": ISSUER + "/token", "keys": ISSUER + "/keys",
@@ -127,6 +127,12 @@ def test_on_only_with_a_break_glass_administrator_and_no_act_leaves_none_while_o
         assert on["enabled"] == 1 and on["break_glass"] == 1
         (one,) = alarms(s, t)
         assert one["detail"] == "on" and one["alarm"] == 1
+        # ADR-0023 A-21 (G-2): turned off on the page is a change of who gets in too - a finding with an alarm
+        s.sso_set(t, setting(enabled=False, secret=None), fx.at(5), ("admin", "off"),
+                  alarm=lambda ch: words.sso_alarm(ch, ISSUER))
+        off = alarms(s, t)[-1]
+        assert off["alarm"] == 1 and "single sign-on turned off" in off["detail"]
+        s.sso_set(t, setting(enabled=True, secret=None), fx.at(5), ("admin", "on again"), alarm=said)
         record = len(s.record(t))
         for act in (lambda: s.account_way_set(t, "glass", "local", fx.at(6), ("admin", "unmark")),
                     lambda: s.factor_off(t, "glass", fx.at(6), ("admin", "reset")),
@@ -150,11 +156,11 @@ def test_on_only_with_a_break_glass_administrator_and_no_act_leaves_none_while_o
                   ("admin", "moved"), alarm=said)
         s.sso_set(t, setting(enabled=True, secret=None, issuer=ISSUER + "/moved", client_id="console-3",
                              roles=[("v", "administrator")]), fx.at(9), ("admin", "who"), alarm=said)
-        assert [a["detail"] for a in alarms(s, t)] == ["on", "issuer was %s" % ISSUER,
-                                                       "changed ['client id'] (['v'], [], [])"]   # A-13
+        assert [a["detail"] for a in alarms(s, t)] == ["on", off["detail"], "on", "issuer was %s" % ISSUER,
+                                                       "changed ['client id'] (['v'], [], [])"]   # A-13, A-21
         off = s.sso_set(t, setting(enabled=False, secret=None, issuer=ISSUER + "/moved", client_id="console-3",
                                    roles=None), fx.at(10), ("a", "off"), alarm=said)
-        assert off["enabled"] == 0 and len(alarms(s, t)) == 3   # turning off is a record line, no alarm
+        assert off["enabled"] == 0 and len(alarms(s, t)) == 6   # ADR-0023 A-21: turning off is an alarm too
 
 
 def test_an_account_by_the_provider_is_made_first_bound_once_and_never_inherited(url):

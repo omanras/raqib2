@@ -67,7 +67,7 @@ def test_a_collected_line_holding_a_line_feed_is_refused_at_the_part_and_the_cas
         s.collection_ask(tenant, 1, name, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here", "aa" * 16, said_)
         broken = {"id": "aa" * 16, "part": 1, "kind": "lines", "place": 0, "before": "first",
                   "lines": [base64.b64encode(x).decode("ascii") for x in (b"not an event 0", b"line one\nforged")]}
-        assert api.part_of(broken) is None   # the one answer at the API
+        assert api.part_of(broken) is not None   # ADR-0023 A-20: judged by the store - the one answer, its finding
         held = len(s.findings(tenant))
         assert s.collection_part(tenant, name, "aa" * 16, 1, {"kind": 0, "place": 0, "before": "first",
                                                               "lines": [b"not an event 0", b"line one\nforged"]},
@@ -126,6 +126,11 @@ def test_a_read_fault_of_the_collection_is_its_own_and_the_lines_answer_as_befor
     k = held.state["collect"]
     assert k["stage"] == "end" and {"word": "file", "how": "not readable"} in k["said"]
     assert held.state["collect_said"].startswith("a collection's own work failed (OSError)")
+    for fault in (IndexError, AttributeError, ZeroDivisionError):   # ADR-0023 A-21 (G-3): any fault of its own work
+        held.state["collect"] = {"id": "aa" * 16, "stage": "begin", "said": [], "request": {"run": "r"}, "part": 0}
+        monkeypatch.setattr(agent.Agent, "collect_part", lambda *a, f=fault, **k: (_ for _ in ()).throw(f("x")))
+        held.collect_guarded(None, None, lambda entry: True)
+        assert held.state["collect"]["stage"] == "end"
     for kind in (agent.Unreachable, agent.Wait):   # the road's own faults stay the lines'
         monkeypatch.setattr(agent.Agent, "collect_part", lambda *a, kind=kind, **k: (_ for _ in ()).throw(kind(1)))
         with pytest.raises(kind):

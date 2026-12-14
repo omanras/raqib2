@@ -951,18 +951,27 @@ class Console:
         return held > 0
 
     def served_said(self, at):
-        """ADR-0023 decision 4, E: each customer whose store is not served at the console's start - a line of the
-        installation's record each (naming its suffix and why), and one line of the log that names no customer (rule
-        11): the master page says each one's state. Returns how many."""
-        unserved = self.store.not_served()
-        if not unserved:
-            return 0
-        for tenant in sorted(unserved):
-            entry = self.store.customer(tenant)
-            self.store.installation_record_add(words.SERVER_START, words.record_not_served(
-                entry["suffix"] if entry else "-", self.store.served(tenant)), at)
-        LOG.error(words.LOG_NOT_SERVED, len(unserved))
-        return len(unserved)
+        """ADR-0023 decision 4 and Amendment A-3: every change into "not served" and every "served again" since the
+        last - at the console's start and at each timer's pass - kept by the store in the directory (its state; a
+        finding of the installation with an alarm, opened or ended) and said here: a line of the installation's record
+        each (its suffix and why), and a line of the log that names no customer (rule 11). Returns how many."""
+        said = self.store.changes(at)
+        for kind, _tenant, suffix, why, _first in said:
+            if kind == "not served":
+                self.store.installation_record_add(words.SERVER_START, words.record_not_served(
+                    suffix, store.WHY.get(why, why)), at)
+            else:
+                self.store.installation_record_add(words.SERVER_START, words.record_served_again(suffix), at)
+        for kind, log in (("not served", words.LOG_NOT_SERVED), ("served again", words.LOG_SERVED_AGAIN)):
+            count = sum(1 for k, *_rest in said if k == kind)
+            if count:
+                LOG.error(log, count)
+        return len(said)
+
+    async def busy_page(self, request, exc):
+        """ADR-0023 A-4: busy - no connection of the customer's store came within its wait: 503, its number alone."""
+        seat = await run_in_threadpool(self.entered_seat, request)
+        return self.render("error.html", 503, code=503, seat=seat)
 
     async def not_served_page(self, request, exc):
         """ADR-0023 decision 4: a page of a customer whose store is not served - its number and words alone."""
@@ -1122,7 +1131,13 @@ class Console:
         typed = field(form, "name", store.NAME + store.WORD).strip()
         _name, suffix = signed_name(typed)
         tenant = self.store.tenant_signing(suffix) or store.NO_TENANT
-        lead = self.store.sso_lead(tenant)
+        if self.store.served(tenant) is not None:   # ADR-0023 A-6: a customer not served answered as one not known
+            tenant = store.NO_TENANT
+        try:
+            lead = self.store.sso_lead(tenant)
+        except (store.NotServed, store.Busy):   # A-6: as any refusal - the password page, which refuses alike
+            tenant = store.NO_TENANT
+            lead = self.store.sso_lead(tenant)
         if lead is not None and suffix != store.PROVIDER_SUFFIX and self.sso_origin() is not None:
             start = "/sign-in/oidc/start?" + urllib.parse.urlencode({"name": typed})
             return self.door(request, "sign_in_lead.html", "sign-in-lead", start=start, address=lead)
@@ -1367,6 +1382,9 @@ class Console:
         try:
             return self.oidc_returned(request, tenant, row, verifier, returned)
         except store.StoreError:   # an organisation not held, two returns of one state at once: the one answer
+            return self.oidc_refused(request)
+        except Exception as exc:   # ADR-0023 A-21 (G-6): any fault at the return - the one answer, logged by its kind
+            LOG.error(words.LOG_RETURN_FAULT, type(exc).__name__)
             return self.oidc_refused(request)
 
     def oidc_returned(self, request, tenant, row, verifier, returned):
@@ -3023,8 +3041,14 @@ class Console:
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
         owed = len(self.store.owed(limit=store.BATCH))   # ADR-0023 decision 5: said while they wait
+        names = {}
+        findings = []
+        for f in self.store.installation_findings(limit=PAGE):   # A-3: the installation's own, at the page's head
+            held = names.get(f["tenant"]) or self.store.customer(f["tenant"])
+            names[f["tenant"]] = held
+            findings.append(dict(f, suffix=held["suffix"] if held else "-", said=store.WHY.get(f["why"], f["why"])))
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
-                         owed=owed,
+                         owed=owed, findings=findings,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms
                          operators=self.store.operators(limit=PAGE), message=message, tone=tone,
                          codes=codes[:PAGE], codes_more="/provider?" + urllib.parse.urlencode(
@@ -4695,6 +4719,7 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
 
     inner = Starlette(routes=console.routes(), exception_handlers={HTTPException: console.error,
                                                                    store.NotServed: console.not_served_page,
+                                                                   store.Busy: console.busy_page,   # A-4
                                                                    Exception: console.fault},
                       max_body_size=BODY_MOST, lifespan=lifespan)
     console.reading = reading.Reading(s, console)   # ADR-0020: a program reads the console

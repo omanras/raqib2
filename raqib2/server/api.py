@@ -661,6 +661,10 @@ class Api:
     async def fault(self, request, exc):
         return answer(500)
 
+    async def busy_now(self, request, exc):
+        """ADR-0023 A-4: no connection of its customer's store came within its wait - 429 busy, a second, no fault."""
+        return answer(429, "busy", seconds=1)
+
     async def busy(self, request, exc):
         """ADR-0023 decision 4: its customer's store is not served - the endpoint is answered busy with a time to come
         back, and keeps its queue (rule 4); its absence is written when it is served again."""
@@ -806,8 +810,8 @@ def part_of(given):
                 raw = base64.b64decode(entry.encode("ascii"), validate=True) if isinstance(entry, str) else None
             except (ValueError, binascii.Error, UnicodeEncodeError):
                 raw = None
-            if raw is None or b"\n" in raw:   # ADR-0022 A-19: a line cannot break the archive's one file of lines
-                return None
+            if raw is None:   # ADR-0023 A-20: a line holding a line feed is judged by the store - the one answer and
+                return None   # its finding with an alarm (ADR-0022 A-19), never a 400 of its own
             size += len(raw)
             out["lines"].append(raw)
         if size > store.COLLECT_PART_BYTES:
@@ -868,7 +872,7 @@ def app(s, console):
     """The API as an ASGI app of its own, which web.app() puts under /api/ in the console's app."""
     api = Api(s, console)
     inner = Starlette(routes=api.routes(), exception_handlers={HTTPException: api.error, store.NotServed: api.busy,
-                                                               Exception: api.fault})
+                                                               store.Busy: api.busy_now, Exception: api.fault})
     inner.api = api
     return inner
 
@@ -971,14 +975,10 @@ class Timer:
         except Exception as exc:
             self.faults += 1
             LOG.error(words.LOG_TIMER, type(exc).__name__)
-        try:
-            again = self.store.recheck()
-            if again:
-                for tenant in again:
-                    held = self.store.customer(tenant)
-                    self.store.installation_record_add(words.SERVER_START, words.record_served_again(
-                        held["suffix"] if held else "-"), at)
-                LOG.error(words.LOG_SERVED_AGAIN, len(again))
+        try:   # A-2, A-3: stores looked at again; every change into "not served" or out of it said
+            self.store.recheck()
+            if self.console is not None:
+                self.console.served_said(at)
         except Exception as exc:
             self.faults += 1
             LOG.error(words.LOG_TIMER, type(exc).__name__)

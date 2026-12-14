@@ -278,7 +278,6 @@ SCOPE_NEVER = ("openid", "offline_access", "profile", "email")
 ROLE_ROWS_MOST = 100
 VALUE_MOST = store.NAME
 GROUP_VALUES_MOST = 500         # decision 13: the values of a claim read at most
-NAME_CLAIM = "preferred_username"   # the claim that names a person where none is set
 PATH_CHARS = r"[A-Za-z0-9._~%!$&'()*+,;=:@/-]"
 QUERY_CHARS = r"[A-Za-z0-9._~%!$&'()*+,;=:@/?-]"
 HOST = re.compile(r"(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::([0-9]{1,5}))?\Z")

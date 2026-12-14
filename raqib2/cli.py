@@ -39,6 +39,7 @@ CODE_BYTES = 24             # the first run's one-time code: 192 random bits
 CHECK_OLDER, CHECK_NONE = 3, 4   # ADR-0017 A-1: `server upgrade-store --check`'s words for the installer, as codes
 UNDONE = "--cannot-be-undone"   # ADR-0017 B-3: the flag without which the move changes nothing
 CHECK_SPLIT = 5   # ADR-0023 decision 9: `server upgrade-store --check`'s word for a store held before the split
+PARTLY = 6        # ADR-0023 A-13: every store that could be is of this form; one or more could not be read or moved
 STORES_HELP = ("ADR-0023, ruled B: where the database is not SQLite, the organisation's empty database made beforehand "
                "at the machine, on a line 'SUFFIX URL' (a regular file 0600 at most, so that no URL stands on a command "
                "line)")
@@ -404,6 +405,8 @@ def stores_of(path, command):
                 raise ValueError("not a regular file")
             if os.name != "nt" and st.st_mode & 0o077:
                 raise ValueError("it can be read by others (mode %o): 0600 at most" % (st.st_mode & 0o777))
+            if os.name != "nt" and st.st_uid not in (os.geteuid(), 0):   # ADR-0023 A-17: its owner checked
+                raise ValueError("it is neither the user's who runs the command nor root's")
             data = handle.read(STORES_FILE_MOST + 1)
         if len(data) > STORES_FILE_MOST:
             raise ValueError("longer than %d bytes" % STORES_FILE_MOST)
@@ -419,6 +422,27 @@ def stores_of(path, command):
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         print("raqib2 %s: refused: --stores-file: %s" % (command, exc), file=sys.stderr)
         return None
+
+
+def owner_problem(url):
+    """ADR-0023 A-18: on SQLite, a command that makes a store refuses where it is not run as the owner of the
+    directory's file - the words name that user; None where it may go on."""
+    if os.name == "nt" or not url.startswith("sqlite:///"):
+        return None
+    path = url[len("sqlite:///"):].split("?", 1)[0]
+    try:
+        owner = os.stat(path).st_uid
+    except OSError:
+        return None
+    if owner == os.geteuid():
+        return None
+    try:
+        import pwd
+        who = pwd.getpwuid(owner).pw_name
+    except (ImportError, KeyError):
+        who = "the user of number %d" % owner
+    return ("the directory's file is %s's: run the command as that user (as install-server.sh runs it, by runuser), "
+            "so that every store it makes is that user's too" % who)
 
 
 def _made_by(places):
@@ -606,6 +630,21 @@ def _own_command(s, store, web, args, command, at):
               "record and is a finding with an alarm" % (command, name, "turned off" if was else "off"))
         return 0
     operators = s.operators(limit=2)
+    if args.server_command == "operator-code" and s.provider() is None:
+        # ADR-0023 A-1: an installation with no provider's operator - another first administrator's code, where its
+        # organisation holds no account (judged by its store), printed TENANT.CODE
+        tenant = s.tenant_signing(None)
+        if tenant is None or s.accounts(tenant, limit=1):
+            print("raqib2 %s: refused: only where the installation's one organisation holds no account" % command,
+                  file=sys.stderr)
+            return 2
+        code = secrets.token_urlsafe(CODE_BYTES)
+        s.customer_code_make(tenant, store.digest_of(code), at, web.Console.code_ends(at), (
+            words.SERVER_COMMAND, words.record_server_command(words.record_code_made(words.SERVER_COMMAND))))
+        print("raqib2 %s: another one-time code for the organisation's first administrator, given on the first-run "
+              "page, good for seven days - shown once, kept nowhere but as its digest:" % command)
+        print(tenant + "." + code)
+        return 0
     if args.server_command == "operator-code":
         if s.provider() is None or operators:
             print("raqib2 %s: refused: only where the installation has a provider and no operator" % command,
@@ -729,6 +768,15 @@ def server_run(args):
         if factor_key is None:
             print("raqib2 server run: no --factor-key: no second factor can be turned on or read (ADR-0008 A-5)",
                   file=sys.stderr)
+        try:   # ADR-0023 A-4: ten connections of each store open at once fit half of the process's open files
+            import resource
+            files = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        except (ImportError, OSError, ValueError):
+            files = None
+        if files is not None and files > 0:
+            most = s.open_most(max(1, files // 2 // store.POOL_MOST))
+            print("raqib2 server run: %d open files allowed: at most %d customers' stores open at once, ten "
+                  "connections each (ADR-0023 A-4)" % (files, most), file=sys.stderr)
         if args.keys is None and factor_key is not None:   # ADR-0023, ruled A: said, as no --factor-key is
             print("raqib2 server run: no --keys: the server's one key seals every customer's fields, and the sign-in "
                   "counts' key is the process's own (ADR-0023, ruled A and D, not held)", file=sys.stderr)
@@ -782,6 +830,10 @@ def server_upgrade_store(args):
         print("%s: refused: %s holds one customer's store; the installation's directory is given, and its stores are "
               "moved through it; nothing was changed" % (me, where), file=sys.stderr)
         return 2
+    if held == "split agreed":   # ADR-0023 A-12: a split that agreed and did not end - finished by split-store
+        print("%s: %s holds a directory whose split agreed and did not end: raqib2 server split-store %s finishes it; "
+              "nothing was changed" % (me, where, UNDONE))
+        return CHECK_SPLIT
     if held == "directory":
         return _upgrade_directory(args, store, me, where, found)
     if found == store.VERSION:
@@ -872,10 +924,12 @@ def _upgrade_directory(args, store, me, where, found):
         elif form < store.VERSION:
             print("%s: %s: its store is of the form %d, older: to be moved" % (me, entry["suffix"], form))
     moving = found < store.DIRECTORY_VERSION or older
+    unread = sum(f[1] is None for f in forms)
     if args.check or not moving:
         if not moving:
-            print("%s: nothing to move" % me)
-        return CHECK_OLDER if moving else 0
+            print("%s: nothing to move%s" % (me, "; %d stores could not be read (said above): each is not served until "
+                                                 "it is (ADR-0023 A-13)" % unread if unread else ""))
+        return CHECK_OLDER if moving else (0 if not unread else PARTLY if unread < len(forms) else 1)
     if not args.cannot_be_undone:
         print("%s: nothing was changed. The move cannot be undone: raqib2 of the number before will not open the stores "
               "again, and a backup taken before it is the only way back. To move them, take that backup and give %s "
@@ -894,10 +948,14 @@ def _upgrade_directory(args, store, me, where, found):
     for entry, form, _why in forms:
         if form is not None and form < store.VERSION and _moved(store, me, entry["url"], entry["suffix"] + ": ") is None:
             failed += 1
-    if failed:
-        print("%s: %d customers' stores were not moved or not read (said above): each is not served until it is; the "
-              "others are moved" % (me, failed), file=sys.stderr)
+    if forms and failed == len(forms):   # A-13: nothing can be used
+        print("%s: no customer's store could be read or moved (said above): nothing can be served" % me,
+              file=sys.stderr)
         return 1
+    if failed:   # ADR-0023 A-13: an ending of its own - the console may start; those customers are not served
+        print("%s: %d customers' stores were not moved or not read (said above): each is not served until it is; the "
+              "others are moved, and the console may start (exit %d)" % (me, failed, PARTLY), file=sys.stderr)
+        return PARTLY
     print("%s: %s and every store it names are of this number's form: the console may start" % (me, where))
     return 0
 
@@ -916,6 +974,10 @@ def server_customer_add(args):
     if places is None:
         return 2
     from raqib2.server import words
+    problem = owner_problem(args.db)
+    if problem is not None:
+        print("%s: refused: %s; nothing was made" % (me, problem), file=sys.stderr)
+        return 2
     try:
         store.open_source(args.db).close()
         s = store.open(args.db, made=_made_by(places) if places else None)
@@ -924,14 +986,23 @@ def server_customer_add(args):
         return 2
     try:
         code, tenant, at = secrets.token_urlsafe(CODE_BYTES), store.new_tenant_id(), web.now()
-        suffix = s.customer_add(tenant, args.organisation, args.suffix, at, store.digest_of(code),
-                                web.Console.code_ends(at))
-        s.record_add(tenant, words.SERVER_COMMAND, words.record_server_command(words.record_customer_made(words.SERVER_COMMAND)), at)
-        s.installation_record_add(words.SERVER_COMMAND, words.record_server_command(words.record_customer_added(
-            suffix)), at)
-    except store.StoreError as exc:
-        print("%s: refused: %s" % (me, exc), file=sys.stderr)
-        return 2
+        try:
+            suffix = s.customer_add(tenant, args.organisation, args.suffix, at, store.digest_of(code),
+                                    web.Console.code_ends(at))
+        except store.StoreError as exc:
+            print("%s: refused: %s" % (me, exc), file=sys.stderr)
+            return 2
+        line = (words.SERVER_COMMAND, words.record_server_command(words.record_customer_made(words.SERVER_COMMAND)))
+        try:
+            s.record_add(tenant, line[0], line[1], at)
+        except store.StoreError:   # ADR-0023 A-17: made - its line owed, written by the timer's pass; the code printed
+            s.owe(tenant, line[0], line[1], at)
+        try:
+            s.installation_record_add(words.SERVER_COMMAND, words.record_server_command(
+                words.record_customer_added(suffix)), at)
+        except store.StoreError as exc:
+            print("%s: the installation's record could not be written (%s); the customer is made" % (
+                me, type(exc).__name__), file=sys.stderr)
     finally:
         s.close()
     print("%s: %s" % (me, words.customer_added(suffix)))
@@ -950,6 +1021,10 @@ def server_split_store(args):
         return 2
     places = stores_of(args.stores_file, "server split-store") if args.stores_file is not None else {}
     if places is None:
+        return 2
+    problem = owner_problem(args.db)   # ADR-0023 A-18
+    if problem is not None:
+        print("%s: refused: %s; nothing was changed" % (me, problem), file=sys.stderr)
         return 2
     from raqib2.server import copy
     if args.end_before:

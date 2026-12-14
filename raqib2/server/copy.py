@@ -326,6 +326,12 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
         say("REFUSED: on a database server the directory's empty database is named on a line 'directory URL' of "
             "--stores-file, made beforehand at the machine (ADR-0023, ruled B); nothing was changed")
         return REFUSED
+    if not undone:   # A-12: asked before anything is done - a finish among them
+        say("nothing was changed. The split cannot be undone: raqib2 of the number before opens none of the new "
+            "stores. The old store is kept as it is%s until ended by --end-before. To split it - or to finish a split "
+            "that agreed - give --cannot-be-undone" % (" (renamed %s)" % (os.path.basename(path) + BEFORE_SPLIT)
+                                                       if sqlite else ""))
+        return REFUSED
     try:
         done = _split_finished(url, path, target_url, say)
         if done is not None:
@@ -346,11 +352,6 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
         say("the console must be stopped: nothing may write to the store from the split's start to its end")
         say("%d organisations, each moved into a store of its own: %s" % (len(tenants), ", ".join(
             held[t]["suffix"] for t in tenants) or "none"))
-        if not undone:
-            say("nothing was changed. The split cannot be undone: raqib2 of the number before opens none of the new "
-                "stores. The old store is kept as it is%s until ended by --end-before. To split it, give %s" % (
-                    " (renamed %s)" % (os.path.basename(path) + BEFORE_SPLIT) if sqlite else "", "--cannot-be-undone"))
-            return REFUSED
         try:
             _split_leftovers(path, target_url, [places[held[t]["suffix"]] for t in tenants] if not sqlite else [], say)
             target = store.open_empty(target_url, made=(lambda tenant, suffix: places.get(suffix)) if not sqlite
@@ -361,6 +362,10 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
             return REFUSED
         try:
             got = _split_walk(source, target, tenants, held, say, batch)
+            if got == AGREE and not store.still(source):   # A-11: read again before it agrees
+                say("the store held before is not still (a journal beside it, or another session on it): nothing "
+                    "agrees")
+                got = DIFFER
             if got == AGREE:
                 store.split_agreed(target)
         except Exception as exc:
@@ -376,17 +381,30 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH):
         say("NOT ALL AGREE; the old store is untouched, and what was made stays marked: no opening takes it (exit %d)"
             % DIFFER)
         return DIFFER
-    return _split_finish(url, path, target_url, say)
+    return _split_finish_said(url, path, target_url, say)
+
+
+UNFINISHED = 5   # A-12: the split agreed and its finish did not end: run again (with its flag), it is finished
+
+
+def _split_finish_said(url, path, target_url, say, renamed=False):
+    """A-12: the finish, any fault of it caught and said in words, with the command's own ending."""
+    try:
+        return _split_finish(url, path, target_url, say, renamed=renamed)
+    except (store.StoreError, OSError) as exc:
+        say("the split agreed, and its finish did not end (%s): run it again, with its flag, to finish it; the old store "
+            "is kept (exit %d)" % (exc if isinstance(exc, store.StoreError) else type(exc).__name__, UNFINISHED))
+        return UNFINISHED
 
 
 def _split_finished(url, path, target_url, say):
     """A run again of a split that agreed and did not end its last acts: they are ended now. None where there is
     none."""
     if path is not None and store.directory_mark(url) == store.SPLIT_DONE:
-        return _split_finish(url, path, url, say, renamed=True)
+        return _split_finish_said(url, path, url, say, renamed=True)
     if store.directory_mark(target_url) == store.SPLIT_DONE:
         say("an earlier run agreed and did not end: its last acts are ended now")
-        return _split_finish(url, path, target_url, say)
+        return _split_finish_said(url, path, target_url, say)
     return None
 
 
@@ -485,8 +503,8 @@ def _split_walk(source, target, tenants, held, say, batch):
     say("carried live, in the same installation under the same keys: reading tokens, enrolment tokens, waiting "
         "collections, the outputs and single sign-on as they were (ADR-0023, ruled C)")
     if code is not None:
-        say("the installation's own first-run code was open: it is not carried (its form names no organisation); this "
-            "one takes its place, shown once:")
+        say("the installation's own first-run code was open: it is not carried (its form names no organisation); the "
+            "split prints the installation's new first-run code, which takes its place, shown once:")
         say(code)
     return AGREE
 

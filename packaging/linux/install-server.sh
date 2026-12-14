@@ -545,6 +545,7 @@ main() {
     store_said "$new" --check || form=$?
     case "$form" in
         0|4) ;;
+        6) say "the stores of this number's form are served; one or more customers' stores cannot be read now (their words are above): those customers are not served, each a finding of the installation (ADR-0023 A-13)" ; form=0 ;;
         3) say "the store is of an older form: it is moved forward after the new code is in place and before the unit starts (raqib2 server upgrade-store); the move cannot be undone, and the number before will not open the store again" ;;
         5)
             # ADR-0023 decisions 4 and 9: a store held before the split, every organisation in one - split once, as a move is
@@ -572,9 +573,14 @@ main() {
     if [ "$form" = 3 ] || [ "$form" = 5 ]; then
         moved=0
         store_said "$venv" --cannot-be-undone || moved=$?
+        if [ "$moved" = 6 ]; then moved=0; fi   # ADR-0023 A-13: moved; customers not read are not served
         if [ "$form" = 5 ] && { [ "$moved" = 0 ] || [ "$moved" = 5 ]; }; then   # ADR-0023: moved to this form, then split
             moved=0
             split_said "$venv" || moved=$?
+            if [ "$moved" = 5 ]; then   # A-12: agreed, its finish not ended - the new code stays; never the old over it
+                moving=""
+                fail "the split agreed and its finish did not end (its words are above): the new code stays in $venv; run the installer again, or raqib2 server split-store --cannot-be-undone as the service's user, to finish it"
+            fi
         fi
         if [ "$moved" = 0 ]; then moving=""; fi
         if [ "$moved" != 0 ]; then
@@ -788,6 +794,8 @@ RestartSec=5
 SuccessExitStatus=75
 RestartForceExitStatus=75
 UMask=0077
+# ADR-0023 A-4: the open files of a console that holds each customer's store apart (ten connections each)
+LimitNOFILE=4096
 # Hardened: no new privileges, the system read-only to it but its state, a private temporary folder. Its state is
 # where it keeps the installation's settings made on its page (ADR-0013), in a closed folder of its own.
 NoNewPrivileges=yes

@@ -458,9 +458,12 @@ def test_uninstall_server_names_what_it_leaves_and_purge_removes_each_and_says_i
     assert "left: the state, %s, and the database in it" % fx.at("var", "lib", "raqib2") in done.stdout
     assert "names what is left" in done.stdout
     assert "left with it: the installation's settings made on the console" not in done.stdout
+    assert "left: the installation's key folder, %s" % fx.at("etc", "raqib2", "keys") in done.stdout   # ADR-0023 A-9
+    assert fx.at("etc", "raqib2", "keys").is_dir()
     purged = fx.run("uninstall.sh", "server", "--purge")
     assert purged.returncode == 0, purged.stderr
     assert not fx.at("var", "lib", "raqib2").exists() and not fx.at("etc", "raqib2", "install-server").exists()
+    assert not fx.at("etc", "raqib2", "keys").exists() and "removed: the installation's key folder" in purged.stdout
     assert "removed: the state and the database in it" in purged.stdout
     assert "left: the user raqib2, which no install of ours made here" in purged.stdout
     assert placed.exists()

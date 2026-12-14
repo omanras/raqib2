@@ -3,6 +3,7 @@
 <p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
 {% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL_RECORD }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
+{% if findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(findings|length) }}<ul>{% for f in findings %}<li>{{ w.installation_finding(f.suffix, f.said, f.first, f.last) }}</li>{% endfor %}</ul></div>{% endif %}
 {% if owed %}<div class="notice alarm" role="status">{{ w.owed_lines(owed) }}</div>{% endif %}
 <form method="get" action="/provider" class="search">
 <label>{{ w.SEARCH }}<input name="q" value="{{ q }}" maxlength="200"></label>

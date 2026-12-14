@@ -362,6 +362,8 @@ class Reading:
             row = self.store.read_token(tenant, id)
         except store.NotServed:   # ADR-0023 decision 4: its customer's store is not served - busy, a time to come back
             return error("busy", retry=NOT_SERVED_WAIT)
+        except store.Busy:   # A-4: no connection came within its wait - busy, no fault line
+            return error("busy", retry=1)
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
             return error("failed")
@@ -465,6 +467,8 @@ class Reading:
         try:
             hour = self.store.read_hour(seat.tenant, seat.id, at, kind, lambda name, before: (
                 words.read_who(name), words.record_read_hour(name, seat.id, kind, before)))
+        except (store.Busy, store.NotServed):   # ADR-0023 A-4: busy, no fault line
+            return error("busy", retry=1)
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_UNRECORDED, type(exc).__name__)
             return error("unrecorded")
@@ -481,6 +485,8 @@ class Reading:
             response = answered(filled(payload))
         except Refusal as exc:
             refused, response = exc, error(exc.word, retry=exc.retry)
+        except (store.Busy, store.NotServed):   # ADR-0023 A-4: busy, no fault line
+            response = error("busy", retry=1)
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
             response = error("failed")

@@ -323,7 +323,8 @@ def password_short(least):
 SIGN_IN = "Sign in"
 SIGN_IN_NAME = "Your name, as name@suffix"
 SIGN_IN_NAME_PLAIN = "Your name"
-SIGN_IN_REFUSED = "The name or the password is not right."
+SIGN_IN_REFUSED = ("The name or the password is not right, or the organisation is one that cannot be served now "
+                   "(ADR-0023 A-6: one answer for every refusal).")
 FIRST_RUN_DONE = "Made. Sign in as"
 
 
@@ -684,6 +685,14 @@ def record_not_served(suffix, why):
 
 def record_served_again(suffix):
     return "the customer %s is served again (ADR-0023 decision 4)" % suffix
+
+
+def installation_findings(n):
+    return "%d finding(s) of the installation, each an alarm (ADR-0023 A-3):" % n
+
+
+def installation_finding(suffix, why, first, last):
+    return "the customer %s is not served: %s - since %s, last seen %s" % (suffix, why, first, last)
 
 
 def owed_lines(n):
@@ -3003,8 +3012,8 @@ PROVIDER_REPORT_SAID = ("One row for each customer, counts alone: no endpoint's 
                         "line, no place, no person. Each customer is read inside its own, one after another; no read "
                         "joins two customers (D-2, D-10). Each making is in the installation's record, and in each "
                         "customer's own record one line a day of each operator.")
-PROVIDER_ONE_STORE = ("Until each customer's storage is its own (D-10), the customers' counts are read from the one "
-                      "store.")
+PROVIDER_ONE_STORE = ("Each customer's store is its own (ADR-0023, D-10): the customers' counts are read from each "
+                      "one's store, one after another.")
 PROVIDER_REPORT_INTRO = ("Statistics across the customers, over a day, a week, a month or a period of the provider's "
                          "own days.")
 PROVIDER_SPAN = "Span"
@@ -3624,9 +3633,14 @@ def record_sso(changes):
     return "single sign-on set: " + "; ".join(changes)
 
 
+LOG_RETURN_FAULT = "the sign-in provider's return: a fault of the kind %s; its detail is not logged; the one answer given"
+
+
 def sso_alarm(changes, issuer):
     """Decision 2, Amendment A-13: every change that can change who gets in - the finding's words (T-7)."""
     said = []
+    if changes.get("off"):   # ADR-0023 A-21 (G-2): turned off - every local password works again
+        said.append("single sign-on turned off, its issuer %s: every local password signs in again" % issuer)
     if changes["on"]:
         said.append("single sign-on turned on, its issuer %s" % issuer)
     if changes["issuer"] is not None:

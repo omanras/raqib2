@@ -279,7 +279,7 @@ def test_a_database_that_keeps_text_in_another_encoding_is_refused_in_plain_word
                                                          "count": store.func.count, "max": store.func.max})())
     with pytest.raises(store.StoreError, match="keeps its text in the encoding sql_ascii; the store needs UTF8"):
         store.open(fx.sqlite_url(tmp_path))
-    assert store.CONNECT["postgresql"] == {"client_encoding": "UTF8"}
+    assert store.CONNECT["postgresql"] == {"client_encoding": "UTF8", "connect_timeout": 2}   # ADR-0023 A-2
 
 
 # --- decision 6 and A-3: tenants, endpoints, names compared exactly, bounds in bytes -----------------------------
@@ -969,6 +969,7 @@ def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_t
     assert set(store.UNTENANTED) == {"raqib2_schema"}   # ADR-0023: a customer's store holds its tenant's tables alone
     assert {t.name for t in store.directory_metadata.sorted_tables} == set(store.DIRECTORY_TABLES) == {
         "raqib2_directory", "raqib2_customers", "raqib2_owed",   # ADR-0023 decision 2: the directory's own
+        "raqib2_installation_findings",   # ADR-0023 A-3: the installation's own findings
         "raqib2_attempts", "raqib2_operators", "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
         "raqib2_installation_record",   # ADR-0008: the installation's
         "raqib2_first_run",   # ADR-0023 decision 2: the first administrators' codes
@@ -1174,7 +1175,8 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
 MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
 MODULE |= {"open_single", "held_form", "directory_stores", "directory_stores_marked", "move_directory",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
-           "split_leftover_dropped", "stores_folder"}   # ADR-0023: the split's opening, the forms over many, the split's marks
+           "split_leftover_dropped", "stores_folder",
+           "others", "still"}   # ADR-0023 (A-11: the split's source still): the split's opening, the forms over many, the split's marks
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():

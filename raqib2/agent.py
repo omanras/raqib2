@@ -1677,7 +1677,7 @@ class Agent:
             self.collect_part(handle, credential, tell)
         except (Unreachable, Wait, Withdrawn):
             raise
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except Exception as exc:   # ADR-0023 A-21 (G-3): any fault of its own work, not four kinds
             k = self.state.get("collect")
             if k:
                 k.update(stage="end", pending=None, scan=None,

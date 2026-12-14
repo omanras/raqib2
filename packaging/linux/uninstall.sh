@@ -182,6 +182,19 @@ main() {
             say "left: the server's key that seals second factors, $etc/factor.key: a store kept reads its second factors by it; --purge removes it"
         fi
     fi
+    # ADR-0023 A-9: the installation's key folder - each customer's own key and the sign-in counts' key - apart from
+    # the state: left with it, and purged with it (a folder this installer made, by its mark)
+    if [ "$role" = server ] && listed /etc/raqib2/keys; then
+        if [ -n "$purge" ]; then
+            if [ -d "$etc/keys" ] && [ ! -L "$etc/keys" ]; then
+                rm -rf -- "$etc/keys"
+                say "removed: the installation's key folder, $etc/keys (each customer's own key)"
+            fi
+            unmark "wrote /etc/raqib2/keys"
+        elif [ -e "$etc/keys" ]; then
+            say "left: the installation's key folder, $etc/keys - each customer's own key that seals its fields: a store kept reads them by it; --purge removes it"
+        fi
+    fi
     if [ -z "$purge" ]; then
         if [ "$role" = server ]; then
             if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
