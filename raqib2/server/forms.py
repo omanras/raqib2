@@ -68,6 +68,7 @@ CEF_KEYS = (("rt", 20, None), ("cat", 16, None), ("externalId", 40, None), ("dev
 CEF_LINE_MOST = 16 * 1024   # decision 4: a line's bound, in characters (A-6: each bound held after its escapes;
 #                             dvchost's 100 and deviceExternalId's 255 are the form's dictionary's as known here, not
 #                             checked against its own document)
+SEQUENCE = "metadata.sequence"   # ADR-0020 A-12 (G-3): the key named not read where an order number passes INT_MOST
 INT_MOST = 2 ** 31 - 1      # A-6: a whole number's range in CEF's Integer and OCSF's integer_t, as known here
 CEF_SIGNATURE_MOST = 64     # the class's bound in the header
 CUT_MARK = "...[cut]"       # decision 4: the mark of a value cut
@@ -227,6 +228,8 @@ def ocsf_line(row, host):
     if "subject.pid" in got and whole(got["subject.pid"]) is None:   # A-6: past the form's range: not read
         del got["subject.pid"]
         not_read = sorted(set(not_read) | {"subject.pid"})
+    if whole(row["seq"]) is None:   # ADR-0020 A-12 (G-3): the sequence past integer_t's range, named and counted
+        not_read = sorted(set(not_read) | {SEQUENCE})
     kind = got.get("kind")
     detection = kind in DETECTION_KINDS
     title = got.get("hole.kind") if kind == "hole" else got.get("rule.id")
@@ -312,8 +315,11 @@ def ocsf_finding(row, host):
     for word in ("heard", "beat"):
         if row.get(word) is not None:
             own[word] = row[word]
+    unread = whole(row["seq"]) is None   # ADR-0020 A-12 (G-3): named and counted
+    if unread:
+        own["not_read"] = [SEQUENCE]
     out["unmapped"] = {"raqib2": own}
-    return out, {}
+    return out, {"unread": 1} if unread else {}
 
 
 def ocsf_record(row):
@@ -327,6 +333,9 @@ def ocsf_record(row):
     out["unmapped"] = {"raqib2": {"key": key_of("record", row["seq"]), "stream": "record", "seq": row["seq"],
                                   "at": row["at"], "who": row["who"], "what": row["what"], "digest": row["digest"],
                                   "prev": row["prev"]}}
+    if whole(row["seq"]) is None:   # ADR-0020 A-12 (G-3): named and counted
+        out["unmapped"]["raqib2"]["not_read"] = [SEQUENCE]
+        return out, {"unread": 1}
     return out, {}
 
 
@@ -389,10 +398,13 @@ def cef_line(signature, name, severity, values):
     head = [_cut(header_escaped(_plain(part, tally)), most, tally) for part, most in (
         (CEF_VENDOR, 64), (CEF_PRODUCT, 64), (__version__, 32), (signature, CEF_SIGNATURE_MOST), (name, 128),
         (severity, 16))]
-    plain = {}   # each value plain, escaped, then bounded (A-6)
+    plain, cut = {}, set()   # each value plain, escaped, then bounded (A-6); the keys cut, each counted once (G-3)
     for key, most, _label in CEF_KEYS:
         if values.get(key) is not None:
+            before = tally["cut"]
             plain[key] = _cut(value_escaped(_plain(values[key], tally)), most, tally)
+            if tally["cut"] > before:
+                cut.add(key)
 
     def made(counted):
         pairs = []
@@ -414,7 +426,9 @@ def cef_line(signature, name, severity, values):
         if over <= 0:
             break
         if key in plain and len(plain[key]) > len(CUT_MARK):
-            plain[key] = _cut(plain[key], max(len(plain[key]) - over - COUNTS_ROOM, len(CUT_MARK)), tally)
+            plain[key] = _cut(plain[key], max(len(plain[key]) - over - COUNTS_ROOM, len(CUT_MARK)),
+                              {"cut": 0} if key in cut else tally)   # ADR-0020 A-12 (G-3): a value cut once counts once
+            cut.add(key)
             line = made(counts())
     if len(line) > CEF_LINE_MOST:   # never: the fixed keys' bounds hold it; said, never sent past its bound
         raise ValueError("a CEF line past its bound")

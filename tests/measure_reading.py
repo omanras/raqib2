@@ -36,6 +36,8 @@ def main(argv=None):
         mi.fill(s, tenant, args.lines, print)
         number = s.case_make(tenant, "measured case", now, "measurer", lambda n: "made")
         s.case_add(tenant, number, now, "measurer", lambda g: "added", lines=list(range(1, 1001)))
+        said = store.statistics(args.db)   # ADR-0020 A-11: the times taken with the statistics in place
+        print("statistics: %s" % ("read" if said is None else said))
         token, id, digest = reading.made_token(tenant)
         s.read_token_add(tenant, id, digest, "measurer", "measurer", now, mi.written(mi.at(mi.SECONDS + 86400)),
                          list(store.READ_KINDS), None, ("measurer", "made"))
@@ -61,10 +63,31 @@ def main(argv=None):
             said = got.json()
             print("%-55s %9.1f ms   (status %d, rows %s, next %s)" % (
                 title, ms, got.status_code, len(said.get("rows", said.get("tables", []))),
-                "none" if said.get("next", words.READ_NONE) == words.READ_NONE else "sealed"))
+                "none" if said.get("next", words.READ_UNSAID["next"]) == words.READ_UNSAID["next"] else "sealed"))
         ms, got = mi.timed(lambda: c.get(reading.PREFIX + "cases/%d" % number, headers=heads))
         print("%-55s %9.1f ms   (status %d, lines %d)" % ("a case by its number, 1000 lines", ms, got.status_code,
                                                          len(got.json()["row"]["lines"])))
+        # ADR-0020 A-5: what binding costs, by what was wrong - each from a source of its own (behind an origin), so no
+        # wait of a source answers first; the median of 51 of each
+        behind = TestClient(web.app(s, origin="https://console.example"), base_url="https://console.example")
+        secret = token.rsplit(".", 1)[1]
+        wrong = secret[:-1] + ("A" if secret[-1] != "A" else "B")
+        sources = iter(range(10 ** 6))
+        for title, given in (("bind: a tenant not held", "%s.%s.%s.%s" % (reading.TOKEN_WORD, "ab" * 16, id, secret)),
+                             ("bind: an id not held in a tenant held", "%s.%s.%s.%s" % (
+                                 reading.TOKEN_WORD, tenant, "cd" * 16, secret)),
+                             ("bind: a held id, a secret not right (counted)", "%s.%s.%s.%s" % (
+                                 reading.TOKEN_WORD, tenant, id, wrong))):
+            times = []
+            for _ in range(51):
+                n = next(sources)
+                begun = mi.time.perf_counter()
+                got = behind.post(reading.PREFIX + "cases", content="{}", headers={
+                    "authorization": "Bearer " + given, "x-forwarded-for": "198.51.100.%d" % (n % 250 + 1) if n < 250
+                    else "203.0.113.%d" % (n % 250 + 1)})
+                times.append((mi.time.perf_counter() - begun) * 1000)
+                assert got.status_code in (401, 429), got.status_code
+            print("%-55s %9.2f ms   (median of %d)" % (title, mi.statistics.median(times), len(times)))
     finally:
         s.close()
         if store.kind(args.db) != "sqlite":

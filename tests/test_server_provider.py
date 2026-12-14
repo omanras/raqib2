@@ -542,7 +542,8 @@ def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(ur
             assert copy.copy(url, target, say=said.append) == copy.AGREE, said
             with store.open(target) as t:
                 assert [r["what"] for r in t.record(beta)][-1] == words.record_left_copied("op-one", "auditor")
-            assert "1 sessions of the provider's operators were entered" in said[-1]
+            assert "1 sessions of the provider's operators were entered" in said[-2]   # before the statistics (A-11)
+            assert said[-1] == "copy: the target was asked to read its statistics"
     finally:
         s.close()
 

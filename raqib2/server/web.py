@@ -1798,7 +1798,11 @@ class Console:
             got = None
         finally:
             self.makings.stop(PROVIDER_MAKER)
-        try:
+        if got is not None:   # ADR-0020 A-11 (Q-14): each customer's daily line first; a fault partway shows nothing,
+            left = self.provider_daily_written(got["read"], seat, span, at)   # and the lines written before it stand
+            if left:
+                return None, left, 503
+        try:   # then the installation's line - of a report shown, or of the making's fault (ADR-0018 A-2)
             refused = self.provider_reading(seat, words.record_provider_report(
                 span.said(), len(got["read"]) if got else 0, got["others"] if got else 0, file=file,
                 said=None if got else words.REPORT_FAULT))
@@ -1808,9 +1812,6 @@ class Console:
                 return None, refused, 429
         except store.StoreError:
             return None, words.REPORT_FAULT, 503
-        left = self.provider_daily_written(got["read"], seat, span, at)
-        if left:   # A-10 (G-2): a fault partway, said; the report is not shown until every line is written
-            return None, left, 503
         return got, None, 200
 
     def provider_daily_written(self, read, seat, span, at):
@@ -2759,12 +2760,12 @@ class Console:
         made = None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
-            if not may:
-                raise HTTPException(403)
             act = field(form, "act", store.WORD)
-            if act in ("read_make", "read_end"):
+            if act in ("read_make", "read_end"):   # ADR-0020 A-7: the act's own roles, judged by the act itself
                 message, tone, status, made = self.read_act(request, form, seat, act)
                 return self.settings_shown(seat, status, message, tone, may, made)
+            if not may:
+                raise HTTPException(403)
             if act != "time":
                 raise HTTPException(400)
             zone, week = field(form, "zone", 64), field(form, "week", 12)
@@ -2780,6 +2781,7 @@ class Console:
 
     def settings_shown(self, seat, status, message, tone, may, made):
         at = now()
+        listed = self.store.read_tokens(seat.tenant, at, limit=PAGE + 1)
         return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
                          time=self.store.tenant_time(seat.tenant), weekdays=store.WEEKDAYS,
                          required=bool(self.store.tenant(seat.tenant)["factor"]),
@@ -2787,7 +2789,8 @@ class Console:
                          groups=len(self.store.group_list(seat.tenant)),
                          alone=seat.operator is None and self.plain(),   # ADR-0013 decision 1: whose they are
                          # ADR-0020 decision 18: the reading tokens - made by an administrator (no operator), each seen
-                         read_tokens=[read_shown(r, at) for r in self.store.read_tokens(seat.tenant, at, limit=PAGE)],
+                         read_tokens=[read_shown(r, at) for r in listed[:PAGE]],
+                         read_more=words.read_more_tokens(PAGE) if len(listed) > PAGE else None,   # A-9 (F-10)
                          read_kinds=reading.KINDS, read_days=store.READ_DAYS, read_days_most=store.READ_DAYS_MOST,
                          read_quiet_most=store.READ_QUIET_MOST, read_made=made,
                          may_read=seat.role in CAN["read_make"] and seat.operator is None,
@@ -2809,12 +2812,14 @@ class Console:
             try:
                 if held is None:
                     raise store.Unknown("no such reading token")
-                self.store.read_token_end(seat.tenant, id, at, (seat.account, lambda name: words.record_read_ended(
-                    name, id)))
+                self.store.read_token_end(seat.tenant, id, at, (seat.account, lambda name, hours: (
+                    words.record_read_ended(name, id, hours))))
             except store.Unknown:
                 return words.READ_NOT_HELD, "alarm", 400, None
             return words.READ_ENDED_NOW, "calm", 200, None
-        if seat.role not in CAN["read_make"] or seat.operator is not None:
+        if seat.role not in CAN["read_make"]:
+            raise HTTPException(403)
+        if seat.operator is not None:   # decision 2: an operator, entered as an administrator, makes none
             return words.READ_OPERATOR_REFUSED, "alarm", 403, None
         name, days = field(form, "name", 80), field(form, "days", 8).strip() or str(store.READ_DAYS)
         kinds = [k for k in reading.KINDS if field(form, "kind_" + k, 8) == "yes"]

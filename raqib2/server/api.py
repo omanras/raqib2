@@ -367,9 +367,10 @@ class Api:
         asked = max(waits.values())
         wait = asked or web.wait_for(seen.get("source", 0) + 1, at, t, web.SOURCE_WAIT_MOST)
         if wait:
-            with self.lock:
-                if len(self.slowed) >= SLOWED_MOST:
-                    self.slowed.clear()
+            with self.lock:   # ADR-0020 A-3: at its most the map sheds its oldest, never all
+                self.slowed.pop(source, None)
+                while len(self.slowed) >= SLOWED_MOST:
+                    del self.slowed[next(iter(self.slowed))]
                 self.slowed[source] = t + wait
         return answer(429, seconds=asked) if asked else answer(401)
 
@@ -784,9 +785,10 @@ class Timer:
                     written += done
                     if done < store.BATCH:
                         break
-                try:   # ADR-0020 decisions 5, 15 (rule 4): reading tokens past their end, and readers that stopped
-                    self.store.read_tokens_due(tenant, at, lambda name, id, ends: (
-                        words.READ_SERVER, words.record_read_by_date(name, id, ends)), words.read_quiet_detail)
+                try:   # ADR-0020 decisions 5, 15 (rule 4), A-6: tokens past their end, readers that stopped, hours over
+                    self.store.read_tokens_due(tenant, at, lambda name, id, ends, hours: (
+                        words.READ_SERVER, words.record_read_by_date(name, id, ends, hours)), words.read_quiet_detail,
+                        lambda name, id, hours: (words.read_who(name), words.record_read_hours(name, id, hours)))
                 except store.StoreError as exc:
                     self.faults += 1
                     LOG.error(words.LOG_READ_DUE, type(exc).__name__)

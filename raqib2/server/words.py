@@ -3017,6 +3017,7 @@ READ_ERRORS = {
     "not held": (404, "Not held."),
     "address": (404, "No address of the reading API: refused, and not said back."),
     "method": (405, "Not a method this address takes."),
+    "slow": (408, "The body did not come whole within ten seconds: refused, and nothing was read."),   # A-4
     "too large": (413, "The body is past 64 KiB: refused."),
     "wait": (429, "Past a bound on asking: nothing was read. Ask again after the seconds Retry-After says."),
     "busy": (503, "The server is busy: nothing was read. Ask again after the seconds Retry-After says."),
@@ -3086,23 +3087,32 @@ def record_read_made(name, id, ends, kinds, quiet):
         name, id, ends, ", ".join(kinds), read_quiet_said(quiet))
 
 
-def record_read_ended(name, id):
-    return "ended the reading token %s (id %s)" % (name, id)
+def read_hours_said(hours):
+    """A-6: the counts of a token's hours not yet in the record, each by its hour."""
+    if not hours:
+        return "no hour of its reading waits to be said"
+    return "; ".join("in the hour from %s it was asked %d times, gave %d rows and refused %d" % (
+        h["hour"], h["requests"], h["rows"], h["refusals"]) for h in hours)
 
 
-def record_read_by_date(name, id, ends):
-    return "a reading token ended by its date: %s (id %s), at %s" % (name, id, ends)
+def record_read_ended(name, id, hours):
+    """Decision 5, A-6: a token ended by a person, with its hours not yet said - the hour now among them."""
+    return "ended the reading token %s (id %s): %s" % (name, id, read_hours_said(hours))
 
 
-def record_read_hour(name, id, kind, before):
-    """Decision 16: one line a token an hour, before the hour's first answer - the kind first read, and the hour before's
-    counts (the last hour it read in); never the rows, never the words searched for."""
-    if before is None:
-        said = "its first hour of reading"
-    else:
-        said = "in the hour from %s it was asked %d times, gave %d rows and refused %d" % (
-            before["hour"], before["requests"], before["rows"], before["refusals"])
-    return "the reading token %s (id %s) reads in this hour, first %s; %s" % (name, id, kind, said)
+def record_read_by_date(name, id, ends, hours):
+    return "a reading token ended by its date: %s (id %s), at %s: %s" % (name, id, ends, read_hours_said(hours))
+
+
+def record_read_hour(name, id, kind, hours):
+    """Decision 16, A-6: one line a token an hour, before the hour's first answer - the kind first read, and the counts
+    of its hours over and not yet said; never the rows, never the words searched for."""
+    return "the reading token %s (id %s) reads in this hour, first %s; %s" % (name, id, kind, read_hours_said(hours))
+
+
+def record_read_hours(name, id, hours):
+    """A-6: the timer's line of a token's hours over and not yet said - a reader that stopped has its last hour too."""
+    return "the reading token %s (id %s) read: %s" % (name, id, read_hours_said(hours))
 
 
 def read_quiet_said(quiet):
@@ -3175,3 +3185,31 @@ def read_hour_said(hour):
     if hour is None:
         return "no reading yet"
     return "from %s: %d asked, %d rows, %d refused" % (hour["hour"], hour["requests"], hour["rows"], hour["refusals"])
+
+
+# ADR-0020 A-8: a value not held, by its field's own word - listed here and in README; an empty list says none itself
+READ_UNSAID = {
+    "next": "no next page: the list is whole",
+    "closed": "not closed",
+    "closer": "not closed",
+    "held": "it said no policy it holds",
+    "engine": "its engine's version not said",
+    "jump": "no jump of its clock among the rows judged",
+    "heard": "not a silence: no time last heard",
+    "silent_as_it_began": "not silent as the span began",
+    "others": "no other rows",
+    "note": "no note",
+    "refused": "not refused",
+    "timer": "the server's timer judged through the span",
+}
+
+
+def read_jump_after(held):
+    """A-9: a clock's jump across a page's edge - the next line of its run, on the page before, runs back from this
+    one (its time there)."""
+    return "the next line of its run, on the page before, runs back to %s: the endpoint's clock jumped" % held
+
+
+def read_more_tokens(shown):
+    """A-9 (F-10): the Settings page lists at most so many tokens."""
+    return "More tokens are held than the %d listed here (live, or ended in the last 90 days)." % shown

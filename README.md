@@ -611,9 +611,12 @@ cases made and exported, the administrators' acts - over a day, a week, a month 
 (its zone set on that page, or by `server init --provider --zone`). Each customer is read inside its own, one after
 another; no read joins two customers, and until each customer's storage is its own (D-10) they are read from the one
 store. A customer that could not be read, or whose span was past its bound, is a row that says so; at most two hundred
-customers are shown, the others in one row, not read. Each making is a line of the installation's record - an
-operator's reading, under the same bound of an hour - and in each customer's own record one line a day of each
-operator. Changing the zone is recorded, with the zone before and after (ADR-0018 A-11).
+customers are shown, the others in one row, not read. Each making writes in each customer's own record one line a day
+of each operator - judged from that customer's own record, no list kept in the console's process - and then, where the
+report is shown, its line of the installation's record (an operator's reading, under the same bound of an hour). A
+fault partway through the customers' lines shows nothing; a customer's line written before it stands, for that
+customer's data was read, and the next reading writes the lines not written (ADR-0020 A-11, Q-14). A making that
+failed is a line of the installation's record that says so. Changing the zone is recorded, with the zone before and after (ADR-0018 A-11).
 
 The store's ninth form adds the indexes by time the reports read by (the server's findings, the runs, the record, a
 case's acts) and the tables of each organisation's own time and the provider's; `raqib2 server upgrade-store
@@ -680,18 +683,101 @@ same calls.
 | `cases` | number, name, state, made, maker, closed, closer, lines, findings, runs, notes | state | yes |
 | `reports` | report, zone, week_begins, grain, first, last, span, said, sight, timer, tables | report, grain, first, last | no |
 
-A filter's form: `since`, `until` a time of the one form; `endpoint` an endpoint's name, exactly; `kind` of the
-engine's kinds (alarms) or of the server's own findings (findings); `rule` of the rule's form; `technique` T and four
-digits, a sub-technique's three after a dot (a parent finds its sub-techniques); `level` high, medium, low, info or
-hole; `broken` true or false; `program` exactly; `words` 1 to 200 bytes the summary holds, whatever their case;
-`unread` one of rule, level, techniques, time, program; `state` open or closed; `report` one of sight, alarms,
-endpoints, places, acts, cases; `grain` day, week, month or period; `first`, `last` days `YYYY-MM-DD` of the
-organisation's own calendar. Types: `order`, `number`, `count` and a case's counts are whole numbers; a time is a text
-of the one form; `techniques` a list of ids, or a word; `not_read` a list of the five things' names, or a word; `blind`
-of an endpoint its own words as a list, or a word, and of a finding `{from, to}` or a word; `policy` an object of
-`state`, `in_force`, `held`; a case read by its number adds `lines` and `findings` (order numbers), `runs`
-(`{endpoint, run}`) and `notes` (`{n, at, who, text}`); a report gives the organisation's zone and the day its week
-begins, and its tables as `{title, columns, rows, others, note, refused}`. Every other value is a text or a word.
+Every field's type, every filter's form and every word a value not held is given by are the code's own lists
+(raqib2/server/reading.py TYPES, FORMS; words.py READ_UNSAID), each held whole to the tables below by a test.
+
+#### The fields' types
+
+| field | type |
+|---|---|
+| `alarm` | word |
+| `at` | time |
+| `blind` | list of texts (an endpoint's), {from, to} (a finding's), or a word |
+| `broken` | word |
+| `closed` | time, or a word |
+| `closer` | text, or a word |
+| `count` | whole number |
+| `endpoint` | text, or a word (of no endpoint) |
+| `engine` | text, or a word |
+| `engine_time` | time, or a word of not read |
+| `findings` | whole number; one case by its number: list of order numbers |
+| `first` | day (YYYY-MM-DD) |
+| `grain` | word |
+| `group` | text, or a word |
+| `heard` | time, or a word |
+| `jump` | word |
+| `kind` | word |
+| `last` | day (YYYY-MM-DD) |
+| `level` | word, or a word of not read |
+| `lines` | whole number; one case by its number: list of order numbers |
+| `made` | time |
+| `maker` | text |
+| `name` | text |
+| `not_read` | list of words, or a word |
+| `notes` | whole number; one case by its number: list of {n, at, who, text} |
+| `number` | whole number |
+| `order` | whole number |
+| `policy` | {state, in_force, held} |
+| `program` | text, or a word of not read |
+| `received` | time |
+| `report` | word |
+| `rule` | text, or a word of not read |
+| `run` | text |
+| `runs` | whole number; one case by its number: list of {endpoint, run} |
+| `said` | list of texts |
+| `sight` | object of texts |
+| `source` | word |
+| `span` | text |
+| `state` | word |
+| `summary` | text, or a word |
+| `tables` | list of {title, columns, rows, others, note, refused} |
+| `techniques` | list of texts, or a word |
+| `timer` | word |
+| `week_begins` | word |
+| `whole` | whole number, or a word |
+| `zone` | text |
+
+#### The filters' forms
+
+| filter | form |
+|---|---|
+| `broken` | true or false |
+| `endpoint` | an endpoint's name, exactly |
+| `first` | a day, YYYY-MM-DD, of the organisation's own calendar; with last |
+| `grain` | day, week, month or period |
+| `kind` | of the engine's kinds (alarms), of the server's own (findings) |
+| `last` | a day, YYYY-MM-DD, of the organisation's own calendar; with first |
+| `level` | high, medium, low, info or hole |
+| `next` | the seal a list gave |
+| `program` | a program's name, exactly |
+| `report` | sight, alarms, endpoints, places, acts or cases |
+| `rule` | a rule's id, of the rule's form |
+| `since` | a time of the one form, UTC; with until, or neither (the last day) |
+| `state` | open or closed |
+| `technique` | T and four digits, a sub-technique's three after a dot |
+| `unread` | rule, level, techniques, time or program |
+| `until` | a time of the one form, UTC, not taken; with since, or neither |
+| `words` | 1 to 200 bytes the summary holds, whatever their case |
+
+#### A value not held
+
+| field | its own word |
+|---|---|
+| `next` | no next page: the list is whole |
+| `closed` | not closed |
+| `closer` | not closed |
+| `held` | it said no policy it holds |
+| `engine` | its engine's version not said |
+| `jump` | no jump of its clock among the rows judged |
+| `heard` | not a silence: no time last heard |
+| `silent_as_it_began` | not silent as the span began |
+| `others` | no other rows |
+| `note` | no note |
+| `refused` | not refused |
+| `timer` | the server's timer judged through the span |
+
+A value not held is its field's own word, never null, nought or empty; an empty list stays a list and says none by
+itself (a line all of whose five things were read has `not_read` [], a span with no blind time has `blind` []).
 
 #### A timeline's rows by their source
 
@@ -703,9 +789,11 @@ begins, and its tables as `{title, columns, rows, others, note, refused}`. Every
 | `run` | run, count, whole |
 
 A timeline is one endpoint's, over at most seven days, newest first by the server's time; a next page reads each
-source on from the last of its rows given, so no row is lost or given twice. Whether the endpoint was silent as the span
-began is a field of its own (`silent_as_it_began`); a silence is its finding and the finding of its hearing again, each
-with the time it was last heard.
+source on from the last of its rows given, so no row is lost or given twice. It differs from the console's own page, as
+ruled (ADR-0020 A-9): a silence is its finding and the finding of its hearing again, each with the time it was last
+heard, not a row made from them, and whether the endpoint was silent as the span began is a field of its own
+(`silent_as_it_began`). A jump of the endpoint's clock is judged among the rows read and across a page's edge: the seal
+carries each run's last time, and an older line whose run's next line, on the page before, runs back from it says so.
 
 #### Its errors
 
@@ -721,6 +809,7 @@ with the time it was last heard.
 | `not held` | 404 | Not held. |
 | `address` | 404 | No address of the reading API: refused, and not said back. |
 | `method` | 405 | Not a method this address takes. |
+| `slow` | 408 | The body did not come whole within ten seconds: refused, and nothing was read. |
 | `too large` | 413 | The body is past 64 KiB: refused. |
 | `wait` | 429 | Past a bound on asking: nothing was read. Ask again after the seconds Retry-After says. |
 | `busy` | 503 | The server is busy: nothing was read. Ask again after the seconds Retry-After says. |
@@ -742,9 +831,13 @@ sent, or whether a thing exists elsewhere. A fault of the store is 500, logged b
 | `SERVER_AT_ONCE` | 32 | the server's reading requests at once (past it: busy) |
 | `PAGE` | 200 | the rows of a list |
 | `BODY_MOST` | 65536 | the bytes of a body |
+| `BODY_SECONDS` | 10 | the seconds a body has to come whole |
+| `NEXT_MOST` | 32768 | the characters of a seal |
 | `SPAN_DAYS` | 31 | the days of a span |
 | `TIMELINE_DAYS` | 7 | the days of a timeline's span |
 | `SEAL_SECONDS` | 3600 | the seconds a seal is good for, from its list's first page |
+| `JUMPS_MOST` | 256 | the runs whose last time a timeline's seal carries |
+| `SOURCES_MOST` | 100000 | the sources whose failures the process keeps (the oldest shed) |
 | `SEARCH_ASKED` | 10000 | the rows the database is asked for by one list with words |
 | `READ_TOKENS_MOST` | 20 | an organisation's live tokens |
 | `READ_DAYS` | 90 | a token's end by default, in days |
@@ -752,16 +845,31 @@ sent, or whether a thing exists elsewhere. A fault of the store is 500, logged b
 | `READ_FAILURES_MOST` | 20 | failures of one id in a clock hour before a finding |
 | `READ_QUIET_MOST` | 8784 | a reader's longest quiet, in hours |
 
-Past a bound the answer is 429 with Retry-After and nothing is read (the server's own: 503, busy); reports keep their
-own bounds (ADR-0018) and their makings' (two of an organisation's at once, the server's own). A token not good is one
+Past a bound the answer is 429 with Retry-After and nothing is read (the server's own: 503, busy). A token may be told
+`busy` for the server's own bound, or the reports' makings' bound, held by others (decision 14 allows it). The bounds by
+minute and by hour count by the clock's own minute and hour, not a sliding window: across a minute's edge twice a
+minute's bound can pass (ADR-0020 A-10, Q-11). Reports keep their own bounds (ADR-0018) and their makings' (two of an
+organisation's at once, the server's own). A body must come whole within ten seconds, before any seat is taken (A-4):
+a slow one is refused, 408 `slow`, and holds nothing. Every answer is counted in its hour before it leaves; where the
+count cannot be written the answer is 500 `failed` (A-10); a case read by its number counts its items as rows. A token not good is one
 answer (401), after the same calls whatever was wrong, slowed by its source as the endpoints' API's failures are and
 counted in the process; under its id where the id is the organisation's, and past 20 in a clock hour the server writes a
 finding with an alarm - a token of this organisation was tried with a secret not right - never the secret or an address.
+Before a secret is known right, binding reads one row and writes nothing (A-5): a tenant not held and an id not held
+in a tenant held cost the same read. What remains: a try of an id the tenant holds, with a secret not right, is
+counted under that id (a write), so whether an id was ever made there can be told by timing; an id is not a secret (it
+is on the Settings page and in the record). Its times are in docs/review/2026-12-09-P7.1b-questions.md. Every such try
+is counted whatever the source's wait, so one source alone that keeps trying one id makes the finding (A-2). The map of
+sources a process keeps sheds its oldest when full, never all (A-3).
 A reader that read nothing for longer than its token's longest quiet is a finding with an alarm, once until it reads
 again (rule 4). The record holds a token's making, its end and its end by its date, and one line per token per clock
 hour, written before the hour's first answer: the kind first read and the counts of the hour it read before (requests,
 rows, refusals) - never a line per request, never the rows or the words searched for. A reading whose line cannot be
-written is refused (503). The hour's counts are a row of the token's.
+written is refused (503). The hour's counts are a row of the token's. A token's last hour reaches the record too (A-6):
+the line that ends it - by a person or by its date - carries the counts of its hours not yet said, the hour then among
+them, and the server's timer writes each hour that is over and not yet said, so a reader that stopped has its last hour
+in the record. The hours' counts are kept until retention is ruled (ADR-0016 decision 8): a row a token an hour, carried
+by every copy (Q-15).
 
 Transport: the console's own TLS (ADR-0013); without a certificate it listens on the loopback alone, and so does this
 API. A request that carries an Origin header is refused, and no Access-Control header is ever sent: no page of a browser
@@ -770,7 +878,10 @@ among them; no redirect is answered. Left (T-18): this API rides TLS and a beare
 and a stolen token reads what its kinds read until it is ended.
 
 The store's eleventh form adds the tables of the reading tokens and their hours' counts; `raqib2 server upgrade-store
---cannot-be-undone` moves an older store to it, nothing held changed. A copy (`raqib2 db copy`) carries every token
+--cannot-be-undone` moves an older store to it, nothing held changed, and ends by asking the database to read its
+statistics (A-11, Q-13: on PostgreSQL a plan chosen before them took seconds where it takes milliseconds); a copy's
+putting-in ends so too. Where the asking failed, the move or the copy says so and is whole all the same. Leave the
+database's own keeping of statistics on (PostgreSQL's autovacuum): the server asks them only at these two ends. A copy (`raqib2 db copy`) carries every token
 ended and without its digest - its name and id, so that the record's lines still name it - and says so: no token opens
 a copy, as no session and no enrolment token does, and a token is made anew there.
 
@@ -779,7 +890,8 @@ provider's; a client library; an OpenAPI file. Measured here on SQLite and Postg
 over TLS on the loopback, to a console with a certificate made for the test; two organisations alike; every kind,
 filter, page, seal, bound, error and refusal; the record's lines by the hour (tests/test_reading.py); the time of a list
 of 200 at about a hundred thousand kept lines (tests/measure_reading.py, its times in
-docs/review/2026-12-08-P7.1-questions.md). Not measured: a real SIEM's puller or a ticketing system; a proxy before the
+docs/review/2026-12-08-P7.1-questions.md, taken again with statistics in place in
+docs/review/2026-12-09-P7.1b-questions.md). Not measured: a real SIEM's puller or a ticketing system; a proxy before the
 console; many tokens reading beside heavy taking-in; millions of rows; clients of other languages. GitHub's run waits
 (ADR-0015 D-0).
 
@@ -873,7 +985,9 @@ destination, path or trust, or its turning off, is kept with the destination bef
 sent, as its own record line in the form before, to that destination in one call within the call's one bound, at the
 server timer's next pass for that organisation - a tick every 30 seconds, and a pass may wait behind others (at most
 8 at once); no time is promised beyond that. Until then nothing leaves by the new settings, a trial among it (asking
-one is refused in words), and turning the output off or another change of its destination is refused (409). Then the
+one is refused in words), and turning the output off or another change of its destination is refused (409). A trial
+asked before the change was made goes, once the change is told, to the new destination; its line of the record was
+written under the one before (ADR-0020 A-12, G-6). Then the
 change takes effect, whether or not it was taken; where the destination before did not take it, an alarm of the
 server's own (`output change not told`) says so, and leaves by the output as it is now. A new secret and a collector's
 own index, source and source type are not told first. What was not read, what was cut, the characters replaced and

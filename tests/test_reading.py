@@ -229,7 +229,8 @@ def test_an_administrator_makes_a_token_by_a_guarded_act_shown_once_and_ends_it_
     ended = c.post("/settings", data={"form": form_of(c.get("/settings")), "act": "read_end", "token": row["id"]})
     assert ended.status_code == 200 and words.READ_ENDED_NOW in ended.text
     assert asked(reader, token, "alarms").status_code == 401   # at once
-    assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_read_ended("siem puller", row["id"])
+    assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_read_ended("siem puller", row["id"], [
+        next(r for r in s.read_tokens(tenant, web.now()) if r["id"] == row["id"])["hour"]])   # A-6: at its end
     assert made_on_page(c, name="siem puller").status_code == 200   # its name is free once it is ended
     add_account(s, tenant, "alpha-analyst", "analyst")
     other = TestClient(alpha["app"], base_url="http://console.example", follow_redirects=False)
@@ -251,7 +252,7 @@ def test_the_21st_live_token_is_refused_and_an_ended_one_or_one_past_its_end_is_
         clock.t += 86400   # the first is past its end: refused at once, before the timer says it ended
         assert asked(c, tokens[0][0], "alarms").status_code == 401
         made_token(s, tenant, name="one more")   # one live less: the 21st made is the 20th live
-        s.read_token_end(tenant, tokens[1][1], web.now(), ("alpha-admin", lambda n: words.record_read_ended(n, "x")))
+        s.read_token_end(tenant, tokens[1][1], web.now(), ("alpha-admin", lambda n, h: words.record_read_ended(n, "x", h)))
         got = asked(c, tokens[1][0], "alarms")
         assert got.status_code == 401 and got.json() == {"error": "token", "say": words.READ_ERRORS["token"][1]}
     finally:
@@ -487,11 +488,11 @@ def test_every_list_stops_at_200_with_a_seal_of_its_own_token_tenant_and_hour_an
         other, _oid = made_token(s, a, name="other")
         theirs, _tid = made_token(s, b, name="puller")
         first = asked(c, token, "alarms").json()
-        assert len(first["rows"]) == reading.PAGE and first["next"] != words.READ_NONE
+        assert len(first["rows"]) == reading.PAGE and first["next"] != words.READ_UNSAID["next"]
         second = asked(c, token, "alarms", {"next": first["next"]}).json()
         orders = [r["order"] for r in first["rows"] + second["rows"]]
         assert len(orders) == len(set(orders)) == len(s.events(a, alarmed=True, limit=store.BATCH_MOST))
-        assert second["next"] == words.READ_NONE
+        assert second["next"] == words.READ_UNSAID["next"]
         for who, body in ((other, {"next": first["next"]}), (theirs, {"next": first["next"]}),
                           (token, {"next": first["next"], "level": "high"}), (token, {"next": "AAAA.0000"})):
             got = asked(c, who, "alarms", body)
@@ -526,7 +527,7 @@ def test_each_other_list_pages_by_its_seal_and_a_timeline_loses_and_repeats_no_r
             while True:
                 assert len(page["rows"]) <= 2
                 got += page["rows"]
-                if page["next"] == words.READ_NONE:
+                if page["next"] == words.READ_UNSAID["next"]:
                     break
                 page = asked(c, token, kind, dict(body, next=page["next"])).json()
             if key is None:
@@ -606,7 +607,7 @@ def test_one_line_of_the_record_per_token_per_hour_with_the_hour_before_s_counts
         asked(c, token, "alarms")
         asked(c, token, "alarms", {"level": "nope"})
         lines = s.record(a, limit=store.BATCH)[before:]
-        assert [r["what"] for r in lines] == [words.record_read_hour("puller", id, "findings", None)]
+        assert [r["what"] for r in lines] == [words.record_read_hour("puller", id, "findings", [])]
         assert lines[0]["who"] == words.read_who("puller")
         clock.t += 3600
         asked(c, token, "cases")
@@ -662,7 +663,7 @@ def test_an_origin_is_refused_no_answer_has_an_access_control_header_and_every_a
                 assert got.headers["content-type"] == "application/json; charset=utf-8"
                 assert set(got.json()) == ({"error", "say"} if got.status_code >= 400 else set(got.json()))
         for word, (status, say) in words.READ_ERRORS.items():
-            assert say.isascii() and word.isascii() and status in (400, 401, 403, 404, 405, 413, 429, 500, 503)
+            assert say.isascii() and word.isascii() and status in (400, 401, 403, 404, 405, 408, 413, 429, 500, 503)
     finally:
         s.close()
 
@@ -744,7 +745,7 @@ def readme_rows(heading):
     rows = []
     for line in part.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) >= 2 and not set(cells[0]) <= set("-: ") and cells[0] not in ("kind", "source", "word",
+        if len(cells) >= 2 and not set(cells[0]) <= set("-: ") and cells[0] not in ("kind", "source", "word", "field", "filter",
                                                                                       "bound"):
             rows.append(cells)
     return rows
@@ -763,15 +764,19 @@ def test_readme_s_tables_of_kinds_fields_filters_errors_and_bounds_equal_the_cod
     assert sources == {k: list(v) for k, v in reading.TIMELINE_FIELDS.items()}
     errors = {r[0].strip("`"): (int(r[1]), r[2]) for r in readme_rows("#### Its errors")}
     assert errors == words.READ_ERRORS
-    bounds = {r[0].strip("`"): int(r[1].replace(",", "")) for r in readme_rows("#### Its bounds")}
-    assert bounds == {"TOKEN_AT_ONCE": reading.TOKEN_AT_ONCE, "TOKEN_A_MINUTE": reading.TOKEN_A_MINUTE,
-                      "TOKEN_AN_HOUR": reading.TOKEN_AN_HOUR, "TENANT_AT_ONCE": reading.TENANT_AT_ONCE,
-                      "TENANT_A_MINUTE": reading.TENANT_A_MINUTE, "SERVER_AT_ONCE": reading.SERVER_AT_ONCE,
-                      "PAGE": reading.PAGE, "BODY_MOST": reading.BODY_MOST, "SPAN_DAYS": reading.SPAN_DAYS,
-                      "TIMELINE_DAYS": reading.TIMELINE_DAYS, "SEAL_SECONDS": reading.SEAL_SECONDS,
-                      "SEARCH_ASKED": store.SEARCH_ASKED, "READ_TOKENS_MOST": store.READ_TOKENS_MOST,
-                      "READ_DAYS": store.READ_DAYS, "READ_DAYS_MOST": store.READ_DAYS_MOST,
-                      "READ_FAILURES_MOST": store.READ_FAILURES_MOST, "READ_QUIET_MOST": store.READ_QUIET_MOST}
+    bounds = [(r[0].strip("`"), int(r[1].replace(",", "")), r[2]) for r in readme_rows("#### Its bounds")]
+    assert bounds == list(reading.BOUNDS)   # A-7: the code's one list, whole - a bound added and not said is caught
+    names = {n for n in dir(reading) if n.isupper() and isinstance(getattr(reading, n), int) and (
+        n.endswith(("_MOST", "_ONCE", "_MINUTE", "_HOUR", "_DAYS", "_SECONDS")) or n == "PAGE")}
+    assert names <= {n for n, _v, _w in reading.BOUNDS}
+    types = {r[0].strip("`"): r[1] for r in readme_rows("#### The fields' types")}
+    assert types == reading.TYPES and set(types) == {f for k in reading.KINDS for f in reading.FIELDS[k]} | {
+        f for v in reading.TIMELINE_FIELDS.values() for f in v}
+    forms = {r[0].strip("`"): r[1] for r in readme_rows("#### The filters' forms")}
+    assert forms == reading.FORMS and set(forms) == {f for k in reading.KINDS for f in reading.FILTERS[k]} | {
+        "next"}
+    unsaid = {r[0].strip("`"): r[1] for r in readme_rows("#### A value not held")}
+    assert unsaid == words.READ_UNSAID
 
 
 # --- decision 21: over TLS on the loopback, by the standard library --------------------------------------------------
@@ -850,4 +855,408 @@ def test_a_client_of_the_standard_library_reads_over_tls_on_the_loopback(url, tm
         thread.join(10)
     finally:
         sock.close()
+        s.close()
+
+
+# --- ADR-0020 Amendment A (P7.1b) -----------------------------------------------------------------------------------
+
+def test_a_fault_of_the_store_on_the_timeline_is_500_failed_logged_with_a_seal_and_without(url, tmp_path, clock,
+                                                                                            caplog, monkeypatch):
+    """A-1 (F-1, must): never a 400 for the store's fault."""
+    caplog.set_level(logging.INFO, logger="raqib2.server.web")
+    s, a, _b = two(url)
+    try:
+        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        filled_alike(s, a, tmp_path)
+        token, _id = made_token(s, a)
+        monkeypatch.setattr(reading, "PAGE", 2)
+        first = asked(c, token, "timeline", {"endpoint": ENDPOINT}).json()
+        assert first["next"] != words.READ_UNSAID["next"]
+
+        def failing(*a_, **k):
+            raise store.StoreError("a made-up fault of the database")
+        monkeypatch.setattr(s, "timeline", failing)
+        for body in ({"endpoint": ENDPOINT}, {"endpoint": ENDPOINT, "next": first["next"]}):
+            caplog.clear()
+            got = asked(c, token, "timeline", body)
+            assert got.status_code == 500 and got.json() == {"error": "failed", "say": words.READ_ERRORS["failed"][1]}
+            assert [r.getMessage() for r in caplog.records if "StoreError" in r.getMessage()] == [
+                words.LOG_READ_FAULT % "StoreError"]
+            assert a not in caplog.text
+    finally:
+        s.close()
+
+
+def test_one_source_that_keeps_trying_one_id_makes_the_finding_whatever_its_wait(url, clock):
+    """A-2 (F-2, must): every wrong try of a held id is counted, before the source's wait answers."""
+    s = store.make(url)
+    try:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", web.now())
+        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        token, id = made_token(s, tenant)
+        wrong = token[:-6] + ("ZZZZZZ" if not token.endswith("ZZZZZZ") else "YYYYYY")
+        statuses = [asked(c, wrong, "alarms").status_code for _ in range(store.READ_FAILURES_MOST + 1)]
+        assert 429 in statuses and set(statuses) <= {401, 429}   # the one source waits, and is counted all the same
+        assert s.read_token(tenant, id)["failures"] == store.READ_FAILURES_MOST + 1
+        assert [f["kind"] for f in s.findings(tenant)] == [store.READ_FAILED]
+        asked(c, wrong, "alarms")
+        assert len(s.findings(tenant)) == 1   # one an id an hour
+        s.read_token_end(tenant, id, web.now(), ("alpha-admin", lambda n, h: words.record_read_ended(n, id, h)))
+        asked(c, token, "alarms")   # an ended token's right secret is not a wrong try
+        assert s.read_token(tenant, id)["failures"] == store.READ_FAILURES_MOST + 2
+    finally:
+        s.close()
+
+
+def test_a_full_map_of_sources_sheds_its_oldest_never_all_here_and_on_the_endpoints_api(url, clock, monkeypatch):
+    """A-3 (F-3)."""
+    s = store.make(url)
+    try:
+        application = web.app(s, origin=HTTPS, factor_key=FACTOR_KEY)
+        t = web.seconds(web.now())
+        monkeypatch.setattr(reading, "SOURCES_MOST", 2)
+        mine = application.reading
+        mine.slowed.update({"192.0.2.1": (1, t, t), "192.0.2.2": (1, t, t)})
+        got = api_client(application).post(reading.PREFIX + "alarms", content="{}", headers=dict(
+            bearer("x" * 40), **{"x-forwarded-for": "192.0.2.3"}))
+        assert got.status_code == 401 and list(mine.slowed) == ["192.0.2.2", "192.0.2.3"]
+        monkeypatch.setattr(api, "SLOWED_MOST", 2)
+        monkeypatch.setattr(web, "FREE_ATTEMPTS", 0)
+        theirs = application.api.api
+        theirs.slowed.update({"192.0.2.1": t + 900, "192.0.2.2": t + 900})
+        theirs.refused("192.0.2.3", store.NO_TENANT, store.NO_TENANT, web.now(), t)
+        assert list(theirs.slowed) == ["192.0.2.2", "192.0.2.3"]
+    finally:
+        s.close()
+
+
+def test_a_slow_body_is_refused_408_before_any_seat_or_any_read_of_the_store(url, clock, monkeypatch):
+    """A-4 (F-4)."""
+    import asyncio
+    s = store.make(url)
+    try:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", web.now())
+        application = web.app(s, factor_key=FACTOR_KEY)
+        token, _id = made_token(s, tenant)
+        monkeypatch.setattr(reading, "BODY_SECONDS", 0.2)
+        read = []
+        real = s.read_token
+        monkeypatch.setattr(s, "read_token", lambda *a, **k: (read.append(a), real(*a, **k))[1])
+
+        async def run():
+            sent = []
+
+            async def receive():
+                await asyncio.sleep(2)
+                return {"type": "http.request", "body": b"{}", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+            scope = {"type": "http", "method": "POST", "path": reading.PREFIX + "alarms", "raw_path": b"",
+                     "query_string": b"", "root_path": "", "scheme": "https", "http_version": "1.1",
+                     "headers": [(b"authorization", ("Bearer " + token).encode("ascii")),
+                                 (b"content-type", b"application/json"), (b"content-length", b"2")],
+                     "client": ("127.0.0.1", 50000), "server": ("console.example", 443)}
+            await application.reading(scope, receive, send)
+            return sent
+        sent = asyncio.run(run())
+        assert sent[0]["status"] == 408 and json.loads(sent[1]["body"])["error"] == "slow"
+        assert application.reading.flying == {} and read == []
+    finally:
+        s.close()
+
+
+def test_binding_writes_nothing_before_a_secret_is_right_and_reads_alike_for_a_tenant_or_an_id_not_held(url, clock):
+    """A-5 (F-5): a tenant not held and an id not held cost the same calls and write nothing; a held id's wrong
+    try is the one write (A-2)."""
+    s = store.make(url)
+    try:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", web.now())
+        c = api_client(web.app(s, origin=HTTPS, factor_key=FACTOR_KEY))
+        token, id = made_token(s, tenant)
+        secret = token.rsplit(".", 1)[1]
+        calls = []
+        for name in ("read_token", "read_token_failed", "read_hour"):
+            real = getattr(s, name)
+            setattr(s, name, lambda *a, _r=real, _n=name, **k: (calls.append(_n), _r(*a, **k))[1])
+        before = tables_held(s)
+        seen = []
+        for i, given in enumerate(("%s.%s.%s.%s" % (reading.TOKEN_WORD, "ab" * 16, id, secret),
+                                   "%s.%s.%s.%s" % (reading.TOKEN_WORD, tenant, "cd" * 16, secret))):
+            calls[:] = []
+            got = c.post(reading.PREFIX + "alarms", content="{}", headers=dict(
+                bearer(given), **{"x-forwarded-for": "192.0.2.%d" % (60 + i)}))
+            assert got.status_code == 401
+            seen.append(list(calls))
+        assert seen == [["read_token"], ["read_token"]] and tables_held(s) == before
+        calls[:] = []
+        wrong = token[:-1] + ("A" if token[-1] != "A" else "B")
+        c.post(reading.PREFIX + "alarms", content="{}", headers=dict(bearer(wrong), **{"x-forwarded-for": "192.0.2.70"}))
+        assert calls == ["read_token", "read_token_failed"]
+        changed = {n for n, rows in tables_held(s).items() if rows != before[n]}
+        assert changed == {store.READ_TOKENS.name, store.TENANTS.name} or changed == {store.READ_TOKENS.name}
+    finally:
+        s.close()
+
+
+def test_a_token_s_last_hour_reaches_the_record_at_its_end_by_its_date_and_by_the_timer(url, tmp_path, clock):
+    """A-6 (F-6)."""
+    s, a, _b = two(url)
+    try:
+        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        filled_alike(s, a, tmp_path)
+        clock.t = (clock.t // 3600) * 3600 + 10
+        ended, eid = made_token(s, a, name="ended by a person")
+        dated, did = made_token(s, a, name="ended by its date", days=1)
+        stopped, sid = made_token(s, a, name="stopped", quiet=None)
+        for token in (ended, ended, dated, stopped, stopped, stopped):
+            assert asked(c, token, "cases").status_code == 200
+        s.read_token_end(a, eid, web.now(), ("alpha-admin", lambda n, h: words.record_read_ended(n, eid, h)))
+        line = s.record(a, newest=True, limit=1)[0]["what"]
+        assert line.startswith("ended the reading token ended by a person") and "it was asked 2 times" in line
+        clock.t += 3600   # the hour is over: the timer writes the stopped reader's hour
+        api.Timer(s).tick()
+        lines = [r["what"] for r in s.record(a, limit=store.BATCH)]
+        (said,) = [w for w in lines if w.startswith("the reading token stopped (id %s) read: " % sid)]
+        assert "it was asked 3 times" in said
+        (dated_said,) = [w for w in lines if w.startswith("the reading token ended by its date (id %s) read: " % did)]
+        assert "it was asked 1 times" in dated_said
+        clock.t += 86400   # past its end: its end by its date says no hour waits, the timer said it
+        api.Timer(s).tick()
+        last = [r["what"] for r in s.record(a, limit=store.BATCH) if r["what"].startswith(
+            "a reading token ended by its date: ended by its date")]
+        assert len(last) == 1 and words.read_hours_said([]) in last[0]
+        api.Timer(s).tick()
+        assert len([r for r in s.record(a, limit=store.BATCH) if r["what"].startswith(
+            "the reading token stopped (id %s) read: " % sid)]) == 1   # each hour said once
+    finally:
+        s.close()
+
+
+def test_the_bounds_on_asking_of_a_token_a_tenant_and_the_server(url, clock, monkeypatch):
+    """A-7 (F-7): 2 at once and 1,000 an hour of a token; 4 at once and 240 a minute of a tenant's; the server's busy."""
+    s = store.make(url)
+    try:
+        mine = web.app(s, factor_key=FACTOR_KEY).reading
+        t = 3600.0 * 100000
+        one = reading.Seat("ab" * 16, "01" * 16, "one", reading.KINDS)
+        assert mine.room(one, t) is None and mine.room(one, t) is None
+        assert mine.room(one, t).status_code == 429   # its 2 at once
+        mine.land(one), mine.land(one)
+        others = [reading.Seat("ab" * 16, "%02x" % i * 16, "t", reading.KINDS) for i in range(2, 7)]
+        assert all(mine.room(o, t) is None for o in others[:4])
+        assert mine.room(others[4], t).status_code == 429   # the tenant's 4 at once
+        for o in others[:4]:
+            mine.land(o)
+        assert mine.flying == {}
+        for i in range(reading.TENANT_A_MINUTE + 1):   # the tenant's 240 a minute, by many of its tokens
+            seat = reading.Seat("ab" * 16, "%032x" % (1000 + i), "t", reading.KINDS)
+            got = mine.room(seat, t + 61)
+            if i < reading.TENANT_A_MINUTE:
+                assert got is None
+                mine.land(seat)
+            else:
+                assert got.status_code == 429 and got.headers["retry-after"] == "59"
+        hourly = reading.Seat("cd" * 16, "99" * 16, "h", reading.KINDS)
+        refused = None
+        for n in range(reading.TOKEN_AN_HOUR + 1):   # the token's 1,000 an hour, across its minutes
+            got = mine.room(hourly, t + (n // 50) * 60)
+            if got is None:
+                mine.land(hourly)
+            else:
+                refused = n
+                break
+        assert refused == reading.TOKEN_AN_HOUR
+        monkeypatch.setattr(reading, "SERVER_AT_ONCE", 1)
+        held = reading.Seat("ef" * 16, "03" * 16, "x", reading.KINDS)
+        assert mine.room(held, t + 7200) is None
+        busy = mine.room(reading.Seat("12" * 16, "04" * 16, "y", reading.KINDS), t + 7200)
+        assert busy.status_code == 503 and json.loads(busy.body)["error"] == "busy"
+    finally:
+        s.close()
+
+
+def test_the_page_asks_the_code_refuses_an_analyst_s_act_itself_says_unused_lists_90_days_and_more(alpha, clock,
+                                                                                                    monkeypatch):
+    """A-7 (F-7), A-9 (F-10): the second factor's code asked at making; the act's own role check reached; not used
+    for 30 days; live and ended of the last 90 days; the 21st refused by the page's words; more than listed."""
+    import test_server_provider as provider
+    c, s, tenant = alpha["client"], alpha["store"], alpha["tenant"]
+    key, _spare = provider.turn_on(c, clock)
+    assert made_on_page(c).status_code == 403   # the code not given
+    page = c.get("/settings")
+    got = c.post("/settings", data={"form": form_of(page), "act": "read_make", "name": "with code", "days": "90",
+                                    "kind_cases": "yes", "quiet": "6", "mine": PASSWORD,
+                                    "code": provider.code_now(key)})
+    assert got.status_code == 200 and TOKEN_SEEN.search(got.text)
+    clock.t += web.STEP
+    add_account(s, tenant, "alpha-analyst", "analyst")
+    analyst = TestClient(alpha["app"], base_url="http://console.example", follow_redirects=False)
+    assert sign_in(analyst, "Alpha organisation", "alpha-analyst").status_code == 303
+    reached = []
+    real = web.Console.read_act
+    monkeypatch.setattr(web.Console, "read_act", lambda self, *a: (reached.append(a[-1]), real(self, *a))[1])
+    assert made_on_page(analyst).status_code == 403 and reached == ["read_make"]   # the act's own check
+    assert "with code" in analyst.get("/settings").text   # every role that reads Settings sees the list (Q-8)
+
+
+def test_the_page_lists_90_days_says_unused_refuses_the_21st_in_words_and_says_more_than_listed(alpha, clock,
+                                                                                               monkeypatch):
+    """A-7 (F-7), A-9 (F-10)."""
+    c, s, tenant = alpha["client"], alpha["store"], alpha["tenant"]
+    _old, o = made_token(s, tenant, name="ended long ago", days=200)
+    s.read_token_end(tenant, o, web.now(), ("alpha-admin", lambda n, h: words.record_read_ended(n, o, h)))
+    unused, _u = made_token(s, tenant, name="never used", days=200)
+    clock.t += 31 * 86400
+    _recent, r = made_token(s, tenant, name="ended lately")
+    s.read_token_end(tenant, r, web.now(), ("alpha-admin", lambda n, h: words.record_read_ended(n, r, h)))
+    clock.t += 60 * 86400
+    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    shown = c.get("/settings").text
+    assert "ended lately" in shown and "ended long ago" not in shown and "never used" in shown
+    assert words.READ_UNUSED in shown   # made 91 days ago and never used
+    for i in range(store.READ_TOKENS_MOST - 1):
+        made_token(s, tenant, name="filler %d" % i)
+    full = made_on_page(c, name="one more")
+    assert full.status_code == 400 and words.READ_TOO_MANY.replace("'", "&#39;") in full.text
+    monkeypatch.setattr(web, "PAGE", 3)
+    assert escaped(words.read_more_tokens(3)) in c.get("/settings").text
+
+
+def escaped(text):
+    return text.replace("&", "&amp;").replace("'", "&#39;").replace('"', "&#34;")
+
+
+def test_an_operator_entered_as_administrator_makes_no_token_and_ends_one(url, clock, capsys):
+    """A-7 (F-7), A-11 (Q-8): decision 2 by the page; ending weakens nothing, and the record names who ended."""
+    import test_server_provider as provider
+    p = provider.provider_installation(url, clock, capsys)
+    s, op, key = p["store"], p["op"], p["key"]
+    try:
+        tenant = s.tenant_named("Alpha organisation")
+        token, id = made_token(s, tenant)
+        inside = provider.act(op, clock, "/provider", key, act="enter", role="administrator", tenant=tenant,
+                              reason="the customer's ticket 7")
+        assert inside.status_code in (200, 303)
+        got = made_on_page(op)
+        assert got.status_code == 403 and escaped(words.READ_OPERATOR_REFUSED) in got.text
+        assert len(s.read_tokens(tenant, web.now())) == 1
+        ended = op.post("/settings", data={"form": form_of(op.get("/settings")), "act": "read_end", "token": id})
+        assert ended.status_code == 200 and s.read_token(tenant, id)["ended"] is not None
+        line = s.record(tenant, newest=True, limit=1)[0]
+        assert line["what"].startswith("ended the reading token puller") and "op-one" in line["who"]
+    finally:
+        s.close()
+
+
+def test_a_list_that_met_its_bound_says_so_from_where_is_kept_nowhere_and_not_read_is_never_nought(
+        url, tmp_path, clock, monkeypatch):
+    """A-7 (F-7, F-8): the bound said; no table holds a source; not read is a word, never null, nought or empty;
+    the kept line looked for in the answer's own bytes."""
+    s, a, _b = two(url)
+    try:
+        c = api_client(web.app(s, origin=HTTPS, factor_key=FACTOR_KEY))
+        filled_alike(s, a, tmp_path, extra=6)
+        token, _id = made_token(s, a)
+        monkeypatch.setattr(store, "SEARCH_ASKED", 3)
+        got = c.post(reading.PREFIX + "alarms", content=json.dumps({"words": "no such words"}), headers=dict(
+            bearer(token), **{"x-forwarded-for": "198.51.100.77"})).json()
+        assert got["bounded"].startswith("met its bound: 3 rows were read") and got["rows"] == []
+        assert "198.51.100.77" not in json.dumps(tables_held(s))
+        answer = c.post(reading.PREFIX + "alarms", content="{}", headers=bearer(token))
+        (hole,) = [r for r in answer.json()["rows"] if r["kind"] == "hole"]
+        for field in ("rule", "level", "techniques", "program", "engine_time"):
+            assert hole[field] not in (None, 0, "", []) and isinstance(hole[field], str), field
+        for line in s.events(a, limit=store.BATCH):
+            whole = line["line"]
+            assert whole not in answer.content and json.dumps(whole.decode("utf-8"))[1:-1].encode() not in (
+                answer.content)
+    finally:
+        s.close()
+
+
+def test_a_value_not_held_is_its_field_s_own_word_and_a_case_counts_its_items(url, tmp_path, clock, monkeypatch):
+    """A-8 (F-9), A-10 (F-12): words of their own; a case by its number counts its items; no answer uncounted."""
+    s, a, _b = two(url)
+    try:
+        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        filled_alike(s, a, tmp_path)
+        lines = [e["seq"] for e in s.events(a, limit=store.BATCH)]
+        s.case_add(a, 1, web.now(), "same-admin", lambda g: "added to the case 1", lines=lines)
+        token, id = made_token(s, a)
+        one = asked(c, token, "cases", number=1).json()["row"]
+        assert one["closed"] == one["closer"] == words.READ_UNSAID["closed"]
+        assert asked(c, token, "cases").json()["next"] == words.READ_UNSAID["next"]
+        assert len(set(words.READ_UNSAID.values())) >= len(words.READ_UNSAID) - 1   # not one word for all
+        hour = s.read_tokens(a, web.now())[0]["hour"]
+        assert hour["rows"] == 1 + (1 + len(lines) + 1)   # the cases' list, then the case, its lines and its note
+        monkeypatch.setattr(s, "read_counted", lambda *a_, **k: (_ for _ in ()).throw(store.StoreError("x")))
+        got = asked(c, token, "cases", number=1)
+        assert got.status_code == 500 and got.json()["error"] == "failed"
+    finally:
+        s.close()
+
+
+def test_a_jump_of_the_endpoint_s_clock_across_a_page_s_edge_is_judged(url, tmp_path, clock, monkeypatch):
+    """A-9 (F-11): the seal carries each run's last time."""
+    s, a, _b = two(url)
+    try:
+        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        at = web.now()
+        s.endpoint_heard(a, ENDPOINT, fx.ENGINE_VERSION, "p", [], at)
+        later = web.written(web.seconds(at) + 300)
+        for line in fx.engine_lines(tmp_path / "jump.jsonl", "jump-run", "h.example", 60.0, [
+                ("finding", later, {"summary": "first", "path": "/srv/a", "rule": "JUMP-RULE"}),
+                ("finding", at, {"summary": "then back", "path": "/srv/b", "rule": "JUMP-RULE"})]):
+            s.take(a, ENDPOINT, line, at)
+        token, _id = made_token(s, a)
+        whole = [r for r in asked(c, token, "timeline", {"endpoint": ENDPOINT}).json()["rows"] if r["source"] == "line"]
+        assert [r["summary"] for r in whole[:2]] == ["then back", "first"]
+        assert whole[0]["jump"] != words.READ_UNSAID["jump"]   # within one page: judged as before
+        monkeypatch.setattr(reading, "PAGE", 1)
+        page = asked(c, token, "timeline", {"endpoint": ENDPOINT}).json()
+        rows = list(page["rows"])
+        while page["next"] != words.READ_UNSAID["next"]:
+            page = asked(c, token, "timeline", {"endpoint": ENDPOINT, "next": page["next"]}).json()
+            rows += page["rows"]
+        (first,) = [r for r in rows if r["source"] == "line" and r["summary"] == "first"]
+        assert first["jump"] == words.read_jump_after(at)   # across the edge: said on the older line
+    finally:
+        s.close()
+
+
+def test_a_fault_partway_across_two_customers_daily_lines_shows_nothing_and_the_installation_s_line_waits(
+        url, clock, capsys, monkeypatch):
+    """A-11 (Q-14): the customers' lines first; a line written before the fault stands; the installation's line only
+    where the report was shown."""
+    import test_server_provider as provider
+    p = provider.provider_installation(url, clock, capsys)
+    s, op = p["store"], p["op"]
+    try:
+        alpha_ = s.tenant_named("Alpha organisation")
+        beta = store.new_tenant_id()
+        s.customer_add(beta, "Beta organisation", "beta", web.now(), store.digest_of("x" * 24),
+                       web.written(web.seconds(web.now()) + 86400))
+        real = s.record_daily
+        failing = {"on": beta}
+        monkeypatch.setattr(s, "record_daily", lambda tenant, *a, **k: (_ for _ in ()).throw(store.StoreError(
+            "x")) if tenant == failing["on"] else real(tenant, *a, **k))
+        held = len(s.installation_record(limit=store.BATCH))
+        day = web.now()[:10]
+        got = op.get("/provider/reports?span=day&on=%s" % day)
+        assert got.status_code == 503
+        daily = lambda t: [r for r in s.record(t, limit=store.BATCH) if r["what"].startswith(words.PROVIDER_READ)]
+        assert len(daily(alpha_)) == 1 and daily(beta) == []   # the first's stands: its data was read
+        assert not [r for r in s.installation_record(limit=store.BATCH)[held:] if r["what"].startswith(
+            words.READING_PROVIDER_MADE)]
+        failing["on"] = None
+        assert op.get("/provider/reports?span=day&on=%s" % day).status_code == 200
+        assert len(daily(alpha_)) == len(daily(beta)) == 1
+        made_lines = [r for r in s.installation_record(limit=store.BATCH)[held:] if r["what"].startswith(
+            words.READING_PROVIDER_MADE)]
+        assert len(made_lines) == 1
+    finally:
         s.close()

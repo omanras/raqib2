@@ -68,13 +68,18 @@ def test_the_store_writes_no_sql_by_hand_and_reads_no_clock():
     names, tree = imports(STORE_PY)
     assert not names & {"time", "datetime", "sqlite3"}
     by_hand = {"text", "literal_column", "literal", "DDL", "column", "table", "exec_driver_sql", "TextClause"}
+    hands = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             assert not {alias.name for alias in node.names} & by_hand
+        if isinstance(node, ast.Attribute) and node.attr == "exec_driver_sql":   # ADR-0020 A-11: the one, by kind
+            hands.append(node)
+            continue
         if isinstance(node, ast.Attribute):
             assert node.attr not in by_hand | {"now", "utcnow", "today", "monotonic", "perf_counter"}, node.attr
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "execute":
             assert not (node.args and isinstance(node.args[0], ast.Constant)), "SQL by hand"
+    assert len(hands) == 1 and store.STATISTICS == {"sqlite": "ANALYZE", "postgresql": "ANALYZE"}
 
 
 def test_millis_is_the_civil_calendar_worked_by_hand():
@@ -685,12 +690,12 @@ def writers(r, tenant, filled, other):
         # ADR-0020: a reading token made, ended, its hour, its counts, a failure, and the timer's ends and quiets
         "read_token_add": lambda: r.read_token_add(tenant, "c7" * 16, "c8" * 32, "reader", "admin", fx.at(0),
                                                    fx.at(0, 5), ["alarms"], None, ("admin", "act")),
-        "read_token_end": lambda: r.read_token_end(tenant, "c7" * 16, fx.at(0), ("admin", lambda n: "act")),
+        "read_token_end": lambda: r.read_token_end(tenant, "c7" * 16, fx.at(0), ("admin", lambda n, h: "act")),
         "read_hour": lambda: r.read_hour(tenant, "c7" * 16, fx.at(0), "alarms", lambda n, b: ("admin", "act")),
         "read_counted": lambda: r.read_counted(tenant, "c7" * 16, fx.at(0), rows=1),
-        "read_token_failed": lambda: r.read_token_failed(tenant, "c7" * 16, fx.at(0), True, lambda n, i: "act"),
-        "read_tokens_due": lambda: r.read_tokens_due(tenant, fx.at(0), lambda n, i, e: ("a", "b"),
-                                                     lambda n, since, h: "c"),
+        "read_token_failed": lambda: r.read_token_failed(tenant, "c7" * 16, fx.at(0), lambda n, i: "act"),
+        "read_tokens_due": lambda: r.read_tokens_due(tenant, fx.at(0), lambda n, i, e, h: ("a", "b"),
+                                                     lambda n, since, h: "c", lambda n, i, h: ("a", "d")),
     }
 
 
@@ -1047,7 +1052,8 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "changed_by_another",   # ADR-0013 decision 9: words of the agent's, read; no database
           "not_the_policys",   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
           "taken", "techniques_of",   # ADR-0016 decisions 1 and 6: what a line holds, read; no database
-          "move", "form_of", "named"}   # ADR-0017 A-1: the one road forward, the form read, the database named
+          "move", "form_of", "named",   # ADR-0017 A-1: the one road forward, the form read, the database named
+          "statistics"}   # ADR-0020 A-11: the database asked to read its statistics
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1138,7 +1144,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                          (who, "alpha act read made"))
         alpha_hour = s.read_hour(first, alpha_read, fx.at(47), "alarms", lambda n, h: (who, "alpha act read hour"))
         s.read_counted(first, alpha_read, alpha_hour, rows=3)
-        s.read_token_failed(first, alpha_read, fx.at(47), True, lambda n, i: "alpha failed")
+        s.read_token_failed(first, alpha_read, fx.at(47), lambda n, i: "alpha failed")
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, alpha_read, "a8" * 32, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
@@ -1516,8 +1522,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         later = store._instant_text(store.millis(fx.at(59, 59)) + store.DAY)
         assert walk("read_token", lambda: s.read_token(b, alpha_read)) is None
         assert isinstance(walk("read_token_end", lambda: s.read_token_end(b, alpha_read, fx.at(59, 59), (
-            "b", lambda n: "beta ended"))), store.Unknown)
-        assert walk("read_token_failed", lambda: s.read_token_failed(b, alpha_read, fx.at(59, 59), True,
+            "b", lambda n, h: "beta ended"))), store.Unknown)
+        assert walk("read_token_failed", lambda: s.read_token_failed(b, alpha_read, fx.at(59, 59),
                                                                      lambda n, i: "beta failed")) is False
         assert walk("read_hour", lambda: s.read_hour(b, alpha_read, fx.at(59, 59), "alarms",
                                                      lambda n, h: ("b", "beta hour"))) is None
@@ -1525,8 +1531,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         walk("read_token_add", lambda: s.read_token_add(b, "b7" * 16, "b8" * 32, "same reader", "b", fx.at(59, 59),
                                                         later, ["findings"], None, ("b", "beta read made")))
         assert [t["id"] for t in walk("read_tokens", lambda: s.read_tokens(b, fx.at(59, 59)))] == ["b7" * 16]
-        assert walk("read_tokens_due", lambda: s.read_tokens_due(b, later, lambda n, i, e: ("b", "beta ended"),
-                                                                 lambda n, since_, h: "beta quiet")) == 1
+        assert walk("read_tokens_due", lambda: s.read_tokens_due(b, later, lambda n, i, e, h: ("b", "beta ended"),
+                                                                 lambda n, since_, h: "beta quiet",
+                                                                 lambda n, i, h: ("b", "beta hours"))) == 1
         walk("alarm_one", lambda: s.alarm_one(b, 1))
         walk("finding_one", lambda: s.finding_one(b, 1))
         assert all(f["tenant"] == b for f in walk("findings_read", lambda: s.findings_read(b, since, until))["rows"])

@@ -761,6 +761,7 @@ READ_HOURS = Table(
     Column("requests", BigInteger, nullable=False),
     Column("rows", BigInteger, nullable=False),
     Column("refusals", BigInteger, nullable=False),
+    Column("said", Integer, nullable=False),             # A-6: 1 once its counts are in the record
     PrimaryKeyConstraint("tenant", "id", "hour", name="raqib2_read_hours_pk"))
 
 GROUPS = Table(
@@ -1136,6 +1137,32 @@ def move(url, said):
                 version += 1
             return found, version
         return _guard(work)
+    finally:
+        engine.dispose()
+
+
+STATISTICS = {"sqlite": "ANALYZE", "postgresql": "ANALYZE"}   # ADR-0020 A-11: the one statement written by hand, by kind
+
+
+def statistics(url):
+    """ADR-0020 A-11 (Q-13): the database at url asked to read its statistics, as the end of a move and of a copy's
+    putting-in - the one statement this module writes by hand (STATISTICS), by the kind of database. Returns None
+    where it was asked; else the words of why not (its kind, or a failure by its kind alone). It changes nothing
+    held."""
+    try:
+        engine = _engine(url)
+    except StoreError as exc:
+        return "the database could not be reached to read its statistics (%s)" % exc
+    try:
+        asked = STATISTICS.get(engine.dialect.name)
+        if asked is None:
+            return "the database of the kind %s was not asked to read its statistics: written for, not tested" % (
+                engine.dialect.name)
+        with engine.begin() as c:
+            c.exec_driver_sql(asked)
+        return None
+    except SQLAlchemyError as exc:
+        return "the database could not read its statistics (%s)" % type(exc).__name__
     finally:
         engine.dispose()
 
@@ -5394,11 +5421,28 @@ class Store:
                 used=None, failures=0, failed_hour=None, failed_said=None, quiet_said=None))
             return self._record_entry(c, tenant, who, what, at)
 
+    @staticmethod
+    def _hours_unsaid(c, tenant, id, before=None):
+        """ADR-0020 A-6: a token's hours whose counts are not yet in the record, in order (before: those of hours
+        before it alone), at most BATCH; each marked said by the caller's write."""
+        where = [READ_HOURS.c.tenant == tenant, READ_HOURS.c.id == id, READ_HOURS.c.said == 0]
+        if before is not None:
+            where.append(READ_HOURS.c.hour < before)
+        return [dict(r._mapping) for r in c.execute(select(READ_HOURS).where(*where).order_by(READ_HOURS.c.hour)
+                                                    .limit(BATCH))]
+
+    @staticmethod
+    def _hours_said(c, tenant, id, hours):
+        for hour in hours:
+            c.execute(update(READ_HOURS).where(READ_HOURS.c.tenant == tenant, READ_HOURS.c.id == id,
+                                               READ_HOURS.c.hour == hour["hour"]).values(said=1))
+
     @_written
     def read_token_end(self, tenant, id, at, entry):
         """Decision 5: the tenant's token of that id ended at once by a person, with its line of the record (entry:
-        (who, what(name))), in one write; kept as a row, ended. Unknown where the tenant holds no such token not
-        ended. Returns the record's entry."""
+        (who, what(name, hours))) - A-6: carrying the counts of its hours not yet written, the hour now among them -
+        in one write; kept as a row, ended. Unknown where the tenant holds no such token not ended. Returns the
+        record's entry."""
         _tenant(tenant), _time(at, "at")
         who, what = entry
         _text(who, NAME, "who")
@@ -5411,7 +5455,9 @@ class Store:
                 raise Unknown("no such reading token not ended")
             c.execute(update(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id).values(
                 ended=at, ender=who, end_how=READ_ENDED))
-            return self._record_entry(c, tenant, who, what(row.name), at)
+            hours = self._hours_unsaid(c, tenant, id)
+            self._hours_said(c, tenant, id, hours)
+            return self._record_entry(c, tenant, who, what(row.name, hours), at)
 
     @_guarded
     def read_token(self, tenant, id):
@@ -5443,10 +5489,10 @@ class Store:
     @_written
     def read_hour(self, tenant, id, at, kind, said):
         """Decision 16: a reading of the tenant's live token in the clock hour of at. Where it is the token's first of
-        that hour, its line of the record is written first - said(name, before): (who, what), before the counts of
-        the hour it last read in (None: it never read) - and the hour's row begun with the kind first read; the
-        hour's requests counted, and the token marked used at at (its quiet's finding then said again when due).
-        One write, the tenant locked first. Returns the hour's text, or None where the token may not read now
+        that hour, its line of the record is written first - said(name, hours): (who, what), hours the counts of its
+        hours over and not yet written (A-6; [] where none waits) - and the hour's row begun with the kind first
+        read; the hour's requests counted, and the token marked used at at (its quiet's finding then said again when
+        due). One write, the tenant locked first. Returns the hour's text, or None where the token may not read now
         (ended, past its end, not held, or carried by a copy): nothing written."""
         _tenant(tenant), _time(at, "at")
         if kind not in READ_KINDS or not isinstance(id, str) or not READ_ID.match(id):
@@ -5459,11 +5505,12 @@ class Store:
                 return None
             mine = and_(READ_HOURS.c.tenant == tenant, READ_HOURS.c.id == id)
             if c.execute(select(READ_HOURS.c.hour).where(mine, READ_HOURS.c.hour == hour)).first() is None:
-                before = c.execute(select(READ_HOURS).where(mine).order_by(READ_HOURS.c.hour.desc()).limit(1)).first()
-                who, what = said(row.name, dict(before._mapping) if before is not None else None)
+                hours = self._hours_unsaid(c, tenant, id, before=hour)
+                who, what = said(row.name, hours)
                 self._record_entry(c, tenant, who, what, at)
+                self._hours_said(c, tenant, id, hours)
                 c.execute(insert(READ_HOURS).values(tenant=tenant, id=id, hour=hour, kind=kind, requests=1, rows=0,
-                                                    refusals=0))
+                                                    refusals=0, said=0))
             else:
                 c.execute(update(READ_HOURS).where(mine, READ_HOURS.c.hour == hour).values(
                     requests=READ_HOURS.c.requests + 1))
@@ -5484,22 +5531,20 @@ class Store:
                 rows=READ_HOURS.c.rows + rows, refusals=READ_HOURS.c.refusals + (1 if refused else 0)))
 
     @_written
-    def read_token_failed(self, tenant, id, at, counted, detail):
-        """Decision 15: a token not good - counted under its id where the id is the tenant's and counted is True (its
-        secret was not right): past READ_FAILURES_MOST in the clock hour of at, one finding of the server's with an
-        alarm (detail(name, id): its words, never the secret or an address), once that hour. The same one call
-        whatever was wrong; a tenant not held writes nothing. Returns whether the finding was written."""
+    def read_token_failed(self, tenant, id, at, detail):
+        """Decision 15, A-2: a try of an id the tenant holds with a secret not right, counted under the id - the caller
+        calls it for such a try alone, whatever the source's wait (A-5: nothing is written before a secret is known
+        right but this count). Past READ_FAILURES_MOST in the clock hour of at, one finding of the server's with an
+        alarm (detail(name, id): its words, never the secret or an address), once that hour. Returns whether the
+        finding was written."""
         _tenant(tenant), _time(at, "at")
         if not isinstance(id, str) or not READ_ID.match(id):
             raise StoreError("id: 32 hexadecimal digits")
         hour = _instant_text(millis(at) // HOUR * HOUR)
         with self._write() as c:
-            try:
-                self._lock(c, tenant)
-            except Unknown:
-                return False
+            self._lock(c, tenant)
             row = c.execute(select(READ_TOKENS).where(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == id)).first()
-            if row is None or not counted or row.digest is None:
+            if row is None or row.digest is None:
                 return False
             failures = row.failures + 1 if row.failed_hour == hour else 1
             said = failures > READ_FAILURES_MOST and row.failed_said != hour
@@ -5510,23 +5555,28 @@ class Store:
             return said
 
     @_written
-    def read_tokens_due(self, tenant, at, ended, quiet):
-        """Decisions 5, 15 (rule 4), the server's timer's: each of the tenant's tokens past its end and not ended is
-        ended by its date, a line of the record each (ended(name, id, ends): (who, what)); each live token with a longest quiet
-        that read nothing for longer - since it last read, or since its making - is a finding of the server's with an
-        alarm (quiet(name, since, hours): its words), once until it reads again. Read first alone; a write only where
-        something is due. Returns how many were written."""
+    def read_tokens_due(self, tenant, at, ended, quiet, hours):
+        """Decisions 5, 15 (rule 4), A-6, the server's timer's: each of the tenant's tokens past its end and not ended
+        is ended by its date, a line of the record each carrying its hours not yet written (ended(name, id, ends,
+        hours): (who, what)); each live token with a longest quiet that read nothing for longer - since it last read,
+        or since its making - is a finding of the server's with an alarm (quiet(name, since, hours): its words), once
+        until it reads again; and each token's hours that are over and not yet written are written, one line a token
+        (hours(name, id, hours): (who, what)). Read first alone; a write only where something is due. Returns how
+        many lines and findings were written."""
         _tenant(tenant), _time(at, "at")
         if self.read_only:   # a writer: refused before anything is read
             raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
         t = millis(at)
+        now_hour = _instant_text(t // HOUR * HOUR)
 
         def due(rows):
             return [r for r in rows if r.digest is not None and (millis(r.ends) <= t or (
                 r.quiet is not None and r.quiet_said is None and millis(r.used or r.made) + r.quiet * HOUR < t))]
         mine = and_(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.ended.is_(None))
+        over = and_(READ_HOURS.c.tenant == tenant, READ_HOURS.c.said == 0, READ_HOURS.c.hour < now_hour)
         with self._read() as c:
-            if not due(c.execute(select(READ_TOKENS).where(mine).limit(BATCH_MOST))):
+            if not due(c.execute(select(READ_TOKENS).where(mine).limit(BATCH_MOST))) and c.execute(
+                    select(READ_HOURS.c.id).where(over).limit(1)).first() is None:
                 return 0
         written = 0
         with self._write() as c:
@@ -5535,12 +5585,26 @@ class Store:
                 key = and_(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.id == row.id)
                 if millis(row.ends) <= t:
                     c.execute(update(READ_TOKENS).where(key).values(ended=row.ends, ender=None, end_how=READ_BY_DATE))
-                    who, what = ended(row.name, row.id, row.ends)
+                    unsaid = self._hours_unsaid(c, tenant, row.id)
+                    who, what = ended(row.name, row.id, row.ends, unsaid)
                     self._record_entry(c, tenant, who, what, at)
+                    self._hours_said(c, tenant, row.id, unsaid)
                 else:
                     c.execute(update(READ_TOKENS).where(key).values(quiet_said=at))
                     self._finding(c, tenant, READER_QUIET, None, at, detail=quiet(row.name, row.used or row.made,
                                                                                row.quiet), alarm=1)
+                written += 1
+            ids = list(c.execute(select(READ_HOURS.c.id).where(over).group_by(READ_HOURS.c.id).order_by(
+                READ_HOURS.c.id).limit(BATCH)).scalars())
+            for id in ids:
+                row = c.execute(select(READ_TOKENS.c.name).where(READ_TOKENS.c.tenant == tenant,
+                                                                 READ_TOKENS.c.id == id)).first()
+                unsaid = self._hours_unsaid(c, tenant, id, before=now_hour)
+                if row is None or not unsaid:
+                    continue
+                who, what = hours(row.name, id, unsaid)
+                self._record_entry(c, tenant, who, what, at)
+                self._hours_said(c, tenant, id, unsaid)
                 written += 1
         return written
 

@@ -256,11 +256,24 @@ def plain(text, most=SAID_MOST):
     return "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in str(text)[:most])
 
 
+JSON_ESCAPE = re.compile(r'\\(?:u([0-9A-Fa-f]{4})|(["\\/bfnrt]))')
+JSON_ESCAPED = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def unescaped(text):
+    """ADR-0020 A-12 (G-5): words with JSON's escapes unmade - a secret said back with a character escaped is the
+    secret all the same."""
+    return JSON_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else JSON_ESCAPED[m.group(2)], text)
+
+
 def unsaid(text, secret):
     """ADR-0019 A-1: words of another's with a destination's secret taken out - each whole saying of it, and an end
-    that is a beginning of it (where the words were cut there, by a read's bound or by a cut of words)."""
+    that is a beginning of it (where the words were cut there, by a read's bound or by a cut of words). ADR-0020 A-12
+    (G-5): looked for as given and with JSON's escapes unmade; where it is found only so, the words are kept unmade."""
     if not secret or text is None:
         return text
+    if secret not in text and secret in unescaped(text):
+        text = unescaped(text)
     text = text.replace(secret, words.OUTPUT_TOKEN_WORD)   # its words hold a space, which no secret holds
     for k in range(min(len(secret) - 1, len(text)), 0, -1):
         if text.endswith(secret[:k]):
@@ -732,7 +745,9 @@ class Outputs:
             to = list(marks)
             to[which] = seq
             if kind not in ("event", "ok"):
-                if start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
+                if not taken:   # ADR-0020 A-12 (G-1): no line of the batch taken - nothing set aside, no mark moves
+                    del asides[:]
+                elif start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
                     return None
                 self.store.output_failed(tenant, told, self.clock())
                 return None

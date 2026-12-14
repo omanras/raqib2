@@ -65,6 +65,9 @@ def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
             target.close()
         if got == AGREE and entered:
             _leavings(target_url, entered, say)
+        if got == AGREE:   # ADR-0020 A-11 (Q-13): the putting-in ends by asking the target to read its statistics
+            refused = store.statistics(target_url)
+            say("copy: %s" % ("the target was asked to read its statistics" if refused is None else refused))
         return got
     finally:
         source.close()

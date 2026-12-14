@@ -37,6 +37,7 @@ redirect is answered.
 No call of the store runs on the event loop (ADR-0003 B-11); times come from web.now(), the console's one clock.
 """
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -70,7 +71,9 @@ BODY_MOST = 64 * 1024                    # decision 10
 SPAN_DAYS, TIMELINE_DAYS = store.SEARCH_DAYS, store.TIMELINE_DAYS   # decision 11: 31 days; 7 for a timeline
 SPAN_DEFAULT = 24 * 3600                 # a span not given: the last day
 SEAL_SECONDS = 3600                      # decision 11: a seal ends an hour after the opening
-NEXT_MOST = 400                          # the characters of a next page's seal read at all
+NEXT_MOST = 32 * 1024                    # the characters of a next page's seal read at all
+BODY_SECONDS = 10                        # A-4: the body whole within this, before any seat is taken, or 408 `slow`
+JUMPS_MOST = 256                         # A-9: the runs whose last time a timeline's seal carries across a page's edge
 # decision 14: the bounds on asking - a token's, a tenant's tokens' together, and the server's own
 TOKEN_AT_ONCE, TOKEN_A_MINUTE, TOKEN_AN_HOUR = 2, 60, 1000
 TENANT_AT_ONCE, TENANT_A_MINUTE = 4, 240
@@ -93,6 +96,34 @@ TIMELINE_FIELDS = {   # decision 6 (e): a timeline's row by its source (ADR-0016
     "absence": ("order", "blind"),
     "run": ("run", "count", "whole"),
 }
+# A-7 (F-14): each field's type and each filter's form, in the code - README's tables are held to them whole
+TYPES = {
+    "order": "whole number", "number": "whole number", "count": "whole number",
+    "endpoint": "text, or a word (of no endpoint)", "name": "text", "maker": "text", "run": "text", "span": "text",
+    "zone": "text", "kind": "word", "level": "word, or a word of not read", "state": "word", "source": "word",
+    "alarm": "word", "broken": "word", "report": "word", "grain": "word", "week_begins": "word",
+    "jump": "word", "timer": "word", "received": "time", "at": "time", "made": "time",
+    "engine_time": "time, or a word of not read", "heard": "time, or a word", "closed": "time, or a word",
+    "closer": "text, or a word", "rule": "text, or a word of not read", "program": "text, or a word of not read",
+    "summary": "text, or a word", "group": "text, or a word", "engine": "text, or a word",
+    "techniques": "list of texts, or a word", "not_read": "list of words, or a word",
+    "blind": "list of texts (an endpoint's), {from, to} (a finding's), or a word", "whole": "whole number, or a word",
+    "policy": "{state, in_force, held}", "first": "day (YYYY-MM-DD)", "last": "day (YYYY-MM-DD)",
+    "said": "list of texts", "sight": "object of texts", "tables": "list of {title, columns, rows, others, note, refused}",
+    "lines": "whole number; one case by its number: list of order numbers",
+    "findings": "whole number; one case by its number: list of order numbers",
+    "runs": "whole number; one case by its number: list of {endpoint, run}",
+    "notes": "whole number; one case by its number: list of {n, at, who, text}"}
+FORMS = {
+    "since": "a time of the one form, UTC; with until, or neither (the last day)",
+    "until": "a time of the one form, UTC, not taken; with since, or neither",
+    "endpoint": "an endpoint's name, exactly", "kind": "of the engine's kinds (alarms), of the server's own (findings)",
+    "rule": "a rule's id, of the rule's form", "technique": "T and four digits, a sub-technique's three after a dot",
+    "level": "high, medium, low, info or hole", "broken": "true or false", "program": "a program's name, exactly",
+    "words": "1 to 200 bytes the summary holds, whatever their case", "unread": "rule, level, techniques, time or program",
+    "state": "open or closed", "report": "sight, alarms, endpoints, places, acts or cases",
+    "grain": "day, week, month or period", "first": "a day, YYYY-MM-DD, of the organisation's own calendar; with last",
+    "last": "a day, YYYY-MM-DD, of the organisation's own calendar; with first", "next": "the seal a list gave"}
 CASE_ITEMS = ("lines", "findings", "runs", "notes")   # decision 6 (f): one case's items by key, and its notes
 # decision 10: each list's filters (ADR-0016 decision 3, those that fit the kind); "next" is a next page's seal
 FILTERS = {
@@ -160,14 +191,15 @@ def answered(payload):
                     media_type=JSON_TYPE)
 
 
-def filled(value):
-    """Decision 12: no null in an answer - a value not held is the word none."""
+def filled(value, key=None):
+    """Decision 12, A-8: no null in an answer - a value not held is its field's own word (words.READ_UNSAID); a
+    field with no word of its own is a fault of the code (500), never a null."""
     if value is None:
-        return words.READ_NONE
+        return words.READ_UNSAID[key]
     if isinstance(value, dict):
-        return {k: filled(v) for k, v in value.items()}
+        return {k: filled(v, k) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [filled(v) for v in value]
+        return [filled(v, key) for v in value]
     return value
 
 
@@ -225,14 +257,14 @@ def endpoint_fields(row, state, t):
     return {"name": row["name"], "group": (shown["group"] or store.ALL_NAME) if shown["kept"] else
             words.READ_GROUP_NOT_KEPT, "heard": row["heard"] or words.READ_NEVER_HEARD,
             "state": web.state_of(row["heard"], row["quiet"], t), "blind": list(row["blind"]) or words.READ_SAYS_NONE,
-            "engine": row["engine"], "policy": {"state": words.READ_POLICY_STATES[shown["state"]],
-                                                "in_force": shown["word"], "held": shown["held"] or words.READ_NONE}}
+            "engine": row["engine"] or None, "policy": {"state": words.READ_POLICY_STATES[shown["state"]],
+                                                "in_force": shown["word"], "held": shown["held"]}}
 
 
 def case_fields(row):
     """Decision 6 (f): a case - its number, name, state, who and when made and closed, and its counts."""
     return {"number": row["number"], "name": row["name"], "state": row["state"], "made": row["made"],
-            "maker": row["maker"], "closed": row["closed"] or words.READ_NONE, "closer": row["closer"] or words.READ_NONE,
+            "maker": row["maker"], "closed": row["closed"], "closer": row["closer"],
             "lines": row["lines"], "findings": row["findings"], "runs": row["runs"], "notes": row["notes"]}
 
 
@@ -278,11 +310,16 @@ class Reading:
         length = headers.get("content-length")
         if length is not None and (not length.isdigit() or len(length) > 12 or int(length) > BODY_MOST):
             return error("too large")
+        body = None
+        if not slash:   # A-4: the body whole, within its time, before any seat is taken
+            try:
+                body = await asyncio.wait_for(self.body(request), BODY_SECONDS)
+            except asyncio.TimeoutError:
+                return error("slow")
         seat = await run_in_threadpool(self.bind, request)
         if not isinstance(seat, Seat):
             return seat
-        try:
-            body = None if slash else await self.body(request)
+        try:   # a seat is held across the store's work alone
             return await run_in_threadpool(self.read, seat, kind, int(number) if slash else None, body)
         finally:
             self.land(seat)
@@ -315,36 +352,39 @@ class Reading:
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
             return error("failed")
-        right = web.same(store.digest_of(secret), row["digest"] if row is not None and row["digest"] else HELD_NONE)
-        if (not right or row is None or row["ended"] is not None
-                or store.millis(row["ends"]) <= store.millis(at)):
-            return self.failed(request, tenant, id, at, t, counted=not right)
+        held = row is not None and row["digest"] is not None
+        right = web.same(store.digest_of(secret), row["digest"] if held else HELD_NONE)
+        if not right or row["ended"] is not None or store.millis(row["ends"]) <= store.millis(at):
+            return self.failed(request, tenant, id, at, t, counted=held and not right)
         seat = Seat(tenant, id, row["name"], tuple(row["kinds"].split(",")))
         refused = self.room(seat, t)
         return refused if refused is not None else seat
 
     def failed(self, request, tenant, id, at, t, counted):
-        """Decision 15: a token not good - one answer; a source asked to wait is answered its wait and nothing is
-        counted; else counted by source here (past web.FREE_ATTEMPTS it waits before it may fail again, the wait
-        doubling to web.SOURCE_WAIT_MOST) and by its id in the store where the id is the tenant's."""
+        """Decision 15: a token not good - one answer. A-2: a try of an id the tenant holds with a secret not right
+        (counted) is counted under the id first, whatever the source's wait; A-5: nothing else is written before a
+        secret is known right. A source asked to wait is answered its wait; else its failure is counted here - read
+        and written under one hold of the lock (A-3) - and past web.FREE_ATTEMPTS it waits before it may fail again,
+        the wait doubling to web.SOURCE_WAIT_MOST. The map of sources, at its most, sheds its oldest (A-3)."""
+        if counted:
+            try:
+                self.store.read_token_failed(tenant, id, at, lambda name, id_: words.read_failed_detail(
+                    name, id_, store.READ_FAILURES_MOST))
+            except store.StoreError as exc:
+                LOG.error(words.LOG_READ_FAILED, type(exc).__name__)
         source = self.console.source(request)
         with self.lock:
-            failures, last, until = self.slowed.get(source, (0, t, 0))
+            failures, last, until = self.slowed.pop(source, (0, t, 0))
             if until > t:
+                self.slowed[source] = (failures, last, until)
                 return error("wait", retry=math.ceil(until - t))
             if t - last > web.SOURCE_WAIT_MOST:
                 failures = 0
-        try:
-            self.store.read_token_failed(tenant, id, at, counted, lambda name, id_: words.read_failed_detail(
-                name, id_, store.READ_FAILURES_MOST))
-        except store.StoreError as exc:
-            LOG.error(words.LOG_READ_FAILED, type(exc).__name__)
-        failures += 1
-        wait = 0 if failures < web.FREE_ATTEMPTS else min(
-            web.WAIT_FIRST * 2 ** min(failures - web.FREE_ATTEMPTS, 20), web.SOURCE_WAIT_MOST)
-        with self.lock:
-            if source not in self.slowed and len(self.slowed) >= SOURCES_MOST:
-                self.slowed.clear()
+            failures += 1
+            wait = 0 if failures < web.FREE_ATTEMPTS else min(
+                web.WAIT_FIRST * 2 ** min(failures - web.FREE_ATTEMPTS, 20), web.SOURCE_WAIT_MOST)
+            while len(self.slowed) >= SOURCES_MOST:
+                del self.slowed[next(iter(self.slowed))]   # the oldest, never all
             self.slowed[source] = (failures, t, t + wait)
         return error("token")
 
@@ -409,10 +449,11 @@ class Reading:
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
             response = error("failed")
-        try:
+        try:   # A-10: the answer leaves counted, or not at all
             self.store.read_counted(seat.tenant, seat.id, hour, rows=rows, refused=refused is not None)
         except store.StoreError as exc:
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
+            return error("failed")
         return response
 
     @staticmethod
@@ -445,7 +486,7 @@ class Reading:
         out = case_fields(row)
         for part in CASE_ITEMS:
             out[part] = self.case_items(seat, number, part)
-        return {"kind": kind, "row": out}, 1
+        return {"kind": kind, "row": out}, 1 + sum(len(out[part]) for part in CASE_ITEMS)   # A-10: its items counted
 
     def case_items(self, seat, number, part):
         """Decision 6 (f): a case's items by key - its lines' and findings' order numbers, its runs by endpoint and id
@@ -557,7 +598,7 @@ class Reading:
         rows = [line_fields(r) for r in got["rows"]]
         return {"kind": "alarms", "over": {"since": since, "until": until}, "rows": rows,
                 "next": self.seal(seat, query, stamp, got["next"], since, until) if got["next"] is not None
-                else words.READ_NONE,
+                else None,
                 "bounded": words.read_bounded(got["read"], got["reached"]) if got["bounded"] else
                 words.READ_NOT_BOUNDED, "sight": self.sight(seat, since, until, at)}, len(rows)
 
@@ -567,7 +608,7 @@ class Reading:
         rows = [finding_fields(r) for r in got["rows"]]
         return {"kind": "findings", "over": {"since": since, "until": until}, "rows": rows,
                 "next": self.seal(seat, query, stamp, got["next"], since, until) if got["next"] is not None
-                else words.READ_NONE, "bounded": words.READ_NOT_BOUNDED,
+                else None, "bounded": words.READ_NOT_BOUNDED,
                 "sight": self.sight(seat, since, until, at)}, len(rows)
 
     def list_endpoints(self, seat, values, at, query, stamp, where, since, until):
@@ -586,7 +627,7 @@ class Reading:
         day = web.written(t - SPAN_DEFAULT)
         sight = self.sight(seat, day, at, at)
         return {"kind": "endpoints", "rows": rows,
-                "next": self.seal(seat, query, stamp, held[-1]["name"], "", "") if more else words.READ_NONE,
+                "next": self.seal(seat, query, stamp, held[-1]["name"], "", "") if more else None,
                 "server": {"last_pass": passed or words.READ_TIMER_NEVER, "timer": sight["timer"],
                            "blind_last_day": sight["blind"], "blind_bounded": sight["blind_bounded"]}}, len(rows)
 
@@ -599,13 +640,9 @@ class Reading:
         the endpoint's clock is judged among the rows of the page."""
         if "endpoint" not in values:
             raise Refusal("value")
-        if where is not None and not isinstance(where, dict):
-            raise Refusal("seal")
-        try:
-            got = self.store.timeline(seat.tenant, values["endpoint"], since, until, limit=PAGE, before=where)
-        except store.StoreError:
-            raise Refusal("seal" if where else "value") from None
-        if got is None:
+        before, times = cursor_of(where)
+        got = self.store.timeline(seat.tenant, values["endpoint"], since, until, limit=PAGE, before=before)
+        if got is None:   # A-1: a fault of the store is the store's (500, logged), never a refusal
             raise Refusal("not held")
         keyed = {"lines": [(store.millis(r["received"]), r) for r in got["lines"]],
                  "findings": [(r["moment"], r) for r in got["findings"]],
@@ -614,7 +651,7 @@ class Reading:
         merged = list(heapq.merge(*[[(t, source, r) for t, r in keyed[source]] for source in keyed],
                                   key=lambda x: x[0], reverse=True))
         page = merged[:PAGE]
-        cursors = dict(where or {})
+        cursors = dict(before)
         for _t, source, r in page:
             cursors[source] = [r["made"], r["run"]] if source == "runs" else r["seq"]
         more = len(merged) > PAGE or any(got["bounded"].values())
@@ -627,15 +664,34 @@ class Reading:
             if held is not None and store.millis(when) < store.millis(held):
                 jumps[r["seq"]] = words.clock_jumped(held)
             last[r["run_key"]] = when
+        given = [r for _t, source, r in page if source == "lines" and r["run_key"] is not None and r["read"]
+                 and r["engine_time"] is not None and web.time_param(r["engine_time"]) is not None]
+        newest, oldest = {}, {}
+        for r in given:
+            run = r["run_key"][:16]
+            if run not in newest or r["seq"] > newest[run]["seq"]:
+                newest[run] = r
+            if run not in oldest or r["seq"] < oldest[run]["seq"]:
+                oldest[run] = r
+        for run, r in newest.items():   # A-9: a jump across the page's edge, by the time the seal carries
+            after = times.get(run)
+            if after is not None and r["seq"] not in jumps and store.millis(r["engine_time"]) > store.millis(after):
+                jumps[r["seq"]] = words.read_jump_after(after)
+        carried = dict(times)
+        for run, r in oldest.items():
+            carried.pop(run, None)
+            carried[run] = r["engine_time"]
+        while len(carried) > JUMPS_MOST:
+            del carried[next(iter(carried))]
         rows = []
         for _t, source, r in page:
             if source == "lines":
                 rows.append(dict({"source": "line", "at": r["received"]}, **line_fields(r), alarm=words.READ_ALARM if
-                                 r["alarm"] else words.READ_NO_ALARM, jump=jumps.get(r["seq"], words.READ_NONE)))
+                                 r["alarm"] else words.READ_NO_ALARM, jump=jumps.get(r["seq"])))
             elif source == "findings":
                 rows.append({"source": "finding", "at": r["at"], "order": r["seq"], "kind": r["kind"],
                              "alarm": words.READ_ALARM if r["alarm"] else words.READ_NO_ALARM,
-                             "heard": r["heard"] or words.READ_NONE})
+                             "heard": r["heard"]})
             elif source == "absences":
                 rows.append({"source": "absence", "at": r["at"], "order": r["seq"], "blind": blind_of(r)})
             else:
@@ -644,8 +700,9 @@ class Reading:
                              words.READ_NOT_KEPT})
         before = got["silent_before"]
         return {"kind": "timeline", "endpoint": values["endpoint"], "over": {"since": since, "until": until},
-                "rows": rows, "next": self.seal(seat, query, stamp, cursors, since, until) if more else words.READ_NONE,
-                "silent_as_it_began": {"since": before["heard"] or before["at"]} if before else words.READ_NONE,
+                "rows": rows, "next": self.seal(seat, query, stamp, {"before": cursors, "times": carried}, since, until)
+                if more else None,
+                "silent_as_it_began": {"since": before["heard"] or before["at"]} if before else None,
                 "bounded": words.read_timeline_more(PAGE) if more else words.READ_NOT_BOUNDED,
                 "sight": self.sight(seat, since, until, at)}, len(rows)
 
@@ -656,7 +713,7 @@ class Reading:
         more, held = len(held) > PAGE, held[:PAGE]
         rows = [case_fields(r) for r in held]
         return {"kind": "cases", "rows": rows,
-                "next": self.seal(seat, query, stamp, held[-1]["number"], "", "") if more else words.READ_NONE}, len(
+                "next": self.seal(seat, query, stamp, held[-1]["number"], "", "") if more else None}, len(
             rows)
 
     def list_reports(self, seat, values, at, query, stamp, where, since, until):
@@ -683,12 +740,56 @@ class Reading:
         finally:
             self.console.makings.stop(seat.tenant)
         tables = [{"title": tb["title"], "columns": tb["columns"], "rows": tb["rows"],
-                   "others": tb["others"] or words.READ_NONE, "note": tb["note"] or words.READ_NONE,
-                   "refused": tb["refused"] or words.READ_NONE} for tb in got["tables"]]
+                   "others": tb["others"], "note": tb["note"],
+                   "refused": tb["refused"]} for tb in got["tables"]]
         return {"kind": "reports", "report": got["kind"], "zone": got["zone"],
                 "week_begins": store.WEEKDAYS[got["week"]], "grain": got["grain"], "first": got["first"],
                 "last": got["last"], "span": got["span"], "said": got["said"], "sight": got["sight"],
-                "timer": got["timer"] or words.READ_TIMER_PASSED, "tables": tables}, got["rows"]
+                "timer": got["timer"], "tables": tables}, got["rows"]
+
+
+def cursor_of(where):
+    """A-1, A-9: a timeline's seal's place - where each source reads on from, and the last time of each run given -
+    judged here before the store is asked; a place not of its form is the seal's refusal, never the store's."""
+    if where is None:
+        return {}, {}
+    if not isinstance(where, dict) or set(where) != {"before", "times"}:
+        raise Refusal("seal")
+    before, times = where["before"], where["times"]
+    whole = (lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= store.BIGGEST)
+    if (not isinstance(before, dict) or set(before) - {"lines", "findings", "absences", "runs"}
+            or not all(whole(before[k]) for k in ("lines", "findings", "absences") if k in before)
+            or ("runs" in before and not (isinstance(before["runs"], list) and len(before["runs"]) == 2
+                                          and whole(before["runs"][0]) and isinstance(before["runs"][1], str)
+                                          and store.RUN_ID.match(before["runs"][1])))
+            or not isinstance(times, dict) or len(times) > JUMPS_MOST
+            or not all(isinstance(k, str) and isinstance(v, str) and web.time_param(v) for k, v in times.items())):
+        raise Refusal("seal")
+    return before, times
+
+
+# A-7 (F-14): the bounds of the reading API, one named list - README's table is held to it whole
+BOUNDS = (("TOKEN_AT_ONCE", TOKEN_AT_ONCE, "a token's requests in the server at once"),
+          ("TOKEN_A_MINUTE", TOKEN_A_MINUTE, "a token's requests in a clock minute"),
+          ("TOKEN_AN_HOUR", TOKEN_AN_HOUR, "a token's requests in a clock hour"),
+          ("TENANT_AT_ONCE", TENANT_AT_ONCE, "an organisation's tokens' requests at once, together"),
+          ("TENANT_A_MINUTE", TENANT_A_MINUTE, "an organisation's tokens' requests in a clock minute"),
+          ("SERVER_AT_ONCE", SERVER_AT_ONCE, "the server's reading requests at once (past it: busy)"),
+          ("PAGE", PAGE, "the rows of a list"),
+          ("BODY_MOST", BODY_MOST, "the bytes of a body"),
+          ("BODY_SECONDS", BODY_SECONDS, "the seconds a body has to come whole"),
+          ("NEXT_MOST", NEXT_MOST, "the characters of a seal"),
+          ("SPAN_DAYS", SPAN_DAYS, "the days of a span"),
+          ("TIMELINE_DAYS", TIMELINE_DAYS, "the days of a timeline's span"),
+          ("SEAL_SECONDS", SEAL_SECONDS, "the seconds a seal is good for, from its list's first page"),
+          ("JUMPS_MOST", JUMPS_MOST, "the runs whose last time a timeline's seal carries"),
+          ("SOURCES_MOST", SOURCES_MOST, "the sources whose failures the process keeps (the oldest shed)"),
+          ("SEARCH_ASKED", store.SEARCH_ASKED, "the rows the database is asked for by one list with words"),
+          ("READ_TOKENS_MOST", store.READ_TOKENS_MOST, "an organisation's live tokens"),
+          ("READ_DAYS", store.READ_DAYS, "a token's end by default, in days"),
+          ("READ_DAYS_MOST", store.READ_DAYS_MOST, "a token's end at the longest, in days"),
+          ("READ_FAILURES_MOST", store.READ_FAILURES_MOST, "failures of one id in a clock hour before a finding"),
+          ("READ_QUIET_MOST", store.READ_QUIET_MOST, "a reader's longest quiet, in hours"))
 
 
 def made_token(tenant):

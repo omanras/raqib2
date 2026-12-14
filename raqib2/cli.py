@@ -690,6 +690,9 @@ def server_upgrade_store(args):
         print("%s: FAILED: %s; the steps said above were made and are kept, %s: %s" % (me, exc, left, now),
               file=sys.stderr)
         return 1
+    refused = store.statistics(args.db)   # ADR-0020 A-11 (Q-13): the move ends by asking for the statistics
+    print("%s: %s" % (me, "the database was asked to read its statistics" if refused is None else
+                      "%s; the move is whole all the same - leave the database's own keeping of statistics on" % refused))
     print("%s: %s holds a store of this number's form (%d): the console may start" % (me, where, store.VERSION))
     return 0
 

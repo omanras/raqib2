@@ -900,3 +900,91 @@ def test_cef_s_bounds_hold_after_the_escapes_and_a_whole_number_is_one_or_is_lef
         "not_read"] and counts["unread"] == 1
     made, _ = forms.ocsf_line(alarm_row(raw(engine_finding()), seq=2 ** 40), None)
     assert "sequence" not in made["metadata"] and made["unmapped"]["raqib2"]["seq"] == 2 ** 40
+
+
+# --- ADR-0020 A-12: the fixes of P6.2b (G-1 to G-6) ----------------------------------------------------------------
+
+def test_a_batch_of_which_no_line_is_taken_sets_nothing_aside_whatever_ended_its_sending(url, tmp_path):
+    """G-1, G-2: lines refused one by one, then a failure - no line taken: nothing set aside, no mark moves, the
+    output's failure said (the code before set the refused lines aside)."""
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        refused = (400, {"text": "Invalid data format", "code": 6})
+        stand = Stand(refused, refused, ConnectionRefusedError("the collector of the test is down"))
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        waiting = s.output(tenant)["waiting"]
+        sender.offer(tenant, fx.at(51))
+        row = s.output(tenant)
+        assert len(stand.calls) == 3 and row["failures"] == 1 and row["waiting"] == waiting
+        assert not [f for f in s.findings(tenant) if f["kind"] == store.OUTPUT_ASIDE]
+
+
+def test_an_order_number_past_the_form_s_range_is_named_not_read_and_counted_and_a_cut_counts_once(monkeypatch):
+    """G-3: metadata.sequence named and counted in each stream; a value cut at its own bound and again at the line's
+    counted once."""
+    made, counts = forms.ocsf_line(alarm_row(raw(engine_finding()), seq=2 ** 40), None)
+    assert forms.SEQUENCE in made["unmapped"]["raqib2"]["not_read"] and counts["unread"] == 1
+    finding = {"seq": 2 ** 40, "kind": "gap", "detail": "d", "alarm": 1, "at": "2026-11-28T10:00:00.000Z",
+               "endpoint": "e.example", "digest": "ab" * 32, "heard": None, "beat": None}
+    made, counts = forms.ocsf_finding(finding, None)
+    assert made["unmapped"]["raqib2"]["not_read"] == [forms.SEQUENCE] and counts == {"unread": 1}
+    record = {"seq": 2 ** 40, "at": "2026-11-28T10:00:00.000Z", "who": "w", "what": "x", "digest": "ab" * 32,
+              "prev": "first"}
+    made, counts = forms.ocsf_record(record)
+    assert made["unmapped"]["raqib2"]["not_read"] == [forms.SEQUENCE] and counts == {"unread": 1}
+    assert forms.ocsf_record(dict(record, seq=5))[1] == {}
+    values = {k: "v" * 5000 for k, _m, _l in forms.CEF_KEYS if k not in ("cn1", "cn2")}
+    _line, whole = forms.cef_line("SIG", "name", "5", values)
+    monkeypatch.setattr(forms, "CEF_LINE_MOST", 4000)   # past the line's bound: cut again, counted once
+    line, again = forms.cef_line("SIG", "name", "5", values)
+    assert len(line) <= 4000 and again["cut"] == whole["cut"] == len(values)
+
+
+def test_a_secret_said_back_with_its_escapes_is_found_and_never_kept(url, tmp_path):
+    """G-5: looked for as given and with JSON's escapes unmade."""
+    secret = "a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6"
+    escaped_ = secret[:5] + "\\u%04x" % ord(secret[5]) + secret[6:]
+    for said in ('the token "%s" is not good' % escaped_, "%s" % escaped_.replace("-", "\\u002d")):
+        kept = output.said_of(said, secret, 500)
+        assert secret not in kept and secret[:20] not in output.unescaped(kept), kept
+    assert output.said_of("plain words", secret, 500) == "plain words"
+
+
+def test_a_collector_s_address_changed_without_its_token_is_refused_and_a_change_of_form_counts_anew(url, tmp_path):
+    """A-12: a collector's own address changed with no secret entered (A-4 of ADR-0019); the counts begin again at a
+    change of form (A-8)."""
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        row = s.output(tenant)
+        moved = fx.output_settings("https://moved-collector.example:8088", token=None, form=row["form"])
+        with pytest.raises(store.SecretNeeded):
+            s.output_set(tenant, moved, fx.at(51), (a["who"], "moved without its token"))
+        assert s.output(tenant)["address"] == "https://collector.example:8088"
+        fx.tamper(url, lambda st: st.update(st.OUTPUT_FORM).where(st.OUTPUT_FORM.c.tenant == tenant).values(
+            unread=5, cut=3))
+        formed(s, tenant, a["who"], fx.at(52), form=store.FORM_OCSF)
+        held = s.output(tenant)
+        assert {k: held[k] for k in store.OUTPUT_COUNTS} == dict.fromkeys(store.OUTPUT_COUNTS, 0)
+        assert held["counted_since"] == fx.at(52)
+
+
+def test_a_change_of_trust_is_told_first_to_the_destination_before(url, tmp_path):
+    """A-12 (A-8 of ADR-0019): a trust changed waits to be told, and is told first, under the trust before."""
+    from test_output import certificates
+    authority, _cert, _key = certificates(tmp_path)
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant = a["tenant"]
+        stand = Stand()
+        sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
+        assert sender.offer(tenant, fx.at(51))
+        sent = len(stand.calls)
+        row = formed(s, tenant, a["who"], fx.at(52), trust=authority)
+        assert row["told"] is not None and row["told"]["trust"] is None
+        assert sender.offer(tenant, fx.at(53)) is True
+        told = json.loads(stand.calls[sent]["body"].split(b"\n")[0])["event"]
+        assert told["raqib2"] == "record" and told["seq"] == row["told_seq"]
+        assert stand.calls[sent]["context"] is not stand.calls[-1]["context"] or len(stand.calls) == sent + 1
+        assert s.output(tenant)["told"] is None

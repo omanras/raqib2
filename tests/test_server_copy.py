@@ -56,8 +56,8 @@ def source(tmp_path, name="source.db"):
                          (who, "alpha act read made"))
         s.read_token_add(tenant, "a9" * 16, "aa" * 32, "alpha ended", who, fx.at(51), fx.at(0, 50), ["cases"], None,
                          (who, "alpha act read made again"))
-        s.read_token_end(tenant, "a9" * 16, fx.at(52), (who, lambda n: "alpha act read ended"))
-        s.read_hour(tenant, "a7" * 16, fx.at(53), "alarms", lambda n, b: ("the reading token alpha reader",
+        s.read_token_end(tenant, "a9" * 16, fx.at(52), (who, lambda n, h: "alpha act read ended"))
+        s.read_hour(tenant, "a7" * 16, fx.at(53), "alarms", lambda n, h: ("the reading token alpha reader",
                                                                          "the reading token alpha reads"))
     return at, filled
 
@@ -139,6 +139,7 @@ AGREED = [
     "the administrators' record: 2 tenants; its own check run on the target finds it whole: 2; not whole: 0",
     "copy: every row of the small tables, the count of the large one, each run's head and each record's own check "
     "agree; the target's mark is taken away (exit 0)",
+    "copy: the target was asked to read its statistics",   # ADR-0020 A-11 (Q-13): the putting-in's end
 ]
 
 

@@ -78,7 +78,8 @@ def test_the_move_names_the_database_says_it_cannot_be_undone_and_each_step_and_
                         r"its record sent from now \(ADR-0019\), in [0-9]+\.[0-9] s", said[4]), said[4]
     assert re.fullmatch(r"raqib2 server upgrade-store: the form 10 to 11: the tables of the reading tokens and their "
                         r"hours' counts, a store held before holding none \(ADR-0020\), in [0-9]+\.[0-9] s", said[5]), said[5]
-    assert said[6].endswith("holds a store of this number's form (11): the console may start") and len(said) == 7
+    assert said[6] == "raqib2 server upgrade-store: the database was asked to read its statistics"   # ADR-0020 A-11
+    assert said[7].endswith("holds a store of this number's form (11): the console may start") and len(said) == 8
     assert "password" not in "\n".join(said) and "secret" not in "\n".join(said)
     with store.open(url) as s:
         after = fx.everything(s, s.tenant_named("Alpha organisation"))

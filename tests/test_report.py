@@ -515,8 +515,10 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_time_set": ({"zone": "UTC", "week": 0}, "UTC", 0),
     # ADR-0020 decisions 1, 5, 16: a reading token made, ended, ended by its date, and its hour's line
     "record_read_made": ("puller", "ab" * 16, "2026-12-01T00:00:00.000Z", ["alarms"], 24),
-    "record_read_ended": ("puller", "ab" * 16), "record_read_by_date": ("puller", "ab" * 16, "2026-12-01T00:00:00.000Z"),
-    "record_read_hour": ("puller", "ab" * 16, "alarms", None),
+    "record_read_ended": ("puller", "ab" * 16, []), "record_read_hour": ("puller", "ab" * 16, "alarms", []),
+    "record_read_by_date": ("puller", "ab" * 16, "2026-12-01T00:00:00.000Z", []),
+    "record_read_hours": ("puller", "ab" * 16, [{"hour": "2026-12-01T00:00:00.000Z", "requests": 1, "rows": 2,
+                                                 "refusals": 0}]),
     "record_provider_time": ({"zone": "UTC", "week": 0}, "UTC", 0),
 }
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
