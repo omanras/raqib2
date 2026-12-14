@@ -40,6 +40,7 @@
 </form>
 </div>
 {% endif %}
+{% if seat.provider and fresh %}<div class="notice calm" role="status">{{ w.SSO_FRESH_SAYS }} <a href="/sign-in/oidc/start?fresh={{ fresh }}">{{ w.SSO_FRESH_LINK }}</a></div>{% endif %}
 <header class="top">
 {% if seat.tenant %}
 <span class="org"><span class="label">{{ w.ORGANISATION }}</span> <strong>{{ seat.organisation }}</strong></span>

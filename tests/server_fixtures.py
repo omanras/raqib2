@@ -10,6 +10,7 @@ run time.
 
 import base64
 import os
+import re
 
 from raqib import event, eventlog
 
@@ -29,6 +30,19 @@ class GivenNotEmpty(Exception):
 # ADR-0008 C-7: a value of a sealed key's own form and length (a Fernet token: 0x80, 88 bytes more)
 SEALED_KEY = base64.urlsafe_b64encode(b"\x80" + bytes(88)).decode("ascii")
 SEALED_OTHER = base64.urlsafe_b64encode(b"\x80" + bytes([7]) * 88).decode("ascii")   # another sealed text's form
+
+
+FORM = re.compile(r'name="form" value="([^"]+)"')
+
+
+def signed_in(c, typed, password, headers=None):
+    """ADR-0022 decision 5: a sign-in by password through the name-first page - the name and Continue, then the
+    password page it leads to, the name carried - as a browser does it; the last answer."""
+    page = c.get("/sign-in")
+    shown = c.post("/sign-in", data={"form": FORM.search(page.text).group(1), "name": typed}, headers=headers)
+    assert shown.status_code == 200 and 'action="/sign-in/local"' in shown.text, shown.status_code
+    return c.post("/sign-in/local", data={"form": FORM.search(shown.text).group(1), "name": typed,
+                                          "password": password}, headers=headers)
 
 
 def output_settings(address="https://collector.example:8088", token=SEALED_KEY, enabled=True, beginning=False,
@@ -106,7 +120,8 @@ STEP_TABLES = {1: ("RUN_VALUES", "CHAINS"), 2: ("OUTPUTS", "OUTPUT_PRIVATE"),
                3: ("GROUPS", "MEMBERS", "POLICIES", "POLICY_SAID"), 4: ("PLACES_SAID",), 5: ("NOTICES_SAID",),
                6: ("EVENT_FIELDS",), 7: ("CASES", "CASE_ITEMS", "CASE_NOTES", "CASE_ACTS"),
                8: ("TENANT_TIME", "PROVIDER_TIME"), 9: ("OUTPUT_FORM",), 10: ("READ_TOKENS", "READ_HOURS"),
-               11: ("RUN_MARKS", "COLLECTS_SAID", "COLLECTIONS", "COLLECTED")}
+               11: ("RUN_MARKS", "COLLECTS_SAID", "COLLECTIONS", "COLLECTED"),
+               12: ("SSO", "SSO_ROLES", "SSO_PRIVATE", "ACCOUNT_WAYS", "SSO_PENDING", "SSO_FRESH")}   # ADR-0022
 
 
 def older(url, version):

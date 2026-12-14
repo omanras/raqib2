@@ -98,7 +98,8 @@ def digest_of(path):
 
 
 STILL = "copy: the source must be still: nothing may write to it from the copy's start to its end"
-NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code, enrolment tokens (ADR-0003 A-4): the "
+NOT_COPIED = ("copy: not copied: sessions, sign-in attempts, the first-run code, enrolment tokens, single sign-on's "
+              "pending starts and fresh marks (ADR-0003 A-4): the "
               "copy's people sign in anew, and no first run is open in it. Copied with each endpoint: the counts of "
               "its agent's runs, their chain values and the heads of its engine's runs (ADR-0009 C-1): each agent is "
               "answered its true count, and no line counted is counted again")
@@ -107,10 +108,16 @@ READ_ENDED = ("copy: every reading token is carried ended and without its digest
 COLLECTIONS_ENDED = ("copy: collections, their lines and the marks of runs' folds are carried whole; a collection "
                      "still in hand arrives ended by the copy, not answered, so that two stores never take one answer "
                      "(ADR-0021 decision 16)")
+SSO_OFF = ("copy: single sign-on - each organisation's setting with its secret sealed, its role table, the provider's "
+           "allowance and the accounts' ways and bindings - is carried and arrives off, its addresses to be confirmed "
+           "anew (the copy's console may stand at another address than the one registered at the provider); a "
+           "break-glass administrator turns it on again. Its pending starts, fresh marks and keys are not carried "
+           "(ADR-0022 decision 21)")
 AGREED = [
     NOT_COPIED,
     READ_ENDED,
     COLLECTIONS_ENDED,
+    SSO_OFF,
     "tenants: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "endpoints: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",
     "events: 14 rows copied; the source holds 14, the target 14; compared by count: the same",
@@ -144,6 +151,10 @@ AGREED = [
     "collected: 1 rows copied; the source holds 1, the target 1; compared by count: the same",
     "event_places: 0 rows copied; the source holds 0, the target 0; compared by count: the same",   # A-4
     "run_last: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",   # A-11
+    "sso: 0 rows copied; the source holds 0, the target 0; every row compared whole: the same",   # ADR-0022
+    "sso_roles: 0 rows copied; the source holds 0, the target 0; every row compared whole: the same",
+    "sso_private: 0 rows copied; the source holds 0, the target 0; every row compared whole: the same",
+    "account_ways: 0 rows copied; the source holds 0, the target 0; every row compared whole: the same",
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -180,8 +191,8 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
                         "notices_said, event_fields, cases, case_items, case_notes, case_acts, tenant_time, output_form, "
-                        "read_tokens, read_hours, run_marks, collects_said, collections, collected, event_places, run_last; "
-                        "batches of at most %d rows" % store.BATCH)
+                        "read_tokens, read_hours, run_marks, collects_said, collections, collected, event_places, run_last, "
+                        "sso, sso_roles, sso_private, account_ways; batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
     with store.open_source(fx.sqlite_url(tmp_path, "target.db")) as t, store.open_source(at) as f:   # ADR-0021
@@ -261,7 +272,8 @@ def test_it_copies_table_by_table_in_the_fixed_order_in_bounded_batches(tmp_path
     assert {limit for _t, limit, _n in reads} == {2} and max(n for _t, _l, n in reads) == 2
     assert [store.ORDER.index(t) for t in puts] == sorted(store.ORDER.index(t) for t in puts)
     assert puts.count("events") == 5 + 3 and set(puts) == set(store.ORDER) - {   # 9 and 5 events, two at a time
-        "event_places"}   # ADR-0021 A-4: the source keeps no line of a run counted since the twelfth form
+        "event_places",   # ADR-0021 A-4: the source keeps no line of a run counted since the twelfth form
+        "sso", "sso_roles", "sso_private", "account_ways"}   # ADR-0022: none here (tests/test_sso_store.py's own)
     assert run(at, fx.sqlite_url(tmp_path, "other.db"), batch=0)[0] == copy.REFUSED
 
 
@@ -320,8 +332,8 @@ def test_it_says_what_it_compared_and_no_tenant_s_data(tmp_path):
     at, filled = source(tmp_path)
     _code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))
     said = "\n".join(lines)
-    assert lines[2] == NOT_COPIED and lines[3] == READ_ENDED and lines[4] == COLLECTIONS_ENDED
-    assert [line.split(":")[0] for line in lines[5:5 + len(store.ORDER)]] == list(store.ORDER)
+    assert lines[2] == NOT_COPIED and lines[3] == READ_ENDED and lines[4] == COLLECTIONS_ENDED and lines[5] == SSO_OFF
+    assert [line.split(":")[0] for line in lines[6:6 + len(store.ORDER)]] == list(store.ORDER)
     assert [m for f in filled for m in fx.marks(f) if m in said] == []
     assert "sqlite:" not in said and str(tmp_path) not in said
 

@@ -121,7 +121,7 @@
 {% for name, value in confirm.fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">
 {% endfor %}
 <label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off" value="{{ confirm.reason }}"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{% if confirm.notices %}{{ w.NOTICES_CONFIRM }}{% else %}{{ w.PLACE_CONFIRM }}{% endif %}</button>
 </form>

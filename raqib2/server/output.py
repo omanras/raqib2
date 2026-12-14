@@ -433,11 +433,26 @@ def resolve(host, port, seconds):
     return list(dict.fromkeys(found["got"]))
 
 
+class TooLarge(ValueError):
+    """ADR-0022 decision 7: an answer past the bound its caller gave, where the caller asked for it whole: refused."""
+
+
 def https_post(host, port, context, path, body, headers, address=None, deadline=None):
     """The one way out (A-2, A-4): one POST over TLS to the address judged (address), TLS checking the NAME (host:
     the server's name and the Host header), within one deadline for the whole call - each operation's timeout the
     time left, and a watchdog that shuts the socket at the deadline whatever the far side does. The answer is read
-    to ANSWER_MOST bytes. A redirect is an answer like any other: never followed. Returns (status, its bytes)."""
+    to ANSWER_MOST bytes. A redirect is an answer like any other: never followed. Returns (status, its bytes).
+    ADR-0022 decision 7: https_call, with POST and ANSWER_MOST."""
+    return https_call(host, port, context, path, body, headers, address=address, deadline=deadline)
+
+
+def https_call(host, port, context, path, body, headers, address=None, deadline=None, method="POST",
+               most=ANSWER_MOST, whole=False):
+    """ADR-0022 decision 7: https_post generalised - GET or POST, the answer read to most bytes (the caller's bound);
+    whole: an answer past most is refused (TooLarge), never cut. The same deadline, watchdog, TLS and no redirect
+    followed."""
+    if method not in ("GET", "POST"):
+        raise ValueError("a method of the road: GET or POST")
     deadline = deadline if deadline is not None else time.monotonic() + CALL_SECONDS
     left = lambda: max(deadline - time.monotonic(), 0.001)
     held, ended = {}, threading.Event()
@@ -465,21 +480,24 @@ def https_post(host, port, context, path, body, headers, address=None, deadline=
         connection = http.client.HTTPSConnection(host, port, context=context, timeout=left())
         connection.sock = tls
         tls.settimeout(left())
-        connection.request("POST", path, body=body, headers=headers)
+        connection.request(method, path, body=body, headers=headers)
         tls.settimeout(left())
-        response = http.client.HTTPResponse(tls, method="POST")   # read on the socket held here, closed here alone
+        response = http.client.HTTPResponse(tls, method=method)   # read on the socket held here, closed here alone
         response.begin()
         data = b""
-        while len(data) < ANSWER_MOST:
+        bound = most + 1 if whole else most   # whole: one byte past the bound read, to know it was passed
+        while len(data) < bound:
             if time.monotonic() > deadline:
                 raise TimeoutError("the answer took longer than its bound")
             tls.settimeout(left())
-            chunk = response.read(min(1024, ANSWER_MOST - len(data)))
+            chunk = response.read(min(1024, bound - len(data)))
             if not chunk:
                 break
             data += chunk
         if ended.is_set():
             raise TimeoutError("the call took longer than its bound")
+        if whole and len(data) > most:
+            raise TooLarge("an answer past its bound of %d bytes" % most)
         return response.status, data
     except (OSError, http.client.HTTPException, ValueError):
         if ended.is_set() or time.monotonic() >= deadline:

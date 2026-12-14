@@ -53,7 +53,7 @@
 <p class="aside">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 <label><input type="checkbox" name="enabled" value="on"{% if row and row.enabled %} checked{% endif %}> {{ w.OUTPUT_ENABLED }}</label>
 {% if not row or not row.enabled %}<label><input type="checkbox" name="beginning" value="on"> {{ w.OUTPUT_BEGINNING }}</label>{% endif %}
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.OUTPUT_SAVE }}</button>
 </form>
@@ -65,7 +65,7 @@
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="trial">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.OUTPUT_TRIAL }}</button>
 </form>

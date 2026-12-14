@@ -376,7 +376,9 @@ Each organisation has a short sign-in suffix of its own - small letters, digits 
 installation - given at `server init --suffix SUFFIX` (made from its name where none is given) and shown to its
 administrators on the Accounts page. A person signs in as `name@suffix` with the password, and nothing else is
 asked; where the installation holds one organisation alone, the bare `name` is taken too. A suffix not known, a
-name not known and a password not right get one answer at one cost.
+name not known and a password not right get one answer at one cost. Since ADR-0022 the sign-in page asks the name
+first, in every installation: `Continue` leads to the organisation's own provider where its single sign-on is on,
+and otherwise to the password page (`/sign-in/local`, the same in every installation), the name carried.
 
 A provider's installation is made by `server init --provider`, which prints a second one-time code beside the
 organisation's: on the first-run page it makes the provider's first operator, who belongs to no organisation and
@@ -421,6 +423,72 @@ The seed, for a look at the pages: `server init --provider ...`, then `tests/see
 - The installation keeps a chained record of its own - operators' sign-ins and sign-outs, operators made and removed,
   factors turned on, off and reset, customers and codes, the server's own commands - read by operators at
   `/provider/record`. A customer's record says when an account's password was right and its code was not.
+
+## Single sign-on by OpenID Connect (ADR-0022, P9.1)
+
+An organisation's administrator may set, on the Settings page, the organisation's own OpenID Connect provider, so
+that its people sign in through it - the authorization code flow with PKCE (S256), the console a confidential client
+by a shared client secret, the answer taken in the query. SAML is not built.
+
+- **Setting it.** The issuer, the client id and secret, the trust (the system's store, or the organisation's own
+  authority as PEM), the claim that names a person, the claim that carries roles and its role table, the scopes
+  (`openid`, `profile` and `email` ticked, one more word at most, never `offline_access`), and on or off - each a
+  guarded act and a line of the record that never holds the secret. "Fetch the provider's addresses" fetches
+  `<issuer>/.well-known/openid-configuration` once (ten fetches an hour) and shows the authorization, token and keys
+  addresses it names; "Set" keeps them as confirmed by that person, never the document. Its issuer must equal the one
+  set byte for byte (a trailing slash is another issuer). The secret is sealed by the server's key (`--factor-key`);
+  a console without it says single sign-on cannot be set. A change of the issuer, the trust or an address the
+  console calls asks the secret again. Turning it on asks the console's own https address (`--origin`, or the
+  installation's address) and at least one break-glass administrator; turning it on and a change of the issuer are a
+  finding with an alarm, which leaves by the output. The server's timer fetches the addresses again once a day: one
+  that changed is not taken, and a finding with an alarm says so until an administrator confirms anew.
+- **The road there and back.** `Continue` reads the suffix alone and makes no call out. The start
+  (`/sign-in/oidc/start`, a link and a refresh of the console's own page) is counted as a sign-in is, keeps digests
+  alone in the store, and sets a binding cookie (SameSite=Lax, path `/sign-in/oidc`, ten minutes) holding its row's
+  value and the PKCE verifier. The return (`/sign-in/oidc/back`) takes that row once, compares the state by its
+  digest, checks `iss` (RFC 9207), and only then posts the code to the token endpoint. The ID token is verified whole
+  by a small reader of ours on `cryptography`'s primitives (RS256 over RSA of 2048 to 8192 bits, ES256 over P-256,
+  the algorithm the key's type gives, never the header's alone; `iss`, `aud`, `azp`, `exp`, `nbf`, `iat`, `nonce`,
+  `sub`). The provider's error is shown by its code alone, in fixed words; its description never. No code, state,
+  token, secret or description is in a log, a record line, a page or a kept answer.
+- **The outbound road.** One bounded call each (discovery and keys 64 KiB, the token's answer 32 KiB, ten seconds),
+  GET or POST, the address judged at each call as an output's is (loopback, link-local, this network and the server's
+  own refused always; a private network's only in an installation of one organisation, or by the provider's
+  operator's allowance for that customer, on `/provider`), TLS checked always, no redirect followed, at most two calls
+  at once per organisation and eight in the installation. The keys are kept an hour per organisation; a key id not
+  known fetches them again at most once in five minutes.
+- **Accounts and roles.** An account is made first on the Accounts page, marked to come by the provider and given the
+  provider's name for the person (it may hold `@`); at its first sign-in it is bound to the token's `iss` and `sub` for
+  good, and a name reassigned at the provider never inherits it (refused, and an alarm). With a roles claim named, the
+  highest role a row of the table matches is written at each sign-in (a record line where it changes); no match gives
+  no entry, in fixed words, and ends the account's sessions. A session by the provider ends after 30 minutes idle or
+  eight hours at most; an administrator ends an account's sessions at once on the Accounts page.
+- **Break-glass.** While single sign-on is on, one to three administrators with a password and a confirmed second
+  factor, marked on the Accounts page, sign in at `/sign-in/local`; each such sign-in is a record line and a finding
+  with an alarm, and every other local password of the organisation is refused with the one answer (kept, not
+  cleared). The store refuses, in the same write, any act that would leave none. A copy carries the setting with its
+  sealed secret, the role table, the allowance and the accounts' ways; it arrives off, and a break-glass administrator
+  turns it on again after confirming the addresses anew. Pending starts, fresh marks and keys are not carried.
+- **Guarded acts and the second factor.** A person who came by the provider has no password: a guarded act asks
+  instead a fresh sign-in at the provider (`prompt=login`, `max_age=0`), which must carry the session's own `sub` and
+  an `auth_time` no earlier than its start; it marks the session for that page's acts for five minutes, spent once.
+  The console's own second factor is still asked of such a person wherever it is on, and always of an administrator.
+  The provider's operators sign in as `name@provider` on the password page, never through a customer's provider.
+- **The store.** Its thirteenth form adds six tables, tenant first - the setting, the role table, the provider's
+  allowance, the accounts' ways, the pending starts and the fresh marks - moved to by `raqib2 server upgrade-store`
+  alone; nothing held changes: every account held before signs in as before, and no organisation's single sign-on is
+  on. A store moved is the same as one made fresh at thirteen.
+- **Measured and not measured.** Measured here, in process on SQLite and PostgreSQL, against a stand-in provider of
+  the tests' own over TLS on the loopback with a certificate made for the test: discovery, keys, the token endpoint,
+  RS256 and ES256 tokens, every refusal of the token's reader and of the return, keys turned over, a stream of
+  unknown key ids, two organisations alike. RFC 7515's published RS256 and ES256 examples are not used (see
+  docs/review/2026-12-14-P9.1-questions.md); the tokens are signed by keys made at the tests' run. NOT measured: no
+  real provider - Microsoft Entra ID, Okta, Keycloak, Google, AD FS, Auth0 or any other - and no real browser's
+  handling of the strict and lax cookies, of `form-action` and of the refresh. Most likely to differ among real
+  providers: the shape of the groups claim (ids or names, a list or a string, a path, a reference instead of values
+  past a size); whether `prompt=login` and `max_age=0` are honoured and `auth_time` sent; when keys turn over; clock
+  skew; whether `iss` is sent in the answer; which client authentication is offered; trailing slashes in an issuer.
+  The workflow's run on GitHub waits for GitHub to run again (ADR-0015 D-0).
 
 ## What the server keeps (ADR-0009, D-12)
 

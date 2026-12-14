@@ -99,6 +99,11 @@ def _copy(source, target, say, batch):
         "the copy, its name and id kept so that the record's lines still name it; a token is made anew there")
     say("copy: collections, their lines and the marks of runs' folds are carried whole; a collection still in hand "
         "arrives ended by the copy, not answered, so that two stores never take one answer (ADR-0021 decision 16)")
+    say("copy: single sign-on - each organisation's setting with its secret sealed, its role table, the provider's "
+        "allowance and the accounts' ways and bindings - is carried and arrives off, its addresses to be confirmed "
+        "anew (the copy's console may stand at another address than the one registered at the provider); a "
+        "break-glass administrator turns it on again. Its pending starts, fresh marks and keys are not carried "
+        "(ADR-0022 decision 21)")
     at = web.now()
     tenants = source.provider_tenants()
     copied, ended = {}, []
@@ -182,6 +187,8 @@ def _arrived(table, rows):
         return [{k: v for k, v in row.items() if k not in ("digest", "ended", "ender", "end_how")} for row in rows]
     if table == "collections":   # ADR-0021 decision 16: one in hand arrives ended by the copy
         return [{k: v for k, v in row.items() if k not in ("state", "said", "proof", "ended")} for row in rows]
+    if table == "sso":   # ADR-0022 decision 21: single sign-on arrives off, its addresses to be confirmed anew
+        return [{k: v for k, v in row.items() if k not in ("enabled", "confirmed")} for row in rows]
     if table != "outputs":
         return rows
     return [{k: v for k, v in row.items() if k not in store.OUTPUT_ARRIVES and not k.endswith("_mark")}
@@ -198,7 +205,8 @@ def _same_rows(source, target, tenant, table, batch):
         if _arrived(table, mine) != _arrived(table, theirs) or any(r.get("enabled") for r in (
                 theirs if table == "outputs" else [])) or any(r["digest"] is not None or r["ended"] is None for r in (
                 theirs if table == "read_tokens" else [])) or any(r["state"] in store.COLLECT_OPEN for r in (
-                theirs if table == "collections" else [])):
+                theirs if table == "collections" else [])) or any(r["enabled"] or r["confirmed"] is not None for r in (
+                theirs if table == "sso" else [])):
             return False
         if len(mine) < batch:
             return True

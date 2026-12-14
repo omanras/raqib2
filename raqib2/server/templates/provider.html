@@ -29,7 +29,12 @@
 <label><input type="checkbox" name="allowed" value="on"{% if r.private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.PRIVATE_ALLOWED }}</button></form></td></tr>
+<button type="submit">{{ w.PRIVATE_ALLOWED }}</button></form>
+<form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="sso_private"><input type="hidden" name="tenant" value="{{ r.tenant }}">
+<label><input type="checkbox" name="allowed" value="on"{% if r.sso_private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.SSO_PRIVATE_ALLOWED }}</button></form></td></tr>
 {% endfor %}
 </tbody>
 </table>

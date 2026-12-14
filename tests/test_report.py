@@ -487,6 +487,13 @@ def test_two_tenants_of_the_same_names_rules_programs_and_case_numbers_each_coun
 # --- decision 2 (e): the one fixed table of the record's words -----------------------------------------------------
 
 SAMPLES = {   # each of the record's words, as a line of it is written
+    # ADR-0022: single sign-on's lines
+    "record_sso": (["issuer https://sign-in.example", "turned on"],), "record_sso_refused": ("state",),
+    "record_sso_signed_in": ("person@sign-in.example",), "record_sso_bound": ("n", "https://sign-in.example"),
+    "record_role_changed": ("n", "auditor", "analyst"), "record_no_role": ("n", False), "record_local_refused": ("n",),
+    "record_fresh": ("accounts",), "record_sessions_ended": ("n",), "record_way": ("n", "break-glass"),
+    "record_provider_account": ("n", "analyst", "n@sign-in.example"), "record_sso_private": (True, "op"),
+    "record_sso_private_customer": ("Alpha", True),
     "record_account_added": ("n", "analyst"), "record_address": ("127.0.0.1:8443", None, "x"),
     "record_alarm": ("s",), "record_bundle_fetched": ("abc",),
     "record_case_added": (3, "n", {"lines": 1, "findings": 0, "runs": 0, "size": 1, "again": 0}),
@@ -529,7 +536,8 @@ NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RE
              "RECORD_KINDS", "RECORD_KIND_NAMES", "RECORD_OTHER"}   # the table itself
 INSTALLATION_ALONE = {"record_customer_added", "record_customer_code", "record_first_operator", "record_operator_made",
                       "record_operator_removed", "record_private_customer", "record_provider_report",
-                      "record_provider_time", "RECORD_OPERATOR_CODE", "RECORD_OPERATOR_CODE_WITHDRAWN"}
+                      "record_provider_time", "RECORD_OPERATOR_CODE", "RECORD_OPERATOR_CODE_WITHDRAWN",
+                      "record_sso_private_customer"}   # ADR-0022: the installation's own line
 
 
 def test_the_record_s_kinds_are_one_fixed_table_and_every_line_the_console_writes_is_of_a_known_kind():

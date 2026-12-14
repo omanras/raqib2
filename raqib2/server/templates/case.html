@@ -106,7 +106,7 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="case" value="{{ case.number }}">
 <p>{{ w.CASE_EXPORT_SAID }}</p>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.CASE_EXPORT_DO }}</button>
 </form>
@@ -122,7 +122,7 @@
 <label>{{ w.COLLECT_SINCE }} <input name="since" maxlength="24" required autocomplete="off"></label>
 <label>{{ w.COLLECT_UNTIL }} <input name="until" maxlength="24" required autocomplete="off"></label>
 <label>{{ w.COLLECT_REASON }}<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.COLLECT_ASK_DO }}</button>
 </form>

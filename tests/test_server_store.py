@@ -116,7 +116,7 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:
-        assert s.version == store.VERSION == 12   # 10: ADR-0019 decision 11; 11: ADR-0020 decision 19; 12: ADR-0021
+        assert s.version == store.VERSION == 13   # 10: ADR-0019 decision 11; 11: ADR-0020 decision 19; 12: ADR-0021; 13: ADR-0022
     with store.open(url) as s:
         assert s.version == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
@@ -189,7 +189,7 @@ def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is
     assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
     said = capsys.readouterr().err
     assert store.form_of(url) == store.VERSION - 1
-    left = "raqib2_collections" in fx.held_tables(url)   # the last step's own table (ADR-0021 decision 15)
+    left = "raqib2_sso" in fx.held_tables(url)   # the last step's own table (ADR-0022 decision 20)
     if store.kind(url) == "sqlite":
         assert left and "may have left tables or indexes it had made" in said   # as measured
     else:
@@ -704,7 +704,30 @@ def writers(r, tenant, filled, other):
         "collection_part": lambda: r.collection_part(tenant, filled["endpoint"], "c9" * 16, 1, PART, fx.at(0),
                                                      COLLECT_SAID),
         "collections_due": lambda: r.collections_due(tenant, fx.at(0), COLLECT_SAID),
+        # ADR-0022: single sign-on - its setting, the daily fetch, the allowance, the accounts' ways, starts, marks
+        "sso_set": lambda: r.sso_set(tenant, SSO_SETTING, fx.at(0), ("admin", "act")),
+        "sso_checked": lambda: r.sso_checked(tenant, fx.at(0), None),
+        "sso_private_set": lambda: r.sso_private_set(tenant, True, fx.at(0), ("op", "act")),
+        "account_add_provider": lambda: r.account_add_provider(tenant, "p", "analyst", "p@sign-in.example", fx.KDF,
+                                                               fx.SALT, fx.SECRET, fx.at(0), ("admin", "act")),
+        "account_way_set": lambda: r.account_way_set(tenant, "admin", "break-glass", fx.at(0), ("admin", "act")),
+        "account_role_set": lambda: r.account_role_set(tenant, "admin", "auditor", fx.at(0), ("admin", "act")),
+        "account_bind": lambda: r.account_bind(tenant, "p", "https://sign-in.example", "s", fx.at(0), ("p", "act")),
+        "sessions_end": lambda: r.sessions_end(tenant, "admin"),
+        "sso_pending_add": lambda: r.sso_pending_add(tenant, "d1" * 32, "sign-in", "d2" * 32, "d3" * 32, fx.at(0)),
+        "sso_pending_take": lambda: r.sso_pending_take(tenant, "d1" * 32, fx.at(0)),
+        "sso_swept": lambda: r.sso_swept(tenant, fx.at(0)),
+        "sso_fresh_add": lambda: r.sso_fresh_add(tenant, "d4" * 32, "accounts", fx.at(0), ("admin", "act")),
+        "sso_fresh_spend": lambda: r.sso_fresh_spend(tenant, "d4" * 32, "accounts", fx.at(0)),
     }
+
+
+SSO_SETTING = {"issuer": "https://sign-in.example/realm", "client_id": "console", "secret": fx.SEALED_KEY,
+               "trust": None, "name_claim": "preferred_username", "group_claim": None, "scopes": "openid",
+               "enabled": False, "roles": [], "found": {"authorization": "https://sign-in.example/realm/authorize",
+                                                        "token": "https://sign-in.example/realm/token",
+                                                        "keys": "https://sign-in.example/realm/keys",
+                                                        "iss_sent": True, "auth": "client_secret_basic"}}
 
 
 def COLLECT_SAID(kind, name, row):   # ADR-0021: the words of a collection's line of the record, as a test gives them
@@ -834,7 +857,8 @@ def test_a_session_is_a_row_named_by_a_digest_swept_and_bounded(url):
         s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(2), fx.at(0), fx.at(0))
         s.session_used(tenant, fx.SECRET, fx.at(3))
         assert s.session(tenant, fx.SECRET) == {"account": "one", "role": "auditor", "form": "form-value",
-                                                "made": fx.at(2), "used": fx.at(3), "pending": 0, "factor": False}
+                                                "made": fx.at(2), "used": fx.at(3), "pending": 0, "factor": False,
+                                                "way": "local"}   # ADR-0022: no row of its way
         assert s.session_end(tenant, fx.SECRET) == 1 and s.session(tenant, fx.SECRET) is None
         assert s.session_end(tenant, fx.SECRET) == 0
         with pytest.raises(store.Unknown):
@@ -1068,6 +1092,21 @@ WALK = {
                        "of the second's alone, and takes nothing",
     "collections_due": "the second's own collections alone", "collections": "the second's own case's alone",
     "collections_counted": "the second's own cases' alone", "collected": "the second's own collection's lines alone",
+    # ADR-0022 decision 19: single sign-on - the first's setting, accounts, subjects, starts and marks, under the second
+    "sso": "the second's own setting, or none", "sso_lead": "the second's own, or none",
+    "sso_set": "the second's own, refused without its secret: nothing of the first's",
+    "sso_checked": "the second holds none: nothing written", "sso_private": "the second's own word",
+    "sso_private_set": "the second's own record", "account_way": "the first's account under the second: local",
+    "account_ways": "the second's own accounts alone", "account_add_provider": "the second's own, by its own name",
+    "account_way_set": "the first's account under the second is not held",
+    "account_role_set": "the first's account under the second is not held",
+    "account_by_subject": "the first's subject under the second binds nothing",
+    "account_by_provider_name": "the first's provider's name under the second names nothing",
+    "account_bind": "the first's account under the second waits for nothing", "sessions_end": "the second's alone",
+    "sso_pending_add": "the second's own start", "sso_pending_take": "the first's start under the second is none",
+    "sso_swept": "the second's own starts and marks alone",
+    "sso_fresh_add": "the first's session under the second is not held",
+    "sso_fresh_spend": "the first's session's mark under the second is none",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -1079,6 +1118,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "move", "form_of", "named",   # ADR-0017 A-1: the one road forward, the form read, the database named
           "statistics",   # ADR-0020 A-11: the database asked to read its statistics
           "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
+MODULE |= {"subject_of"}   # ADR-0022 decision 12: the key an account is bound by; no database
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1177,12 +1217,22 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         alpha_hour = s.read_hour(first, alpha_read, fx.at(47), "alarms", lambda n, h: (who, "alpha act read hour"))
         s.read_counted(first, alpha_read, alpha_hour, rows=3)
         s.read_token_failed(first, alpha_read, fx.at(47), lambda n, i: "alpha failed")
+        alpha_issuer = "https://alpha-sign-in.example/realm"   # ADR-0022: the first's single sign-on, all of it
+        s.account_add_provider(first, "alpha-person", "analyst", "alpha-person@sign-in.example", fx.KDF, fx.SALT,
+                               fx.SECRET, fx.at(46), (who, "alpha act provider account"))
+        s.account_bind(first, "alpha-person", alpha_issuer, "alpha-sub-0001", fx.at(46), (who, "alpha act bound"))
+        s.sso_private_set(first, True, fx.at(46), ("op@provider", "alpha act sso private"))
+        s.sso_set(first, dict(SSO_SETTING, issuer=alpha_issuer, client_id="alpha-client", roles=[(
+            "alpha-group-value", "analyst")]), fx.at(46), (who, "alpha act sso"))
+        s.sso_pending_add(first, "a3" * 32, "sign-in", "a4" * 32, "a5" * 32, fx.at(59, 50))
+        s.sso_fresh_add(first, digest, "accounts", fx.at(0, 58), (who, "alpha act fresh"))
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, alpha_read, "a8" * 32, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
                                "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "alpha case",
                                "alpha note", "a1" * 32, "alpha exported", "alpha collected line",
-                               "alpha reason of a collection", "a9" * 16]
+                               "alpha reason of a collection", "a9" * 16, "alpha-sign-in", "alpha-sub-0001",
+                               "alpha-person", "alpha-client", "alpha-group-value", "a3" * 32, "a4" * 32, "a5" * 32]
         # ADR-0016 A-6 (P4.6b Q-8, P5.1 F-14): the first's counts are refused as numbers - as an integer anywhere in
         # an answer, and in its text where neither side of the digits is a character of any generator's alphabet
         # (hexadecimal, base32, base64 and its url form: A-Z a-z 0-9 + / = _ -). A value made at random is longer
@@ -1370,7 +1420,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
         assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
-                                      0, 0, 1] and (
+                                      0, 0, 1, 0, 0, 0, 0] and (
             full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
@@ -1590,5 +1640,36 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("collections", lambda: s.collections(b, 2)) == []
         assert walk("collections_counted", lambda: s.collections_counted(b, [1, 2])) == {1: [], 2: []}
         assert walk("collected", lambda: s.collected(b, 2, 1)) == []
+        # ADR-0022 decision 19: the first's single sign-on, named under the second, is not held; the second's own
+        t = fx.at(59, 59)
+        assert walk("sso", lambda: s.sso(b)) is None and walk("sso_lead", lambda: s.sso_lead(b)) is None
+        assert isinstance(walk("sso_set", lambda: s.sso_set(b, dict(SSO_SETTING, secret=None), t, ("b", "x"))),
+                          store.StoreError) and s.sso(b) is None
+        assert walk("sso_checked", lambda: s.sso_checked(b, t, "beta differs")) is False
+        assert walk("sso_private", lambda: s.sso_private(b)) is False
+        assert walk("sso_private_set", lambda: s.sso_private_set(b, False, t, ("op@provider", "beta private"))) is None
+        assert walk("account_way", lambda: s.account_way(b, "alpha-person"))["way"] == "local"
+        assert walk("account_ways", lambda: s.account_ways(b, ["alpha-person", who])) == {}
+        assert walk("account_add_provider", lambda: s.account_add_provider(
+            b, "beta-person", "analyst", "beta-person@sign-in.example", fx.KDF, fx.SALT, fx.SECRET, t,
+            ("b", "beta act"))) is None
+        for name, act in (("account_way_set", lambda: s.account_way_set(b, "alpha-person", "break-glass", t, ("b", "x"))),
+                          ("account_role_set", lambda: s.account_role_set(b, "alpha-person", "auditor", t, ("b", "x")))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("account_by_subject", lambda: s.account_by_subject(b, alpha_issuer, "alpha-sub-0001")) is None
+        assert walk("account_by_provider_name", lambda: s.account_by_provider_name(
+            b, "alpha-person@sign-in.example")) is None
+        assert isinstance(walk("account_bind", lambda: s.account_bind(b, "alpha-person", alpha_issuer, "alpha-sub-0001",
+                                                                      t, ("b", "x"))), store.StoreError)
+        assert walk("sessions_end", lambda: s.sessions_end(b, who)) == 0
+        assert walk("sso_pending_add", lambda: s.sso_pending_add(b, "b3" * 32, "sign-in", "b4" * 32, "b5" * 32,
+                                                                 t)) is None
+        assert walk("sso_pending_take", lambda: s.sso_pending_take(b, "a3" * 32, t)) is None
+        assert walk("sso_swept", lambda: s.sso_swept(b, t)) == 0
+        assert isinstance(walk("sso_fresh_add", lambda: s.sso_fresh_add(b, digest, "accounts", t, ("b", "x"))),
+                          store.Unknown)
+        assert walk("sso_fresh_spend", lambda: s.sso_fresh_spend(b, digest, "accounts", t)) is False
+        assert s.sso_pending_take(first, "a3" * 32, t)["state"] == "a4" * 32   # the first's own, untouched
+        assert s.sso_fresh_spend(first, digest, "accounts", t) is True
         assert walked == set(WALK)
         assert mine(first) == before

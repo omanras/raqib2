@@ -735,8 +735,8 @@ def test_the_eleventh_form_moved_from_the_tenth_equals_one_made_fresh(url):
     assert "raqib2_read_tokens" in fresh and "raqib2_read_hours" in fresh
     fx.older(url, 10)
     assert "raqib2_read_tokens" not in schema_of(url) and store.form_of(url) == 10
-    assert fx.moved(url) == [(10, 11, None), (11, 12, None)]
-    assert schema_of(url) == fresh and store.form_of(url) == store.VERSION == 12
+    assert fx.moved(url) == [(10, 11, None), (11, 12, None), (12, 13, None)]
+    assert schema_of(url) == fresh and store.form_of(url) == store.VERSION == 13
 
 
 # --- decision 20: README held to the code --------------------------------------------------------------------------

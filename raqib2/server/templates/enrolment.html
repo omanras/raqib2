@@ -26,7 +26,7 @@
 <input type="hidden" name="act" value="make">
 <label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
 <label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.MAKE }}</button>
 </form>
@@ -70,7 +70,7 @@
 {% if windows_way %}<p class="quiet">{{ windows_way }}</p>{% endif %}
 </fieldset>
 <label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.MACHINE_MAKE }}</button>
 </form>

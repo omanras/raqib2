@@ -24,6 +24,63 @@
 <button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
 </form>
 {% endif %}
+<h2 id="sso">{{ w.SSO_TITLE }}</h2>
+<p class="aside">{{ w.SSO_INTRO }}</p>
+<p class="notice alarm">{{ w.SSO_NOT_MEASURED }}</p>
+<dl class="facts sso-now">
+<dt>{{ w.SSO_STATE }}</dt><dd>{% if sso and sso.enabled %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+{% if sso %}
+<dt>{{ w.SSO_ISSUER }}</dt><dd><code>{{ sso.issuer }}</code></dd>
+<dt>{{ w.SSO_CLIENT }}</dt><dd><code>{{ sso.client_id }}</code></dd>
+<dt>{{ w.SSO_SECRET_AT }}</dt><dd class="mono">{{ sso.secret_at }}</dd>
+<dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso.authorization }}</code></dd>
+<dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso.token }}</code></dd>
+<dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso.keys }}</code></dd>
+<dt>{{ w.SSO_CLAIMS }}</dt><dd>{{ w.sso_claims(sso.name_claim, sso.group_claim, sso.scopes) }}</dd>
+<dt>{{ w.SSO_ROLES }}</dt><dd>{% if sso.roles %}{% for value, role in sso.roles %}<span class="role">{{ w.ROLES[role] }}</span> <code>{{ value }}</code>{% if not loop.last %}; {% endif %}{% endfor %}{% else %}{{ w.SSO_ROLES_NONE }}{% endif %}</dd>
+<dt>{{ w.SSO_CONFIRMED }}</dt><dd class="mono">{{ sso.confirmed or w.SSO_NOT_CONFIRMED }}</dd>
+{% if sso.differs %}<dt>{{ w.SSO_DIFFERS }}</dt><dd class="notice alarm">{{ sso.differs }}</dd>{% endif %}
+<dt>{{ w.SSO_BREAK_GLASS }}</dt><dd>{{ sso.break_glass }}</dd>
+{% endif %}
+</dl>
+{% if sso_why %}<p class="notice alarm" role="status">{{ sso_why }}</p>{% endif %}
+{% if sso_found %}
+<p class="notice calm" role="status">{{ w.SSO_FOUND_SAYS }}</p>
+<dl class="facts sso-found">
+<dt>{{ w.SSO_ISSUER }}</dt><dd><code>{{ sso_found.issuer }}</code></dd>
+<dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso_found.authorization }}</code></dd>
+<dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso_found.token }}</code></dd>
+<dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso_found.keys }}</code></dd>
+</dl>
+{% endif %}
+{% if may_sso %}
+<form method="post" action="/settings" class="making">
+<input type="hidden" name="form" value="{{ seat.form }}">
+{% if sso_found %}<input type="hidden" name="confirmed" value="{{ sso_confirm }}">{% endif %}
+<label>{{ w.SSO_ISSUER }} <input name="issuer" value="{{ sso_form.issuer }}" maxlength="1000" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SSO_CLIENT }} <input name="client_id" value="{{ sso_form.client_id }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SSO_SECRET }} <input type="password" name="secret" maxlength="256" autocomplete="new-password"></label>
+<label>{{ w.SSO_TRUST }} <textarea name="trust" rows="3" spellcheck="false">{{ sso_form.trust }}</textarea></label>
+<label>{{ w.SSO_NAME_CLAIM }} <input name="name_claim" value="{{ sso_form.name_claim }}" maxlength="194" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.SSO_GROUP_CLAIM }} <input name="group_claim" value="{{ sso_form.group_claim }}" maxlength="194" autocomplete="off" spellcheck="false"></label>
+<fieldset><legend>{{ w.SSO_SCOPES }}</legend>{{ w.SSO_OPENID }} {% for sc in scopes_ticked %}<label><input type="checkbox" name="scope_{{ sc }}" value="on"{% if sc in sso_form.scopes %} checked{% endif %}> {{ sc }}</label> {% endfor %}<label>{{ w.SSO_SCOPE_MORE }} <input name="scope_more" value="{{ sso_form.scope_more }}" maxlength="64" autocomplete="off"></label></fieldset>
+<label><input type="checkbox" name="enabled" value="on"{% if sso_form.enabled %} checked{% endif %}> {{ w.SSO_ENABLED }}</label>
+<label>{{ w.OWN_PASSWORD }} <input type="password" name="mine" autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }} <input name="code" maxlength="32" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit" name="act" value="sso_discover">{{ w.SSO_DISCOVER }}</button>
+<button type="submit" name="act" value="sso_set">{{ w.SSO_SET }}</button>
+</form>
+{% if sso %}
+<form method="post" action="/settings" class="making">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="sso_roles">
+<label>{{ w.SSO_ROLES_TABLE }} <textarea name="roles" rows="4" spellcheck="false">{{ sso_roles_text }}</textarea></label>
+<label>{{ w.OWN_PASSWORD }} <input type="password" name="mine" autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }} <input name="code" maxlength="32" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.SSO_ROLES_SET }}</button>
+</form>
+{% endif %}
+{% endif %}
 <h2>{{ w.SETTINGS_READ }}</h2>
 <p class="aside">{{ w.SETTINGS_READ_INTRO }} {% if not may_read %}{% if seat.operator %}{{ w.SETTINGS_READ_NO_OPERATOR }}{% else %}{{ w.SETTINGS_READ_NOT_YOURS }}{% endif %}{% endif %}</p>
 {% if read_made %}

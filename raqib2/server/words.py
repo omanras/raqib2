@@ -2841,7 +2841,8 @@ RECORD_OTHER = "other: of no known form"
 RECORD_KINDS = (
     ("signing in and out", ("signed in", "signed out", "a sign-in: ", "first run: ")),
     ("second factors", ("second factor", "a second factor could not be checked")),
-    ("accounts", ("account added: ",)),
+    ("accounts", ("account added: ", "account's sessions ended: ", "account marked break-glass: ",   # ADR-0022
+                  "account no more break-glass: ")),
     ("enrolment and machines", ("enrolment token ", "an enrolment token ", "the endpoint's bundle fetched",
                                 "the Windows endpoint's bundle fetched", "the script of the token ",
                                 "the script for Windows of the token ", "endpoint enrolled: ",
@@ -2863,6 +2864,10 @@ RECORD_KINDS = (
     ("the installation's settings", ("the installation's settings", "a trust kept let go", "ALARM: ")),
     ("reading tokens and their readings", ("made the reading token ", "ended the reading token ",   # ADR-0020
                                            "a reading token ended by its date: ", "the reading token ")),
+    ("single sign-on", ("single sign-on", "a sign-in through the provider refused: ",   # ADR-0022
+                        "an account bound, for good, to its subject at the provider: ",
+                        "a role changed by the provider's claim: ", "no role by the provider's claim: ",
+                        "a fresh sign-in at the provider")),
 )
 RECORD_KIND_NAMES = tuple(name for name, _beginnings in RECORD_KINDS)
 
@@ -3389,3 +3394,311 @@ def record_collection(kind, name, row):
     return "%s %s: %s; %d lines, %d bytes, %d not counted when asked, %d digests after; the fold %s; its proof: %s" % (
         "withdrew" if kind == "collection withdrawn" else "ended", head, row["state"], row["lines"], row["size"],
         row["backlog_lines"], row["digests"], row["fold"] or "none", row["proof"] or "none")
+
+
+# --- ADR-0022: single sign-on by OpenID Connect ----------------------------------------------------------------------
+
+TITLES["sign-in-local"] = "Sign in by password"
+TITLES["sign-in-lead"] = "Sign in"
+TITLES["sign-in-back"] = "Sign in"
+TITLES["sign-in-refused"] = "Sign in"
+CONTINUE = "Continue"
+SIGN_IN_NAME_FIRST = "Your name, as name@suffix: the console tells you next how you sign in"
+SIGN_IN_NAME_FIRST_PLAIN = "Your name: the console tells you next how you sign in"
+SIGN_IN_LOCAL_SAYS = ("Sign in by your password and, where it is on, your code. Where your organisation signs in "
+                      "through its own sign-in service, only its break-glass administrators sign in here.")
+SIGN_IN_LEAD = ("Your organisation signs in through its own provider. You are taken there now; if nothing happens, "
+                "follow the link.")
+SIGN_IN_LEAD_LINK = "Go to your organisation's sign-in"
+SIGN_IN_LEAD_ADDRESS = "Its address:"
+SIGN_IN_BACK = "Your organisation's sign-in vouched for you. Go on to the console."
+SIGN_IN_BACK_LINK = "Go on"
+SIGN_IN_BY_PASSWORD = "Sign in by password instead (break-glass administrators)"
+SSO_ROAD_REFUSED = "That sign-in could not be completed. Begin again from the sign-in page."
+SSO_NO_ROLE = ("Your organisation's sign-in vouched for you; this console gives you no role here; ask its "
+               "administrator.")
+SSO_NO_ACCOUNT = ("Your organisation's sign-in vouched for you; this console holds no account for you; ask its "
+                  "administrator.")
+SSO_KEYS_WAIT = ("Your organisation's sign-in sent a token signed by a key the console does not hold yet, and it "
+                 "fetched the provider's keys a short while ago; try again in five minutes.")
+SSO_NOT_REACHED = "The console could not reach your organisation's sign-in to complete it; try again later."
+SSO_PROVIDER_SAID = {
+    "access_denied": "your organisation's sign-in refused it",
+    "login_required": "your organisation's sign-in asks you to sign in there first",
+    "interaction_required": "your organisation's sign-in asks something of you first",
+    "consent_required": "your organisation's sign-in asks your consent first",
+    "account_selection_required": "your organisation's sign-in asks you to choose an account",
+    "temporarily_unavailable": "your organisation's sign-in is not available now",
+    "server_error": "your organisation's sign-in failed on its side",
+    "invalid_request": "your organisation's sign-in found the request not right",
+    "unauthorized_client": "your organisation's sign-in does not let this console ask",
+    "invalid_scope": "your organisation's sign-in did not take the scopes asked",
+    "unsupported_response_type": "your organisation's sign-in does not offer the code flow",
+    "other": "your organisation's sign-in answered with an error"}
+
+
+def sso_provider_said(word):
+    """Decision 6: the provider's error by its code alone, in the console's fixed words; never its description."""
+    return "The sign-in did not complete: %s." % SSO_PROVIDER_SAID[word]
+
+
+SIGN_OUT_SAYS = ("Signed out of the console. Where you came by your organisation's sign-in, you are still signed in "
+                 "there: signing out of the console does not sign you out of your provider.")
+SSO_FRESH_SAYS = ("You came by your organisation's sign-in: an act that asks your password asks instead that you "
+                  "sign in at your provider again first. Confirm first, then do the act within five minutes; what you "
+                  "typed is not carried across the provider.")
+SSO_FRESH_LINK = "Confirm at your organisation's sign-in"
+SSO_FRESH_DONE = "Confirmed at your organisation's sign-in: the act may be done once within five minutes."
+SSO_FRESH_NEEDED = ("This act asks that you confirm at your organisation's sign-in first (the link above), then do it "
+                    "within five minutes; nothing was changed.")
+SSO_FRESH_OLD = ("Your organisation's sign-in did not ask you to sign in again (it sent no time of sign-in, or an "
+                 "older one): the act is refused; a break-glass administrator can do it.")
+SSO_ISSUER_WRONG = "The issuer: an https address with no query, user or fragment."
+SSO_CLIENT_WRONG = "The client id: printable characters, no space, at most 200."
+SSO_SECRET_WRONG = "The client secret: printable characters, no space, 8 to 256 (it is never shown back)."
+SSO_CLAIM_WRONG = "A claim: a name, or a path of at most three plain parts joined by dots."
+SSO_SCOPE_WRONG = "The scope more: one word of plain characters, not openid, profile, email or offline_access."
+SSO_ROLES_WRONG = ("The role table: one row a line - the role (administrator, analyst or auditor), a space, then the "
+                   "value, each value once, at most 100 rows.")
+SSO_ADDRESS_WRONG = "an address that is not https, or not of plain characters"
+SSO_FOUND_ISSUER = "The discovery document's issuer is not the issuer set, byte for byte: refused."
+SSO_FOUND_ALGORITHMS = "The provider offers neither RS256 nor ES256 for its ID tokens: refused."
+SSO_FOUND_PKCE = "The provider does not offer PKCE with S256: refused."
+SSO_FOUND_AUTH = "The provider offers neither client_secret_basic nor client_secret_post: refused."
+
+
+def sso_found_missing(name):
+    return "The discovery document names no %s: refused." % name
+
+
+def sso_found_wrong(name):
+    return "The discovery document's %s is not an https address of plain characters: refused." % name
+
+
+SSO_CALL_SAID = {"no connection": "no connection", "TLS not trusted": "TLS not trusted", "timed out": "timed out",
+                 "not JSON": "not JSON", "too large": "too large", "refused by status": "refused by status",
+                 "address refused": "the address refused", "busy": "too many calls at once; try again"}
+
+
+def sso_call_failed(kind, status=None, said=None):
+    """Decision 7: a call of the road failed - its kind from the fixed list, the status number with it; an address
+    refused by the rule's own words."""
+    text = SSO_CALL_SAID[kind]
+    if status is not None:
+        text += " (%d)" % status
+    if said:
+        text += ": " + said
+    return "The call to the provider failed: %s." % text
+
+
+FINDING_KINDS["sign-in provider changed"] = "the organisation's sign-in provider: turned on, or changed"   # ADR-0022
+FINDING_KINDS["signed in without the provider"] = "a break-glass sign-in while single sign-on is on"
+FINDING_KINDS["provider's sign-in refused"] = "a sign-in by the organisation's provider refused, as an alarm"
+
+
+SIGN_OUT_NOTE = ("Signing out of the console does not sign you out of your organisation's own sign-in, where you came "
+                 "by it: sign out there too.")
+SIGN_IN_AGAIN = "Back to the sign-in page"
+SSO_WHO = "the organisation's sign-in"   # who a record line of the road says, before an account is known
+SSO_TITLE = "Single sign-on"
+SSO_INTRO = ("Your organisation's own OpenID Connect provider, so that its people sign in through it (the code flow "
+             "with PKCE; the console a confidential client). An account is made first on the Accounts page, marked "
+             "to come by the provider; while it is on, only break-glass administrators sign in by password. Each "
+             "change is a guarded act and a line of the record; turning it on and a change of its issuer are also a "
+             "finding with an alarm, which leaves by the output.")
+SSO_NOT_MEASURED = ("Not measured: no real provider (Microsoft Entra ID, Okta, Keycloak, Google, AD FS, Auth0 or any "
+                    "other) and no real browser has been measured with this console; what was measured is a stand-in "
+                    "provider of the tests' own on the loopback. Most likely to differ: the shape of the groups claim, "
+                    "whether a fresh sign-in is honoured, when keys turn over, clock skew, whether iss is sent back, "
+                    "and trailing slashes in an issuer.")
+SSO_STATE = "Single sign-on"
+SSO_ISSUER = "Issuer"
+SSO_CLIENT = "Client id"
+SSO_SECRET = "Client secret (asked again at a change of the issuer, the trust or an address; never shown)"
+SSO_SECRET_AT = "Client secret set"
+SSO_AUTHORIZATION = "Authorization address"
+SSO_TOKEN = "Token address"
+SSO_KEYS = "Keys address"
+SSO_CLAIMS = "Claims and scopes"
+SSO_ROLES = "Role table"
+SSO_ROLES_NONE = "none: every account keeps the role its administrator gave it"
+SSO_CONFIRMED = "Addresses confirmed"
+SSO_NOT_CONFIRMED = "not yet (to be confirmed anew)"
+SSO_DIFFERS = "The provider's addresses changed"
+SSO_BREAK_GLASS = "Break-glass administrators"
+SSO_TRUST = "Trust (empty: the system's store; or your authority's certificates, PEM)"
+SSO_NAME_CLAIM = "The claim that names a person"
+SSO_GROUP_CLAIM = "The claim that carries roles (empty: none)"
+SSO_SCOPES = "Scopes"
+SSO_SCOPE_MORE = "one more"
+SSO_ENABLED = "On"
+SSO_DISCOVER = "Fetch the provider's addresses"
+SSO_SET = "Set"
+SSO_ROLES_TABLE = "Role table: one row a line - the role, a space, the value (compared exactly)"
+SSO_ROLES_SET = "Set the role table"
+SSO_FOUND_SAYS = ("The provider's discovery document names these addresses. Read them; Set below, with the client "
+                  "secret, keeps them as confirmed by you - the document itself is not kept.")
+SSO_PRIVATE_ALLOWED = "Its sign-in provider at a private network's address"
+SSO_NO_KEY = ("The console was started without the server's key (raqib2 server run --factor-key FILE): the client "
+              "secret cannot be sealed, so single sign-on cannot be set here.")
+SSO_NO_ORIGIN = ("The console has no https address of its own (--origin, or the installation's address): the "
+                 "provider's return could not be named, so single sign-on cannot be turned on here.")
+SSO_SECRET_AGAIN = ("Enter the client secret again: a change of the issuer, the trust or an address the console "
+                    "calls sends the secret only where it was entered for; nothing was changed.")
+SSO_BREAK_GLASS_NEEDED = ("Single sign-on is on only with at least one break-glass administrator (a password and a "
+                          "confirmed second factor, marked on the Accounts page); nothing was changed.")
+SSO_DISCOVER_FIRST = ("Fetch the provider's addresses first, read them, then Set with them: nothing was changed.")
+SSO_CONFIRM_STALE = ("The addresses shown are older than fifteen minutes, or were set already: fetch them again; "
+                     "nothing was changed.")
+SSO_FETCHES_SPENT = "Ten fetches of the provider's addresses an hour: try again later; nothing was fetched."
+SSO_OFF_BY_GLASS = ("Single sign-on is turned off by a break-glass administrator (or an operator entered as an "
+                    "administrator), who signs in by password; nothing was changed.")
+SSO_SET_DONE = "Single sign-on is set, and the act is in the record."
+SSO_ROLES_DONE = "The role table is set, and the act is in the record."
+SSO_PRIVATE_SET = "The setting of a private network's address for the sign-in provider is made, in both records."
+SSO_SECRET_NEEDED = "Single sign-on is first set with its client secret; nothing was changed."
+
+
+def sso_claims(name_claim, group_claim, scopes):
+    return "a person named by %s; roles from %s; scopes %s" % (name_claim, group_claim or "no claim", scopes)
+
+
+def sso_found_record(issuer, found):
+    return ("single sign-on: the discovery document of %s fetched; it names the authorization address %s, the token "
+            "address %s and the keys address %s" % (issuer, found["authorization"], found["token"], found["keys"]))
+
+
+def sso_fetch_failed_record(issuer, said):
+    return "single sign-on: the discovery document of %s not taken: %s" % (issuer, said)
+
+
+def record_sso(changes):
+    """Decision 2: a change of the setting, one line of the record - never the secret."""
+    return "single sign-on set: " + "; ".join(changes)
+
+
+def sso_alarm(turned_on, before, issuer):
+    """Decision 2: turning on and a change of the issuer - the finding's words (T-7)."""
+    said = []
+    if turned_on:
+        said.append("single sign-on turned on, its issuer %s" % issuer)
+    if before is not None:
+        said.append("the sign-in provider's issuer changed from %s to %s" % (before, issuer))
+    return "; ".join(said)
+
+
+def sso_differs(changes):
+    """Decision 4: what the timer's daily fetch found changed, not taken."""
+    return ("the provider's discovery document names other addresses than those confirmed (%s): not taken; the "
+            "confirmed ones serve on until an administrator confirms anew, with the secret" % "; ".join(changes))
+
+
+SSO_REFUSED_SAID = {"form": "the token's form", "algorithm": "the token's algorithm", "header": "the token's header",
+                    "key id": "the token names no key", "key unknown": "the token's key is not held",
+                    "key": "the provider's key", "signature": "the token's signature", "issuer": "the token's issuer",
+                    "audience": "the token's audience", "party": "the token's authorized party",
+                    "expired": "the token ended", "not yet": "the token not yet good",
+                    "issued": "the token's time of issue", "nonce": "the token's nonce", "subject": "the token's sub",
+                    "auth time": "the token's time of sign-in", "state": "the return's state",
+                    "iss": "the return's iss", "code": "the return's code", "no account": "no account for that name",
+                    "no role": "no role matched", "moved": "the roles claim sent elsewhere",
+                    "bound elsewhere": "the name of an account bound to another sub",
+                    "fresh": "a fresh sign-in not honoured", "unsealed": "the secret not opened by the server's key",
+                    "not reached": "the provider not reached"}
+
+
+def record_sso_refused(kind, detail=None):
+    """Decision 9: a refusal of the road, by its kind - never the token, the code, the state or a description."""
+    return "a sign-in through the provider refused: %s%s" % (SSO_REFUSED_SAID[kind], ": " + detail if detail else "")
+
+
+def record_sso_signed_in(provider_name):
+    return "signed in through the provider, as %s" % provider_name
+
+
+def record_sso_bound(name, iss):
+    return "an account bound, for good, to its subject at the provider: %s, at %s" % (name, iss)
+
+
+def record_role_changed(name, before, role):
+    return "a role changed by the provider's claim: %s, %s to %s" % (name, before, role)
+
+
+def record_no_role(name, moved):
+    return "no role by the provider's claim: %s - the provider vouched for it and %s; its sessions ended" % (
+        name, "the roles claim was sent elsewhere" if moved else "no row of the role table matched")
+
+
+def sso_local_alarm(name):
+    return ("a sign-in: the break-glass administrator %s gave its password while single sign-on is on (its code is "
+            "asked next)" % name)
+
+
+def record_local_refused(name):
+    return "a sign-in: the password of %s refused - single sign-on is on and the account is not break-glass" % name
+
+
+def sso_bound_elsewhere(name):
+    return ("a sign-in through the provider named the account %s, which is bound to another subject: refused (a name "
+            "reassigned at the provider never inherits an account)" % name)
+
+
+def record_fresh(act):
+    return "a fresh sign-in at the provider, for one act on the page %s, within five minutes" % act
+
+
+def record_sessions_ended(name):
+    return "account's sessions ended: %s" % name
+
+
+def record_way(name, way):
+    return "account %s: %s" % ("marked break-glass" if way == "break-glass" else "no more break-glass", name)
+
+
+def record_provider_account(name, role, provider_name):
+    return "account added: %s, %s, coming by the provider as %s" % (name, role, provider_name)
+
+
+def record_sso_private(allowed, operator):
+    return "the provider's operator %s %s a private network's address for this organisation's sign-in provider" % (
+        operator, "allowed" if allowed else "refused")
+
+
+def record_sso_private_customer(name, allowed):
+    return "a private network's address for %s's sign-in provider %s" % (name, "allowed" if allowed else "refused")
+
+
+ACCOUNT_WAY = "Signs in"
+WAYS_SAID = {"local": "by password", "break-glass": "by password: break-glass", "provider": "by the provider"}
+
+
+def way_said(way, provider_name=None, bound=None):
+    if way != "provider":
+        return WAYS_SAID[way or "local"]
+    return "%s as %s%s" % (WAYS_SAID["provider"], provider_name, "" if bound else " (not yet bound)")
+
+
+END_SESSIONS = "End its sessions"
+SESSIONS_ENDED = "Its sessions are ended, and the act is in the record."
+ADD_PROVIDER_ACCOUNT = "Add an account that comes by the provider"
+ADD_PROVIDER_SAYS = ("The provider's name for the person is the value of the name claim (it may hold @). At its first "
+                     "sign-in the account is bound to the provider's subject for good; no password opens it.")
+PROVIDER_NAME = "The provider's name for the person"
+ACCOUNT_PROVIDER_ADDED = "The account is added; it signs in through the provider."
+ACCOUNT_PROVIDER_HELD = "An account of that name, or of that provider's name, is held already; nothing was changed."
+BREAK_GLASS_MARK = "Break-glass"
+BREAK_GLASS_SAYS = ("A break-glass account is an administrator with a password and a confirmed second factor: the way "
+                    "in without the provider, at most three. Each of its sign-ins while single sign-on is on is an "
+                    "alarm.")
+BREAK_GLASS_ON = "Break-glass"
+BREAK_GLASS_SET = "Set"
+BREAK_GLASS_DONE = "The mark is set, and the act is in the record."
+BREAK_GLASS_REFUSED = ("Refused: a break-glass account is an administrator with a confirmed second factor, at most "
+                       "three, and while single sign-on is on the last is kept; nothing was changed.")
+LOG_SSO_DAILY = "single sign-on: the daily fetch of a provider's addresses: a fault of the kind %s; tried again tomorrow"
+
+
+def sso_roles_said(rows):
+    """Decision 13: the role table set, as the record says it."""
+    return "the role table: %s" % ("; ".join("%s %s" % (role, value) for value, role in rows) or "no row")
+SSO_OPENID = "openid (always)"

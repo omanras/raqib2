@@ -321,7 +321,7 @@ def test_e4_the_schema_moves_from_4_to_5_without_loss(url, tmp_path):
         store.open_source(url)
     fx.moved(url)   # ADR-0017 A-1: the one road
     with store.open(url) as s:
-        assert s.version == store.VERSION == 12 and "raqib2_places_said" in fx.held_tables(url)
+        assert s.version == store.VERSION == 13 and "raqib2_places_said" in fx.held_tables(url)
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         assert s.policy_states(a["tenant"], [a["endpoint"]])[a["endpoint"]] == state and state["places"] is None
 

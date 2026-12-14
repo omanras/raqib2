@@ -83,9 +83,8 @@ def first_run(c, code, name="alpha-admin", password=PASSWORD, again=None):
 
 
 def sign_in(c, organisation, name, password=PASSWORD, headers=None):
-    page = c.get("/sign-in")
-    return c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % (name, store.suffix_of(organisation)),
-                                    "password": password}, headers=headers)
+    """ADR-0022 decision 5: the name first, then the password page (fx.signed_in)."""
+    return fx.signed_in(c, "%s@%s" % (name, store.suffix_of(organisation)), password, headers=headers)
 
 
 def add_account(s, tenant, name, role, who="provider"):
@@ -326,8 +325,10 @@ def test_with_no_session_every_page_leads_to_sign_in(alpha):
     assert c.post("/sign-out", data={}).headers["location"] == "/sign-in"
     page = c.get("/sign-in")
     assert page.status_code == 200 and 'name="organisation"' not in page.text   # ADR-0008: nothing else asked
+    assert 'name="name"' in page.text and 'name="password"' not in page.text   # ADR-0022 decision 5: the name first
+    local = c.get("/sign-in/local")   # and the password page, the same in every installation
     for name in ('name="name"', 'name="password"'):
-        assert name in page.text
+        assert name in local.text
 
 
 def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_cost(alpha, monkeypatch):
@@ -349,7 +350,8 @@ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_c
         seen.append(list(calls))
     assert {a.status_code for a in answers} == {403}
     assert {NOTICE.search(a.text).group(1) for a in answers} == {words.SIGN_IN_REFUSED}
-    assert seen[0] == seen[1] == seen[2] and seen[0][1:4] == ["tenant_signing", "attempt", "account"]   # A-3
+    # A-3; ADR-0022 decision 5: the name-first page and Continue (each reads the suffix alone) come before them
+    assert seen[0] == seen[1] == seen[2] and seen[0][3:6] == ["tenant_signing", "attempt", "account"]
     assert kinds == [alpha["store"].account(alpha["tenant"], "alpha-admin")["kdf"], web.kdf(), web.kdf()]
 
 
@@ -400,10 +402,10 @@ def test_the_cookies_are_sent_only_here_over_this_scheme_and_hidden_from_scripts
     behind = web.app(s, origin="https://console.example")   # the app sees plain http, as behind a proxy
     for origin, want in ((HTTP, 403), ("https://console.example", 303)):
         c = client(behind)
-        page = c.get("/sign-in")
+        page = c.get("/sign-in/local")
         form_cookie = [v for k, v in page.headers.multi_items() if k == "set-cookie" and "raqib2_form=" in v][0]
         assert form_cookie.startswith("__Host-raqib2_form=") and "Secure" in form_cookie
-        got = c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
+        got = c.post("/sign-in/local", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
                      headers={"origin": origin, "cookie": form_cookie.split(";")[0]})
         assert got.status_code == want, origin   # behind a proxy, the origin is the proxy's
     cookie = [v for k, v in got.headers.multi_items() if k == "set-cookie" and "raqib2_session=" in v][0]
@@ -480,10 +482,11 @@ def test_a_changing_request_is_refused_without_its_value_or_from_another_site(al
                   headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert s.account(tenant, "alpha-analyst") is None
     fresh = client(alpha["app"])
-    page = fresh.get("/sign-in")
-    assert fresh.post("/sign-in", data={"name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")),
-                                        "password": PASSWORD}).status_code == 403
-    assert fresh.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
+    page = fresh.get("/sign-in/local")
+    assert fresh.post("/sign-in/local", data={"name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")),
+                                              "password": PASSWORD}).status_code == 403
+    assert fresh.post("/sign-in", data={"name": "alpha-admin"}).status_code == 403   # ADR-0022: Continue too
+    assert fresh.post("/sign-in/local", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
                       headers={"origin": "https://elsewhere.example"}).status_code == 403
 
 
@@ -720,24 +723,24 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     assert calls and {owner for _f, owner, _m, _a in calls} == {"self.store"}
     may = {   # ADR-0008 A-9: each of the installation's methods, held to the functions that may call it
         "tenant_signing": {"sign_in", "plain", "whose", "installation_line", "installation_alarm",   # ADR-0013
-                           "endpoints_counted"},
+                           "endpoints_counted", "sign_in_local", "oidc_start"},   # ADR-0022: the name first
         "first_run_open": {"first_run_page", "first_run"},
         "first_run_take": {"first_run_page"}, "attempt": {"counted"},
-        "attempt_passed": {"first_run_page", "sign_in", "sign_in_code", "guarded"},
-        "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line",
+        "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed"},
+        "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line", "sso_private_ok",
                      "installation_alarm", "endpoints_counted"},   # ADR-0013 decision 1: whose the settings are
         "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
-        "operator": {"sign_in", "own", "provider_page", "keys_unopened"},
+        "operator": {"sign_in_local", "own", "provider_page", "keys_unopened"},
         "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
         "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
         "operator_entries": {"provider_page"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
-        "operator_session_add": {"sign_in"}, "operator_session": {"bind"},
+        "operator_session_add": {"sign_in_local"}, "operator_session": {"bind"},
         "operator_session_used": {"bind", "sign_in_code"}, "operator_session_end": set(),
         "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
-        "installation_record_add": {"first_run_page", "sign_in", "sign_in_code", "sign_out", "second_factor",
+        "installation_record_add": {"first_run_page", "sign_in_local", "sign_in_code", "sign_out", "second_factor",
                                     "provider_page", "say_unopened", "installation_line", "installation_alarm"},
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
         # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
@@ -753,14 +756,23 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
             assert function in may.get(method, ()), (function, method)
         elif function in ("bind", "leave"):
             assert first == "tenant", (function, method)
-        elif function == "sign_in":
-            assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant")}, (
-                method, first)
+        elif function == "sign_in":   # ADR-0022 decision 5: Continue reads the suffix's tenant and its setting alone
+            assert (method, first) == ("sso_lead", "tenant"), (method, first)
+        elif function == "sign_in_local":
+            assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant"),
+                                       ("sso_lead", "tenant"), ("account_way", "tenant"),   # ADR-0022 decision 11
+                                       ("console_finding", "tenant")}, (method, first)
+        elif function in ("oidc_start", "oidc_back", "oidc_refuse", "oidc_fresh", "oidc_signed", "sso_tick",
+                          "sso_daily_fetch", "sso_private_ok"):
+            # ADR-0022 decision 19: the start's tenant, read from its suffix (or the session's); the return's, from
+            # the binding cookie its start set; the timer's, its own walk's - each read under its tenant first
+            assert first == "tenant", (function, method, first)
         elif function == "keys_unopened":   # C-1: at the start, each customer through its own calls
             assert first == "customer", (function, method, first)
         elif function == "provider_page" and first == "customer":   # ADR-0008 decision 4: each customer's own calls
             assert method in {"tenant", "record_add", "alarms", "open_alarms", "customer_code", "customer_code_make",
-                              "customer_code_withdraw", "output_private", "output_private_set"}, (function, method)
+                              "customer_code_withdraw", "output_private", "output_private_set",
+                              "sso_private", "sso_private_set"}, (function, method)   # ADR-0022 decision 7
         elif function == "output_private_ok":   # ADR-0011 A-4: the tenant its caller names (the page: seat.tenant;
             assert (method, first) == ("output_private", "tenant"), (function, method)   # the timer: its own walk's)
         elif function in ("installation_line", "installation_alarm", "endpoints_counted"):   # ADR-0013: the one

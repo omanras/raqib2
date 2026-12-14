@@ -2,8 +2,9 @@
 {% block body %}
 <form method="post" action="/sign-in" class="stack">
 <input type="hidden" name="form" value="{{ form }}">
-<label>{% if plain %}{{ w.SIGN_IN_NAME_PLAIN }}{% else %}{{ w.SIGN_IN_NAME }}{% endif %}<input name="name" required maxlength="264" autocomplete="username" spellcheck="false" autocapitalize="none"></label>
-<label>{{ w.PASSWORD }}<input type="password" name="password" required autocomplete="current-password"></label>
-<button type="submit">{{ w.SIGN_IN }}</button>
+<label>{% if plain %}{{ w.SIGN_IN_NAME_FIRST_PLAIN }}{% else %}{{ w.SIGN_IN_NAME_FIRST }}{% endif %}<input name="name" required maxlength="264" autocomplete="username" spellcheck="false" autocapitalize="none"></label>
+<button type="submit">{{ w.CONTINUE }}</button>
 </form>
+<p class="aside"><a href="/sign-in/local">{{ w.SIGN_IN_BY_PASSWORD }}</a></p>
+<p class="aside">{{ w.SIGN_OUT_NOTE }}</p>
 {% endblock %}

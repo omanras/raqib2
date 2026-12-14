@@ -866,8 +866,8 @@ def made_store(url, monkeypatch):
 def signed_in(port, authority):
     trusted = ssl.create_default_context(cadata=authority.pem().decode("ascii"))
     c = httpx.Client(base_url="https://127.0.0.1:%d" % port, verify=trusted, timeout=30)
-    page = c.get("/sign-in")
-    got = c.post("/sign-in", data={"form": form_of(page), "name": "alpha-admin", "password": PASSWORD})
+    page = c.get("/sign-in/local")   # ADR-0022: the password page, the same in every installation
+    got = c.post("/sign-in/local", data={"form": form_of(page), "name": "alpha-admin", "password": PASSWORD})
     assert got.status_code == 303, got.text[:300]
     return c
 

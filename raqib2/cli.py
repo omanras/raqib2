@@ -523,8 +523,13 @@ def _own_command(s, store, web, args, command, at):
             print("raqib2 %s: refused: only the one administrator of an installation with no provider; another "
                   "administrator resets it on the Accounts page" % command, file=sys.stderr)
             return 2
-        s.factor_off(tenant, name, at, (words.SERVER_COMMAND, words.record_server_command(words.record_factor_reset(
-            name, words.SERVER_COMMAND))))
+        try:
+            s.factor_off(tenant, name, at, (words.SERVER_COMMAND, words.record_server_command(
+                words.record_factor_reset(name, words.SERVER_COMMAND))))
+        except store.BreakGlass:   # ADR-0022 decision 11: never the last way in, by any act
+            print("raqib2 %s: refused: the organisation's single sign-on is on and this is its last break-glass "
+                  "administrator; nothing was changed" % command, file=sys.stderr)
+            return 2
     print("raqib2 %s: the second factor is reset, and the act is in the record as the server's command" % command)
     return 0
 

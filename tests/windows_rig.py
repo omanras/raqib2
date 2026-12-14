@@ -1312,9 +1312,9 @@ def endpoint_page(s, tenant, name, password):
         return None, "no administrator's password: the page is not read"
     try:
         c = TestClient(web.app(s), base_url="http://console.example", follow_redirects=False)
-        page = c.get("/sign-in")
+        page = c.get("/sign-in/local")   # ADR-0022: the password page, the same in every installation
         form = re.search(r'name="form" value="([^"]+)"', page.text).group(1)
-        got = c.post("/sign-in", data={"form": form, "name": "rig-admin@%s" % store.suffix_of(ORGANISATION),
+        got = c.post("/sign-in/local", data={"form": form, "name": "rig-admin@%s" % store.suffix_of(ORGANISATION),
                                        "password": password})
         if got.status_code != 303:
             return None, "the sign-in answered %d" % got.status_code

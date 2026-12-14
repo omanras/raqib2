@@ -1,0 +1,5 @@
+{% extends "door.html" %}
+{% block head %}{% if next %}<meta http-equiv="refresh" content="0; url={{ next }}">{% endif %}{% endblock %}
+{% block body %}
+{% if next %}<p><a href="{{ next }}">{{ w.SIGN_IN_BACK_LINK }}</a></p>{% else %}<p><a href="/sign-in">{{ w.SIGN_IN_AGAIN }}</a></p>{% endif %}
+{% endblock %}

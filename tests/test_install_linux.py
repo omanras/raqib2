@@ -1739,7 +1739,7 @@ def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_pu
     said = again.stdout + again.stderr
     assert again.returncode == 0, said
     for words in ("the store's form: read by this number's code before anything is replaced",
-                  "holds a store of the form 7, older than this number's (12)",
+                  "holds a store of the form 7, older than this number's (13)",
                   "The move cannot be undone: raqib2 of the number before will not open the store again",
                   "the form 7 to 8: the tables of cases, their items, notes and acts (ADR-0017)",
                   "the form 8 to 9: the indexes of the reports by time, and the tables of each organisation's own "
@@ -1748,7 +1748,8 @@ def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_pu
                   "record's mark",   # ADR-0019 decision 11
                   "the form 10 to 11: the tables of the reading tokens and their hours' counts",   # ADR-0020
                   "the form 11 to 12: the tables of collections and their lines",   # ADR-0021
-                  "holds a store of this number's form (12): the console may start",
+                  "the form 12 to 13: the tables of single sign-on",   # ADR-0022
+                  "holds a store of this number's form (13): the console may start",
                   "raqib2 server init: the store is made already"):
         assert words in said, words
     assert said.index("read by this number's code") < said.index("installed from the bundle alone") < said.index(

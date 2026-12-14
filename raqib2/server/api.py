@@ -918,6 +918,12 @@ class Timer:
                     written += done
                     if done < store.BATCH:
                         break
+                if self.console is not None:
+                    try:   # ADR-0022 decisions 4, 19: starts and marks swept; a provider's discovery once a day
+                        self.console.sso_tick(tenant, at)
+                    except Exception as exc:
+                        self.faults += 1
+                        LOG.error(words.LOG_TIMER, type(exc).__name__)
                 try:   # ADR-0021 decision 5: collections past their end, ended as not answered; A-9, A-12
                     self.store.collections_due(tenant, at, words.record_collection)
                 except store.StoreError as exc:

@@ -137,7 +137,7 @@ from starlette.routing import Route
 from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library's authenticated encryption
 
 from raqib2 import agent
-from raqib2.server import case, installation, machine, output, policy, reading, report, store, words
+from raqib2.server import case, installation, machine, output, policy, reading, report, sso, store, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -199,7 +199,10 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        "read_make": ("administrator",), "read_end": ("administrator",),
        # ADR-0021 decisions 3, 4: a collection asked (a guarded act) and withdrawn - an organisation's administrator's
        # (an operator only while entered as one); an analyst and an auditor read what it gave on the case's page
-       "collect_ask": ("administrator",), "collect_withdraw": ("administrator",)}
+       "collect_ask": ("administrator",), "collect_withdraw": ("administrator",),
+       # ADR-0022 decision 2: the organisation's single sign-on - its administrator's (an operator only while entered
+       # as its administrator); an analyst and an auditor read whether it is on
+       "sso_set": ("administrator",)}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -219,7 +222,8 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/installation",   # ADR-0013
          "/timeline", "/search",   # ADR-0016
          "/cases", "/case", "/case/add", "/case/export",   # ADR-0017
-         "/reports", "/reports/file", "/provider/reports", "/provider/reports/file") + tuple(   # ADR-0018
+         "/reports", "/reports/file", "/provider/reports", "/provider/reports/file",   # ADR-0018
+         "/sign-in/local", "/sign-in/oidc/start", "/sign-in/oidc/back") + tuple(   # ADR-0022: logged by path alone
     "/api/read/v1/" + kind for kind in store.READ_KINDS)   # ADR-0020: a list's address (reading.PREFIX; one thing's
 #                                                             is logged as a path the console does not serve)
 HEADERS = (
@@ -247,6 +251,25 @@ PROVIDER_PAGE = 50               # the customers one page of /provider shows: ea
 ENTER_ROLES = ("auditor", "administrator")
 CODE = re.compile(r"[0-9]{6}\Z")
 SPARE = re.compile(r"[0-9a-f]{16}\Z")
+# ADR-0022: single sign-on - the binding cookie of the road there and back (decision 6), a session by the provider's
+# bound (decision 14), the secret's owner beside its tenant (decision 3), and the guarded acts' marks (decision 15)
+BINDING_COOKIE, BINDING_PATH, BINDING_SECONDS = "__Secure-raqib2_oidc", "/sign-in/oidc", 10 * 60
+BACK_PATH = "/sign-in/oidc/back"
+SSO_SESSION_MOST = 8 * 3600      # decision 14: a session that came by the provider ends eight hours after it began
+SSO_OWNER = "@sso"               # decision 3: a sealed secret's owner beside its tenant - a name no account can have
+SSO_COUNTED = "@sso"             # decision 19: the name a return that signed in passes the source's count under
+STATE_MOST = 512                 # the characters of a state read at all
+# decision 15: the act a fresh mark is for, by the page that does it (the fixed list of guarded acts' pages), and
+# the page a mark leads back to
+FRESH_ACTS = {"/accounts": "accounts", "/case": "case", "/case/export": "case", "/endpoint": "endpoint",
+              "/enrolment": "enrolment", "/group": "group", "/groups": "group", "/installation": "installation",
+              "/output": "output", "/second-factor": "second-factor", "/settings": "settings"}
+FRESH_PAGES = {"accounts": "/accounts", "case": "/cases", "endpoint": "/fleet", "enrolment": "/enrolment",
+               "group": "/groups", "installation": "/installation", "output": "/output",
+               "second-factor": "/second-factor", "settings": "/settings"}
+FRESH_OF_PLACE = {"accounts": "accounts", "case": "case", "cases": "case", "endpoint": "endpoint",
+                  "enrolment": "enrolment", "group": "group", "groups": "group", "installation": "installation",
+                  "output": "output", "second-factor": "second-factor", "settings": "settings"}
 
 
 def totp(key, step):
@@ -516,11 +539,12 @@ class Seat:
     its role, its session's value against forged posts, and its session's digest."""
 
     def __init__(self, tenant, organisation, account, role, form, digest, operator=None, factor=False,
-                 required=False, suffix=None):
+                 required=False, suffix=None, provider=False):
         self.tenant, self.organisation, self.account, self.role = tenant, organisation, account, role
         self.form, self.digest = form, digest
         self.operator = operator   # ADR-0008: the provider's operator's own name; None for an account
         self.factor, self.required, self.suffix = factor, required, suffix
+        self.provider = provider   # ADR-0022: an account that comes by the organisation's provider (decision 15)
 
 
 # --- the console -------------------------------------------------------------------------------------------------
@@ -572,6 +596,8 @@ class Console:
         self.timer = None   # A-6: the server's timer, made and started by the app's own start
         self.outputs = output.Outputs(s, self.output_token, lambda: now(),   # ADR-0011: the timer's sending
                                       private_ok=self.output_private_ok)
+        self.sso_road = sso.Road()   # ADR-0022 decision 7: the calls to organisations' providers, and their keys
+        self.sso_daily, self.sso_daily_lock = {}, threading.Lock()   # decision 4: the daily fetch, per organisation
         self.reading = None   # ADR-0020: the reading API (reading.Reading), made by app()
         # ADR-0012 decision 4, A-1: the engine's judging of a policy - a child process, one at a time, bounded; a
         # folder of its act not removed is said in the log (A-5)
@@ -587,6 +613,9 @@ class Console:
                 Route("/first-run", self.route(self.first_run_page), methods=["GET", "POST"]),
                 Route("/sign-in", self.route(self.sign_in), methods=["GET", "POST"]),
                 Route("/sign-in/code", self.route(self.sign_in_code), methods=["GET", "POST"]),
+                Route("/sign-in/local", self.route(self.sign_in_local), methods=["GET", "POST"]),   # ADR-0022
+                Route("/sign-in/oidc/start", self.route(self.oidc_start), methods=["GET"]),
+                Route(BACK_PATH, self.route(self.oidc_back), methods=["GET"]),
                 Route("/second-factor", self.route(self.second_factor, seated="factor"), methods=["GET", "POST"]),
                 Route("/provider", self.route(self.provider_page, seated="provider"), methods=["GET", "POST"]),
                 Route("/provider/record", self.route(self.provider_record, seated="provider"), methods=["GET"]),
@@ -699,8 +728,9 @@ class Console:
             tenant = row["tenant"]   # the customer entered, or None
         at = now()
         t = seconds(at)
+        most = SSO_SESSION_MOST if not operator and row["way"] == "provider" else SESSION_MOST   # ADR-0022 dec. 14
         lapsed = (t - seconds(row["made"]) > CODE_MOST if pending else
-                  t - seconds(row["used"]) > SESSION_IDLE or t - seconds(row["made"]) > SESSION_MOST)
+                  t - seconds(row["used"]) > SESSION_IDLE or t - seconds(row["made"]) > most)
         if lapsed and not touch:
             return None
         if lapsed:
@@ -725,8 +755,10 @@ class Console:
             return Seat(tenant, held["name"] if held else None, words.operator_who(row["operator"]), row["role"],
                         row["form"], digest, operator=row["operator"], factor=row["factor"], required=True,
                         suffix=held["suffix"] if held else None)
+        by_provider = row["way"] == "provider"   # ADR-0022 decision 16: an administrator by the provider, always
         return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest, factor=row["factor"],
-                    required=bool(held["factor"]), suffix=held["suffix"])
+                    required=bool(held["factor"]) or (by_provider and row["role"] == "administrator"),
+                    suffix=held["suffix"], provider=by_provider)
 
     def leave(self, digest, operator, at, lapsed=False, end=False, still=True):
         """ADR-0008 C-2: an operator's session leaves the customer it is in - read as the binding is in one write of
@@ -883,6 +915,7 @@ class Console:
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
+        values.setdefault("fresh", FRESH_OF_PLACE.get(place))   # ADR-0022 decision 15: the page's guarded acts' mark
         return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
 
     def door(self, request, name, place, status=200, **values):
@@ -892,7 +925,7 @@ class Console:
         value = value if TOKEN.match(value) else secrets.token_urlsafe(FORM_BYTES)
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
-        if name == "sign_in.html":
+        if name in ("sign_in.html", "sign_in_local.html"):
             values.setdefault("plain", self.plain())   # A-6: a suffix spoken of only where there is one to speak of
         response = self.render(name, status, form=value, title=words.TITLES[place], **values)
         self.set_cookie(request, response, FORM_COOKIE, value)
@@ -978,14 +1011,39 @@ class Console:
         return self.door(request, "sign_in.html", "sign-in", message=words.first_run_done(signs))
 
     def sign_in(self, request, form):
-        """ADR-0008 decisions 1 and 2: name@suffix, or the bare name where one organisation is alone, and the
-        password; nothing else. A suffix not known, a name not known and a password not right: one answer, by the
-        same calls - tenant_signing, attempt, then account (operator, for the provider's suffix) - and one digest.
-        A-3: counted under the tenant's own id (or the provider) and the name, whichever way the name was typed."""
+        """ADR-0022 decision 5: the name first, in every installation, so that the page's shape says nothing of any
+        organisation's setting. Continue reads the suffix alone (tenant_signing) and whether that organisation's
+        single sign-on is on (sso_lead) - the same two reads whatever is found, and no account. Where it is on (and the
+        console has its https address), the person is led to its provider by a page of the console's own; otherwise
+        - a suffix not known, one without single sign-on, or the operators' own - to the password page, the name
+        carried in its form. No outbound call is made here."""
         if self.first_run():
             return redirect("/first-run")
         if request.method == "GET":
             return self.door(request, "sign_in.html", "sign-in")
+        self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
+        typed = field(form, "name", store.NAME + store.WORD).strip()
+        _name, suffix = signed_name(typed)
+        tenant = self.store.tenant_signing(suffix) or store.NO_TENANT
+        lead = self.store.sso_lead(tenant)
+        if lead is not None and suffix != store.PROVIDER_SUFFIX and self.sso_origin() is not None:
+            start = "/sign-in/oidc/start?" + urllib.parse.urlencode({"name": typed})
+            return self.door(request, "sign_in_lead.html", "sign-in-lead", start=start, address=lead)
+        return self.door(request, "sign_in_local.html", "sign-in-local", typed=typed)
+
+    def sign_in_local(self, request, form):
+        """ADR-0008 decisions 1 and 2: name@suffix, or the bare name where one organisation is alone, and the
+        password; nothing else. A suffix not known, a name not known and a password not right: one answer, by the
+        same calls - tenant_signing, attempt, then account (operator, for the provider's suffix) - and one digest.
+        A-3: counted under the tenant's own id (or the provider) and the name, whichever way the name was typed.
+        ADR-0022 decision 11: the same page in every installation and for every suffix; while an organisation's
+        single sign-on is on, only its break-glass administrators sign in here - each such sign-in a line of the
+        record and a finding with an alarm - and every other password of it is refused with the one answer (kept,
+        not cleared). The way and the setting are read for every attempt alike."""
+        if self.first_run():
+            return redirect("/first-run")
+        if request.method == "GET":
+            return self.door(request, "sign_in_local.html", "sign-in-local", typed="")
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
         typed, password = field(form, "name", store.NAME + store.WORD).strip(), field(form, "password")
         name, suffix = signed_name(typed)
@@ -994,19 +1052,31 @@ class Console:
         side = store.PROVIDER_SUFFIX if operator else tenant
         wait = self.counted(request, side, name)
         if wait:
-            return self.door(request, "sign_in.html", "sign-in", 429, message=words.sign_in_wait(wait), tone="alarm")
+            return self.door(request, "sign_in_local.html", "sign-in-local", 429, message=words.sign_in_wait(wait),
+                             tone="alarm", typed=typed)
         if name_problem(name) is not None:
             account = None
         elif operator:
             account = self.store.operator(name)
         else:
             account = self.store.account(tenant, name)
+        on = self.store.sso_lead(tenant) is not None   # ADR-0022 decision 11: read alike for every attempt
+        way = self.store.account_way(tenant, name)["way"] if name_problem(name) is None else "local"
         salt, kind = (account["salt"], account["kdf"]) if account else (DUMMY_SALT, kdf())
         digest = password_digest(password[:PASSWORD_MOST], salt, kind)
         if account is None or len(password) > PASSWORD_MOST or not same(digest, account["digest"]):
-            return self.door(request, "sign_in.html", "sign-in", 403, message=words.SIGN_IN_REFUSED, tone="alarm")
-        self.store.attempt_passed(self.source(request), side, name)
+            return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
+                             tone="alarm", typed=typed)
         at = now()
+        if not operator and on and way != "break-glass":   # decision 11: the one answer; the password is kept
+            self.store.record_add(tenant, name, words.record_local_refused(name), at)
+            return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
+                             tone="alarm", typed=typed)
+        if not operator and on:   # decision 11: a break-glass sign-in while it is on - a line and an alarm
+            said = words.sso_local_alarm(name)
+            self.store.record_add(tenant, name, said, at)
+            self.store.console_finding(tenant, said, at, kind=store.SSO_LOCAL)
+        self.store.attempt_passed(self.source(request), side, name)
         t = seconds(at)
         earlier = self.bind(request)
         if earlier is not None:
@@ -1027,6 +1097,267 @@ class Console:
         response = redirect("/sign-in/code" if pending else "/provider" if operator else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
         self.end_cookie(request, response, FORM_COOKIE)
+        return response
+
+    DAY = 24 * 3600   # ADR-0022 decision 4: the provider's discovery fetched again once a day
+
+    def sso_tick(self, tenant, at):
+        """ADR-0022 decisions 4 and 19, the server's timer's, for one organisation: its starts past ten minutes and
+        its marks past their end swept; and where its single sign-on is on, once a day, its provider's discovery
+        fetched again in a thread of its own (a silent provider slows no tick and no other organisation)."""
+        self.store.sso_swept(tenant, at)
+        held = self.store.sso(tenant)
+        if held is None or not held["enabled"]:
+            return False
+        moment = seconds(at)   # the server's one clock (now(), passed in by the tick)
+        with self.sso_daily_lock:
+            last = self.sso_daily.get(tenant)
+            if last is None and held["checked"] is not None:
+                last = seconds(held["checked"])
+            if last is not None and 0 <= moment - last < self.DAY:
+                self.sso_daily.setdefault(tenant, last)
+                return False
+            self.sso_daily[tenant] = moment
+        thread = threading.Thread(target=self.sso_daily_fetch, args=(tenant, held), name="raqib2-sso-daily",
+                                  daemon=True)
+        thread.start()
+        return thread
+
+    def sso_daily_fetch(self, tenant, held):
+        """Decision 4: an address that changed is not taken - the confirmed ones serve on - and a finding with an
+        alarm says so (sso_checked), until an administrator confirms the new ones with the secret again. A fetch
+        that fails is said in the log by its kind alone."""
+        try:
+            try:
+                found = self.sso_road.discover(tenant, held["issuer"], held["trust"], self.sso_private_ok(tenant))
+            except sso.SettingRefused as exc:
+                self.store.sso_checked(tenant, now(), words.sso_differs([exc.args[0]]))
+                return
+            changes = ["%s %s" % (word, found[key]) for key, word in (
+                ("authorization", "the authorization address"), ("token", "the token address"),
+                ("keys", "the keys address"), ("auth", "the client's authentication")) if found[key] != held[key]]
+            if bool(found["iss_sent"]) != bool(held["iss_sent"]):
+                changes.append("iss %s" % ("sent" if found["iss_sent"] else "not sent"))
+            self.store.sso_checked(tenant, now(), words.sso_differs(changes) if changes else None)
+        except Exception as exc:   # the timer goes on; a fault by its kind alone, never an organisation's data
+            LOG.error(words.LOG_SSO_DAILY, exc.kind if isinstance(exc, sso.CallFailed) else type(exc).__name__)
+
+    # ADR-0022: single sign-on - the road there and back (decisions 5, 6, 9, 12 to 15, 19)
+
+    def sso_origin(self):
+        """Decision 6: the console's one https address, from its origin (--origin, or the installation's address that
+        a start composed into it) - never a request's Host; None without one: no single sign-on."""
+        return self.origin if isinstance(self.origin, str) and self.origin.startswith("https://") else None
+
+    def sso_private_ok(self, tenant):
+        """Decision 7: a private network's address for the provider - in an installation of one organisation, or by
+        the provider's operator's allowance for this customer (SSO_PRIVATE), off by default."""
+        return self.store.provider() is None or self.store.sso_private(tenant)
+
+    def sso_secret(self, tenant, sealed):
+        """Decision 3: the client secret, sealed as an output's token is, bound to its tenant; None where the server's
+        key does not open it."""
+        return self.unseal_as([tenant, SSO_OWNER], sealed)
+
+    def binding_set(self, response, tenant, row, verifier):
+        """Decision 6: the binding cookie - SameSite=Lax (sent on the provider's navigation back), HttpOnly, Secure,
+        path /sign-in/oidc, ten minutes - holding the pending row's value and the PKCE verifier alone."""
+        response.set_cookie(BINDING_COOKIE, "%s.%s.%s" % (tenant, row, verifier), max_age=BINDING_SECONDS,
+                            path=BINDING_PATH, secure=True, httponly=True, samesite="lax")
+
+    def binding_end(self, response):
+        response.delete_cookie(BINDING_COOKIE, path=BINDING_PATH, secure=True, httponly=True, samesite="lax")
+
+    def oidc_refused(self, request, said=None, status=403):
+        """Decision 6: the one answer of the road (or fixed words chosen by the console), its binding cookie ended."""
+        response = self.door(request, "sign_in_back.html", "sign-in-refused", status, message=said or (
+            words.SSO_ROAD_REFUSED), tone="alarm", next=None)
+        self.binding_end(response)
+        return response
+
+    def oidc_start(self, request, form):
+        """Decisions 5, 6, 15, 19: the start, reached by a link or a refresh of the console's own page, never a posted
+        form - counted by source and by the name typed, as a sign-in is; it reads the store alone (no outbound call):
+        a pending row of digests, bounded per organisation, and the binding cookie; then the browser is sent to the
+        authorization address confirmed, with state, nonce and the PKCE challenge (S256), response_mode=query. A
+        fresh sign-in (decision 15) is a session's that came by the provider, for one act's page, with prompt=login
+        and max_age=0."""
+        if self.first_run():
+            return redirect("/first-run")
+        at = now()
+        fresh = request.query_params.get("fresh")
+        if fresh is not None:
+            seat = self.bind(request)
+            if seat is None or seat.operator is not None or not seat.provider or fresh not in FRESH_PAGES:
+                return self.oidc_refused(request)
+            tenant, counted_name, session = seat.tenant, seat.account, seat.digest
+        else:
+            typed = request.query_params.get("name", "")[:store.NAME + store.WORD].strip()
+            _name, suffix = signed_name(typed)
+            tenant = self.store.tenant_signing(suffix) if suffix != store.PROVIDER_SUFFIX else None
+            tenant, counted_name, session = tenant or store.NO_TENANT, typed, None
+        wait = self.counted(request, tenant, counted_name)
+        if wait:
+            return self.oidc_refused(request, words.sign_in_wait(wait), 429)
+        setting = self.store.sso(tenant) if tenant != store.NO_TENANT else None
+        origin = self.sso_origin()
+        if setting is None or not setting["enabled"] or origin is None:
+            return self.oidc_refused(request)
+        state, nonce, row, verifier = (sso.random_value() for _ in range(4))
+        try:
+            self.store.sso_pending_add(tenant, store.digest_of(row), "fresh" if fresh else "sign-in",
+                                       store.digest_of(state), store.digest_of(nonce), at, act=fresh, session=session)
+        except store.Bound:
+            return self.oidc_refused(request, words.SSO_NOT_REACHED, 429)
+        query = {"response_type": "code", "client_id": setting["client_id"], "redirect_uri": origin + BACK_PATH,
+                 "scope": setting["scopes"], "state": state, "nonce": nonce,
+                 "code_challenge": sso.challenge_of(verifier), "code_challenge_method": "S256",
+                 "response_mode": "query"}
+        if fresh:
+            query.update(prompt="login", max_age="0")
+        response = redirect(sso.authorization_address(setting, query))
+        self.binding_set(response, tenant, row, verifier)
+        return response
+
+    def oidc_refuse(self, request, tenant, kind, said=None, detail=None, alarm=None):
+        """A refusal of the return, by its kind: a line of the organisation's record (never the token, the code, the
+        state or a description) - and a finding with an alarm where one is given - and the page's fixed words."""
+        at = now()
+        self.store.record_add(tenant, words.SSO_WHO, words.record_sso_refused(kind, detail), at)
+        if alarm is not None:
+            self.store.console_finding(tenant, alarm, at, kind=store.SSO_REFUSED)
+        return self.oidc_refused(request, said)
+
+    def oidc_back(self, request, form):
+        """Decisions 6, 9, 12 to 15: the return. The pending row is taken by the binding cookie, once (it is removed
+        whatever follows); the state compared by its digest in constant time; iss, where sent and where the document
+        says it is sent, equal to the issuer (RFC 9207). Only then is the code taken to the token endpoint, and the ID
+        token verified whole. A sign-in finds its account by iss and sub, or binds the one the name claim names (made
+        first, never bound elsewhere), its role from the claim by the table; it ends the earlier session, makes a new
+        one, and answers a page of the console's own that leads on. A fresh sign-in marks its session for its act."""
+        raw = request.cookies.get(BINDING_COOKIE, "")
+        tenant, _dot, rest = raw.partition(".")
+        row, _dot2, verifier = rest.partition(".")
+        if not store.TENANT_ID.match(tenant) or not TOKEN.match(row) or not TOKEN.match(verifier):
+            return self.oidc_refused(request)
+        at = now()
+        pending = self.store.sso_pending_take(tenant, store.digest_of(row), at)
+        if pending is None:
+            return self.oidc_refused(request)
+        q = request.query_params
+        state = q.get("state", "")[:STATE_MOST]
+        if not same(store.digest_of(state), pending["state"]):
+            return self.oidc_refuse(request, tenant, "state")
+        setting = self.store.sso(tenant)
+        origin = self.sso_origin()
+        if setting is None or not setting["enabled"] or origin is None:
+            return self.oidc_refused(request)
+        iss = q.get("iss")
+        if (iss is None and setting["iss_sent"]) or (iss is not None and iss != setting["issuer"]):
+            return self.oidc_refuse(request, tenant, "iss")
+        if "error" in q:   # decision 6: by its code, from a short list; the description never read
+            word = sso.error_word(q.get("error"))
+            return self.oidc_refuse(request, tenant, "not reached", said=words.sso_provider_said(word), detail=word)
+        code = q.get("code", "")
+        if not 0 < len(code) <= sso.CODE_MOST or not all(33 <= ord(ch) < 127 for ch in code):
+            return self.oidc_refuse(request, tenant, "code")
+        secret = self.sso_secret(tenant, setting["secret"])
+        if secret is None:
+            return self.oidc_refuse(request, tenant, "unsealed", said=words.SSO_NOT_REACHED)
+        private_ok = self.sso_private_ok(tenant)
+        try:
+            token = self.sso_road.token(tenant, setting, secret, code, verifier, origin + BACK_PATH, private_ok)
+            header, _parts = sso.header_of(token)   # decision 9: refused before any key is looked at or fetched
+            keys = self.sso_road.keys_for(tenant, setting["keys"], setting["trust"], private_ok)
+            try:
+                claims = sso.verified(token, keys, setting["issuer"], setting["client_id"], pending["nonce"],
+                                      seconds(at))
+            except sso.UnknownKey:   # decision 7: fetched again at most once in five minutes per organisation
+                keys = self.sso_road.keys_for(tenant, setting["keys"], setting["trust"], private_ok,
+                                              kid=header["kid"])
+                claims = sso.verified(token, keys, setting["issuer"], setting["client_id"], pending["nonce"],
+                                      seconds(at))
+        except sso.CallFailed as exc:
+            return self.oidc_refuse(request, tenant, "not reached", said=words.SSO_NOT_REACHED, detail=exc.words())
+        except sso.UnknownKey:
+            return self.oidc_refuse(request, tenant, "key unknown", said=words.SSO_KEYS_WAIT)
+        except sso.Refused as exc:
+            return self.oidc_refuse(request, tenant, exc.kind)
+        if pending["purpose"] == "fresh":
+            return self.oidc_fresh(request, tenant, pending, claims, at)
+        return self.oidc_signed(request, tenant, setting, claims, at)
+
+    def oidc_fresh(self, request, tenant, pending, claims, at):
+        """Decision 15: a fresh sign-in - its token of the session's own subject, and an auth_time no earlier than
+        the start, less the skew - marks the session for its act, five minutes, once; else the act is refused."""
+        session = self.store.session(tenant, pending["session"])
+        way = self.store.account_way(tenant, session["account"]) if session is not None else None
+        if way is None or way["way"] != "provider" or (way["iss"], way["sub"]) != (claims["iss"], claims["sub"]):
+            return self.oidc_refuse(request, tenant, "fresh")
+        auth_time = claims.get("auth_time")
+        if auth_time is None or auth_time < seconds(pending["made"]) - sso.SKEW:
+            return self.oidc_refuse(request, tenant, "fresh", said=words.SSO_FRESH_OLD)
+        self.store.sso_fresh_add(tenant, pending["session"], pending["act"], at,
+                                 (session["account"], words.record_fresh(pending["act"])))
+        response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SSO_FRESH_DONE,
+                             next=FRESH_PAGES[pending["act"]])
+        self.binding_end(response)
+        return response
+
+    def oidc_signed(self, request, tenant, setting, claims, at):
+        """Decisions 12, 13, 14, 16: the account the token names - bound by iss and sub, or the one made first under
+        the name claim's value, bound now for good (one bound to another sub: refused, recorded, an alarm) - its role
+        from the claim by the table (no match: the fixed words, its sessions ended, no session), then a new session:
+        pending where the console's own second factor is on (asked next), and an administrator without one is led to
+        turn it on."""
+        iss, sub = claims["iss"], claims["sub"]
+        name = self.store.account_by_subject(tenant, iss, sub)
+        provider_name = sso.name_of(claims, setting["name_claim"])
+        if name is None:
+            held = self.store.account_by_provider_name(tenant, provider_name) if provider_name else None
+            if held is None:
+                return self.oidc_refuse(request, tenant, "no account", said=words.SSO_NO_ACCOUNT)
+            if held["sub"] is not None:
+                said = words.sso_bound_elsewhere(held["name"])
+                return self.oidc_refuse(request, tenant, "bound elsewhere", detail=held["name"], alarm=said)
+            try:
+                self.store.account_bind(tenant, held["name"], iss, sub, at, (held["name"], words.record_sso_bound(
+                    held["name"], iss)))
+            except store.StoreError:
+                return self.oidc_refuse(request, tenant, "bound elsewhere", detail=held["name"])
+            name = held["name"]
+        account = self.store.account(tenant, name)
+        if account is None:
+            return self.oidc_refuse(request, tenant, "no account", said=words.SSO_NO_ACCOUNT)
+        if setting["group_claim"]:   # decision 13: the highest role a row of the table matches
+            values = sso.values_of(claims, setting["group_claim"])
+            role = sso.role_matched(values, setting["roles"]) if values != sso.MOVED else None
+            if role is None:
+                self.store.sessions_end(tenant, name, at, (words.SSO_WHO, words.record_no_role(
+                    name, values == sso.MOVED)))
+                return self.oidc_refused(request, words.SSO_NO_ROLE)
+            if role != account["role"]:
+                try:
+                    before = self.store.account_role_set(tenant, name, role, at, (words.SSO_WHO, words.record_role_changed(
+                        name, account["role"], role)))
+                except store.StoreError:
+                    return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
+                account = dict(account, role=role) if before is not None else account
+        t = seconds(at)
+        earlier = self.bind(request)   # a strict cookie may not be sent on this navigation: where it is, ended
+        if earlier is not None:
+            self.end(earlier, at)
+        pending = account["factor_key"] is not None
+        secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
+        self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                               written(t - SSO_SESSION_MOST), pending=pending)
+        if not pending:
+            self.store.record_add(tenant, name, words.record_sso_signed_in(provider_name or name), at)
+        self.store.attempt_passed(self.source(request), tenant, SSO_COUNTED)
+        response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SIGN_IN_BACK,
+                             next="/sign-in/code" if pending else "/fleet")
+        self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
+        self.binding_end(response)
         return response
 
     def sign_in_code(self, request, form):
@@ -1111,14 +1442,20 @@ class Console:
     def guarded(self, request, seat, form):
         """ADR-0003 B-7 and A-3: an act asks the own password again - with the second factor on, its code (or a
         spare code) as well - counted and slowed as a sign-in is, under the same key. None where the act may go
-        on; else (the words, the status)."""
+        on; else (the words, the status). ADR-0022 decisions 15, 16: a person who came by the provider has no
+        password: its session's fresh mark for this act's page is spent in its place, once, and the console's own
+        code is asked beside it where the factor is on; an operator's are its own password and code (decision 17)."""
         side, name = self.counted_as(seat)
         wait = self.counted(request, side, name)
         if wait:
             return words.sign_in_wait(wait), 429
         me = self.own(seat)
-        if me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST], me["salt"], me["kdf"]),
-                                  me["digest"]):
+        if seat.provider:   # ADR-0022 decision 15: in the password's place, the session's fresh mark for this act
+            act = FRESH_ACTS.get(request.url.path)
+            if me is None or act is None or not self.store.sso_fresh_spend(seat.tenant, seat.digest, act, now()):
+                return words.SSO_FRESH_NEEDED, 403
+        elif me is None or not same(password_digest(field(form, "mine")[:PASSWORD_MOST], me["salt"], me["kdf"]),
+                                    me["digest"]):
             return words.OWN_PASSWORD_WRONG, 403
         if self.cannot_open(seat, me, field(form, "code", 64)):   # C-1: said as what it is; the attempt not counted
             self.store.attempt_passed(self.source(request), side, name)
@@ -1169,12 +1506,15 @@ class Console:
             if refused:
                 message, tone, status = refused[0], "alarm", refused[1]
             elif act == "off":
+                message = words.FACTOR_TURNED_OFF
                 if seat.operator is not None:
                     self.store.operator_factor_off(seat.operator)
                     self.store.installation_record_add(seat.account, words.RECORD_FACTOR_OFF, at)
                 else:
-                    self.store.factor_off(seat.tenant, seat.account, at, (seat.account, words.RECORD_FACTOR_OFF))
-                message = words.FACTOR_TURNED_OFF
+                    try:
+                        self.store.factor_off(seat.tenant, seat.account, at, (seat.account, words.RECORD_FACTOR_OFF))
+                    except store.BreakGlass:   # ADR-0022 decision 11: never the last way in
+                        message, tone, status = words.BREAK_GLASS_REFUSED, "alarm", 400
             elif me["factor_key"] is not None:
                 message, tone, status = words.FACTOR_ALREADY, "alarm", 400
             elif self.sealer is None:
@@ -2182,9 +2522,43 @@ class Console:
                 raise HTTPException(403)
             name, role = field(form, "name", store.NAME), field(form, "role", store.WORD)
             password, again = field(form, "password"), field(form, "again")
-            refused = self.guarded(request, seat, form)
+            refused = self.guarded(request, seat, form) if act != "end" else None   # ending weakens nothing
             if refused:
                 message, tone, status = refused[0], "alarm", refused[1]
+            elif act == "end":   # ADR-0022 decision 14: an account's sessions ended at once, recorded
+                try:
+                    if self.store.account(seat.tenant, name) is None:
+                        raise store.Unknown("no such account")
+                    self.store.sessions_end(seat.tenant, name, now(), (seat.account, words.record_sessions_ended(name)))
+                except store.StoreError:
+                    message, tone, status = words.ACCOUNT_NOT_HELD, "alarm", 400
+                else:
+                    message = words.SESSIONS_ENDED
+            elif act == "provider":   # ADR-0022 decision 12: made first, marked to come by the provider
+                provider_name = field(form, "provider_name", store.NAME).strip()
+                message = account_name_problem(name) or name_problem(provider_name) or (
+                    None if role in store.ROLES else words.ROLE_WRONG)
+                if message is None:
+                    try:   # no password anyone knows: a digest of random bytes, as ACCOUNTS requires one
+                        self.store.account_add_provider(seat.tenant, name, role, provider_name, kdf(),
+                                                        secrets.token_hex(SALT_BYTES), secrets.token_hex(32), now(),
+                                                        (seat.account, words.record_provider_account(
+                                                            name, role, provider_name)))
+                    except store.StoreError:
+                        message, tone, status = words.ACCOUNT_PROVIDER_HELD, "alarm", 400
+                    else:
+                        message = words.ACCOUNT_PROVIDER_ADDED
+                else:
+                    tone, status = "alarm", 400
+            elif act == "way":   # ADR-0022 decision 11: break-glass marked, or the mark taken away, in one write
+                way = "break-glass" if field(form, "glass", 8) == "on" else "local"
+                try:
+                    self.store.account_way_set(seat.tenant, name, way, now(), (seat.account, words.record_way(
+                        name, way)))
+                except store.StoreError:
+                    message, tone, status = words.BREAK_GLASS_REFUSED, "alarm", 400
+                else:
+                    message = words.BREAK_GLASS_DONE
             elif act == "require":   # ADR-0008 decision 6, D-20: the organisation's setting
                 required = field(form, "required", 8) == "on"
                 self.store.tenant_factor(seat.tenant, required, now(),
@@ -2196,6 +2570,8 @@ class Console:
                         raise store.StoreError("its own")
                     self.store.factor_off(seat.tenant, name, now(),
                                           (seat.account, words.record_factor_reset(name, seat.account)))
+                except store.BreakGlass:   # ADR-0022 decision 11: never the last way in
+                    message, tone, status = words.BREAK_GLASS_REFUSED, "alarm", 400
                 except store.StoreError:
                     message, tone, status = words.ACCOUNT_NOT_HELD, "alarm", 400
                 else:
@@ -2218,6 +2594,8 @@ class Console:
         rows = self.store.accounts(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1)
         more, rows = len(rows) > PAGE, rows[:PAGE]
         after = "/accounts?" + urllib.parse.urlencode({"after": rows[-1]["name"]}) if more else None
+        ways = self.store.account_ways(seat.tenant, [r["name"] for r in rows])   # ADR-0022: how each signs in
+        rows = [dict(r, **ways.get(r["name"], {"way": "local", "provider_name": None, "bound": None})) for r in rows]
         return self.page("accounts.html", seat, "accounts", status, rows=rows, may=may, roles=store.ROLES,
                          message=message, tone=tone, more=after, plain=self.plain(),
                          required=bool(self.store.tenant(seat.tenant)["factor"]))
@@ -2317,11 +2695,11 @@ class Console:
                 self.leave(seat.digest, seat.operator, at)   # C-2: the customer it is in now, if any
                 return redirect("/provider")
             if act not in ("enter", "customer", "code", "withdraw", "operator", "operator-withdraw", "remove",
-                           "reset", "private"):
+                           "reset", "private", "sso_private"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
             held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
-            if act in ("enter", "code", "withdraw", "private") and held is None:
+            if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
             role = field(form, "role", store.WORD)
@@ -2333,7 +2711,7 @@ class Console:
                                                                or any(ord(ch) < 32 or ord(ch) == 127 for ch in reason)):
                 refused = (words.ENTER_REFUSED, 403)   # the whole reason is checked (A-9)
             elif (act == "enter" and role == "administrator") or act in ("customer", "code", "operator", "remove",
-                                                                         "reset", "private"):
+                                                                         "reset", "private", "sso_private"):
                 refused = self.guarded(request, seat, form)
                 if refused and act == "enter":
                     refused = (words.ENTER_REFUSED, refused[1])
@@ -2356,6 +2734,13 @@ class Console:
                 self.store.installation_record_add(seat.account, words.record_private_customer(
                     held["name"], allowed), at)
                 message = words.PRIVATE_SET
+            elif act == "sso_private":   # ADR-0022 decision 7: a private network's address for its sign-in provider
+                allowed = field(form, "allowed", 8) == "on"
+                self.store.sso_private_set(customer, allowed, at, (seat.account, words.record_sso_private(
+                    allowed, seat.operator)))
+                self.store.installation_record_add(seat.account, words.record_sso_private_customer(
+                    held["name"], allowed), at)
+                message = words.SSO_PRIVATE_SET
             elif act == "operator-withdraw":   # B-5: a new operator's code, withdrawn on the master page
                 which = field(form, "which", 64)
                 try:
@@ -2450,7 +2835,8 @@ class Console:
                          "endpoints": counts["endpoints"], "silent": counts["silent"],
                          "alarms": words.customer_alarms(alarms["events"], alarms["findings"]),
                          "code": code_state(code, at), "open": code_state(code, at) == "open",
-                         "private": self.store.output_private(customer)})
+                         "private": self.store.output_private(customer),
+                         "sso_private": self.store.sso_private(customer)})   # ADR-0022 decision 7
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
@@ -2834,6 +3220,9 @@ class Console:
             if act in ("read_make", "read_end"):   # ADR-0020 A-7: the act's own roles, judged by the act itself
                 message, tone, status, made = self.read_act(request, form, seat, act)
                 return self.settings_shown(seat, status, message, tone, may, made)
+            if act in ("sso_discover", "sso_set", "sso_roles"):   # ADR-0022 decisions 2 to 4, 13: its own entry of CAN
+                message, tone, status, shown = self.sso_act(request, form, seat, act)
+                return self.settings_shown(seat, status, message, tone, may, None, shown)
             if not may:
                 raise HTTPException(403)
             if act != "time":
@@ -2849,10 +3238,18 @@ class Console:
                 message = words.TIME_SET
         return self.settings_shown(seat, status, message, tone, may, made)
 
-    def settings_shown(self, seat, status, message, tone, may, made):
+    def settings_shown(self, seat, status, message, tone, may, made, shown=None):
         at = now()
         listed = self.store.read_tokens(seat.tenant, at, limit=PAGE + 1)
+        held = self.store.sso(seat.tenant)   # ADR-0022: its state for every role; never its secret
+        shown = shown or {}
+        sso_why = (words.SSO_NO_KEY if self.sealer is None else words.SSO_NO_ORIGIN if self.sso_origin() is None
+                   else None)
         return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
+                         sso=dict(held, secret=None) if held else None, may_sso=seat.role in CAN["sso_set"],
+                         sso_why=sso_why, sso_found=shown.get("found"), sso_confirm=shown.get("confirm"),
+                         sso_form=shown.get("form") or sso_form_of(held), scopes_ticked=sso.SCOPES_TICKED,
+                         sso_roles_text=sso.roles_text(held["roles"]) if held else "",
                          time=self.store.tenant_time(seat.tenant), weekdays=store.WEEKDAYS,
                          required=bool(self.store.tenant(seat.tenant)["factor"]),
                          sealed=self.sealer is not None, output=self.store.output(seat.tenant) is not None,
@@ -2865,6 +3262,114 @@ class Console:
                          read_quiet_most=store.READ_QUIET_MOST, read_made=made,
                          may_read=seat.role in CAN["read_make"] and seat.operator is None,
                          may_end=seat.role in CAN["read_end"])
+
+    def sso_act(self, request, form, seat, act):
+        """ADR-0022 decisions 2, 3, 4, 8, 11, 13: the organisation's single sign-on, by its administrator (an operator
+        only while entered as one), each a guarded act. sso_discover: the issuer's discovery document fetched once (ten
+        an hour), judged, and what it names shown, with a value sealed by the console that carries it to the act that
+        keeps it - a line of the record either way, no body shown. sso_set: the setting, the client secret sealed at
+        once (asked again where the issuer, the trust or an address changes), the addresses kept as confirmed; turning
+        it on asks a break-glass administrator and the console's https address; turning it off is a break-glass
+        administrator's. sso_roles: the role table. (message, tone, status, shown: {found, confirm, form})."""
+        if seat.role not in CAN["sso_set"]:
+            raise HTTPException(403)
+        typed = sso_form_of(None, form)
+        held = self.store.sso(seat.tenant)
+        shown = {"form": typed}
+        if self.sealer is None:
+            return words.SSO_NO_KEY, "alarm", 403, shown
+        refused = self.guarded(request, seat, form)
+        if refused:
+            return refused[0], "alarm", refused[1], shown
+        at = now()
+        private_ok = self.sso_private_ok(seat.tenant)
+        if act == "sso_roles":
+            if held is None:
+                return words.SSO_DISCOVER_FIRST, "alarm", 400, None
+            try:
+                rows = sso.roles_judged(field(form, "roles", 64 * 1024))
+            except sso.SettingRefused as exc:
+                return exc.args[0], "alarm", 400, None
+            settings = dict({k: held[k] for k in ("issuer", "client_id", "trust", "name_claim", "group_claim",
+                                                  "scopes")}, enabled=bool(held["enabled"]), secret=None, found=None,
+                            roles=rows)
+            self.store.sso_set(seat.tenant, settings, at, (seat.account, words.record_sso([words.sso_roles_said(rows)])))
+            return words.SSO_ROLES_DONE, "calm", 200, None
+        try:
+            issuer = sso.issuer_judged(typed["issuer"], private_ok)
+            trust = output.trust_judged(typed["trust"])
+        except (sso.SettingRefused, output.Refused) as exc:
+            return exc.args[0], "alarm", 400, shown
+        if act == "sso_discover":
+            if not self.sso_road.page_fetch_allowed(seat.tenant):
+                return words.SSO_FETCHES_SPENT, "alarm", 429, shown
+            try:
+                found = self.sso_road.discover(seat.tenant, issuer, trust, private_ok)
+            except sso.CallFailed as exc:
+                self.store.record_add(seat.tenant, seat.account, words.sso_fetch_failed_record(issuer, exc.words()), at)
+                return exc.words(), "alarm", 400, shown
+            except sso.SettingRefused as exc:
+                self.store.record_add(seat.tenant, seat.account, words.sso_fetch_failed_record(issuer, exc.args[0]), at)
+                return exc.args[0], "alarm", 400, shown
+            self.store.record_add(seat.tenant, seat.account, words.sso_found_record(issuer, found), at)
+            return words.SSO_FOUND_SAYS, "calm", 200, dict(shown, found=found, confirm=self.sso_seal(
+                seat, issuer, trust, found))
+        try:
+            client = sso.client_judged(typed["client_id"])
+            name_claim = sso.claim_judged(typed["name_claim"], sso.NAME_CLAIM)
+            group_claim = sso.claim_judged(typed["group_claim"])
+            scopes = sso.scopes_judged(typed["scopes"], typed["scope_more"])
+            secret_typed = field(form, "secret", 300)
+            sealed = self.seal_as([seat.tenant, SSO_OWNER], sso.secret_judged(secret_typed)) if secret_typed else None
+        except sso.SettingRefused as exc:
+            return exc.args[0], "alarm", 400, shown
+        found = None
+        if field(form, "confirmed", 8192):
+            found = self.sso_unsealed(seat, issuer, trust, field(form, "confirmed", 8192))
+            if found is None:
+                return words.SSO_CONFIRM_STALE, "alarm", 400, shown
+        elif held is None or (held["issuer"], held["trust"]) != (issuer, trust):
+            return words.SSO_DISCOVER_FIRST, "alarm", 400, shown
+        enabled = typed["enabled"]
+        if enabled and self.sso_origin() is None:
+            return words.SSO_NO_ORIGIN, "alarm", 400, shown
+        if held is not None and held["enabled"] and not enabled and seat.provider:
+            return words.SSO_OFF_BY_GLASS, "alarm", 403, shown
+        settings = {"issuer": issuer, "client_id": client, "secret": sealed, "trust": trust, "name_claim": name_claim,
+                    "group_claim": group_claim, "scopes": scopes, "enabled": enabled, "found": found, "roles": None}
+        try:
+            self.store.sso_set(seat.tenant, settings, at, (seat.account, words.record_sso(sso_changes(held, settings))),
+                               alarm=lambda on, before: words.sso_alarm(on, before, issuer))
+        except store.SecretNeeded:
+            return words.SSO_SECRET_AGAIN, "alarm", 400, shown
+        except store.BreakGlass:
+            return words.SSO_BREAK_GLASS_NEEDED, "alarm", 400, shown
+        except store.StoreError:
+            return (words.SSO_SECRET_NEEDED if held is None else words.SSO_DISCOVER_FIRST), "alarm", 400, shown
+        self.sso_road.forget(seat.tenant)   # its keys fetched anew from the addresses kept now
+        return words.SSO_SET_DONE, "calm", 200, None
+
+    def sso_seal(self, seat, issuer, trust, found):
+        """Decision 4: what discovery found, carried to the act that keeps it - its JSON, and a value sealed by the
+        console over it, the issuer and the trust, the organisation and the session (confirm_value: fifteen minutes,
+        good once)."""
+        text = json.dumps(found, sort_keys=True)
+        value = self.confirm_value(seat, "sso", [issuer, trust or "", text], 0)
+        return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii") + "." + value
+
+    def sso_unsealed(self, seat, issuer, trust, carried):
+        """The addresses a person confirmed, where the value carried is the console's own for this issuer and trust,
+        within its time, once; else None."""
+        head, _dot, value = carried.partition(".")
+        try:
+            text = base64.urlsafe_b64decode(head.encode("ascii")).decode("utf-8")
+            found = json.loads(text)
+        except (ValueError, UnicodeError):
+            return None
+        if not isinstance(found, dict) or not self.confirmed({"confirm": value}, seat, "sso",
+                                                             [issuer, trust or "", text], 0):
+            return None
+        return found
 
     def read_act(self, request, form, seat, act):
         """ADR-0020 decisions 1, 3, 5, 15, 18: a reading token made - by an organisation's administrator alone (never an
@@ -3569,6 +4074,45 @@ def places_seen(said, named, system, more=0, other=0, held=None, in_force=None, 
     count = 0 if apart is not None else len(set(not_protected) | {u["label"] for u in unwatched})
     return {"said": said, "unwatched": unwatched, "count": count, "named": len(mine), "more": more, "other": other,
             "system": system if system in policy.SYSTEMS else None, "apart": apart}
+
+
+def sso_form_of(held, form=None):
+    """ADR-0022: the single sign-on form's values as typed (form), or as held - never the secret."""
+    if form is not None:
+        return {"issuer": field(form, "issuer", sso.ADDRESS_MOST + 8).strip(),
+                "client_id": field(form, "client_id", store.NAME).strip(),
+                "trust": field(form, "trust", store.TRUST_MOST), "name_claim": field(form, "name_claim", 200).strip(),
+                "group_claim": field(form, "group_claim", 200).strip(),
+                "scopes": [sc for sc in sso.SCOPES_TICKED if field(form, "scope_" + sc, 8) == "on"],
+                "scope_more": field(form, "scope_more", 64).strip(), "enabled": field(form, "enabled", 8) == "on"}
+    if held is None:
+        return {"issuer": "", "client_id": "", "trust": "", "name_claim": sso.NAME_CLAIM, "group_claim": "",
+                "scopes": [], "scope_more": "", "enabled": False}
+    scopes = held["scopes"].split(" ")
+    more = [sc for sc in scopes if sc != "openid" and sc not in sso.SCOPES_TICKED]
+    return {"issuer": held["issuer"], "client_id": held["client_id"], "trust": held["trust"] or "",
+            "name_claim": held["name_claim"], "group_claim": held["group_claim"] or "",
+            "scopes": [sc for sc in sso.SCOPES_TICKED if sc in scopes], "scope_more": more[0] if more else "",
+            "enabled": bool(held["enabled"])}
+
+
+def sso_changes(held, settings):
+    """ADR-0022 decision 2: a change of the setting, as the record says it - never the secret."""
+    said = []
+    for key, word in (("issuer", "issuer"), ("client_id", "client id"), ("name_claim", "name claim"),
+                      ("group_claim", "roles claim"), ("scopes", "scopes")):
+        if held is None or held[key] != settings[key]:
+            said.append("%s %s" % (word, settings[key] or "none"))
+    if held is None or held["trust"] != settings["trust"]:
+        said.append("the trust %s" % ("the system's store" if settings["trust"] is None else "the authority given"))
+    if settings["found"] is not None:
+        said.append("the addresses confirmed: %s, %s, %s" % (settings["found"]["authorization"],
+                                                            settings["found"]["token"], settings["found"]["keys"]))
+    if settings["secret"] is not None:
+        said.append("the client secret set anew")
+    if held is None or bool(held["enabled"]) != settings["enabled"]:
+        said.append("turned on" if settings["enabled"] else "turned off")
+    return said or ["nothing changed"]
 
 
 def pem_field(form, name):

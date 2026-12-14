@@ -8,6 +8,7 @@ import base64
 import os
 import re
 
+import server_fixtures as fx
 from raqib2 import cli
 from raqib2.server import api, copy, store, web, words
 from test_server_web import (FACTOR_KEY, PAGES, PASSWORD, add_account, client, clock, escaped,  # noqa: F401
@@ -29,8 +30,7 @@ def wrong_code(key):
 
 
 def typed(c, name, password=PASSWORD):
-    page = c.get("/sign-in")
-    return c.post("/sign-in", data={"form": form_of(page), "name": name, "password": password})
+    return fx.signed_in(c, name, password)   # ADR-0022: the name first, then the password page
 
 
 def give_code(c, code):
@@ -121,9 +121,9 @@ def test_a_person_signs_in_by_name_at_suffix_and_every_failure_is_one_answer_by_
                                   "alpha-admin@gamma", "alpha-admin@provider", "alpha-admin@Not A Suffix!",
                                   "beta-admin@beta")):
             c = client(application, **source(10 + n))
-            form = form_of(c.get("/sign-in"))
+            form = form_of(c.get("/sign-in/local"))
             calls.clear()
-            refused = c.post("/sign-in", data={"form": form, "name": name, "password": PASSWORD if n < 6 else
+            refused = c.post("/sign-in/local", data={"form": form, "name": name, "password": PASSWORD if n < 6 else
                                                "not the password at all"})
             assert refused.status_code == 403 and NOTICE.search(refused.text).group(1) == words.SIGN_IN_REFUSED, name
             seen.append(["account" if m == "operator" else m for m in calls])   # the directory read in its place
