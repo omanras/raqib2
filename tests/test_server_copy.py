@@ -73,6 +73,12 @@ def source(tmp_path, name="source.db"):
 def held(at, tenants):
     with store.open_source(at) as s:
         got = {t: fx.everything(s, t) for t in tenants}   # the runs too (ADR-0009 C-1)
+        at_ = store.ORDER.index("record")
+        for t in tenants:   # ADR-0021 A-15: the copy's own line of a collection it ended, in the copy alone
+            mine = [r for r in got[t]["rows"][at_] if r["who"] == copy.COPY_WHO]
+            got[t]["record"] = [r for r in got[t]["record"] if r["who"] != copy.COPY_WHO]
+            got[t]["rows"][at_] = [r for r in got[t]["rows"][at_] if r["who"] != copy.COPY_WHO]
+            got[t]["counts"][at_] -= len(mine)
         for table in ("outputs", "output_form", "read_tokens", "collections"):   # ADR-0019, ADR-0020, ADR-0021
             at_ = store.ORDER.index(table)
             for t in tenants:   # ADR-0011 A-7: an output arrives off, its marks at the copy's now: held but for those
@@ -136,6 +142,8 @@ AGREED = [
     "collects_said: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "collections: 1 rows copied; the source holds 1, the target 1; every row compared whole: the same",
     "collected: 1 rows copied; the source holds 1, the target 1; compared by count: the same",
+    "event_places: 0 rows copied; the source holds 0, the target 0; compared by count: the same",   # A-4
+    "run_last: 2 rows copied; the source holds 2, the target 2; every row compared whole: the same",   # A-11
     "provider (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
     "the same",
     "operators (the installation's own): 0 rows copied; the source holds 0, the target 0; every row compared whole: "
@@ -153,6 +161,7 @@ AGREED = [
     "(raqib2 server run --factor-key), kept with the organisation's backups",
     "the installation's own record: its own check run on the target finds it whole",
     "the administrators' record: 2 tenants; its own check run on the target finds it whole: 2; not whole: 0",
+    "collections in hand ended by the copy, each its line in its organisation's record here: 1",   # A-15
     "copy: every row of the small tables, the count of the large one, each run's head and each record's own check "
     "agree; the target's mark is taken away (exit 0)",
     "copy: the target was asked to read its statistics",   # ADR-0020 A-11 (Q-13): the putting-in's end
@@ -171,7 +180,7 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
                         "tenants, endpoints, events, record, accounts, credentials, findings, runs, run_values, "
                         "chains, outputs, output_private, groups, members, policies, policy_said, places_said, "
                         "notices_said, event_fields, cases, case_items, case_notes, case_acts, tenant_time, output_form, "
-                        "read_tokens, read_hours, run_marks, collects_said, collections, collected; "
+                        "read_tokens, read_hours, run_marks, collects_said, collections, collected, event_places, run_last; "
                         "batches of at most %d rows" % store.BATCH)
     assert lines[2:] == AGREED
     assert held(fx.sqlite_url(tmp_path, "target.db"), tenants) == held(at, tenants)
@@ -195,7 +204,8 @@ def test_sqlite_to_sqlite_copies_the_whole_store_and_ends_0(tmp_path):
         (now,) = [t.output(x) for x in tenants if t.output(x)]
         assert was["enabled"] == 1 and now["enabled"] == 0 and now["token"] == was["token"]   # arrives off
         assert now["events_mark"] == max(e["seq"] for e in t.events(was["tenant"]))   # its marks at the copy's now
-        assert now["record_mark"] == max(r["seq"] for r in t.record(was["tenant"])) and now["told"] is None
+        assert now["record_mark"] == max(r["seq"] for r in t.record(was["tenant"]) if r["who"] != copy.COPY_WHO) and (
+            now["told"] is None)   # ADR-0021 A-15: the copy's own line after its mark
 
 
 def test_sqlite_to_each_database_given_and_back_holds_the_same_store(url, tmp_path):
@@ -208,7 +218,9 @@ def test_sqlite_to_each_database_given_and_back_holds_the_same_store(url, tmp_pa
     assert there == want
     back = fx.sqlite_url(tmp_path, "back.db")
     code, lines = run(url, back, batch=3)
-    assert code == copy.AGREE and lines[2:] == AGREED, lines
+    assert code == copy.AGREE and lines[2:] == [   # ADR-0021 A-15: the way there ended the collection, its line kept
+        line.replace("record: 25 rows copied; the source holds 25, the target 25", "record: 26 rows copied; the source "
+                     "holds 26, the target 26") for line in AGREED if not line.startswith("collections in hand")], lines
     assert held(url, tenants) == there   # the source of the way back was not written
     assert held(back, tenants) == want
 
@@ -248,7 +260,8 @@ def test_it_copies_table_by_table_in_the_fixed_order_in_bounded_batches(tmp_path
     assert code == copy.AGREE
     assert {limit for _t, limit, _n in reads} == {2} and max(n for _t, _l, n in reads) == 2
     assert [store.ORDER.index(t) for t in puts] == sorted(store.ORDER.index(t) for t in puts)
-    assert puts.count("events") == 5 + 3 and set(puts) == set(store.ORDER)   # 9 and 5 events, two at a time
+    assert puts.count("events") == 5 + 3 and set(puts) == set(store.ORDER) - {   # 9 and 5 events, two at a time
+        "event_places"}   # ADR-0021 A-4: the source keeps no line of a run counted since the twelfth form
     assert run(at, fx.sqlite_url(tmp_path, "other.db"), batch=0)[0] == copy.REFUSED
 
 
@@ -270,10 +283,10 @@ def test_a_tenant_made_in_the_source_during_the_copy_is_seen_and_the_copy_does_n
     at, _filled = source(tmp_path)
     compare = copy._compare
 
-    def written_meanwhile(source_store, target, tenants, copied, say, batch):
+    def written_meanwhile(source_store, target, tenants, copied, say, batch, *more):
         with store.open(at) as s:
             s.tenant_add(store.new_tenant_id(), "Late organisation", fx.at(50))
-        return compare(source_store, target, tenants, copied, say, batch)
+        return compare(source_store, target, tenants, copied, say, batch, *more)
 
     monkeypatch.setattr(copy, "_compare", written_meanwhile)
     code, lines = run(at, fx.sqlite_url(tmp_path, "target.db"))

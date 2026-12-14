@@ -1324,7 +1324,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("session_add", lambda: s.session_add(b, "33" * 32, "beta-admin", "beta-form", fx.at(7, 5),
                                                          fx.at(0), fx.at(0))) is None
         for table in store.ORDER:
-            refused = walk("copy_put", lambda: s.copy_put(b, table, s.copy_rows(first, table)))
+            rows = s.copy_rows(first, table) or [dict.fromkeys(store.TABLES[table].c.keys(), None, ) | {
+                "tenant": first}]   # a table the first holds no row of: a row of its own made up (ADR-0021 A-4)
+            refused = walk("copy_put", lambda: s.copy_put(b, table, rows))
             assert isinstance(refused, store.StoreError) and "another tenant" in str(refused)
         at9 = fx.at(9, 5)
         assert isinstance(walk("heard", lambda: s.heard(b, a["endpoint"], at9)), store.Unknown)
@@ -1368,7 +1370,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
         assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
-                                      0] and (
+                                      0, 0, 1] and (
             full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]

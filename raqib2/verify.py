@@ -331,28 +331,61 @@ def _verify(z, entries, root, files, expected, report):
         report.not_made.append("the store's own check written in export.json: the server's word of itself")
 
 
+def _quiet_part(part):
+    """A watch's host or run as the agent takes it (raqib2/agent.py digest_entry): a text of 1 to 200 bytes of UTF-8,
+    no control character - a lone half of a pair is no text of UTF-8 (A-15)."""
+    try:
+        return isinstance(part, str) and 0 < len(part.encode("utf-8")) <= 200 and not any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in part)
+    except UnicodeEncodeError:
+        return False
+
+
 def folded(raw):
-    """ADR-0021 decision 7: the digest a run's fold took of a line given, as the agent sends it: a quiet line's (one of
-    the engine's run, of a quiet kind, no alarm, a prev of the chain's shape) of its bytes without a carriage return
-    before its end; any other's of its bytes."""
+    """ADR-0021 decision 7, A-15: the digest a run's fold took of a line given, as the agent sends it - always of the
+    line's bytes: a quiet line's (one of the engine's run, of a quiet kind, no alarm, a prev of the chain's shape) of
+    its bytes without a carriage return before its end; any other's of its bytes as given."""
     try:
         text = bare(raw).decode("ascii")
         obj = json.loads(text) if text and "\n" not in text else None
     except (UnicodeDecodeError, ValueError, RecursionError):
         obj = None
     watch = obj.get("watch") if isinstance(obj, dict) else None
-    quiet = isinstance(watch, dict) and all(
-        isinstance(p, str) and 0 < len(p.encode("utf-8", "surrogatepass")) <= 200 and not any(
-            ord(ch) < 32 or ord(ch) == 127 for ch in p) for p in (watch.get("host"), watch.get("run"))) and (
+    quiet = isinstance(watch, dict) and all(_quiet_part(p) for p in (watch.get("host"), watch.get("run"))) and (
         obj.get("kind") in ("tree", "note", "watch", "heartbeat") and obj.get("alarm") is not True and isinstance(
             obj.get("prev"), str) and (obj["prev"] == FIRST or HEX.match(obj["prev"])))
     return digest(bare(raw)) if quiet else digest(raw)
 
 
+# ADR-0021 A-10: the one rule of a collection's proof, the console's and this verifier's alike (the store calls it).
+# A collection stopped - withdrawn, not answered, its case closed, ended by a copy, refused, the run or the file not
+# there, the endpoint stopped taking them, an end that gave nothing - is not proved; a value before that does not
+# agree with the server's mark at the first place, or a held alarm line not among the lines, does not agree.
+PROOF_STOPS = ("run", "file", "refused", "withdrawn", "closed", "unanswered", "not taking", "no run", "copy",
+               "stopped taking", "nothing")
+PROOF_DISAGREES = ("before", "alarm missing")
+PROOF_WORDS = {PROVED: "proved - these are the lines the server counted at these places",
+               NOT_AGREE: "does not agree", NOT_PROVED: "not proved"}
+
+
+def proof_word(said, given_from, folded_count, mark_count, fold, mark_fold):
+    """ADR-0021 A-10: a collection's proof - said: the words of its end; given_from: its first place given (None:
+    none); folded_count: the lines counted and the digests after, folded from the value before into fold; mark_count
+    and mark_fold: the mark (or the snapshot) it folds to. PROVED, NOT_AGREE or NOT_PROVED."""
+    if any(w in PROOF_STOPS for w in said):
+        return NOT_PROVED
+    if any(w in PROOF_DISAGREES for w in said):
+        return NOT_AGREE
+    if given_from is None or fold is None or mark_fold is None or given_from + folded_count != mark_count:
+        return NOT_PROVED
+    return PROVED if fold == mark_fold else NOT_AGREE
+
+
 def _collections(data, report):
-    """ADR-0021 decision 17: each collection folded offline - from the value before, through the lines counted when
-    asked (each its file's bytes, its digest against them), through the digests after - to the mark or snapshot it
-    names: proved, does not agree, or not proved, by the console's words; set against the console's own word."""
+    """ADR-0021 decision 17, A-10, A-14: each collection folded offline - from the value before, through the lines
+    counted when asked (its one file of lines, each line's digest against its bytes), through the digests after - to
+    the mark or snapshot it names, judged by the one rule of proof (proof_word) by the console's words, and set
+    against the console's own word."""
     if "collections.jsonl" not in data:
         return
     for row in rows_of(data["collections.jsonl"], "collections.jsonl"):
@@ -364,11 +397,14 @@ def _collections(data, report):
             report.wrong("collection %s: its proof holds no head" % n)
             continue
         head = heads[0]
-        value, count, word = head.get("before"), 0, NOT_PROVED
-        lines = sorted([r for r in proof if r.get("kind") == "line"], key=lambda r: r.get("place", -1))
-        for line in lines:
-            raw = data.get(line.get("file"))
-            if raw is None or digest(raw) != line.get("digest"):
+        value, count = head.get("before"), 0
+        given = (data.get("%slines" % folder) or b"").split(b"\n")[:-1] if isinstance(folder, str) else []
+        rows = [r for r in proof if r.get("kind") == "line"]
+        if len(rows) != len(given):
+            report.wrong("collection %s: its file of lines holds %d lines, its proof names %d" % (
+                n, len(given), len(rows)))
+        for line, raw in zip(rows, given):
+            if digest(raw) != line.get("digest"):
                 report.wrong("collection %s: the line at place %s is not the one its proof names" % (
                     n, line.get("place")))
                 raw = None
@@ -379,15 +415,10 @@ def _collections(data, report):
             if value is not None and isinstance(after.get("digest"), str) and HEX.match(after["digest"]):
                 value, count = chain_value(value, after["digest"]), count + 1
         mark = head.get("mark") if isinstance(head.get("mark"), dict) else {}
-        if value is not None and head.get("given_from") is not None and head["given_from"] + count == mark.get(
-                "count") and mark.get("fold") is not None:
-            word = PROVED if value == mark["fold"] else NOT_AGREE
-        report.told("collection %s: %s" % (n, {PROVED: "proved - these are the lines the server counted at these "
-                                                       "places", NOT_AGREE: "does not agree", NOT_PROVED: "not proved"}[
-            word]))
-        if row.get("proof") is not None and word != row["proof"] and not (
-                word == PROVED and row["proof"] == NOT_AGREE and "alarm missing" in [
-                    w.get("word") for w in row.get("said") or [] if isinstance(w, dict)]):
+        said = [w.get("word") for w in row.get("said") or [] if isinstance(w, dict)]
+        word = proof_word(said, head.get("given_from"), count, mark.get("count"), value, mark.get("fold"))
+        report.told("collection %s: %s" % (n, PROOF_WORDS[word]))
+        if row.get("proof") is not None and word != row["proof"]:
             report.wrong("collection %s: folded here %s, and the console said %s" % (n, word, row["proof"]))
     report.not_made.append("whether collected lines are true: a collection proves the lines are those the endpoint "
                            "sent when they were counted, and lines not counted when asked prove nothing")

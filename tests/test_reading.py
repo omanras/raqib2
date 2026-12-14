@@ -577,6 +577,8 @@ def test_21_failures_of_one_id_in_an_hour_make_one_finding_with_no_secret_and_no
         (finding,) = [f for f in s.findings(tenant) if f["kind"] == store.READ_FAILED]
         assert finding["alarm"] == 1 and id in finding["detail"] and "puller" in finding["detail"]
         assert wrong.rsplit(".", 1)[1] not in finding["line"] and "198.51.100" not in finding["line"]
+        assert s.read_token(tenant, id)["failures"] == store.READ_FAILURES_MOST + 1   # A-17 (G-1): at the bound
+        assert application.reading.flush(web.written(web.seconds(web.now()) + 3600)) == 1   # the timer's, the hour over
         assert s.read_token(tenant, id)["failures"] == store.READ_FAILURES_MOST + 4
         for i in range(web.FREE_ATTEMPTS):
             assert c.post(reading.PREFIX + "alarms", content="{}", headers=dict(
@@ -707,7 +709,7 @@ def test_one_function_binds_a_reading_request_and_every_read_passes_its_tenant()
     for function, owner, method, first in found:
         assert owner == "self.store", (function, method)
         assert method not in store.INSTALLATION and method not in store.COPY, (function, method)
-        if function in ("bind", "failed"):
+        if function in ("bind", "failed", "tried"):   # ADR-0021 A-17 (G-1): tried writes what failed counted
             assert first == "tenant" and method in ("read_token", "read_token_failed"), (function, method)
         else:
             assert first == "seat.tenant", (function, method, first)
@@ -893,7 +895,8 @@ def test_one_source_that_keeps_trying_one_id_makes_the_finding_whatever_its_wait
     try:
         tenant = store.new_tenant_id()
         s.tenant_add(tenant, "Alpha organisation", web.now())
-        c = api_client(web.app(s, factor_key=FACTOR_KEY))
+        application = web.app(s, factor_key=FACTOR_KEY)
+        c = api_client(application)
         token, id = made_token(s, tenant)
         wrong = token[:-6] + ("ZZZZZZ" if not token.endswith("ZZZZZZ") else "YYYYYY")
         statuses = [asked(c, wrong, "alarms").status_code for _ in range(store.READ_FAILURES_MOST + 1)]
@@ -904,6 +907,7 @@ def test_one_source_that_keeps_trying_one_id_makes_the_finding_whatever_its_wait
         assert len(s.findings(tenant)) == 1   # one an id an hour
         s.read_token_end(tenant, id, web.now(), ("alpha-admin", lambda n, h: words.record_read_ended(n, id, h)))
         asked(c, token, "alarms")   # an ended token's right secret is not a wrong try
+        application.reading.flush(web.written(web.seconds(web.now()) + 3600))   # A-17 (G-1): the hour over
         assert s.read_token(tenant, id)["failures"] == store.READ_FAILURES_MOST + 2
     finally:
         s.close()

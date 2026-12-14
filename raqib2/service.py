@@ -1219,9 +1219,9 @@ class Supervisor:
         the reason or who asked. False where the road does not stand: then nothing is given."""
         if not self.road_stands():
             return False
-        self.maker.collected_told(entry)
-        self.say("the person at the machine is told: the organisation collects this machine's watcher's lines from "
-                 "%s to %s (asked at %s)" % (entry["since"], entry["until"], entry["asked"]))
+        if self.maker.collected_told(entry):   # said in the service's own lines once for a collection
+            self.say("the person at the machine is told: the organisation collects this machine's watcher's lines "
+                     "from %s to %s (asked at %s)" % (entry["since"], entry["until"], entry["asked"]))
         return True
 
     def notices_said(self):

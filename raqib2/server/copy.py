@@ -24,6 +24,7 @@ import json
 from raqib2.server import store, web, words
 
 AGREE, DIFFER, REFUSED = 0, 1, 2
+COPY_WHO = "the copy"   # ADR-0021 A-15: who the record says ended a collection in hand
 
 
 def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False):
@@ -100,7 +101,7 @@ def _copy(source, target, say, batch):
         "arrives ended by the copy, not answered, so that two stores never take one answer (ADR-0021 decision 16)")
     at = web.now()
     tenants = source.provider_tenants()
-    copied = {}
+    copied, ended = {}, []
     for table in store.ORDER:
         copied[table] = 0
         for tenant in tenants:
@@ -109,7 +110,9 @@ def _copy(source, target, say, batch):
                 rows = source.copy_rows(tenant, table, after=after, limit=batch)
                 if not rows:
                     break
-                copied[table] += target.copy_put(tenant, table, [_ended(table, row, at) for row in rows])
+                put = [_ended(table, row, at) for row in rows]
+                ended += [(tenant, new) for row, new in zip(rows, put) if table == "collections" and row is not new]
+                copied[table] += target.copy_put(tenant, table, put)
                 after = _after(table, rows[-1])
                 if len(rows) < batch:
                     break
@@ -123,7 +126,7 @@ def _copy(source, target, say, batch):
             after = rows[-1][store.OWN_TABLES[table][1]]
             if len(rows) < batch:
                 break
-    return _compare(source, target, tenants, copied, say, batch)
+    return _compare(source, target, tenants, copied, say, batch, ended, at)
 
 
 def _carried(table, row):
@@ -202,7 +205,7 @@ def _same_rows(source, target, tenant, table, batch):
         after = _after(table, mine[-1])
 
 
-def _compare(source, target, tenants, copied, say, batch):
+def _compare(source, target, tenants, copied, say, batch, ended=(), at=None):
     agree = True
     again = source.provider_tenants()
     theirs = target.provider_tenants()
@@ -261,6 +264,13 @@ def _compare(source, target, tenants, copied, say, batch):
     say("the administrators' record: %d tenants; its own check run on the target finds it whole: %d; not whole: %d"
         % (len(again), whole, len(again) - whole))
     if agree:
+        for tenant, row in ended:   # ADR-0021 A-15: a collection ended by the copy has its line in the record put in
+            name = target.case(tenant, row["case_number"])["name"]
+            target.record_add(tenant, COPY_WHO, words.record_collection("collection ended", name, dict(
+                row, said=json.loads(row["said"]))), at)
+        if ended:
+            say("collections in hand ended by the copy, each its line in its organisation's record here: %d" % len(
+                ended))
         store.copied(target)
         say("copy: every row of the small tables, the count of the large one, each run's head and each record's own "
             "check agree; the target's mark is taken away (exit %d)" % AGREE)

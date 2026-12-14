@@ -487,10 +487,13 @@ class Maker:
                 self.let_go[caller] = left
 
     def collected_told(self, entry):
-        """ADR-0021 decision 9: a collection told, before its lines leave - kept in place of one of its id."""
+        """ADR-0021 decision 9: a collection told, before its lines leave - kept in place of one of its id. True where
+        it was not held before (A-7: told again after a restart, the same line)."""
         with self.lock:
+            new = not any(e.get("id") == entry.get("id") for e in self.collected)
             self.collected = [e for e in self.collected if e.get("id") != entry.get("id")][-(COLLECTED_MOST - 1):] + [
                 dict(entry)]
+            return new
 
     def collections_set(self, entries):
         """ADR-0021 decision 9: the collections told, as the agent's state keeps them (its counts grow as parts are
@@ -1452,7 +1455,7 @@ class App:
         self.icon = icon   # C-4: a maker of the icon (on_action, menu, tip); the engine's tray where None
         self.view = ("looking", ("looking",), ())   # C-4: (kind, the state's lines, the last notices), read by the icon
         self.told = 0
-        self.collected_seen, self.collected_new = set(), []   # ADR-0021: collection lines said
+        self.collected_seen, self.collected_new = collections.OrderedDict(), []   # ADR-0021: collections said
 
     def say(self, text):
         if self.said is not None:   # D-3: no console - its own file, the last lines alone
@@ -1502,8 +1505,12 @@ class App:
         for notice in notices:
             self.say(notice_line(notice))
         self.told += len(notices)   # C-4: what the icon shows, one tuple replaced whole (its thread reads it)
-        fresh = [line for line in collected_of(state) if line not in self.collected_seen]   # ADR-0021 decision 9
-        self.collected_seen.update(fresh)
+        fresh = [line for line in collected_of(state) if line.split(": ", 2)[:2] and line.rsplit(":", 1)[0] not in
+                 self.collected_seen]   # ADR-0021 decision 9, A-15: one notice for a collection, not one a part
+        for line in fresh:
+            self.collected_seen[line.rsplit(":", 1)[0]] = True
+        while len(self.collected_seen) > COLLECTED_MOST * 4:   # A-15: what the status keeps of them, bounded
+            self.collected_seen.popitem(last=False)
         self.collected_new = fresh
         if state.get("not_shown"):   # D-6: under none the menu holds the one fixed line alone, whatever it held
             self.view = ("none", (NOT_SHOWN,) + tuple(collected_of(state)), ())   # ADR-0021: and what was collected

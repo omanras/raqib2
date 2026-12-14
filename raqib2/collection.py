@@ -18,9 +18,11 @@ its bounds of lines and bytes.
 """
 
 import base64
+import calendar
 import hashlib
 import json
 import re
+import time
 
 FIRST = "first"   # a run's fold before its first line, and the engine's prev of a run's first line
 REFUSED_FORM = "not of its form"   # decision 10: the agent's fixed words of a refusal
@@ -35,6 +37,12 @@ BIG = 2 ** 62
 LINE_MOST = 64 * 1024   # the bytes of a line read at once; a longer line's digest is made as it streams
 TOLD_MOST = 20          # decision 9: the telling lines kept,
 TOLD_DAYS = 30          # for this many days
+# A-1: the agent's own copy of decision 5's bounds of a collection - it takes the smaller of each and the server's, and
+# refuses whole, in the fixed word, a span past them (the server's own: raqib2/server/store.py; a test holds them equal)
+SPAN_HOURS, BACK_DAYS = 24, 30
+OWN = {"lines": 20000, "bytes": 8 * 1024 * 1024, "digests": 100000}
+FOLD_PASS = 100000      # A-8: the lines one pass folds from the file's start, at most; the next goes on
+TRIES = 5               # A-8: the tries of a part that failed, other than refused, before the collection is ended
 
 
 def judged(request):
@@ -50,10 +58,31 @@ def judged(request):
             and all(isinstance(request[k], str) and TIME.match(request[k]) for k in ("since", "until", "ends",
                                                                                       "asked"))
             and request["since"] < request["until"] and isinstance(request["backlog"], bool)
+            and within(request["since"], request["until"], request["asked"])
             and whole(request["part"], 1) and isinstance(most, dict) and set(most) == set(MOST_KEYS)
             and all(whole(most[k]) for k in MOST_KEYS) and all(most[k] >= 1 for k in MOST_KEYS if k != "bytes")):
         return None
     return dict(request)
+
+
+def seconds(text):
+    """A time of the written form, in seconds since 1970 (its milliseconds aside)."""
+    return calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S"))
+
+
+def within(since, until, asked):
+    """A-1: a span of at most SPAN_HOURS, ending no later than its asking, beginning no earlier than BACK_DAYS before
+    it - by the agent's own bounds, whatever the server says."""
+    try:
+        low, high, at = seconds(since), seconds(until), seconds(asked)
+    except (ValueError, OverflowError):
+        return False
+    return high - low <= SPAN_HOURS * 3600 and high <= at + 1 and low >= at - BACK_DAYS * 86400
+
+
+def bounded(most):
+    """A-1: the smaller of each of the server's bounds of a collection and the agent's own."""
+    return dict(most, **{k: min(most[k], v) for k, v in OWN.items()})
 
 
 def bare(raw):

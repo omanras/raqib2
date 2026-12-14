@@ -631,16 +631,44 @@ agent with an older server is never asked.
 Secrets (O-7 open, the careful side): nothing is masked on the endpoint - a masked line would not fold. A collected line
 is shown on its case's page alone, as text with each byte past printable ASCII escaped, never followed or rendered,
 paged at 200, to the roles that read the case. No log, error, record line or finding holds a line's bytes. The export
-carries each line exactly as given (`collected/N/PLACE.line`), each collection's request and words
-(`collections.jsonl`) and its proof (`collected/N/proof.jsonl`: the value before, each line's digest, the digests after
-and the mark), all under the manifest; ABOUT.txt says that collected lines are the endpoint's word and may hold paths
+carries each collection's lines exactly as given in one file (`collected/N/lines`, each line and its end, in the
+places' order), each collection's request and words (`collections.jsonl`) and its proof (`collected/N/proof.jsonl`: the
+value before, each line's place and digest, the digests after and the mark), all under the manifest; ABOUT.txt says that collected lines are the endpoint's word and may hold paths
 that name people and secrets the engine did not mask. `raqib2 verify` folds each collection offline and says proved,
-does not agree or not proved, by the console's words. An archive holds at most 50,000 files: a case whose collected
-lines pass it is refused in words.
+does not agree or not proved, by the console's words. A case can always leave: the asking is refused, in words,
+where the case's bytes held, with the most this collection and the others not yet ended may bring - lines, and 128
+bytes for each row of a proof - would pass the case's 48 MiB (which leaves 16 MiB of the archive's 64 for its findings,
+record and the rest); a collection whose places are known is bounded by them.
 
 The store is of its twelfth form: the tables of collections, collected lines, runs' marks and what an endpoint said of
 collections, keyed tenant first; moved to by `raqib2 server upgrade-store` alone (marks begin at the move). A copy
 carries them whole; a collection still in hand arrives ended by the copy, not answered.
+
+Amendment A (P8.1b). The endpoint holds decision 5's bounds itself and takes the smaller of each and the server's; a span
+past them is refused whole, in the fixed word: a server that is taken asks no more than an honest one. Where the server
+holds the places, `given whole` is said only where the first place asked was given first and every place of the span as
+a line; anything less is `given in part`, its word naming the places given as digests alone or not given, and `empty` is
+said only where the server's own places, or the endpoint's clock where it chose them, say so; the endpoint's value
+before is checked against the server's mark at the first place where one is held. Each line the server keeps whole
+holds its agent's run and its place, from the twelfth form on, and the held alarm lines are found among those given by
+them; wherever that check was not made - places given as digests alone, a cut, lines kept before their places were,
+no line given - a word says so and why. No heartbeat within two beats of either edge of the span, or none at all, is a
+silence too. The agent says each of its cuts, the lines not counted when asked among them, and a line too long to read
+by its place; a full part goes on in the next. That the person was told is written to the agent's state file before
+the first part leaves, and the telling is made again (where the road stands) before each part after a restart. The fold
+from the file's start goes at most 100,000 lines a pass, on at the next. A part's failure never holds back the lines:
+refused, the collection ends at the agent, said; another failure is tried again, five times at most. A part whose answer
+was lost is answered as taken when sent again; a part of this endpoint's own collection that ended at the server is a
+finding without an alarm, an id not held or another endpoint's one with an alarm; what was counted past the hour's
+bound is said by the timer. A beat without `collects` ends nothing at once (a road's blink, a service's stop, a
+reboot): what waits is ended "the endpoint stopped taking collections" only after 24 hours without one beat that says
+it. The console and `raqib2 verify` judge a proof by one function of the code. A beat reads first, and writes and takes
+the organisation's lock only where what it says of collections changed or a collection is in hand; a line counted
+costs no read more for its mark (the run's last mark is read with its count). The marks are kept until retention is
+ruled (ADR-0016 decision 8). Measured again (P8.1b, 3000 lines each): the taking-in of a line counted, 2.73 ms without
+marks and 2.58 ms with them on SQLite, 3.35 ms and 3.61 ms on PostgreSQL (P8.1: +17% and +27%); a case at its bound
+of bytes with the collections its asking let in (2160 collected lines, 34,560,000 bytes) exported in 0.12 s on SQLite
+and 0.31 s on PostgreSQL, an archive of 34,902,510 bytes.
 
 #### A collection's bounds
 
@@ -665,9 +693,12 @@ carries them whole; a collection still in hand arrives ended by the copy, not an
 | `COLLECT_REASON_MOST` | 500 | a reason's characters at most |
 | `COLLECT_STRAY_AN_HOUR` | 100 | an endpoint's answers to no request written in an hour |
 | `MARK_EVERY` | 4,096 | the lines of a run between two of its marks, at most (and one each clock hour) |
+| `COLLECT_STOP_HOURS` | 24 | the hours an endpoint that said collects may not say it before what waits is ended |
+| `PROOF_ROW` | 128 | the bytes at most of a row of a collection's proof, counted at the asking |
 
 The bounds are chosen, not measured, the narrow side; each is named once in the code (the store's one list), and this
-table is held to that list by a test. Measured (P8.1, in process): the whole road on SQLite and PostgreSQL - asked,
+table is held to that list by a test. Measured (P8.1, in process; the numbers of P8.1, but where P8.1b measured them again, above): the whole road on SQLite
+and PostgreSQL - asked,
 recorded, answered in the beat, given in parts, held, proved, exported, verified - each refusal and each word above,
 two organisations alike; finding a place by folding an engine's file of a million lines from its start, 12.4 s
 (329,555,519 bytes, SQLite's machine); the taking-in of a line counted, 2.70 ms without marks and 3.17 ms with them on
@@ -895,6 +926,7 @@ Every field's type, every filter's form and every word a value not held is given
 | `refused` | not refused |
 | `timer` | the server's timer judged through the span |
 | `jumps_not_judged` | every run's last time on this page is carried by its seal: none let go |
+| `proof` | not yet judged: the collection is in hand |
 
 A value not held is its field's own word, never null, nought or empty; an empty list stays a list and says none by
 itself (a line all of whose five things were read has `not_read` [], a span with no blind time has `blind` []).
@@ -970,8 +1002,18 @@ Past a bound the answer is 429 with Retry-After and nothing is read (the server'
 minute and by hour count by the clock's own minute and hour, not a sliding window: across a minute's edge twice a
 minute's bound can pass (ADR-0020 A-10, Q-11). Reports keep their own bounds (ADR-0018) and their makings' (two of an
 organisation's at once, the server's own). A body must come whole within ten seconds, before any seat is taken (A-4):
-a slow one is refused, 408 `slow`, and holds nothing. Every answer is counted in its hour before it leaves; where the
-count cannot be written the answer is 500 `failed` (A-10); a case read by its number counts its items as rows. A token not good is one
+a slow one is refused, 408 `slow`, and holds nothing. The body is read before the token is judged, and nothing bounds
+how many bodies are read at once but the server's own bound (ADR-0021 A-17, G-5). Every answer is counted in its hour
+before it leaves, whatever ended it - a fault of the code too (ADR-0021 A-3); where the count cannot be written the
+answer is 500 `failed` (A-10); a case read by its number counts its items as rows. Counts that land on an hour already
+said (an answer in flight across the hour's edge, or the token's end) are kept in a row of their own just after that
+hour and said with the next hours said (G-4). A held id's wrong tries are counted in the console's process whatever
+the source's wait, and written - without a lock of the organisation's row - at the first of an hour, at its bound
+with the finding, and by the timer once the hour is over: a restart of the console loses what was counted of the hour
+and not yet written (ADR-0021 A-17, G-1). Measured (P8.1b, in process, 3000 lines counted, four threads trying a held
+id's wrong secret meanwhile from changing sources): the taking-in 2.67 ms a line alone and 11.82 ms beside the flood on
+SQLite (5279 tries meanwhile), 3.78 ms and 20.69 ms on PostgreSQL (8700 tries) - the tries and the taking-in share one
+process and its interpreter's lock here; a console beside a flood from other machines was not measured. A token not good is one
 answer (401), after the same calls whatever was wrong, slowed by its source as the endpoints' API's failures are and
 counted in the process; under its id where the id is the organisation's, and past 20 in a clock hour the server writes a
 finding with an alarm - a token of this organisation was tried with a secret not right - never the secret or an address.

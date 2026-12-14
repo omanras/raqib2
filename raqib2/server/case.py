@@ -46,8 +46,8 @@ ABOUT, CASE, EXPORT, LINES, FINDINGS, CHAIN, RUNS, RECORD = (
     "record.jsonl")
 LINE_FILE = "lines/%020d.line"
 MANIFEST = "MANIFEST.sha256"
-COLLECTIONS, COLLECTED, COLLECTED_LINE, PROOF = (   # ADR-0021 decision 17: a collection's files
-    "collections.jsonl", "collected/%d/", "%020d.line", "proof.jsonl")
+COLLECTIONS, COLLECTED, COLLECTED_LINES, PROOF = (   # ADR-0021 decision 17, A-14: a collection's two files
+    "collections.jsonl", "collected/%d/", "lines", "proof.jsonl")
 DIFFER = (EXPORT, RECORD, MANIFEST)   # decision 4: the files two exports of one case may differ in
 ENTRY = 30 + 46                       # a stored entry's two headers, beside its name twice and its bytes
 END = 22                              # the archive's last record
@@ -215,28 +215,29 @@ def made(s, tenant, number, who, at, clock=time.monotonic, most=None, seconds=No
 
 
 def _collections(s, tenant, number, making):
-    """ADR-0021 decision 17: each collection of the case - its request and words (collections.jsonl), each line given
-    exactly as given (collected/N/PLACE.line), and its proof (collected/N/proof.jsonl): the value before, each line's
-    place, digest and whether it was counted when asked, the digests after, and the mark or snapshot it folds to.
+    """ADR-0021 decision 17, A-14: each collection of the case - its request and words (collections.jsonl), its lines
+    exactly as given in one file (collected/N/lines, each line and its end, in the places' order), and its proof
+    (collected/N/proof.jsonl): the value before, each line's place, digest and whether it was counted when asked, the
+    digests after, and the mark or snapshot it folds to.
     Returns how many; none written where the case holds none."""
     held = s.collections(tenant, number)
     if not held:
         return 0
     rows = []
     for k in held:
-        folder, given, after = COLLECTED % k["number"], [], None
+        folder, given, after, data = COLLECTED % k["number"], [], None, []
         while True:   # bounded reads, the time judged after each
             got = s.collected(tenant, number, k["number"], after=after, limit=BATCH)
             making.weigh(got)
             making.within()
-            for line in got:
-                name = folder + COLLECTED_LINE % line["place"]
-                making.put(name, line["line"])
-                given.append({"kind": "line", "place": line["place"], "file": name, "digest": line["digest"],
-                              "folded": store.folded_digest(line["line"]), "counted": bool(line["counted"])})
+            for line in got:   # A-14: the lines in one file, each as given and its line's end, in the places' order
+                data.append(line["line"] + b"\n")
+                given.append({"kind": "line", "place": line["place"], "digest": line["digest"],
+                              "counted": bool(line["counted"])})
             if len(got) < BATCH:
                 break
             after = got[-1]["place"]
+        making.put(folder + COLLECTED_LINES, b"".join(data))
         head = {"kind": "head", "collection": k["number"], "given_from": k["given_from"], "before": k["before"],
                 "mark": {"count": k["place_to"], "fold": k["mark_fold"], "is": "a mark" if k["high_at"] else
                          "the snapshot at the asking", "at": k["high_at"]},

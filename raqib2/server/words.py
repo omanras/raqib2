@@ -2596,7 +2596,8 @@ ARCHIVE_FILES = (
     ("record.jsonl", "the administrators' record's lines of the case's acts, as kept"),
     ("collections.jsonl", "where the case holds a collection (ADR-0021): each collection's request, its state, its "
                           "proof and the words of what was not given"),
-    ("collected/N/", "each line a collection N gave, exactly as given, named by its place in the agent's run"),
+    ("collected/N/lines", "the lines a collection N gave, exactly as given, each with its line's end, in the order of "
+                          "their places in the agent's run"),
     ("collected/N/proof.jsonl", "the fold before its first line (the endpoint's word), the digests after its last, and "
                                 "the mark or snapshot the server folds to"),
     ("MANIFEST.sha256", "every other file with its SHA-256, in the form sha256sum -c reads, from inside this folder"))
@@ -3214,6 +3215,7 @@ READ_UNSAID = {
     "refused": "not refused",
     "timer": "the server's timer judged through the span",
     "jumps_not_judged": "every run's last time on this page is carried by its seal: none let go",   # ADR-0020 B-2
+    "proof": "not yet judged: the collection is in hand",   # ADR-0021 A-3
 }
 
 
@@ -3337,7 +3339,22 @@ def collect_said(entry):
             entry.get("before") or "none", entry.get("after") or "none")
     if word in ("alarm missing",):
         return "%d alarm line(s) the server holds of these places are not among the lines given" % entry["count"]
+    if word == "places":   # A-2
+        return ("given in part: of the places asked, %d given as digests alone and %d not given" % (
+            entry["digests"], entry["not_given"]))
+    if word == "long":   # A-5
+        return "%d line(s) too long to read, the first at place %d: passed over and counted" % (
+            entry["count"], entry["place"])
+    if word == "alarms unchecked":   # A-4
+        return "the alarm lines the server holds of these places were NOT checked: %s" % "; ".join(
+            COLLECT_UNCHECKED.get(why, "not said") for why in entry.get("why") or ["bound"])
     return COLLECT_FIXED[word]
+
+
+COLLECT_UNCHECKED = {"places": "places of the span were given as digests alone or not given",
+                     "cut": "the lines were cut at a bound",
+                     "before places": "lines of this run were kept before the server kept their places",
+                     "no lines": "no line was given", "bound": "more than the bound"}
 
 
 COLLECT_FIXED = {
@@ -3350,8 +3367,10 @@ COLLECT_FIXED = {
     "not taking": COLLECT_NOT_TAKING,
     "no run": "the endpoint has sent no line of the engine's file: there is no run to collect from",
     "digests": "not proved: no mark or snapshot within the bound of digests, or the lines not given whole",
-    "alarms unchecked": "the alarm lines the server holds of these places were not checked: more than the bound",
-    "copy": "ended by a copy of the store, not answered"}
+    "copy": "ended by a copy of the store, not answered",
+    "before": "the value before does not agree with the server's mark at the first place given",   # A-2
+    "nothing": "ended by the endpoint giving nothing and saying nothing",   # A-9
+    "stopped taking": "the endpoint stopped taking collections: not one beat said it for 24 hours"}   # A-12
 
 
 def record_collection(kind, name, row):

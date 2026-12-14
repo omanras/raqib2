@@ -124,7 +124,7 @@ def test_the_whole_road_asked_recorded_told_given_held_proved_exported_and_verif
     clock.t += 61
     assert given(one, told) == ("sent", 0)   # the beat carries it; the person told; the first part given
     sent = [x[0] for x in one.transport.said]
-    assert sent.count("collected") == 1 and len(told) == 1
+    assert sent.count("collected") == 1 and len(told) >= 1 and {e["id"] for e, _n in told} == {k["id"]}
     entry, before_ = told[0]
     assert "collected" not in sent[:before_] and sent[before_] == "collected"   # told before a line left
     assert set(entry) == {"id", "since", "until", "asked", "lines", "at", "done"}   # never the case, reason or asker
@@ -145,10 +145,10 @@ def test_the_whole_road_asked_recorded_told_given_held_proved_exported_and_verif
     assert got.status_code == 200, got.text
     z = zipfile.ZipFile(io.BytesIO(got.content))
     names = {i.filename.partition("/")[2] for i in z.infolist()}
-    assert {"collections.jsonl", "collected/1/proof.jsonl"} | {"collected/1/%020d.line" % p for p in range(5)} <= names
+    assert {"collections.jsonl", "collected/1/proof.jsonl", "collected/1/lines"} <= names   # A-14: two files
     manifest = z.read("raqib2-case-1/MANIFEST.sha256").decode("ascii")
     assert all(("  %s\n" % n) in manifest for n in names if n != "MANIFEST.sha256")
-    assert z.read("raqib2-case-1/collected/1/%020d.line" % 1) == first[1]
+    assert z.read("raqib2-case-1/collected/1/lines") == b"".join(x + b"\n" for x in (first + second)[:5])
     about = z.read("raqib2-case-1/ABOUT.txt").decode("ascii")
     assert all(said in about for said in words.COLLECT_ABOUT)
     path = tmp_path / "export.zip"
@@ -162,17 +162,16 @@ def test_the_whole_road_asked_recorded_told_given_held_proved_exported_and_verif
     assert MARK not in json.dumps([f["line"] for f in s.findings(tenant, limit=store.BATCH_MOST)])
 
 
-def test_the_verifier_s_words_and_fold_are_the_console_s():
+def test_the_verifier_s_words_and_fold_are_the_console_s(tmp_path):
     assert (verify.PROVED, verify.NOT_AGREE, verify.NOT_PROVED) == (store.PROVED, store.NOT_AGREE, store.NOT_PROVED)
-    lines = engine_file_lines()
+    lines = engine_file_lines(str(tmp_path / "lines.jsonl"))   # A-15: never a file in the repository's root
     for line in lines + [b"not an event", b'{"kind":"note"}', lines[0] + b"\r"]:
         assert verify.folded(line) == store.folded_digest(line) == agent.Agent.collect_digest(line)
     assert verify.chain_value("first", "ab" * 32) == store.chain_value("first", "ab" * 32) == collection.fold(
         "first", "ab" * 32)
 
 
-def engine_file_lines(tmp=None):
-    path = os.path.join(ROOT, ".collect-lines.jsonl") if tmp is None else tmp
+def engine_file_lines(path):
     try:
         return engine_file(path, [("watch", fx.at(0)), ("beat", fx.at(1)), ("finding", fx.at(2)), ("hole", fx.at(3))])
     finally:
@@ -253,23 +252,30 @@ def store_road(s, word="alpha", endpoints=1, at=None):
 
 
 SINCE, UNTIL = "2026-11-28T09:00:00.000Z", "2026-11-28T10:00:30.000Z"
+KNOWN = "2026-11-28T09:59:59.000Z"   # a span's end before the run's first mark: its places known, nothing past them
 
 
 def test_the_third_waiting_of_an_endpoint_the_21st_of_a_tenant_and_the_51st_in_a_day_are_refused(url):
     with store.open(url) as s:
         tenant, names = store_road(s, endpoints=11)
-        ask_ = (lambda n, e, i: s.collection_ask(tenant, n, e, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here",
+        ask_ = (lambda n, e, i: s.collection_ask(tenant, n, e, SINCE, KNOWN, fx.at(40), ADMIN, "a reason here",
                                                  "%032x" % i, said_))
+
+        def held():   # A-16: nothing written at a refusal - the tables of collections, notes, acts and the record
+            return [s.copy_rows(tenant, t, limit=store.BATCH_MOST) for t in ("collections", "case_notes",
+                                                                             "case_acts", "record")]
         ask_(1, names[0], 1), ask_(1, names[0], 2)
+        before = held()
         with pytest.raises(store.Bound) as got:
             ask_(1, names[0], 3)
-        assert (got.value.what, got.value.most) == ("waiting of the endpoint", 2)
+        assert (got.value.what, got.value.most) == ("waiting of the endpoint", 2) and held() == before
         for i in range(1, 10):
             ask_(1, names[i], 10 + 2 * i), ask_(1, names[i], 11 + 2 * i)
         s.case_make(tenant, "another case", fx.at(40), ADMIN, lambda n: "made")
+        before = held()
         with pytest.raises(store.Bound) as got:
             ask_(2, names[10], 99)
-        assert (got.value.what, got.value.most) == ("waiting of the organisation", 20)
+        assert (got.value.what, got.value.most) == ("waiting of the organisation", 20) and held() == before
         assert len(s.collections(tenant, 1)) == 20 and s.collections(tenant, 2) == []
         for k in s.collections(tenant, 1):
             s.collection_withdraw(tenant, 1, k["number"], fx.at(41), ADMIN, said_)
@@ -279,9 +285,10 @@ def test_the_third_waiting_of_an_endpoint_the_21st_of_a_tenant_and_the_51st_in_a
                 ask_(n, names[10], 1000 * n + i)
                 (k,) = [x for x in s.collections(tenant, n) if x["state"] == store.COLLECT_WAITING]
                 s.collection_withdraw(tenant, n, k["number"], fx.at(41), ADMIN, said_)
+        before = held()
         with pytest.raises(store.Bound) as got:
             ask_(2, names[10], 5000)
-        assert (got.value.what, got.value.most) == ("asked in 24 hours", 50)
+        assert (got.value.what, got.value.most) == ("asked in 24 hours", 50) and held() == before
         with pytest.raises(store.Bound) as got:   # a case's own bound of collections
             ask_(1, names[10], 5001)
         assert (got.value.what, got.value.most) == ("collections", 20)
@@ -305,7 +312,14 @@ def test_a_beat_without_collects_is_never_answered_and_agent_run_alone_never_say
     assert all("collects" not in g for g in asked) and all("collect" not in b for b in beats)
     assert "collected" not in [x[0] for x in one.transport.said]
     (_first, second) = s.collections(tenant, 1)
-    assert second["state"] == store.COLLECT_NONE and second["said"] == [{"word": "not taking"}]   # it stopped saying it
+    assert second["state"] == store.COLLECT_WAITING   # A-12: a beat without it (a blink, a stop) ends nothing at once
+    clock.t += 23 * 3600
+    api.Timer(s).tick()
+    assert s.collections(tenant, 1)[1]["state"] == store.COLLECT_WAITING
+    clock.t += 3601
+    api.Timer(s).tick()
+    second = s.collections(tenant, 1)[1]
+    assert second["state"] == store.COLLECT_NONE and second["said"] == [{"word": "stopped taking"}]
 
 
 def test_an_older_server_answering_a_new_agent_s_beat_never_makes_it_give(tmp_path, clock, monkeypatch):
@@ -385,7 +399,11 @@ def test_an_answer_to_no_request_is_one_answer_a_bounded_finding_and_nothing_els
                                                "alpha-laptop.example"] and all(f["alarm"] for f in strays)
     assert not [f for f in s.findings(beta) if f["kind"] == store.COLLECT_STRAY]
     assert raw(application, "collected", part, credential=mine).json() == {"word": "collected", "ended": False}
-    assert raw(application, "collected", part, credential=mine).status_code == 404   # a part twice
+    taken = counts()
+    assert raw(application, "collected", part, credential=mine).json() == {"word": "collected", "ended": False}
+    assert counts() == taken   # A-9: a repeat of the last part taken, its answer lost: taken, nothing written
+    other_part = dict(part, lines=[base64.b64encode(b"another line").decode("ascii")])
+    assert raw(application, "collected", other_part, credential=mine).status_code == 404   # a part twice
     s.collection_withdraw(tenant, 1, k["number"], web.now(), ADMIN, said_)
     assert raw(application, "collected", dict(part, part=2, place=1), credential=mine).status_code == 404   # ended
     monkeypatch.setattr(store, "COLLECT_STRAY_AN_HOUR", 6)   # the first endpoint holds five of them
@@ -456,7 +474,8 @@ def test_lines_counted_fold_to_the_mark_one_changed_or_the_value_before_changed_
         k = give(s, tenant, name, "%032x" % 1, [{"kind": 0, "place": 0, "before": "first", "lines": all_[:4]},
                                                 {"kind": 1, "place": 4, "digests": [event.digest(x) for x in all_[4:]]},
                                                 {"kind": 3, "said": []}])
-        assert (k["proof"], k["state"], k["lines"], k["digests"]) == (store.PROVED, store.COLLECT_WHOLE, 4, 2)
+        assert (k["proof"], k["state"], k["lines"], k["digests"]) == (store.PROVED, store.COLLECT_PART, 4, 2)
+        assert {"word": "places", "digests": 2, "not_given": 0} in k["said"]   # A-2: two places as digests alone
         ask_(2)
         k = give(s, tenant, name, "%032x" % 2, [{"kind": 0, "place": 0, "before": "first",
                                                  "lines": all_[:2] + [b"a line changed"] + all_[3:]},
@@ -466,11 +485,12 @@ def test_lines_counted_fold_to_the_mark_one_changed_or_the_value_before_changed_
         fold = store.chain_value("first", event.digest(all_[0]))
         k = give(s, tenant, name, "%032x" % 3, [{"kind": 0, "place": 1, "before": fold, "lines": all_[1:]},
                                                 {"kind": 3, "said": []}])
-        assert k["proof"] == store.PROVED and k["given_from"] == 1
+        assert k["proof"] == store.PROVED and k["given_from"] == 1 and k["state"] == store.COLLECT_PART   # A-2
+        assert {"word": "places", "digests": 0, "not_given": 1} in k["said"]
         ask_(4)
         k = give(s, tenant, name, "%032x" % 4, [{"kind": 0, "place": 1, "before": "ab" * 32, "lines": all_[1:]},
                                                 {"kind": 3, "said": []}])
-        assert k["proof"] == store.NOT_AGREE   # the value before changed alone
+        assert k["proof"] == store.NOT_AGREE and {"word": "before"} in k["said"]   # the value before changed alone
         ask_(5)
         k = give(s, tenant, name, "%032x" % 5, [{"kind": 0, "place": 0, "before": "first", "lines": all_[:2]},
                                                 {"kind": 3, "said": [{"word": "digests"}]}])
@@ -520,22 +540,21 @@ def test_a_span_before_the_file_a_gap_and_a_silence_are_each_said_and_an_empty_s
     (k,) = s.collections(tenant, 1)
     words_ = {w["word"]: w for w in k["said"]}
     assert words_["older"] == {"word": "older", "first": "2026-11-28T10:00:00.000Z"}
-    assert words_["gaps"]["count"] == 1 and words_["silence"]["count"] == 1
-    assert (words_["silence"]["from"], words_["silence"]["to"]) == ("2026-11-28T10:00:00.000Z",
-                                                                     "2026-11-28T10:20:00.000Z")
+    assert words_["gaps"]["count"] == 1 and words_["silence"]["count"] == 3   # A-6: both edges, and between two
+    assert (words_["silence"]["from"], words_["silence"]["to"]) == ("2026-11-28T09:00:00.000Z",
+                                                                     "2026-11-28T10:00:00.000Z")
     assert all(words.collect_said(w) for w in k["said"]) and k["lines"] == len(lines)
     # an empty span, the places chosen by the endpoint's clock (no mark reaches its start): the lines around it said
-    s.collection_heard(tenant, "alpha-laptop.example", True, web.now(), said_)
-    k = s.collection_ask(tenant, 1, "alpha-laptop.example", "2026-11-28T10:05:00.000Z", "2026-11-28T10:10:00.000Z",
-                         web.now(), ADMIN, "an empty span here", "ee" * 16, said_)
-    engine_ = store._engine(url)   # no mark before its start, as for lines counted before the twelfth form
+    engine_ = store._engine(url)   # the run's lines counted before the twelfth form: it holds no mark of them
     try:
         with engine_.begin() as conn:
-            conn.execute(store.update(store.COLLECTIONS).where(store.COLLECTIONS.c.tenant == tenant,
-                                                               store.COLLECTIONS.c.id == "ee" * 16)
-                         .values(place_from=None))
+            for table in (store.RUN_MARKS, store.RUN_LAST):
+                conn.execute(store.delete(table).where(table.c.tenant == tenant))
     finally:
         engine_.dispose()
+    k = s.collection_ask(tenant, 1, "alpha-laptop.example", "2026-11-28T10:05:00.000Z", "2026-11-28T10:10:00.000Z",
+                         web.now(), ADMIN, "an empty span here", "ee" * 16, said_)
+    assert k["place_from"] is None   # chosen by the endpoint's clock
     for _ in range(4):
         clock.t += 61
         given(one, told)
@@ -561,8 +580,8 @@ def test_a_collection_at_its_line_byte_or_case_bound_is_cut_and_says_which(url, 
         k = give(s, tenant, name, "02" * 16, [{"kind": 0, "place": 0, "before": "first", "lines": all_}])
         assert {"word": "cut", "bound": "bytes"} in k["said"] and k["size"] <= 40
         monkeypatch.setattr(store, "COLLECT_BYTES_MOST", 8 * 1024 * 1024)
-        monkeypatch.setattr(store, "CASE_BYTES_MOST", s.case(tenant, 1)["size"] + 70)
         s.collection_ask(tenant, 1, name, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here", "03" * 16, said_)
+        monkeypatch.setattr(store, "CASE_BYTES_MOST", s.case(tenant, 1)["size"] + 70)   # met after the asking
         k = give(s, tenant, name, "03" * 16, [{"kind": 0, "place": 0, "before": "first", "lines": all_}])
         assert {"word": "cut", "bound": "case"} in k["said"]
         assert all(w in words.collect_said({"word": "cut", "bound": b}) for b, w in words.COLLECT_BOUND_SAID.items())

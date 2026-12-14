@@ -272,7 +272,7 @@ def unsaid(text, secret):
     (G-5): looked for as given and with JSON's escapes unmade; where it is found only so, the words are kept unmade."""
     if not secret or text is None:
         return text
-    if secret not in text and secret in unescaped(text):
+    if secret in unescaped(text) and unescaped(text) != text:   # ADR-0021 A-17 (G-3): both forms taken out together
         text = unescaped(text)
     text = text.replace(secret, words.OUTPUT_TOKEN_WORD)   # its words hold a space, which no secret holds
     for k in range(min(len(secret) - 1, len(text)), 0, -1):

@@ -3799,7 +3799,8 @@ RUN_REF = re.compile(r"[0-9a-f]{64} [A-Za-z0-9_-]{1,64}\Z")   # ADR-0017: a run'
 def line_text(raw):
     """ADR-0021 decision 18: a collected line as text - its bytes read as ASCII, each other byte and each control
     character written as an escape, so that nothing of it is followed or rendered (the page escapes it again)."""
-    return "".join(ch if 32 <= ord(ch) < 127 else "\\x%02x" % ord(ch) for ch in raw.decode("latin-1"))
+    return "".join(ch if 32 <= ord(ch) < 127 and ch != "\\" else "\\\\" if ch == "\\" else "\\x%02x" % ord(ch)
+                   for ch in raw.decode("latin-1"))   # A-13: a backslash is itself escaped
 
 
 def collection_shown(row):

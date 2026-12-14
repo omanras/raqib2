@@ -40,6 +40,7 @@ No call of the store runs on the event loop (ADR-0003 B-11); times come from web
 import asyncio
 import base64
 import binascii
+import collections
 import hashlib
 import heapq
 import hmac
@@ -287,6 +288,10 @@ class Reading:
         self.flying = {}    # ("t", id), ("n", tenant), ("s",) -> requests in the server now
         self.counted = {}   # ("tm", id, minute), ("th", id, hour), ("nm", tenant, minute) -> requests taken
         self.slowed = {}    # a source -> (failures, the second of the last, the second it may fail again)
+        # ADR-0021 A-17 (G-1): (tenant, id, clock hour) -> a held id's wrong tries counted in this process; written at
+        # the first, at the bound with its finding, and by the timer once the hour is over (flush): a restart loses
+        # what was counted and not yet written
+        self.tries = collections.OrderedDict()
 
     async def __call__(self, scope, receive, send):
         try:
@@ -371,12 +376,16 @@ class Reading:
         secret is known right. A source asked to wait is answered its wait; else its failure is counted here - read
         and written under one hold of the lock (A-3) - and past web.FREE_ATTEMPTS it waits before it may fail again,
         the wait doubling to web.SOURCE_WAIT_MOST. The map of sources, at its most, sheds its oldest (A-3)."""
-        if counted:
-            try:
-                self.store.read_token_failed(tenant, id, at, lambda name, id_: words.read_failed_detail(
-                    name, id_, store.READ_FAILURES_MOST))
-            except store.StoreError as exc:
-                LOG.error(words.LOG_READ_FAILED, type(exc).__name__)
+        if counted:   # A-17 (G-1): counted whatever the wait; written at the first and at the bound alone
+            hour = store._instant_text(store.millis(at) // store.HOUR * store.HOUR)
+            with self.lock:
+                key = (tenant, id, hour)
+                tries = self.tries.pop(key, 0) + 1
+                self.tries[key] = tries
+                while len(self.tries) > SOURCES_MOST:
+                    del self.tries[next(iter(self.tries))]   # the oldest, never all
+            if tries in (1, store.READ_FAILURES_MOST + 1):
+                self.tried(tenant, id, at, tries, hour)
         source = self.console.source(request)
         with self.lock:
             failures, last, until = self.slowed.pop(source, (0, t, 0))
@@ -392,6 +401,24 @@ class Reading:
                 del self.slowed[next(iter(self.slowed))]   # the oldest, never all
             self.slowed[source] = (failures, t, t + wait)
         return error("token")
+
+    def tried(self, tenant, id, at, tries, hour):
+        try:
+            self.store.read_token_failed(tenant, id, at, lambda name, id_: words.read_failed_detail(
+                name, id_, store.READ_FAILURES_MOST), count=tries, hour=hour)
+        except store.StoreError as exc:
+            LOG.error(words.LOG_READ_FAILED, type(exc).__name__)
+
+    def flush(self, at):
+        """A-17 (G-1), the server's timer's: each count of wrong tries of an hour that is over, written once."""
+        now_hour = store._instant_text(store.millis(at) // store.HOUR * store.HOUR)
+        with self.lock:
+            over = [(key, n) for key, n in self.tries.items() if key[2] < now_hour]
+            for key, _n in over:
+                del self.tries[key]
+        for (tenant, id, hour), tries in over:
+            self.tried(tenant, id, at, tries, hour)
+        return len(over)
 
     def room(self, seat, t):
         """Decision 14: the request taken where every bound has room - the server's at once (busy, nothing of whom),
@@ -452,6 +479,9 @@ class Reading:
         except Refusal as exc:
             refused, response = exc, error(exc.word, retry=exc.retry)
         except store.StoreError as exc:
+            LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
+            response = error("failed")
+        except Exception as exc:   # ADR-0021 A-3 (G-2): a fault of the code too - every seated answer is counted
             LOG.error(words.LOG_READ_FAULT, type(exc).__name__)
             response = error("failed")
         try:   # A-10: the answer leaves counted, or not at all

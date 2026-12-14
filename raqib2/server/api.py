@@ -758,7 +758,7 @@ COLLECT_NONE = "no such collection"   # ADR-0021 decision 12: the one answer to 
 PART_KINDS = {"lines": 0, "digests": 1, "not counted": 2, "end": 3}   # decision 6: a part's kinds, in their order
 # decision 13: what the endpoint may say at a collection's end - its words, each judged, never a line's bytes
 PART_SAID = {"older": {"first"}, "empty": {"before", "after"}, "cut": {"bound"}, "digests": set(), "file": {"how"},
-             "run": set(), "refused": {"refused"}, "clock": set()}
+             "run": set(), "refused": {"refused"}, "clock": set(), "long": {"count", "place"}}   # A-5: a line too long
 FILE_HOW = ("not there", "not readable")
 SAID_MOST = 16
 
@@ -783,10 +783,11 @@ def part_of(given):
     if not isinstance(given["id"], str) or not store.READ_ID.match(given["id"]) or count_of(given["part"], 1) is None:
         return None
     kind = PART_KINDS.get(given["kind"]) if isinstance(given["kind"], str) else None
-    if kind is None or (kind == 3) != ("said" in given) or (kind == 3 and set(given) != {"id", "part", "kind",
-                                                                                          "said"}):
+    if kind is None or (kind == 3) != ("said" in given) or (kind == 3 and set(given) - {"id", "part", "kind", "said"}
+                                                            not in (set(), {"place", "before"})):
         return None
-    out = {"kind": kind, "lines": [], "digests": []}
+    out = {"kind": kind, "lines": [], "digests": [], "digest": hashlib.sha256(json.dumps(
+        given, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")).hexdigest()}   # A-9
     if kind == 3:
         pass
     elif kind in (0, 2):
@@ -811,7 +812,7 @@ def part_of(given):
                 isinstance(d, str) and SHA256.match(d) for d in digests):
             return None
         out["digests"] = list(digests)
-    if kind == 3:
+    if kind == 3 and "place" not in given:
         pass
     elif kind == 2:
         places = given.get("places")
@@ -845,6 +846,8 @@ def part_of(given):
             elif key == "how" and value not in FILE_HOW:
                 return None
             elif key == "refused" and value not in wire.COLLECT_REFUSALS:
+                return None
+            elif key in ("count", "place") and count_of(value, 1 if key == "count" else 0) is None:
                 return None
         out["said"].append(dict(entry))
     return out
@@ -891,6 +894,12 @@ class Timer:
             except Exception as exc:
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
         self.store.operator_factor_pending_clear(before)
+        reading_ = getattr(self.console, "reading", None) if self.console is not None else None
+        if reading_ is not None:
+            try:   # ADR-0021 A-17 (G-1): the wrong tries of an hour that is over, written once
+                reading_.flush(at)
+            except Exception as exc:
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)
             for tenant in tenants:
@@ -909,7 +918,7 @@ class Timer:
                     written += done
                     if done < store.BATCH:
                         break
-                try:   # ADR-0021 decision 5: collections past their end, ended as not answered
+                try:   # ADR-0021 decision 5: collections past their end, ended as not answered; A-9, A-12
                     self.store.collections_due(tenant, at, words.record_collection)
                 except store.StoreError as exc:
                     self.faults += 1

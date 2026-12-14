@@ -326,7 +326,7 @@ def test_as_root_a_collection_is_told_on_the_socket_before_its_first_part_leaves
             assert one.step(said={"collects": 1}, tell=tell) == ("sent", 0)
         finally:
             sup.road_close()
-        ((parts_before, state, notices),) = heard
+        (parts_before, state, notices) = heard[0]   # A-7: told at the beginning, and again before the part
         assert parts_before == 0 and [x[0] for x in one.transport.said].count("collected") == 1
         for got in (state, notices):
             assert got["not_shown"] == notice.NOT_SHOWN and got["collected"] == [
