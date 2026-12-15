@@ -639,13 +639,21 @@ read each customer apart (decision 6, P10.2): at most four at once, each by a de
 on the master page, ten in the report and in the timer's pass (the timer's is chosen as the report's). A
 customer not reached in time, not served, busy or of an older form is a row that says so in words ("not reached
 in 2 s", "not served: its store is missing") - never left out, never a nought, never waited for; a read past its
-deadline is not stopped (it ends when its store answers), and while it runs no other read of that kind is begun
-for that customer. The timer passes each customer apart: one whose pass is late or fails is a finding of the
-installation with an alarm (a line of its record), ended when its pass is on time again, and the next customer's
-silences are judged on time. Entering a customer not served or busy is refused in words. Measured here by tests
-alone (a store made to sleep five seconds): the master page answers within its deadline and another customer's
-silences are judged within two seconds; NOT measured: these numbers on a real machine, and the master page with
-fifty stores (P10.3).
+deadline is not stopped (it ends when its store answers): it holds its thread and one of its store's connections
+- on a database server one of the bound of 60 - until it ends, and no statement deadline bounds it (Amendment
+C-6: not built, so NOT held: concurrent pages may each begin a read of one slow customer). The report writes its
+day's line only in the customers whose counts were read, each inside that customer's read and under its
+deadline, and is made of what was read: a customer not served, busy or slow never withholds it from the others
+(C-1). The timer passes each customer apart: one whose pass is late, or in which any step failed, is a finding
+of the installation with an alarm (a line of its record), ended only by a pass that ended whole and within its
+deadline, read from the directory so that a restart ends it too (C-2, C-7); the next customer's silences are
+judged on time. A pass of N customers that do not answer takes N/4 times ten seconds and may pass the timer's
+tick of thirty. NOT held (C-5, not built): the tick's other work for each customer - the leavings, the look
+again at a store not served, the owed lines - runs one after another without a deadline, so one slow store there
+delays the others. Entering a customer not served or busy is refused in words. Measured here by tests alone (a
+store made to sleep five seconds): the master page answers within its deadline and another customer's silences
+are judged within two seconds; NOT measured: these numbers on a real machine, and the master page with fifty
+stores (P10.3).
 
 **Keys** (ruled A, D): `raqib2 server run --keys FOLDER` names the installation's key folder (install-server.sh:
 `/etc/raqib2/keys`, beside the factor key, 0700, never under the state): each customer's own key (`<tenant
@@ -654,47 +662,52 @@ token and its single sign-on's client secret; the key of the sign-in counts is t
 customer's field is opened by its own key alone, never by the factor key (Amendment A-10): the split seals each
 customer's sealed fields again under its own key (`split-store --factor-key FILE --keys FOLDER`;
 install-server.sh gives both) and compares them opened; a store holding sealed fields is refused by a split
-given neither. A field the factor key does not open is carried as it was and reads as not set. The directory
+given either one alone, and refused before anything is made where the factor key given opens none of the sealed
+fields (C-8). A field the factor key does not open, where it opens others, is carried as it was, counted by kind
+in the split's words, reads as not set, and is a finding of the installation for its customer. The directory
 keeps each key's identifier (the first 8 bytes of its SHA-256) from its making (A-9, the directory's form 2): a
 key's file missing, unreadable (its mode, owner or bytes) or of another identifier is never made anew - that
 customer's sealed fields read as not set, nothing of them can be set, its pages say the key is missing (never a
 fault page), and a finding of the installation with an alarm is opened for each customer at the console's start
-and at its use. Put back from the backup of the key folder, the key reads well again and the finding ends. NOT
-held: a key made by P10.1's code and lost before the directory's form 2 is not known as lost (no identifier was
-kept): it is made anew at its next sealing. `--keys` is judged at the start: a folder, the service's user's own,
-open to no other (0700), and neither inside the state nor inside a stores' folder. uninstall.sh names the key
-folder and `--purge` removes it. Without `--keys` the factor key seals for every customer and the run says so. A
-key lost is that customer's factors, output and single sign-on set again; the folder is backed up with the
-factor key, never with a customer's store. The sign-in counts keep the source's digest and the digest of the
-organisation and the name typed made with that key (HMAC-SHA-256): the directory's bytes alone tell no name.
+and at its use. Put back from the backup of the key folder, the key reads well again and the finding ends - at
+the next start too, read from the directory (C-7). A customer whose key is lost seals nothing until a command at
+the machine makes it anew (P10.3, C-14 Q-1). NOT held: a key made by P10.1's code and lost before the
+directory's form 2 is not known as lost (no identifier was kept): it is made anew at its next sealing. `--keys`
+is judged at the start: a folder, the service's user's own, open to no other (0700), and neither inside the
+state nor inside a stores' folder. uninstall.sh names the key folder and `--purge` removes it. Without `--keys`
+the factor key seals for every customer and the run says so. A key lost is that customer's factors, output and
+single sign-on set again; the folder is backed up with the factor key, never with a customer's store. The
+sign-in counts keep the source's digest and the digest of the organisation and the name typed made with that key
+(HMAC-SHA-256): the directory's bytes alone tell no name.
 
-**Acts across two stores** (decision 5): no transaction spans two stores. Entering a customer writes its line in the
-customer's record first, then the binding (refused where the line cannot be written); leaving takes the binding away
-first with an owed line in the same write, then writes the line - a line owed is said on the master page and written
-by the timer's next pass; adding a customer makes its store marked "being made" first, then the directory's row, then
-takes the mark off - a marked store no directory names is said by `raqib2 server stores --check`; a first
-administrator's code is voided first, then the account made; a code made writes its line first, a code withdrawn is
-voided first with an owed line. Engines are opened on first use and kept in a bounded table (64, the least used closed
-first, any idle ten minutes closed at the timer's pass), each with two connections and two more; on a database server
-every customer's connection at once is bounded by 60 (on SQLite by the 64 engines' pools); past either a call waits a
-second and is answered busy. On a database server a customer's engine keeps no idle connection (Amendment A-2): every connection opened to a
-customer's database - the one that reads its form at its opening among them - is counted from its opening to its
-closing against the one bound of 60; the directory's own pool is 5 apart from it, so the database server must allow
-more than 65 connections to the console (and its own reserved ones). Each customer's store admits ten calls at once
-(what the API admits of one customer, and two more: Amendment A-4); past it, or past the bound of 60, a call waits two
-seconds and is answered busy - 429 by the API, 503 by a page, `busy` by the reading API, never a fault. The console
-reads its process's limit of open files at its start and lowers the number of stores open so that ten connections of
-each fit in half of it (a log line says it); install-server.sh sets the unit's limit to 4096. A customer's owed lines
-are written at most fifty a pass for each customer, so that one customer's cannot hold another's back; a line written
-twice (a death between its writing and its taking away) says too much, never too little. Adding a customer writes
-its directory row `being made` first, then its store marked, then takes the mark off and the row serving (A-7): a row
-`being made` at a start is finished where its store is whole, else a finding of the installation; `customer-add` run
-again for it finishes it or removes what that act marked and begins again. A session is bound to a customer only while
-it is bound to none (A-8). A customer's database address holds no password (A-17): one that does is refused, in words
-that name the database's own password file; the stores' file's owner is checked. On SQLite a command that makes a
-store refuses where it is not run as the owner of the directory's file (A-18), and every folder made for a store is
-0700. These numbers are chosen, not measured (P10.2 measures them, and the cost of a connection for each call on a
-database server).
+**Acts across two stores** (decision 5): no transaction spans two stores. Entering a customer writes its line in
+the customer's record first, then the binding (refused where the line cannot be written); leaving takes the
+binding away first with an owed line in the same write, then writes the line - a line owed is said on the master
+page and written by the timer's next pass; adding a customer makes its store marked "being made" first, then the
+directory's row, then takes the mark off - a marked store no directory names is said by `raqib2 server stores
+--check`; a first administrator's code is voided first, then the account made; a code made writes its line
+first, a code withdrawn is voided first with an owed line. Engines are opened on first use and kept in a bounded
+table (64, the least used closed first, any idle ten minutes closed at the timer's pass), each with two
+connections and eight more (ten); on a database server every customer's connection at once is bounded by 60 (on
+SQLite by the 64 engines' pools); past either a call waits two seconds and is answered busy. On a database
+server a customer's engine keeps no idle connection (Amendment A-2): every connection opened to a customer's
+database - the one that reads its form at its opening among them - is counted from its opening to its closing
+against the one bound of 60; the directory's own pool is 5 apart from it, so the database server must allow more
+than 65 connections to the console (and its own reserved ones). Each customer's store admits ten calls at once
+(what the API admits of one customer, and two more: Amendment A-4); past it, or past the bound of 60, a call
+waits two seconds and is answered busy - 429 by the API, 503 by a page, `busy` by the reading API, never a
+fault. The console reads its process's limit of open files at its start and lowers the number of stores open so
+that ten connections of each fit in half of it (a log line says it); install-server.sh sets the unit's limit to
+4096. A customer's owed lines are written at most fifty a pass for each customer, so that one customer's cannot
+hold another's back; a line written twice (a death between its writing and its taking away) says too much, never
+too little. Adding a customer writes its directory row `being made` first, then its store marked, then takes the
+mark off and the row serving (A-7): a row `being made` at a start is finished where its store is whole, else a
+finding of the installation; `customer-add` run again for it finishes it or removes what that act marked and
+begins again. A session is bound to a customer only while it is bound to none (A-8). A customer's database
+address holds no password (A-17): one that does is refused, in words that name the database's own password file;
+the stores' file's owner is checked. On SQLite a command that makes a store refuses where it is not run as the
+owner of the directory's file (A-18), and every folder made for a store is 0700. These numbers are chosen, not
+measured (P10.2 measures them, and the cost of a connection for each call on a database server).
 
 **A store not served** (decision 4, ruled E, Amendment A-3): a customer whose store is missing, older, marked or
 unreadable - at the console's start or while it runs - is not served. Each change into "not served" is a line of
@@ -704,20 +717,25 @@ head of the master page; the customer's state and reason are kept in its directo
 them. No other customer waits for it. Its endpoints are answered 429 `busy` with sixty seconds to come back, and
 keep their queues; its pages are answered 503 and its readers `busy`. A database that cannot be reached (its
 connection failed, or came not within two seconds) is answered busy, and is not served (`unreachable`) only
-where it was not reached at two of the timer's passes in a row. The timer looks at each again at each pass;
+where it was not reached at two of the timer's passes in a row - a connection that fails at any call, not the
+first of its engine alone, is answered busy and counted so (C-4). The timer looks at each again at each pass;
 served again, the finding is ended, its line written, and the span it was not is written in its own findings as
 the server's absence (ADR-0004 A-6), not as its endpoints' silence. One who holds a customer's identifier (32
 random hexadecimal digits, not its suffix) and calls the API learns that it is down - the credential lies in
 that store, and an agent refused as unknown would lose its lines (A-6). At the sign-in a customer not served is
 answered as any refused sign-in is, and the one refusal's words say for every refusal alike that the
 organisation may be one that cannot be served now; a sign-in whose store turns not served or busy while it is
-answered gets that one refusal at the one cost, never a 503 (B-2 Q-4). A tenant the directory does not name is
-kept as asked, as an open store is (at most 1024, idle ten minutes, forgotten as an engine is): the same
-statements reach the directory and the store, in the same order, for a customer named and one named by none - a
-test sees them at the engine; the first call of an id the directory does not name reads it once, as the first
-call of a customer whose engine is closed does. "Continue" on the sign-in is counted by its source, by a count
-of its own kind with the start's bound (A-5): past three it asks a wait; a sign-in that passes forgets it; a
-sign-in by password is not counted twice. The times are not measured.
+answered gets that one refusal at the one cost, never a 503 - on every road of sign-in: the password, the second
+factor's code page (the session as not found, or the code's refusal), single sign-on's start (as a suffix not
+held, by the same read) and its return, the first run (B-2 Q-4, C-3). A tenant the directory does not name is
+kept as asked, as an open store is (at most 1024, idle ten minutes, forgotten as an engine is). On a second call
+the same statements reach the directory and the store, in the same order, for a customer named and one named by
+none - a test sees them at the engine; a first call differs: an id the directory does not name reads the
+directory alone, and a customer whose engine is closed also opens its store and reads its form. The times are
+not measured. "Continue" on the sign-in is counted by its source, by a count of its own kind (A-5): twenty free
+from one source in the window, then the start's wait (C-14 Q-7; twenty chosen, not measured); a sign-in that
+passes clears it; everyone behind one address shares the count; a sign-in by password is not counted twice. The
+times are not measured.
 
 **The move.** `raqib2 server split-store --cannot-be-undone`, with the console stopped, moves a store held
 before (every organisation in one store) - each organisation into a store of its own, one at a time, made empty
@@ -1342,12 +1360,13 @@ change is a line in the organisation's record, which never holds the token. An a
 output is on and its state, never the token; a provider's operator sets it only while entered as that customer's
 administrator.
 
-Nothing is sent until it is turned on, and the page says first what leaves: each line the server keeps that carries
-an alarm (of a kind that does, one that says alarm: true, or a line that is no event), whole - which may hold a
-command line, and a secret in it - each break of a chain as what it is, and each finding of the server's own, to a
-third party of the organisation's choosing. Nothing else: a line of another kind that an older store holds whole is
-not sent, and a finding that speaks of the output itself (an event set aside, the output failing or well again) is
-never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from the beginning" is ticked as it is turned on.
+Nothing is sent until it is turned on, and the page says first what leaves: each line the server keeps that
+carries an alarm (of a kind that does, one that says alarm: true, or a line that is no event), whole - which may
+hold a command line, and a secret in it - each break of a chain as what it is, and each finding of the server's
+own, to a third party of the organisation's choosing. Nothing else: a line of another kind that an older store
+holds whole is not sent, and a finding that speaks of the output itself (an event set aside, the output failing
+or well again) is never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from the
+beginning" is ticked as it is turned on.
 
 The connection is made from the console's server. At each sending the collector's name is found once, every address
 it answers with is judged, and the connection is made to an address judged, TLS checking the name: the machine's

@@ -157,11 +157,12 @@ split_said() {
     chmod 700 "$etc/keys"
     if [ -f "$etc/factor.key" ]; then seals="--factor-key $etc/factor.key"; elif [ -f "$state/factor.key" ]; then seals="--factor-key $state/factor.key"; fi
     seals="$seals --keys $etc/keys"
+    if [ -n "$stores_file" ]; then seals="$seals --stores-file -"; fi   # C-13: on the input after the URL
     if [ -n "$real" ]; then
-        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+        { printf '%s\n' "$db"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
             "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
     else
-        printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
+        { printf '%s\n' "$db_here"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
     fi
 }
 # ipv4 TEXT: four numbers of 0 to 255, dot-separated, with no leading zero.

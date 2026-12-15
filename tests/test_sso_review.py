@@ -338,6 +338,7 @@ def test_a_fresh_mark_serves_its_one_act_its_session_and_its_organisation_alone(
 
 def test_the_return_refuses_crit_jku_x5u_jwk_before_any_keys_call_and_200_unknown_kids_make_one(
         refusals, url, clock, provider, lifted, monkeypatch):
+    monkeypatch.setattr(web, "CONTINUE_FREE", 1000)   # ADR-0023 A-5, C-14: "continue"'s own count is not held here
     got = installation(url, clock, provider)
     s, tenant, application = got["store"], got["tenant"], got["app"]
     person(s, tenant)

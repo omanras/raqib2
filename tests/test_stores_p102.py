@@ -254,10 +254,10 @@ def test_continue_is_counted_by_its_source_apart_from_the_sign_in_s_own_count(ur
         admin(s, a, "alpha-admin")
         c = TestClient(web.app(s), base_url="http://console.example", follow_redirects=False)
         got = []
-        for n in range(web.FREE_ATTEMPTS + 3):
+        for n in range(web.CONTINUE_FREE + 3):
             got.append(c.post("/sign-in", data={"form": door_form(c, "/sign-in"), "name": "stranger%d@x" % n})
                        .status_code)
-        assert 429 in got and got[:web.FREE_ATTEMPTS] == [200] * web.FREE_ATTEMPTS
+        assert 429 in got and got[:web.CONTINUE_FREE] == [200] * web.CONTINUE_FREE   # C-14 (Q-7): twenty free
         signed = c.post("/sign-in/local", data={"form": door_form(c, "/sign-in/local"),
                                                 "name": "alpha-admin@alpha-organisation", "password": PASSWORD})
         assert signed.status_code == 303   # the sign-in's own count is apart: not counted twice
@@ -412,9 +412,8 @@ def test_the_provider_s_report_reads_each_customer_by_its_deadline_and_says_wher
         made = report.provider_made(s, span, now, "op-one", AT)
         assert time.monotonic() - began < 2.5
         rows = made["tables"][0]["rows"]
-        assert sorted(made["read"]) == [a, b] and len(rows) == 2   # never left out
-        assert rows[made["read"].index(a)][-1] == words.customer_not_reached(1)
-        assert rows[made["read"].index(b)][-1] != words.customer_not_reached(1)
+        assert made["read"] == [b] and len(rows) == 2   # never left out; C-1: "read" holds what was read alone
+        assert sorted(r[-1] == words.customer_not_reached(1) for r in rows) == [False, True]
         assert words.PROVIDER_READ_APART in made["said"] and words.PROVIDER_ONE_STORE not in made["said"]
     assert words.PROVIDER_READ_APART == words.provider_read_apart(10, apart.AT_ONCE)
 
@@ -460,6 +459,7 @@ def filled_with_markers(s, client, tenant, word, tmp_path):
                  (who, "output"))
     number = s.case_make(tenant, m["case"], AT, who, lambda n: "case %d made" % n)
     s.case_note(tenant, number, m["note"], AT, who, lambda n, d: "note %d" % n)
+    s.case_add(tenant, number, AT, who, lambda counts: "added", lines=[1])   # C-13 (F-10): the case holds its lines
     s.record_add(tenant, who, m["act"], AT)
     now = store.millis(fx.at(0, 30))
     span = report.span_of("period", "2026-11-27", "2026-11-28", "UTC", 0, now)
@@ -500,6 +500,7 @@ def test_each_of_a_customer_s_markers_is_in_its_own_store_and_in_no_other_file_d
             assert not held_in(at, mark), (what, mark)           # nor in the directory
     if store.kind(url) == "sqlite":
         files = [os.path.join(base, n) for base, _d, names in os.walk(str(state)) for n in names]
+        assert files
         for path in files:
             with open(path, "rb") as handle:
                 data = handle.read()
@@ -533,8 +534,12 @@ def test_server_init_takes_the_stores_file_on_its_input_after_the_url_and_the_in
         assert tenant is not None and (place is None or fx.store_url(s, tenant) == place)
     assert cli.main(["server", "init", "--db", url, "--stores-file", "-", "--organisation", "Beta organisation"]) == 2
     assert "taken only with --db-file -" in capsys.readouterr().err
+    for command in (["server", "split-store"], ["server", "customer-add", "--organisation", "Gamma organisation"]):
+        monkeypatch.setattr("sys.stdin", Input(lines))   # C-13: taken by the split and customer-add too
+        cli.main(command + ["--db-file", "-", "--stores-file", "-"])
+        assert "taken only with --db-file -" not in capsys.readouterr().err, command
     with open(os.path.join(os.path.dirname(__file__), "..", "packaging", "linux", "install-server.sh")) as handle:
         script = handle.read()
-    assert script.count('cat -- "$stores_file"') == 2 and 'init_args="$init_args --stores-file -"' in script
+    assert script.count('cat -- "$stores_file"') == 4 and 'init_args="$init_args --stores-file -"' in script
     assert "cp -- \"$stores_file\"" not in script and "> \"$stores_file" not in script   # written nowhere
     assert "server split-store --db-file - --cannot-be-undone $seals" in script   # A-10: the split given its seals

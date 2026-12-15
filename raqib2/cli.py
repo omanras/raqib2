@@ -989,7 +989,8 @@ def server_customer_add(args):
     args.db = db_of(args, "server customer-add")
     if args.db is None:
         return 2
-    places = stores_of(args.stores_file, "server customer-add") if args.stores_file is not None else {}
+    places = stores_of(args.stores_file, "server customer-add", getattr(args, "stores_input", None)) if (
+        args.stores_file is not None) else {}   # ADR-0023 C-13: - after the URL of --db-file -
     if places is None:
         return 2
     from raqib2.server import words
@@ -1049,7 +1050,8 @@ def server_split_store(args):
     args.db = db_of(args, "server split-store")
     if args.db is None:
         return 2
-    places = stores_of(args.stores_file, "server split-store") if args.stores_file is not None else {}
+    places = stores_of(args.stores_file, "server split-store", getattr(args, "stores_input", None)) if (
+        args.stores_file is not None) else {}   # ADR-0023 C-13: - after the URL of --db-file -
     if places is None:
         return 2
     problem = owner_problem(args.db)   # ADR-0023 A-18
@@ -1068,7 +1070,9 @@ def server_split_store(args):
         print("%s: refused: --factor-key: %s; nothing was changed" % (me, exc), file=sys.stderr)
         return 2
     if args.keys is not None:
-        problem = web.keys_problem(args.keys, stores=_stores_folder_of(store, args.db))
+        folder = _stores_folder_of(store, args.db)   # C-13: judged with the state, as the console judges it - on
+        problem = web.keys_problem(args.keys, state=os.path.dirname(folder) if folder else None,   # SQLite the
+                                   stores=folder)   # directory's own folder; the state given on a server is the unit's
         if problem is not None:
             print("%s: refused: --keys: %s; nothing was changed" % (me, problem), file=sys.stderr)
             return 2
@@ -1147,7 +1151,8 @@ def main(argv=None):
             print("raqib2 db copy: the server's dependencies are not installed (the `server` extra, and the "
                   "driver of each database in its own): %s" % exc.name, file=sys.stderr)
             return 2
-        places = stores_of(args.stores_file, "db copy") if args.stores_file is not None else {}
+        places = stores_of(args.stores_file, "db copy", getattr(args, "stores_input", None)) if (
+            args.stores_file is not None) else {}   # ADR-0023 C-13
         if places is None:
             return 2
         return copy.copy(args.source, args.target, untested=args.untested, places=places)

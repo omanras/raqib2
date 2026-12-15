@@ -630,8 +630,8 @@ def record_factor_required(on):
     return "second factor required of every account: %s" % ("yes" if on else "no")
 
 
-PROVIDER_INTRO = ("Every customer of the installation, each read from its own store, one after another; a page at "
-                  "a time.")
+PROVIDER_INTRO = ("Every customer of the installation, each read from its own store - at most four at once, each by "
+                  "two seconds of its own (ADR-0023 decision 6); a page at a time.")
 CUSTOMER = "Customer"
 SUFFIX = "Suffix"
 ENDPOINTS = "Endpoints"
@@ -3032,6 +3032,8 @@ def time_said(zone, week, at, by):
 
 
 REPORT_CUSTOMER_UNREAD = "its counts could not be read"
+REPORT_LINE_UNWRITTEN = ("its counts were read, but the line of this reading could not be written in its own record: "
+                         "they are not shown (ADR-0023 C-1)")
 REPORT_CUSTOMER = "Customer"
 REPORT_SUFFIX = "Suffix"
 PROVIDER_COLUMNS = (("Endpoints enrolled",) + tuple("Alarms kept, %s" % level for level in
@@ -3043,9 +3045,10 @@ PROVIDER_TABLE = "Each customer, counts alone"
 PROVIDER_REPORT_TITLE = "The provider's report across customers"
 PROVIDER_REPORT_WHOSE = "the provider's, across its customers"
 PROVIDER_REPORT_SAID = ("One row for each customer, counts alone: no endpoint's name, no program, no rule's words, no "
-                        "line, no place, no person. Each customer is read inside its own, one after another; no read "
-                        "joins two customers (D-2, D-10). Each making is in the installation's record, and in each "
-                        "customer's own record one line a day of each operator.")
+                        "line, no place, no person. Each customer is read inside its own, at most four at once; no read "
+                        "joins two customers (D-2, D-10). Each making is in the installation's record, and one line a "
+                        "day of each operator in the own record of each customer whose counts were read (ADR-0023 "
+                        "C-1).")
 def provider_read_apart(seconds_, at_once):
     """ADR-0023 decision 6: where each customer's counts were read from, and how."""
     return ("Each customer's store is its own (ADR-0023, D-10): each customer's counts are read from its own store, at "

@@ -889,7 +889,7 @@ class Timer:
         self.thread = None
         self.faults, self.faults_lock = 0, threading.Lock()
         self.apart = getattr(console, "apart", None) or apart.SHARED   # ADR-0023 decision 6
-        self.unpassed = set()   # decision 6: the customers whose last pass was late or failed (a finding open)
+        # decision 6, C-7: whether a customer's pass is a finding open is read from the directory at each pass
 
     def tick(self):
         """The walk over tenants (timer_tenants, the installation's, here alone), tenant by tenant: each tenant's
@@ -920,22 +920,22 @@ class Timer:
             # or failing is a finding of the installation's and the next customer's silences are judged on time
             got = self.apart.each("timer", tenants, lambda tenant: self.tenant_pass(tenant, at, before),
                                   apart.TIMER_SECONDS)
-            late = 0
+            late, unpassed = 0, self.unpassed_held()   # C-7: the findings open, read from the directory
             for tenant in tenants:
                 kind, value = got[tenant]
                 if kind == apart.DONE:
-                    done, since = value
+                    done, since, failed = value
                     written += done
                     if since is not None:
                         due[tenant] = since
-                    if tenant in self.unpassed:
-                        self.unpassed.discard(tenant)
-                        self.passed_said(tenant, None, at)
-                    continue
-                late += 1
-                if kind == apart.FAULT:
+                    if not failed:   # C-2: a pass ended whole and within its deadline alone ends its finding
+                        if tenant in unpassed:
+                            self.passed_said(tenant, None, at)
+                        continue
+                    kind = None   # C-2: a step failed - a failed pass (its fault counted and logged by the step)
+                elif kind == apart.FAULT:
                     self.fault(value)
-                self.unpassed.add(tenant)
+                late += 1
                 self.passed_said(tenant, "late" if kind == apart.LATE else "fault", at)
             if late:
                 LOG.error(words.LOG_PASS_LATE, late)
@@ -944,7 +944,7 @@ class Timer:
                     try:   # decision 4, A-7: the passes begin in threads of their own; the tick goes on
                         self.outputs.dispatch(due)
                     except Exception as exc:
-                        self.faults += 1
+                        self.fault()
                         LOG.error(words.LOG_TIMER, type(exc).__name__)
                 return written
             after = tenants[-1]
@@ -952,18 +952,18 @@ class Timer:
     def tenant_pass(self, tenant, at, before):
         """One customer's pass of the timer (decision 6: run apart, by its deadline): its factors' pending keys, its
         endpoints' silences, its sign-in's sweeps, its collections and reading tokens due, its output. Returns (the
-        lines written, the time its output is due from, or None)."""
-        written, due_since = 0, None
+        lines written, the time its output is due from or None, whether any step failed)."""
+        written, due_since, failed = 0, None, False   # C-2: any step failed is a failed pass
         try:
             self.store.factor_pending_clear(tenant, before)
         except store.StoreError as exc:
-            self.fault()
+            failed = self.fault() or True
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         while True:
             try:
                 done = self.store.silences(tenant, at)
             except store.StoreError as exc:
-                self.fault()
+                failed = self.fault() or True
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
                 break
             written += done
@@ -973,19 +973,19 @@ class Timer:
             try:   # ADR-0022 decisions 4, 19: starts and marks swept; a provider's discovery once a day
                 self.console.sso_tick(tenant, at)
             except Exception as exc:
-                self.fault()
+                failed = self.fault() or True
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # ADR-0021 decision 5: collections past their end, ended as not answered; A-9, A-12
             self.store.collections_due(tenant, at, words.record_collection)
         except store.StoreError as exc:
-            self.fault()
+            failed = self.fault() or True
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # ADR-0020 decisions 5, 15 (rule 4), A-6: tokens past their end, readers that stopped, hours over
             self.store.read_tokens_due(tenant, at, lambda name, id, ends, hours: (
                 words.READ_SERVER, words.record_read_by_date(name, id, ends, hours)), words.read_quiet_detail,
                 lambda name, id, hours: (words.read_who(name), words.record_read_hours(name, id, hours)))
         except store.StoreError as exc:
-            self.fault()
+            failed = self.fault() or True
             LOG.error(words.LOG_READ_DUE, type(exc).__name__)
         if self.outputs is not None:
             try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
@@ -994,9 +994,18 @@ class Timer:
                 if since is not None:
                     due_since = since
             except Exception as exc:
-                self.fault()
+                failed = self.fault() or True
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
-        return written, due_since
+        return written, due_since, failed
+
+    def unpassed_held(self):
+        """C-7: the customers whose "not passed" finding is open in the directory (read, never kept in memory)."""
+        try:
+            return {f["tenant"] for f in self.store.installation_findings(limit=store.BATCH)
+                    if f["kind"] == store.PASS_KIND}
+        except Exception as exc:
+            self.fault(exc)
+            return set()
 
     def fault(self, exc=None):
         with self.faults_lock:
@@ -1025,26 +1034,26 @@ class Timer:
         try:
             self.store.sweep(at)
         except Exception as exc:
-            self.faults += 1
+            self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # A-2, A-3: stores looked at again; every change into "not served" or out of it said
             self.store.recheck()
             if self.console is not None:
                 self.console.served_said(at)
         except Exception as exc:
-            self.faults += 1
+            self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:
             self.store.owed_write()
         except Exception as exc:
-            self.faults += 1
+            self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
 
     def safe(self):
         try:
             return self.tick()
         except Exception as exc:   # the timer goes on; its fault is logged by its kind alone, and seen on the pages
-            self.faults += 1
+            self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
             return 0
 

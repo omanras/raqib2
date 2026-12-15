@@ -124,7 +124,8 @@ from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaDat
 from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError, IntegrityError, NoSuchModuleError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import (ArgumentError, DBAPIError, IntegrityError, NoSuchModuleError, OperationalError,
+                            SQLAlchemyError)
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.pool import NullPool, StaticPool
 
@@ -8323,6 +8324,7 @@ WHY = {"missing": "its store is missing", "older": "its store is of an older for
        "key missing": "its key is missing from the installation's key folder: never made anew",   # A-9
        "key unreadable": "its key cannot be read (its mode, its owner or its bytes)",
        "key another": "its key is not the key it was made with (another identifier)",
+       "sealed unopened": "fields sealed by a key the split's factor key did not open: read as not set (C-8)",
        "late": "the timer's pass of it did not end within its deadline",   # decision 6
        "fault": "the timer's pass of it failed"}
 
@@ -8357,6 +8359,7 @@ class CustomerStore(Store):
         self._read_only, self._copying, self._bound = read_only, copying, bound
         self._nobody_lock = threading.Lock() if nobody else None
         self._own = threading.BoundedSemaphore(POOL_MOST)   # A-4: ten of this customer's at once
+        self.unreachable = None   # C-4: the router's, told of a connection that failed (tenant)
 
     @property
     def read_only(self):
@@ -8394,8 +8397,26 @@ class CustomerStore(Store):
                 if not lock.acquire(timeout=POOL_WAIT):
                     raise Busy(BUSY_SAID)
                 held.append(lock)
-            with opener() as c:
+            try:   # ADR-0023 C-4: a connection that fails at any call - not the engine's first alone - is busy, and
+                entered = opener()   # counted toward "not served: unreachable" by the timer's passes
+                c = entered.__enter__()
+            except (OperationalError, DBAPIError, PoolTimeout) as exc:
+                if not isinstance(exc, PoolTimeout) and self.unreachable is not None:
+                    self.unreachable(self.tenant_only)
+                raise Busy(BUSY_SAID) from None
+            try:
                 yield c
+            except DBAPIError as exc:
+                entered.__exit__(type(exc), exc, exc.__traceback__)
+                if exc.connection_invalidated and self.unreachable is not None:   # its connection lost at a call
+                    self.unreachable(self.tenant_only)
+                    raise Busy(BUSY_SAID) from None
+                raise
+            except BaseException as exc:
+                if not entered.__exit__(type(exc), exc, exc.__traceback__):
+                    raise
+            else:
+                entered.__exit__(None, None, None)
         finally:
             for lock in reversed(held):
                 lock.release()
@@ -9191,7 +9212,13 @@ class Stores:
             self._unreachable.pop(tenant, None)
         return self._kept(tenant, s)
 
+    def _unreachable_seen(self, tenant):
+        """C-4: a connection of a customer's store failed at a call: counted by the timer's passes as the first is."""
+        with self._lock:
+            self._unreachable.setdefault(tenant, 0)
+
     def _kept(self, tenant, s):
+        s.unreachable = self._unreachable_seen
         with self._lock:
             self._strangers.pop(tenant, None)   # named now
             if tenant in self._open:   # another thread opened it first: one engine each customer
@@ -9272,8 +9299,10 @@ class Stores:
         with self._lock:
             trying = sorted(self._unreachable)
         for tenant in trying:
-            try:
-                self._store_of(tenant)
+            try:   # C-4: its engine may be open: a connection is asked of it, as a call would
+                self._store_of(tenant).tenant(tenant)
+                with self._lock:
+                    self._unreachable.pop(tenant, None)
             except Busy:
                 with self._lock:
                     passes = self._unreachable.get(tenant, 0) + 1
@@ -9295,19 +9324,26 @@ class Stores:
         if self.read_only:
             return []
         with self._lock:
-            changes, self._changes = self._changes, []
+            changes = list(self._changes)
         said = []
-        for kind, tenant, why in changes:
-            row = self._directory.customer_row(tenant)
-            suffix = row["suffix"] if row is not None else "-"
-            if kind == "not served":
-                if row is not None and row["state"] != BEING_MADE:
-                    self._directory.customer_state(tenant, "not served", why)
-                self._directory.finding_open(NOT_SERVED_KIND, tenant, why, at)
-                said.append((kind, tenant, suffix, why, None))
-            else:
-                ended = self._directory.findings_ended(tenant, NOT_SERVED_KIND, at)
-                said.append((kind, tenant, suffix, why, ended["first"] if ended else None))
+        for change in changes:
+            kind, tenant, why = change
+            try:
+                row = self._directory.customer_row(tenant)
+                suffix = row["suffix"] if row is not None else "-"
+                if kind == "not served":
+                    if row is not None and row["state"] != BEING_MADE:
+                        self._directory.customer_state(tenant, "not served", why)
+                    self._directory.finding_open(NOT_SERVED_KIND, tenant, why, at)
+                    first = None
+                else:
+                    ended = self._directory.findings_ended(tenant, NOT_SERVED_KIND, at)
+                    first = ended["first"] if ended else None
+            except StoreError:   # C-9: a fault of the directory midway leaves this and the rest to the next pass
+                break
+            with self._lock:   # C-9: taken off the list only after its writes
+                self._changes.remove(change)
+            said.append((kind, tenant, suffix, why, first))
         return said
 
     def installation_findings(self, limit=BATCH, open_only=True):

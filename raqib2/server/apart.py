@@ -16,6 +16,13 @@ REPORT_SECONDS = 10    # decision 6: a customer's reads in the provider's report
 TIMER_SECONDS = 10     # decision 6: the timer's pass of a customer, bounded likewise (chosen as the report's)
 
 DONE, LATE, FAULT = "done", "late", "fault"
+_LOCAL = threading.local()   # the deadline of the read the current thread runs (C-1)
+
+
+def in_time():
+    """C-1: whether the read this thread runs is still within its deadline (True outside a read of each())."""
+    ends = getattr(_LOCAL, "ends", None)
+    return ends is None or time.monotonic() < ends
 
 
 class Apart:
@@ -38,7 +45,8 @@ class Apart:
         results, running, waiting = {}, {}, list(tenants)
         finished = queue.Queue()
 
-        def work(tenant, state):
+        def work(tenant, state, ends):
+            _LOCAL.ends = ends
             try:
                 box = (DONE, read(tenant))
             except Exception as exc:   # said as the customer's own row; the others go on
@@ -58,7 +66,7 @@ class Apart:
                     continue
                 state = {"ended": False}
                 running[tenant] = (clock() + seconds, state)
-                threading.Thread(target=work, args=(tenant, state), daemon=True,
+                threading.Thread(target=work, args=(tenant, state, time.monotonic() + seconds), daemon=True,
                                  name="raqib2-apart-%s" % kind).start()
             if not running:
                 continue

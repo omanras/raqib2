@@ -374,6 +374,15 @@ def wait_for(failed, last, t, most):
     return max(0, int(math.ceil(seconds(last) + wait - t)))
 
 
+CONTINUE_FREE = 20   # ADR-0023 C-14 (Q-7): "continue" free twenty times from one source in the window (chosen)
+
+
+def continue_judge(t):
+    """C-14 (Q-7): the start's waits, past CONTINUE_FREE attempts of one source's "continue" count."""
+    most = {"source": SOURCE_WAIT_MOST, "account": ACCOUNT_WAIT_MOST}
+    return lambda side, failed, last: wait_for(max(0, failed - (CONTINUE_FREE - FREE_ATTEMPTS)), last, t, most[side])
+
+
 def judge_at(t):
     """B-2: the waits of an attempt at t, by side: the source's grows to SOURCE_WAIT_MOST, the account's never
     passes ACCOUNT_WAIT_MOST."""
@@ -953,7 +962,7 @@ class Console:
         the key reads well again, ends the finding. A fault in saying it is logged by its kind alone."""
         with self.keys_lock:
             before = self.keys_said.get(tenant)
-            if before == why:
+            if before == why and why is not None:   # C-7: a key reading well ends the finding the directory holds
                 return
             if why is None:
                 self.keys_said.pop(tenant, None)
@@ -1154,7 +1163,7 @@ class Console:
         source = self.source(request)
         try:
             waits = self.store.attempt(CONTINUE_SOURCE + source, CONTINUE_SIDE, source, at,
-                                       written(t - SOURCE_WAIT_MOST), judge_at(t))
+                                       written(t - SOURCE_WAIT_MOST), continue_judge(t))
         except store.Conflict:
             return 1
         return max(waits.values())
@@ -1518,7 +1527,11 @@ class Console:
         wait = self.counted(request, tenant, counted_name)
         if wait:
             return self.oidc_refused(request, words.sign_in_wait(wait), 429)
-        setting = self.store.sso(tenant)   # A-5: read for every suffix - one not held answers None by the same read
+        try:
+            setting = self.store.sso(tenant)   # A-5: read for every suffix - one not held answers None by the same read
+        except (store.NotServed, store.Busy):   # ADR-0023 C-3: answered as a suffix not held is, by the same read
+            tenant = store.NO_TENANT
+            setting = self.store.sso(tenant)
         origin = self.sso_origin()
         if setting is None or not setting["enabled"] or origin is None or self.sealer is None:
             return self.oidc_refused(request)
@@ -1725,7 +1738,18 @@ class Console:
     def sign_in_code(self, request, form):
         """ADR-0008 decision 6 and A-3: the code of a sign-in whose password was right, on a page of its own, five
         minutes from the password at most, counted and slowed under the sign-in's own key; taken once, and the
-        session named anew by a new value. A code not right is a line of the record (A-7)."""
+        session named anew by a new value. A code not right is a line of the record (A-7). ADR-0023 C-3: a store not
+        served or busy - the session not found (the sign-in again), or the code's one refusal; never a 503."""
+        try:
+            return self.code_signed(request, form)
+        except (store.NotServed, store.Busy):
+            if request.method == "GET":
+                return redirect("/sign-in")
+            return self.door(request, "sign_in_code.html", "sign-in-code", 403, message=words.FACTOR_CODE_REFUSED,
+                             tone="alarm")
+
+    def code_signed(self, request, form):
+        """sign_in_code's reads and writes (ADR-0008 decision 6, A-3)."""
         seat = self.bind(request, pending=True)
         if seat is None:
             return redirect("/sign-in")
@@ -2563,17 +2587,15 @@ class Console:
         busy = self.makings.start(PROVIDER_MAKER)
         if busy:
             return None, busy, 503
-        try:
-            got = report.provider_made(self.store, span, t, seat.account, at)
+        try:   # ADR-0023 C-1: each customer's day's line written inside its own read, under its deadline
+            got = report.provider_made(self.store, span, t, seat.account, at, daily=lambda customer: (
+                self.store.record_daily(customer, seat.account, words.record_provider_read(
+                    seat.operator, span.said()), at, words.PROVIDER_READ)))
         except store.StoreError as exc:   # A-2: said in words, and the reading still written
             LOG.error("the provider's report could not be made: a fault of the kind %s", type(exc).__name__)
             got = None
         finally:
             self.makings.stop(PROVIDER_MAKER)
-        if got is not None:   # ADR-0020 A-11 (Q-14): each customer's daily line first; a fault partway shows nothing,
-            left = self.provider_daily_written(got["read"], seat, span, at)   # and the lines written before it stand
-            if left:
-                return None, left, 503
         try:   # then the installation's line - of a report shown, or of the making's fault (ADR-0018 A-2)
             refused = self.provider_reading(seat, words.record_provider_report(
                 span.said(), len(got["read"]) if got else 0, got["others"] if got else 0, file=file,

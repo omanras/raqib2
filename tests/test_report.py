@@ -822,8 +822,7 @@ def test_the_provider_s_fault_and_a_fault_partway_through_its_daily_lines_are_sa
         written = s.record_daily
         monkeypatch.setattr(s, "record_daily", lambda *a, **k: failing())
         got = op.get("/provider/reports?span=day&on=%s" % DAY)
-        assert got.status_code == 503 and "each customer's own record says whether its line of today is written" in (
-            got.text.replace("&#39;", "'"))
+        assert got.status_code == 200 and words.REPORT_LINE_UNWRITTEN in got.text.replace("&#39;", "'")   # C-1: a row
         assert not [r for r in s.record(tenant, limit=store.BATCH)[before:] if r["what"].startswith(words.PROVIDER_READ)]
         monkeypatch.setattr(s, "record_daily", written)
         # ADR-0019 B-2 (Q-6): nothing waits in the console's process - a console started anew over the same store, as

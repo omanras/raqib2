@@ -365,19 +365,33 @@ def _opened(table, rows, tenant, sealers, mine):
             for row in rows]
 
 
-def _sealed_held(source, tenants, batch):
-    """A-10: how many of the customers' fields the store held before holds sealed."""
-    held = 0
+def _sealed_held(source, tenants, batch, factor_key=None):
+    """A-10: how many of the customers' fields the store held before holds sealed; C-8: and how many the factor key
+    given opens (None where none is given), and which customers hold fields it does not open, by table."""
+    held, opened, unopened = 0, 0, {}
+    sealer = Fernet(factor_key) if factor_key is not None else None
     for tenant in tenants:
         for table, names in SEALED.items():
             after = None
             while True:
                 rows = source.copy_rows(tenant, table, after=after, limit=batch)
-                held += sum(1 for row in rows for k in names if row.get(k))
+                for row in rows:
+                    for k in names:
+                        if not row.get(k):
+                            continue
+                        held += 1
+                        if sealer is None:
+                            continue
+                        try:
+                            sealer.decrypt(row[k].encode("ascii"))
+                            opened += 1
+                        except (InvalidToken, ValueError, UnicodeError):
+                            unopened.setdefault(tenant, {}).setdefault(table, 0)
+                            unopened[tenant][table] += 1
                 if len(rows) < batch:
                     break
                 after = _after(table, rows[-1])
-    return held
+    return held, (opened if sealer is not None else None), unopened
 
 
 def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_key=None, keys=None):
@@ -421,7 +435,11 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
     try:
         tenants = source.provider_tenants()
         held = {t: source.tenant(t) for t in tenants}
-        sealed = _sealed_held(source, tenants, batch)
+        sealed, opened, unopened = _sealed_held(source, tenants, batch, factor_key)
+        if sealed and opened == 0:   # ADR-0023 C-8: a factor key that opens none of them - refused, nothing made
+            say("REFUSED: the factor key given opens none of the %d sealed fields the store holds: it is not the key "
+                "they were sealed with (ADR-0023 C-8); nothing was changed" % sealed)
+            return REFUSED
         if sealed and (factor_key is None or keys is None):
             say("REFUSED: the store holds %d of its customers' fields sealed by the installation's factor key (second "
                 "factors, outputs' tokens, single sign-on's secrets): the split seals each again under its customer's "
@@ -429,6 +447,9 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
                 "nothing was changed" % sealed)
             return REFUSED
         sealers = Sealers(factor_key, keys) if sealed else None
+        for tenant in sorted(unopened):   # C-8: the fields the factor key does not open, counted by kind
+            say("%s: %s sealed by a key the factor key does not open: carried as they were, read as not set" % (
+                held[tenant]["suffix"], ", ".join("%d of %s" % (n, t) for t, n in sorted(unopened[tenant].items()))))
         if not sqlite:
             missing = [held[t]["suffix"] for t in tenants if held[t]["suffix"] not in places]
             if missing:
@@ -447,7 +468,7 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
                                                             type(exc).__name__))
             return REFUSED
         try:
-            got = _split_walk(source, target, tenants, held, say, batch, sealers)
+            got = _split_walk(source, target, tenants, held, say, batch, sealers, unopened)
             if got == AGREE and not store.still(source):   # A-11: read again before it agrees
                 say("the store held before is not still (a journal beside it, or another session on it): nothing "
                     "agrees")
@@ -536,7 +557,7 @@ def _removed_files(file_):
             os.unlink(name)
 
 
-def _split_walk(source, target, tenants, held, say, batch, sealers=None):
+def _split_walk(source, target, tenants, held, say, batch, sealers=None, unopened=None):
     """Decision 4: one tenant at a time - its store made, every row put as held (A-10: its sealed fields sealed again
     under its own key), then compared as a copy compares (the sealed fields opened); then the directory's own tables;
     the entered sessions' leavings."""
@@ -555,6 +576,8 @@ def _split_walk(source, target, tenants, held, say, batch, sealers=None):
                     break
         if sealers is not None and tenant in sealers.mine:   # A-9: its key's identifier, kept from its making
             target.customer_key_set(tenant, sealers.mine[tenant][1])
+        if unopened and tenant in unopened:   # C-8: a finding of the installation for each such customer
+            target.finding(store.KEY_KIND, tenant, "sealed unopened", web.now())
         same = _split_same(source, target, tenant, counted, batch, sealers)
         say("%s: %s" % (held[tenant]["suffix"], "every row of the small tables compared whole, the count of the large "
                         "ones, each run's head and the record's own check: the same" if same else "NOT THE SAME"))

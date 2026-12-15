@@ -759,7 +759,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     }
     assert set(may) <= set(store.INSTALLATION)
     for function, _owner, method, first in calls:
-        function = {"signed_local": "sign_in_local",   # ADR-0023 B-2 Q-4: its own reads, after its count
+        function = {"signed_local": "sign_in_local", "code_signed": "sign_in_code",   # ADR-0023 B-2 Q-4, C-3
                     "provider_page_read": "provider_page"}.get(function, function)   # decision 6: each apart
         assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",
                               "operator_factor_pending_clear"} | set(store.COPY), (function, method)

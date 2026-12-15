@@ -1269,8 +1269,9 @@ def test_a_seal_that_lets_runs_go_says_a_jump_across_the_edge_was_not_judged_for
 
 def test_a_fault_partway_across_two_customers_daily_lines_shows_nothing_and_the_installation_s_line_waits(
         url, clock, capsys, monkeypatch):
-    """A-11 (Q-14): the customers' lines first; a line written before the fault stands; the installation's line only
-    where the report was shown."""
+    """A-11 (Q-14), as ADR-0023 C-1 amends it: each customer's line inside its own read; a customer whose line could
+    not be written is a row that says so and its counts are not shown; the others' are, with their lines and the
+    installation's; the next reading writes the line not written."""
     import test_server_provider as provider
     p = provider.provider_installation(url, clock, capsys)
     s, op = p["store"], p["op"]
@@ -1286,16 +1287,16 @@ def test_a_fault_partway_across_two_customers_daily_lines_shows_nothing_and_the_
         held = len(s.installation_record(limit=store.BATCH))
         day = web.now()[:10]
         got = op.get("/provider/reports?span=day&on=%s" % day)
-        assert got.status_code == 503
+        assert got.status_code == 200 and words.REPORT_LINE_UNWRITTEN in got.text.replace("&#39;", "'")
         daily = lambda t: [r for r in s.record(t, limit=store.BATCH) if r["what"].startswith(words.PROVIDER_READ)]
         assert len(daily(alpha_)) == 1 and daily(beta) == []   # the first's stands: its data was read
-        assert not [r for r in s.installation_record(limit=store.BATCH)[held:] if r["what"].startswith(
-            words.READING_PROVIDER_MADE)]
+        assert len([r for r in s.installation_record(limit=store.BATCH)[held:] if r["what"].startswith(
+            words.READING_PROVIDER_MADE)]) == 1
         failing["on"] = None
         assert op.get("/provider/reports?span=day&on=%s" % day).status_code == 200
         assert len(daily(alpha_)) == len(daily(beta)) == 1
         made_lines = [r for r in s.installation_record(limit=store.BATCH)[held:] if r["what"].startswith(
             words.READING_PROVIDER_MADE)]
-        assert len(made_lines) == 1
+        assert len(made_lines) == 2
     finally:
         s.close()

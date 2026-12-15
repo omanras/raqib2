@@ -595,7 +595,7 @@ def customer_counts(s, customer, span, now):
         return {"said": words.REPORT_CUSTOMER_UNREAD}
 
 
-def provider_made(s, span, now, who, at, reads=None):
+def provider_made(s, span, now, who, at, reads=None, daily=None):
     """Decision 6: one row for each customer, at most CUSTOMERS_MOST, read one after another through each customer's own
     calls (D-10), counts alone - nothing of a customer's content; the others in one row, not read. {span, zone, week,
     rows: [{tenant, name, suffix, counts}], others: their number, tables, ...}."""
@@ -616,8 +616,19 @@ def provider_made(s, span, now, who, at, reads=None):
                 break
             after = got[-1]["name"]
     rows, read = [], []
-    got = (reads or apart.SHARED).each("report", [e["tenant"] for e in shown], lambda customer: customer_counts(
-        s, customer, span, now), apart.REPORT_SECONDS)   # ADR-0023 decision 6: each by a deadline of its own
+
+    def one(customer):   # ADR-0023 C-1: its counts, then its day's line, both under its own deadline
+        counts = customer_counts(s, customer, span, now)
+        if counts.get("said") is None and not apart.in_time():   # its deadline fell: nothing written, nothing shown
+            return {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
+        if counts.get("said") is None and daily is not None:
+            try:
+                daily(customer)
+            except store.StoreError:
+                return {"said": words.REPORT_LINE_UNWRITTEN}
+        return counts
+    got = (reads or apart.SHARED).each("report", [e["tenant"] for e in shown], one,
+                                       apart.REPORT_SECONDS)   # ADR-0023 decision 6: each by a deadline of its own
     for entry in shown:
         customer = entry["tenant"]
         kind, counts = got[customer]
@@ -626,7 +637,8 @@ def provider_made(s, span, now, who, at, reads=None):
         elif kind == apart.FAULT:
             counts = {"said": words.REPORT_CUSTOMER_UNREAD}
         rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "counts": counts})
-        read.append(customer)
+        if counts.get("said") is None:   # C-1: the report is made of what was read, its line written there alone
+            read.append(customer)
     columns = [words.REPORT_CUSTOMER, words.REPORT_SUFFIX] + list(words.PROVIDER_COLUMNS) + [words.REPORT_SAID]
     cells = []
     for r in rows:
