@@ -807,3 +807,71 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   before. It is P10.3c's first item, the one change outside tests/ there. NOT measured: a worker caught at the
   refusal itself; a session of an earlier test still ending is not ruled out as a second cause, and if the gate
   is red by these words after the mend it is read before anything else lands.
+
+## Amendment H (the Table, 2026-12-15) - P10.3b and P10.3c reviewed REDO; the fixes are P10.3d
+
+- H-0 (landed, reviewed). P10.3c landed as b9c474c: G-5, C-15 whole, G-3's three tests; no test found a fault;
+  the gate green both ways, by the builder's word 1763 on SQLite and 2152 with PostgreSQL. A fresh reviewer read
+  P10.3b and P10.3c as one: REDO, two musts (M-1, M-2), eleven shoulds; the six musts of Amendment F found built
+  but for these; filed as docs/review/2026-12-15-P10.3b.md. The fixes are task P10.3d on the same branch.
+  GitHub's run waits (ADR-0015 D-0).
+- H-1 (M-1; must; the folder not tied). F-2's untied road is for a directory that names no key for any customer,
+  and for nothing else. Where the directory names a key for the customer acted on, its file is not in the
+  folder, and no other customer's key ties the folder, the act is refused before anything is made or changed, in
+  words that say the folder could not be tied to this installation and do not say that the directory names no
+  key. One way past, for an installation whose one key is truly lost: `--keys-untied`, the administrator's word,
+  written in both begun lines as his word. It is asked by `customer-key --clear` and by `store-destroy --key-
+  lost` alone; no other act has it. Taken under D-17 on the careful side; his to overrule.
+- H-2 (M-2; must; no store found). Destroy is refused, before anything is removed, where no store is found where
+  the directory says (no file; a database holding no store): the words say that nothing was removed and that a
+  volume not mounted is one cause. One way past: `--store-gone`, the administrator's word, written in the line.
+  Under it no file and no table is said as removed, and the customer's folder is left as it is and said so (it
+  may be a mount point). In every run each thing is said as removed only where this run removed it. A run that
+  removed the store and failed after says to run again with `--store-gone`, and the second run says that it
+  removed no store.
+- H-3 (the shoulds; all taken). S-1: the column named in the sessions' table is confirmed; the scope's words
+  were the Table's and too narrow. S-2: the console keeps no engine for a row that is not serving (the row's
+  state is read again after the store is opened and before the engine is kept), and its pass writes the let-go
+  mark only where no call on that customer's store is running in it, else at a later pass; on SQLite destroy
+  takes the store's exclusive lock from its last check to the removal and is refused where it cannot be had;
+  what an idle connection of another process can still do is said in README. S-3: detach writes the row first
+  and unbinds after, so no entry made between is kept; a code, a withdrawal and each of the master page's writes
+  judge the row's state in the write's own transaction. S-4: `--key-lost` given where the key's file is in the
+  folder is refused before anything is removed. S-5: an act that fails before its begun lines ends 2; README's
+  words on 1 are made true (failed after its begun lines; the closing line says what changed). S-6: where the
+  closing line cannot be written the terminal says what was changed and that the line was not written; in export
+  the installation's closing line is written before the customer's. S-7: the destroyed rows not shown beyond the
+  bound are counted and said. S-8: sign-in counts not looked for are said as not looked for, with the cause,
+  never as none removed. S-9: `upgrade-store` ends in words that are true where a detached store was left aside,
+  and names it. S-10: `--to` is judged against each customer's folder by its real path; on a database server
+  README says what is not judged. S-11: the bound's words count the sessions' lapse that runs before the let-go,
+  or say that they do not.
+- H-4 (G-2; the let-go mark). Safe as built by the reviewer's reading of every road that writes the row's
+  reason: it stays there and gets no column. README says that the detach's time and the mark's time are each
+  machine's own clock.
+- H-5 (G-5; the second cause). Real by the code, not measured: the act that counts the sessions on a customer's
+  database opens and closes a first connection just before it counts on a second, and the first may still be
+  listed while it ends; a destroy can be refused by its own ended session. Mended in P10.3d as the reviewer
+  says: the count is read on the very connection the engine first made, held from the encoding's read to the
+  count. No wait and no retry: a count of seconds is not evidence. The builder reads the move's road for the
+  same and says what it found.
+- H-6 (the questions). Builders' b-7, c-3, c-4, c-6: confirmed. c-2: README names PostgreSQL 10 as the least for
+  the count of sessions, says that the count leaves out the server's autovacuum workers, and that 16 alone was
+  measured. c-5: the test stays, and a second holds the cold case (a right and a wrong password each tried first
+  from a cold state). Q-14: one console serves one directory; README says that where more than one runs the mark
+  of one is not the word of another, and destroy then goes by `--console-stopped` alone; more than one console
+  is NOT measured. Q-15: confirmed, F-5 asks no more; detach's first line on the terminal is made true (the
+  roads that reach the customer by a held engine are refused from the console's next pass, not at once). Q-16:
+  confirmed as built: a customer whose key is lost has `customer-key --clear` first and the acts after; README
+  says the order. Q-17: confirmed; README says that only `stores --check` reads the findings of an installation
+  holding a detached customer and no provider.
+- H-7 (the tests). Every test the packet names as missing or weak is written or mended in P10.3d: F-1's test
+  counts destroy and the key's command, and its third customer holds a store truly half made; F-4's test fails
+  each step of each act in turn; the judge's test reaches the real one-administrator rule; the deadline test
+  holds its order without sleeping; the clearing test asserts the counts by kind; and tests of H-1, H-2, S-2,
+  S-3, S-4, more destroyed rows than the page shows, and a detached customer's single sign-on return and second-
+  factor code page.
+- H-8 (the tasks). P10 is in seven tasks: P10.1, P10.2 (with b and c), P10.3 (with b), P10.3c, P10.3d, P10.4.
+  The next reviewer reads P10.3d alone, H-1 and H-2 first. NOT measured: a real autovacuum worker at the refusal
+  itself; the second cause on a real server; more than one console; real threads at the pass; a volume truly not
+  mounted at a destroy.
