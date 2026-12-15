@@ -875,3 +875,63 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   The next reviewer reads P10.3d alone, H-1 and H-2 first. NOT measured: a real autovacuum worker at the refusal
   itself; the second cause on a real server; more than one console; real threads at the pass; a volume truly not
   mounted at a destroy.
+
+## Amendment I (the Table, 2026-12-15) - P10.3d reviewed NEXT; its shoulds are P10.3e
+
+- I-0 (landed, reviewed). P10.3d landed as ce535eb: Amendment H whole by the builder's word, two rulings built
+  on their careful side and named; the gate green both ways, by the builder's word 1801 on SQLite and 2224 with
+  PostgreSQL. A fresh reviewer read it: NEXT, no must, H-1 and H-2 found built on every road read; eight
+  shoulds, two of them against a ruling's letter; filed as docs/review/2026-12-15-P10.3d.md. The shoulds are
+  taken, all, as task P10.3e on the same branch; the measures (P10.4) follow it, and the next reviewer reads
+  P10.3e and P10.4 as one. GitHub's run waits (ADR-0015 D-0).
+- I-1 (S-1, question 8; raised to a must). The count of running calls is kept where the console gives a
+  customer's store, not by each method's own care: no road in the console has a customer's store outside the
+  count - the first administrator's making, the timer's second look, the finishing of a making and the adding of
+  a customer among them - and the let-go mark is written only where the count is none. A test fails where a
+  method takes a store outside it.
+- I-2 (S-2 to S-5, Q-9; destroy's order and words). Destroy removes in this order: the store, the row, the key,
+  the sign-in counts; the key's file is deleted only after the row is written destroyed. A run that fails before
+  the row says to run again, with `--store-gone` where this run removed the store, and the key is still in its
+  folder for that run. A run that fails after the row never says to run again: it says what is left and how it
+  ends (the key's file, named by its identifier, to be deleted at the machine; the counts, which end by
+  themselves). Each thing is written as removed at its own removal, the store's main file as soon as it is
+  unlinked and a side file left named apart; the words on deleted blocks are in the closing line only where this
+  run deleted a file; under `--store-gone` on a database server the database is still named as to be dropped at
+  the machine; the folder's words say whether a folder is there. Taken under D-17; his to overrule.
+- I-3 (S-6, S-7). Where the console holds no engine for a customer detached between the page's read and its act,
+  the page answers by the row's state as every other road does, in true words, for a code, a withdrawal and each
+  private setting. A store opened and not kept is closed on every path, a failed second read of the directory
+  among them.
+- I-4 (Q-10; two acts on one customer). One act at a time on one customer at the machine: README says so, and no
+  lock across acts is built. Destroy reads the row's state again just before the store's removal and is refused
+  there where it is no longer detached; the row's write holds only where the row is still detached, and where it
+  is not the closing line says truly what was removed. Two acts truly at once are NOT measured.
+- I-5 (the builder's questions). 1, 4, 5: confirmed; the words under `--store-gone` name the side files left. 2:
+  confirmed (`--key-lost` asks for `--keys`); the flag's help says so. 3: where the database server answers that
+  the customer's database is not there, that is no store found and `--store-gone` is its way; where the server
+  cannot be reached the act stays refused, since nothing can be known. Where the store's layer cannot tell the
+  two apart it stays refused and README says the way (an empty database of that name made at the machine, then
+  `--store-gone`). 6: no wait is put in any act. A command run just after another can be refused by that
+  command's session still ending: the refusal's words name that cause beside the console and say to run it
+  again, README says it, and the tests' waits stay in the tests. NOT measured on a real server. 7: the record
+  was wrong and is mended here: the statements written by hand and given to the driver are five, not one (the
+  statistics, the deadline, the held read, the pragmas, the exclusive lock). They are the whole list of
+  exceptions to ADR-0002 decision 1; the store names them in one place and its test holds the list exact
+  wherever a statement reaches the driver, by its cursor too.
+- I-6 (S-8; README). Made true to the code: the lock is taken twice and a lock lost between ends 1; the Windows
+  branch is said and said as not measured; the three refusals of `--keys-untied`; destroy refused where the
+  customer's database cannot be reached, under `--store-gone` too; I-5's item 6.
+- I-7 (the tests). Every test the packet names as weak or missing is mended or written in P10.3e: the deadline
+  test's result is the one result the code gives; the sixteen steps' test compares what the line says changed
+  with what the step changed, and fails the steps not yet failed; the cold case holds the warm test's guards;
+  and the tests named missing for H-1, H-2 (I-2's cases), S-2 (I-1's roads; the second lock lost), S-3 (the
+  page's answer, I-3's race) and S-8's four causes.
+- I-8 (the tasks). P10 is in eight tasks: P10.1, P10.2 (with b and c), P10.3 (with b), P10.3c, P10.3d, P10.3e,
+  P10.4. NOT measured, beside H-8's list: a database truly dropped at the machine; the lock against a console in
+  another process; Windows.
+- I-9 (the gate's bound of time; ADR-0011 A-8). The gate on this ruling was red with PostgreSQL by its own bound
+  and by nothing else: the tests' run was ended at thirty minutes, with no test failed up to there. The bound
+  was set when the slowest run seen was under twelve minutes; the run with PostgreSQL took twenty-five minutes
+  and a half at 2152 tests and is past thirty at 2224 on this rig. Ruled: the bound is sixty minutes; it is
+  there to end a run that hangs, and still does. The time of the tests' run is its own matter: it grows with
+  every task and is named for P10.4's measures.

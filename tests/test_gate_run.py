@@ -167,7 +167,7 @@ def test_a_run_past_its_bound_is_ended_by_the_gate_said_and_red(make_tree, green
     green_kwargs["runner"] = lambda root: (gate.RUN_ENDED, "..\n", "")
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
     assert code == 1 and check_lines(lines)[5].startswith(
-        "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 30 minutes")
+        "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 60 minutes")
     monkeypatch.setattr(gate, "RUN_MINUTES", 0.03)   # the real run: a test that sleeps, with no bound of its own
     files = dict(CLEAN, **{"tests/test_sleeps.py": "import time\n\n\ndef test_sleeps():\n    time.sleep(60)\n"})
     begun = time.monotonic()
