@@ -641,8 +641,9 @@ customer not reached in time, not served, busy or of an older form is a row that
 in 2 s", "not served: its store is missing") - never left out, never a nought, never waited for; a read past its
 deadline is said "not reached"; a read of one kind for one customer is marked from its start, so that at most
 one runs and a page asked again while it runs says "a read of it runs already"; the reads running past their
-deadline are counted, and beyond eight in the installation no other is begun - a row says so (C-6; eight chosen,
-not measured). On PostgreSQL the provider's reads and the timer's give their transaction the statement's own
+deadline are counted, and beyond eight in the installation no other is begun - a row says so (C-6; eight chosen;
+measured on a virtual machine of 2 processors and 7.8 GiB (Ubuntu 24.04), on SQLite and on PostgreSQL 16 on the same machine, docs/measurements/2026-12-15-stores.md: ten stores slow on the master page left six reads past their deadline at each page, the eight not
+reached). On PostgreSQL the provider's reads and the timer's give their transaction the statement's own
 deadline, so that the server ends a late read and its connection returns to the bound of 60 (measured here by a
 test). On SQLite a late read is not stopped: it holds its thread and one of its store's connections until it
 ends. The report writes its day's line only in the customers whose counts were read, each inside that customer's
@@ -655,8 +656,10 @@ may pass the timer's tick of thirty. The tick's other work for each customer - t
 store not served or not reached, the owed lines - runs apart and under the timer's deadline as the passes do
 (C-5), so that one slow store there delays no other. Entering a customer not served or busy is refused in words.
 Measured here by tests alone (a store made to sleep five seconds): the master page answers within its deadline
-and another customer's silences are judged within two seconds; NOT measured: these numbers on a real machine,
-and the master page with fifty stores (P10.3).
+and another customer's silences are judged within two seconds. Measured (measured on a virtual machine of 2 processors and 7.8 GiB (Ubuntu 24.04), on SQLite and on PostgreSQL 16 on the same machine, docs/measurements/2026-12-15-stores.md): the master
+page of fifty customers in 0.17 s on SQLite and 0.96 s on PostgreSQL, 0.52 s and 2.9 s with every engine closed;
+with one store slow, 2.0 s, and again at once while its read runs; with k stores slow, about k/4 (rounded up) times
+two seconds - ten slow, six seconds at every page; the provider's report of fifty in 0.9 s and 2.9 s.
 
 **Keys** (ruled A, D): `raqib2 server run --keys FOLDER` names the installation's key folder (install-server.sh:
 `/etc/raqib2/keys`, beside the factor key, 0700, never under the state): each customer's own key (`<tenant
@@ -713,8 +716,13 @@ finding of the installation; `customer-add` run again for it finishes it or remo
 begins again. A session is bound to a customer only while it is bound to none (A-8). A customer's database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. On SQLite a command that makes a store refuses where it is not run as the
-owner of the directory's file (A-18), and every folder made for a store is 0700. These numbers are chosen, not
-measured (P10.2 measures them, and the cost of a connection for each call on a database server). A customer's
+owner of the directory's file (A-18), and every folder made for a store is 0700. These numbers are chosen;
+measured on a virtual machine of 2 processors and 7.8 GiB (Ubuntu 24.04), on SQLite and on PostgreSQL 16 on the same machine, docs/measurements/2026-12-15-stores.md: seventy calls at once on seventy customers' databases held 60 connections, the server's own count,
+and the ten past it were answered busy after two seconds; twelve at once on one customer, ten served and two busy
+after two seconds, on both kinds; a connection on the loopback made in about 3 to 4 ms, so that each call of a customer's
+on PostgreSQL costs about 5 ms where SQLite's costs under 0.5; 64 engines open cost 2 MiB (SQLite) and 7 MiB
+(PostgreSQL), and past 64 customers sending, each request opens its store cold (about 18 ms instead of 10 on
+SQLite, 87 instead of 32 on PostgreSQL). A customer's
 database made or removed is counted against the bound too (C-10). The installation's findings are never without
 a reader (C-11): shown at the head of the master page, and where the installation holds no provider's operator
 at the head of its one organisation's administrators' pages; `raqib2 server stores --check` prints the open ones
@@ -804,10 +812,13 @@ data folder on the customer's partition, is the form that holds it whole. NOT me
 mounted under the state (the field's word, on a real machine); a tablespace; PostgreSQL's WAL and log on a
 partition, or a cluster for each customer (the rig ran one server); the memory of the server's process and its
 swap (a customer's rows pass through one process); the system's journal (its lines name no customer); free space
-and deleted blocks of a partition; a backup made of the whole state folder; the judging of a policy, which
-writes the policy's document in a folder of the system's temporary folder for its run and removes it after - a
-folder that is one for every customer (a debt of A-19, carried: not in P10.2's list); the cost of `temp_store`
-in memory for the reports' large sorts. SQLite's own temporary files cannot be seen once made (they are unlinked
+and deleted blocks of a partition; a backup made of the whole state folder. Measured (on a virtual machine of 2
+processors and 7.8 GiB, Ubuntu 24.04, docs/measurements/2026-12-15-stores.md): the judging of a policy writes the
+policy's document - a customer's added rule whole, in files named by its id - in a folder of the system's temporary
+folder, one for every customer (0700), for its run of about half a second, and removes it after: nothing was left
+there after ten judgings and one ended at its bound, but while it runs that rule lies outside the customer's
+partition (a debt of A-19, carried); `temp_store` in memory cost about 10 MiB of the process's peak for the
+reports at 100,000 lines, and no time worth saying (each report under a second). SQLite's own temporary files cannot be seen once made (they are unlinked
 at their opening): the pragma, read on every engine the code makes, is their proof (A-14). Two published texts are named in
 this README for the meaning of their terms alone - NIST SP 800-88 Rev. 2 (media sanitisation) and NIST SP 800-86
 (forensic techniques), read by the Table through a reader's summary of their sections (ADR-0023 B-5) - neither is
@@ -993,8 +1004,11 @@ asks for a key folder that ties.
   first. Each way reads every account's fields and ends the finding only where that read finds no field unopened.
   The key's file is never printed and never read from a page.
 
-How long lines are kept is still not ruled (ADR-0016 decision 8, B-5 i). NOT measured here: the acts' times and
-costs (P10.4); a destroyed customer's blocks on a real device; a detach while a console on another machine runs; a
+How long lines are kept is still not ruled (ADR-0016 decision 8, B-5 i). The acts' times, measured on a store of
+100,000 lines (on a virtual machine of 2 processors and 7.8 GiB, Ubuntu 24.04, SQLite and PostgreSQL 16,
+docs/measurements/2026-12-15-stores.md): detach, attach, the key's command and destroy each under half a second;
+the export some 16 s on SQLite and 18 s on PostgreSQL, a file of 183 MiB. NOT measured here: a destroyed
+customer's blocks on a real device; a detach while a console on another machine runs; a
 real agent across a detach and an attach.
 
 ## A case and its export with a manifest (ADR-0017, P5.2)
