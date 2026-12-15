@@ -1171,6 +1171,7 @@ WALK = {
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
+          "store_locked", "directory_destroyed_count",   # ADR-0023 H-3 (S-2, S-7): destroy's lock; the count beyond
           "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key",
           "changed_by_another",   # ADR-0013 decision 9: words of the agent's, read; no database
           "not_the_policys",   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's

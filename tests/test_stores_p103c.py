@@ -359,10 +359,14 @@ def test_customer_key_clear_empties_an_output_s_token_and_a_client_secret_its_ke
     out = said()
     assert removal.customer_key(url, "alpha-organisation", keys, clear=True, say=out) == removal.REFUSED
     assert "the output's token and the client secret given again" in out.lines[-1]
+    assert removal._kinds({"o": 1, "s": 1}) in out.lines[-1]   # H-7: named by kind, counted
+    assert "1 of the kind" in out.lines[-1] and out.lines[-1].count("of the kind") == 2
     with store.open(url) as s:
         assert sorted(f["kind"] for f in s.sealed_fields(a)) == ["o", "s"]   # refused: nothing changed
     out = said()
     assert removal.customer_key(url, "alpha-organisation", keys, clear=True, undone=True, say=out) == removal.DONE
+    assert "2 fields changed (%s)" % removal._kinds({"o": 1, "s": 1}) in "\n".join(out.lines)   # H-7: by kind
+    assert "after, not opened by its key: none" in "\n".join(out.lines)
     with store.open(url) as s:
         assert s.sealed_fields(a) == []   # both set empty
         held_output, held_sso = s.output(a), s.sso(a)

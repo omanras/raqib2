@@ -820,27 +820,54 @@ customer's store, and no other customer's (F-1); each is refused unless run as t
 the owner of the directory's file; on a database server the owner of the key folder given by `--keys`, the
 service's user - and a key folder given is tied to the installation (F-2): it must hold the key file whose
 identifier the directory keeps for that customer, or, where it keeps none for it, one the directory names for
-another; where the directory names no key at all the act goes on by the folder's owner and mode alone and its
-line says that the folder could not be tied. This ties an act to the installation's key folder; it does not
-defend against the database's own administrator, who reaches every store. Each act writes `begun` in the
+another; where the directory names no key for any customer the act goes on by the folder's owner and mode alone
+and its line says that the folder could not be tied, and nowhere else (H-1): where the directory names a key for
+the customer acted on, its file is not in the folder and no other customer's key ties it, the act is refused
+before anything is made or changed, in words that say the folder could not be tied to this installation. The one
+way past, for an installation whose one key is truly lost, is `--keys-untied`, the administrator's word, written in
+both begun lines; it is asked by `customer-key --clear` and by `store-destroy --key-lost` alone, and it is refused
+where the folder is tied or where another customer's key is named (that folder is then not the installation's).
+This ties an act to the installation's key folder; it does not defend against the database's own administrator,
+who reaches every store. Each act writes `begun` in the
 installation's record and in the customer's own before anything changes, then a closing line - done, or the step
 that failed and what was and was not changed up to it (after a destroy, in the installation's record alone, and it
-says so) (F-4); the terminal says no more than was done, names no other customer, and says what was not done. None
-stops a program or blocks anything but the answers the console gives that customer. They end 0 done, 1 failed
-after something changed (said), 2 refused (nothing changed).
+says so) (F-4); the terminal says no more than was done, names no other customer, and says what was not done; where
+a closing line cannot be written the terminal says what was changed and that the line was not written (H-3, S-6);
+an export writes the installation's closing line before the customer's. None stops a program or blocks anything
+but the answers the console gives that customer. They end 0 done; 1 failed after its begun lines were written -
+the closing line (or the terminal, where the line cannot be written) says what was changed, perhaps the lines
+alone; 2 refused, before its begun lines, with nothing changed - a failure to reach a database or to read the
+directory before them among it (H-3, S-5). A customer whose key is lost (Q-16) has `customer-key --clear` first -
+with `--keys-untied` where its key was the installation's one key - and the acts after it, for each other act
+asks for a key folder that ties.
 
-- **Detached** (`raqib2 server store-detach --organisation SUFFIX`): the customer's sign-in, its endpoints' lines
-  and its reading API get the one refusal - the answer a customer no directory names gets, not `busy`. Its agent
+- **Detached** (`raqib2 server store-detach --organisation SUFFIX`): at once, by its row, the master page's acts,
+  an operator's entry and a binding are refused; the customer's sign-in, its endpoints' lines, its reading API and
+  its collection get the one refusal - the answer a customer no directory names gets, not `busy` - from the
+  console's next pass where a console holds its store open (the roads that reach it by a held engine), at once
+  where none does (Q-15). Its agent
   is told its credential is not known; it keeps its place while the engine's file holds the lines and sends them
   after an attach - what the file turned over meanwhile is lost, and is a silence at the attach; a collection under
   way is ended by the agent after its tries (F-9; a test holds the first half; a real agent across a detach is NOT
-  measured). Operators entered in it leave first, each its line in its record; its row is kept as detached (with
-  the time), its store left as it is, where it is, its key kept. From the detach's write on, every road that reads
+  measured). Its row is written first, kept as detached (with the time), and then operators entered in it leave,
+  each its line in its record - so no entry made between is kept (H-3, S-3); its store left as it is, where it is,
+  its key kept. A code made or withdrawn judges the row's state in its own write; the master page's writes to the
+  customer's own store (a private network's address) read the row just before the write, since no transaction
+  spans the directory and a store (decision 5) - a narrow race, said. From the detach's write on, every road that reads
   the row refuses by its state, not by what a console holds: the master page's acts answer 409, an operator
   cannot enter, a binding is refused (F-5). A console that runs still holds its store open until its timer's next
-  pass, which begins 30 seconds after the last one ended - and a pass of N customers whose stores do not answer
-  may take N/4 times ten seconds; at that pass it lets go and writes in the directory, for that detach, that it
-  let go (`raqib2 server stores --check` shows it, and the master page says it). The timer's passes skip it without
+  pass, which begins 30 seconds after the last one ended; before the customers' passes it runs the operators'
+  entered sessions' lapses, each by the timer's deadline of ten seconds, and that time is not counted in this bound
+  (S-11) - and a pass of N customers whose stores do not answer may take N/4 times ten seconds; at that pass it
+  lets go and writes in the directory, for that detach, that it let go (`raqib2 server stores --check` shows it,
+  and the master page says it) - only where no call on that customer's store is running in it, else at a later
+  pass; it keeps no engine for a row that is not serving, reading the row again after the store is opened and
+  before the engine is kept (H-3, S-2). The detach's time is the machine's clock where the command ran, the mark's
+  time the console's: each machine's own clock, so "let go at" may read earlier than "detached since" where the
+  clocks are apart (H-4). One console serves one directory (Q-14): where more than one runs, the mark of one is not
+  the word of another, and destroy then goes by `--console-stopped` alone; more than one console is NOT measured.
+  Only `stores --check` reads the findings of an installation holding a detached customer and no provider: it is
+  not plain, so no organisation's page shows them (Q-17). The timer's passes skip it without
   a finding; its own open findings are shown under a head of their own by `stores --check` and are not counted in
   its ending while it is detached; attached, they count again (F-9). The master page and the provider's report say
   "detached since ..." and offer no act on it. Detached does NOT mean moved, copied, deleted or handed over.
@@ -863,7 +890,10 @@ after something changed (said), 2 refused (nothing changed).
   pages or slack; an image of the partition is the administrator's act, with tools and a write blocker of their
   own - the product is no write blocker. The store is opened for reading alone (SQLite read-only, a database
   server's session read-only) and read in one read held from the start to the end (a writer waits). It is never
-  written over a file, nor inside the state, a stores' folder or the key folder. Its manifest (`FILE.manifest.json`,
+  written over a file, nor inside the state, a stores' folder, a customer's folder (judged by its real path, so a
+  folder that is a link to the customer's own volume is judged where it leads) or the key folder (H-3, S-10). On a
+  database server the act does not know the state's folder and no customer's store has a folder there: only the key
+  folder is judged, and writing the export onto a volume of another customer's is the administrator's to avoid. Its manifest (`FILE.manifest.json`,
   0600) is written last - whole, then given its name; no failure leaves a manifest beside no file - and is said on
   the terminal: the file's SHA-256 (the 2006 text names SHA-1 and MD5; SHA-256 is taken as the stronger), the
   product and its version, the store's form, the time (UTC), who at the machine, the count of rows of each table,
@@ -878,8 +908,22 @@ after something changed (said), 2 refused (nothing changed).
 - **Destroyed** (`raqib2 server store-destroy --organisation SUFFIX --cannot-be-undone`): only of a detached
   customer whose console wrote that it let go of its store, or with `--console-stopped`, the administrator's own
   word that no console runs, written in the line - a count of seconds is not evidence; on a database server it is
-  refused in either case while another session is on the customer's database, as the split refuses (F-5); on
-  SQLite it is refused unless the file holds that customer's store alone (F-7). Its store deleted (on SQLite its
+  refused in either case while another session is on the customer's database, as the split refuses (F-5) - the
+  count read on the very connection the act first made to that database, with no wait and no retry (H-5); it
+  leaves out the server's own autovacuum workers, by the kind the server gives each backend, and nothing else; the
+  column it reads is PostgreSQL 10's and after, so PostgreSQL 10 is the least for it (before 10 the read fails and
+  the act is refused), and PostgreSQL 16 alone was measured (G-5, H-6). On SQLite it is refused unless the file
+  holds that customer's store alone (F-7), and it takes the store's exclusive lock from its last check to the
+  removal, refused where the lock cannot be had (another connection reads or writes it); a connection of another
+  process that holds the file open idle and takes no lock is not seen by it, and could still write to the file
+  removed - that is why the console's word that it let go is asked first (H-3, S-2). It is refused, before
+  anything is removed, where no store is found where the directory says - no file, or a database that holds no
+  store: nothing is removed, and a volume not mounted is one cause (H-2). The one way past is `--store-gone`, the
+  administrator's word, written in the line: no file and no table is then said as removed, and the customer's
+  folder is left as it is, and said so (it may be a mount point). In every run each thing is said as removed only
+  where this run removed it: a run that removed the store and failed after says to run again with
+  `--store-gone`, and that run says that it removed no store. `--key-lost` given where the key's file is in the
+  folder is refused (S-4), and asks for `--keys`, the folder it was looked for in. Its store deleted (on SQLite its
   file and its folder; on a database server its tables dropped - its database, named without user or password, is
   to be dropped at the machine, or its cluster, for the console's role holds no right to drop a database, ruled
   B); its key's file deleted where the folder holds it under the identifier the directory keeps - where it does
@@ -888,10 +932,12 @@ after something changed (said), 2 refused (nothing changed).
   still opens the sealed fields in every backup (F-3); every operator's session bound to it unbound; its first
   administrators' codes, its owed lines and its key's identifier removed from the directory; the sign-in counts
   kept under its suffix for its accounts' names removed, by the installation's counts' key in the key folder
-  (F-9); its open findings of the installation ended; and its row kept as destroyed with the day alone - its name
+  (F-9) - where they were not looked for (no `--keys`, no counts' key in it, the store gone, a read that failed),
+  the words say so and why, never "none removed" (S-8); its open findings of the installation ended; and its row kept as destroyed with the day alone - its name
   and suffix free again: every token, credential and record line carries the customer's identifier, never its
   suffix. A destroyed row is no customer: it is out of the master page's paging, the provider's report and the
-  count that says whether an installation is plain, and is listed apart (F-6). The closing line holds who at the
+  count that says whether an installation is plain, and is listed apart (F-6); where more are kept than a list shows, those beyond are counted and said (S-7). The
+  closing line holds who at the
   machine, when (UTC), its suffix and id, its store's kind, what was removed, the method, and the product's
   version. Destroyed means **deleted, not sanitised**: none of NIST SP 800-88's three acts (clear, purge, destroy)
   is made - a file removed leaves its blocks on the device, and every backup made before (of its store, of the key

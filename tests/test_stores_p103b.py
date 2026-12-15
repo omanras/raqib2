@@ -6,6 +6,7 @@ RAQIB2_TEST_DATABASES names. None skips."""
 
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -58,6 +59,29 @@ def own_lines(s, tenant):
 
 def installation_lines(s):
     return [r["what"] for r in s.installation_record(limit=store.BATCH)]
+
+
+def quiet(url, where, most=30.0):
+    """G-5's second cause kept out of a test, never out of an act: before a destroy that follows other acts, wait until
+    the server lists no backend on the customer's database but its autovacuum workers - read from the directory's
+    database, so that the reading session is not one on the customer's. The act itself never waits (H-5)."""
+    if store.kind(where) == "sqlite":
+        return
+    name = store._url(where).database
+    engine = store._engine(url)
+    try:
+        end = time.monotonic() + most
+        while True:
+            with engine.connect() as c:
+                n = c.execute(store.select(store.func.count()).select_from(store.ACTIVITY).where(
+                    store.ACTIVITY.c.datname == name,
+                    store.ACTIVITY.c.backend_type.is_distinct_from("autovacuum worker"))).scalar()
+            if n == 0:
+                return
+            assert time.monotonic() < end, "a session stayed on the customer's database"
+            time.sleep(0.05)
+    finally:
+        engine.dispose()
 
 
 def let_go(url):
@@ -148,9 +172,13 @@ def test_destroy_is_refused_where_the_kept_key_s_file_is_not_in_the_folder_and_k
     assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True) == removal.REFUSED
     assert "holds no key file of it" in got.lines[-1] or "this customer" in got.lines[-1]
     assert store.customer_holds(where, a) is True   # nothing removed
+    got = said()   # H-1: its one key lost and no other key names the folder: refused, but for --keys-untied
+    assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True,
+                           key_lost=True) == removal.REFUSED
+    assert "could not be tied to this installation" in got.lines[-1] and "names no key" not in got.lines[-1]
     got = said()
     assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True,
-                           key_lost=True) == removal.DONE
+                           key_lost=True, keys_untied=True) == removal.DONE
     text = "\n".join(got.lines)
     assert removal.KEY_LOST_SAID in text and removal.KEY_SAID not in text
     assert os.path.exists(path + ".aside")   # never looked for, never deleted
@@ -198,10 +226,16 @@ def test_each_act_writes_begun_then_its_closing_line_and_a_failed_step_says_what
     monkeypatch.undo()
     with store.open_acts(url) as s:
         line = installation_lines(s)[-1]
-        assert "destroy failed: at its directory's row" in line and "removed: its store" in line
+        assert "destroy failed: at its directory's row" in line and "removed by this run: its store" in line
         assert "its own record holds no closing line" in line
         assert not any("destroyed by" in w for w in installation_lines(s))   # never said as done
-    assert removal.destroy(url, "alpha-organisation", True, said(), keys=keys, console_stopped=True) == removal.DONE
+    got = said()   # H-2: the store this run's first removed is not found again: --store-gone, and none said removed
+    assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True) == removal.REFUSED
+    assert "no store of it is found" in got.lines[-1]
+    got = said()
+    assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True,
+                           store_gone=True) == removal.DONE
+    assert "its store's file" not in "\n".join(got.lines) and "its store's tables" not in "\n".join(got.lines)
 
 
 def test_customer_key_judges_the_last_break_glass_before_any_key_is_made_and_refuses_with_nothing_changed(url, keys):
@@ -258,6 +292,7 @@ def test_from_the_detach_every_road_reading_the_row_refuses_and_destroy_waits_fo
         assert store.let_go_at(s._directory.customer_row(beta)["why"]) is not None
         assert cli.main(["server", "stores", "--db", url, "--check"]) == 0
         assert "the console let go of it at" in capsys.readouterr().out
+        quiet(url, fx.store_url(s, beta))   # H-7: the engines just closed are not a false red (G-5's second cause)
         assert removal.destroy(url, "beta-organisation", True, said(), keys=keys) == removal.DONE
     finally:
         s.close()
@@ -269,6 +304,7 @@ def test_destroy_is_refused_while_another_session_is_on_the_customer_s_database(
         where = fx.store_url(s, a)
     assert removal.detach(url, "alpha-organisation", said(), keys=keys) == removal.DONE
     let_go(url)
+    quiet(url, where)   # H-7: nobody else on it before the one session the test holds
     held = store._engine(where, customer=True) if store.kind(url) != "sqlite" else None
     connection = held.connect() if held is not None else None
     try:
@@ -282,6 +318,7 @@ def test_destroy_is_refused_while_another_session_is_on_the_customer_s_database(
             connection.close()
             held.dispose()
     if held is not None:
+        quiet(url, where)   # H-7: the connection just closed is not a false red (G-5's second cause)
         assert removal.destroy(url, "alpha-organisation", True, said(), keys=keys) == removal.DONE
 
 
@@ -632,18 +669,25 @@ def test_the_provider_s_late_reads_never_keep_the_timer_from_beginning_and_a_pas
     assert store.WHY["not begun"].startswith("the timer's pass of it could not begin")
 
 
-def test_a_reading_s_line_whose_deadline_fell_before_it_was_kept_is_undone(url):
-    """F-10 (T-1): the deadline is read after the day's line is written, inside its write: late, it is undone, so that
-    no reading is recorded and shown as not reached."""
+def test_a_reading_s_line_whose_deadline_fell_before_it_was_kept_is_undone(url, monkeypatch):
+    """F-10 (T-1), H-7: the order held without sleeping - the deadline is made to fall just after the line's own
+    statement is given, so a check read before the line would pass it and only the check after it undoes it."""
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
+        held = s._store_of(a)
+        written = threading.Event()
 
-        def late_write(tenant):
-            time.sleep(0.3)   # the line is begun in time, and kept past the deadline: undone
-            return s.record_daily(tenant, "op-one@provider", words.PROVIDER_READ + " x", web.now(), words.PROVIDER_READ)
-        got = apart.Apart().each("report", [a], lambda t: (time.sleep(0.25), late_write(t))[1], 0.4)
-        time.sleep(0.5)
-        assert got[a][0] in (apart.LATE, apart.FAULT)
+        def heard(conn, cursor, statement, params, context, many):
+            if statement.lstrip().upper().startswith("INSERT") and "record" in statement.lower():
+                written.set()
+        store.sa_event.listen(held._engine, "before_cursor_execute", heard)
+        monkeypatch.setattr(apart, "in_time", lambda: not written.is_set())
+        try:
+            got = apart.Apart().each("report", [a], lambda t: s.record_daily(
+                t, "op-one@provider", words.PROVIDER_READ + " x", web.now(), words.PROVIDER_READ), 60)
+        finally:
+            store.sa_event.remove(held._engine, "before_cursor_execute", heard)
+        assert written.is_set() and got[a][0] in (apart.LATE, apart.FAULT, apart.DONE)
         assert not [r for r in s.record(a, limit=store.BATCH) if r["what"].startswith(words.PROVIDER_READ)]
 
 

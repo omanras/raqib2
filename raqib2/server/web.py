@@ -3219,18 +3219,26 @@ class Console:
                     message, tone, status = words.ENTER_MOVED, "alarm", 409
             elif act == "private":   # ADR-0011 A-4: a private network's address, allowed for this customer or not
                 allowed = field(form, "allowed", 8) == "on"
-                self.store.output_private_set(customer, allowed, at, (seat.account, words.record_private(
-                    allowed, seat.operator)))
-                self.store.installation_record_add(seat.account, words.record_private_customer(
-                    held["name"], allowed), at)
-                message = words.PRIVATE_SET
+                try:
+                    self.store.output_private_set(customer, allowed, at, (seat.account, words.record_private(
+                        allowed, seat.operator)))
+                except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read
+                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
+                else:
+                    self.store.installation_record_add(seat.account, words.record_private_customer(
+                        held["name"], allowed), at)
+                    message = words.PRIVATE_SET
             elif act == "sso_private":   # ADR-0022 decision 7: a private network's address for its sign-in provider
                 allowed = field(form, "allowed", 8) == "on"
-                self.store.sso_private_set(customer, allowed, at, (seat.account, words.record_sso_private(
-                    allowed, seat.operator)))
-                self.store.installation_record_add(seat.account, words.record_sso_private_customer(
-                    held["name"], allowed), at)
-                message = words.SSO_PRIVATE_SET
+                try:
+                    self.store.sso_private_set(customer, allowed, at, (seat.account, words.record_sso_private(
+                        allowed, seat.operator)))
+                except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read
+                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
+                else:
+                    self.store.installation_record_add(seat.account, words.record_sso_private_customer(
+                        held["name"], allowed), at)
+                    message = words.SSO_PRIVATE_SET
             elif act == "operator-withdraw":   # B-5: a new operator's code, withdrawn on the master page
                 which = field(form, "which", 64)
                 try:
@@ -3246,6 +3254,8 @@ class Console:
                 try:
                     self.store.customer_code_withdraw(customer, at, (seat.account, words.record_code_withdrawn(
                         seat.operator)))
+                except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read, judged in the write
+                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
                 except store.StoreError:
                     message, tone, status = words.CODE_NOT_OPEN, "alarm", 400
                 else:
@@ -3257,6 +3267,8 @@ class Console:
                 try:
                     self.store.customer_code_make(customer, store.digest_of(code), at, self.code_ends(at), (
                         seat.account, words.record_code_made(seat.operator)))
+                except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read, judged in the write
+                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
                 except store.StoreError:
                     message, tone, status = words.CODE_TAKEN, "alarm", 400
                 else:
@@ -3350,6 +3362,9 @@ class Console:
             findings.append(dict(f, suffix=held["suffix"] if held else "-", said=words.finding_why(f["why"], store.WHY)))
         try:   # ADR-0023 F-6: the rows kept as destroyed, listed apart from the customers
             destroyed, destroyed_said = self.store.destroyed_rows(limit=PAGE), None
+            beyond = self.store.destroyed_count() - len(destroyed)   # H-3 (S-7): beyond the bound, counted and said
+            if beyond > 0:
+                destroyed_said = words.destroyed_beyond(beyond)
         except store.StoreError:
             destroyed, destroyed_said = [], words.DESTROYED_UNREAD
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,

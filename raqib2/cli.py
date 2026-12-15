@@ -267,6 +267,13 @@ def parser():
             act.add_argument("--console-stopped", action="store_true",
                              help="your word that no console of the installation runs, where none has written that it "
                                   "let go of the store")
+            act.add_argument("--store-gone", action="store_true",
+                             help="ADR-0023 H-2: your word that its store is truly gone, where none is found where the "
+                                  "directory says (nothing of it is then removed, and its folder is left as it is)")
+        if name in ("store-destroy", "customer-key"):   # ADR-0023 H-1: with --key-lost, or with --clear, alone
+            act.add_argument("--keys-untied", action="store_true",
+                             help="your word that the customer's one key is truly lost and --keys is the installation's "
+                                  "key folder, where no key ties it (with --key-lost, or with --clear, alone)")
         if name == "customer-key":
             way = act.add_mutually_exclusive_group(required=True)
             way.add_argument("--reseal-from", metavar="FILE",
@@ -1033,6 +1040,11 @@ def _upgrade_directory(args, store, me, where, found):
         print("%s: %d customers' stores were not moved or not read (said above): each is not served until it is; the "
               "others are moved, and the console may start (exit %d)" % (me, failed, PARTLY), file=sys.stderr)
         return PARTLY
+    if aside:   # ADR-0023 H-3 (S-9): true where a detached store was left aside, and named
+        print("%s: %s and every store it moved are of this number's form; left aside, not moved, and of its own form: "
+              "the detached store of %s (said above): the console may start" % (
+                  me, where, ", ".join(e["suffix"] for e in aside)))
+        return 0
     print("%s: %s and every store it names are of this number's form: the console may start" % (me, where))
     return 0
 
@@ -1210,9 +1222,10 @@ def server_stores(args):
             bad += 1
     try:   # ADR-0023 F-6, F-7 (S-9): the destroyed rows apart; a failure to read them is said, and counts
         destroyed = store.directory_destroyed(args.db)
+        beyond = store.directory_destroyed_count(args.db) - len(destroyed)   # H-3 (S-7): beyond the bound, said
     except store.StoreError as exc:
         print("%s: the destroyed customers' rows cannot be read: %s" % (me, exc), file=sys.stderr)
-        destroyed = []
+        destroyed, beyond = [], 0
         bad += 1
     gone = {row["tenant"] for row in destroyed}
     for folder, mark in unnamed:
@@ -1224,6 +1237,9 @@ def server_stores(args):
                   "is the administrator's to remove" % (me, folder, mark))
     for row in destroyed:
         print("%s: %s: destroyed on %s - its row keeps the day alone" % (me, row["tenant"], row["day"]))
+    if beyond > 0:
+        print("%s: %d more destroyed rows are kept and not listed here (beyond the list's bound of %d)" % (
+            me, beyond, len(destroyed)))
     try:   # ADR-0023 C-11: the installation's findings open, in every installation
         found = store.directory_findings(args.db, tenants=True)
     except store.StoreError as exc:
@@ -1243,7 +1259,7 @@ def server_stores(args):
                                                              f["first"], f["last"], f["kind"])))
     print("%s: %d customers named (%d detached); %d not served as they are; %d folders named by none; %d findings of "
           "the installation open (%d of detached customers); %d destroyed" % (
-              me, len(listed), len(detached), bad, len(unnamed), len(found), len(aside), len(destroyed)))
+              me, len(listed), len(detached), bad, len(unnamed), len(found), len(aside), len(destroyed) + beyond))
     return 1 if bad or unnamed or counted else 0
 
 
@@ -1266,9 +1282,10 @@ def server_act(args):
         return removal.export(args.db, args.organisation, args.to, say, keys=args.keys)
     if args.server_command == "store-destroy":
         return removal.destroy(args.db, args.organisation, args.cannot_be_undone, say, keys=args.keys,
-                               key_lost=args.key_lost, console_stopped=args.console_stopped)
+                               key_lost=args.key_lost, console_stopped=args.console_stopped,
+                               keys_untied=args.keys_untied, store_gone=args.store_gone)
     return removal.customer_key(args.db, args.organisation, args.keys, reseal_from=args.reseal_from, clear=args.clear,
-                                undone=args.cannot_be_undone, say=say)
+                                undone=args.cannot_be_undone, say=say, keys_untied=args.keys_untied)
 
 
 def server_forget(args):

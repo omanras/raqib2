@@ -794,6 +794,11 @@ DESTROYED_APART = "Customers destroyed (each row keeps its day alone; none is a 
 DESTROYED_UNREAD = "The rows of destroyed customers could not be read now."
 
 
+def destroyed_beyond(count):
+    """ADR-0023 H-3 (S-7): the destroyed rows beyond the list's bound, counted and said."""
+    return "%d more destroyed rows are kept and not listed here (beyond the list's bound)." % count
+
+
 def customer_destroyed(day):
     return "destroyed on %s: its store and its key deleted, not sanitised; its row keeps the day alone" % day
 

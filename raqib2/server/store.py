@@ -1602,10 +1602,12 @@ def export_marked(target):
 
 def sessions_on(url):
     """F-5, destroy on a database server: the other sessions on the customer's database (as the split counts them);
-    0 on SQLite, which keeps no such list."""
+    0 on SQLite, which keeps no such list. Amendment H-5: read on the very connection the engine first made - one
+    connection held from the encoding's read to the count (StaticPool) - so that no session of the act's own is ever
+    ending when the count is read. No wait and no retry."""
     if _url(url).get_backend_name() == "sqlite":
         return 0
-    engine = _engine(url, customer=True)
+    engine = _engine(url, customer=True, one=True)
     try:
         return _guard(lambda: others(engine))
     finally:
@@ -1634,6 +1636,57 @@ def customer_holds(url, tenant):
         return _guard(work)
     finally:
         engine.dispose()
+
+
+LOCKED = {"sqlite": "BEGIN EXCLUSIVE"}   # H-3 (S-2): written by hand, by kind - the one statement that holds a
+#                                       customer's SQLite store's exclusive lock at its destroy; none on a server
+
+
+class _Locked:
+    """H-3 (S-2): a customer's SQLite store held under its exclusive lock - let go by close() (its rollback)."""
+
+    def __init__(self, engine, connection):
+        self._engine, self._connection = engine, connection
+
+    def close(self):
+        if self._connection is not None:
+            try:
+                self._connection.close()
+            finally:
+                self._connection = None
+                self._engine.dispose()
+
+
+def store_locked(url, tenant):
+    """H-3 (S-2): destroy on SQLite - the customer's store file held under its exclusive lock (LOCKED, no wait), and
+    checked under it, on the same connection, as this customer's store alone; the act closes what is returned after the
+    removal. StoreError where the lock cannot be had now (another connection reads or writes the file) or the file is
+    not this customer's alone; nothing changed."""
+    path = os.path.abspath(_url(url).database)
+    if not os.path.exists(path):
+        raise StoreError("its store's file is not there")
+    engine = _engine("sqlite:///file:%s?mode=rw&uri=true" % path, wait=0)
+    c = None
+    try:
+        c = engine.connect()
+        try:
+            _held_said(c, LOCKED["sqlite"])
+        except Exception:
+            raise StoreError("its store's exclusive lock cannot be had: another connection holds the file (is a "
+                             "console still reading it?); nothing was removed") from None
+        try:
+            held = list(c.execute(select(TENANTS.c.tenant).limit(2)).scalars())
+            names = inspect(c).get_table_names()
+        except SQLAlchemyError as exc:
+            raise StoreError("its store cannot be read under its lock (%s)" % type(exc).__name__) from None
+        if held != [tenant] or DIRECTORY.name in names:
+            raise StoreError("its file holds what is not its own store alone, read under its lock: not touched")
+    except BaseException:
+        if c is not None:
+            c.close()
+        engine.dispose()
+        raise
+    return _Locked(engine, c)
 
 
 def detached_at(why):
@@ -1985,7 +2038,7 @@ def _url(url):
         raise StoreError("not a database URL") from None
 
 
-def _engine(url, customer=False, read_only=False):
+def _engine(url, customer=False, read_only=False, one=False, wait=None):
     """A-2: the engine of url, its first connection made and its encoding asked; any failure in the store's words.
     ADR-0023 decision 3: on SQLite every connection keeps its temporary tables and sorts in memory (PRAGMAS), so that
     no file is written outside the database's folder. Decision 5: a customer's engine holds a pool of POOL connections
@@ -1994,13 +2047,17 @@ def _engine(url, customer=False, read_only=False):
     named = parsed.get_backend_name()
     bounds = {}
     memory = named == "sqlite" and parsed.database in (None, "", ":memory:")
-    if customer and named != "sqlite":   # A-2: no idle connection kept; each one counted from its opening to its closing
+    if one and named != "sqlite":   # H-5: one connection, the first, held from the encoding's read to the engine's end
+        bounds = {"poolclass": StaticPool}
+    elif customer and named != "sqlite":   # A-2: no idle connection kept; each one counted from its opening to its closing
         bounds = {"poolclass": NullPool}
     elif customer and not memory:
         bounds = {"pool_size": POOL, "max_overflow": POOL_MORE, "pool_timeout": POOL_WAIT}
     elif named != "sqlite":   # A-2: the directory's own pool, apart
         bounds = {"pool_size": DIRECTORY_POOL, "max_overflow": 0, "pool_timeout": POOL_WAIT}
     connect = dict(CONNECT.get(named, {}))
+    if wait is not None and named == "sqlite":   # H-3 (S-2): the driver's own wait for a lock, in seconds
+        connect["timeout"] = wait
     if read_only and named == "postgresql":   # A-11: a session that writes nothing
         connect["options"] = "-c default_transaction_read_only=on"
     try:
@@ -8892,8 +8949,11 @@ class Directory(Store):
         _tenant(tenant), _hex(code, "code"), _time(at, "at"), _time(ends, "ends")
         with self._write() as c:
             self._lock_installation(c)
-            if c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.tenant == tenant)).first() is None:
+            state = c.execute(select(CUSTOMERS.c.state).where(CUSTOMERS.c.tenant == tenant)).first()
+            if state is None:
                 raise Unknown("no such tenant")
+            if state.state in REMOVED:   # H-3 (S-3): by the row's state, in the write's own transaction
+                raise Removed(REMOVED_SAID)
             # Amendment A-1: a new code wherever the customer holds no account - judged by its store, not by this mark
             c.execute(delete(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant))
             c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=code, made=at, used=None, first=0, ends=ends))
@@ -8905,6 +8965,8 @@ class Directory(Store):
         _tenant(tenant), _time(at, "at"), _text(who, NAME, "who")
         with self._write() as c:
             self._lock_installation(c)
+            if c.execute(select(CUSTOMERS.c.state).where(CUSTOMERS.c.tenant == tenant)).scalar() in REMOVED:
+                raise Removed(REMOVED_SAID)   # H-3 (S-3): by the row's state, in the write's own transaction
             done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.used.is_(None),
                                                      FIRST_RUN.c.withdrawn.is_(None)).values(withdrawn=at))
             if done.rowcount != 1:
@@ -9018,8 +9080,8 @@ class Directory(Store):
             raise StoreError("state: one of %s" % ", ".join(CUSTOMER_STATES))
         with self._write() as c:
             self._lock_installation(c)   # decision 7: never into nor out of detached or destroyed but by the acts
-            c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state.not_in(REMOVED))
-                      .values(state=state, why=why))
+            return c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state.not_in(REMOVED))
+                             .values(state=state, why=why)).rowcount == 1
 
     @_written
     def finding_open(self, kind, tenant, why, at):
@@ -9139,6 +9201,12 @@ class Directory(Store):
             return c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state == DETACHED,
                                                      CUSTOMERS.c.why == detached_at)
                              .values(why=detached_at + LET_GO_SAID + at)).rowcount == 1
+
+    @_guarded
+    def destroyed_count(self):
+        """H-3 (S-7): how many rows are kept as destroyed."""
+        with self._read() as c:
+            return c.execute(select(func.count()).select_from(CUSTOMERS).where(CUSTOMERS.c.state == DESTROYED)).scalar()
 
     @_guarded
     def destroyed_rows(self, limit=BATCH):
@@ -9399,7 +9467,8 @@ def _routed(name):
     @functools.wraps(method)
     def routed(self, *args, **kwargs):
         tenant = args[0] if args else kwargs.get("tenant")
-        return getattr(self._store_of(tenant), name)(*args, **kwargs)
+        with self._calling(tenant):   # H-3 (S-2): counted from before its store is found to the call's end
+            return getattr(self._store_of(tenant), name)(*args, **kwargs)
     return routed
 
 
@@ -9453,6 +9522,7 @@ class Stores:
         self._bound = threading.BoundedSemaphore(CONNECTIONS_MOST) if self.kind != "sqlite" else None
         self._unreachable = {}   # A-2: tenant -> the timer's passes in a row its database was not reached at
         self._changes = []       # A-3: (kind, tenant, why) - "not served" or "served again" - to be said with a time
+        self._running = {}       # H-3 (S-2): tenant -> the calls on its store running now (the let-go mark waits)
         self._open_most = OPEN_MOST
         after = None
         while walk:   # decision 4, E: each customer's store looked at once at the opening; one not served is said
@@ -9547,6 +9617,37 @@ class Stores:
             return "sqlite:///" + os.path.join(self._folder, *row["store"].split("/"))
         return row["store"]
 
+    @contextlib.contextmanager
+    def _calling(self, tenant):
+        """H-3 (S-2): a call on a customer's store, counted while it runs - from before its row or engine is read to its
+        end - so that the timer's pass writes the let-go mark only where none is running."""
+        key = tenant if isinstance(tenant, str) else None
+        with self._lock:
+            self._running[key] = self._running.get(key, 0) + 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                left = self._running.get(key, 1) - 1
+                if left > 0:
+                    self._running[key] = left
+                else:
+                    self._running.pop(key, None)
+
+    def running(self, tenant):
+        """H-3 (S-2): how many calls on the customer's store run now."""
+        with self._lock:
+            return self._running.get(tenant, 0)
+
+    def _serving_still(self, tenant, s):
+        """H-3 (S-2): the row's state read again after its store is opened and before its engine is kept: where it is no
+        longer served (detached between), the engine is closed and never kept. Whether it is still served."""
+        row = self._directory.customer_row(tenant)
+        if row is not None and row["state"] == SERVING:
+            return True
+        s.close()
+        return False
+
     def _store_of(self, tenant):
         _tenant(tenant)
         with self._lock:
@@ -9596,6 +9697,12 @@ class Stores:
                             "it is" % WHY[_why(exc)]) from None
         with self._lock:
             self._unreachable.pop(tenant, None)
+        if not self._serving_still(tenant, s):   # H-3 (S-2): detached while it was opened - answered as one named by none
+            with self._lock:
+                self._strangers[tenant] = self._at
+                while len(self._strangers) > STRANGERS_MOST:
+                    self._strangers.popitem(last=False)
+            return self._nobody_store()
         return self._kept(tenant, s)
 
     def _unreachable_seen(self, tenant):
@@ -9687,8 +9794,16 @@ class Stores:
             own = _customer_open(self.where(row), tenant, read_only=self.read_only, bound=self._bound)
         except StoreError:
             return False   # still not served, for the reason it was: nothing said again
-        if not self.read_only:
-            self._directory.customer_state(tenant, SERVING)
+        if self.read_only:   # H-3 (S-2): the row read again after its store is opened, before its engine is kept
+            again = self._directory.customer_row(tenant)
+            still = again is not None and again["state"] not in REMOVED
+        else:   # the write itself judges the row: never out of detached or destroyed
+            still = self._directory.customer_state(tenant, SERVING)
+        if not still:
+            own.close()
+            with self._lock:
+                self._unserved.pop(tenant, None)
+            return False
         with self._lock:
             was = self._unserved.pop(tenant, None)
             self._rows[tenant] = dict(row, state=SERVING, why=None)
@@ -9723,7 +9838,9 @@ class Stores:
             after = rows[-1]["tenant"]
         for held in gone:
             held.close()
-        for row in marking:   # F-5: written once its engine is closed - the word destroy waits for
+        for row in marking:   # F-5: written once its engine is closed - the word destroy waits for; H-3 (S-2): only
+            if self.running(row["tenant"]):   # where no call on its store runs in this console, else at a later pass
+                continue
             self._directory.customer_let_go(row["tenant"], row["why"], at)
         return len(gone)
 
@@ -9746,6 +9863,29 @@ class Stores:
     def destroyed_rows(self, limit=BATCH):
         """F-6: the rows kept as destroyed, listed apart (the directory's)."""
         return self._directory.destroyed_rows(limit=limit)
+
+    def destroyed_count(self):
+        """H-3 (S-7): how many rows are kept as destroyed - those beyond a list's bound are counted and said."""
+        return self._directory.destroyed_count()
+
+    def output_private_set(self, tenant, allowed, at, entry):
+        """H-3 (S-3), the master page's write to the customer's own store: the row's state read in the directory just
+        before it, inside the call counted as running (S-2). Its own store's transaction cannot hold the directory's row
+        (decision 5): the careful side, said in the questions of P10.3d."""
+        with self._calling(tenant):
+            self._judged_serving(tenant)
+            return self._store_of(tenant).output_private_set(tenant, allowed, at, entry)
+
+    def sso_private_set(self, tenant, allowed, at, entry):
+        """H-3 (S-3): as output_private_set."""
+        with self._calling(tenant):
+            self._judged_serving(tenant)
+            return self._store_of(tenant).sso_private_set(tenant, allowed, at, entry)
+
+    def _judged_serving(self, tenant):
+        row = self._directory.customer_row(tenant) if isinstance(tenant, str) and TENANT_ID.match(tenant) else None
+        if row is not None and row["state"] in REMOVED:
+            raise Removed(REMOVED_SAID)
 
     def key_ids(self):
         """F-2: the keys' identifiers the directory keeps, [(tenant, key_id)]."""
@@ -9792,7 +9932,8 @@ class Stores:
     def _tried_again(self, tenant):
         """C-5: one customer not reached at the last pass, tried again."""
         try:   # C-4: its engine may be open: a connection is asked of it, as a call would
-            self._store_of(tenant).tenant(tenant)
+            with self._calling(tenant):
+                self._store_of(tenant).tenant(tenant)
             with self._lock:
                 self._unreachable.pop(tenant, None)
         except Busy:
@@ -10062,7 +10203,8 @@ class Stores:
         if row is None:
             return False
         try:
-            self._store_of(row["tenant"]).record_add(row["tenant"], row["who"], row["what"], row["at"])
+            with self._calling(row["tenant"]):
+                self._store_of(row["tenant"]).record_add(row["tenant"], row["who"], row["what"], row["at"])
         except StoreError:
             return False
         self._directory.owed_paid(n)
@@ -10081,7 +10223,8 @@ class Stores:
         paid = 0
         for row in self._directory.owed(limit=min(OWED_PASS, BATCH_MOST), tenant=tenant):
             try:   # written twice where a death fell between: said too much, never too little
-                self._store_of(tenant).record_add(tenant, row["who"], row["what"], row["at"])
+                with self._calling(tenant):
+                    self._store_of(tenant).record_add(tenant, row["who"], row["what"], row["at"])
             except StoreError:
                 break   # this customer's wait the next pass; the others go on
             self._directory.owed_paid(row["n"])
@@ -10121,7 +10264,8 @@ class Stores:
             self.operator_leave(row["digest"], at, who, whats)
         if self._directory.bound_to(digest) is not None:   # A-8: bound to none, or no entry and no line of one
             return False
-        self._store_of(tenant).record_add(tenant, who, entered, at)
+        with self._calling(tenant):
+            self._store_of(tenant).record_add(tenant, who, entered, at)
         return self._directory.bind(digest, operator, tenant, role, reason)
 
     def customer_code_make(self, tenant, code, at, ends, entry):
@@ -10130,10 +10274,11 @@ class Stores:
         self._writable()
         _tenant(tenant), _hex(code, "code"), _time(at, "at"), _time(ends, "ends")
         who, what = _entry(entry)
-        s = self._store_of(tenant)   # A-1: wherever it holds no account, judged by its store
-        if s.accounts(tenant, limit=1):
-            raise StoreError("it holds accounts; nothing was changed")
-        s.record_add(tenant, who, what, at)
+        with self._calling(tenant):
+            s = self._store_of(tenant)   # A-1: wherever it holds no account, judged by its store
+            if s.accounts(tenant, limit=1):
+                raise StoreError("it holds accounts; nothing was changed")
+            s.record_add(tenant, who, what, at)
         self._directory.code_put(tenant, code, at, ends)
 
     def customer_code_withdraw(self, tenant, at, entry):
@@ -10274,8 +10419,25 @@ def directory_stores(url):
             for r in rows]
 
 
+def directory_destroyed_count(url):
+    """H-3 (S-7): how many customers are kept as destroyed in the directory at url - read alone."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                raise StoreError("the database holds no installation's directory")
+            with engine.connect() as c:
+                return c.execute(select(func.count()).select_from(CUSTOMERS).where(CUSTOMERS.c.state == DESTROYED)
+                                 ).scalar()
+        return _guard(work)
+    finally:
+        engine.dispose()
+
+
 def directory_destroyed(url):
-    """Decision 7: the customers kept as destroyed in the directory at url - [{tenant, day}] - read alone."""
+    """Decision 7: the customers kept as destroyed in the directory at url - [{tenant, day}] - read alone, at most
+    BATCH_MOST (H-3, S-7: those beyond are counted by directory_destroyed_count and said)."""
     _held_file(url)
     engine = _engine(url)
     try:
