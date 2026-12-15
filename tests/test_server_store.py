@@ -1183,7 +1183,8 @@ MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
            "split_leftover_dropped", "stores_folder",
            "others", "still"}   # ADR-0023 (A-11: the split's source still): the split's opening, the forms over many, the split's marks
-MODULE |= {"open_customer_held", "directory_destroyed", "customer_dropped"}   # ADR-0023 decisions 7, 8 (P10.3)
+MODULE |= {"open_customer_held", "directory_destroyed", "customer_dropped",   # ADR-0023 decisions 7, 8 (P10.3)
+           "open_acts", "sessions_on", "customer_holds", "detached_at", "let_go_at", "export_marked"}   # F (P10.3b)
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():

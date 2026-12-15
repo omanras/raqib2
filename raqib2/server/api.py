@@ -939,8 +939,9 @@ class Timer:
                     kind = None   # C-2: a step failed - a failed pass (its fault counted and logged by the step)
                 elif kind == apart.FAULT:
                     self.fault(value)
-                late += 1
-                self.passed_said(tenant, "fault" if kind in (apart.FAULT, None) else "late", at)
+                late += 1   # F-10 (T-2): a pass that could not begin is said as that, not as late
+                self.passed_said(tenant, "fault" if kind in (apart.FAULT, None) else "not begun" if kind in (
+                    apart.RUNNING, apart.CROWDED) else "late", at)
             if late:
                 LOG.error(words.LOG_PASS_LATE, late)
             if len(tenants) < store.BATCH:
@@ -1006,11 +1007,14 @@ class Timer:
         """C-5: the tick's other work, each customer (or session) apart and by the timer's deadline, as the passes
         are: one late or failing is logged by its kind, and the others go on."""
         got = self.apart.each(kind, keys, one, apart.TIMER_SECONDS)
+        skipped = 0
         for _key, (k, value) in got.items():
             if k == apart.FAULT:
                 self.fault(value)
             elif k != apart.DONE:
-                LOG.error(words.LOG_TIMER, "late")
+                skipped += 1
+        if skipped:   # F-10 (T-2): what was skipped, counted - late, or not begun
+            LOG.error(words.LOG_TIMER_SKIPPED, kind, skipped)
         return got
 
     def unpassed_held(self):
@@ -1052,7 +1056,7 @@ class Timer:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # decision 7: a customer detached or destroyed at the machine let go; one attached again taken
-            self.store.removed_let_go()
+            self.store.removed_let_go(at)
         except Exception as exc:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)

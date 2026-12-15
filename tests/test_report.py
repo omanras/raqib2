@@ -534,13 +534,11 @@ SAMPLES = {   # each of the record's words, as a line of it is written
                                                     "until": "u", "state": "given whole", "lines": 1, "size": 2,
                                                     "backlog_lines": 0, "digests": 0, "fold": None, "proof": None}),
     # ADR-0023 decisions 7, 8 and E-5 (P10.3): the acts at the machine, in the customer's record and the installation's
-    "record_act_detached": ("raqib2 at the machine",), "record_act_attached": ("raqib2 at the machine",),
-    "record_act_exported": ("raqib2 at the machine",), "record_act_destroyed": ("raqib2 at the machine",),
-    "record_act_key": ("cleared", "raqib2 at the machine", "1 of the kind second factor's secret"),
+    "record_act": ("detach", "begun", "raqib2 at the machine"),
     "record_left_detached": ("op-one", "auditor"),
     "record_customer_act": ("detached", "alpha", "ab" * 16, "raqib2 at the machine"),
     "record_destroyed": ("raqib2 at the machine", "2026-12-15T10:00:00.000Z", "alpha", "ab" * 16, "sqlite",
-                         "its store", "0.0.0"),
+                         "its store", "0.0.0", "deleted, not sanitised"),
 }
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
              "RECORD_KINDS", "RECORD_KIND_NAMES", "RECORD_OTHER"}   # the table itself

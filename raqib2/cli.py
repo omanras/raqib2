@@ -186,6 +186,9 @@ def parser():
     upgrade.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL (- : the "
                                                            "input)")
     upgrade.add_argument("--check", action="store_true", help="read the store's form and change nothing")
+    upgrade.add_argument("--detached", metavar="SUFFIX", action="append", default=[],
+                         help="ADR-0023 F-9: move this detached customer's store too (a detached store is otherwise left "
+                              "as it is, and named); its lines in the installation's record and its own")
     upgrade.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
                          help="ADR-0017 B-3: move it, knowing that the move cannot be undone; without this flag it "
                               "says what it would do and changes nothing (code %d)" % CHECK_OLDER)
@@ -257,6 +260,13 @@ def parser():
         if name in ("store-destroy", "customer-key"):
             act.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
                              help="do it, knowing that it cannot be undone")
+        if name == "store-destroy":   # ADR-0023 F-3, F-5
+            act.add_argument("--key-lost", action="store_true",
+                             help="its key is truly lost: destroy without it (the key is not deleted, and a copy of it "
+                                  "still opens its sealed fields in every backup)")
+            act.add_argument("--console-stopped", action="store_true",
+                             help="your word that no console of the installation runs, where none has written that it "
+                                  "let go of the store")
         if name == "customer-key":
             way = act.add_mutually_exclusive_group(required=True)
             way.add_argument("--reseal-from", metavar="FILE",
@@ -950,6 +960,17 @@ def _upgrade_directory(args, store, me, where, found):
     except store.StoreError as exc:
         print("%s: refused: %s; nothing was changed" % (me, exc), file=sys.stderr)
         return 2
+    named = {x.strip().lower() for x in getattr(args, "detached", None) or []}   # ADR-0023 F-9 (Q-9)
+    unknown = named - {e["suffix"] for e in listed if e.get("state") == store.DETACHED}
+    if unknown:
+        print("%s: refused: --detached names no detached customer: %s; nothing was changed" % (
+            me, ", ".join(sorted(unknown))), file=sys.stderr)
+        return 2
+    aside = [e for e in listed if e.get("state") == store.DETACHED and e["suffix"] not in named]
+    listed = [e for e in listed if e not in aside]
+    for entry in aside:   # left as it is, perhaps held for a hand-over: named, never moved in silence
+        print("%s: %s: detached - its store is left as it is, not moved; raqib2 server upgrade-store --detached %s "
+              "moves it, its lines in both records" % (me, entry["suffix"], entry["suffix"]))
     forms = []
     for entry in listed:
         try:
@@ -993,8 +1014,17 @@ def _upgrade_directory(args, store, me, where, found):
         print("%s: the directory: FAILED: %s; no customer's store was moved" % (me, exc), file=sys.stderr)
         return 1
     for entry, form, _why in forms:
-        if form is not None and form < store.VERSION and _moved(store, me, entry["url"], entry["suffix"] + ": ") is None:
+        if form is None or form >= store.VERSION:
+            continue
+        detached = entry.get("state") == store.DETACHED
+        if detached:
+            _detached_line(store, args.db, entry, "begun")
+        if _moved(store, me, entry["url"], entry["suffix"] + ": ") is None:
             failed += 1
+            if detached:
+                _detached_line(store, args.db, entry, "failed")
+        elif detached:
+            _detached_line(store, args.db, entry, "done")
     if forms and failed == len(forms):   # A-13: nothing can be used
         print("%s: no customer's store could be read or moved (said above): nothing can be served" % me,
               file=sys.stderr)
@@ -1005,6 +1035,34 @@ def _upgrade_directory(args, store, me, where, found):
         return PARTLY
     print("%s: %s and every store it names are of this number's form: the console may start" % (me, where))
     return 0
+
+
+def _detached_line(store, url, entry, state):
+    """ADR-0023 F-9 (Q-9): a detached store moved forward when named - its line in the installation's record before
+    and after, and in its own record once it is of this form (an older store is not opened to be written)."""
+    from raqib2.server import removal, web, words
+    try:
+        s = store.open_acts(url)
+    except store.StoreError as exc:
+        print("raqib2 server upgrade-store: %s: its line '%s' could not be written: %s" % (entry["suffix"], state, exc),
+              file=sys.stderr)
+        return
+    try:
+        who, at = removal.who_at_machine(), web.now()
+        s.installation_record_add(words.SERVER_COMMAND, words.record_server_command(words.record_customer_act(
+            "the move forward of its detached store " + state, entry["suffix"], entry["tenant"], who)), at)
+        if state == "done":
+            own = s.act_store(s._directory.customer_row(entry["tenant"]))
+            try:
+                own.record_add(entry["tenant"], words.SERVER_COMMAND, words.record_act(
+                    "move forward", "done", who, "its detached store moved to the form %d" % store.VERSION), at)
+            finally:
+                own.close()
+    except store.StoreError as exc:
+        print("raqib2 server upgrade-store: %s: its line '%s' could not be written: %s" % (entry["suffix"], state, exc),
+              file=sys.stderr)
+    finally:
+        s.close()
 
 
 def server_customer_add(args):
@@ -1109,7 +1167,9 @@ def server_split_store(args):
 
 
 def server_stores(args):
-    """ADR-0023 decision 5: each customer's store, read and said; on SQLite the folders no directory names."""
+    """ADR-0023 decision 5: each customer's store, read and said; on SQLite the folders no directory names. F-5, F-9:
+    a detached customer is said with whether the console let go of it, and its own open findings under a head of their
+    own, not counted in the ending; F-6: the destroyed rows apart."""
     me = "raqib2 server stores"
     modules = _server_modules("server stores")
     if modules is None:
@@ -1125,40 +1185,66 @@ def server_stores(args):
         print("%s: refused: %s" % (me, exc), file=sys.stderr)
         return 2
     bad = 0
+    detached = set()
     for entry in listed:
         try:
             form = store.form_of(entry["url"])
             if entry.get("state") == store.DETACHED:   # ADR-0023 decision 7: kept where it is, served by none
-                print("%s: %s: detached - its store, of the form %d, is kept where it is and is not served "
-                      "(store-attach, store-export, store-destroy)" % (me, entry["suffix"], form))
+                detached.add(entry["tenant"])
+                let_go = store.let_go_at(entry.get("why"))
+                print("%s: %s: detached since %s - its store, of the form %d, is kept where it is and is not served "
+                      "(store-attach, store-export, store-destroy); %s" % (
+                          me, entry["suffix"], store.detached_at(entry.get("why")), form,
+                          "the console let go of it at %s" % let_go if let_go else
+                          "no console has written that it let go of it"))
                 continue
             print("%s: %s: its store is of the form %d%s" % (me, entry["suffix"], form, "" if form == store.VERSION
                                                               else ", older: raqib2 server upgrade-store moves it"))
             bad += form != store.VERSION
         except store.StoreError as exc:
+            if entry.get("state") == store.DETACHED:
+                detached.add(entry["tenant"])
+                print("%s: %s: detached - its store cannot be read: %s" % (me, entry["suffix"], exc))
+                continue
             print("%s: %s: its store cannot be served: %s" % (me, entry["suffix"], exc))
             bad += 1
-    for folder, mark in unnamed:
-        print("%s: a folder of the stores no directory names: %s (%s) - a customer's making that did not end; it is "
-              "the administrator's to remove" % (me, folder, mark))
-    try:   # ADR-0023 decision 7: a destroyed customer's row keeps its day alone
+    try:   # ADR-0023 F-6, F-7 (S-9): the destroyed rows apart; a failure to read them is said, and counts
         destroyed = store.directory_destroyed(args.db)
-    except store.StoreError:
+    except store.StoreError as exc:
+        print("%s: the destroyed customers' rows cannot be read: %s" % (me, exc), file=sys.stderr)
         destroyed = []
+        bad += 1
+    gone = {row["tenant"] for row in destroyed}
+    for folder, mark in unnamed:
+        if os.path.basename(folder) in gone:
+            print("%s: a destroyed customer's folder is left: %s (%s) - the administrator's to remove" % (
+                me, folder, mark))
+        else:
+            print("%s: a folder of the stores no directory names: %s (%s) - a customer's making that did not end; it "
+                  "is the administrator's to remove" % (me, folder, mark))
     for row in destroyed:
         print("%s: %s: destroyed on %s - its row keeps the day alone" % (me, row["tenant"], row["day"]))
     try:   # ADR-0023 C-11: the installation's findings open, in every installation
-        found = store.directory_findings(args.db)
+        found = store.directory_findings(args.db, tenants=True)
     except store.StoreError as exc:
         print("%s: the installation's findings cannot be read: %s" % (me, exc), file=sys.stderr)
         found = []
+        bad += 1
     from raqib2.server import words
-    for f in found:
+    counted = [f for f in found if f["tenant"] not in detached]
+    aside = [f for f in found if f["tenant"] in detached]
+    for f in counted:
         print("%s: %s" % (me, words.installation_finding(f["suffix"], words.finding_why(f["why"], store.WHY),
                                                          f["first"], f["last"], f["kind"])))
-    print("%s: %d customers named; %d not served as they are; %d folders named by none; %d findings of the "
-          "installation open" % (me, len(listed), bad, len(unnamed), len(found)))
-    return 1 if bad or unnamed or found else 0
+    if aside:   # F-9 (Q-6): a detached customer's own, under their own head; attached, they count again
+        print("%s: the open findings of detached customers (not counted in the ending while each is detached):" % me)
+        for f in aside:
+            print("%s:   %s" % (me, words.installation_finding(f["suffix"], words.finding_why(f["why"], store.WHY),
+                                                             f["first"], f["last"], f["kind"])))
+    print("%s: %d customers named (%d detached); %d not served as they are; %d folders named by none; %d findings of "
+          "the installation open (%d of detached customers); %d destroyed" % (
+              me, len(listed), len(detached), bad, len(unnamed), len(found), len(aside), len(destroyed)))
+    return 1 if bad or unnamed or counted else 0
 
 
 def server_act(args):
@@ -1179,7 +1265,8 @@ def server_act(args):
     if args.server_command == "store-export":
         return removal.export(args.db, args.organisation, args.to, say, keys=args.keys)
     if args.server_command == "store-destroy":
-        return removal.destroy(args.db, args.organisation, args.cannot_be_undone, say, keys=args.keys)
+        return removal.destroy(args.db, args.organisation, args.cannot_be_undone, say, keys=args.keys,
+                               key_lost=args.key_lost, console_stopped=args.console_stopped)
     return removal.customer_key(args.db, args.organisation, args.keys, reseal_from=args.reseal_from, clear=args.clear,
                                 undone=args.cannot_be_undone, say=say)
 

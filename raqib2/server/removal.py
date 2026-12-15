@@ -1,21 +1,27 @@
-"""ADR-0023 decisions 7 and 8, Amendment B's B-5 (a) to (i), Amendment E's E-5 and E-7: removing a customer, its
-export, and the key's command - each an administrator's command at the machine, on the product's own stores and
-nothing else (D-1): no program is stopped, nothing is blocked.
+"""ADR-0023 decisions 7 and 8, Amendment B's B-5 (a) to (i), Amendment E's E-5 and E-7, Amendment F: removing a
+customer, its export, and the key's command - each an administrator's command at the machine, on the product's own
+stores and nothing else (D-1): no program is stopped, nothing is blocked.
 
 - store-detach: the customer's sign-in, ingest and API get the one refusal (answered as a tenant no directory names);
-  its row kept as detached, its store left as it is, where it is; the timer's passes skip it without a finding.
+  its row kept as detached, its store left as it is, where it is; the timer's passes skip it without a finding; a
+  console that runs lets go of it at its next pass and writes so in the directory (F-5).
 - store-attach: only of a detached customer whose store and key answer the directory's identifiers.
-- store-export: the customer's store copied by the split's walk into a new SQLite file, opened read-only, never over a
-  file, compared as a copy is, with a manifest (B-5 f) said on the terminal and written beside the file.
-- store-destroy: only of a detached customer, with --cannot-be-undone; its store deleted, its key deleted, its row kept
-  as destroyed with the day alone. Deleted, not sanitised (B-5 a, b, c); the product issues no certificate.
+- store-export: the customer's store copied into a new SQLite file - read-only, never over a file - with its
+  verifiers, credentials' and tokens' digests not carried (F-8), marked as an export for good, compared, with a
+  manifest (B-5 f) written last beside it and said on the terminal.
+- store-destroy: only of a detached customer the console let go of (or --console-stopped), with --cannot-be-undone;
+  its store and its key deleted, its row kept as destroyed with the day alone. Deleted, not sanitised (B-5 a, b, c);
+  the product issues no certificate.
 - customer-key (E-5): --reseal-from FILE, or --clear --cannot-be-undone, for a customer with an open key finding.
 
-Each act is refused unless run as the directory's owner; writes its line in the installation's record and in the
-customer's own before the store leaves or changes (B-5 g); and says on the terminal what it did and what it did not.
-What it says names the one customer acted on and no other (D-2). Every function returns an exit: 0 done, 1 failed (said,
-with what is left), 2 refused (nothing was changed)."""
+F-1: an act opens the installation's directory and its one customer's store, no other. Each act is refused unless run
+as the directory's owner, and (F-2) a key folder given is tied to the installation by a key the directory names. F-4:
+each writes "begun" in both records before anything changes, then a closing line - done, or the step that failed and
+what was and was not changed up to it - and says on the terminal no more than was done. What it says names the one
+customer acted on (D-2). Every function returns an exit: 0 done, 1 failed after something changed (said), 2 refused
+(nothing changed)."""
 
+import base64
 import hashlib
 import json
 import os
@@ -26,19 +32,33 @@ from raqib2 import __version__
 from raqib2.server import copy, store, web, words
 
 DONE, FAILED, REFUSED = 0, 1, 2
-LET_GO = 2 * store.TICK   # seconds after a detach before a destroy: a console that runs lets go at its timer's next pass
 MANIFEST_END = ".manifest.json"   # B-5 (f): the manifest beside the export's file
-DIGEST_SAID = ("SHA-256 (the text of 2006 of NIST SP 800-86 names SHA-1 and MD5; SHA-256 is taken as the stronger)")
+PART_END = ".part"                # F-7 (S-4): the manifest written whole here first, then given its name
+DIGEST_SAID = "SHA-256 (the text of 2006 of NIST SP 800-86 names SHA-1 and MD5; SHA-256 is taken as the stronger)"
 ACT_WHO = words.SERVER_COMMAND   # who the records' lines name; the person at the machine is in the line's words
 DELETED = ("deleted, not sanitised: a file removed leaves its blocks on the device (none of NIST SP 800-88's three "
-           "acts - clear, purge, destroy - is made by it)")
+           "acts - clear, purge, destroy - is made by it), and every backup made before still holds it")
 KEY_SAID = ("its key deleted is not a cryptographic erase of its store: the store's lines lay on the device unsealed, and "
             "the key sealed a few fields alone, which are unreadable only where no copy of the key is left - a backup of "
             "the key folder is such a copy")
+KEY_LOST_SAID = ("its key was not found in the key folder and was not deleted (--key-lost): a copy of it, wherever it "
+                 "lies, still opens its sealed fields in every backup")
 WHOLE_SAID = ("on a partition, a volume or a device of the customer's own the machine's administrator can sanitise the "
               "whole of it and touch no other customer; the sanitising, its verification and its certificate are the "
               "administrator's, under the organisation's own programme: the product issues no certificate of "
               "sanitisation")
+PASS_SAID = ("a console that runs lets go of its store at its timer's next pass - which begins %d seconds after the last "
+             "one ended, and a pass of N customers whose stores do not answer may take N/4 times %d seconds - and "
+             "writes in the directory that it let go (raqib2 server stores --check shows it); until then it serves it")
+UNTIED = "the key folder could not be tied to the installation: the directory names no key"
+NOT_CARRIED = {"verifiers": "accounts' password verifiers and spare codes' digests, set empty",
+               "credentials": "endpoints' credential digests and their enrolment tokens' digests, set empty",
+               "read_tokens": "reading tokens, ended and their digests set empty (as a copy ends them)",
+               "tokens": "enrolment tokens, not carried", "sessions": "sessions, not carried"}
+
+
+class Refusal(Exception):
+    """An act refused before anything was changed (its words)."""
 
 
 def who_at_machine():
@@ -59,8 +79,8 @@ def who_at_machine():
 
 def owner_problem(url, keys):
     """E-7: an act refused unless run as the directory's owner - on SQLite the owner of the directory's file; on a
-    database server the owner of the installation's key folder (--keys: the service's user's own, 0700), the one user
-    the database is reached as. The problem in words, or None."""
+    database server the owner of the installation's key folder (--keys: the service's user's own, 0700), tied to the
+    installation by tie(). The problem in words, or None."""
     try:
         parsed = store._url(url)
     except store.StoreError as exc:
@@ -73,79 +93,134 @@ def owner_problem(url, keys):
             owner = None
         if owner is not None and owner != os.geteuid():
             return ("the directory's file is not the user's who runs the command: run it as the directory's owner (as "
-                    "install-server.sh runs its commands, by runuser)")
+                    "install-server.sh runs its commands)")
     if not sqlite and keys is None:
         return ("on a database server the act is run as the directory's owner, the service's user, who owns the "
                 "installation's key folder: give --keys DIR")
     if keys is not None:
-        folder = store.stores_folder(parsed.database) if sqlite and parsed.database not in (None, "", ":memory:") \
-            else None
+        folder = _stores_folder(url)
         problem = web.keys_problem(keys, state=os.path.dirname(folder) if folder else None, stores=folder)
         if problem is not None:
             return "--keys: %s" % problem
     return None
 
 
+def _stores_folder(url):
+    parsed = store._url(url)
+    if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:"):
+        return store.stores_folder(parsed.database)
+    return None
+
+
+def _key_file(keys, tenant, key_id):
+    """F-2, F-3: whether the folder holds the customer's key file of that identifier (read after the owner check)."""
+    path = os.path.join(keys, tenant + web.KEY_SUFFIX)
+    if not os.path.lexists(path):
+        return False
+    try:
+        return web.key_id_of(web.factor_key_read(path)) == key_id
+    except ValueError:
+        return False
+
+
+def tie(s, tenant, keys, lost=False):
+    """F-2: a key folder given tied to the installation - it holds the key file whose identifier the directory keeps
+    for the customer acted on (lost: that key is not looked for); where the directory keeps none for it, a key file it
+    names for another customer. None where tied; UNTIED where the directory names no key at all (the act goes on by
+    owner and mode alone, and its line says so); Refusal otherwise."""
+    kept = s.customer_key(tenant)
+    if kept is not None and not lost:
+        if _key_file(keys, tenant, kept):
+            return None
+        raise Refusal("the key folder given holds no key file whose identifier the directory keeps for this customer: "
+                      "it is not the installation's key folder (or the key is lost)")
+    others = [(t, k) for t, k in s.key_ids() if t != tenant]
+    for other, key_id in others:
+        if _key_file(keys, other, key_id):
+            return None
+    if others:
+        raise Refusal("the key folder given holds none of the key files the directory names: it is not the "
+                      "installation's key folder")
+    return UNTIED
+
+
 def _opened(url, keys, me, say):
-    """The installation at url, opened to be written, or None (said)."""
+    """F-1: the installation's directory alone, opened to be written, or None (said)."""
     problem = owner_problem(url, keys)
     if problem is not None:
         say("%s: REFUSED: %s; nothing was changed" % (me, problem))
         return None
     try:
-        store.open_source(url).close()
-        return store.open(url)
+        return store.open_acts(url)
     except store.StoreError as exc:
         say("%s: REFUSED: %s; nothing was changed" % (me, exc))
         return None
 
 
-def _row(s, suffix, me, say, states):
-    """The customer of that suffix, in one of states, or None (said in words that name no other customer)."""
+STATE_SAID = {store.BEING_MADE: "its making did not end: raqib2 server customer-add run again finishes it or removes it",
+              store.SERVING: "it is served, not detached: raqib2 server store-detach detaches it first",
+              store.NOT_SERVED: "it is not served, and not detached: raqib2 server store-detach detaches it first"}
+
+
+def _row(s, suffix, states):
+    """The customer of that suffix, in one of states, or Refusal (in words that name no other customer)."""
     row = s.act_row(suffix.strip().lower() if isinstance(suffix, str) else suffix)
     if row is None:
-        say("%s: REFUSED: no customer of that suffix (a destroyed customer keeps no suffix); nothing was changed" % me)
-        return None
+        raise Refusal("no customer of that suffix (a destroyed customer keeps no suffix)")
     if row["state"] not in states:
-        said = {store.DETACHED: "it is detached (since %s): raqib2 server store-attach serves it again, or "
-                                "store-export hands it over, or store-destroy deletes it" % row["why"],
-                store.BEING_MADE: "its making did not end: raqib2 server customer-add run again finishes it or removes "
-                                  "it",
-                store.SERVING: "it is served, not detached: raqib2 server store-detach detaches it first",
-                store.NOT_SERVED: "it is not served, and not detached: raqib2 server store-detach detaches it first"}
-        say("%s: REFUSED: the customer %s: %s; nothing was changed" % (me, row["suffix"], said.get(
-            row["state"], row["state"])))
-        return None
+        said = STATE_SAID.get(row["state"]) or (
+            "it is detached (since %s): raqib2 server store-attach serves it again, store-export hands it over, "
+            "store-destroy deletes it" % store.detached_at(row["why"]))
+        raise Refusal("the customer %s: %s" % (row["suffix"], said))
     return row
 
 
-def _line(s, row, what, at, say, me, owe=False):
-    """B-5 (g): the act's line in the customer's own record, before its store leaves or changes - opened apart from the
-    router. Returns whether it was written; where it could not be and owe is set, it is owed (the directory's)."""
-    try:
-        own = s.act_store(row)
-    except store.StoreError as exc:
-        own, why = None, str(exc)
-    if own is not None:
+class Lines:
+    """F-4: an act's lines - "begun" in both records before anything changes, then a closing line in both (after a
+    destroy, in the installation's alone)."""
+
+    def __init__(self, s, row, act, who, me, say, owe=False):
+        self.s, self.row, self.act, self.who, self.me, self.say, self.owe = s, row, act, who, me, say, owe
+        self.own_written = []
+
+    def own(self, state, detail=""):
+        what, at = words.record_act(self.act, state, self.who, detail), web.now()
+        why = None
         try:
-            own.record_add(row["tenant"], ACT_WHO, what, at)
-            return True
+            held = self.s.act_store(self.row)
         except store.StoreError as exc:
-            why = str(exc)
-        finally:
-            own.close()
-    if owe:
-        s.owe(row["tenant"], ACT_WHO, what, at)
-        say("%s: the customer's own record could not be written (%s): its line is owed, kept in the directory until "
-            "it can be" % (me, why))
-    else:
-        say("%s: the customer's own record could not be written (%s): its line is in the installation's record alone"
-            % (me, why))
-    return False
+            held, why = None, str(exc)
+        if held is not None:
+            try:
+                held.record_add(self.row["tenant"], ACT_WHO, what, at)
+                self.own_written.append(state)
+                return True
+            except store.StoreError as exc:
+                why = str(exc)
+            finally:
+                held.close()
+        if self.owe:   # its record owed the line, written when its store can be (the timer's pass, or an attach)
+            self.s.owe(self.row["tenant"], ACT_WHO, what, at)
+            self.say("%s: the customer's own record could not be written (%s): its line '%s' is owed, kept in the "
+                     "directory until it can be" % (self.me, why, state))
+        else:
+            self.say("%s: the customer's own record could not be written (%s): its line '%s' is in the installation's "
+                     "record alone" % (self.me, why, state))
+        return False
+
+    def installation(self, state, detail=""):
+        said = "%s %s%s" % (self.act, state, ": " + detail if detail else "")
+        self.s.installation_record_add(ACT_WHO, words.record_server_command(words.record_customer_act(
+            said, self.row["suffix"], self.row["tenant"], self.who)), web.now())
+
+    def both(self, state, detail=""):
+        self.own(state, detail)
+        self.installation(state, detail)
 
 
-def _installation_line(s, what, at):
-    s.installation_record_add(ACT_WHO, words.record_server_command(what), at)
+def _refused(me, say, exc):
+    say("%s: REFUSED: %s; nothing was changed" % (me, exc))
+    return REFUSED
 
 
 # --- detach and attach (decision 7) ----------------------------------------------------------------------------------
@@ -156,31 +231,41 @@ def detach(url, suffix, say=print, keys=None):
     if s is None:
         return REFUSED
     try:
-        row = _row(s, suffix, me, say, (store.SERVING, store.NOT_SERVED))
-        if row is None:
-            return REFUSED
-        tenant, at, who = row["tenant"], web.now(), who_at_machine()
-        left = 0
-        for bound in s.bound_sessions(tenant):   # each operator entered in it leaves first, its line in its record
-            whats = {role: words.record_left_detached(bound["operator"], role) for role in ("auditor", "administrator")}
-            if s.operator_leave(bound["digest"], at, words.operator_who(bound["operator"]), whats, end=False):
-                left += 1
-        written = _line(s, row, words.record_act_detached(who), at, say, me, owe=True)
-        _installation_line(s, words.record_customer_act("detached", row["suffix"], tenant, who), at)
-        if not s.detach(tenant, at):
-            say("%s: FAILED: its state changed while the act ran; its lines are written, its row is as it was - run it "
-                "again" % me)
+        try:
+            row = _row(s, suffix, (store.SERVING, store.NOT_SERVED))
+            tied = tie(s, row["tenant"], keys) if keys is not None else None
+        except Refusal as exc:
+            return _refused(me, say, exc)
+        tenant, who = row["tenant"], who_at_machine()
+        lines = Lines(s, row, "detach", who, me, say, owe=True)
+        lines.both("begun", tied or "")
+        left, step = 0, "the leaving of the operators entered in it"
+        try:
+            for bound in s.bound_sessions(tenant):   # each operator entered in it leaves first, its line in its record
+                whats = {role: words.record_left_detached(bound["operator"], role)
+                         for role in ("auditor", "administrator")}
+                if s.operator_leave(bound["digest"], web.now(), words.operator_who(bound["operator"]), whats):
+                    left += 1
+            step = "its directory's row"
+            if not s.detach(tenant, web.now()):
+                raise store.StoreError("its state changed while the act ran")
+        except store.StoreError as exc:
+            said = "at %s (%s); changed: %d operators entered in it left; its row is as it was" % (step, exc, left)
+            lines.both("failed", said)
+            say("%s: FAILED %s" % (me, said))
             return FAILED
+        lines.both("done", "%d operators entered in it left; its store left as it is, where it is" % left)
     except store.StoreError as exc:
         say("%s: FAILED: %s" % (me, exc))
         return FAILED
     finally:
         s.close()
     say("%s: the customer %s is detached: its sign-in, its endpoints' lines and its reading API get the one refusal, "
-        "as a customer no directory names is answered; the timer's passes skip it without a finding. A console that "
-        "runs lets go of its store at its timer's next pass (within %d seconds)" % (me, row["suffix"], store.TICK))
-    say("%s: done: %d operators entered in it left, each its line in its record; the act's line in its own record%s and "
-        "in the installation's" % (me, left, "" if written else " (owed)"))
+        "as a customer no directory names is answered; the timer's passes skip it without a finding" % (
+            me, row["suffix"]))
+    say("%s: %s" % (me, PASS_SAID % (store.TICK, 10)))
+    say("%s: done: %d operators entered in it left, each its line in its record; 'begun' and 'done' are in its own "
+        "record and in the installation's%s" % (me, left, "; " + tied if tied else ""))
     say("%s: not done: its store is left as it is, where it is - not moved, not copied, not deleted - and its key is "
         "kept; nothing on the endpoints is stopped. raqib2 server store-attach serves it again" % me)
     return DONE
@@ -193,8 +278,9 @@ def _key_answers(s, tenant, keys):
         return None
     if keys is None:
         return "the directory keeps its key's identifier, and no --keys DIR was given to read it by"
+    path = os.path.join(keys, tenant + web.KEY_SUFFIX)
     try:
-        data = web.factor_key_read(os.path.join(keys, tenant + web.KEY_SUFFIX))
+        data = web.factor_key_read(path)
     except ValueError as exc:
         return "its key in the key folder: %s" % exc
     if web.key_id_of(data) != kept:
@@ -208,40 +294,46 @@ def attach(url, suffix, say=print, keys=None):
     if s is None:
         return REFUSED
     try:
-        row = _row(s, suffix, me, say, (store.DETACHED,))
-        if row is None:
-            return REFUSED
-        tenant = row["tenant"]
         try:
-            own = s.act_store(row)
-        except store.StoreError as exc:
-            say("%s: REFUSED: its store does not answer the directory: %s; nothing was changed" % (me, exc))
-            return REFUSED
-        try:
+            row = _row(s, suffix, (store.DETACHED,))
+            tenant = row["tenant"]
             why = _key_answers(s, tenant, keys)
             if why is not None:
-                say("%s: REFUSED: %s; nothing was changed" % (me, why))
-                return REFUSED
-            at, who = web.now(), who_at_machine()
-            own.record_add(tenant, ACT_WHO, words.record_act_attached(who), at)
-        finally:
-            own.close()
-        _installation_line(s, words.record_customer_act("attached", row["suffix"], tenant, who), at)
-        if not s.attach(tenant):
-            say("%s: FAILED: its state changed while the act ran; its lines are written - run it again" % me)
+                raise Refusal(why)
+            tied = tie(s, tenant, keys) if keys is not None else None
+            try:
+                s.act_store(row).close()
+            except store.Older as exc:   # F-9 (Q-9): said as what it is, with its road
+                raise Refusal("its store is of an older form (%s): raqib2 server upgrade-store --detached %s moves it "
+                              "first" % (exc, row["suffix"]))
+            except store.StoreError as exc:
+                raise Refusal("its store does not answer the directory: %s" % exc)
+        except Refusal as exc:
+            return _refused(me, say, exc)
+        lines = Lines(s, row, "attach", who_at_machine(), me, say)
+        lines.both("begun", tied or "")
+        try:
+            if not s.attach(tenant):
+                raise store.StoreError("its state changed while the act ran")
+        except store.StoreError as exc:
+            lines.both("failed", "at its directory's row (%s); nothing else was changed" % exc)
+            say("%s: FAILED at its directory's row (%s); its row is as it was" % (me, exc))
             return FAILED
+        lines.both("done", "served again")
     except store.StoreError as exc:
         say("%s: FAILED: %s" % (me, exc))
         return FAILED
     finally:
         s.close()
     say("%s: the customer %s is served again: its store and its key answer the directory's identifiers. A console that "
-        "runs takes it at its timer's next pass (within %d seconds); the lines owed to its record are written then. "
-        "Its endpoints refused while it was detached send what they kept" % (me, row["suffix"], store.TICK))
+        "runs takes it at its timer's next pass; the lines owed to its record are written then. Its agents that kept "
+        "their lines while it was detached send them, where the engine's file still holds them" % (me, row["suffix"]))
+    say("%s: not done: nothing of its store but its record's lines was changed; its endpoints are not told; a "
+        "collection ended by its agent while it was detached is not asked again" % me)
     return DONE
 
 
-# --- the export (decision 8; B-5 e, f, h) -----------------------------------------------------------------------------
+# --- the export (decision 8; B-5 e, f, h; F-8) ------------------------------------------------------------------------
 
 def file_digest(path):
     h = hashlib.sha256()
@@ -251,15 +343,28 @@ def file_digest(path):
     return h.hexdigest()
 
 
-def _export_path(to):
-    """The file of --to sqlite:///FILE, or ValueError in words."""
+def _inside(path, place):
+    if place is None:
+        return False
+    real, place = os.path.realpath(path), os.path.realpath(place)
+    return real == place or real.startswith(place.rstrip(os.sep) + os.sep)
+
+
+def _export_path(to, url, keys):
+    """The file of --to sqlite:///FILE, or ValueError in words: never over a file, never inside the state, a stores'
+    folder or the key folder (F-7, S-5: one customer's store is never written onto another's partition)."""
     if not isinstance(to, str) or not to.startswith("sqlite:///") or "?" in to:
         raise ValueError("--to: sqlite:///FILE - a new SQLite file, whatever the store's own kind")
     path = to[len("sqlite:///"):]
     if not path or path.endswith(os.sep):
         raise ValueError("--to: sqlite:///FILE names no file")
     path = os.path.abspath(path)
-    for one in (path, path + MANIFEST_END, path + "-journal", path + "-wal"):
+    folder = _stores_folder(url)
+    for name, place in (("the state", os.path.dirname(folder) if folder else None), ("a stores' folder", folder),
+                        ("the key folder", keys)):
+        if _inside(path, place):
+            raise ValueError("--to lies inside %s: an export is written outside the installation's folders" % name)
+    for one in (path, path + MANIFEST_END, path + MANIFEST_END + PART_END, path + "-journal", path + "-wal"):
         if os.path.lexists(one):
             raise ValueError("%s is there: an export is never written over a file" % one)
     if not os.path.isdir(os.path.dirname(path)):
@@ -267,215 +372,338 @@ def _export_path(to):
     return path
 
 
+EMPTIED = {"accounts": {"kdf": "", "salt": "", "digest": "", "factor_spare": None},
+           "credentials": {"digest": "", "token": ""}}
+
+
+def exported_row(table, row, at):
+    """F-8: a row as the export carries it - no password verifier, spare codes' digest, credential digest or token
+    digest; a reading token ended as a copy ends it (ADR-0020 decision 19)."""
+    if table in EMPTIED:
+        row = dict(row, **{k: v for k, v in EMPTIED[table].items() if k in row})
+    if table == "read_tokens":
+        row = copy._ended(table, row, at)
+    return row
+
+
+def _export_same(source, target, tenant, counted, batch, at):
+    """Decision 4's compare of one tenant, but for what F-8 leaves out: the small tables whole, as the export carries
+    them; the large ones by count; each run's head worked out again; the record's own check."""
+    for table in store.ORDER:
+        if not source.copy_count(tenant, table) == target.copy_count(tenant, table) == counted[table]:
+            return False
+        if table in store.SMALL or table in copy.SEALED or table in EMPTIED:
+            after = None
+            while True:
+                mine = source.copy_rows(tenant, table, after=after, limit=batch)
+                theirs = target.copy_rows(tenant, table, after=after, limit=batch)
+                if table == "read_tokens":   # ended at the export's now: compared but for how it ended
+                    mine = copy._arrived(table, [exported_row(table, r, at) for r in mine])
+                    theirs = copy._arrived(table, theirs)
+                else:
+                    mine = [exported_row(table, r, at) for r in mine]
+                if mine != theirs:
+                    return False
+                if len(mine) < batch:
+                    break
+                after = copy._after(table, mine[-1])
+    mine, other = source.copy_heads(tenant), target.copy_heads(tenant)
+    if set(mine) != set(other) or any(mine[r]["held"] != other[r]["worked"] or other[r]["held"] != other[r]["worked"]
+                                      for r in mine):
+        return False
+    return target.record_check(tenant) == []
+
+
+def _removed(path):
+    """The export's file, its journal and its manifest (whole or a part) removed - none left beside no file."""
+    for one in (path, path + "-journal", path + "-wal", path + "-shm", path + MANIFEST_END,
+                path + MANIFEST_END + PART_END):
+        if os.path.lexists(one):
+            os.unlink(one)
+
+
 def export(url, suffix, to, say=print, keys=None, batch=store.BATCH):
     me = "raqib2 server store-export"
     try:
-        path = _export_path(to)
+        path = _export_path(to, url, keys)
     except ValueError as exc:
-        say("%s: REFUSED: %s; nothing was changed" % (me, exc))
-        return REFUSED
+        return _refused(me, say, exc)
     s = _opened(url, keys, me, say)
     if s is None:
         return REFUSED
     made = False
     try:
-        row = _row(s, suffix, me, say, (store.SERVING, store.DETACHED))
-        if row is None:
-            return REFUSED
-        tenant, source_url = row["tenant"], s.where(row)
+        try:
+            row = _row(s, suffix, (store.SERVING, store.DETACHED))
+            tied = tie(s, row["tenant"], keys) if keys is not None else None
+            try:
+                s.act_store(row).close()
+            except store.StoreError as exc:
+                raise Refusal("its store cannot be read: %s" % exc)
+        except Refusal as exc:
+            return _refused(me, say, exc)
+        tenant, source_url, who = row["tenant"], s.where(row), who_at_machine()
         detached_file = row["state"] == store.DETACHED and store.kind(source_url) == "sqlite"
         source_file = store._url(source_url).database if detached_file else None
-        at, who = web.now(), who_at_machine()
-        try:   # B-5 (g): its line in its own record first - so that the file holds its own export's line
-            own = s.act_store(row)
-            try:
-                own.record_add(tenant, ACT_WHO, words.record_act_exported(who), at)
-            finally:
-                own.close()
-        except store.StoreError as exc:
-            say("%s: REFUSED: its store cannot be read and written: %s; nothing was exported" % (me, exc))
-            return REFUSED
-        _installation_line(s, words.record_customer_act("export begun", row["suffix"], tenant, who), at)
-        before = file_digest(source_file) if detached_file else None
-        source = store.open_customer_held(source_url, tenant)
+        lines = Lines(s, row, "export", who, me, say)
+        lines.both("begun", tied or "")   # B-5 (g): before the read - so that the file holds its own export's line
+        step = "the store's own digest before"
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # never over a file
-            os.close(fd)
-            made = True
-            target = store._customer_made("sqlite:///" + path, tenant, None, None, None, store.MARK, copying=True)
+            before = file_digest(source_file) if detached_file else None
+            step = "the store's one read"
+            source = store.open_customer_held(source_url, tenant)
             try:
-                counted = {}
-                for table in store.SPLIT_ORDER:   # decision 4's walk, one tenant: every row as it is held
-                    counted[table], after = 0, None
-                    while True:
-                        rows = source.copy_rows(tenant, table, after=after, limit=batch)
-                        if not rows:
-                            break
-                        counted[table] += target.copy_put(tenant, table, rows, whole=True)
-                        after = copy._after(table, rows[-1])
-                        if len(rows) < batch:
-                            break
-                same = copy._split_same(source, target, tenant, counted, batch)
-                rows_ = {table: target.copy_count(tenant, table) for table in store.SPLIT_ORDER}
-                heads = target.chain_heads(tenant)
-                runs = sorted(({"endpoint_key": k[0], "run_key": k[1], "digest": v["held"]}
-                               for k, v in target.copy_heads(tenant).items()),
-                              key=lambda r: (r["endpoint_key"], r["run_key"]))
-                if same:
-                    store._unmarked(target)
+                step = "the export's file"
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # never over a file
+                os.close(fd)
+                made = True
+                at = web.now()
+                target = store._customer_made("sqlite:///" + path, tenant, None, None, None, store.MARK, copying=True)
+                try:
+                    step = "the walk"
+                    counted, not_carried = {}, {}
+                    for table in store.ORDER:   # decision 4's walk, one tenant: every row as F-8 carries it
+                        counted[table], after = 0, None
+                        while True:
+                            rows = source.copy_rows(tenant, table, after=after, limit=batch)
+                            if not rows:
+                                break
+                            counted[table] += target.copy_put(tenant, table, [exported_row(table, r, at) for r in rows],
+                                                              whole=True)
+                            after = copy._after(table, rows[-1])
+                            if len(rows) < batch:
+                                break
+                    heads = source.chain_heads(tenant)
+                    not_carried = {"verifiers": counted["accounts"], "credentials": counted["credentials"],
+                                   "read_tokens": counted["read_tokens"],
+                                   "tokens": source.copy_count(tenant, "tokens"), "sessions": heads.pop("sessions")}
+                    step = "the compare"
+                    if not _export_same(source, target, tenant, counted, batch, at):
+                        raise store.StoreError("the file does not agree with the store (rows, a run's head or the "
+                                               "record's own check)")
+                    rows_ = {table: target.copy_count(tenant, table) for table in store.ORDER}
+                    runs = sorted(({"endpoint_key": k[0], "run_key": k[1], "digest": v["held"]}
+                                   for k, v in target.copy_heads(tenant).items()),
+                                  key=lambda r: (r["endpoint_key"], r["run_key"]))
+                    step = "its mark"
+                    store.export_marked(target)   # F-8: an export for good - no opening serves it
+                finally:
+                    target.close()
             finally:
-                target.close()
-        finally:
-            source.close()
-        after_ = file_digest(source_file) if detached_file else None
-        if not same:
-            _removed(path)
+                source.close()
+            step = "the store's own digest after"
+            after_ = file_digest(source_file) if detached_file else None
+            if before != after_:
+                raise store.StoreError("the detached store's own file changed while it was read (SHA-256 before %s, "
+                                       "after %s): refused" % (before, after_))
+            digest = file_digest(path)
+            manifest = {
+                "product": "raqib2", "version": __version__, "form": store.VERSION, "made": web.now(), "by": who,
+                "customer": {"suffix": row["suffix"], "tenant": tenant}, "file": os.path.basename(path),
+                "sha256": digest, "digest": DIGEST_SAID, "mark": store.EXPORT_MARK,
+                "source_sha256": {"before": before, "after": after_} if detached_file else None,
+                "source_said": ("the detached store's own file, before the export and after it: equal" if detached_file
+                                else "one read of the store (served, or on a database server): its own digest is not "
+                                     "said"),
+                "rows": rows_, "heads": dict(heads, runs=runs),
+                "not_carried": {k: {"count": not_carried[k], "said": NOT_CARRIED[k]} for k in NOT_CARRIED},
+                "kind": ("a logical copy of the customer's store (NIST SP 800-86's term): the rows that are, not rows "
+                         "deleted, free pages or slack; not an image - an image of the partition is the "
+                         "administrator's act, with tools and a write blocker of their own"),
+                "sealed": ("second-factor keys, the output's token and the single sign-on client secret are carried "
+                           "sealed: they are void outside the installation, and the customer's key is not handed over"),
+                "served": ("marked as an export for good: the product never opens it as a store to serve; who needs "
+                           "the verifiers as evidence has the store itself on its own partition"),
+                "times": ("made is the time of this file's making (UTC); each line's time lies in its row and is "
+                          "carried as it is")}
+            text = json.dumps(manifest, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
+            mark = hashlib.sha256(text.encode("ascii")).hexdigest()
+            step = "the closing lines"
+            closing = "file SHA-256 %s, manifest SHA-256 %s" % (digest, mark)
+            step = "the manifest"   # F-7 (S-4): written last, whole, then given its name - never over a file
+            fd = os.open(path + MANIFEST_END + PART_END, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as handle:
+                handle.write(text)
+            os.link(path + MANIFEST_END + PART_END, path + MANIFEST_END)
+            os.unlink(path + MANIFEST_END + PART_END)
+            step = "the closing lines"
+            lines.both("done", closing)
             made = False
-            say("%s: FAILED: the file does not agree with the store (rows, a run's head or the record's own check): it "
-                "is removed; nothing was handed over" % me)
-            _installation_line(s, words.record_customer_act("export not agreed, its file removed", row["suffix"],
-                                                            tenant, who), web.now())
+        except (store.StoreError, OSError) as exc:
+            if made:
+                _removed(path)
+            said = "at %s (%s); %s" % (step, exc if isinstance(exc, store.StoreError) else type(exc).__name__,
+                                       "the export's file and its manifest are removed" if made else "no file was made")
+            try:
+                lines.both("failed", said)
+            except store.StoreError:
+                pass
+            say("%s: FAILED %s; nothing was handed over" % (me, said))
             return FAILED
-        if before != after_:
-            _removed(path)
-            made = False
-            say("%s: REFUSED: the detached store's own file changed while it was read (SHA-256 before %s, after %s): "
-                "the export's file is removed; nothing was handed over" % (me, before, after_))
-            _installation_line(s, words.record_customer_act("export refused, the store changed, its file removed",
-                                                            row["suffix"], tenant, who), web.now())
-            return REFUSED
-        digest = file_digest(path)
-        manifest = {"product": "raqib2", "version": __version__, "form": store.VERSION,
-                    "made": web.now(), "by": who, "customer": {"suffix": row["suffix"], "tenant": tenant},
-                    "file": os.path.basename(path), "sha256": digest, "digest": DIGEST_SAID,
-                    "source_sha256": {"before": before, "after": after_} if detached_file else None,
-                    "source_said": ("the detached store's own file, before the export and after it: equal" if
-                                    detached_file else "one read of the store (served, or on a database server): its "
-                                                       "own digest is not said"),
-                    "rows": rows_, "heads": dict(heads, runs=runs),
-                    "kind": ("a logical copy of the customer's store (NIST SP 800-86's term): the rows that are, not "
-                             "rows deleted, free pages or slack; not an image - an image of the partition is the "
-                             "administrator's act, with tools and a write blocker of their own"),
-                    "sealed": ("second-factor keys, the output's token and the single sign-on client secret are "
-                               "carried sealed: they are void outside the installation, and the customer's key is not "
-                               "handed over; sessions are not carried"),
-                    "times": ("made is the time of this file's making (UTC); each line's time lies in its row and is "
-                              "carried as it is")}
-        text = json.dumps(manifest, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
-        fd = os.open(path + MANIFEST_END, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="ascii") as handle:
-            handle.write(text)
-        _installation_line(s, words.record_customer_act("exported, SHA-256 %s" % digest, row["suffix"], tenant, who),
-                           web.now())
-        made = False
-    except (store.StoreError, OSError) as exc:
-        if made:
-            _removed(path)
-        say("%s: FAILED: %s; %s" % (me, exc if isinstance(exc, store.StoreError) else type(exc).__name__,
-                                    "the export's file is removed" if made else "no file was made"))
+    except store.StoreError as exc:
+        say("%s: FAILED: %s" % (me, exc))
         return FAILED
     finally:
         s.close()
-    say("%s: the store of %s is copied into %s and compared as a copy is: every row of the small tables whole, the "
-        "count of the large ones, each run's head worked out again and the record's own check agree" % (
-            me, row["suffix"], path))
+    say("%s: the store of %s is copied into %s and compared as a copy is: every row of the small tables whole as the "
+        "export carries it, the count of the large ones, each run's head worked out again and the record's own check "
+        "agree" % (me, row["suffix"], path))
     say("%s: its manifest, beside the file as %s - send its SHA-256 by another road:" % (me, os.path.basename(
         path + MANIFEST_END)))
     for line in text.splitlines():
         say(line)
-    say("%s: the file's SHA-256: %s; the manifest's SHA-256: %s" % (me, digest, hashlib.sha256(
-        text.encode("ascii")).hexdigest()))
-    say("%s: not done: the store is not changed nor detached by it (a hand-over is this, then store-detach); what is "
-        "sealed stays sealed and its key is not handed over; what becomes of the file after is its holder's own record"
-        % me)
+    say("%s: the file's SHA-256: %s; the manifest's SHA-256: %s; both are in the installation's record and the "
+        "customer's" % (me, digest, mark))
+    say("%s: not carried: %s" % (me, "; ".join("%s: %d" % (NOT_CARRIED[k], not_carried[k]) for k in NOT_CARRIED)))
+    say("%s: not done: the store is not changed nor detached by it (a hand-over is this, then store-detach); the file "
+        "is marked as an export and is never served; what becomes of it after is its holder's own record" % me)
     return DONE
 
 
-def _removed(path):
-    for one in (path, path + "-journal", path + "-wal", path + "-shm"):
-        if os.path.lexists(one):
-            os.unlink(one)
+# --- destroy (decision 7; B-5 a to d; F-3, F-5) -------------------------------------------------------------------------
 
-
-# --- destroy (decision 7; B-5 a to d) --------------------------------------------------------------------------------
-
-def _since(at, now_):
-    return web.seconds(now_) - web.seconds(at)
-
-
-def destroy(url, suffix, undone, say=print, keys=None):
+def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_stopped=False):
     me = "raqib2 server store-destroy"
     s = _opened(url, keys, me, say)
     if s is None:
         return REFUSED
     try:
-        row = _row(s, suffix, me, say, (store.DETACHED,))
-        if row is None:
-            return REFUSED
-        tenant, now_ = row["tenant"], web.now()
-        if _since(row["why"], now_) < LET_GO:
-            say("%s: REFUSED: it was detached at %s: a console that runs lets go of its store at its timer's next pass, "
-                "so it is destroyed %d seconds after its detach at the earliest; nothing was changed" % (
-                    me, row["why"], LET_GO))
-            return REFUSED
-        kept = s.customer_key(tenant)
-        if kept is not None and keys is None:
-            say("%s: REFUSED: the directory keeps its key's identifier: give --keys DIR, so that its key is deleted "
-                "with it; nothing was changed" % me)
-            return REFUSED
-        where = s.where(row)
-        kind = store.kind(where)
-        key_path = os.path.join(keys, tenant + web.KEY_SUFFIX) if keys is not None else None
-        what = "its store (%s)%s" % ("its folder of the stores" if kind == "sqlite" else "its tables in its database",
-                                     " and its key" if key_path and os.path.lexists(key_path) else "")
+        try:
+            row = _row(s, suffix, (store.DETACHED,))
+            tenant, where = row["tenant"], s.where(row)
+            kind = store.kind(where)
+            if store.let_go_at(row["why"]) is None and not console_stopped:
+                raise Refusal("no console has written that it let go of its store since its detach at %s: a console "
+                              "that runs writes it at its timer's next pass; or give --console-stopped, your word "
+                              "that no console of the installation runs" % store.detached_at(row["why"]))
+            if store.sessions_on(where):   # F-5: as the split refuses, whatever was said
+                raise Refusal("another session is connected to its database: it is not let go of")
+            kept = s.customer_key(tenant)
+            key_path = os.path.join(keys, tenant + web.KEY_SUFFIX) if keys is not None else None
+            if kept is not None:
+                if keys is not None and _key_file(keys, tenant, kept):
+                    pass
+                elif not key_lost:   # F-3: refused before anything is removed
+                    raise Refusal("the directory keeps its key's identifier and %s: give the installation's key "
+                                  "folder, or --key-lost where its key is truly lost" % (
+                                      "no --keys DIR was given" if keys is None else
+                                      "the folder given holds no key file of it"))
+                else:
+                    key_path = None
+            elif key_path is not None and not os.path.lexists(key_path):
+                key_path = None
+            tied = tie(s, tenant, keys, lost=key_lost) if keys is not None else None
+            holds = store.customer_holds(where, tenant)   # F-7 (S-1): its store alone, before anything is removed
+            if holds is False:
+                raise Refusal("its database holds what is not its own store alone: not touched")
+        except Refusal as exc:
+            return _refused(me, say, exc)
+        named = store.named(where)
+        what = "its store (%s)%s" % (named, " and its key" if key_path else "")
+        given = "; ".join(w for w in (tied, "--console-stopped: the administrator's word that no console runs" if
+                                      console_stopped else "", "--key-lost: " + KEY_LOST_SAID if key_lost else "") if w)
         if not undone:
-            say("%s: it would delete %s of the customer %s; nothing was changed. It cannot be undone: give %s" % (
-                me, what, row["suffix"], "--cannot-be-undone"))
-            for said in (DELETED, KEY_SAID, WHOLE_SAID):
-                say("%s: %s" % (me, said))
+            say("%s: it would delete %s of the customer %s; nothing was changed. It cannot be undone: give "
+                "--cannot-be-undone" % (me, what, row["suffix"]))
+            for said in (DELETED, KEY_SAID if key_path else KEY_LOST_SAID if key_lost else None, WHOLE_SAID):
+                if said:
+                    say("%s: %s" % (me, said))
             return REFUSED
-        at, who = web.now(), who_at_machine()
-        _line(s, row, words.record_act_destroyed(who), at, say, me)   # before its store leaves, where it can be
-        _installation_line(s, words.record_destroyed(who, at, row["suffix"], tenant, kind, what, __version__), at)
-        if kind == "sqlite":
-            folder = os.path.dirname(store._url(where).database)
-            _removed(os.path.join(folder, store.STORE_FILE))
-            try:
-                os.rmdir(folder)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                say("%s: its folder holds files the product did not write: the folder is left, the store's file is "
-                    "deleted" % me)
-        else:
-            try:
-                store.customer_dropped(where, tenant)
-            except store.Empty:
-                pass
-        if key_path is not None and os.path.lexists(key_path):
-            os.unlink(key_path)
-        if not s.destroyed(tenant, at):
-            say("%s: FAILED: its row could not be kept as destroyed (its state changed): run it again" % me)
+        who = who_at_machine()
+        lines = Lines(s, row, "destroy", who, me, say)
+        lines.both("begun", "to remove %s%s" % (what, "; " + given if given else ""))
+        try:   # F-9 (Q-5): the sign-in counts kept under its suffix for its accounts' names, by the counts' key
+            names = _account_names(s, row) if _counting(s, keys) else []
+        except (store.StoreError, ValueError):
+            names = []
+        removed, step = [], "its store"
+        try:
+            if kind == "sqlite":
+                folder = os.path.dirname(store._url(where).database)
+                for end in ("", "-journal", "-wal", "-shm"):
+                    if os.path.lexists(os.path.join(folder, store.STORE_FILE) + end):
+                        os.unlink(os.path.join(folder, store.STORE_FILE) + end)
+                removed.append("its store's file")
+                try:
+                    os.rmdir(folder)
+                    removed.append("its folder")
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    say("%s: its folder holds files the product did not write: the folder is left" % me)
+            else:
+                try:
+                    store.customer_dropped(where, tenant)
+                except store.Empty:
+                    pass
+                removed.append("its store's tables")
+            if key_path is not None:
+                step = "its key"
+                os.unlink(key_path)
+                removed.append("its key's file")
+            step = "its directory's row"
+            if not s.destroyed(tenant, web.now()):
+                raise store.StoreError("its state changed while the act ran")
+            removed.append("its row's name, suffix and store (the day kept)")
+            step = "its sign-in counts"
+            counted = s.attempts_forgotten(row["suffix"], names)
+        except (store.StoreError, OSError) as exc:
+            said = "at %s (%s); removed: %s; not removed: the rest; its own record holds no closing line" % (
+                step, exc if isinstance(exc, store.StoreError) else type(exc).__name__, ", ".join(removed) or "nothing")
+            lines.installation("failed", said)
+            say("%s: FAILED %s - run it again to finish it" % (me, said))
             return FAILED
-    except (store.StoreError, OSError) as exc:
-        say("%s: FAILED: %s; what was deleted is said in the installation's record; run it again to finish it" % (
-            me, exc if isinstance(exc, store.StoreError) else type(exc).__name__))
+        at = web.now()
+        method = DELETED + ("; " + KEY_SAID if key_path else "; " + KEY_LOST_SAID if key_lost else "")
+        if kind != "sqlite":
+            method += "; its database, %s, is to be dropped at the machine (or its cluster)" % named
+        s.installation_record_add(ACT_WHO, words.record_server_command(words.record_destroyed(
+            who, at, row["suffix"], tenant, kind, ", ".join(removed), __version__, method, given)), at)
+    except store.StoreError as exc:
+        say("%s: FAILED: %s" % (me, exc))
         return FAILED
     finally:
         s.close()
-    say("%s: the customer %s is destroyed: %s deleted; its row kept as destroyed, with the day %s and no other data - "
-        "its name and suffix free again" % (me, row["suffix"], what, at[:10]))
+    say("%s: the customer %s is destroyed: removed %s; its row kept as destroyed, with the day %s and no other data - its "
+        "name and suffix free again; %d sign-in counts kept under its suffix removed" % (
+            me, row["suffix"], ", ".join(removed), at[:10], counted))
     if kind != "sqlite":
-        say("%s: its database itself is dropped at the machine (the console's role holds no right to drop a database: "
-            "ADR-0023, ruled B), or its cluster where it was a cluster of its own" % me)
-    for said in (DELETED, KEY_SAID, WHOLE_SAID):
-        say("%s: %s" % (me, said))
+        say("%s: its database, %s, is to be dropped at the machine (or its cluster where it was a cluster of its own): "
+            "the console's role holds no right to drop a database (ADR-0023, ruled B); its tables alone were dropped" %
+            (me, named))
+    for said in (DELETED, KEY_SAID if key_path else KEY_LOST_SAID if key_lost else None, WHOLE_SAID):
+        if said:
+            say("%s: %s" % (me, said))
     say("%s: not done: no backup is touched, and every backup made before - of its store, of the key folder, of the "
-        "whole state - still holds it" % me)
+        "whole state - still holds it; its closing line is in the installation's record alone" % me)
     return DONE
 
 
-# --- the key's command (E-5) ------------------------------------------------------------------------------------------
+def _counting(s, keys):
+    """F-9 (Q-5): the installation's key of the sign-in counts, read from the key folder where it is (never made here);
+    whether it was. Without it the counts were made under a console's own key of its run, which nothing keeps."""
+    path = os.path.join(keys, web.COUNTS_KEY) if keys is not None else None
+    if path is None or not os.path.lexists(path):
+        return False
+    s.counting(base64.urlsafe_b64decode(web.factor_key_read(path)))
+    return True
+
+
+def _account_names(s, row):
+    held = s.act_store(row)
+    try:
+        names, after = [], None
+        while True:
+            got = held.accounts(row["tenant"], after=after, limit=store.BATCH)
+            names += [a["name"] for a in got]
+            if len(got) < store.BATCH:
+                return names
+            after = got[-1]["name"]
+    finally:
+        held.close()
+
+
+# --- the key's command (E-5; F-4) ----------------------------------------------------------------------------------------
 
 def _counted(fields):
     counts = {}
@@ -501,8 +729,8 @@ def _opens(sealer, value, tenant):
 
 
 def _key_held(s, tenant, keys):
-    """E-5: the customer's key as held - ("none", None): no file; ("good", its Fernet); ("bad", why) - read, never
-    printed."""
+    """E-5: the customer's key as held - ("none", None): no file; ("good", (its Fernet, its identifier, whether the
+    directory keeps none)); ("bad", why) - read, never printed."""
     path = os.path.join(keys, tenant + web.KEY_SUFFIX)
     if not os.path.lexists(path):
         return "none", None
@@ -519,43 +747,38 @@ def _key_held(s, tenant, keys):
 def customer_key(url, suffix, keys, reseal_from=None, clear=False, undone=False, say=print):
     me = "raqib2 server customer-key"
     if keys is None:
-        say("%s: REFUSED: --keys DIR, the installation's key folder; nothing was changed" % me)
-        return REFUSED
+        return _refused(me, say, "--keys DIR, the installation's key folder")
     if (reseal_from is None) == (not clear):
-        say("%s: REFUSED: --reseal-from FILE or --clear, one of them; nothing was changed" % me)
-        return REFUSED
-    given = None
-    if reseal_from is not None:
-        try:
-            given = Fernet(web.factor_key_read(reseal_from))
-        except ValueError as exc:
-            say("%s: REFUSED: --reseal-from: %s; nothing was changed" % (me, exc))
-            return REFUSED
+        return _refused(me, say, "--reseal-from FILE or --clear, one of them")
     s = _opened(url, keys, me, say)
     if s is None:
         return REFUSED
     try:
-        row = _row(s, suffix, me, say, (store.SERVING, store.NOT_SERVED, store.DETACHED))
-        if row is None:
-            return REFUSED
-        tenant = row["tenant"]
-        if not any(f["tenant"] == tenant and f["kind"] == store.KEY_KIND for f in s.installation_findings(
-                limit=store.BATCH_MOST)):
-            say("%s: REFUSED: the customer %s has no open finding of its key: nothing is to be mended; nothing was "
-                "changed" % (me, row["suffix"]))
-            return REFUSED
-        state, held = _key_held(s, tenant, keys)
-        if state == "bad":
-            say("%s: REFUSED: %s - the command never deletes nor writes over a key file: put back the right one, or "
-                "move this one aside at the machine; nothing was changed" % (me, held))
-            return REFUSED
         try:
-            own = s.act_store(row)
-        except store.StoreError as exc:
-            say("%s: REFUSED: its store cannot be read: %s; nothing was changed" % (me, exc))
-            return REFUSED
+            given = None
+            if reseal_from is not None:   # F-7 (S-7): read after the owner check
+                try:
+                    given = Fernet(web.factor_key_read(reseal_from))
+                except ValueError as exc:
+                    raise Refusal("--reseal-from: %s" % exc)
+            row = _row(s, suffix, (store.SERVING, store.NOT_SERVED, store.DETACHED))
+            tenant = row["tenant"]
+            if not any(f["tenant"] == tenant and f["kind"] == store.KEY_KIND for f in s.installation_findings(
+                    limit=store.BATCH_MOST)):
+                raise Refusal("the customer %s has no open finding of its key: nothing is to be mended" % row["suffix"])
+            state, held = _key_held(s, tenant, keys)
+            if state == "bad":
+                raise Refusal("%s - the command never deletes nor writes over a key file: put back the right one, or "
+                              "move this one aside at the machine" % held)
+            tied = tie(s, tenant, keys, lost=state != "good")
+            try:
+                own = s.act_store(row)
+            except store.StoreError as exc:
+                raise Refusal("its store cannot be read: %s" % exc)
+        except Refusal as exc:
+            return _refused(me, say, exc)
         try:
-            return _key_mended(s, own, row, keys, given, clear, undone, state, held, me, say)
+            return _key_mended(s, own, row, keys, given, clear, undone, state, held, tied, me, say)
         finally:
             own.close()
     except store.StoreError as exc:
@@ -565,71 +788,86 @@ def customer_key(url, suffix, keys, reseal_from=None, clear=False, undone=False,
         s.close()
 
 
-def _key_mended(s, own, row, keys, given, clear, undone, state, held, me, say):
+def _key_mended(s, own, row, keys, given, clear, undone, state, held, tied, me, say):
     tenant, suffix = row["tenant"], row["suffix"]
     mine = held[0] if state == "good" else None
     fields = own.sealed_fields(tenant)
     unopened = [f for f in fields if _opens(mine, f["value"], tenant) is None]
     say("%s: the customer %s holds %d sealed fields; its key %s; not opened by it: %s" % (
-        me, suffix, len(fields), "reads well" if mine is not None else "is not there (a new one is made)",
+        me, suffix, len(fields), "reads well" if mine is not None else "is not there (a new one would be made)",
         _kinds(_counted(unopened))))
+    who = who_at_machine()
     if given is not None:
         plains = {id(f): _opens(given, f["value"], tenant) for f in unopened}
         taken = [f for f in unopened if plains[id(f)] is not None]
         if unopened and not taken:
-            say("%s: REFUSED: the key given opens none of the %d fields not opened: it is not the key they were sealed "
-                "with; nothing was changed" % (me, len(unopened)))
-            return REFUSED
-    elif not undone:
-        say("%s: it would set empty %s - second factors enrolled again, the output's token and the client secret given "
-            "again, every session of an account whose factor is cleared ended; nothing was changed. It cannot be "
-            "undone: give --cannot-be-undone" % (me, _kinds(_counted(unopened))))
-        return REFUSED
-    at, who = web.now(), who_at_machine()
-    made = mine is None
-    if made:   # E-5: a new key made only where none is held; its identifier kept in place of the one before
-        path = os.path.join(keys, tenant + web.KEY_SUFFIX)
-        if not web.factor_key_make(path):
-            say("%s: FAILED: a key file came to be there while the act ran; nothing was changed" % me)
-            return FAILED
-        data = web.factor_key_read(path)
-        mine = Fernet(data)
-        s.key_replace(tenant, web.key_id_of(data))
-    elif held[2]:   # a key made before the directory kept identifiers: kept from here on
-        s.customer_key_set(tenant, held[1])
-    way = "resealed from a key given" if given is not None else "cleared"
-    _installation_line(s, words.record_customer_act("its key's fields %s%s" % (way, ", a new key made" if made else ""),
-                                                    suffix, tenant, who), at)
-    if given is not None:
-        changes = [{"table": f["table"], "key": f["key"], "field": f["field"], "old": f["value"],
-                    "new": mine.encrypt(plains[id(f)]).decode("ascii")} for f in taken]
+            return _refused(me, say, "the key given opens none of the %d fields not opened: it is not the key they "
+                                     "were sealed with" % len(unopened))
+        way = "key's fields resealed from a key given"
+        changes = [{"table": f["table"], "key": f["key"], "field": f["field"], "old": f["value"], "new": "pending"}
+                   for f in taken]
     else:
+        taken = unopened
+        way = "key's fields cleared"
+        if not undone:
+            return _refused(me, say, "it would set empty %s - second factors enrolled again, the output's token and "
+                                     "the client secret given again, every session of an account whose factor is "
+                                     "cleared ended. It cannot be undone: give --cannot-be-undone" % _kinds(
+                                         _counted(unopened)))
         changes = [{"table": f["table"], "key": f["key"], "field": f["field"], "old": f["value"], "new": None}
                    for f in unopened]
+        try:   # F-4: judged before any key is made - the one-administrator-left rule among it
+            own.sealed_put(tenant, changes, web.now(), (ACT_WHO, words.record_act(way, "judged", who)), judge=True)
+        except store.BreakGlass as exc:
+            return _refused(me, say, "%s - turn its single sign-on off first (raqib2 server sso-off)" % exc)
+    lines = Lines(s, row, way, who, me, say)
+    lines.both("begun", "%s%s" % (_kinds(_counted(taken)), "; " + tied if tied else ""))
+    made, step = False, "its key"
     try:
-        done = own.sealed_put(tenant, changes, at, (ACT_WHO, words.record_act_key(way, who, _kinds(_counted(
-            taken if given is not None else unopened)))))
-    except store.BreakGlass as exc:
-        say("%s: REFUSED: %s - turn its single sign-on off first (raqib2 server sso-off); the key is %s" % (
-            me, exc, "made" if made else "kept"))
-        return REFUSED
-    after = own.sealed_fields(tenant)
-    if given is not None:   # compared as the split compares: each field opened, the new by its own key
-        wanted = {(c["table"], c["key"], c["field"]): plains[id(f)] for c, f in zip(changes, taken)}
-        got = {(f["table"], f["key"], f["field"]): _opens(mine, f["value"], tenant) for f in after}
-        if any(got.get(k) != v for k, v in wanted.items()):
-            say("%s: FAILED: a field resealed does not open to what it held; the finding stays open" % me)
-            return FAILED
+        if mine is None:   # E-5: a new key made only where none is held; its identifier kept in place of the one before
+            path = os.path.join(keys, tenant + web.KEY_SUFFIX)
+            if not web.factor_key_make(path):
+                raise store.StoreError("a key file came to be there while the act ran")
+            made = True
+            data = web.factor_key_read(path)
+            mine = Fernet(data)
+            step = "its key's identifier"
+            s.key_replace(tenant, web.key_id_of(data))
+        elif held[2]:   # a key made before the directory kept identifiers: kept from here on
+            step = "its key's identifier"
+            s.customer_key_set(tenant, held[1])
+        if given is not None:
+            for change, f in zip(changes, taken):
+                change["new"] = mine.encrypt(plains[id(f)]).decode("ascii")
+        step = "the fields"
+        done = own.sealed_put(tenant, changes, web.now(), (ACT_WHO, words.record_act(way, "written", who, _kinds(
+            _counted(taken)))))
+        step = "the read again"
+        after = own.sealed_fields(tenant)
+        if given is not None:   # compared as the split compares: each field opened, the new by its own key
+            wanted = {(c["table"], c["key"], c["field"]): plains[id(f)] for c, f in zip(changes, taken)}
+            got = {(f["table"], f["key"], f["field"]): _opens(mine, f["value"], tenant) for f in after}
+            if any(got.get(k) != v for k, v in wanted.items()):
+                raise store.StoreError("a field resealed does not open to what it held")
+    except (store.StoreError, OSError, ValueError) as exc:
+        said = "at %s (%s); changed: %s" % (step, exc if isinstance(exc, (store.StoreError, ValueError)) else
+                                            type(exc).__name__, "a new key made and its identifier kept" if made
+                                            else "nothing but these lines")
+        lines.both("failed", said)
+        say("%s: FAILED %s; the finding stays open" % (me, said))
+        return FAILED
     left = [f for f in after if _opens(mine, f["value"], tenant) is None]
+    changed = "%d fields changed (%s)%s; after, not opened by its key: %s" % (
+        done, _kinds(_counted(taken)), "; a new key made" if made else "", _kinds(_counted(left)))
     if left:
         s.finding(store.KEY_KIND, tenant, words.counted_why("key unopened", _counted(left)), web.now())
-        say("%s: %d fields changed (%s); still not opened by its key: %s - the finding stays open" % (
-            me, done, way, _kinds(_counted(left))))
+        lines.both("done", changed + "; the finding stays open")
+        say("%s: %s - the finding stays open" % (me, changed))
         return FAILED
     if s.finding_ended(tenant, store.KEY_KIND, web.now()) is not None:
-        _installation_line(s, words.record_key_well(suffix), web.now())
-    say("%s: %d fields changed (%s); read again, every sealed field of %s opens by its own key: its finding is ended" % (
-        me, done, way, suffix))
+        s.installation_record_add(ACT_WHO, words.record_key_well(suffix), web.now())
+    lines.both("done", changed + "; its finding ended")
+    say("%s: %s; read again, every sealed field of %s opens by its own key: its finding is ended" % (me, changed, suffix))
     say("%s: not done: the key's file is never printed nor read from a page; %s" % (
         me, "second factors cleared are enrolled again at their next sign-in, and the output's token and the client "
             "secret are given again on their pages" if given is None else "nothing was cleared"))

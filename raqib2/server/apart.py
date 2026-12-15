@@ -17,7 +17,9 @@ TIMER_SECONDS = 10     # decision 6: the timer's pass of a customer, bounded lik
 
 DONE, LATE, FAULT = "done", "late", "fault"
 RUNNING, CROWDED = "running", "crowded"   # C-6: a read of that kind of that customer runs already; too many run late
-LATE_MOST = 8   # C-6: the reads past their deadline the installation lets run, all kinds; beyond, none is begun
+LATE_MOST = 8   # C-6: the reads past their deadline the installation lets run, of one family; beyond, none is begun
+TIMER_KINDS = ("timer", "lapse", "recheck", "retry", "owed")   # F-10 (T-2): the timer's own family, counted apart, so
+#                                     that the provider's late reads never keep the timer's passes from beginning
 _LOCAL = threading.local()   # the deadline of the read the current thread runs (C-1)
 
 
@@ -74,7 +76,8 @@ class Apart:
                     if (kind, tenant) in self._running:
                         results[tenant] = (RUNNING, None)
                         continue
-                    if len(self._late) >= LATE_MOST:   # C-6: the late reads counted; beyond them, none begun
+                    family = kind in TIMER_KINDS   # F-10 (T-2): counted within its own family
+                    if sum(1 for k, _t in self._late if (k in TIMER_KINDS) == family) >= LATE_MOST:
                         results[tenant] = (CROWDED, None)
                         continue
                     self._running.add((kind, tenant))

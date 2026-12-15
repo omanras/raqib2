@@ -1267,7 +1267,7 @@ def test_a_seal_that_lets_runs_go_says_a_jump_across_the_edge_was_not_judged_for
         s.close()
 
 
-def test_a_fault_partway_across_two_customers_daily_lines_shows_nothing_and_the_installation_s_line_waits(
+def test_a_fault_in_one_customer_s_daily_line_withholds_its_row_alone_and_the_next_reading_writes_it(
         url, clock, capsys, monkeypatch):
     """A-11 (Q-14), as ADR-0023 C-1 amends it: each customer's line inside its own read; a customer whose line could
     not be written is a row that says so and its counts are not shown; the others' are, with their lines and the

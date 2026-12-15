@@ -359,6 +359,8 @@ def error_title(code):
 # --- the console's log (decision 7): no value of a tenant, no secret ----------------------------------------------
 LOG_ANSWER = "%s %d"
 LOG_FAULT = "%s: a fault of the kind %s; its detail is not logged"
+LOG_TIMER_SKIPPED = ("the timer: its %s of %d customers or sessions skipped this pass (late, or not begun): tried "
+                     "again at the next (ADR-0023 F-10)")
 LOG_TIMER = "the server's timer: a fault of the kind %s; its detail is not logged; it goes on"
 OTHER_PATH = "(a path the console does not serve)"
 
@@ -759,49 +761,37 @@ def record_customer_act(act, suffix, tenant, who):
     return "the customer %s (%s): %s by %s (ADR-0023 decision 7)" % (suffix, tenant, act, who)
 
 
-def record_act_detached(who):
-    return ("the organisation's store detached by %s, by the server's command: its sign-in, its endpoints' lines and "
-            "its reading API refused; its store left as it is, where it is (ADR-0023 decision 7)" % who)
-
-
-def record_act_attached(who):
-    return "the organisation's store attached again by %s, by the server's command: served again (ADR-0023 decision 7)" % (
-        who)
-
-
-def record_act_exported(who):
-    return ("the organisation's store exported by %s, by the server's command: copied whole into a file of its own, its "
-            "manifest's SHA-256 in the installation's record (ADR-0023 decision 8)" % who)
-
-
-def record_act_destroyed(who):
-    return ("the organisation's store to be destroyed by %s, by the server's command: deleted, not sanitised "
-            "(ADR-0023 decision 7)" % who)
-
-
-def record_act_key(way, who, counted):
-    return "the organisation's sealed fields %s by %s, by the server's command: %s (ADR-0023 E-5)" % (way, who, counted)
+def record_act(act, state, who, detail=""):
+    """F-4: an act's line in the customer's own record - begun, then done or failed at a step - by the person at the
+    machine (ADR-0023 decision 7, 8, E-5)."""
+    return "the organisation's store %s %s by %s, by the server's command%s (ADR-0023 decision 7)" % (
+        act, state, who, ": " + detail if detail else "")
 
 
 def record_left_detached(operator, role):
     return "the provider's operator %s left (in as %s): the organisation's store was detached" % (operator, role)
 
 
-def record_destroyed(who, at, suffix, tenant, kind, removed, version):
-    """B-5 (d): who at the machine, when (UTC), the customer's suffix and identifier, its store's kind, what was removed,
-    the method, and the product's version."""
-    return ("the customer %s (%s) destroyed by %s at %s: its store of the kind %s; removed: %s; the method: deleted, not "
-            "sanitised - its key deleted is no cryptographic erase; raqib2 %s (ADR-0023 decision 7, B-5)" % (
-                suffix, tenant, who, at, kind, removed, version))
+def record_destroyed(who, at, suffix, tenant, kind, removed, version, method, given=""):
+    """B-5 (d), F-4: the closing line of a destroy - who at the machine, when (UTC), the customer's suffix and identifier,
+    its store's kind, what was removed, the method, and the product's version; in the installation's record alone."""
+    return ("the customer %s (%s) destroyed by %s at %s: its store of the kind %s; removed: %s; the method: %s; raqib2 "
+            "%s%s (ADR-0023 decision 7, B-5); its own record holds no closing line: its store is gone" % (
+                suffix, tenant, who, at, kind, removed, method, version, "; " + given if given else ""))
 
 
 CUSTOMER_REMOVED = ("That customer is detached or destroyed: nothing is done to it on a page - its acts are commands "
                     "at the machine (ADR-0023 decision 7). Nothing was changed.")
 
 
-def customer_detached(since):
+def customer_detached(since, let_go=None):
     return ("detached since %s: nothing of it is served or read; its store is kept where it is (raqib2 server "
-            "store-attach at the machine)" % since)
+            "store-attach at the machine); %s" % (since, "the console let go of it at %s" % let_go if let_go else
+                                                  "the console has not yet let go of it (its timer's next pass)"))
+
+
+DESTROYED_APART = "Customers destroyed (each row keeps its day alone; none is a customer now)"
+DESTROYED_UNREAD = "The rows of destroyed customers could not be read now."
 
 
 def customer_destroyed(day):

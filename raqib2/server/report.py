@@ -622,8 +622,10 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
         if counts.get("said") is None and not apart.in_time():   # its deadline fell: nothing written, nothing shown
             return {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
         if counts.get("said") is None and daily is not None:
-            try:
+            try:   # F-10 (T-1): the store reads the deadline again after the line, and undoes it where it fell
                 daily(customer)
+            except store.Late:
+                return {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
             except store.StoreError:
                 return {"said": words.REPORT_LINE_UNWRITTEN}
         return counts
@@ -633,10 +635,11 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
         customer = entry["tenant"]
         kind, counts = got.get(customer, (None, None))
         if entry.get("state") == store.DETACHED:   # ADR-0023 decision 7: said, never read, never a nought
-            counts = {"said": words.customer_detached(entry.get("why") or "-")}
+            counts = {"said": words.customer_detached(store.detached_at(entry.get("why")) or "-",
+                                                     store.let_go_at(entry.get("why")))}
         elif entry.get("state") == store.DESTROYED:
             counts = {"said": words.customer_destroyed(entry.get("why") or "-")}
-        elif kind == apart.LATE:
+        elif kind == apart.LATE:   # F-10 (T-1): its line, if its read ends, is undone where the deadline fell
             counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
         elif kind in (apart.RUNNING, apart.CROWDED):   # C-6
             counts = {"said": words.CUSTOMER_RUNNING if kind == apart.RUNNING else words.CUSTOMER_CROWDED}

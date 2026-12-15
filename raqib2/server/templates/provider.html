@@ -45,6 +45,7 @@
 <p class="quiet">{{ w.CUSTOMERS_NONE }}</p>
 {% endif %}
 {% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+{% if destroyed or destroyed_said %}<section class="card narrow"><h2>{{ w.DESTROYED_APART }}</h2>{% if destroyed_said %}<p class="notice alarm" role="alert">{{ destroyed_said }}</p>{% endif %}<ul>{% for d in destroyed %}<li><code>{{ d.tenant }}</code> {{ w.customer_destroyed(d.day) }}</li>{% endfor %}</ul></section>{% endif %}
 <section class="card narrow">
 <h2>{{ w.ADD_CUSTOMER }}</h2>
 <form method="post" action="/provider" class="stack">

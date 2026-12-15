@@ -487,7 +487,7 @@ FACTOR_KEY_MOST = 256   # A-5: the bytes of the server's key file
 def removed_said(entry):
     """ADR-0023 decision 7: the words of a customer's row that is detached or destroyed (a directory's row), or None."""
     if entry.get("state") == store.DETACHED:
-        return words.customer_detached(entry.get("why") or "-")
+        return words.customer_detached(store.detached_at(entry.get("why")) or "-", store.let_go_at(entry.get("why")))
     if entry.get("state") == store.DESTROYED:
         return words.customer_destroyed(entry.get("why") or "-")
     return None
@@ -1034,8 +1034,8 @@ class Console:
 
     def sealed_kinds(self, customer, sealer):
         """C-14, D-5: the customer's sealed fields that sealer does not open (all of them where None), counted by
-        kind (FIELD_KINDS) - the second factors of its first BATCH accounts, its output's token, its single sign-on's
-        client secret. Numbers alone."""
+        kind (FIELD_KINDS) - the second factors of every account (F-10, T-3: paged), its output's token, its single
+        sign-on's client secret. Numbers alone."""
         counts = {}
 
         def judged(kind, value):
@@ -1048,11 +1048,17 @@ class Console:
                 except (InvalidToken, ValueError, UnicodeError):
                     pass
             counts[kind] = counts.get(kind, 0) + 1
-        for a in self.store.accounts(customer, limit=store.BATCH):
-            row = self.store.account(customer, a["name"])
-            if row is not None:
-                judged("f", row["factor_key"])
-                judged("f", row["factor_pending"])
+        after = None
+        while True:   # F-10 (T-3): every account, page by page - never one left unjudged
+            listed = self.store.accounts(customer, after=after, limit=store.BATCH)
+            for a in listed:
+                row = self.store.account(customer, a["name"])
+                if row is not None:
+                    judged("f", row["factor_key"])
+                    judged("f", row["factor_pending"])
+            if len(listed) < store.BATCH:
+                break
+            after = listed[-1]["name"]
         judged("o", (self.store.output(customer) or {}).get("token"))
         judged("s", (self.store.sso(customer) or {}).get("secret"))
         return counts
@@ -3165,16 +3171,16 @@ class Console:
                            "reset", "private", "sso_private"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
+            if store.TENANT_ID.match(customer):   # ADR-0023 F-5: by the row's state first, whatever this console holds
+                removed = self.store.customer(customer)
+                if removed is not None and removed["state"] in store.REMOVED:
+                    return self.provider_page(request, None, seat, said=(words.CUSTOMER_REMOVED, "alarm", 409))
             try:
                 held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
             except store.NotServed:   # ADR-0023 decisions 4, 6: no act of a customer whose store is not served
                 return self.provider_page(request, None, seat, said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
             except store.Busy:   # decision 6: nor of one whose store is busy - refused in words
                 return self.provider_page(request, None, seat, said=(words.CUSTOMER_BUSY, "alarm", 503))
-            if held is None and store.TENANT_ID.match(customer):   # ADR-0023 decision 7: no act of a customer
-                removed = self.store.customer(customer)                # detached or destroyed - refused in words
-                if removed is not None and removed["state"] in store.REMOVED:
-                    return self.provider_page(request, None, seat, said=(words.CUSTOMER_REMOVED, "alarm", 409))
             if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
@@ -3203,6 +3209,8 @@ class Console:
                                                             seat.account, words.record_entered(seat.operator, role,
                                                                                                kept or ""),
                                                             self.left_words(seat.operator))
+                except store.Removed:   # ADR-0023 F-5: detached or destroyed since the page was read
+                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
                 except store.StoreError:   # ADR-0023 decision 5: its record cannot be written: the entry is refused
                     message, tone, status = words.ENTER_NOT_WRITTEN, "alarm", 503
                 else:
@@ -3340,8 +3348,12 @@ class Console:
             held = names.get(f["tenant"]) or self.store.customer(f["tenant"])
             names[f["tenant"]] = held
             findings.append(dict(f, suffix=held["suffix"] if held else "-", said=words.finding_why(f["why"], store.WHY)))
+        try:   # ADR-0023 F-6: the rows kept as destroyed, listed apart from the customers
+            destroyed, destroyed_said = self.store.destroyed_rows(limit=PAGE), None
+        except store.StoreError:
+            destroyed, destroyed_said = [], words.DESTROYED_UNREAD
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
-                         owed=owed, findings=findings,
+                         owed=owed, findings=findings, destroyed=destroyed, destroyed_said=destroyed_said,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms
                          operators=self.store.operators(limit=PAGE), message=message, tone=tone,
                          codes=codes[:PAGE], codes_more="/provider?" + urllib.parse.urlencode(

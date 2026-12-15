@@ -34,8 +34,9 @@ def keys(tmp_path_factory):
 
 
 @pytest.fixture
-def let_go_at_once(monkeypatch):
-    monkeypatch.setattr(removal, "LET_GO", 0)
+def out(tmp_path_factory):
+    """A folder outside the installation's, for an export (F-7, S-5: never inside the state)."""
+    return tmp_path_factory.mktemp("out")
 
 
 def credential(s, tenant, word):
@@ -152,17 +153,19 @@ def test_attach_is_only_of_a_detached_customer_whose_store_and_key_answer_the_di
     with store.open(url) as s:
         assert s._directory.customer_row(a)["state"] == store.SERVING and s.account(a, "alpha-admin") is not None
         mine = own_record(s, a)
-        assert any("detached" in w for w in mine) and any("attached again" in w for w in mine)
+        for act in ("detach begun", "detach done", "attach begun", "attach done"):
+            assert any(act in w for w in mine), act
 
 
 # --- 2. store-export ----------------------------------------------------------------------------------------------
 
-def test_the_export_is_the_whole_store_compared_with_its_manifest_and_never_written_over_a_file(url, tmp_path, keys):
+def test_the_export_is_the_whole_store_compared_with_its_manifest_and_never_written_over_a_file(url, tmp_path, keys,
+                                                                                               out):
     with store.open(url) as s:
         a = fx.fill(s, tmp_path, "alpha")
         b = fx.fill(s, tmp_path, "beta", minute=1)
         mark = s.tenant(a["tenant"])["suffix"]
-    to = tmp_path / "alpha-export.db"
+    to = out / "alpha-export.db"
     out = said()
     assert removal.export(url, mark, "sqlite:///" + str(to), out, keys=keys) == removal.DONE
     assert oct(os.stat(str(to)).st_mode & 0o777) == "0o600"
@@ -173,13 +176,13 @@ def test_the_export_is_the_whole_store_compared_with_its_manifest_and_never_writ
     assert any(manifest["sha256"] in line for line in out.lines)   # said on the terminal
     assert any('"rows"' in line for line in out.lines)
     with store.open(url) as s:
-        for table in store.SPLIT_ORDER:
-            assert manifest["rows"][table] == s.copy_count(a["tenant"], table)
-        assert manifest["heads"]["record"]["seq"] == len(s.record(a["tenant"], limit=store.BATCH))
-    copied = store._customer_open("sqlite:///" + str(to), a["tenant"])   # any reader: here the store's own
+        for table in store.ORDER:   # the record: its closing line written after the file was made (F-4)
+            assert manifest["rows"][table] == s.copy_count(a["tenant"], table) - (table == "record"), table
+        assert manifest["heads"]["record"]["seq"] == len(s.record(a["tenant"], limit=store.BATCH)) - 1
+    copied = store._customer_open("sqlite:///" + str(to), a["tenant"], marks=(store.EXPORT_MARK,))   # its mark read
     try:
         assert copied.record_check(a["tenant"]) == [] and copied.copy_heads(a["tenant"])
-        assert any("exported" in r["what"] for r in copied.record(a["tenant"], limit=store.BATCH))
+        assert any("export begun" in r["what"] for r in copied.record(a["tenant"], limit=store.BATCH))
     finally:
         copied.close()
     held = to.read_bytes()
@@ -196,17 +199,17 @@ def test_the_export_is_the_whole_store_compared_with_its_manifest_and_never_writ
     assert "never written over a file" in out.lines[-1]
     with store.open(url) as s:
         lines = [r["what"] for r in s.installation_record()]
-        assert any("exported, SHA-256 %s" % manifest["sha256"] in w for w in lines)
+        assert any("export done: file SHA-256 %s" % manifest["sha256"] in w for w in lines)
 
 
 def test_a_detached_sqlite_store_s_digest_is_said_before_and_after_and_a_change_refuses_the_export(tmp_path,
-                                                                                                    monkeypatch):
+                                                                                                    monkeypatch, out):
     url = fx.sqlite_url(tmp_path)
     with store.open(url) as s:
         a = fx.fill(s, tmp_path, "alpha")
         mark = s.tenant(a["tenant"])["suffix"]
     assert removal.detach(url, mark, said()) == removal.DONE
-    to = tmp_path / "alpha-export.db"
+    to = out / "alpha-export.db"
     assert removal.export(url, mark, "sqlite:///" + str(to), said()) == removal.DONE
     manifest = removal.manifest_of(str(to))
     both = manifest["source_sha256"]
@@ -217,10 +220,11 @@ def test_a_detached_sqlite_store_s_digest_is_said_before_and_after_and_a_change_
         calls.append(path)
         return real(path) if len(calls) != 2 else "0" * 64   # the store's file read after: changed
     monkeypatch.setattr(removal, "file_digest", changing)
-    again = tmp_path / "again.db"
+    again = out / "again.db"
     out = said()
-    assert removal.export(url, mark, "sqlite:///" + str(again), out) == removal.REFUSED
+    assert removal.export(url, mark, "sqlite:///" + str(again), out) == removal.FAILED   # its lines were written
     assert "changed while it was read" in out.lines[-1] and not again.exists()
+    assert not os.path.exists(str(again) + removal.MANIFEST_END)
 
 
 def test_the_export_opens_the_store_for_reading_alone(url, tmp_path):
@@ -231,7 +235,7 @@ def test_the_export_opens_the_store_for_reading_alone(url, tmp_path):
     try:
         with pytest.raises(store.StoreError):
             held.record_add(a, "who", "nothing", AT)
-        with pytest.raises(Exception):
+        with pytest.raises(store.DBAPIError, match="(?i)read-?only"):   # F-11: the refusal of a read-only opening
             with held._engine.connect() as c:
                 c.exec_driver_sql("CREATE TABLE raqib2_written (a INTEGER)")
                 c.commit()
@@ -253,10 +257,9 @@ def test_destroy_is_only_of_a_detached_customer_and_says_deleted_not_sanitised(u
     assert removal.detach(url, "alpha-organisation", said(), keys=keys) == removal.DONE
     out = said()
     assert removal.destroy(url, "alpha-organisation", True, out, keys=keys) == removal.REFUSED   # within a minute
-    assert "seconds after its detach" in out.lines[-1]
-    monkeypatch.setattr(removal, "LET_GO", 0)
+    assert "let go of its store" in out.lines[-1]   # F-5: no console's word yet
     out = said()
-    assert removal.destroy(url, "alpha-organisation", False, out, keys=keys) == removal.REFUSED   # no flag
+    assert removal.destroy(url, "alpha-organisation", False, out, keys=keys, console_stopped=True) == removal.REFUSED
     assert any("deleted, not sanitised" in line for line in out.lines)
     written = []
     real = store.CustomerStore.record_add
@@ -266,12 +269,12 @@ def test_destroy_is_only_of_a_detached_customer_and_says_deleted_not_sanitised(u
         return real(self, *args, **kw)
     monkeypatch.setattr(store.CustomerStore, "record_add", kept)
     out = said()
-    assert removal.destroy(url, "alpha-organisation", True, out, keys=keys) == removal.DONE
+    assert removal.destroy(url, "alpha-organisation", True, out, keys=keys, console_stopped=True) == removal.DONE
     text = "\n".join(out.lines)
     for words_ in ("deleted, not sanitised", "not a cryptographic erase", "issues no certificate",
                    "every backup made before"):
         assert words_ in text
-    assert any("to be destroyed" in w for w in written)   # its own record's line, before its store left
+    assert any("destroy begun" in w for w in written)   # its own record's line, before its store left
     assert not os.path.exists(os.path.join(keys, a + web.KEY_SUFFIX))
     if store.kind(where) == "sqlite":
         assert not os.path.exists(os.path.dirname(store._url(where).database))
@@ -284,14 +287,13 @@ def test_destroy_is_only_of_a_detached_customer_and_says_deleted_not_sanitised(u
         assert s.customer_key(a) is None and s.tenant_signing("alpha-organisation") is None
         line = [r["what"] for r in s.installation_record()][-1]
         for part in ("alpha-organisation", a, "deleted, not sanitised", "raqib2 %s" % __version__,
-                     "of the kind %s" % store.kind(where), "its key", " at 20"):
+                     "of the kind %s" % store.kind(where), "its key's file", " at 20", "--console-stopped"):
             assert part in line, part
         assert s.provider_tenants() == [b]   # a destroyed customer is walked by none
         assert s.tenant(a) is None and s.account(a, "alpha-admin") is None   # the one refusal: as one never named
-    assert cli.main(["server", "stores", "--db", url, "--check"]) in (0, 1)
 
 
-def test_a_destroyed_customer_s_roads_get_the_one_refusal(url, keys, let_go_at_once, monkeypatch):
+def test_a_destroyed_customer_s_roads_get_the_one_refusal(url, keys, monkeypatch):
     monkeypatch.setattr(web, "FREE_ATTEMPTS", 50)
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
@@ -300,7 +302,7 @@ def test_a_destroyed_customer_s_roads_get_the_one_refusal(url, keys, let_go_at_o
         cred = credential(s, a, "alpha")
         token, _id = __import__("test_reading").made_token(s, a)
     assert removal.detach(url, "alpha-organisation", said(), keys=keys) == removal.DONE
-    assert removal.destroy(url, "alpha-organisation", True, said(), keys=keys) == removal.DONE
+    assert removal.destroy(url, "alpha-organisation", True, said(), keys=keys, console_stopped=True) == removal.DONE
     with store.open(url) as s:
         application = web.app(s, origin="https://console.example")
         gone = roads(application, cred, token, "192.0.2.21")
@@ -343,7 +345,7 @@ def test_customer_key_reseals_from_a_key_given_and_refuses_one_that_opens_none(u
         assert held != value
         console = web.app(s, factor_key=factor, keys=keys).console
         assert console.unseal_as([a, "alpha-admin"], held) == "ALPHAKEYBASE32"
-        assert any("resealed" in w for w in own_record(s, a))
+        assert any("resealed" in w and "done" in w for w in own_record(s, a))
         assert any("resealed" in r["what"] for r in s.installation_record())
 
 
@@ -369,7 +371,7 @@ def test_customer_key_clear_sets_empty_what_its_key_cannot_open_and_ends_the_acc
         assert held["factor_key"] is None and held["factor_pending"] is None   # enrolled again
         assert s.session(a, store.digest_of("session")) is None   # never left signed in by it
         assert [f for f in s.installation_findings() if f["tenant"] == a] == []
-        assert any("cleared" in w for w in own_record(s, a))
+        assert any("cleared done" in w for w in own_record(s, a))
 
 
 # --- 5. the acts' rules: the owner, the lines, the master page -----------------------------------------------------
@@ -382,25 +384,25 @@ def test_every_act_is_refused_unless_run_as_the_directory_s_owner(tmp_path, monk
     monkeypatch.setattr(os, "geteuid", lambda: me + 1)
     for act in (lambda out: removal.detach(url, "alpha-organisation", out),
                 lambda out: removal.attach(url, "alpha-organisation", out),
-                lambda out: removal.export(url, "alpha-organisation", "sqlite:///" + str(tmp_path / "x.db"), out),
+                lambda out: removal.export(url, "alpha-organisation", "sqlite:///" + str(keys) + ".x.db", out),
                 lambda out: removal.destroy(url, "alpha-organisation", True, out),
                 lambda out: removal.customer_key(url, "alpha-organisation", keys, clear=True, undone=True, say=out)):
         out = said()
         assert act(out) == removal.REFUSED
         assert "directory's owner" in out.lines[-1] or "service's user's own" in out.lines[-1]
-    assert not (tmp_path / "x.db").exists()
+    assert not os.path.exists(str(keys) + ".x.db")
     monkeypatch.setattr(os, "geteuid", lambda: me)
     assert removal.owner_problem("postgresql+psycopg://db.example/raqib2", None) is not None   # a server: --keys
 
 
-def test_the_commands_are_at_the_machine_and_each_act_s_lines_are_in_both_records(tmp_path, capsys, keys):
+def test_the_commands_are_at_the_machine_and_each_act_s_lines_are_in_both_records(tmp_path, capsys, keys, out):
     url = fx.sqlite_url(tmp_path)
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
         b = tenant_of(s, "Beta organisation")
     assert cli.main(["server", "store-detach", "--db", url, "--organisation", "alpha-organisation"]) == 0
     assert cli.main(["server", "store-export", "--db", url, "--organisation", "alpha-organisation", "--to",
-                     "sqlite:///" + str(tmp_path / "e.db")]) == 0
+                     "sqlite:///" + str(out / "e.db")]) == 0
     assert cli.main(["server", "store-attach", "--db", url, "--organisation", "alpha-organisation"]) == 0
     out = capsys.readouterr().out
     assert "is detached" in out and "served again" in out and "SHA-256" in out
@@ -409,14 +411,13 @@ def test_the_commands_are_at_the_machine_and_each_act_s_lines_are_in_both_record
         mine = own_record(s, a)
         theirs = own_record(s, b)
         lines = [r["what"] for r in s.installation_record()]
-    for act in ("detached", "exported", "attached again"):
+    for act in ("detach begun", "detach done", "export begun", "export done", "attach begun", "attach done"):
         assert any(act in w for w in mine), act
-    for act in ("detached", "export begun", "exported, SHA-256", "attached"):
         assert any(act in w and a in w for w in lines), act
-    assert not any("detached" in w or "exported" in w for w in theirs)
+    assert not any("detach" in w or "export" in w for w in theirs)
 
 
-def test_the_master_page_shows_detached_and_destroyed_and_acts_on_neither(url, clock, capsys, keys, let_go_at_once):
+def test_the_master_page_shows_detached_and_destroyed_and_acts_on_neither(url, clock, capsys, keys):
     from test_server_provider import provider_installation
     from test_server_web import escaped
     p = provider_installation(url, clock, capsys)
@@ -426,25 +427,24 @@ def test_the_master_page_shows_detached_and_destroyed_and_acts_on_neither(url, c
         gamma = tenant_of(s, "Gamma organisation")
         assert removal.detach(url, "beta-organisation", said(), keys=keys) == removal.DONE
         assert removal.detach(url, "gamma-organisation", said(), keys=keys) == removal.DONE
+        api.Timer(s).stores_tick(web.now())   # the console lets go, and says so (F-5)
         assert removal.destroy(url, "gamma-organisation", True, said(), keys=keys) == removal.DONE
         api.Timer(s).stores_tick(web.now())
         page = op.get("/provider")
         assert page.status_code == 200
-        since = s._directory.customer_row(beta)["why"]
-        assert escaped(words.customer_detached(since)) in page.text
-        assert escaped(words.customer_destroyed(s._directory.customer_row(gamma)["why"])) in page.text
+        why = s._directory.customer_row(beta)["why"]
+        assert escaped(words.customer_detached(store.detached_at(why), store.let_go_at(why))) in page.text
+        assert escaped(words.customer_destroyed(s._directory.customer_row(gamma)["why"])) in page.text   # apart
         for tenant in (beta, gamma):
             assert 'name="tenant" value="%s"' % tenant not in page.text   # no act offered
             form = fx.FORM.search(op.get("/provider").text).group(1)
             refused = op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": tenant})
             assert refused.status_code == 409 and escaped(words.CUSTOMER_REMOVED) in refused.text
-        assert s._directory.bound_to(store.digest_of("x" * 43)) is None
     finally:
         s.close()
 
 
-def test_a_copy_refuses_an_installation_with_a_detached_customer_and_carries_no_destroyed_row(tmp_path, keys,
-                                                                                              let_go_at_once):
+def test_a_copy_refuses_an_installation_with_a_detached_customer_and_carries_no_destroyed_row(tmp_path, keys):
     url = fx.sqlite_url(tmp_path)
     with store.open(url) as s:
         tenant_of(s, "Alpha organisation")
@@ -454,7 +454,7 @@ def test_a_copy_refuses_an_installation_with_a_detached_customer_and_carries_no_
     assert __import__("raqib2.server.copy", fromlist=["copy"]).copy(
         url, fx.sqlite_url(tmp_path, "copy.db"), say=out) == 2
     assert "detached" in out.lines[-1]
-    assert removal.destroy(url, "alpha-organisation", True, said()) == removal.DONE
+    assert removal.destroy(url, "alpha-organisation", True, said(), console_stopped=True) == removal.DONE
     out = said()
     assert __import__("raqib2.server.copy", fromlist=["copy"]).copy(
         url, fx.sqlite_url(tmp_path, "copy2.db"), say=out) == 0
