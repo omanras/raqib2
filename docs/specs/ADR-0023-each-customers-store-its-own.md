@@ -544,3 +544,70 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
     rows and are carried as they are. Said.
   - (i) Readiness (800-86 2.4, 2.5): how long lines are kept is still not ruled (ADR-0016 decision 8); it waits
     for the commander's word.
+
+## Amendment C (the Table, 2026-12-15) - P10.2 reviewed: REDO, four findings that must be fixed; ruled
+
+- C-1 (F-1, must). The provider's report writes its day's line only in the customers whose counts were read,
+  each write under that customer's deadline; the rows of the rest say why, and the report and its file are made
+  of what was read. One customer not served, busy or slow never withholds the report from the others. A test
+  through the report's own page with one customer not served, one busy and one slow.
+- C-2 (F-2, must). A customer's pass of the timer in which any step failed is a failed pass: a finding of the
+  installation (customer not passed) is opened or kept. Such a finding ends only by a pass that ended whole and
+  within its deadline. Tests: a pass whose step raises a store's fault; one late and then failing.
+- C-3 (F-3, must; F-4). The one refusal on every road of sign-in - the password, the second factor's code page,
+  single sign-on's start and its return, the first run - where the customer's store is not served or busy: never
+  a 503, the same answer as for a suffix not held, after the same reads. A test for each road, not served and
+  busy.
+- C-4 (G-1, must). On a database server a connection that fails at any call - not the engine's first alone - is
+  answered busy and counted toward "not served: unreachable" by the timer's passes, as the first is. A test
+  stops a customer's database under an engine kept open, and reads the finding and the alarm.
+- C-5 (F-5). The tick's other work for each customer - the leavings, the look again at a store not served, the
+  owed lines - runs apart and under the timer's deadline, as the passes do.
+- C-6 (F-6; question 6). A read of one kind for one customer is marked from its start, so that at most one runs;
+  the reads running late are counted, and beyond eight in the installation a customer's row says it was not read
+  for that reason. On PostgreSQL the provider's reads and the timer's set the statement's own deadline for their
+  transaction, so that the server ends a late read and its connection returns to the bound. On SQLite a late
+  read holds its thread and one of its store's connections until it ends: said in README. Eight is chosen, not
+  measured.
+- C-7 (F-7). Whether a finding of the installation is open is read from the directory, never from the process's
+  memory: a key put back or a customer passed again while the console was stopped ends its finding at the next
+  start or pass, with its line. A test across a restart for each kind.
+- C-8 (F-8; question 3). The split refuses, before anything is made, where sealed fields are held and the factor
+  key given opens none of them. Where it opens some and not others, those others are carried as they are,
+  counted in the split's words by kind, and a finding of the installation is opened for each such customer. No
+  flag carries a whole installation's fields unopened. A test with a wrong key.
+- C-9 (G-3). A change into or out of "not served" is taken off the list only after its writes; a fault of the
+  directory midway leaves the rest to the next pass.
+- C-10 (G-7, G-4). A first administrator's account is made only where the customer holds none, judged in the
+  same transaction as its making; every open code of that customer is voided after it. The making and the
+  removing of a customer's database are counted against the bound.
+- C-11 (G-6). The installation's findings are never without a reader: where the installation holds no provider's
+  operator they are shown at the head of its one organisation's administrators' pages, and `raqib2 server stores
+  --check` prints the open ones in every installation.
+- C-12 (G-5). The agent's guard: a fault that is not of reading the file ends the collection with a word of its
+  own, true to what happened, not "file not readable". A test that a withdrawal is still passed on.
+- C-13 (F-9, F-10, F-11, F-12, F-13, F-15, F-16, G-2). The page's and the report's words as the code reads (four
+  at once, not one after another; where the day's line was written). README's numbers as held (two and eight,
+  two seconds), and "the same statements" said of a second call, the first differing. The marker test's case
+  holds its lines again. The tests F-11 names are written: the owner of the key folder refused, a busy customer
+  entered, a two-factor account still asked its factor while its key is in trouble. The split judges `--keys`
+  with the state, as the console does. `--stores-file -` is taken with `--db-file -` by the split, by `customer-
+  add` and by `db copy`, and the installer's split hands its stores' file on, so that a store on a database
+  server can be split by it. The timer's count of faults is kept under its lock.
+- C-14 (the builder's questions). Q-1: no key is made anew by the console; a command at the machine that makes a
+  lost key anew and clears what it sealed is built in P10.3 with the key's other acts, and until then README
+  says a customer whose key is lost seals nothing. Q-2: yes - at a start, a customer that holds sealed fields
+  and no key file is a key finding, and no key is made for it. Q-3: no flag (C-8). Q-4: not in silence - at a
+  start, fields that the customer's key does not open are a key finding for that customer; they are not sealed
+  again at a start, the split being the one place of that. Q-5: confirmed, README saying that a pass of N
+  customers that do not answer takes N/4 times ten seconds and may pass the tick. Q-6: C-6. Q-7: changed -
+  twenty free from one source in the window, then the start's wait; a sign-in that passes clears it; README says
+  everyone behind one address shares the count. Twenty is chosen, not measured. Q-8: confirmed, said as C-13
+  says it; the times not measured.
+- C-15 (carried again). A-14's rest (the marker test's remaining texts filled over the pages' own routes) and
+  A-21's rest (the seven weak tests of G-4) are still not built. They are last in P10.2b; what of them is not
+  built there goes to P10.3, none dropped.
+- C-16 (what the reviewer found held). No road by which one customer's rows, names or state reach another's
+  page, report, log line or error; no road that makes a key anew where its identifier is kept; a second factor
+  whose key cannot be read is never read as no second factor. A-1, A-3 and A-20 of Amendment A fixed; A-2 and
+  A-4 partly (C-4, C-3). The reviewer ran nothing: every finding is read from the code.

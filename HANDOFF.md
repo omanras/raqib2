@@ -1,29 +1,25 @@
-# HANDOFF - P10.2  (the carried rulings of P10.1b; the provider's pages by deadline; ADR-0023; 2026-12-15)
+# HANDOFF - P10.2b  (the fixes of P10.2's review: ADR-0023 Amendment C; 2026-12-15)
 
-Task: build what ADR-0023 Amendment B carries (B-2 Q-4, B-3) and decision 6, on this branch. Read Amendments
-A and B whole, decision 6, and "Not built" in docs/review/2026-12-14-P10.1b-questions.md.
+Task: fix what ADR-0023 Amendment C rules (C-1 to C-15), on this branch. Read Amendment C whole and the
+packet docs/review/2026-12-15-P10.2.md (F-1 to F-16 and G-1 to G-7, by file and line).
 
 Scope:
   raqib2/  tests/  README.md  packaging/linux/install-server.sh  packaging/linux/uninstall.sh
-  docs/review/2026-12-15-P10.2-questions.md
+  docs/review/2026-12-15-P10.2b-questions.md
 
-What is asked (in this order; each with a test red on the old code):
-  1. A-9 whole, with A-15's test: the key's identifier in the directory; a key missing, unreadable or of
-     another identifier never made anew - its fields read as not set, a finding with an alarm for each
-     customer; the `--keys` folder's mode, owner and place checked at the start.
-  2. A-10, and A-11's rest: the split seals each customer's fields again under its key and compares them
-     opened; the factor key's road removed; one read of the old store held from its start to its end.
-  3. A-5 by a count of its own (B-3); A-6's rest: the reads seen at the engine; B-2 Q-4: a sign-in whose
-     store turns not served or busy while it is answered gets the one refusal, never a 503.
-  4. Decision 6: the master page, the report and the timer read each customer by a deadline of its own
-     (2 s on a page, 10 s in the report, four at once); a store slow, not served or older is a row that
-     says so, never left out, never a nought; the timer passes each customer apart; entering a customer
-     not served is refused in words. Red first: a store that sleeps five seconds delays the master page
-     by no more than its deadline, and another customer's silences are judged on time.
-  5. A-14's rest (the marker test rebuilt), A-21's rest (G-4's tests), A-17's rest (the installer's
-     `--stores-file`, handed on standard input, written nowhere).
-Not in this task: store-detach, store-attach, store-destroy, store-export, the measures (P10.3).
+What is asked (each by its ruling; the musts first, each with a test red on the old code):
+  1. C-1: the report's line written only where the counts were read, each under its deadline.
+  2. C-2: a pass in which a step failed is a failed pass and a finding; ended only by a whole pass.
+  3. C-3: the one refusal on every road of sign-in where the store is not served or busy.
+  4. C-4: a connection failing at any call is busy, and counted toward "not served: unreachable".
+  5. C-5, C-6, C-7: the tick's other work apart; one read of a kind running, late reads counted, the
+     statement's deadline on PostgreSQL; a finding's being open read from the directory.
+  6. C-8, C-9, C-10, C-11, C-12: the split and a factor key that opens nothing; a change taken off after
+     its writes; the first administrator's making; the findings' reader; the agent guard's word.
+  7. C-13 and C-14: the words, README, the named tests, `--keys` and `--stores-file -`; the questions'
+     rulings (Q-2 and Q-4's findings at a start, Q-5's words, Q-7's twenty).
+  8. C-15, last: A-14's rest and A-21's rest.
 Rules: no real address, host or user name; no path of this machine in a tracked file; no exploit code or
   attack steps; stop only programs you started, by their id, never by name. A ruling you cannot finish
   is named in your questions file as not built, never left half-made in the code.
-End: ONE commit `landed: P10.2 ...` or `STOP: P10.2 ...` behind tools/gate.sh green both ways; not pushed.
+End: ONE commit `landed: P10.2b ...` or `STOP: P10.2b ...` behind tools/gate.sh green both ways; not pushed.
