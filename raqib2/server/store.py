@@ -1922,16 +1922,21 @@ def _held_said(c, said):
         cursor.close()
 
 
-ACTIVITY = Table("pg_stat_activity", MetaData(), Column("datname", Unicode(WORD)), Column("pid", Integer))   # A-11
+ACTIVITY = Table("pg_stat_activity", MetaData(), Column("datname", Unicode(WORD)), Column("pid", Integer),
+                 Column("backend_type", Unicode(WORD)))   # A-11; G-5: the server's own kind of each backend
 
 
 def others(engine, but=None):
     """Amendment A-11: the other sessions connected to the database the engine reaches (a database server's own list),
-    or 0 where the kind keeps none; but: the number of a session of this process's own (the split's held read)."""
+    or 0 where the kind keeps none; but: the number of a session of this process's own (the split's held read).
+    Amendment G-5: the server's own autovacuum workers are left out - by the kind the server itself gives each backend
+    ("autovacuum worker", PostgreSQL 10 on), never by a name a client sets - and nothing else: every other backend
+    counts, one whose kind is not given (NULL) among them."""
     if engine.dialect.name != "postgresql":
         return 0
     with engine.connect() as c:
-        where = [ACTIVITY.c.datname == func.current_database(), ACTIVITY.c.pid != func.pg_backend_pid()]
+        where = [ACTIVITY.c.datname == func.current_database(), ACTIVITY.c.pid != func.pg_backend_pid(),
+                 ACTIVITY.c.backend_type.is_distinct_from("autovacuum worker")]
         if but is not None:
             where.append(ACTIVITY.c.pid != but)
         return c.execute(select(func.count()).select_from(ACTIVITY).where(*where)).scalar_one()

@@ -5,6 +5,7 @@ no real provider and no real browser is measured. On SQLite and on each database
 import html
 import threading
 import time
+import types
 import urllib.parse
 
 import pytest
@@ -14,8 +15,8 @@ from raqib2.server import sso, store, web, words
 from test_server_provider import act, code_now, give_code, turn_on
 from test_server_web import FACTOR_KEY, PASSWORD, add_account, client, clock, fast_digests, form_of  # noqa: F401
 from test_server_web import sign_in, url  # noqa: F401
-from test_sso_console import (ORIGIN, back, fresh, installation, lifted, local, notice, person, provider,  # noqa: F401
-                              refusals, signed, sso_on, started)
+from test_sso_console import (CONFIRMED, ORIGIN, back, fresh, installation, lifted, local, notice, person,  # noqa: F401
+                              provider, refusals, signed, sso_on, started)
 
 
 def writes(monkeypatch):
@@ -79,17 +80,41 @@ def test_a_marked_account_whose_factor_is_reset_loses_its_mark_and_signs_in_no_m
 
 def test_a_right_password_refused_while_on_writes_what_a_wrong_one_writes_and_no_line_of_its_own(url, clock, provider,
                                                                                                 lifted, monkeypatch):
+    """A-3, ADR-0023 A-21 (G-4): while single sign-on is on, a right password refused costs what a wrong one costs -
+    the same reads and the same writes: the same methods of the store called, in the same order, and the same
+    statements given to each engine (the directory's and the customer's store's), in the same order; one counted try
+    each, and no line of its own."""
     got = installation(url, clock, provider)
     s, tenant, application = got["store"], got["tenant"], got["app"]
     add_account(s, tenant, "plain-admin", "administrator")
     record = len(s.record(tenant))
     called = writes(monkeypatch)
-    right = local(client(application, https=True), "plain-admin@alpha-organisation", PASSWORD)
-    right_writes = list(called)
-    called.clear()
-    wrong = local(client(application, https=True), "plain-admin@alpha-organisation", "not the password at all")
-    assert right.status_code == wrong.status_code == 403 and notice(right) == notice(wrong)
-    assert right_writes == list(called) == ["attempt"] and len(s.record(tenant)) == record
+    every, said = [], []
+    for cls in (store.Store, store.Directory):   # every method, reads among them, by name in order
+        for name, method in list(vars(cls).items()):
+            if isinstance(method, types.FunctionType) and not name.startswith("__"):
+                monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: every.append(_n) or _m(
+                    self, *a, **k))
+    engines = [(s._directory._engine, "directory"), (s._store_of(tenant)._engine, "store")]
+    heard = [(engine, lambda conn, cursor, statement, params, context, many, _r=role: said.append((_r, statement)))
+             for engine, role in engines]
+    for engine, fn in heard:
+        store.sa_event.listen(engine, "before_cursor_execute", fn)
+    try:
+        runs = []
+        for password in ("not the password at all", PASSWORD, "not the password at all"):   # the first: warmed alike
+            for held in (called, every, said):
+                held.clear()
+            answer = local(client(application, https=True), "plain-admin@alpha-organisation", password)
+            runs.append((answer.status_code, notice(answer), list(called), list(every), list(said)))
+    finally:
+        for engine, fn in heard:
+            store.sa_event.remove(engine, "before_cursor_execute", fn)
+    _warm, right, wrong = runs
+    assert right[:2] == wrong[:2] == (403, words.SIGN_IN_REFUSED)
+    assert right[2] == wrong[2] == ["attempt"] and len(s.record(tenant)) == record   # one counted try; no line
+    assert right[3] == wrong[3] and "account" in right[3] and "sso_lead" in right[3]   # the same reads, in order
+    assert right[4] == wrong[4] and {r for r, _ in right[4]} == {"directory", "store"}   # the same at each engine
     got["store"].close()
 
 
@@ -201,13 +226,41 @@ def test_a_subject_of_255_bytes_binds_and_a_name_bound_elsewhere_is_its_own_kind
     got = installation(url, clock, provider)
     s, tenant, application = got["store"], got["tenant"], got["app"]
     person(s, tenant)
+    person(s, tenant, name="second", provider_name="second@sign-in.example")
+    person(s, tenant, name="third", provider_name="third@sign-in.example")
+
+    def refusals_of():   # ADR-0023 A-21 (G-4): what each refusal wrote - its line, and the findings it opened
+        return s.record(tenant, newest=True, limit=1)[0]["what"], [
+            (f["kind"], f["detail"], f["alarm"]) for f in s.findings(tenant) if f["kind"] == store.SSO_REFUSED]
+    for too_long in ("s" * (store.SUB_MOST + 1), chr(0xE9) * 128):   # 256 bytes: of one byte each, and of two
+        _c, refused = signed(application, provider, sub=too_long, preferred_username="third@sign-in.example")
+        assert refused.status_code == 403   # the reader's bound is of bytes: a subject refused for its form
+        assert refusals_of() == (words.record_sso_refused("subject"), [])   # its own kind; no alarm
+        assert s.account_way(tenant, "third")["sub"] is None
     long_sub = "s" * store.SUB_MOST
     assert signed(application, provider, sub=long_sub)[1].status_code == 200
-    assert s.account_way(tenant, "person")["sub"] == long_sub
+    assert s.account_way(tenant, "person")["sub"] == long_sub   # 255 bytes: bound, and kept whole by the store
     _c, refused = signed(application, provider, sub="another")
     assert refused.status_code == 403
-    assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_sso_refused("bound elsewhere", "person")
-    assert words.SSO_REFUSED_SAID["bound at once"] and words.sso_bound_at_once("person")
+    elsewhere = (store.SSO_REFUSED, words.sso_bound_elsewhere("person"), 1)
+    assert refusals_of() == (words.record_sso_refused("bound elsewhere", "person"), [elsewhere])   # its kind, an alarm
+    real = store.Store.account_bind
+    raced = []
+
+    def other_first(self, tenant_, name, iss, sub, at, entry):   # two first sign-ins of one name at once: the other's
+        if not raced:                                            # binding written between this one's read and write
+            raced.append(name)
+            real(self, tenant_, name, iss, "the-other-sign-in", at, (name, "the other sign-in"))
+        return real(self, tenant_, name, iss, sub, at, entry)
+    store.Store.account_bind = other_first
+    try:
+        _c, refused = signed(application, provider, sub="second-sub", preferred_username="second@sign-in.example")
+    finally:
+        store.Store.account_bind = real
+    assert raced == ["second"] and refused.status_code == 403
+    at_once = (store.SSO_REFUSED, words.sso_bound_at_once("second"), 1)
+    assert refusals_of() == (words.record_sso_refused("bound at once", "second"), [elsewhere, at_once])
+    assert s.account_way(tenant, "second")["sub"] == "the-other-sign-in"   # the first stands; the second bound nothing
     got["store"].close()
 
 
@@ -252,25 +305,115 @@ def test_turning_on_ends_other_sessions_turning_off_is_a_break_glass_sign_in_s_a
     s.close()
 
 
-def test_after_an_issuer_s_change_an_account_is_refused_until_it_is_unbound(refusals, url, clock, provider, lifted):
+def test_after_an_issuer_s_change_an_account_is_refused_until_it_is_unbound(refusals, url, clock, provider, lifted,
+                                                                         tmp_path):
+    """A-10, ADR-0023 A-21 (G-4): the issuer changed for real - on the Settings page, by a break-glass administrator in
+    a session made at /sign-in/local, to a second stand-in provider of its own issuer. The provider's sessions end; the
+    account stays bound to the old issuer and is refused (bound elsewhere) through the new one until it is unbound,
+    one account, by a guarded act of its own, recorded; then its next sign-in binds it to the new issuer."""
     got = installation(url, clock, provider)
     s, tenant, application, key = got["store"], got["tenant"], got["app"], got["key"]
     person(s, tenant)
-    assert signed(application, provider)[1].status_code == 200
-    s.account_unbind(tenant, "person", web.now(), ("x", "y"))   # stands for an issuer's change: bound elsewhere
-    s.account_bind(tenant, "person", "https://old-sign-in.example/realm", stand.SUB, web.now(), ("x", "old"))
-    _c, refused = signed(application, provider)
-    assert refused.status_code == 403   # bound to the old issuer: refused
+    before, done = signed(application, provider)
+    assert done.status_code == 200 and before.get("/fleet").status_code == 200
+    assert (s.account_way(tenant, "person")["iss"], s.account_way(tenant, "person")["sub"]) == (provider.issuer,
+                                                                                                stand.SUB)
     glass = client(application, https=True)
     local(glass, "alpha-admin@alpha-organisation", PASSWORD)
     clock.t += web.STEP
     give_code(glass, code_now(key))
     clock.t += web.STEP
-    done = act(glass, clock, "/accounts", key, act="unbind", name="person")
-    assert notice(done) == words.ACCOUNT_UNBOUND
-    assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_unbound("person")
-    assert signed(application, provider)[1].status_code == 200
+    (tmp_path / "second").mkdir()
+    second = stand.Provider(tmp_path / "second" / "")
+    second.now = provider.now
+    try:
+        assert second.issuer != provider.issuer
+        sso_on(glass, clock, key, second)   # the issuer changed on the page: discovered, confirmed, set with its secret
+        assert s.sso(tenant)["issuer"] == second.issuer and s.sso(tenant)["enabled"] == 1
+        assert before.get("/fleet").headers["location"] == "/sign-in"   # every session a provider made, ended
+        _c, refused = signed(application, second)
+        assert refused.status_code == 403   # bound to the old issuer: refused through the new one
+        assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_sso_refused("bound elsewhere",
+                                                                                             "person")
+        assert s.account_way(tenant, "person")["iss"] == provider.issuer   # still the old issuer's
+        unbound = act(glass, clock, "/accounts", key, act="unbind", name="person")
+        assert notice(unbound) == words.ACCOUNT_UNBOUND
+        assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_unbound("person")
+        assert signed(application, second)[1].status_code == 200
+        assert s.account_way(tenant, "person")["iss"] == second.issuer   # bound again, to the new issuer
+    finally:
+        second.close()
     got["store"].close()
+
+
+def test_neither_a_provider_s_person_nor_an_entered_operator_turns_it_off_or_changes_its_issuer(
+        refusals, url, clock, provider, lifted, tmp_path, capsys):
+    """A-10, ADR-0023 A-21 (G-4): turning single sign-on off, or changing its issuer, is a break-glass administrator's
+    alone - in a provider's installation, an administrator who came by the provider (its fresh mark for the act and its
+    console code given) and an operator entered as the customer's administrator (its own password and code) each pass
+    the act's guard and are refused, both acts, with the setting left as it was."""
+    from test_server_provider import source, typed
+    from test_server_web import first_run
+    assert cli.main(["server", "init", "--db", url, "--organisation", "Alpha organisation", "--provider"]) == 0
+    said = capsys.readouterr().out.splitlines()
+    s = store.open(url)
+    application = web.app(s, origin=ORIGIN, factor_key=FACTOR_KEY)
+    assert first_run(client(application, https=True), said[-1]).status_code == 200
+    assert first_run(client(application, https=True), said[2], name="op-one").status_code == 200
+    op = client(application, https=True, **source(50))
+    assert typed(op, "op-one@provider").headers["location"] == "/provider"
+    op_key, _spare = turn_on(op, clock)
+    alpha = s.tenant_named("Alpha organisation")
+    act(op, clock, "/provider", op_key, act="sso_private", tenant=alpha, allowed="on")   # the stand-in's loopback
+    admin = client(application, https=True)
+    assert sign_in(admin, "Alpha organisation", "alpha-admin").status_code == 303
+    key, _spare = turn_on(admin, clock)
+    act(admin, clock, "/accounts", key, act="way", name="alpha-admin", glass="on")
+    sso_on(admin, clock, key, provider)
+    (tmp_path / "second").mkdir()
+    second = stand.Provider(tmp_path / "second" / "")
+    second.now = provider.now
+    held = dict(s.sso(alpha))
+    asked = dict(trust=provider.trust, client_id=stand.CLIENT, name_claim="preferred_username", scope_email="on")
+
+    def refused(c, seat_key, before=None):   # off, then the issuer changed: each passes the guard, each refused
+        for data in (dict(asked, act="sso_set", issuer=provider.issuer),
+                     dict(asked, act="sso_set", issuer=second.issuer, trust=second.trust, enabled="on",
+                          secret=stand.SECRET)):
+            if data["issuer"] == second.issuer:
+                if before is not None:
+                    before("settings.sso_discover")
+                found = act(c, clock, "/settings", seat_key, act="sso_discover", issuer=second.issuer,
+                            trust=second.trust)
+                assert notice(found) == words.SSO_FOUND_SAYS, notice(found)
+                data["confirmed"] = CONFIRMED.search(found.text).group(1)
+            if before is not None:
+                before("settings.sso_set")
+            got = act(c, clock, "/settings", seat_key, **data)
+            assert got.status_code == 403 and notice(got) == words.SSO_OFF_BY_GLASS, notice(got)
+            assert dict(s.sso(alpha)) == held   # nothing changed
+    try:
+        boss_key = "JBSWY3DPEHPK3PXP"   # an administrator by the provider, its console's second factor on
+        person(s, alpha, name="boss", role="administrator", provider_name="boss@sign-in.example")
+        s.factor_begin(alpha, "boss", application.console.seal_as([alpha, "boss"], boss_key), web.now())
+        s.factor_confirm(alpha, "boss", 1, [store.digest_of("s%d" % n) for n in range(10)], web.now(), ("x", "y"))
+        claims = dict(sub="boss-subject", preferred_username="boss@sign-in.example")
+        boss, done = signed(application, provider, "boss@alpha-organisation", **claims)
+        assert done.status_code == 200
+        clock.t += web.STEP
+        assert give_code(boss, code_now(boss_key)).headers["location"] == "/fleet"
+        clock.t += web.STEP
+
+        def marked(act_):   # its fresh sign-in at the provider for the one act, in the password's place
+            assert notice(fresh(boss, provider, act_, **claims)) == words.SSO_FRESH_DONE, act_
+        refused(boss, boss_key, before=marked)
+        inside = act(op, clock, "/provider", op_key, act="enter", role="administrator", tenant=alpha,
+                     reason="the customer's ticket 7")
+        assert inside.headers["location"] == "/fleet"
+        refused(op, op_key)
+    finally:
+        second.close()
+        s.close()
 
 
 # --- A-11: a provider's silence ------------------------------------------------------------------------------------------
@@ -301,17 +444,56 @@ def test_a_failed_daily_fetch_is_a_record_line_two_in_a_row_an_alarm_once_and_a_
 
 # --- A-13, A-14: the alarms of a change; a mark for one act -----------------------------------------------------------
 
-def test_every_change_that_can_change_who_gets_in_is_an_alarm(url, clock, provider, lifted):
+def test_every_change_that_can_change_who_gets_in_is_an_alarm(url, clock, provider, lifted, tmp_path):
+    """A-13, ADR-0023 A-21 (G-4): each of the seven changes A-13 names, made alone on the Settings page while single
+    sign-on is on - the client's id, the name claim, the roles claim, the trust, the confirmed addresses, the issuer, and
+    a row of the role table added, changed and taken out - opens one finding with an alarm, in words that name that
+    change and no other. (Turning it on and off: test_sso_store.py's test of on and off, and the tests of A-10.)"""
     got = installation(url, clock, provider)
-    s, tenant, admin, key = got["store"], got["tenant"], got["admin"], got["key"]
-    before = len([f for f in s.findings(tenant) if f["kind"] == store.SSO_CHANGED])
-    found = act(admin, clock, "/settings", key, act="sso_discover", issuer=provider.issuer, trust=provider.trust)
-    confirmed = found.text.split('name="confirmed" value="')[1].split('"')[0]
-    act(admin, clock, "/settings", key, act="sso_set", issuer=provider.issuer, trust=provider.trust, enabled="on",
-        client_id=stand.CLIENT, name_claim="email", confirmed=confirmed)
-    act(admin, clock, "/settings", key, act="sso_roles", roles="administrator raqib-admins")
-    details = [f["detail"] for f in s.findings(tenant) if f["kind"] == store.SSO_CHANGED][before:]
-    assert len(details) == 2 and "name claim" in details[0] and "raqib-admins" in details[1]
+    s, tenant, application, key = got["store"], got["tenant"], got["app"], got["key"]
+    glass = client(application, https=True)   # a break-glass session made since it was on: it may change the issuer
+    local(glass, "alpha-admin@alpha-organisation", PASSWORD)
+    clock.t += web.STEP
+    give_code(glass, code_now(key))
+    clock.t += web.STEP
+    (tmp_path / "second").mkdir()
+    second = stand.Provider(tmp_path / "second" / "")
+    second.now = provider.now
+
+    def alarms():
+        return [(f["detail"], f["alarm"]) for f in s.findings(tenant) if f["kind"] == store.SSO_CHANGED]
+
+    def changed(act_, expected, **data):
+        before = alarms()
+        done = act(glass, clock, "/settings", key, act=act_, **data)
+        assert notice(done) in (words.SSO_SET_DONE, words.SSO_ROLES_DONE), notice(done)
+        said = dict({"on": False, "off": False, "issuer": None, "changed": [], "roles": ([], [], [])}, **expected)
+        assert alarms() == before + [(words.sso_alarm(said, s.sso(tenant)["issuer"]), 1)], expected
+
+    def setting(**over):   # the setting as held, with what is given changed
+        held = s.sso(tenant)
+        data = dict(issuer=held["issuer"], trust=held["trust"] or "", client_id=held["client_id"], enabled="on",
+                    name_claim=held["name_claim"], group_claim=held["group_claim"] or "", scope_email="on")
+        return dict(data, **over)
+
+    def confirmed(issuer, trust):   # discovered on the page; the secret given again with what it confirms
+        found = act(glass, clock, "/settings", key, act="sso_discover", issuer=issuer, trust=trust)
+        return {"confirmed": CONFIRMED.search(found.text).group(1), "secret": stand.SECRET}
+    try:
+        changed("sso_set", {"changed": ["client id"]}, **setting(client_id="another-client"))
+        changed("sso_set", {"changed": ["name claim"]}, **setting(name_claim="email"))
+        changed("sso_set", {"changed": ["roles claim"]}, **setting(group_claim="groups"))
+        both = provider.trust + second.trust   # the trust changed: an authority more, the provider's still in it
+        changed("sso_set", {"changed": ["trust"]}, **setting(trust=both, **confirmed(provider.issuer, both)))
+        provider.document["token_endpoint"] = provider.issuer + "/token-moved"
+        changed("sso_set", {"changed": ["addresses"]}, **setting(**confirmed(provider.issuer, both)))
+        changed("sso_set", {"issuer": provider.issuer, "changed": ["addresses"]},   # another issuer: its own addresses
+                **setting(issuer=second.issuer, **confirmed(second.issuer, both)))
+        changed("sso_roles", {"roles": (["raqib-admins"], [], [])}, roles="administrator raqib-admins")
+        changed("sso_roles", {"roles": ([], ["raqib-admins"], [])}, roles="analyst raqib-admins")
+        changed("sso_roles", {"roles": ([], [], ["raqib-admins"])}, roles="")
+    finally:
+        second.close()
     got["store"].close()
 
 

@@ -99,15 +99,37 @@ def test_each_reason_the_alarm_lines_were_not_checked_is_said(url):
         ask(3)
         k = give(s, tenant, name, "%032x" % 3, [{"kind": 0, "place": 0, "before": "first", "lines": line0},
                                                 {"kind": 3, "said": []}])
-        assert store.unchecked_of(k["said"]) is None or "before places" in store.unchecked_of(k["said"])
-    with store.open(url) as s:   # the clock's places: a span past every mark of the run
+        assert store.unchecked_of(k["said"]) is None   # every line from the run's first place: checked whole
+    # ADR-0023 A-21 (G-4): each reason below is reached, never accepted as absent. Lines held before the run's first
+    # mark (as a run counted before the twelfth form has none of them): its first mark taken away, one below the span
+    with store.open(url) as s:
+        tenant, (name,) = store_road(s, "delta", at="2026-11-28T07:00:00.000Z")   # place 0 at 07:00, its mark 1
+        for place, when in ((1, "08:00:00"), (2, "10:00:10")):   # the first line of each clock hour: marks 2 and 3
+            s.take_run(tenant, name, "r-0", place, b"not an event %d" % place, "2026-11-28T%s.000Z" % when)
+        fx.tamper(url, lambda st: st.delete(st.RUN_MARKS).where(st.RUN_MARKS.c.tenant == tenant,
+                                                                st.RUN_MARKS.c.count == 1))
+        s.collection_ask(tenant, 1, name, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here", "dd" * 16, said_)
+        (k,) = s.collections(tenant, 1)
+        assert (k["place_from"], k["place_to"]) == (2, 3)   # the places known from the mark below the span
+        engine = store._engine(fx.store_url(s, tenant))
+        try:
+            with engine.connect() as c:
+                fold = c.execute(store.select(store.RUN_MARKS.c.fold).where(
+                    store.RUN_MARKS.c.tenant == tenant, store.RUN_MARKS.c.count == 2)).scalar_one()
+        finally:
+            engine.dispose()
+        k = give(s, tenant, name, "dd" * 16, [{"kind": 0, "place": 2, "before": fold,
+                                               "lines": [b"not an event 2"]}, {"kind": 3, "said": []}])
+        assert store.unchecked_of(k["said"]) == ["before places"]   # that reason, and no other
+    with store.open(url) as s:   # the clock's places: no mark of the run reaches the span's start
         tenant, (name,) = store_road(s, "gamma")
+        fx.tamper(url, lambda st: st.delete(st.RUN_MARKS).where(st.RUN_MARKS.c.tenant == tenant))
         s.collection_ask(tenant, 1, name, SINCE, UNTIL, fx.at(40), ADMIN, "a reason here", "cc" * 16, said_)
         (k,) = s.collections(tenant, 1)
-        if k["place_from"] is None:
-            k = give(s, tenant, name, "cc" * 16, [{"kind": 0, "place": 0, "before": "first",
-                                                   "lines": [b"not an event 0"]}, {"kind": 3, "said": []}])
-            assert "clock" in store.unchecked_of(k["said"])
+        assert k["place_from"] is None   # chosen by the endpoint's clock, always here
+        k = give(s, tenant, name, "cc" * 16, [{"kind": 0, "place": 0, "before": "first",
+                                               "lines": [b"not an event 0"]}, {"kind": 3, "said": []}])
+        assert store.unchecked_of(k["said"]) == ["clock", "before places"]
     for why in ("places", "cut", "before places", "no lines", "clock", "stopped"):
         assert words.COLLECT_UNCHECKED[why] in words.collect_unchecked([why])
 
