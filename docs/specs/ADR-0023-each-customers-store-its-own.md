@@ -687,3 +687,87 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   B-5 (f) on the terminal and beside the file; for a detached SQLite customer the store file's digest before and
   after equal, else refused and the export's file removed. No act opens a network connection other than to the
   customer's own database.
+
+## Amendment F (the Table, 2026-12-15) - P10.3 reviewed REDO; its fixes are P10.3b; C-15 is P10.3c
+
+- F-0 (landed, reviewed). P10.3 landed as e3f11ee: decisions 7 and 8, E-5, the words; the gate green both ways,
+  by the builder's word 1728 on SQLite and 2089 with PostgreSQL. C-15 was not built. A fresh reviewer read it,
+  and with it P10.2b and P10.2c: REDO, six musts (M-1 to M-6), nine shoulds, six findings on the earlier fixes
+  (T-1 to T-6); filed as docs/review/2026-12-15-P10.3.md. The fixes are task P10.3b on the same branch. GitHub's
+  run waits (ADR-0015 D-0).
+- F-1 (M-1; must). An act opens the directory and the one customer's store, and no other customer's: E-7's last
+  rule as written. No act finishes another customer's making, or changes any row other than its own. Its test
+  holds two customers and counts the addresses each act opens.
+- F-2 (M-2; must; builder's question 2). On a database server the folder given by `--keys` is tied to the
+  installation: beside its owner and mode, the act is refused unless the folder holds the key file whose
+  identifier the directory keeps for the customer acted on; where the directory keeps none for that customer, a
+  key file the directory names for another customer; where the directory names no key at all, the act goes on by
+  owner and mode alone and its line says that the folder could not be tied. README says what this is and is not:
+  it ties an act to the installation's key folder; it does not defend against the database's own administrator.
+- F-3 (M-3; must). Destroy is refused, before anything is removed, where the directory keeps a key identifier
+  for the customer and the folder holds no file of it. One way past, for a key truly lost: `--key-lost`, whose
+  line and words say that the key was not found and not deleted, and that a copy of it, wherever it lies, still
+  opens the sealed fields in every backup. The words on the key's deletion are said only where a key was
+  deleted.
+- F-4 (M-4; must). No line says done before the act. Each act writes `begun` in both records, then a closing
+  line: done, or the step that failed and what was and was not changed up to it (after a destroy the closing
+  line is in the installation's record alone, and says so). The terminal never points to a record that says more
+  than was done. In the key's command the one-administrator-left judgement is made before any key is made, and
+  ending 2 is given only where nothing changed. Tests fail each step in turn.
+- F-5 (M-5, S-6; must; builder's question 4). The bound is said as it is held: a running console lets go at its
+  next pass, and README and detach's words say how long a pass may take. From the detach's write on, every road
+  that reads the row refuses by the row's state and not by what is held: the master page's acts answer 409, an
+  operator cannot enter, a binding is refused. The console writes in the directory, for that detach, that it let
+  go; `stores --check` shows it. Destroy is refused until that mark is written, or `--console-stopped` is given,
+  the administrator's own word, written in the line; on a database server it is refused in either case while
+  another session is on the customer's database, as the split refuses. Destroy unbinds every operator's session
+  bound to the customer. The sixty-second wait is taken away: a count of seconds is not evidence. Tested with a
+  slow timer.
+- F-6 (M-6; must). Destroyed rows are not customers: they are out of the directory's paging, out of the report's
+  count of customers, out of the count that says whether an installation is plain, and are listed apart. An
+  installation with no provider whose one organisation was destroyed and another added is plain again and its
+  findings have their reader. Tested with one more destroyed row than a page holds.
+- F-7 (the shoulds). Each is taken. S-1: destroy on SQLite refuses, before anything is removed, unless the file
+  opens as this customer's alone. S-2: on PostgreSQL the database is named, without user or password, on the
+  terminal and in the line, as to be dropped at the machine, never as dropped. S-3: the customer's line says
+  what the installation's line holds; a failed export leaves a line saying so. S-4: the manifest is written
+  last, and no failure leaves a manifest beside no file or a part of one. S-5: `--to` is refused inside the
+  state, a stores' folder or the keys' folder. S-7: the key's file is read after the owner check; `--clear` says
+  its after by kind; the end's read pages through every account; attach says what it did not do. S-8: the
+  uninstaller names each customer's own database as left, an emptied one too. S-9: a failure to list destroyed
+  rows is said, and a destroyed customer's left folder is called what it is.
+- F-8 (question 10; the export is a record, not a store). Taken on the careful side under D-17, his to overrule.
+  The export does not carry what would let it be served or guessed at: no sessions, and the password verifiers,
+  the agents' credential digests and the tokens' digests set empty, the tokens ended as a copy ends them
+  (ADR-0020 decision 19). The manifest and README name what is not carried, by kind and count; the comparison
+  leaves those fields out as the copy's does. The file carries a mark that it is an export, and the product
+  refuses to open it as a store to serve. Who needs the verifiers as evidence has the store itself on its own
+  partition (decision 3).
+- F-9 (questions 3, 5, 6, 9, 11). Q-3: the code holds and README is made true to it: an agent of a detached
+  customer is told unknown, keeps its place while the engine's file holds the lines and sends them after an
+  attach; what the file turned over meanwhile is lost and is a silence at the attach; a collection under way is
+  ended by the agent after its tries. A test holds the first half; a real agent across a detach is NOT measured.
+  Q-5: the suffix is freed, since every token, credential and record line carries the identifier; destroy
+  removes the sign-in counts kept under the suffix. Q-6: a detached customer's own open findings are shown under
+  their own head and do not make `stores --check` end other than 0; attached, they count again. Q-9: `upgrade-
+  store` leaves a detached store and names it; it moves one only when named by `--detached SUFFIX`, its line in
+  both records first; attach of an older store says so. Q-11: confirmed, the installation's record holds the
+  file's and the manifest's SHA-256 and who was at the machine, and no row's content (B-5 f, g). The builder's
+  questions 1, 7 and 8 are confirmed as built.
+- F-10 (part two: P10.2b and P10.2c). The four musts of Amendment C were found built on every road. T-1: the
+  deadline is read after the day's line is written, so no reading is recorded and shown as not reached. T-2: the
+  timer's pass is out of the count of late reads; a pass that could not begin has its own word and finding, true
+  to what happened, and counts the leavings and owed lines it skipped. T-3: the reading of sealed fields pages
+  through every account. T-4: the return road is tested with its binding cookie, and each road's answer
+  compared, body and status, with a suffix not held. T-5: README says that a whole server stopped is not
+  measured and corrects its words for SQLite. The changed tests were found to follow their rulings;
+  test_reading's name is made true.
+- F-11 (the tests). Every test the packet names as missing or weak is written or mended in P10.3b: the read-only
+  refusal asserted as itself; destroy's failure midway, the wrong key folder, a new customer under the freed
+  suffix; the report and `stores --check` with detached and destroyed rows; every road of E-7 for a detached
+  customer; the manifest's mode and digest; the export's sealed fields and no key's bytes; the key's command in
+  each refusal and a part reseal.
+- F-12 (C-15 is carried no further). Four tasks named it last and none built it. It is task P10.3c, of its own,
+  in tests/ alone, after P10.3b and before the measures: A-14's rest over the pages' own routes and A-21's seven
+  weak tests. P10 is in six tasks: P10.1, P10.2 (with b and c), P10.3 (with b), P10.3c, P10.4. The next reviewer
+  reads P10.3b and P10.3c as one, the six musts first.

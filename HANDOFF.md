@@ -1,26 +1,26 @@
-# HANDOFF - P10.3  (removing a customer, its export, the key's command: ADR-0023; 2026-12-15)
+# HANDOFF - P10.3b  (the review's rulings on P10.3: ADR-0023 Amendment F; 2026-12-15)
 
-Task: build ADR-0023 decisions 7 and 8 as Amendment B's B-5 (a) to (i) and Amendment E's E-5 and E-7 rule.
-Read decisions 7 and 8, B-5 and Amendment E whole before any code.
+Task: build Amendment F's rulings on commit e3f11ee. Read docs/review/2026-12-15-P10.3.md and Amendment F
+whole before any code. The six musts first, in their order.
 
 Scope:
-  raqib2/  tests/  README.md  packaging/linux/install-server.sh  packaging/linux/uninstall.sh
-  docs/review/2026-12-15-P10.3-questions.md
+  raqib2/  tests/  README.md  packaging/linux/uninstall.sh  docs/review/2026-12-15-P10.3b-questions.md
 
 What is asked (in this order; each with a test that is red before it):
-  1. `raqib2 server store-detach` and `store-attach`: the one refusal on sign-in, ingest and the API for a
-     detached customer; the timer skips it; attach only where store and key answer the directory.
-  2. `store-export --organisation SUFFIX --to sqlite:///FILE`: read-only, never over a file, compared as
-     a copy; the manifest of B-5 (f) on the terminal and beside the file; the digest rule for SQLite.
-  3. `store-destroy --organisation SUFFIX --cannot-be-undone`: only of a detached customer; the words of
-     B-5 (a) to (c); the record's line of B-5 (d); the directory's row kept as destroyed, date alone.
-  4. `customer-key` (E-5): `--reseal-from FILE`, and `--clear --cannot-be-undone`.
-  5. Each act's lines in the installation's record and the customer's (B-5 g); refused when not run as
-     the directory's owner; the master page shows detached and destroyed, and acts on neither.
-  6. README: what "detached", "handed over", "destroyed" mean and do not; the two NIST texts named for
-     their terms only, none quoted, conformance to none claimed. The installer's and uninstaller's words.
-  7. Last: C-15 (A-14's rest over the pages' routes; A-21's seven weak tests).
+  1. F-1: an act opens the directory and its one customer's store, no other; two customers, addresses counted.
+  2. F-2: on a database server `--keys` is tied to the installation by a key the directory names.
+  3. F-3: destroy refused where the kept key's file is not in the folder; `--key-lost` and its words.
+  4. F-4: `begun`, then a closing line (done, or the step that failed); ending 2 only where nothing changed.
+  5. F-5: refusal by the row's state on every road; the console's let-go mark; destroy waits for the mark
+     or `--console-stopped`, and for no other session on the database; the sixty seconds taken away.
+  6. F-6: destroyed rows out of paging, the report's count and the plain count; listed apart.
+  7. F-7: the shoulds S-1 to S-5 and S-7 to S-9.
+  8. F-8: the export carries no verifier, credential digest or token digest, has its mark, is never served.
+  9. F-9: README true on a detached customer's agents; sign-in counts removed at destroy; `stores --check`
+     and a detached customer's findings; `upgrade-store --detached SUFFIX`.
+ 10. F-10: T-1 to T-5 on the earlier fixes. 11. F-11: the tests the packet names as missing or weak.
+Not here: C-15 (task P10.3c), the measures (P10.4).
 Rules: no real address, host or user name; no path of this machine in a tracked file; no exploit code or
   attack steps; stop only programs you started, by their id, never by name. What you cannot finish is
-  named in your questions file as not built, never left half-made in the code. No measures here (P10.4).
-End: ONE commit `landed: P10.3 ...` or `STOP: P10.3 ...` behind tools/gate.sh green both ways; not pushed.
+  named in your questions file as not built, never left half-made in the code. One gate at a time.
+End: ONE commit `landed: P10.3b ...` or `STOP: P10.3b ...` behind tools/gate.sh green both ways; not pushed.
