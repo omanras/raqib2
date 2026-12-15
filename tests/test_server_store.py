@@ -64,22 +64,50 @@ def test_only_the_store_imports_the_database_library_and_nothing_imports_a_drive
     assert drivers == []
 
 
-def test_the_store_writes_no_sql_by_hand_and_reads_no_clock():
+BY_HAND = {"STATISTICS": {"sqlite": "ANALYZE", "postgresql": "ANALYZE"},   # ADR-0020 A-11
+           "DEADLINE": {"postgresql": "SET LOCAL statement_timeout = %d"},   # ADR-0023 C-6
+           "HELD": {"sqlite": "BEGIN", "postgresql": "LOCK TABLE %s IN SHARE MODE"},   # ADR-0023 A-11
+           "PRAGMAS": {"sqlite": ("PRAGMA temp_store = MEMORY",)},   # ADR-0023 decision 3
+           "LOCKED": {"sqlite": "BEGIN EXCLUSIVE"}}   # ADR-0023 H-3 (S-2)
+DRIVER = {"exec_driver_sql", "cursor", "connection", "dbapi_connection", "driver_connection", "executescript",
+          "executemany"}   # every road by which a statement could reach the driver below SQLAlchemy's constructs
+
+
+def test_the_store_writes_no_sql_by_hand_but_its_five_and_reads_no_clock():
+    """ADR-0002 decision 1 and ADR-0023 I-5 (7): the statements written by hand are five, named in one place (BY_HAND),
+    held here exact; each reaches the driver by _by_hand alone - by the connection's exec_driver_sql or by the driver's
+    own cursor - and no other line of the store reaches the driver at all."""
     names, tree = imports(STORE_PY)
     assert not names & {"time", "datetime", "sqlite3"}
     by_hand = {"text", "literal_column", "literal", "DDL", "column", "table", "exec_driver_sql", "TextClause"}
-    hands = []
+    road = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_by_hand"]
+    assert len(road) == 1
+    inside = {id(node) for node in ast.walk(road[0])}
+    reached, called = [], []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             assert not {alias.name for alias in node.names} & by_hand
-        if isinstance(node, ast.Attribute) and node.attr == "exec_driver_sql":   # ADR-0020 A-11: the one, by kind
-            hands.append(node)
-            continue
+        if isinstance(node, ast.Attribute) and node.attr in DRIVER:
+            if id(node) in inside:
+                reached.append(node.attr)
+                continue
+            raise AssertionError("the driver reached outside _by_hand: %s at line %d" % (node.attr, node.lineno))
         if isinstance(node, ast.Attribute):
             assert node.attr not in by_hand | {"now", "utcnow", "today", "monotonic", "perf_counter"}, node.attr
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "execute":
-            assert not (node.args and isinstance(node.args[0], ast.Constant)), "SQL by hand"
-    assert len(hands) == 1 and store.STATISTICS == {"sqlite": "ANALYZE", "postgresql": "ANALYZE"}
+            assert not (node.args and isinstance(node.args[0], (ast.Constant, ast.JoinedStr, ast.BinOp))), \
+                "SQL by hand"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_by_hand":
+            assert isinstance(node.args[1], ast.Constant) and node.args[1].value in BY_HAND, node.lineno
+            called.append(node.args[1].value)
+    assert sorted(reached) == ["connection", "cursor", "exec_driver_sql"]   # the two roads, in the one function
+    assert set(called) == set(BY_HAND)   # each of the five given by name, and no other
+    assert store.BY_HAND == BY_HAND
+    assert (store.STATISTICS, store.DEADLINE, store.HELD, store.PRAGMAS, store.LOCKED) == tuple(BY_HAND.values())
+    with pytest.raises(store.StoreError, match="no statement by hand"):
+        store._by_hand(None, "VACUUM", "sqlite")
+    with pytest.raises(store.StoreError, match="no statement by hand"):
+        store._by_hand(None, "LOCKED", "postgresql")
 
 
 def test_millis_is_the_civil_calendar_worked_by_hand():
@@ -125,9 +153,9 @@ def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
     with store.open(url) as s:   # ADR-0023: a directory of its own form, and a store for each customer at VERSION
         assert s.directory_version == store.DIRECTORY_VERSION == 2 and s.version == store.VERSION
         tenant = tenant_of(s)
-        assert s._store_of(tenant).version == store.VERSION == 13   # 13: ADR-0022
+        assert fx.store_of(s, tenant).version == store.VERSION == 13   # 13: ADR-0022
     with store.open(url) as s:
-        assert s.directory_version == store.DIRECTORY_VERSION and s._store_of(tenant).version == store.VERSION
+        assert s.directory_version == store.DIRECTORY_VERSION and fx.store_of(s, tenant).version == store.VERSION
     assert store.form_of(fx.store_url(store.open(url), tenant)) == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
     assert [c.name for c in store.DIRECTORY.primary_key.columns] == ["one"]
@@ -169,7 +197,7 @@ def test_an_older_schema_is_moved_forward_step_by_step_by_its_one_road_and_no_op
     assert store.move(curl, lambda *a: said.append(a)) == (now, now + 2)
     assert steps == [now, now + 1] and said == [(now, now + 1, None), (now + 1, now + 2, None)]
     with store.open(url) as s:
-        assert s.not_served() == {} and s._store_of(tenant).version == now + 2
+        assert s.not_served() == {} and fx.store_of(s, tenant).version == now + 2
     assert store.move(curl, lambda *a: said.append(a)) == (now + 2, now + 2) and steps == [now, now + 1]
 
 

@@ -674,7 +674,7 @@ def test_a_reading_s_line_whose_deadline_fell_before_it_was_kept_is_undone(url, 
     statement is given, so a check read before the line would pass it and only the check after it undoes it."""
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
-        held = s._store_of(a)
+        held = fx.store_of(s, a)
         written = threading.Event()
 
         def heard(conn, cursor, statement, params, context, many):
@@ -687,7 +687,7 @@ def test_a_reading_s_line_whose_deadline_fell_before_it_was_kept_is_undone(url, 
                 t, "op-one@provider", words.PROVIDER_READ + " x", web.now(), words.PROVIDER_READ), 60)
         finally:
             store.sa_event.remove(held._engine, "before_cursor_execute", heard)
-        assert written.is_set() and got[a][0] in (apart.LATE, apart.FAULT, apart.DONE)
+        assert written.is_set() and got[a][0] == apart.FAULT   # I-7: the one result the code gives (Late)
         assert not [r for r in s.record(a, limit=store.BATCH) if r["what"].startswith(words.PROVIDER_READ)]
 
 

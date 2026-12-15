@@ -66,6 +66,12 @@ KEYS_UNTIED_SAID = ("--keys-untied: the administrator's word that this customer'
 NO_STORE = ("no store of it is found where the directory says (%s): nothing was removed. A volume not mounted is one "
             "cause: mount it and run again. Where its store is truly gone, --store-gone is your word, written in the "
             "line")
+ABSENT_SAID = "; the database server answers that its database is not there"   # I-5 (3)
+UNREACHED = ("its database, %s, cannot be used (%s): nothing can be known of its store, and nothing was removed - "
+             "--store-gone or not. Where it was dropped at the machine and its server's answer cannot be read here (a "
+             "database on another server than the directory's), make an empty database of that name at the machine, "
+             "then run again with --store-gone")
+NO_LONGER = "its row is no longer detached (it is now %s)"   # I-4: another act at the machine, between
 STORE_GONE_SAID = ("--store-gone: the administrator's word that its store is truly gone - no store was found where the "
                    "directory says, and none was removed by this run")
 NOT_CARRIED = {"verifiers": "accounts' password verifiers and spare codes' digests, set empty",
@@ -596,6 +602,7 @@ def export(url, suffix, to, say=print, keys=None, batch=store.BATCH):
             if before != after_:
                 raise store.StoreError("the detached store's own file changed while it was read (SHA-256 before %s, "
                                        "after %s): refused" % (before, after_))
+            step = "the export's file's digest"   # I-7: its own step, never the store's
             digest = file_digest(path)
             manifest = {
                 "product": "raqib2", "version": __version__, "form": store.VERSION, "made": web.now(), "by": who,
@@ -662,6 +669,10 @@ def export(url, suffix, to, say=print, keys=None, batch=store.BATCH):
 
 def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_stopped=False, keys_untied=False,
             store_gone=False):
+    """I-2: its store removed first, then its row written destroyed, then its key's file deleted, then its sign-in
+    counts removed - each said as removed at its own removal. A run that fails before its row says to run again (with
+    --store-gone where this run removed the store), its key's file still in the folder for that run; one that fails
+    after its row never does: it says what is left and how that ends."""
     me = "raqib2 server store-destroy"
     if keys_untied and not key_lost:   # H-1: asked by --key-lost alone here (and by customer-key --clear)
         return _refused(me, say, "--keys-untied is given with --key-lost alone")
@@ -675,13 +686,20 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
         try:
             row = _row(s, suffix, (store.DETACHED,))
             tenant, where = row["tenant"], s.where(row)
-            kind = store.kind(where)
+            kind, named = store.kind(where), store.named(where)
             if store.let_go_at(row["why"]) is None and not console_stopped:
                 raise Refusal("no console has written that it let go of its store since its detach at %s: a console "
                               "that runs writes it at its timer's next pass; or give --console-stopped, your word "
                               "that no console of the installation runs" % store.detached_at(row["why"]))
-            if store.sessions_on(where):   # F-5: as the split refuses, whatever was said
-                raise Refusal("another session is connected to its database: it is not let go of")
+            absent = False
+            try:
+                if store.sessions_on(where):   # F-5: as the split refuses, whatever was said
+                    raise Refusal("another session is connected to its database: it is not let go of - a console that "
+                                  "still holds it is one cause; %s" % store.SESSION_ENDING)
+            except store.Unreachable as exc:   # I-5 (3): not there by its server's answer, or nothing can be known
+                absent = s.database_absent(where) is True
+                if not absent:
+                    raise Refusal(UNREACHED % (named, exc))
             kept = s.customer_key(tenant)
             key_path = os.path.join(keys, tenant + web.KEY_SUFFIX) if keys is not None else None
             found = (keys is not None and _key_file(keys, tenant, kept)) if kept is not None else (
@@ -696,12 +714,11 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             if not found:
                 key_path = None
             tied = tie(s, tenant, keys, lost=key_lost, untied=keys_untied) if keys is not None else None
-            named = store.named(where)
-            holds = store.customer_holds(where, tenant)   # F-7 (S-1): its store alone, before anything is removed
+            holds = None if absent else store.customer_holds(where, tenant)   # F-7 (S-1): its store alone
             if holds is False:
                 raise Refusal("its database holds what is not its own store alone: not touched")
             if holds is None and not store_gone:   # H-2: no store found - perhaps a volume not mounted
-                raise Refusal(NO_STORE % named)
+                raise Refusal(NO_STORE % (named + (ABSENT_SAID if absent else "")))
             if holds and store_gone:   # H-2: the word is not true
                 raise Refusal("--store-gone is given, but its store is found where the directory says (%s): nothing "
                               "was removed" % named)
@@ -738,29 +755,26 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                                    "one kept them under a key of its run, which nothing keeps)")
             except (store.StoreError, ValueError) as exc:
                 not_counted = "they could not be read (%s)" % exc
-        removed, left, step, gone = [], [], "its store", False
+        removed, left, step, gone = [], [], "its row's state", False
         try:
+            now_ = s.customer(tenant)   # I-4: read again just before the removal - refused there where not detached
+            if now_ is None or now_["state"] != store.DETACHED:
+                raise store.StoreError(NO_LONGER % (now_["state"] if now_ else "not named") + ": refused there, before "
+                                       "its store's removal")
+            step = "its store"
             if store_gone:   # H-2: nothing of its store removed, its folder left as it is
                 left.append("no store found, none removed (--store-gone)")
                 if kind == "sqlite":
-                    left.append("its folder, %s, left as it is (it may be a mount point)" % os.path.dirname(
-                        store._url(where).database))
+                    left += _store_gone_left(where)
+                elif absent:
+                    left.append("its database, %s, is not there by its server's answer: nothing of it is left to "
+                                "drop" % named)
             elif kind == "sqlite":
+                gone = _store_file_removed(where, tenant, removed, left)   # I-2 (S-3): each said at its own removal
+                if left:
+                    step = "its store's side files"
+                    raise store.StoreError("a side file of its store could not be removed")
                 folder = os.path.dirname(store._url(where).database)
-                held = store.store_locked(where, tenant)   # S-2: held from its last check to the removal
-                try:
-                    if os.name == "nt":   # a file held open is not removed there: let go just before
-                        held.close()
-                    for end in ("", "-journal", "-wal", "-shm"):
-                        one = os.path.join(folder, store.STORE_FILE) + end
-                        if os.path.lexists(one):
-                            os.unlink(one)
-                            gone = gone or end == ""
-                finally:
-                    held.close()
-                if not gone:
-                    raise store.StoreError("its store's file was not there when it was to be removed")
-                removed.append("its store's file")
                 try:
                     os.rmdir(folder)
                     removed.append("its folder")
@@ -777,32 +791,55 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                     raise store.StoreError("no store was found there to drop, where its last check found one")
                 gone = True
                 removed.append("its store's tables")
-            if key_path is not None:
-                step = "its key"
-                os.unlink(key_path)
-                removed.append("its key's file")
             step = "its directory's row"
-            if not s.destroyed(tenant, web.now()):
-                raise store.StoreError("its state changed while the act ran")
+            if not s.destroyed(tenant, web.now()):   # I-4: written only where the row is still detached
+                now_ = s.customer(tenant)
+                raise store.StoreError(NO_LONGER % (now_["state"] if now_ else "not named") + ": it is not written "
+                                       "destroyed")
             removed.append("its row's name, suffix and store (the day kept)")
-            counted = None
-            if names is not None:
-                step = "its sign-in counts"
-                counted = s.attempts_forgotten(row["suffix"], names)
         except (store.StoreError, OSError) as exc:
-            said = "at %s (%s); removed by this run: %s; not removed: the rest; its own record holds no closing line" % (
-                step, exc if isinstance(exc, store.StoreError) else type(exc).__name__, ", ".join(removed) or "nothing")
+            why = exc if isinstance(exc, store.StoreError) else type(exc).__name__
+            said = "at %s (%s); removed by this run: %s%s; its row is not written destroyed; its own record holds no " \
+                   "closing line" % (step, why, ", ".join(removed) or "nothing", "; left: " + "; ".join(left) if left
+                                     else "")
             lines.closing("failed", said, said, alone=True)
-            say("%s: FAILED %s - run it again%s to finish it" % (me, said, " with --store-gone (its store was removed "
-                                                                   "by this run)" if gone else ""))
+            if "no longer detached" in str(why):   # I-4: another act's - said truly, no second run named
+                say("%s: FAILED %s - another act at the machine changed its row while this one ran: one act at a time "
+                    "on one customer" % (me, said))
+            else:   # I-2: before its row - run again; its key's file is still in the folder for that run
+                say("%s: FAILED %s - run it again%s to finish it%s" % (
+                    me, said, " with --store-gone (its store was removed by this run)" if gone else "",
+                    "; its key's file is still in the key folder for that run" if key_path else ""))
             return FAILED
+        failed_after, key_gone, counted = [], False, None   # I-2: after its row - never run again; what is left said
+        if key_path is not None:
+            try:
+                os.unlink(key_path)
+                key_gone = True
+                removed.append("its key's file")
+            except OSError as exc:
+                failed_after.append("its key (%s)" % type(exc).__name__)
+                left.append("its key's file, of the identifier %s, left in the key folder: to be deleted at the "
+                            "machine" % kept)
+        if names is not None:
+            try:
+                counted = s.attempts_forgotten(row["suffix"], names)
+            except store.StoreError as exc:
+                failed_after.append("its sign-in counts (%s)" % exc)
+                left.append("its sign-in counts under its suffix, not removed: they end by themselves - each is swept "
+                            "at a sign-in once its window has passed")
         at = web.now()
-        method = DELETED + ("; " + KEY_SAID if key_path else "; " + KEY_LOST_SAID if key_lost else "")
-        if kind != "sqlite" and gone:
-            method += "; its database, %s, is to be dropped at the machine (or its cluster)" % named
+        dropped = kind != "sqlite" and (gone or (store_gone and not absent))   # I-2 (S-4): named whenever it is there
+        method = "; ".join(m for m in (
+            DELETED if gone or key_gone else "no file was deleted by this run",
+            KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
+            "its database, %s, is to be dropped at the machine (or its cluster)" % named if dropped else None) if m)
         counts = ("%d sign-in counts kept under its suffix removed" % counted if counted is not None else
-                  "its sign-in counts were not looked for: %s" % not_counted)
-        done = ", ".join(removed) + "; " + counts + ("; " + "; ".join(left) if left else "")
+                  "its sign-in counts were not looked for: %s" % not_counted if names is None else
+                  "its sign-in counts were not removed")
+        failed = (" and ".join(failed_after) if failed_after else None)
+        done = ("the run failed at %s, after its row was written destroyed; " % failed if failed else "") + \
+            ", ".join(removed) + "; " + counts + ("; left: " + "; ".join(left) if left else "")
         try:
             s.installation_record_add(ACT_WHO, words.record_server_command(words.record_destroyed(
                 who, at, row["suffix"], tenant, kind, done, __version__, method, given)), at)
@@ -814,21 +851,71 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
         return _ended(me, say, exc, lines)
     finally:
         s.close()
+    if failed:
+        say("%s: FAILED at %s, after its row was written destroyed: the customer %s is destroyed; removed by this run: "
+            "%s; %s; left: %s. A second run finds no customer of that suffix: what is left ends as said" % (
+                me, failed, row["suffix"], ", ".join(removed), counts, "; ".join(left)))
+        return FAILED
     say("%s: the customer %s is destroyed: removed by this run: %s; its row kept as destroyed, with the day %s and no "
         "other data - its name and suffix free again; %s" % (me, row["suffix"], ", ".join(removed), at[:10], counts))
     for one in left:
         say("%s: %s" % (me, one))
-    if kind != "sqlite" and gone:
+    if dropped:
         say("%s: its database, %s, is to be dropped at the machine (or its cluster where it was a cluster of its own): "
-            "the console's role holds no right to drop a database (ADR-0023, ruled B); its tables alone were dropped" %
-            (me, named))
-    for said in (DELETED if gone or key_path else None, KEY_SAID if key_path else KEY_LOST_SAID if key_lost else None,
+            "the console's role holds no right to drop a database (ADR-0023, ruled B); %s" % (
+                me, named, "its tables alone were dropped" if gone else "it holds no store, and this run dropped "
+                                                                        "nothing"))
+    for said in (DELETED if gone or key_gone else None, KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
                  WHOLE_SAID):
         if said:
             say("%s: %s" % (me, said))
     say("%s: not done: no backup is touched, and every backup made before - of its store, of the key folder, of the "
         "whole state - still holds it; its closing line is in the installation's record alone" % me)
     return DONE
+
+
+SIDE_ENDS = ("-journal", "-wal", "-shm")   # a SQLite store's side files, beside its main file
+
+
+def _store_file_removed(where, tenant, removed, left):
+    """I-2 (S-3): a customer's SQLite store removed under its exclusive lock (H-3, S-2: taken again, a lock lost between
+    the two takes fails the run with nothing removed) - its main file said as removed as soon as it is unlinked, each
+    side file at its own unlink, a side file that cannot be unlinked named in left apart. Whether the main file went."""
+    folder = os.path.dirname(store._url(where).database)
+    main = os.path.join(folder, store.STORE_FILE)
+    held = store.store_locked(where, tenant)   # S-2: held from its last check to the removal
+    try:
+        if os.name == "nt":   # a file held open is not removed there: let go just before (NOT measured)
+            held.close()
+        if not os.path.lexists(main):
+            raise store.StoreError("its store's file was not there when it was to be removed")
+        os.unlink(main)
+        removed.append("its store's file")
+        for end in SIDE_ENDS:
+            if os.path.lexists(main + end):
+                try:
+                    os.unlink(main + end)
+                    removed.append("its store's side file %s" % (store.STORE_FILE + end))
+                except OSError as exc:
+                    left.append("its store's side file %s, left in its folder (%s)" % (store.STORE_FILE + end,
+                                                                                       type(exc).__name__))
+    finally:
+        held.close()
+    return True
+
+
+def _store_gone_left(where):
+    """I-2 (S-5), I-5: under --store-gone on SQLite - the side files left in its folder named, and its folder said as
+    there and left as it is (it may be a mount point), or as not there."""
+    folder = os.path.dirname(store._url(where).database)
+    main = os.path.join(folder, store.STORE_FILE)
+    out = []
+    sides = [store.STORE_FILE + end for end in SIDE_ENDS if os.path.lexists(main + end)]
+    if sides:
+        out.append("its store's side files left in its folder, not removed: %s" % ", ".join(sides))
+    out.append(("its folder, %s, left as it is (it may be a mount point)" if os.path.isdir(folder) else
+                "its folder, %s, is not there") % folder)
+    return out
 
 
 def _counting(s, keys):
@@ -977,26 +1064,30 @@ def _key_mended(s, own, row, keys, given, clear, undone, state, held, tied, me, 
         except store.BreakGlass as exc:
             return _refused(me, say, "%s - turn its single sign-on off first (raqib2 server sso-off)" % exc)
     lines.both("begun", "%s%s" % (_kinds(_counted(taken)), "; " + tied if tied else ""))
-    made, step = False, "its key"
+    made, step, changed_ = False, "its key", []   # I-7: each change said where it was made, and no other
     try:
         if mine is None:   # E-5: a new key made only where none is held; its identifier kept in place of the one before
             path = os.path.join(keys, tenant + web.KEY_SUFFIX)
             if not web.factor_key_make(path):
                 raise store.StoreError("a key file came to be there while the act ran")
             made = True
+            changed_.append("a new key made")
             data = web.factor_key_read(path)
             mine = Fernet(data)
             step = "its key's identifier"
             s.key_replace(tenant, web.key_id_of(data))
+            changed_.append("its identifier kept")
         elif held[2]:   # a key made before the directory kept identifiers: kept from here on
             step = "its key's identifier"
             s.customer_key_set(tenant, held[1])
+            changed_.append("its key's identifier kept")
         if given is not None:
             for change, f in zip(changes, taken):
                 change["new"] = mine.encrypt(plains[id(f)]).decode("ascii")
         step = "the fields"
         done = own.sealed_put(tenant, changes, web.now(), (ACT_WHO, words.record_act(way, "written", who, _kinds(
             _counted(taken)))))
+        changed_.append("%d fields written (%s)" % (done, _kinds(_counted(taken))))
         step = "the read again"
         after = own.sealed_fields(tenant)
         if given is not None:   # compared as the split compares: each field opened, the new by its own key
@@ -1006,8 +1097,7 @@ def _key_mended(s, own, row, keys, given, clear, undone, state, held, tied, me, 
                 raise store.StoreError("a field resealed does not open to what it held")
     except (store.StoreError, OSError, ValueError) as exc:
         said = "at %s (%s); changed: %s" % (step, exc if isinstance(exc, (store.StoreError, ValueError)) else
-                                            type(exc).__name__, "a new key made and its identifier kept" if made
-                                            else "nothing but these lines")
+                                            type(exc).__name__, "; ".join(changed_) or "nothing but these lines")
         lines.closing("failed", said, said)
         say("%s: FAILED %s; the finding stays open" % (me, said))
         return FAILED

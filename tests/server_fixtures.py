@@ -333,6 +333,13 @@ def single(url):
     return store._made_empty(url, store.Store)
 
 
+def store_of(s, tenant):
+    """ADR-0023 I-1: a customer's store as the console gives it - taken inside a count of the test's own, since the
+    console refuses a taking outside one (store.Uncounted). The test's hook to reach its engine."""
+    with s._calling(tenant):
+        return s._store_of(tenant)
+
+
 def store_url(s, tenant):
     """ADR-0023 decision 1: the URL of a customer's own store, as the installation s's directory names it."""
     return s.where(s._directory.customer_row(tenant))

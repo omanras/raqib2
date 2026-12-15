@@ -826,7 +826,9 @@ the customer acted on, its file is not in the folder and no other customer's key
 before anything is made or changed, in words that say the folder could not be tied to this installation. The one
 way past, for an installation whose one key is truly lost, is `--keys-untied`, the administrator's word, written in
 both begun lines; it is asked by `customer-key --clear` and by `store-destroy --key-lost` alone, and it is refused
-where the folder is tied or where another customer's key is named (that folder is then not the installation's).
+in three cases (I-6): where the folder is tied; where another customer's key is named and its file is not in the
+folder either (that folder is then not the installation's); and where the directory names no key at all (the
+folder is then judged by owner and mode alone, and the word is not needed).
 This ties an act to the installation's key folder; it does not defend against the database's own administrator,
 who reaches every store. Each act writes `begun` in the
 installation's record and in the customer's own before anything changes, then a closing line - done, or the step
@@ -862,7 +864,15 @@ asks for a key folder that ties.
   lets go and writes in the directory, for that detach, that it let go (`raqib2 server stores --check` shows it,
   and the master page says it) - only where no call on that customer's store is running in it, else at a later
   pass; it keeps no engine for a row that is not serving, reading the row again after the store is opened and
-  before the engine is kept (H-3, S-2). The detach's time is the machine's clock where the command ran, the mark's
+  before the engine is kept (H-3, S-2). The count of running calls is kept where the console gives a customer's
+  store, not by each road's own care: every road that gives or keeps one - each call, the first administrator's
+  making, the timer's second look, the finishing of a making, the adding of a customer, the opening's walk, a
+  copy's - does it inside the count, and a taking outside it is refused as a fault of the code (I-1); the pass
+  judges the count and the engine under one lock, writes the mark only where the count is none, and an engine
+  it takes out while a call still runs on it is closed at a later pass, never under that call. A store opened and
+  not kept is closed on every path, a failed second read of the directory among them (I-3). In the narrow race
+  where the customer is detached between the page's read and the act, a code and each private setting answer by
+  the row - 409, as every other road does - whether the console still holds its engine or has let it go (I-3). The detach's time is the machine's clock where the command ran, the mark's
   time the console's: each machine's own clock, so "let go at" may read earlier than "detached since" where the
   clocks are apart (H-4). One console serves one directory (Q-14): where more than one runs, the mark of one is not
   the word of another, and destroy then goes by `--console-stopped` alone; more than one console is NOT measured.
@@ -913,16 +923,38 @@ asks for a key folder that ties.
   leaves out the server's own autovacuum workers, by the kind the server gives each backend, and nothing else; the
   column it reads is PostgreSQL 10's and after, so PostgreSQL 10 is the least for it (before 10 the read fails and
   the act is refused), and PostgreSQL 16 alone was measured (G-5, H-6). On SQLite it is refused unless the file
-  holds that customer's store alone (F-7), and it takes the store's exclusive lock from its last check to the
-  removal, refused where the lock cannot be had (another connection reads or writes it); a connection of another
-  process that holds the file open idle and takes no lock is not seen by it, and could still write to the file
-  removed - that is why the console's word that it let go is asked first (H-3, S-2). It is refused, before
+  holds that customer's store alone (F-7), and it takes the store's exclusive lock twice - at its last check,
+  refused there with exit 2 where the lock cannot be had (another connection reads or writes it), and again at the
+  removal, held to the unlink; a lock lost between the two takes ends the run 1, with nothing removed and the words
+  to run it again (I-6). On Windows a file held open is not removed, so there the lock is let go just before the
+  unlink: written for, and NOT measured. A connection of another process that holds the file open idle and takes no
+  lock is not seen by it, and could still write to the file removed - that is why the console's word that it let go
+  is asked first (H-3, S-2). On a database server the act makes no wait: a command run just after another can be
+  refused because that command's own session is still ending at the server - the refusal's words name that cause
+  beside a console that still holds the store, and say to run it again (I-5); NOT measured on a real server. Where
+  the customer's database cannot be used at all, destroy is refused, `--store-gone` or not, since nothing can be
+  known of its store; where its server answers that the database is not there (read in the server's own list of
+  its databases, from the directory's connection, where the directory is on the same server by host and port), that
+  is no store found and `--store-gone` is its way. Where that cannot be told (a database on another server than the
+  directory's), the way is an empty database of that name made at the machine, then `--store-gone` (I-5). One act
+  at a time on one customer at the machine: no lock is taken across acts; destroy reads the row again just before
+  its store's removal and is refused there (ending 1, nothing removed) where it is no longer detached, and writes
+  the row destroyed only where it is still detached - where it is not, the closing line says truly what this run
+  removed and names no second run (I-4). Two acts truly at once are NOT measured. It is refused, before
   anything is removed, where no store is found where the directory says - no file, or a database that holds no
   store: nothing is removed, and a volume not mounted is one cause (H-2). The one way past is `--store-gone`, the
   administrator's word, written in the line: no file and no table is then said as removed, and the customer's
-  folder is left as it is, and said so (it may be a mount point). In every run each thing is said as removed only
-  where this run removed it: a run that removed the store and failed after says to run again with
-  `--store-gone`, and that run says that it removed no store. `--key-lost` given where the key's file is in the
+  folder is left as it is, and said so (it may be a mount point), or said as not there where it is not; the side
+  files left in it are named. In every run each thing is said as removed only where this run removed it, at its
+  own removal - the store's main file as soon as it is unlinked, a side file that could not be unlinked named apart.
+  It removes in this order (I-2): the store, the row, the key's file, the sign-in counts. A run that fails before
+  the row says to run it again - with `--store-gone` where this run removed the store - and the key's file is still
+  in the folder for that run, so it is tied by it as before; a run that fails after the row never says to run
+  again (no customer of that suffix is left to act on): it says what is left and how that ends - the key's file,
+  named by its identifier, to be deleted at the machine; the sign-in counts, which end by themselves, each swept at
+  a sign-in once its window has passed. The words on deleted blocks are in the closing line only where this run
+  deleted a file; under `--store-gone` on a database server the database, holding no store, is still named as to
+  be dropped at the machine. `--key-lost` given where the key's file is in the
   folder is refused (S-4), and asks for `--keys`, the folder it was looked for in. Its store deleted (on SQLite its
   file and its folder; on a database server its tables dropped - its database, named without user or password, is
   to be dropped at the machine, or its cluster, for the console's role holds no right to drop a database, ruled

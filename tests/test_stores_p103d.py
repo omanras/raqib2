@@ -154,7 +154,9 @@ def test_destroy_is_refused_where_no_store_is_found_and_store_gone_removes_none_
     assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True,
                            store_gone=True) == removal.DONE
     said_ = text(got)
-    assert "its store's file" not in said_ and "its store's tables" not in said_ and "dropped at the machine" not in said_
+    assert "its store's file" not in said_ and "its store's tables" not in said_
+    if aside is None:   # I-2 (S-4): on a database server the database, holding no store, is still to be dropped
+        assert "is to be dropped at the machine" in said_ and "its tables alone were dropped" not in said_
     assert "none removed (--store-gone)" in said_
     if aside is not None:
         folder = os.path.dirname(aside)
@@ -270,7 +272,7 @@ def test_destroy_on_sqlite_holds_its_store_s_exclusive_lock_to_the_removal_and_i
     detached(url, keys)
     engine = store._engine("sqlite:///" + path)
     reader = engine.connect()
-    store._held_said(reader, store.HELD["sqlite"])   # a read held: its shared lock
+    store._by_hand(reader, "HELD", "sqlite")   # a read held: its shared lock
     reader.execute(store.select(store.TENANTS.c.tenant)).all()
     try:
         got = said()
@@ -525,7 +527,7 @@ def test_a_right_and_a_wrong_password_each_tried_first_from_a_cold_state_cost_al
             if isinstance(method, types.FunctionType) and not name.startswith("__"):
                 monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: every.append(_n) or _m(
                     self, *a, **k))
-    engines = [(s._directory._engine, "directory"), (s._store_of(tenant)._engine, "store")]
+    engines = [(s._directory._engine, "directory"), (fx.store_of(s, tenant)._engine, "store")]
     heard = [(engine, lambda conn, cursor, statement, params, context, many, _r=role: said_.append((_r, statement)))
              for engine, role in engines]
     for engine, fn in heard:
@@ -542,7 +544,9 @@ def test_a_right_and_a_wrong_password_each_tried_first_from_a_cold_state_cost_al
             store.sa_event.remove(engine, "before_cursor_execute", fn)
     right, wrong = runs
     assert right[:2] == wrong[:2] == (403, words.SIGN_IN_REFUSED)
-    assert right[2] == wrong[2] and right[3] == wrong[3] and right[4] == wrong[4]
+    assert right[2] == wrong[2] == ["attempt"]   # I-7: the warm test's guards - one counted try, no other write
+    assert right[3] == wrong[3] and "account" in right[3] and "sso_lead" in right[3]   # the password was read for
+    assert right[4] == wrong[4] and {r for r, _ in right[4]} == {"directory", "store"}
     got["store"].close()
 
 
@@ -602,17 +606,48 @@ def _fails(monkeypatch, target, name, raised=None, value=None, when=None):
     monkeypatch.setattr(target, name, failing)
 
 
-STEPS = ["detach:the leaving", "attach:its directory's row", "export:the store's one read", "export:the walk",
-         "export:the compare", "export:the store's own digest after", "export:the manifest", "export:the closing lines",
-         "destroy:its store", "destroy:its key", "destroy:its directory's row", "destroy:its sign-in counts",
-         "key:its key", "key:its key's identifier", "key:the fields", "key:the read again"]
+STEPS = ["detach:the leaving", "attach:its directory's row", "export:the store's own digest before",
+         "export:the store's one read", "export:the export's file", "export:the walk", "export:the compare",
+         "export:its mark", "export:the store's own digest after", "export:the export's file's digest",
+         "export:the manifest", "export:the closing lines", "destroy:its store", "destroy:its directory's row",
+         "destroy:its key", "destroy:its sign-in counts", "key:its key", "key:its key's identifier", "key:the fields",
+         "key:the read again", "key:its finding"]
+DIGESTS = ("the store's own digest before", "the store's own digest after")   # a detached store on SQLite alone
+
+
+def _changed(step, sqlite):
+    """I-7: what the step's failure leaves changed, as the closing line must say it - (words it holds, words it
+    must not hold)."""
+    act, part = step.split(":", 1)
+    if act == "detach":
+        return ["changed: its row detached; 0 operators entered in it left"], []
+    if act == "attach":
+        return ["nothing else was changed"], ["served again"]
+    if act == "export":
+        if part in ("the store's own digest before", "the store's one read", "the export's file"):
+            return ["no file was made"], ["are removed"]
+        return ["the export's file and its manifest are removed"], ["no file was made"]
+    if act == "destroy":
+        store_ = "its store's file, its folder" if sqlite else "its store's tables"
+        return {"its store": (["removed by this run: nothing;", "its row is not written destroyed"], ["its key"]),
+                "its directory's row": (["removed by this run: %s;" % store_, "its row is not written destroyed"],
+                                        ["its key's file,"]),
+                "its key": (["failed at its key", store_ + ", its row's name",
+                             "left: its key's file, of the identifier"], ["run it again"]),
+                "its sign-in counts": (["failed at its sign-in counts", "(the day kept), its key's file",
+                                        "left: its sign-in counts"], ["run it again"])}[part]
+    return {"its key": (["changed: nothing but these lines"], ["new key"]),
+            "its key's identifier": (["changed: a new key made"], ["identifier kept", "fields written"]),
+            "the fields": (["changed: a new key made; its identifier kept"], ["fields written"]),
+            "the read again": (["changed: a new key made; its identifier kept; 0 fields written"], []),
+            "its finding": (["at its finding", "changed: 0 fields changed"], [])}[part]
 
 
 @pytest.mark.parametrize("step", STEPS)
 def test_each_step_of_each_act_failed_in_turn_ends_1_and_its_closing_line_says_the_step_and_what_changed(
         url, keys, out, monkeypatch, step):
-    """F-4, H-7: every step of every act failed in its turn - the act ends 1, its terminal and its closing line in the
-    installation's record name the step, and say what was changed up to it."""
+    """F-4, H-7, I-7: every step of every act failed in its turn - the act ends 1, its terminal and its closing line in
+    the installation's record name the step, and say what that step's failure left changed, compared with it."""
     act, part = step.split(":", 1)
     factor = Fernet.generate_key()
     with store.open(url) as s:
@@ -623,33 +658,46 @@ def test_each_step_of_each_act_failed_in_turn_ends_1_and_its_closing_line_says_t
             web.app(s, factor_key=factor, keys=keys)
         else:
             s.finding(store.KEY_KIND, a, "key missing", AT)   # no key held: one is made
-    if act in ("attach", "destroy"):
+    sqlite = store.kind(where) == "sqlite"
+    if act in ("attach", "destroy") or part in DIGESTS:
         detached(url, keys)
     err = store.StoreError("failed here")
+    target = str(out / "a.db")
+    source = store._url(where).database if sqlite else None
     if part == "the leaving":
         _fails(monkeypatch, store.Stores, "bound_sessions", err)
     elif act == "attach":
         _fails(monkeypatch, store.Stores, "attach", err)
+    elif part == "the store's own digest before":
+        _fails(monkeypatch, removal, "file_digest", OSError("unreadable"), when=lambda one: one == source)
     elif part == "the store's one read":
         _fails(monkeypatch, store, "open_customer_held", err)
+    elif part == "the export's file":
+        _fails(monkeypatch, os, "open", OSError("refused"), when=lambda one, *a_, **k: one == target)
     elif part == "the walk":
         _fails(monkeypatch, removal, "exported_row", err)
     elif part == "the compare":
         _fails(monkeypatch, removal, "_export_same", value=False)
+    elif part == "its mark":
+        _fails(monkeypatch, store, "export_marked", err)
     elif part == "the store's own digest after":
-        _fails(monkeypatch, removal, "file_digest", OSError("unreadable"))
+        calls = []
+        _fails(monkeypatch, removal, "file_digest", OSError("unreadable"),
+               when=lambda one: one == source and (calls.append(1) or len(calls) > 1))
+    elif part == "the export's file's digest":
+        _fails(monkeypatch, removal, "file_digest", OSError("unreadable"), when=lambda one: one == target)
     elif part == "the manifest":
         _fails(monkeypatch, os, "link", OSError("refused"))
     elif part == "the closing lines":
         _fails(monkeypatch, removal.Lines, "installation", err, when=lambda self, state, detail="": state == "done")
     elif part == "its store":
-        if store.kind(url) == "sqlite":
-            _fails(monkeypatch, os, "unlink", OSError("refused"), when=lambda one, *a, **k: one.endswith(
+        if sqlite:
+            _fails(monkeypatch, os, "unlink", OSError("refused"), when=lambda one, *a_, **k: one.endswith(
                 store.STORE_FILE))
         else:
             _fails(monkeypatch, store, "customer_dropped", err)
     elif part == "its key" and act == "destroy":
-        _fails(monkeypatch, os, "unlink", OSError("refused"), when=lambda one, *a, **k: one.endswith(web.KEY_SUFFIX))
+        _fails(monkeypatch, os, "unlink", OSError("refused"), when=lambda one, *a_, **k: one.endswith(web.KEY_SUFFIX))
     elif part == "its directory's row":
         _fails(monkeypatch, store.Stores, "destroyed", err)
     elif part == "its sign-in counts":
@@ -659,10 +707,12 @@ def test_each_step_of_each_act_failed_in_turn_ends_1_and_its_closing_line_says_t
     elif part == "its key's identifier":
         _fails(monkeypatch, store.Stores, "key_replace", err)
     elif part == "the fields":
-        _fails(monkeypatch, store.Store, "sealed_put", err, when=lambda *a, **k: not k.get("judge"))
+        _fails(monkeypatch, store.Store, "sealed_put", err, when=lambda *a_, **k: not k.get("judge"))
     elif part == "the read again":
         calls = []
-        _fails(monkeypatch, store.Store, "sealed_fields", err, when=lambda *a, **k: calls.append(1) or len(calls) > 1)
+        _fails(monkeypatch, store.Store, "sealed_fields", err, when=lambda *a_, **k: calls.append(1) or len(calls) > 1)
+    elif part == "its finding":
+        _fails(monkeypatch, store.Stores, "finding_ended", err)
     if act == "destroy":
         quiet(url, where)
     got = said()
@@ -671,21 +721,28 @@ def test_each_step_of_each_act_failed_in_turn_ends_1_and_its_closing_line_says_t
     elif act == "attach":
         ended = removal.attach(url, "alpha-organisation", got, keys=keys)
     elif act == "export":
-        ended = removal.export(url, "alpha-organisation", "sqlite:///" + str(out / "a.db"), got, keys=keys)
+        ended = removal.export(url, "alpha-organisation", "sqlite:///" + target, got, keys=keys)
     elif act == "destroy":
         ended = removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True)
     else:
         ended = removal.customer_key(url, "alpha-organisation", keys, clear=True, undone=True, say=got)
     monkeypatch.undo()
+    if part in DIGESTS and not sqlite:   # on a database server the export is one read: no digest of the source
+        assert ended == removal.DONE and "source's digest is not said" not in text(got)
+        assert removal.manifest_of(target)["source_sha256"] is None
+        return
     assert ended == removal.FAILED, text(got)
     assert "FAILED" in text(got) and part in text(got)
     with store.open_acts(url) as s:
         lines = [w for w in installation_lines(s) if " failed" in w]
         assert lines and part in lines[-1], installation_lines(s)[-3:]
-        assert any(w in lines[-1] for w in ("changed", "removed by this run", "no file was made",
-                                            "the export's file and its manifest are removed"))
+    holds, holds_not = _changed(step, sqlite)
+    for words_ in holds:
+        assert words_ in lines[-1], (words_, lines[-1])
+    for words_ in holds_not:
+        assert words_ not in lines[-1], (words_, lines[-1])
     if act == "export":
-        assert not os.path.exists(str(out / "a.db")) and not os.path.exists(str(out / "a.db") + removal.MANIFEST_END)
+        assert not os.path.exists(target) and not os.path.exists(target + removal.MANIFEST_END)
 
 
 def test_customer_key_reaches_the_real_one_administrator_rule_and_refuses_with_nothing_changed(url, clock, provider,

@@ -62,7 +62,7 @@ def test_a_late_read_on_a_database_server_is_ended_by_its_statement_s_deadline(u
     store's own connection, counted as running late."""
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
-        own = s._store_of(a)
+        own = fx.store_of(s, a)
         sqlite = store.kind(url) == "sqlite"
 
         def read(tenant):
@@ -185,11 +185,11 @@ def test_sealed_fields_with_no_key_or_not_opened_by_it_are_key_findings_at_a_sta
         for t in (a, b):
             admin(s, t, "admin")
         sealed = other.encrypt(json.dumps([[a, "admin"], "x"]).encode("utf-8")).decode("ascii")
-        with s._store_of(a)._engine.begin() as c:   # a field sealed by another key, and no key of its own
+        with fx.store_of(s, a)._engine.begin() as c:   # a field sealed by another key, and no key of its own
             c.execute(store.update(store.ACCOUNTS).values(factor_key=sealed))
         console = web.app(s, factor_key=factor, keys=str(keys)).console
         console.seal_as([b, "x"], "beta")   # b's key made
-        with s._store_of(b)._engine.begin() as c:   # a field its own key does not open
+        with fx.store_of(s, b)._engine.begin() as c:   # a field its own key does not open
             c.execute(store.update(store.ACCOUNTS).values(factor_key=sealed))
     with store.open(url) as s:
         console = web.app(s, factor_key=factor, keys=str(keys)).console
@@ -200,7 +200,7 @@ def test_sealed_fields_with_no_key_or_not_opened_by_it_are_key_findings_at_a_sta
             console.seal_as([a, "x"], "anew")
         assert not (keys / (a + web.KEY_SUFFIX)).exists()   # no key made for it
         for t in (a, b):
-            with s._store_of(t)._engine.begin() as c:
+            with fx.store_of(s, t)._engine.begin() as c:
                 c.execute(store.update(store.ACCOUNTS).values(factor_key=None))
     with store.open(url) as s:   # C-7: mended while stopped - ended at the next start, read from the directory
         web.app(s, factor_key=factor, keys=str(keys))
@@ -257,7 +257,7 @@ def test_a_two_factor_account_is_still_asked_its_factor_while_its_key_is_in_trou
         admin(s, a, "alpha-admin")
         console = web.app(s, factor_key=factor, keys=str(keys)).console
         sealed = console.seal_as([a, "alpha-admin"], "JBSWY3DPEHPK3PXP")
-        with s._store_of(a)._engine.begin() as c:
+        with fx.store_of(s, a)._engine.begin() as c:
             c.execute(store.update(store.ACCOUNTS).values(factor_key=sealed))
     os.unlink(str(keys / (a + web.KEY_SUFFIX)))
     with store.open(url) as s:
@@ -279,9 +279,9 @@ def test_a_store_really_stopped_under_an_engine_kept_open_is_busy_then_not_serve
     try:
         timer = api.Timer(s, web.app(s).console)
         own_url = fx.store_url(s, a)
-        assert s._store_of(a) is s._store_of(a)   # its engine kept open
+        assert fx.store_of(s, a) is fx.store_of(s, a)   # its engine kept open
         stopped = fx.stopped(own_url, url)
-        s._store_of(a)._engine.dispose()   # its idle connections ended with it (on SQLite, the pool's own); kept open
+        fx.store_of(s, a)._engine.dispose()   # its idle connections ended with it (on SQLite, the pool's own); kept open
         try:
             with pytest.raises(store.Busy):
                 s.endpoints(a)

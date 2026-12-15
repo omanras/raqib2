@@ -24,7 +24,7 @@ def url(request, tmp_path):
 
 def held_busy(s, tenant):
     """The customer's ten connections held: every call of it waits its two seconds and is answered busy."""
-    own = s._store_of(tenant)
+    own = fx.store_of(s, tenant)
     for _ in range(store.POOL_MOST):
         assert own._own.acquire(timeout=1)
     return own
@@ -162,8 +162,8 @@ def test_a_connection_failing_under_an_engine_kept_open_is_busy_then_not_served_
         application = web.app(s)
         timer = api.Timer(s, application.console)
         timer.tick()
-        own = s._store_of(a)   # its engine kept open
-        assert s._store_of(a) is own
+        own = fx.store_of(s, a)   # its engine kept open
+        assert fx.store_of(s, a) is own
 
         def down(*args, **kwargs):
             raise store.OperationalError("connect", {}, Exception("the database is stopped (made up)"))

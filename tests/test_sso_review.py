@@ -9,6 +9,7 @@ import types
 import urllib.parse
 
 import pytest
+import server_fixtures as fx
 import sso_stand as stand
 from raqib2 import cli
 from raqib2.server import sso, store, web, words
@@ -95,7 +96,7 @@ def test_a_right_password_refused_while_on_writes_what_a_wrong_one_writes_and_no
             if isinstance(method, types.FunctionType) and not name.startswith("__"):
                 monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: every.append(_n) or _m(
                     self, *a, **k))
-    engines = [(s._directory._engine, "directory"), (s._store_of(tenant)._engine, "store")]
+    engines = [(s._directory._engine, "directory"), (fx.store_of(s, tenant)._engine, "store")]
     heard = [(engine, lambda conn, cursor, statement, params, context, many, _r=role: said.append((_r, statement)))
              for engine, role in engines]
     for engine, fn in heard:

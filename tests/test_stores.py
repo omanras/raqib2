@@ -60,7 +60,7 @@ def test_a_customer_s_store_refuses_every_call_of_another_tenant_every_public_me
     with store.open(url) as s:
         a, b = tenant_of(s, "Alpha organisation"), tenant_of(s, "Beta organisation")
         s.record_add(a, "alpha-admin", "alpha act", AT)
-        own, before = s._store_of(a), s.record(a)
+        own, before = fx.store_of(s, a), s.record(a)
         for name in store.TENANT_FIRST:
             with pytest.raises(store.Elsewhere, match="another organisation"):
                 getattr(own, name)(b)
@@ -170,7 +170,7 @@ def test_a_customer_s_fields_are_sealed_by_its_own_key_in_the_installation_s_key
 def test_every_sqlite_connection_keeps_its_temporary_tables_and_sorts_in_memory(tmp_path):
     with store.open(fx.sqlite_url(tmp_path)) as s:
         tenant = tenant_of(s, "Alpha organisation")
-        for engine in (s._directory._engine, s._store_of(tenant)._engine):
+        for engine in (s._directory._engine, fx.store_of(s, tenant)._engine):
             with engine.connect() as c:
                 assert c.exec_driver_sql("PRAGMA temp_store").scalar() == 2   # 2: MEMORY
     assert store.PRAGMAS == {"sqlite": ("PRAGMA temp_store = MEMORY",)}
@@ -640,7 +640,7 @@ def test_busy_is_answered_busy_by_the_api_the_pages_and_the_reading_api_with_no_
     application = web.app(s)
     try:
         c = TestClient(application, base_url="http://console.example", follow_redirects=False)
-        own = s._store_of(a["tenant"])
+        own = fx.store_of(s, a["tenant"])
         for _ in range(store.POOL_MOST):
             assert own._own.acquire(timeout=1)
         caplog.clear()

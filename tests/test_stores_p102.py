@@ -293,7 +293,7 @@ def test_continue_reads_the_same_at_the_engine_for_a_customer_named_and_one_name
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
         c = TestClient(web.app(s), base_url="http://console.example", follow_redirects=False)
-        own, nobody = s._store_of(a)._engine, s._nobody_store()._engine
+        own, nobody = fx.store_of(s, a)._engine, s._nobody_store()._engine
         said = []
 
         def heard(role):

@@ -964,7 +964,7 @@ def test_the_aside_finding_is_written_in_the_write_that_moves_the_marks_and_neve
         total = sent_total(s, tenant)
         stand = Stand(refused, SUCCESS, *[refused] * total)   # the first alone taken (ADR-0019 A-3)
         sender = outputs(s, stand, {(tenant, fx.SEALED_KEY): TOKEN})
-        own = s._store_of(tenant)   # ADR-0023: the customer's own store
+        own = fx.store_of(s, tenant)   # ADR-0023: the customer's own store
         real = own._finding
 
         def no_aside(c, tenant_, kind, *args, **kwargs):

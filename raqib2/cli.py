@@ -263,7 +263,8 @@ def parser():
         if name == "store-destroy":   # ADR-0023 F-3, F-5
             act.add_argument("--key-lost", action="store_true",
                              help="its key is truly lost: destroy without it (the key is not deleted, and a copy of it "
-                                  "still opens its sealed fields in every backup)")
+                                  "still opens its sealed fields in every backup); it asks for --keys, the folder the "
+                                  "key was looked for in")
             act.add_argument("--console-stopped", action="store_true",
                              help="your word that no console of the installation runs, where none has written that it "
                                   "let go of the store")

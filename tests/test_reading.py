@@ -125,7 +125,7 @@ def tables_held(s):
     """Every row of every table of the store, as held."""
     held = {}   # ADR-0023: the directory's, then each customer's own store's
     for one, tables in [(s._directory, store.directory_metadata.sorted_tables)] + [
-            (s._store_of(t), store.metadata.sorted_tables) for t in s.provider_tenants()]:
+            (fx.store_of(s, t), store.metadata.sorted_tables) for t in s.provider_tenants()]:
         with one._read() as c:
             for t in tables:
                 held.setdefault(t.name, []).extend(repr(tuple(r)) for r in c.execute(store.select(t)))
