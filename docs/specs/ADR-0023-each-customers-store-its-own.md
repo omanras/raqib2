@@ -771,3 +771,39 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   in tests/ alone, after P10.3b and before the measures: A-14's rest over the pages' own routes and A-21's seven
   weak tests. P10 is in six tasks: P10.1, P10.2 (with b and c), P10.3 (with b), P10.3c, P10.4. The next reviewer
   reads P10.3b and P10.3c as one, the six musts first.
+
+## Amendment G (the Table, 2026-12-15) - P10.3b landed; P10.3c opened (C-15 and three tests)
+
+- G-0 (landed). P10.3b landed as 8a56a17: F-1 to F-10, and F-11 but for three tests; the gate green both ways,
+  by the builder's word 1756 on SQLite and 2139 with PostgreSQL. Not reviewed yet: the next reviewer reads it
+  with P10.3c, the six musts first (F-12). GitHub's run waits (ADR-0015 D-0). NOT measured: a real agent across
+  a detach and an attach; a whole database server stopped; the acts' time and cost.
+- G-1 (the builder's questions 1, 2, 4, 5, 6, 7). Confirmed as built. The folder's tie of F-2 holds wherever
+  `--keys` is given, on SQLite too. The key's command ties the folder by another customer's key where its own is
+  the one missing. An act that fails after its `begun` lines ends 1, though the lines alone were written. The
+  export empties the spare codes' digests with the password verifiers. A detached store moved by `upgrade-store
+  --detached` has the installation's line before the move and its own record's line after, since an older store
+  is not opened to be written; the words say so. T-1's race of a few milliseconds at the deadline stays and is
+  said.
+- G-2 (question 3; the let-go mark). Left as built for now and given to the reviewer: the mark is kept in the
+  detached row's reason field and not in a column of its own. The reviewer judges whether any other road can
+  write or wipe that field, and so make destroy go on without a console having let go; if one can, the mark gets
+  its own column and the directory its next form.
+- G-3 (what P10.3b left). The three tests of F-11 not written (the key's command clearing an output's token and
+  a client secret; the collection road and the single sign-on's start for a detached customer) are in P10.3c.
+  The sign-in counts kept under names that were never the customer's accounts stay until their nine hundred
+  seconds end: they are kept by a digest of the name typed and cannot be found; README says so.
+- G-4 (P10.3c). In tests/ alone. C-15 whole: A-14's rest (the marker test's remaining texts, filled over the
+  pages' own routes) and A-21's rest (the seven weak tests the P10.1 packet names under G-4), then G-3's three
+  tests. A test that finds a fault in the code does not mend it there: the test stays, marked as expected to
+  fail and strict, the fault named beside it and in the questions file, and the Table rules.
+- G-5 (a fault found by the gate, older than this task). The gate on this opening was red with PostgreSQL: three
+  tests of the split in one whole run, one test of the move in another, none of them when run alone; the one
+  read said that another session was connected to the store. The count of other sessions (A-11) counts every
+  backend the server lists on the database, and the server's own autovacuum worker is one: measured on the rig,
+  a worker was seen on the tests' database within about a minute of tests. So a split, a move or a destroy can
+  be refused on a real server while nobody is connected, in words that ask whether the console is stopped.
+  Ruled: the count leaves out the server's autovacuum workers and nothing else; every other backend counts as
+  before. It is P10.3c's first item, the one change outside tests/ there. NOT measured: a worker caught at the
+  refusal itself; a session of an earlier test still ending is not ruled out as a second cause, and if the gate
+  is red by these words after the mend it is read before anything else lands.

@@ -1,26 +1,25 @@
-# HANDOFF - P10.3b  (the review's rulings on P10.3: ADR-0023 Amendment F; 2026-12-15)
+# HANDOFF - P10.3c  (C-15 and the tests left: ADR-0023 Amendments A, C, F, G; 2026-12-15)
 
-Task: build Amendment F's rulings on commit e3f11ee. Read docs/review/2026-12-15-P10.3.md and Amendment F
-whole before any code. The six musts first, in their order.
+Task: write the tests four tasks carried and did not write. Tests alone, but for G-5's one function.
+Read first: ADR-0023 Amendment A's A-14 and A-21, Amendment C's C-15, Amendment G; and in
+docs/review/2026-12-14-P10.1.md the finding G-4 (the seven weak tests, each named there).
 
 Scope:
-  raqib2/  tests/  README.md  packaging/linux/uninstall.sh  docs/review/2026-12-15-P10.3b-questions.md
+  tests/  raqib2/server/store.py (the function `others` alone)  docs/review/2026-12-15-P10.3c-questions.md
 
-What is asked (in this order; each with a test that is red before it):
-  1. F-1: an act opens the directory and its one customer's store, no other; two customers, addresses counted.
-  2. F-2: on a database server `--keys` is tied to the installation by a key the directory names.
-  3. F-3: destroy refused where the kept key's file is not in the folder; `--key-lost` and its words.
-  4. F-4: `begun`, then a closing line (done, or the step that failed); ending 2 only where nothing changed.
-  5. F-5: refusal by the row's state on every road; the console's let-go mark; destroy waits for the mark
-     or `--console-stopped`, and for no other session on the database; the sixty seconds taken away.
-  6. F-6: destroyed rows out of paging, the report's count and the plain count; listed apart.
-  7. F-7: the shoulds S-1 to S-5 and S-7 to S-9.
-  8. F-8: the export carries no verifier, credential digest or token digest, has its mark, is never served.
-  9. F-9: README true on a detached customer's agents; sign-in counts removed at destroy; `stores --check`
-     and a detached customer's findings; `upgrade-store --detached SUFFIX`.
- 10. F-10: T-1 to T-5 on the earlier fixes. 11. F-11: the tests the packet names as missing or weak.
-Not here: C-15 (task P10.3c), the measures (P10.4).
+What is asked (in this order):
+  0. G-5: `others` leaves out the server's autovacuum workers and nothing else; a test holding that as
+     far as it can be held with no worker at hand, and saying what it does not hold.
+  1. A-21's rest: each of G-4's seven weak tests mended so that it is red when the claim it names is
+     broken. For each, say in the questions file how you saw it red (the line you changed and put back).
+  2. A-14's rest: the marker test's remaining texts, each filled over the page's own route (a request to
+     the page, not a call into the store), and read back in no other customer's page, export or record.
+  3. Amendment G's G-3: a test of `customer-key --clear` emptying an output's token and a client secret;
+     tests of the collection road and of the single sign-on's start for a detached customer, each
+     answered as a customer no directory names.
+A test that finds a fault in the code does not mend it: keep the test, mark it expected to fail and
+  strict, name the fault beside it and in the questions file. Never weaken a test to make it pass.
 Rules: no real address, host or user name; no path of this machine in a tracked file; no exploit code or
   attack steps; stop only programs you started, by their id, never by name. What you cannot finish is
-  named in your questions file as not built, never left half-made in the code. One gate at a time.
-End: ONE commit `landed: P10.3b ...` or `STOP: P10.3b ...` behind tools/gate.sh green both ways; not pushed.
+  named in your questions file as not built. One gate at a time; never a second while one runs.
+End: ONE commit `landed: P10.3c ...` or `STOP: P10.3c ...` behind tools/gate.sh green both ways; not pushed.
