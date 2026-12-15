@@ -642,3 +642,48 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   finding; is any road of sign-in left that answers a store's state apart; is a connection's fault at any call
   counted), then C-8's refusal before anything is made, then the two tests changed to pass (test_reading's 503
   and test_sso_review's count) - whether each change follows a ruling or hides a fault.
+
+## Amendment E (the Table, 2026-12-15) - P10.2c landed; P10.3 opened; the measures are P10.4
+
+- E-0 (landed). P10.2c landed as daba0f3: C-5, C-6, C-10, C-11, C-12, C-14's Q-2 and Q-4, C-7 for every kind,
+  C-13's three tests, D-5 and D-6. The gate was green both ways, by the builder's word 1714 on SQLite and 2066
+  with PostgreSQL. C-15 (A-14's rest, A-21's rest) was not built and is in P10.3, none dropped. GitHub's run
+  waits (ADR-0015 D-0). D-6 is measured on the rig's PostgreSQL for one database closed and its sessions ended;
+  a whole server stopped is NOT measured.
+- E-1 (question 1). Confirmed. A page asked while a read of the same kind for that customer runs says that a
+  read of it runs already; it does not wait for it and is not given its answer. One read's answer is one
+  asker's: the reading's record is made for who asked.
+- E-2 (question 2). Confirmed, with its way out. A customer whose fields were sealed by the factor key while the
+  console ran without a key folder stays a key finding (sealed no key) once the folder is given; no key is
+  guessed and nothing is resealed at a start. The command of E-5 is its way out: with the old factor key given
+  it reseals, without it the fields are cleared.
+- E-3 (question 3). Confirmed. `raqib2 server stores --check` ends other than 0 while a finding of the
+  installation is open: a check that ended 0 over an open finding would be a silence. README names each ending.
+- E-4 (question 4). Confirmed. A code withdrawn after the account's making and before the voiding changes
+  nothing: the account stands, the take answers as made, and the record holds both lines in their order.
+- E-5 (the key's command; C-14 Q-1). `raqib2 server customer-key --organisation SUFFIX`, at the machine, as the
+  directory's owner, for a customer with an open key finding. Two ways. `--reseal-from FILE` (a key that opens
+  the fields - the old factor key, or the customer's key brought back from a copy): a new key is made only where
+  none is held, each sealed field is opened by the given key and sealed by the customer's, compared as the split
+  compares, and it refuses before anything is written where the given key opens none. `--clear --cannot-be-
+  undone`: a new key is made and every field it cannot open is set empty, by kind and count said before and
+  after - second factors are enrolled again, the output's token and the client secret given again; an account is
+  never left signed in by it. Each way writes its line in the installation's record and the customer's, and ends
+  the finding only when a read at the end finds no field unopened. The key's file is never printed and never
+  read from a page.
+- E-6 (P10.3's size; under D-17). P10.3 builds decision 7 (detach, attach, destroy), decision 8 (the export and
+  its manifest), E-5, README's words, the installer's and uninstaller's words on customers detached or destroyed
+  and on what stays on the disk, and C-15's rest. Amendment B's B-5 (a) to (i) governs the words and the record
+  of each act. The measures of decision "For the builder" item 7 are a task of their own, P10.4, after P10.3's
+  review: they are hours of running, not of building, and a builder that runs short would leave them half said.
+  P10 is in five tasks.
+- E-7 (the acts' rules, gathered). Each of the four acts is refused unless run as the directory's owner; writes
+  its line in the installation's record and in the customer's own before the store leaves or changes; and says
+  on the terminal what it did and what it did not. Detach: sign-in, ingest and the API get the one refusal
+  (C-3), the store is left as it is, the timer's passes skip it without a finding. Attach: only of a detached
+  customer whose store and key answer the directory's identifiers; else refused in words. Destroy: only of a
+  detached customer, with `--cannot-be-undone`; words say deleted, not sanitised (B-5 a, b, c), and its record's
+  line holds B-5 (d)'s fields. Export: the store opened read-only, a file never written over, the manifest of
+  B-5 (f) on the terminal and beside the file; for a detached SQLite customer the store file's digest before and
+  after equal, else refused and the export's file removed. No act opens a network connection other than to the
+  customer's own database.
