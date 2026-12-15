@@ -673,8 +673,8 @@ key's file missing, unreadable (its mode, owner or bytes) or of another identifi
 customer's sealed fields read as not set, nothing of them can be set, its pages say the key is missing (never a
 fault page), and a finding of the installation with an alarm is opened for each customer at the console's start
 and at its use. Put back from the backup of the key folder, the key reads well again and the finding ends - at
-the next start too, read from the directory (C-7). A customer whose key is lost seals nothing until a command at
-the machine makes it anew (P10.3, C-14 Q-1). At each start every customer's sealed fields are read (C-14): where
+the next start too, read from the directory (C-7). A customer whose key is lost seals nothing until `raqib2 server
+customer-key` mends it at the machine (P10.3, E-5, below). At each start every customer's sealed fields are read (C-14): where
 it holds sealed fields and no key of its own, or fields its key does not open, that is a key finding for it -
 its fields counted by kind (a second factor's secret, an output's token, a single sign-on's client secret:
 numbers and kinds alone, D-5) - and no key is made for a customer that holds sealed fields; mended while the
@@ -806,8 +806,81 @@ and deleted blocks of a partition; a backup made of the whole state folder; the 
 writes the policy's document in a folder of the system's temporary folder for its run and removes it after - a
 folder that is one for every customer (a debt of A-19, carried: not in P10.2's list); the cost of `temp_store`
 in memory for the reports' large sorts. SQLite's own temporary files cannot be seen once made (they are unlinked
-at their opening): the pragma, read on every engine the code makes, is their proof (A-14). No published standard
-(ISO/IEC 27017, 27018, 27037, 27040; NIST SP 800-86, 800-88) is claimed or quoted: none was read for this task.
+at their opening): the pragma, read on every engine the code makes, is their proof (A-14). Two published texts are named in
+this README for the meaning of their terms alone - NIST SP 800-88 Rev. 2 (media sanitisation) and NIST SP 800-86
+(forensic techniques), read by the Table through a reader's summary of their sections (ADR-0023 B-5) - neither is
+quoted, and conformance to neither, nor to any standard, is claimed. ISO/IEC 27017, 27018, 27037 and 27040 are
+sold and were not read.
+
+**Removing a customer, its export, its key** (decisions 7 and 8, B-5, E-5, E-7; P10.3). Each is a command at the
+machine, never a page's act; each is refused unless run as the directory's owner (on SQLite the owner of the
+directory's file; on a database server the owner of the key folder given by `--keys`, the service's user); each
+writes a line in the installation's record (who at the machine, which customer by its suffix and id, which act,
+when) and a line in the customer's own record before its store leaves or changes; each says on the terminal
+what it did and what it did not, naming no other customer. None stops a program or blocks anything but the
+answers the console gives that customer. They end 0 done, 1 failed (said), 2 refused (nothing changed).
+
+- **Detached** (`raqib2 server store-detach --organisation SUFFIX`): the customer's sign-in, its endpoints' lines
+  and its reading API get the one refusal - the answer a customer no directory names gets, not `busy`, so its
+  agents are told their credential is not known; operators entered in it leave first, each its line in its record;
+  its row is kept as detached (with the time), its store left as it is, where it is, and its key kept. The
+  timer's passes skip it without a finding; the master page and the provider's report say "detached since ..."
+  and offer no act on it (an act posted for it is refused in words). A console that runs lets go of its store at
+  its timer's next pass (within 30 seconds): until then it still serves it. Detached does NOT mean moved, copied,
+  deleted or handed over. `raqib2 server store-attach` serves it again, only where its store opens as that
+  customer's own store of this form and its key (where the directory keeps its identifier) reads well under that
+  identifier; refused in words otherwise. `upgrade-store` moves a detached store with the others (so that it can
+  be attached by this number); `db copy` refuses an installation that holds a detached customer.
+- **Handed over** (`raqib2 server store-export --organisation SUFFIX --to sqlite:///FILE`, then `store-detach`):
+  the customer's store copied by the split's walk into a new SQLite file, whatever its own kind - every row as it
+  is held, its record's line of the export among them - compared as a copy is (the small tables whole, the large
+  ones by count, each run's head worked out again, the record's own check), its mark taken off, 0600. It is a
+  logical copy in NIST SP 800-86's sense, not an image: the rows that are, not rows deleted, free pages or slack;
+  an image of the partition is the administrator's act, with tools and a write blocker of their own - the product
+  is no write blocker. The store is opened for reading alone (SQLite read-only, a database server's session
+  read-only) and read in one read held from the start to the end (a writer waits). It is never written over a
+  file. Its manifest (`FILE.manifest.json`, 0600) is said on the terminal and written beside the file: the file's
+  SHA-256 (the 2006 text names SHA-1 and MD5; SHA-256 is taken as the stronger), the product and its version, the
+  store's form, the time (UTC), who at the machine, the count of rows of each table, and the head of the record,
+  of the findings and of each run; the manifest's own SHA-256 is said too, to be sent by another road. For a
+  detached customer on SQLite the store's own file's SHA-256 is taken before the export and after it, both in the
+  manifest, and the export is refused - its file removed - where they differ; for a store being served, or on a
+  database server, the export is one read and the source's digest is not said. Second-factor keys, the output's
+  token and the client secret stay sealed and are void outside the installation; the customer's key is not
+  handed over; sessions are not carried. The file carries the time of its own making; each line's time lies in
+  its row and is carried as it is. What becomes of the file after is its holder's own record. Handed over does
+  NOT mean removed: the store stays until it is destroyed.
+- **Destroyed** (`raqib2 server store-destroy --organisation SUFFIX --cannot-be-undone`): only of a customer
+  detached a minute before at least (a console that runs has let go of it): its store deleted (on SQLite its file
+  and its folder; on a database server its tables dropped - the database itself, or its cluster, is dropped at the
+  machine, for the console's role holds no right to drop a database, ruled B), its key's file deleted (where the
+  directory keeps its identifier `--keys` is required), its first administrators' codes, its owed lines and its
+  key's identifier removed from the directory, its open findings of the installation ended, and its row kept as
+  destroyed with the day alone (its name and suffix free again). The record's line holds who at the machine, when
+  (UTC), its suffix and id, its store's kind, what was removed, the method, and the product's version. Destroyed
+  means **deleted, not sanitised**: none of NIST SP 800-88's three acts (clear, purge, destroy) is made - a file
+  removed leaves its blocks on the device, and every backup made before (of its store, of the key folder, of the
+  whole state) still holds it. Its key deleted is not a cryptographic erase of its store: the store's lines lay on
+  the device unsealed, and the key sealed a few fields alone, unreadable only where no copy of the key is left -
+  a backup of the key folder is such a copy. On a partition, a volume or a device of the customer's own (decision
+  3) the machine's administrator can sanitise the whole of it and touch no other customer; the sanitising, its
+  verification and its certificate are the administrator's, under the organisation's own programme. The product
+  issues no certificate of sanitisation.
+- **The key's command** (`raqib2 server customer-key --organisation SUFFIX --keys DIR`, E-5), for a customer with
+  an open key finding: `--reseal-from FILE` (a key that opens its fields - the old factor key, or its own key
+  brought back from a copy) opens each field its key does not and seals it under the customer's own key, a new key
+  made only where no key file is held (its identifier kept in place of the one before), compared opened; it
+  refuses before anything is written where the key given opens none. `--clear --cannot-be-undone` sets empty
+  every field its key cannot open, counted by kind before and after: second factors are taken away whole and
+  enrolled again (every session of such an account ended - none is left signed in by it), the output's token and
+  the client secret are given again on their pages; where no key file is held a new one is made. It never deletes
+  nor writes over a key file that is there and is not the one the directory names: that file is put back or moved
+  aside at the machine first. Each way ends the finding only where a read at the end finds no field unopened. The
+  key's file is never printed and never read from a page. Clearing that would leave single sign-on with no
+  break-glass administrator is refused (sso-off first).
+
+How long lines are kept is still not ruled (ADR-0016 decision 8, B-5 i). NOT measured here: the acts' times and
+costs (P10.4); a destroyed customer's blocks on a real device; a detach while a console on another machine runs.
 
 ## A case and its export with a manifest (ADR-0017, P5.2)
 

@@ -1051,6 +1051,11 @@ class Timer:
         except Exception as exc:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # decision 7: a customer detached or destroyed at the machine let go; one attached again taken
+            self.store.removed_let_go()
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # A-2, A-3: stores looked at again; every change into "not served" or out of it said
             self.store.recheck(run=self.apart_run)   # C-5: each customer apart, by the timer's deadline
             if self.console is not None:

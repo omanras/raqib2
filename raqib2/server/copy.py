@@ -58,6 +58,14 @@ def copy(source_url, target_url, say=print, batch=store.BATCH, untested=False, p
         say("copy: REFUSED: the source: %s" % exc)
         return REFUSED
     try:
+        removed = source.removed() if hasattr(source, "removed") else {}
+        if store.DETACHED in removed.values():   # ADR-0023 decision 7: a detached store is not read through the router
+            say("copy: REFUSED: %d customers are detached: each is attached again, or exported and destroyed, before "
+                "a copy (nothing of one is carried half); nothing was written" % sum(
+                    1 for v in removed.values() if v == store.DETACHED))
+            return REFUSED
+        if removed:
+            say("copy: %d customers destroyed: their rows, the day alone, are not carried" % len(removed))
         try:
             target = store.open_empty(target_url, made=(lambda tenant, suffix: (places or {}).get(suffix)) if places
                                       else None)

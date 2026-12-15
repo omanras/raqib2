@@ -256,6 +256,9 @@ STORES_FOLDER = "stores"   # decision 1: on SQLite, each customer's store in sto
 #                            (beside a directory of another file's name than STORE_FILE, in <its name>.stores/)
 STORE_FILE = "raqib2.db"   # and its one file there
 SERVING, BEING_MADE = "serving", "being made"   # decision 2: a customer's state in the directory (others: P10.2)
+DETACHED, DESTROYED = "detached", "destroyed"   # decision 7: set by the acts at the machine alone (store-detach,
+#                                               store-destroy); the row's why holds the detach's time, or the day
+REMOVED = (DETACHED, DESTROYED)   # decision 7: a customer the console answers as one the directory does not name
 CUSTOMER_STATES = (SERVING, BEING_MADE, "not served")   # A-3: the state kept, with its reason (why)
 NOT_SERVED = "not served"   # decision 4, E: a customer whose store is missing, older, marked or unreadable (in memory)
 POOL, POOL_MORE, POOL_WAIT = 2, 8, 2   # decision 5, Amendment A-2, A-4: a customer's engine on SQLite keeps 2 and opens 8
@@ -1748,6 +1751,28 @@ def open_single(url):
                                  "stopped?); nothing was read or changed")
             return _schema(engine, make=False)
         version = _guard(work)
+        connection, pid = _guard(lambda: _read_held(engine))
+    except BaseException:
+        engine.dispose()
+        raise
+    return Held(engine, version, connection, pid)
+
+
+def open_customer_held(url, tenant):
+    """ADR-0023 decision 8, B-5 (e), the export's: one customer's store opened for reading alone (Held) - on SQLite the
+    file read-only by the driver (refused where a journal lies beside it: not still), on a database server a read-only
+    session - and one read of it held from the export's start to its end, so that the rows read are one state."""
+    _held_file(url)
+    parsed = _url(url)
+    if parsed.get_backend_name() == "sqlite":
+        path = os.path.abspath(parsed.database)
+        if any(os.path.lexists(path + end) for end in ("-journal", "-wal")):
+            raise StoreError("a journal lies beside the customer's store: a write is in hand; nothing was read")
+        engine = _engine("sqlite:///file:%s?mode=ro&uri=true" % path)
+    else:
+        engine = _engine(url, read_only=True)
+    try:
+        version = _guard(lambda: _customer_form(engine, tenant))
         connection, pid = _guard(lambda: _read_held(engine))
     except BaseException:
         engine.dispose()
@@ -8167,6 +8192,90 @@ class Store:
             return {(row.endpoint_key, row.run_key): {"held": row.digest, "worked": event.digest(bytes(row.line))}
                     for row in c.execute(query)}
 
+    @_guarded
+    def chain_heads(self, tenant):
+        """ADR-0023 B-5 (f), the export's manifest: the head of the administrators' record and of the server's findings
+        - {"record": {seq, digest} or None, "findings": ...} - each run's head being copy_heads()'s."""
+        _tenant(tenant)
+        out = {}
+        with self._read() as c:
+            for name, t in (("record", RECORD), ("findings", FINDINGS)):
+                row = c.execute(select(t.c.seq, t.c.digest).where(t.c.tenant == tenant).order_by(t.c.seq.desc())
+                                .limit(1)).first()
+                out[name] = {"seq": row.seq, "digest": row.digest} if row is not None else None
+        return out
+
+    @_guarded
+    def sealed_fields(self, tenant):
+        """ADR-0023 E-5: every sealed field the tenant holds, as it is held - [{kind (f, o, s), table, key, field,
+        value}] - an account's second factor's key and its key waiting (key: the account's), its output's token, its
+        single sign-on's client secret. Never opened here."""
+        _tenant(tenant)
+        out = []
+        with self._read() as c:
+            for row in c.execute(select(ACCOUNTS.c.key, ACCOUNTS.c.factor_key, ACCOUNTS.c.factor_pending).where(
+                    ACCOUNTS.c.tenant == tenant).order_by(ACCOUNTS.c.key).limit(BATCH_MOST)):
+                for field in ("factor_key", "factor_pending"):
+                    if getattr(row, field):
+                        out.append({"kind": "f", "table": "accounts", "key": row.key, "field": field,
+                                    "value": getattr(row, field)})
+            for kind, name, t, field in (("o", "outputs", OUTPUTS, "token"), ("s", "sso", SSO, "secret")):
+                value = c.execute(select(t.c[field]).where(t.c.tenant == tenant)).scalar()
+                if value:
+                    out.append({"kind": kind, "table": name, "key": None, "field": field, "value": value})
+        return out
+
+    @_written
+    def sealed_put(self, tenant, changes, at, entry):
+        """ADR-0023 E-5, at the machine alone (`raqib2 server customer-key`): sealed fields changed in one write with the
+        act's line - each change {table, key, field, old, new}, taken only where the field holds old still (else
+        Conflict: nothing written). new None clears it: an account's second factor taken away whole (enrolled again)
+        and every session of that account ended, so that none is left signed in by it; a key waiting cleared; the
+        output's token and the client secret set empty (given again). Never leaves single sign-on with no break-glass
+        administrator (BreakGlass: nothing written). Returns how many fields changed."""
+        _tenant(tenant), _time(at, "at")
+        who, what = _entry(entry)
+        tables = {"accounts": ACCOUNTS, "outputs": OUTPUTS, "sso": SSO}
+        changes = list(changes)
+        for change in changes:
+            if (not isinstance(change, dict) or change.get("table") not in tables or change.get("field") not in (
+                    "factor_key", "factor_pending", "token", "secret") or not change.get("old")):
+                raise StoreError("a change of a sealed field: {table, key, field, old, new}; nothing was written")
+        conflict = Conflict("a sealed field changed since it was read; nothing was written - run the command again")
+        with self._write() as c:
+            self._lock(c, tenant)
+            cleared, done = set(), 0
+            for change in sorted(changes, key=lambda ch: (ch["table"], str(ch["key"]), ch["field"] != "factor_key")):
+                t, field, old, new = tables[change["table"]], change["field"], change["old"], change["new"]
+                where = [t.c.tenant == tenant, t.c[field] == old]
+                if t is ACCOUNTS:
+                    where.append(ACCOUNTS.c.key == change["key"])
+                    if change["key"] in cleared:   # its whole factor taken away already, its key waiting with it
+                        done += 1
+                        continue
+                if new is None and t is ACCOUNTS and field == "factor_key":
+                    if c.execute(select(ACCOUNTS.c.key).where(*where)).first() is None:
+                        raise conflict
+                    _factor_off(c, ACCOUNTS, and_(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == change["key"]))
+                    self._glass_taken(c, tenant, change["key"])   # ADR-0022 A-2: the mark goes with the factor
+                    c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant,
+                                                     SESSIONS.c.account_key == change["key"]))
+                    cleared.add(change["key"])
+                    done += 1
+                    continue
+                values = {field: new if new is not None else (None if t is ACCOUNTS else "")}
+                if new is None and field == "factor_pending":
+                    values["factor_pending_at"] = None
+                if c.execute(update(t).where(*where).values(**values)).rowcount != 1:
+                    raise conflict
+                done += 1
+            if cleared:
+                c.execute(delete(SSO_FRESH).where(SSO_FRESH.c.tenant == tenant, SSO_FRESH.c.session.not_in(
+                    select(SESSIONS.c.digest).where(SESSIONS.c.tenant == tenant))))
+                self._break_glass_held(c, tenant)   # ADR-0022 decision 11, in the same write
+            self._record_entry(c, tenant, who, what, at)
+        return done
+
     @_written
     def copy_put(self, tenant, table, rows, whole=False):
         """The copy's: put the tenant's rows of one table as they were held elsewhere (a copy's target only):
@@ -8600,8 +8709,9 @@ class Directory(Store):
             text = _text(search, NAME, "search").lower()
             where.append(or_(func.lower(CUSTOMERS.c.name).contains(text, autoescape=True),
                              CUSTOMERS.c.suffix.contains(text, autoescape=True)))
-        with self._read() as c:
-            rows = c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.name, CUSTOMERS.c.suffix).where(*where)
+        with self._read() as c:   # decision 7: its state too, so that a page says detached or destroyed, never 0
+            rows = c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.name, CUSTOMERS.c.suffix, CUSTOMERS.c.state,
+                                    CUSTOMERS.c.why).where(*where)
                              .order_by(CUSTOMERS.c.name, CUSTOMERS.c.key).limit(limit))
             return [dict(row._mapping) for row in rows]
 
@@ -8774,8 +8884,9 @@ class Directory(Store):
         if state not in CUSTOMER_STATES:
             raise StoreError("state: one of %s" % ", ".join(CUSTOMER_STATES))
         with self._write() as c:
-            self._lock_installation(c)
-            c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant).values(state=state, why=why))
+            self._lock_installation(c)   # decision 7: never into nor out of detached or destroyed but by the acts
+            c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state.not_in(REMOVED))
+                      .values(state=state, why=why))
 
     @_written
     def finding_open(self, kind, tenant, why, at):
@@ -8840,6 +8951,74 @@ class Directory(Store):
         _tenant(tenant)
         with self._read() as c:
             return c.execute(select(CUSTOMER_KEYS.c.key_id).where(CUSTOMER_KEYS.c.tenant == tenant)).scalar()
+
+    # decision 7: removing a customer - each act a command at the machine (raqib2/server/removal.py)
+
+    @_written
+    def customer_detach(self, tenant, at):
+        """Decision 7: a customer served (or not served) detached - its row kept, its store left where it is; the
+        row's why holds the time of the detach. Returns whether it was."""
+        _tenant(tenant), _time(at, "at")
+        with self._write() as c:
+            self._lock_installation(c)
+            return c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state.in_(
+                (SERVING, NOT_SERVED))).values(state=DETACHED, why=at)).rowcount == 1
+
+    @_written
+    def customer_attach(self, tenant):
+        """Decision 7: a detached customer served again (its store and key judged first, by the act). Returns whether
+        it was."""
+        _tenant(tenant)
+        with self._write() as c:
+            self._lock_installation(c)
+            return c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state == DETACHED)
+                             .values(state=SERVING, why=None, form=VERSION)).rowcount == 1
+
+    @_written
+    def customer_destroyed(self, tenant, at):
+        """Decision 7: a detached customer's row kept as destroyed, with the day and no other data - its name, suffix
+        and store taken away (its name and suffix free again), its codes, its key's identifier and the lines owed to
+        it removed, and its open findings of the installation ended. Returns whether it was."""
+        _tenant(tenant), _time(at, "at")
+        day = at[:10]
+        with self._write() as c:
+            self._lock_installation(c)
+            done = c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state == DETACHED)
+                             .values(state=DESTROYED, why=day, name="", key="-" + tenant, suffix="-" + tenant,
+                                     store="", form=None, made=day + "T00:00:00.000Z")).rowcount
+            if done != 1:
+                return False
+            for table in (FIRST_RUN, CUSTOMER_KEYS, OWED):
+                c.execute(delete(table).where(table.c.tenant == tenant))
+            f = INSTALLATION_FINDINGS
+            c.execute(update(f).where(f.c.tenant == tenant, f.c.ended.is_(None)).values(ended=at, last=at))
+            return True
+
+    @_guarded
+    def sessions_bound(self, tenant, limit=BATCH):
+        """Decision 7: the operators' sessions bound to the customer now - [{digest, operator, role}] - each left before
+        its store is detached."""
+        _tenant(tenant), _limit(limit)
+        s = OPERATOR_SESSIONS
+        with self._read() as c:
+            return [dict(r._mapping) for r in c.execute(select(s.c.digest, s.c.operator, s.c.role).where(
+                s.c.tenant == tenant).order_by(s.c.digest).limit(limit))]
+
+    @_written
+    def customer_key_replace(self, tenant, key_id):
+        """E-5 (`raqib2 server customer-key`, alone): the identifier of a customer's key made anew at the machine, kept
+        in place of the one before. Returns whether the directory names the customer."""
+        _tenant(tenant)
+        if not isinstance(key_id, str) or not re.fullmatch(r"[0-9a-f]{%d}" % KEY_ID, key_id):
+            raise StoreError("key_id: %d hexadecimal digits" % KEY_ID)
+        k = CUSTOMER_KEYS
+        with self._write() as c:
+            self._lock_installation(c)
+            if c.execute(select(CUSTOMERS.c.tenant).where(CUSTOMERS.c.tenant == tenant)).first() is None:
+                return False
+            c.execute(delete(k).where(k.c.tenant == tenant))
+            c.execute(insert(k).values(tenant=tenant, key_id=key_id))
+            return True
 
     @_guarded
     def owed_tenants(self, limit=BATCH):
@@ -9100,6 +9279,8 @@ class Stores:
         while True:   # decision 4, E: each customer's store looked at once at the opening; one not served is said
             rows = directory.customer_rows(after=after, limit=min(BATCH, BATCH_MOST))
             for row in rows:
+                if row["state"] in REMOVED:   # decision 7: answered as a tenant no directory names; no store opened
+                    continue
                 if row["state"] == "not served":   # A-3: the state kept: said again only where it changes
                     self._unserved[row["tenant"]] = row["why"] or "not served"
                     continue
@@ -9210,6 +9391,12 @@ class Stores:
                 while len(self._strangers) > STRANGERS_MOST:
                     self._strangers.popitem(last=False)
             return self._nobody_store()
+        if row["state"] in REMOVED:   # decision 7 (E-7): detached or destroyed - the one refusal, as a tenant named
+            with self._lock:           # by none is answered (A-6: kept as one, no read again until the timer's pass
+                self._strangers[tenant] = self._at   # finds it attached)
+                while len(self._strangers) > STRANGERS_MOST:
+                    self._strangers.popitem(last=False)
+            return self._nobody_store()
         with self._lock:
             self._rows[tenant] = row
         if row["state"] != SERVING:
@@ -9311,6 +9498,10 @@ class Stores:
     def _looked_again(self, tenant):
         """C-5: one customer not served looked at again; whether it is served again."""
         row = self._directory.customer_row(tenant)
+        if row is not None and row["state"] in REMOVED:   # decision 7: detached since - let go, never served again here
+            with self._lock:
+                self._unserved.pop(tenant, None)
+            return False
         if row is None or row["state"] == BEING_MADE:
             return False
         try:
@@ -9325,6 +9516,80 @@ class Stores:
             self._changes.append(("served again", tenant, was))
         self._kept(tenant, own)
         return True
+
+    def removed_let_go(self):
+        """Decision 7, the timer's pass: a customer detached or destroyed at the machine while the console runs is let
+        go - its engine closed, nothing of it kept in memory - and one attached again is no longer answered as one named
+        by none. Returns how many engines were closed."""
+        gone, after = [], None
+        while True:
+            rows = self._directory.customer_rows(after=after, limit=min(BATCH, BATCH_MOST))
+            for row in rows:
+                tenant = row["tenant"]
+                with self._lock:
+                    if row["state"] in REMOVED:
+                        held = self._open.pop(tenant, None)
+                        if held is not None:
+                            gone.append(held)
+                        for kept in (self._used, self._unserved, self._rows, self._unreachable):
+                            kept.pop(tenant, None)
+                        self._changes = [change for change in self._changes if change[1] != tenant]
+                    elif row["state"] == SERVING:
+                        self._strangers.pop(tenant, None)
+            if len(rows) < min(BATCH, BATCH_MOST):
+                break
+            after = rows[-1]["tenant"]
+        for held in gone:
+            held.close()
+        return len(gone)
+
+    def removed(self):
+        """Decision 7: {tenant: its state} of every customer detached or destroyed (the directory alone)."""
+        out, after = {}, None
+        while True:
+            rows = self._directory.customer_rows(after=after, limit=min(BATCH, BATCH_MOST))
+            out.update({r["tenant"]: r["state"] for r in rows if r["state"] in REMOVED})
+            if len(rows) < min(BATCH, BATCH_MOST):
+                return out
+            after = rows[-1]["tenant"]
+
+    def bound_sessions(self, tenant):
+        """Decision 7: the operators' sessions bound to the customer now."""
+        return self._directory.sessions_bound(tenant)
+
+    def detach(self, tenant, at):
+        """Decision 7 (store-detach): the directory's row kept as detached. Returns whether it was."""
+        self._writable()
+        return self._directory.customer_detach(tenant, at)
+
+    def attach(self, tenant):
+        """Decision 7 (store-attach): a detached customer's row serving again. Returns whether it was."""
+        self._writable()
+        return self._directory.customer_attach(tenant)
+
+    def destroyed(self, tenant, at):
+        """Decision 7 (store-destroy): a detached customer's row kept as destroyed, the day alone."""
+        self._writable()
+        return self._directory.customer_destroyed(tenant, at)
+
+    def key_replace(self, tenant, key_id):
+        """E-5: a customer's key made anew at the machine, its identifier kept in place of the one before."""
+        self._writable()
+        return self._directory.customer_key_replace(tenant, key_id)
+
+    def act_row(self, suffix):
+        """Decision 7: the directory's row of the customer of that suffix (any state), or None."""
+        if not isinstance(suffix, str) or not SUFFIX.match(suffix) or suffix == PROVIDER_SUFFIX:
+            return None
+        tenant = self._directory.tenant_signing(suffix)
+        return self._directory.customer_row(tenant) if tenant is not None else None
+
+    def act_store(self, row, read_only=False):
+        """Decision 7: a customer's own store opened for an act at the machine, whatever its state but destroyed - apart
+        from the router's engines (a detached customer's is never kept there). Raises as an opening does."""
+        if row["state"] == DESTROYED:
+            raise StoreError("the customer is destroyed: it has no store")
+        return _customer_open(self.where(row), row["tenant"], read_only=read_only, bound=self._bound)
 
     def _tried_again(self, tenant):
         """C-5: one customer not reached at the last pass, tried again."""
@@ -9420,9 +9685,9 @@ class Stores:
     def provider_tenants(self):
         """The provider's own list of tenants: every customer the directory names, by id."""
         out, after = [], None
-        while True:
+        while True:   # decision 7: a destroyed customer is no customer: its row (the day alone) is walked by none
             rows = self._directory.customer_rows(after=after, limit=min(BATCH, BATCH_MOST))
-            out += [r["tenant"] for r in rows]
+            out += [r["tenant"] for r in rows if r["state"] != DESTROYED]
             if len(rows) < min(BATCH, BATCH_MOST):
                 return out
             after = rows[-1]["tenant"]
@@ -9792,17 +10057,36 @@ def directory_stores(url):
             if _held(engine) != "directory":
                 raise StoreError("the database holds no installation's directory")
             _directory_version(engine)
-            with engine.connect() as c:
+            with engine.connect() as c:   # decision 7: a destroyed customer has no store; a detached one is named
                 return [dict(r._mapping) for r in c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.suffix,
-                                                                   CUSTOMERS.c.store).order_by(CUSTOMERS.c.tenant))]
+                                                                   CUSTOMERS.c.store, CUSTOMERS.c.state)
+                                                            .where(CUSTOMERS.c.state != DESTROYED)
+                                                            .order_by(CUSTOMERS.c.tenant))]
         rows = _guard(work)
     finally:
         engine.dispose()
     parsed = _url(url)
     folder = os.path.dirname(os.path.abspath(parsed.database)) if parsed.get_backend_name() == "sqlite" else None
-    return [{"tenant": r["tenant"], "suffix": r["suffix"],
+    return [{"tenant": r["tenant"], "suffix": r["suffix"], "state": r["state"],
              "url": "sqlite:///" + os.path.join(folder, *r["store"].split("/")) if folder else r["store"]}
             for r in rows]
+
+
+def directory_destroyed(url):
+    """Decision 7: the customers kept as destroyed in the directory at url - [{tenant, day}] - read alone."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                raise StoreError("the database holds no installation's directory")
+            with engine.connect() as c:
+                return [{"tenant": r.tenant, "day": r.why} for r in c.execute(
+                    select(CUSTOMERS.c.tenant, CUSTOMERS.c.why).where(CUSTOMERS.c.state == DESTROYED)
+                    .order_by(CUSTOMERS.c.tenant).limit(BATCH_MOST))]
+        return _guard(work)
+    finally:
+        engine.dispose()
 
 
 def _directory_step_1(c):
@@ -9952,7 +10236,9 @@ def directory_stores_marked(url):
                 raise StoreError("the database holds no installation's directory")
             with engine.connect() as c:
                 return [dict(r._mapping) for r in c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.suffix,
-                                                                   CUSTOMERS.c.store).order_by(CUSTOMERS.c.tenant))]
+                                                                   CUSTOMERS.c.store)
+                                                            .where(CUSTOMERS.c.state != DESTROYED)
+                                                            .order_by(CUSTOMERS.c.tenant))]
         rows = _guard(work)
     finally:
         engine.dispose()
@@ -9983,6 +10269,29 @@ def split_leftover(url):
                     return "store"
             raise StoreError("the database holds what no split marked: it is not touched")
         return _guard(work)
+    finally:
+        engine.dispose()
+
+
+def customer_dropped(url, tenant):
+    """Decision 7, store-destroy on a database server: the tables of one customer's own store dropped (its schema's
+    row naming that tenant alone) - the database itself is dropped at the machine (ruled B). Empty where none is."""
+    _held_file(url)
+    engine = _engine(url, customer=True)
+    try:
+        def work():
+            held = _held(engine)
+            if held == "empty":
+                raise Empty("the database holds no store")
+            if held != "customer":
+                raise StoreError("the database holds no customer's store: not touched")
+            with engine.connect() as c:
+                tenants = list(c.execute(select(TENANTS.c.tenant).limit(2)).scalars())
+            if tenants not in ([tenant], []):
+                raise Another("the store holds another customer's row: not touched")
+            with engine.begin() as c:
+                metadata.drop_all(c)
+        _guard(work)
     finally:
         engine.dispose()
 

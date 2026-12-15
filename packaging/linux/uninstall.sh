@@ -188,7 +188,7 @@ main() {
         if [ -n "$purge" ]; then
             if [ -d "$etc/keys" ] && [ ! -L "$etc/keys" ]; then
                 rm -rf -- "$etc/keys"
-                say "removed: the installation's key folder, $etc/keys (each customer's own key)"
+                say "removed: the installation's key folder, $etc/keys (each customer's own key) - deleted, not sanitised: its blocks stay on the device, and every backup of it made before still holds the keys"
             fi
             unmark "wrote /etc/raqib2/keys"
         elif [ -e "$etc/keys" ]; then
@@ -197,7 +197,7 @@ main() {
     fi
     if [ -z "$purge" ]; then
         if [ "$role" = server ]; then
-            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
+            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the installation's directory, and stores/: each customer's own store - its endpoints, their lines and findings, its accounts - a detached customer's among them), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
             # ADR-0013 decision 4: the installation's settings made on the console lie in a closed folder of the state
             if [ -n "$ours_state" ] && [ -e "$state/console" ]; then say "left with it: the installation's settings made on the console, $state/console - the console's certificate and its key among them, closed to all but the service; --purge removes them"; fi
             if [ -n "$external" ]; then say "left: the database the environment file named, on a server of its own: its store is not removed by this script, with --purge or without; drop it there"; fi
@@ -218,7 +218,7 @@ main() {
     if [ -n "$ours_state" ] && [ -e "$state" ]; then
         if [ "$role" = server ]; then
             rm -rf -- "$state"
-            say "removed: the state and the database in it, $state (raqib2.db: the console's store)"
+            say "removed: the state and the database in it, $state (raqib2.db: the installation's directory, and every customer's store, detached ones too) - deleted, not sanitised: the device's blocks and every backup made before still hold them until the device is sanitised; no certificate of sanitisation is issued"
         else
             if [ -e "$state/credential" ]; then say "removed: the credential, $state/credential - it is withdrawn on the console only by an administrator, on the endpoint's page"; fi
             if [ -e "$state/state.json" ]; then say "removed: the state, $state/state.json"; fi

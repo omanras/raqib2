@@ -235,6 +235,34 @@ def parser():
         DB_VARIABLE))
     stores.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
     stores.add_argument("--check", action="store_true", required=True, help="read and say; change nothing")
+    acts = (("store-detach", "detach a customer: its sign-in, ingest and API refused, its store left where it is"),
+            ("store-attach", "attach a detached customer again, where its store and key answer the directory"),
+            ("store-export", "copy one customer's whole store into a new SQLite file, with its manifest"),
+            ("store-destroy", "delete a detached customer's store and key: deleted, not sanitised"),
+            ("customer-key", "mend a customer's key finding: reseal its fields from a key given, or clear them"))
+    for name, said in acts:   # ADR-0023 decisions 7, 8 and E-5: each an administrator's command at the machine
+        act = server_commands.add_parser(name, help=said, description=(
+            "ADR-0023 decision %s: %s. Run as the directory's owner (on a database server the owner of --keys); a line "
+            "of the installation's record and of the customer's own is written before its store leaves or changes. "
+            "It ends 0 done, 1 failed (said, with what is left), 2 refused (nothing changed)." % (
+                "8" if name == "store-export" else "7, E-5" if name == "customer-key" else "7", said)))
+        act.add_argument("--db", metavar="URL", help="the installation's directory (default: the variable %s)" % (
+            DB_VARIABLE))
+        act.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
+        act.add_argument("--organisation", required=True, metavar="SUFFIX", help="the customer's sign-in suffix")
+        act.add_argument("--keys", metavar="DIR", help="the installation's key folder (the service's user's own, 0700)")
+        if name == "store-export":
+            act.add_argument("--to", required=True, metavar="sqlite:///FILE",
+                             help="a new SQLite file, never one that is there; its manifest is written beside it")
+        if name in ("store-destroy", "customer-key"):
+            act.add_argument(UNDONE, action="store_true", dest="cannot_be_undone",
+                             help="do it, knowing that it cannot be undone")
+        if name == "customer-key":
+            way = act.add_mutually_exclusive_group(required=True)
+            way.add_argument("--reseal-from", metavar="FILE",
+                             help="a key that opens the fields (the old factor key, or the customer's key brought back)")
+            way.add_argument("--clear", action="store_true",
+                             help="set empty every field its key cannot open (with --cannot-be-undone)")
     agent = commands.add_parser("agent", help="the endpoint's agent: enrol, send, say its status",
                                 description="The endpoint's agent: it sends the engine's own lines to the console.")
     agent_commands = agent.add_subparsers(dest="agent_command", metavar="COMMAND")
@@ -1100,6 +1128,10 @@ def server_stores(args):
     for entry in listed:
         try:
             form = store.form_of(entry["url"])
+            if entry.get("state") == store.DETACHED:   # ADR-0023 decision 7: kept where it is, served by none
+                print("%s: %s: detached - its store, of the form %d, is kept where it is and is not served "
+                      "(store-attach, store-export, store-destroy)" % (me, entry["suffix"], form))
+                continue
             print("%s: %s: its store is of the form %d%s" % (me, entry["suffix"], form, "" if form == store.VERSION
                                                               else ", older: raqib2 server upgrade-store moves it"))
             bad += form != store.VERSION
@@ -1109,6 +1141,12 @@ def server_stores(args):
     for folder, mark in unnamed:
         print("%s: a folder of the stores no directory names: %s (%s) - a customer's making that did not end; it is "
               "the administrator's to remove" % (me, folder, mark))
+    try:   # ADR-0023 decision 7: a destroyed customer's row keeps its day alone
+        destroyed = store.directory_destroyed(args.db)
+    except store.StoreError:
+        destroyed = []
+    for row in destroyed:
+        print("%s: %s: destroyed on %s - its row keeps the day alone" % (me, row["tenant"], row["day"]))
     try:   # ADR-0023 C-11: the installation's findings open, in every installation
         found = store.directory_findings(args.db)
     except store.StoreError as exc:
@@ -1121,6 +1159,29 @@ def server_stores(args):
     print("%s: %d customers named; %d not served as they are; %d folders named by none; %d findings of the "
           "installation open" % (me, len(listed), bad, len(unnamed), len(found)))
     return 1 if bad or unnamed or found else 0
+
+
+def server_act(args):
+    """ADR-0023 decisions 7, 8 and E-5: removing a customer, its export, the key's command (raqib2/server/removal.py)."""
+    command = "server " + args.server_command
+    modules = _server_modules(command)
+    if modules is None:
+        return 2
+    args.db = db_of(args, command)
+    if args.db is None:
+        return 2
+    from raqib2.server import removal
+    say = print
+    if args.server_command == "store-detach":
+        return removal.detach(args.db, args.organisation, say, keys=args.keys)
+    if args.server_command == "store-attach":
+        return removal.attach(args.db, args.organisation, say, keys=args.keys)
+    if args.server_command == "store-export":
+        return removal.export(args.db, args.organisation, args.to, say, keys=args.keys)
+    if args.server_command == "store-destroy":
+        return removal.destroy(args.db, args.organisation, args.cannot_be_undone, say, keys=args.keys)
+    return removal.customer_key(args.db, args.organisation, args.keys, reseal_from=args.reseal_from, clear=args.clear,
+                                undone=args.cannot_be_undone, say=say)
 
 
 def server_forget(args):
@@ -1181,6 +1242,9 @@ def main(argv=None):
         return server_split_store(args)
     if args.command == "server" and args.server_command == "stores":
         return server_stores(args)
+    if args.command == "server" and args.server_command in ("store-detach", "store-attach", "store-export",
+                                                            "store-destroy", "customer-key"):
+        return server_act(args)
     if args.command == "server" and args.server_command in ("factor-reset", "operator-code", "sso-off"):
         return server_own_command(args)
     if args.command == "status":

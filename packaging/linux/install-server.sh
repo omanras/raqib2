@@ -777,6 +777,7 @@ main() {
     if [ -n "$real" ]; then system chown raqib2:raqib2 "$etc/keys"; fi
     chmod 700 "$etc/keys"
     say "the installation's key folder: /etc/raqib2/keys (0700, the service's alone) - each customer's own key, made at its first sealing, and the sign-in counts' key: keep it with the factor key and the organisation's backups, never with a customer's store"
+    say "a customer is removed at this machine alone, by the service's user, as this installer runs its own commands: raqib2 server store-detach, store-export (its whole store handed over, with a manifest), store-attach, store-destroy (deleted, not sanitised: the device's blocks and every backup made before still hold it; the product issues no certificate) and customer-key (ADR-0023 decisions 7 and 8); a detached customer's store is moved forward by an upgrade with the others, and a destroyed one's row keeps its day alone"
     args="$args --keys /etc/raqib2/keys"
     # ADR-0013 decisions 4, 7: the state, in which the console keeps the installation's settings made on its page;
     # and its unit starts it again when it ends itself, as the page offers

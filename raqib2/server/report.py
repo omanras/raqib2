@@ -627,12 +627,16 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
             except store.StoreError:
                 return {"said": words.REPORT_LINE_UNWRITTEN}
         return counts
-    got = (reads or apart.SHARED).each("report", [e["tenant"] for e in shown], one,
-                                       apart.REPORT_SECONDS)   # ADR-0023 decision 6: each by a deadline of its own
+    got = (reads or apart.SHARED).each("report", [e["tenant"] for e in shown if e.get("state") not in store.REMOVED],
+                                       one, apart.REPORT_SECONDS)   # ADR-0023 decision 6: each by a deadline of its own
     for entry in shown:
         customer = entry["tenant"]
-        kind, counts = got[customer]
-        if kind == apart.LATE:
+        kind, counts = got.get(customer, (None, None))
+        if entry.get("state") == store.DETACHED:   # ADR-0023 decision 7: said, never read, never a nought
+            counts = {"said": words.customer_detached(entry.get("why") or "-")}
+        elif entry.get("state") == store.DESTROYED:
+            counts = {"said": words.customer_destroyed(entry.get("why") or "-")}
+        elif kind == apart.LATE:
             counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
         elif kind in (apart.RUNNING, apart.CROWDED):   # C-6
             counts = {"said": words.CUSTOMER_RUNNING if kind == apart.RUNNING else words.CUSTOMER_CROWDED}

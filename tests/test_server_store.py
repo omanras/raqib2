@@ -752,6 +752,8 @@ def writers(r, tenant, filled, other):
         "sso_off": lambda: r.sso_off(tenant, fx.at(0), ("server", "off"), "off"),
         "account_unbind": lambda: r.account_unbind(tenant, "p", fx.at(0), ("admin", "act")),
         "sso_check_failed": lambda: r.sso_check_failed(tenant, fx.at(0), "failed", "alarm"),
+        # ADR-0023 E-5 (P10.3): the key's command's one write of sealed fields
+        "sealed_put": lambda: r.sealed_put(tenant, [], fx.at(0), ("server", "act")),
     }
 
 
@@ -1014,6 +1016,9 @@ WALK = {
     "copy_count": "the second's own rows",
     "copy_rows": "none of the first's rows; then the second's own",
     "copy_heads": "none of the first's runs; then the second's one",
+    "chain_heads": "ADR-0023 B-5 (f): the heads of the second's own record and findings",   # P10.3, the export
+    "sealed_fields": "ADR-0023 E-5: the second's own sealed fields, never opened",
+    "sealed_put": "ADR-0023 E-5: a change of the first's field under the second is a conflict: nothing written",
     "copy_put": "the first's rows put under the second are refused",
     "timer_tenants": "the installation's (ADR-0004 decision 5), the timer's walk: the ids and nothing else",
     "heard": "the first's endpoint, heard under the second, is unknown; then the second's own, heard again",
@@ -1178,6 +1183,7 @@ MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
            "split_leftover_dropped", "stores_folder",
            "others", "still"}   # ADR-0023 (A-11: the split's source still): the split's opening, the forms over many, the split's marks
+MODULE |= {"open_customer_held", "directory_destroyed", "customer_dropped"}   # ADR-0023 decisions 7, 8 (P10.3)
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -1734,6 +1740,11 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                           store.Unknown)
         assert walk("sso_check_failed", lambda: s.sso_check_failed(b, t, "beta failed", "beta alarm")) == 0
         assert walk("sso_off", lambda: s.sso_off(b, t, ("server", "beta off"), "beta off")) is False
+        walk("chain_heads", lambda: s.chain_heads(b))   # ADR-0023 (P10.3): the export's and the key's command's
+        walk("sealed_fields", lambda: s.sealed_fields(b))
+        assert isinstance(walk("sealed_put", lambda: s.sealed_put(b, [{
+            "table": "accounts", "key": store.name_key(who), "field": "factor_key", "old": fx.SEALED_KEY,
+            "new": fx.SEALED_OTHER}], t, ("b", "x"))), store.StoreError)
         assert s.sso_pending_take(first, "a3" * 32, t)["state"] == "a4" * 32   # the first's own, untouched
         assert s.sso_fresh_spend(first, digest, "accounts", t) is True
         assert walked == set(WALK)

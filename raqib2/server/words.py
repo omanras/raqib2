@@ -753,6 +753,61 @@ def record_key_well(suffix):
     return "the customer %s: its key reads well again (ADR-0023 A-9)" % suffix
 
 
+# ADR-0023 decision 7, B-5 (d), (g): removing a customer - each act's lines, its page's words
+def record_customer_act(act, suffix, tenant, who):
+    """B-5 (g): an act at the machine, in the installation's record - who, what, of which customer (its suffix and id)."""
+    return "the customer %s (%s): %s by %s (ADR-0023 decision 7)" % (suffix, tenant, act, who)
+
+
+def record_act_detached(who):
+    return ("the organisation's store detached by %s, by the server's command: its sign-in, its endpoints' lines and "
+            "its reading API refused; its store left as it is, where it is (ADR-0023 decision 7)" % who)
+
+
+def record_act_attached(who):
+    return "the organisation's store attached again by %s, by the server's command: served again (ADR-0023 decision 7)" % (
+        who)
+
+
+def record_act_exported(who):
+    return ("the organisation's store exported by %s, by the server's command: copied whole into a file of its own, its "
+            "manifest's SHA-256 in the installation's record (ADR-0023 decision 8)" % who)
+
+
+def record_act_destroyed(who):
+    return ("the organisation's store to be destroyed by %s, by the server's command: deleted, not sanitised "
+            "(ADR-0023 decision 7)" % who)
+
+
+def record_act_key(way, who, counted):
+    return "the organisation's sealed fields %s by %s, by the server's command: %s (ADR-0023 E-5)" % (way, who, counted)
+
+
+def record_left_detached(operator, role):
+    return "the provider's operator %s left (in as %s): the organisation's store was detached" % (operator, role)
+
+
+def record_destroyed(who, at, suffix, tenant, kind, removed, version):
+    """B-5 (d): who at the machine, when (UTC), the customer's suffix and identifier, its store's kind, what was removed,
+    the method, and the product's version."""
+    return ("the customer %s (%s) destroyed by %s at %s: its store of the kind %s; removed: %s; the method: deleted, not "
+            "sanitised - its key deleted is no cryptographic erase; raqib2 %s (ADR-0023 decision 7, B-5)" % (
+                suffix, tenant, who, at, kind, removed, version))
+
+
+CUSTOMER_REMOVED = ("That customer is detached or destroyed: nothing is done to it on a page - its acts are commands "
+                    "at the machine (ADR-0023 decision 7). Nothing was changed.")
+
+
+def customer_detached(since):
+    return ("detached since %s: nothing of it is served or read; its store is kept where it is (raqib2 server "
+            "store-attach at the machine)" % since)
+
+
+def customer_destroyed(day):
+    return "destroyed on %s: its store and its key deleted, not sanitised; its row keeps the day alone" % day
+
+
 def owed_lines(n):
     return ("%d line(s) are owed to customers' own records by an act across the directory and a customer's store "
             "(ADR-0023 decision 5): the timer's next pass writes them" % n)
@@ -2968,6 +3023,8 @@ RECORD_KINDS = (
                         "an account bound, for good, to its subject at the provider: ",
                         "a role changed by the provider's claim: ", "no role by the provider's claim: ",
                         "a fresh sign-in at the provider")),
+    ("the organisation's store at the machine", ("the organisation's store ",   # ADR-0023 decision 7, 8, E-5
+                                                 "the organisation's sealed fields ")),
 )
 RECORD_KIND_NAMES = tuple(name for name, _beginnings in RECORD_KINDS)
 

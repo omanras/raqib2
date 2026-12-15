@@ -484,6 +484,15 @@ def name_problem(name):
 FACTOR_KEY_MOST = 256   # A-5: the bytes of the server's key file
 
 
+def removed_said(entry):
+    """ADR-0023 decision 7: the words of a customer's row that is detached or destroyed (a directory's row), or None."""
+    if entry.get("state") == store.DETACHED:
+        return words.customer_detached(entry.get("why") or "-")
+    if entry.get("state") == store.DESTROYED:
+        return words.customer_destroyed(entry.get("why") or "-")
+    return None
+
+
 def factor_key_make(path):
     """A-5: the server's own key (Fernet's), made in a new file, 0600. False where a file is there: never written
     again."""
@@ -999,6 +1008,8 @@ class Console:
             listed = self.store.directory(after=after, limit=store.BATCH)
             for entry in listed:
                 customer = entry["tenant"]
+                if entry.get("state") in store.REMOVED:   # decision 7: not read - its finding neither opened nor ended
+                    continue
                 try:
                     mine = self.key_read(customer, False)
                 except KeyMissing as exc:
@@ -3160,6 +3171,10 @@ class Console:
                 return self.provider_page(request, None, seat, said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
             except store.Busy:   # decision 6: nor of one whose store is busy - refused in words
                 return self.provider_page(request, None, seat, said=(words.CUSTOMER_BUSY, "alarm", 503))
+            if held is None and store.TENANT_ID.match(customer):   # ADR-0023 decision 7: no act of a customer
+                removed = self.store.customer(customer)                # detached or destroyed - refused in words
+                if removed is not None and removed["state"] in store.REMOVED:
+                    return self.provider_page(request, None, seat, said=(words.CUSTOMER_REMOVED, "alarm", 409))
             if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
@@ -3299,10 +3314,13 @@ class Console:
         def provider_page_read(customer):   # D-10: each customer through its own calls
             return (self.store.alarms(customer, at), self.store.open_alarms(customer),
                     self.store.output_private(customer), self.store.sso_private(customer))
-        got = self.apart.each("page", [e["tenant"] for e in listed], provider_page_read, apart.PAGE_SECONDS)
+        got = self.apart.each("page", [e["tenant"] for e in listed if e.get("state") not in store.REMOVED],
+                              provider_page_read, apart.PAGE_SECONDS)
         for entry in listed:   # ADR-0023 decision 6: a deadline for each customer, four at once
             customer = entry["tenant"]
-            said = self.customer_unread(customer, got[customer], apart.PAGE_SECONDS)
+            removed = removed_said(entry)   # decision 7: said, never read, never a nought, and no act offered
+            said = removed if removed is not None else self.customer_unread(customer, got[customer],
+                                                                            apart.PAGE_SECONDS)
             if said is not None:   # decisions 4, 6: a row that says so, never left out, never a nought
                 rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": said})
                 continue
