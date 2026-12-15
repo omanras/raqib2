@@ -935,3 +935,35 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   and a half at 2152 tests and is past thirty at 2224 on this rig. Ruled: the bound is sixty minutes; it is
   there to end a run that hangs, and still does. The time of the tests' run is its own matter: it grows with
   every task and is named for P10.4's measures.
+
+## Amendment J (the Table, 2026-12-15) - P10.3e landed; P10.4 opened (the measures)
+
+- J-0 (landed). P10.3e landed as 8555ce0: Amendment I whole by the builder's word, nothing named as not built;
+  the gate green both ways, by the builder's word 1832 on SQLite and 2278 with PostgreSQL (the tests' run there
+  twenty-six minutes). Not reviewed yet: the next reviewer reads it with P10.4, I-1 first. GitHub's run waits
+  (ADR-0015 D-0).
+- J-1 (the builder's questions). q-1: confirmed; an engine taken out at a pass while a call runs on it is closed
+  at a later pass and gives its store to no new call meanwhile - the reviewer judges that last. q-2: as built: a
+  side file left fails the run before the row, since no row is written destroyed while a file of the store is
+  known to remain. q-3: confirmed, it ends 1: its begun lines are written (H-3 S-5). q-4: confirmed: the
+  server's own list is read by the directory's connection, on the same server alone; a database on another
+  server stays refused. q-5: confirmed. e-1: confirmed: the acts at the machine are not the console's and are
+  outside its count.
+- J-2 (P10.4, the measures). The last task of P10: hours of running, no change to the product. Its scripts are
+  tests/measure_stores.py (and more of that name where one grows too long), run by hand and not by the gate; its
+  paper is docs/measurements/2026-12-15-stores.md; README's numbers said as chosen are then said as measured,
+  with the machine. Each measure names the machine's kind (processors, memory, the disk's kind where it can be
+  known), the database and its version, how many times it ran and the spread, and what it does not show.
+  Measured: (1) the ingest's cost with 1, 50 and 200 customer stores, the engines' table warm and cold, on
+  SQLite and on PostgreSQL as far as the rig can hold (said where it cannot); (2) the master page with 50
+  stores, and with one of them slow; (3) the split of an organisation with 100,000 alarm lines: time and peak
+  memory; (4) the reports at 100,000 lines with temp_store in memory: time and peak memory; (5) each bound's
+  number chosen in this ADR (A-2, A-4, decision 6, C-13) beside what the rig shows; (6) the policy's judging and
+  its temporary file (the P10.1 builder's question 13): where it is written and whether anything of a customer
+  stays after; (7) each act's time (detach, attach, export, destroy, the key's command) on a store of 100,000
+  lines; (8) the cost of a connection for each call on PostgreSQL; (9) the tests' run: where its time goes (the
+  slowest tests by name), nothing changed (I-9). A measure that shows a chosen number to be wrong does not
+  change it: it is a question for the Table. A measure that cannot be made on this rig is said as not measured,
+  with the cause.
+- J-3 (the tasks). P10 stays in eight tasks; P10.4 is the last. After its review the phase is closed in this ADR
+  with what was built, measured and not measured, and what waits for the commander.
