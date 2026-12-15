@@ -1109,9 +1109,18 @@ def server_stores(args):
     for folder, mark in unnamed:
         print("%s: a folder of the stores no directory names: %s (%s) - a customer's making that did not end; it is "
               "the administrator's to remove" % (me, folder, mark))
-    print("%s: %d customers named; %d not served as they are; %d folders named by none" % (
-        me, len(listed), bad, len(unnamed)))
-    return 1 if bad or unnamed else 0
+    try:   # ADR-0023 C-11: the installation's findings open, in every installation
+        found = store.directory_findings(args.db)
+    except store.StoreError as exc:
+        print("%s: the installation's findings cannot be read: %s" % (me, exc), file=sys.stderr)
+        found = []
+    from raqib2.server import words
+    for f in found:
+        print("%s: %s" % (me, words.installation_finding(f["suffix"], words.finding_why(f["why"], store.WHY),
+                                                         f["first"], f["last"], f["kind"])))
+    print("%s: %d customers named; %d not served as they are; %d folders named by none; %d findings of the "
+          "installation open" % (me, len(listed), bad, len(unnamed), len(found)))
+    return 1 if bad or unnamed or found else 0
 
 
 def server_forget(args):

@@ -639,21 +639,24 @@ read each customer apart (decision 6, P10.2): at most four at once, each by a de
 on the master page, ten in the report and in the timer's pass (the timer's is chosen as the report's). A
 customer not reached in time, not served, busy or of an older form is a row that says so in words ("not reached
 in 2 s", "not served: its store is missing") - never left out, never a nought, never waited for; a read past its
-deadline is not stopped (it ends when its store answers): it holds its thread and one of its store's connections
-- on a database server one of the bound of 60 - until it ends, and no statement deadline bounds it (Amendment
-C-6: not built, so NOT held: concurrent pages may each begin a read of one slow customer). The report writes its
-day's line only in the customers whose counts were read, each inside that customer's read and under its
-deadline, and is made of what was read: a customer not served, busy or slow never withholds it from the others
-(C-1). The timer passes each customer apart: one whose pass is late, or in which any step failed, is a finding
-of the installation with an alarm (a line of its record), ended only by a pass that ended whole and within its
-deadline, read from the directory so that a restart ends it too (C-2, C-7); the next customer's silences are
-judged on time. A pass of N customers that do not answer takes N/4 times ten seconds and may pass the timer's
-tick of thirty. NOT held (C-5, not built): the tick's other work for each customer - the leavings, the look
-again at a store not served, the owed lines - runs one after another without a deadline, so one slow store there
-delays the others. Entering a customer not served or busy is refused in words. Measured here by tests alone (a
-store made to sleep five seconds): the master page answers within its deadline and another customer's silences
-are judged within two seconds; NOT measured: these numbers on a real machine, and the master page with fifty
-stores (P10.3).
+deadline is said "not reached"; a read of one kind for one customer is marked from its start, so that at most
+one runs and a page asked again while it runs says "a read of it runs already"; the reads running past their
+deadline are counted, and beyond eight in the installation no other is begun - a row says so (C-6; eight chosen,
+not measured). On PostgreSQL the provider's reads and the timer's give their transaction the statement's own
+deadline, so that the server ends a late read and its connection returns to the bound of 60 (measured here by a
+test). On SQLite a late read is not stopped: it holds its thread and one of its store's connections until it
+ends. The report writes its day's line only in the customers whose counts were read, each inside that customer's
+read and under its deadline, and is made of what was read: a customer not served, busy or slow never withholds
+it from the others (C-1). The timer passes each customer apart: one whose pass is late, or in which any step
+failed, is a finding of the installation with an alarm (a line of its record), ended only by a pass that ended
+whole and within its deadline, read from the directory so that a restart ends it too (C-2, C-7); the next
+customer's silences are judged on time. A pass of N customers that do not answer takes N/4 times ten seconds and
+may pass the timer's tick of thirty. The tick's other work for each customer - the leavings, the look again at a
+store not served or not reached, the owed lines - runs apart and under the timer's deadline as the passes do
+(C-5), so that one slow store there delays no other. Entering a customer not served or busy is refused in words.
+Measured here by tests alone (a store made to sleep five seconds): the master page answers within its deadline
+and another customer's silences are judged within two seconds; NOT measured: these numbers on a real machine,
+and the master page with fifty stores (P10.3).
 
 **Keys** (ruled A, D): `raqib2 server run --keys FOLDER` names the installation's key folder (install-server.sh:
 `/etc/raqib2/keys`, beside the factor key, 0700, never under the state): each customer's own key (`<tenant
@@ -671,25 +674,29 @@ customer's sealed fields read as not set, nothing of them can be set, its pages 
 fault page), and a finding of the installation with an alarm is opened for each customer at the console's start
 and at its use. Put back from the backup of the key folder, the key reads well again and the finding ends - at
 the next start too, read from the directory (C-7). A customer whose key is lost seals nothing until a command at
-the machine makes it anew (P10.3, C-14 Q-1). NOT held: a key made by P10.1's code and lost before the
-directory's form 2 is not known as lost (no identifier was kept): it is made anew at its next sealing. `--keys`
-is judged at the start: a folder, the service's user's own, open to no other (0700), and neither inside the
-state nor inside a stores' folder. uninstall.sh names the key folder and `--purge` removes it. Without `--keys`
-the factor key seals for every customer and the run says so. A key lost is that customer's factors, output and
-single sign-on set again; the folder is backed up with the factor key, never with a customer's store. The
-sign-in counts keep the source's digest and the digest of the organisation and the name typed made with that key
-(HMAC-SHA-256): the directory's bytes alone tell no name.
+the machine makes it anew (P10.3, C-14 Q-1). At each start every customer's sealed fields are read (C-14): where
+it holds sealed fields and no key of its own, or fields its key does not open, that is a key finding for it -
+its fields counted by kind (a second factor's secret, an output's token, a single sign-on's client secret:
+numbers and kinds alone, D-5) - and no key is made for a customer that holds sealed fields; mended while the
+console is stopped, the finding ends at the next start. The split's finding of fields its factor key did not
+open is counted by kind the same way. `--keys` is judged at the start: a folder, the service's user's own, open
+to no other (0700), and neither inside the state nor inside a stores' folder. uninstall.sh names the key folder
+and `--purge` removes it. Without `--keys` the factor key seals for every customer and the run says so. A key
+lost is that customer's factors, output and single sign-on set again; the folder is backed up with the factor
+key, never with a customer's store. The sign-in counts keep the source's digest and the digest of the
+organisation and the name typed made with that key (HMAC-SHA-256): the directory's bytes alone tell no name.
 
 **Acts across two stores** (decision 5): no transaction spans two stores. Entering a customer writes its line in
 the customer's record first, then the binding (refused where the line cannot be written); leaving takes the
 binding away first with an owed line in the same write, then writes the line - a line owed is said on the master
 page and written by the timer's next pass; adding a customer makes its store marked "being made" first, then the
 directory's row, then takes the mark off - a marked store no directory names is said by `raqib2 server stores
---check`; a first administrator's code is voided first, then the account made; a code made writes its line
-first, a code withdrawn is voided first with an owed line. Engines are opened on first use and kept in a bounded
-table (64, the least used closed first, any idle ten minutes closed at the timer's pass), each with two
-connections and eight more (ten); on a database server every customer's connection at once is bounded by 60 (on
-SQLite by the 64 engines' pools); past either a call waits two seconds and is answered busy. On a database
+--check`; a first administrator's account is made only where the customer holds none, judged in the same
+transaction as its making, and every open code of that customer is voided after it (C-10); a code made writes
+its line first, a code withdrawn is voided first with an owed line. Engines are opened on first use and kept in
+a bounded table (64, the least used closed first, any idle ten minutes closed at the timer's pass), each with
+two connections and eight more (ten); on a database server every customer's connection at once is bounded by 60
+(on SQLite by the 64 engines' pools); past either a call waits two seconds and is answered busy. On a database
 server a customer's engine keeps no idle connection (Amendment A-2): every connection opened to a customer's
 database - the one that reads its form at its opening among them - is counted from its opening to its closing
 against the one bound of 60; the directory's own pool is 5 apart from it, so the database server must allow more
@@ -707,7 +714,15 @@ begins again. A session is bound to a customer only while it is bound to none (A
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. On SQLite a command that makes a store refuses where it is not run as the
 owner of the directory's file (A-18), and every folder made for a store is 0700. These numbers are chosen, not
-measured (P10.2 measures them, and the cost of a connection for each call on a database server).
+measured (P10.2 measures them, and the cost of a connection for each call on a database server). A customer's
+database made or removed is counted against the bound too (C-10). The installation's findings are never without
+a reader (C-11): shown at the head of the master page, and where the installation holds no provider's operator
+at the head of its one organisation's administrators' pages; `raqib2 server stores --check` prints the open ones
+in every installation. A store really stopped under an engine kept open is measured here (D-6): on PostgreSQL
+the test's own customer database closed to connections and its sessions ended by its name alone, on SQLite its
+file made one that cannot be opened - the calls are busy, and two passes make it not served: unreachable, with
+its finding. The agent ends a collection whose own work failed by a word of its own, the fault's kind (C-12); a
+file that could not be read is said as that.
 
 **A store not served** (decision 4, ruled E, Amendment A-3): a customer whose store is missing, older, marked or
 unreadable - at the console's start or while it runs - is not served. Each change into "not served" is a line of
@@ -1368,17 +1383,17 @@ holds whole is not sent, and a finding that speaks of the output itself (an even
 or well again) is never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from the
 beginning" is ticked as it is turned on.
 
-The connection is made from the console's server. At each sending the collector's name is found once, every address
-it answers with is judged, and the connection is made to an address judged, TLS checking the name: the machine's
-own (loopback, and an address the server's own system answers for), unspecified and all of 0.0.0.0/8, the link's
-alone and multicast are refused always, and an IPv6 address that carries an IPv4 one is judged as both (C-2) -
-mapped, compatible, 6to4, Teredo, NAT64's well-known prefix and its prefix for local use (each place a prefix of its
-lengths may put one), and ISATAP's form (ADR-0012 C-13); a
-private network's address is taken in an installation of one organisation, and in a provider's only for a customer
-its operator allowed it for on the master page (off until then; a line in both records) - no default takes one.
-TLS is checked always - no setting turns it off; a redirect is not followed; a whole call - the name, the
-connection, TLS, the sending, the whole answer - has one bound of time, held whatever the far side does, the TLS
-handshake within it (C-5); the answer is read bounded in bytes.
+The connection is made from the console's server. At each sending the collector's name is found once, every
+address it answers with is judged, and the connection is made to an address judged, TLS checking the name: the
+machine's own (loopback, and an address the server's own system answers for), unspecified and all of 0.0.0.0/8,
+the link's alone and multicast are refused always, and an IPv6 address that carries an IPv4 one is judged as
+both (C-2) - mapped, compatible, 6to4, Teredo, NAT64's well-known prefix and its prefix for local use (each
+place a prefix of its lengths may put one), and ISATAP's form (ADR-0012 C-13); a private network's address is
+taken in an installation of one organisation, and in a provider's only for a customer its operator allowed it
+for on the master page (off until then; a line in both records) - no default takes one. TLS is checked always -
+no setting turns it off; a redirect is not followed; a whole call - the name, the connection, TLS, the sending,
+the whole answer - has one bound of time, held whatever the far side does, the TLS handshake within it (C-5);
+the answer is read bounded in bytes.
 
 The server's timer sends, never a page or the request that took a line: each line and each finding once, in order,
 one event each (its time the line's own, its host the endpoint's host name, its body the line whole with the

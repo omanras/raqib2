@@ -32,6 +32,7 @@
 <div class="main">
 {% if unopened %}<div class="notice alarm" role="alert">{{ w.FACTOR_KEYS_UNOPENED }}</div>{% endif %}
 {% if key_missing %}<div class="notice alarm" role="alert">{{ key_missing }}</div>{% endif %}
+{% if own_findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(own_findings|length) }}<ul>{% for f in own_findings %}<li>{{ f }}</li>{% endfor %}</ul></div>{% endif %}
 {% if seat.operator and seat.tenant %}
 <div class="notice alarm entered" role="status">{{ w.entered(seat.organisation, w.ROLES[seat.role], seat.operator) }}
 <form method="post" action="/provider" class="out">

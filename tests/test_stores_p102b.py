@@ -122,7 +122,7 @@ def test_every_road_of_sign_in_answers_the_one_refusal_where_the_store_is_not_se
         application = web.app(s, origin="https://console.example")
         c = TestClient(application, base_url="https://console.example", follow_redirects=False)
         fault = store.NotServed if how == "not served" else store.Busy
-        for name in ("account", "sso", "session", "sso_pending_take", "accounts"):
+        for name in ("account", "sso", "session", "sso_pending_take", "accounts", "account_add"):
             real = getattr(store.Store, name)
 
             def turned(self, *args, _real=real, **kw):

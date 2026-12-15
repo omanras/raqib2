@@ -701,6 +701,30 @@ def installation_finding(suffix, why, first, last, kind="store not served"):
     return "the customer %s is not served: %s - since %s, last seen %s" % (suffix, why, first, last)
 
 
+# ADR-0023 C-14, D-5: a key's findings that count the fields, by kind - numbers and kinds alone
+FIELD_KINDS = {"f": "second factor's secret", "o": "output's token", "s": "single sign-on's client secret"}
+COUNTED_WHY = {"sealed unopened": "fields sealed by a key the split's factor key did not open, read as not set",
+               "sealed no key": "fields sealed, and no key of its own: none is made for it, they read as not set",
+               "key unopened": "fields its key does not open, read as not set"}
+
+
+def counted_why(prefix, counts):
+    """C-14, D-5: a finding's reason with its counts by kind, a word of 64 bytes at most: 'prefix f2,o1'."""
+    return "%s %s" % (prefix, ",".join("%s%d" % (k, counts[k]) for k in "fos" if counts.get(k)))
+
+
+def finding_why(why, table):
+    """A-3, D-5: a finding's reason in words - its counts by kind where it holds them."""
+    for prefix, said in COUNTED_WHY.items():
+        if why.startswith(prefix + " "):
+            parts = []
+            for part in why[len(prefix) + 1:].split(","):
+                if part[:1] in FIELD_KINDS and part[1:].isdigit():
+                    parts.append("%s of the kind %s" % (part[1:], FIELD_KINDS[part[:1]]))
+            return "%s: %s" % (said, "; ".join(parts) or "none counted")
+    return table.get(why, why)
+
+
 # ADR-0023 A-9: a customer's key missing, unreadable or another - never made anew
 KEY_MISSING_SAID = "its key is missing"
 LOG_KEY_TROUBLE = ("ALARM: a customer's key is missing, unreadable or not the one it was made with (ADR-0023 A-9): it "
@@ -3063,6 +3087,10 @@ def customer_not_reached(seconds_):
     return "not reached in %d s: its store did not answer within its deadline (ADR-0023 decision 6)" % seconds_
 
 
+CUSTOMER_RUNNING = ("not read now: a read of it of this kind runs already, past its deadline or not yet ended - "
+                    "one at a time (ADR-0023 C-6)")
+CUSTOMER_CROWDED = ("not read now: eight reads of the installation's customers run past their deadline, and no "
+                    "other is begun until one ends (ADR-0023 C-6)")
 CUSTOMER_BUSY = ("its store is busy now: no connection came within its wait (ADR-0023 decision 5); nothing was read or "
                  "done - ask again")
 LOG_CUSTOMER_UNREAD = "a customer's counts could not be read: a fault of the kind %s (its row says so)"
@@ -3438,6 +3466,8 @@ def collect_said(entry):
         return "the file not there or not readable: %s" % entry.get("how")
     if word == "refused":
         return "refused by the agent: %s" % entry.get("refused")
+    if word == "fault":   # ADR-0023 C-12
+        return "the agent's own work failed (a fault of the kind %s): the collection ended there" % entry.get("kind")
     if word == "empty":
         return "no line in the span, and these were seen around it: the line before at %s, the line after at %s" % (
             entry.get("before") or "none", entry.get("after") or "none")

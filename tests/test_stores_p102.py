@@ -355,7 +355,7 @@ def test_a_store_that_sleeps_five_seconds_delays_the_master_page_by_no_more_than
         assert page.text.count(words.customer_not_reached(apart.PAGE_SECONDS)) == 1
         assert "Beta organisation" in page.text and "Alpha organisation" in page.text
         began = time.monotonic()
-        assert words.customer_not_reached(apart.PAGE_SECONDS) in op.get("/provider").text
+        assert words.CUSTOMER_RUNNING in op.get("/provider").text   # C-6: its read runs, marked from its start
         assert time.monotonic() - began < 1.5   # its read still runs: not begun again, not waited for
         s._not_serve(beta, "older")
         form = fx.FORM.search(op.get("/provider").text).group(1)

@@ -16,6 +16,8 @@ REPORT_SECONDS = 10    # decision 6: a customer's reads in the provider's report
 TIMER_SECONDS = 10     # decision 6: the timer's pass of a customer, bounded likewise (chosen as the report's)
 
 DONE, LATE, FAULT = "done", "late", "fault"
+RUNNING, CROWDED = "running", "crowded"   # C-6: a read of that kind of that customer runs already; too many run late
+LATE_MOST = 8   # C-6: the reads past their deadline the installation lets run, all kinds; beyond, none is begun
 _LOCAL = threading.local()   # the deadline of the read the current thread runs (C-1)
 
 
@@ -25,17 +27,25 @@ def in_time():
     return ends is None or time.monotonic() < ends
 
 
+def remaining_ms():
+    """C-6: the milliseconds left of the read this thread runs (at least 1), or None outside a read of each() - the
+    statement's own deadline a database server is given for it."""
+    ends = getattr(_LOCAL, "ends", None)
+    return None if ends is None else max(1, int((ends - time.monotonic()) * 1000))
+
+
 class Apart:
     """The reads of each customer apart, by kind ("page", "report", "timer"); one for the console."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._late = set()   # (kind, tenant) of a read past its deadline that still runs
+        self._running = set()   # C-6: (kind, tenant) of every read running, marked from its start
+        self._late = set()      # (kind, tenant) of a read past its deadline that still runs
 
-    def running_late(self, kind):
-        """The customers whose read of this kind is past its deadline and still runs."""
+    def running_late(self, kind=None):
+        """The customers whose read of this kind (any, where None) is past its deadline and still runs."""
         with self._lock:
-            return sorted(t for k, t in self._late if k == kind)
+            return sorted(t for k, t in self._late if kind is None or k == kind)
 
     def each(self, kind, tenants, read, seconds, at_once=AT_ONCE, clock=time.monotonic):
         """read(tenant) for each tenant, at most at_once at a time, each by a deadline of seconds from its own start.
@@ -54,16 +64,20 @@ class Apart:
             with self._lock:
                 state["ended"] = True
                 self._late.discard((kind, tenant))
+                self._running.discard((kind, tenant))
             finished.put((tenant, box))
 
         while waiting or running:
             while waiting and len(running) < at_once:
                 tenant = waiting.pop(0)
-                with self._lock:
-                    still = (kind, tenant) in self._late
-                if still:
-                    results[tenant] = (LATE, None)
-                    continue
+                with self._lock:   # C-6: at most one read of a kind for a customer, marked from its start
+                    if (kind, tenant) in self._running:
+                        results[tenant] = (RUNNING, None)
+                        continue
+                    if len(self._late) >= LATE_MOST:   # C-6: the late reads counted; beyond them, none begun
+                        results[tenant] = (CROWDED, None)
+                        continue
+                    self._running.add((kind, tenant))
                 state = {"ended": False}
                 running[tenant] = (clock() + seconds, state)
                 threading.Thread(target=work, args=(tenant, state, time.monotonic() + seconds), daemon=True,

@@ -865,20 +865,23 @@ class Console:
     def left_words(operator, lapsed=False):
         return {role: words.record_left(operator, role, lapsed) for role in ENTER_ROLES}
 
-    def lapse(self, at):
+    def lapse(self, at, run=None):
         """A-1, the server's timer's: every session bound to a customer that lapsed is left, its leaving written,
         and ended - each its own guarded step (C-3): a fault in one is logged by its kind, and the rest go on.
         Returns how many were ended."""
         t = seconds(at)
-        ended = 0
-        for row in self.store.operator_sessions_lapsed(written(t - SESSION_IDLE), written(t - SESSION_MOST)):
-            try:
-                if self.leave(row["digest"], row["operator"], at, lapsed=True, end=True) is not False:
-                    ended += 1   # D-1: a session used since the read above is left as it is, and not counted
+        rows = {row["digest"]: row for row in self.store.operator_sessions_lapsed(written(t - SESSION_IDLE),
+                                                                                   written(t - SESSION_MOST))}
+
+        def one(digest):
+            try:   # D-1: a session used since the read above is left as it is, and not counted
+                return self.leave(digest, rows[digest]["operator"], at, lapsed=True, end=True) is not False
             except Exception as exc:   # C-3: the tick goes on to the others and to the silences
                 LOG.error("the timer: an entered session's lapse: a fault of the kind %s; it is tried again at the "
                           "next tick", type(exc).__name__)
-        return ended
+                return False
+        run = run or (lambda kind, keys, fn: {k: (apart.DONE, fn(k)) for k in keys})   # C-5: apart, by the deadline
+        return sum(1 for kind, value in run("lapse", sorted(rows), one).values() if kind == apart.DONE and value)
 
     def plain(self):
         """A-6: whether the installation holds one organisation alone and no provider: then no page speaks of a
@@ -941,6 +944,9 @@ class Console:
                 raise KeyMissing("key missing")
             if not make:
                 return None
+            held = self.sealed_kinds(tenant, None)   # C-14 (Q-2): no key is made for a customer that holds sealed
+            if held:                                  # fields - they were sealed by another key, and stay unread
+                raise KeyMissing(words.counted_why("sealed no key", held))
             try:
                 factor_key_make(path)
             except OSError:
@@ -978,7 +984,7 @@ class Console:
                 return
             if self.store.finding(store.KEY_KIND, tenant, why, at):
                 self.store.installation_record_add(words.SERVER_START, words.record_key_trouble(
-                    suffix, store.WHY[why]), at)
+                    suffix, words.finding_why(why, store.WHY)), at)
             LOG.error(words.LOG_KEY_TROUBLE)
         except store.StoreError as exc:
             LOG.error(words.LOG_TIMER, type(exc).__name__)
@@ -989,18 +995,70 @@ class Console:
         if self.keys is None or self.sealer is None:
             return 0
         bad, after = 0, None
-        while True:   # the directory alone, by name (as keys_unopened walks it): no customer's store opened
+        while True:   # the directory alone, by name (as keys_unopened walks it)
             listed = self.store.directory(after=after, limit=store.BATCH)
             for entry in listed:
+                customer = entry["tenant"]
                 try:
-                    self.customer_sealer(entry["tenant"])
-                except KeyMissing:
+                    mine = self.key_read(customer, False)
+                except KeyMissing as exc:
+                    self.key_said(customer, exc.args[0])
                     bad += 1
+                    continue
                 except store.StoreError:
                     continue
+                try:   # C-14 (Q-2, Q-4): sealed fields with no key, or that its key does not open - a key finding
+                    left = self.sealed_kinds(customer, mine)
+                except store.StoreError:
+                    continue
+                if mine is not None:
+                    with self.keys_lock:
+                        self.customer_keys[customer] = mine
+                why = words.counted_why("key unopened" if mine is not None else "sealed no key", left) if left else None
+                self.key_said(customer, why)   # C-7: none - an open one ended, read from the directory
+                bad += why is not None
             if len(listed) < store.BATCH:
                 return bad
             after = listed[-1]["name"]
+
+    def sealed_kinds(self, customer, sealer):
+        """C-14, D-5: the customer's sealed fields that sealer does not open (all of them where None), counted by
+        kind (FIELD_KINDS) - the second factors of its first BATCH accounts, its output's token, its single sign-on's
+        client secret. Numbers alone."""
+        counts = {}
+
+        def judged(kind, value):
+            if not value:
+                return
+            if sealer is not None:
+                try:
+                    sealer.decrypt(value.encode("ascii"))
+                    return
+                except (InvalidToken, ValueError, UnicodeError):
+                    pass
+            counts[kind] = counts.get(kind, 0) + 1
+        for a in self.store.accounts(customer, limit=store.BATCH):
+            row = self.store.account(customer, a["name"])
+            if row is not None:
+                judged("f", row["factor_key"])
+                judged("f", row["factor_pending"])
+        judged("o", (self.store.output(customer) or {}).get("token"))
+        judged("s", (self.store.sso(customer) or {}).get("secret"))
+        return counts
+
+    def own_findings(self, seat):
+        """C-11: the installation's findings never without a reader - where it holds no provider's operator, shown at
+        the head of its one organisation's administrators' pages, in words; else none here (the master page)."""
+        if seat is None or seat.tenant is None or seat.operator is not None or seat.role != "administrator":
+            return []
+        try:
+            if self.store.provider() is not None:
+                return []
+            found = self.store.installation_findings(limit=PAGE)
+        except store.StoreError:
+            return []
+        return [words.installation_finding(seat.suffix or "-", words.finding_why(f["why"], store.WHY), f["first"],
+                                           f["last"], f["kind"]) for f in found if f["tenant"] == seat.tenant]
 
     def key_missing(self, seat):
         """A-9: the words a customer's page says while its key is in trouble, or None."""
@@ -1008,7 +1066,7 @@ class Console:
             return None
         with self.keys_lock:
             why = self.keys_said.get(seat.tenant)
-        return words.key_missing(store.WHY[why]) if why else None
+        return words.key_missing(words.finding_why(why, store.WHY)) if why else None
 
     def output_private_ok(self, tenant):
         """ADR-0011 A-4: a private network's address is taken in an installation of one organisation; in a
@@ -1095,6 +1153,10 @@ class Console:
             return None
         if kind == apart.LATE:
             return words.customer_not_reached(seconds_)
+        if kind == apart.RUNNING:   # C-6
+            return words.CUSTOMER_RUNNING
+        if kind == apart.CROWDED:
+            return words.CUSTOMER_CROWDED
         if isinstance(value, store.NotServed):
             return words.customer_not_served(self.store.served(customer) or words.NOT_SERVED_UNSAID)
         if isinstance(value, store.Busy):
@@ -1128,8 +1190,8 @@ class Console:
     async def key_missing_page(self, request, exc):
         """A-9: an act that would seal a field of a customer whose key is in trouble: refused in words, never a fault."""
         seat = await run_in_threadpool(self.entered_seat, request)
-        return self.render("error.html", 503, code=503, seat=seat, said=words.key_missing(store.WHY.get(
-            exc.args[0] if exc.args else "", words.KEY_MISSING_SAID)))
+        return self.render("error.html", 503, code=503, seat=seat, said=words.key_missing(words.finding_why(
+            exc.args[0] if exc.args else "", {"": words.KEY_MISSING_SAID}) if exc.args else words.KEY_MISSING_SAID))
 
     async def not_served_page(self, request, exc):
         """ADR-0023 decision 4: a page of a customer whose store is not served - its number and words alone."""
@@ -1195,6 +1257,7 @@ class Console:
         values.setdefault("tone", "calm")
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
         values.setdefault("key_missing", self.key_missing(seat) if place in KEY_PLACES else None)   # A-9
+        values.setdefault("own_findings", self.own_findings(seat))   # C-11
         page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
         return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
@@ -3258,7 +3321,7 @@ class Console:
         for f in self.store.installation_findings(limit=PAGE):   # A-3: the installation's own, at the page's head
             held = names.get(f["tenant"]) or self.store.customer(f["tenant"])
             names[f["tenant"]] = held
-            findings.append(dict(f, suffix=held["suffix"] if held else "-", said=store.WHY.get(f["why"], f["why"])))
+            findings.append(dict(f, suffix=held["suffix"] if held else "-", said=words.finding_why(f["why"], store.WHY)))
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
                          owed=owed, findings=findings,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms

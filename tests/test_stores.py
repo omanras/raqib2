@@ -288,9 +288,9 @@ def test_a_first_administrator_s_code_is_voided_only_after_its_store_is_served_a
         with pytest.raises(store.StoreError):
             take("33" * 32)
         back()
-        assert s.accounts(a) == [] and s.customer_code(a)["used"] == fx.at(1)
-        s.customer_code_make(a, "34" * 32, fx.at(2), fx.at(0, 59), ("op", "made"))   # no account: another code
-        assert take("34" * 32)["tenant"] == a and [x["name"] for x in s.accounts(a)] == ["alpha-admin"]
+        assert s.accounts(a) == [] and s.customer_code(a)["used"] is None   # C-10: the account first; the code open
+        assert take("33" * 32)["tenant"] == a and [x["name"] for x in s.accounts(a)] == ["alpha-admin"]
+        assert s.customer_code(a)["used"] == fx.at(1)   # C-10: voided after it
         with pytest.raises(store.StoreError, match="it holds accounts"):
             s.customer_code_make(a, "35" * 32, fx.at(3), fx.at(0, 59), ("op", "made"))
     alone = fx.sqlite_url(tmp_path, "alone.db")   # an installation of one organisation and no provider

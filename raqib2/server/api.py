@@ -768,7 +768,9 @@ COLLECT_NONE = "no such collection"   # ADR-0021 decision 12: the one answer to 
 PART_KINDS = {"lines": 0, "digests": 1, "not counted": 2, "end": 3}   # decision 6: a part's kinds, in their order
 # decision 13: what the endpoint may say at a collection's end - its words, each judged, never a line's bytes
 PART_SAID = {"older": {"first"}, "empty": {"before", "after"}, "cut": {"bound"}, "digests": set(), "file": {"how"},
-             "run": set(), "refused": {"refused"}, "clock": set(), "long": {"count", "place"}}   # A-5: a line too long
+             "run": set(), "refused": {"refused"}, "clock": set(), "long": {"count", "place"},   # A-5: a line too long
+             "fault": {"kind"}}   # ADR-0023 C-12: the agent's own work failed, by the kind of its fault
+FAULT_KIND = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 FILE_HOW = ("not there", "not readable")
 SAID_MOST = 16
 
@@ -857,6 +859,8 @@ def part_of(given):
                 return None
             elif key == "refused" and value not in wire.COLLECT_REFUSALS:
                 return None
+            elif key == "kind" and not (isinstance(value, str) and FAULT_KIND.match(value)):
+                return None
             elif key in ("count", "place") and count_of(value, 1 if key == "count" else 0) is None:
                 return None
         out["said"].append(dict(entry))
@@ -899,7 +903,7 @@ class Timer:
         after, written, due = None, 0, {}
         if self.console is not None:
             try:   # C-3: a fault of the lapses is logged by its kind; the silences are judged all the same
-                self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+                self.console.lapse(at, run=self.apart_run)   # A-1, C-5: each leaving written apart, by the deadline
             except Exception as exc:
                 LOG.error("the timer: the entered sessions' lapses: a fault of the kind %s", type(exc).__name__)
             try:   # ADR-0013 A-4: the pair in force ended or ending, said once a day at most
@@ -936,7 +940,7 @@ class Timer:
                 elif kind == apart.FAULT:
                     self.fault(value)
                 late += 1
-                self.passed_said(tenant, "late" if kind == apart.LATE else "fault", at)
+                self.passed_said(tenant, "fault" if kind in (apart.FAULT, None) else "late", at)
             if late:
                 LOG.error(words.LOG_PASS_LATE, late)
             if len(tenants) < store.BATCH:
@@ -998,6 +1002,17 @@ class Timer:
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
         return written, due_since, failed
 
+    def apart_run(self, kind, keys, one):
+        """C-5: the tick's other work, each customer (or session) apart and by the timer's deadline, as the passes
+        are: one late or failing is logged by its kind, and the others go on."""
+        got = self.apart.each(kind, keys, one, apart.TIMER_SECONDS)
+        for _key, (k, value) in got.items():
+            if k == apart.FAULT:
+                self.fault(value)
+            elif k != apart.DONE:
+                LOG.error(words.LOG_TIMER, "late")
+        return got
+
     def unpassed_held(self):
         """C-7: the customers whose "not passed" finding is open in the directory (read, never kept in memory)."""
         try:
@@ -1037,14 +1052,14 @@ class Timer:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # A-2, A-3: stores looked at again; every change into "not served" or out of it said
-            self.store.recheck()
+            self.store.recheck(run=self.apart_run)   # C-5: each customer apart, by the timer's deadline
             if self.console is not None:
                 self.console.served_said(at)
         except Exception as exc:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:
-            self.store.owed_write()
+            self.store.owed_write(run=self.apart_run)
         except Exception as exc:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)

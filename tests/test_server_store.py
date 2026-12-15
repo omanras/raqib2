@@ -1174,7 +1174,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "statistics",   # ADR-0020 A-11: the database asked to read its statistics
           "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
 MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
-MODULE |= {"open_single", "held_form", "directory_stores", "directory_stores_marked", "move_directory",
+MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores", "directory_stores_marked", "move_directory",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
            "split_leftover_dropped", "stores_folder",
            "others", "still"}   # ADR-0023 (A-11: the split's source still): the split's opening, the forms over many, the split's marks

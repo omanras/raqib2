@@ -362,7 +362,7 @@ def folded(raw):
 # there, the endpoint stopped taking them, an end that gave nothing - is not proved; a value before that does not
 # agree with the server's mark at the first place, or a held alarm line not among the lines, does not agree.
 PROOF_STOPS = ("run", "file", "refused", "withdrawn", "closed", "unanswered", "not taking", "no run", "copy",
-               "stopped taking", "nothing")
+               "stopped taking", "nothing", "fault")   # ADR-0023 C-12: the agent's own work failed
 PROOF_DISAGREES = ("before", "alarm missing")
 PROOF_WORDS = {PROVED: "proved - these are the lines the server counted at these places",
                NOT_AGREE: "does not agree", NOT_PROVED: "not proved"}

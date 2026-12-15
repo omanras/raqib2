@@ -117,6 +117,7 @@ import zoneinfo
 
 from raqib2 import agent as wire
 from raqib2 import verify
+from raqib2.server import apart
 
 from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
                         Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, func, insert,
@@ -542,7 +543,7 @@ COLLECT_BOUNDS = (
 COLLECT_SAID = ("older", "gaps", "holes", "silence", "prev", "fold", "cut", "backlog", "clock", "run", "file",
                 "refused", "withdrawn", "closed", "unanswered", "not taking", "no run", "empty", "digests",
                 "alarm missing", "alarms unchecked", "copy", "before", "places", "nothing", "stopped taking",
-                "long")
+                "long", "fault")   # ADR-0023 C-12: the agent's own work failed, by its kind
 COLLECT_STOPPED = verify.PROOF_STOPS + ("cut",)   # A-10: those the one rule of proof stops on, and a cut
 
 LONG_BYTES = LargeBinary().with_variant(mysql.LONGBLOB(), "mysql", "mariadb")
@@ -1778,6 +1779,8 @@ def _read_held(engine):
     return c, pid
 
 
+DEADLINE = {"postgresql": "SET LOCAL statement_timeout = %d"}   # C-6: written by hand, by kind - the statement's own
+#                                     deadline of a provider's or a timer's read (apart.remaining_ms); none on SQLite
 HELD = {"sqlite": "BEGIN", "postgresql": "LOCK TABLE %s IN SHARE MODE"}   # A-11: written by hand, by kind - the one
 #                                                    statement that holds the old store's read; NOT tested on the others
 
@@ -7403,16 +7406,20 @@ class Store:
     # accounts (ADR-0003 decision 4)
 
     @_written
-    def account_add(self, tenant, name, role, kdf, salt, digest, at, entry):
+    def account_add(self, tenant, name, role, kdf, salt, digest, at, entry, alone=False):
         """A new account of the tenant: its name (unique on its digest), its one role (ROLES), its password's kdf,
         salt and digest (never the password); entry (who, what) is added to the tenant's administrators' record
-        with it, all or nothing. A name the tenant holds already is refused, unchanged."""
+        with it, all or nothing. A name the tenant holds already is refused, unchanged. alone (C-10): made only where
+        the tenant holds no account, judged in this transaction."""
         _tenant(tenant), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
         if role not in ROLES:
             raise StoreError("role: one of %s" % ", ".join(ROLES))
         who, what = _entry(entry)
         with self._write() as c:
             self._lock(c, tenant)
+            if alone and c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant).limit(1)).first():
+                raise StoreError("it holds an account already: a first administrator is made only where none is "
+                                 "held; nothing was changed")   # ADR-0023 C-10: judged in its making's transaction
             if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant,
                                                       ACCOUNTS.c.key == name_key(name))).first() is not None:
                 raise StoreError("an account of that name is held in this tenant already; nothing was changed")
@@ -8404,7 +8411,10 @@ class CustomerStore(Store):
                 if not isinstance(exc, PoolTimeout) and self.unreachable is not None:
                     self.unreachable(self.tenant_only)
                 raise Busy(BUSY_SAID) from None
+            ms = apart.remaining_ms() if self._engine.dialect.name in DEADLINE else None
             try:
+                if ms is not None:   # C-6: the server ends a late read, and its connection returns to the bound
+                    _held_said(c, DEADLINE[self._engine.dialect.name] % ms)
                 yield c
             except DBAPIError as exc:
                 entered.__exit__(type(exc), exc, exc.__traceback__)
@@ -8963,8 +8973,15 @@ def _customer_open(url, tenant, read_only=False, copying=False, bound=None, mark
 
 def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=None):
     """Decision 5: a customer's store made in an empty database, marked (MADE_MARK; a copy's or a split's mark), its
-    one tenant row in it where name is given (a copy puts it as it was held)."""
-    engine = _engine(url, customer=True)
+    one tenant row in it where name is given (a copy puts it as it was held). C-10: counted against the bound."""
+    if bound is not None and not bound.acquire(timeout=POOL_WAIT):
+        raise Busy(BUSY_SAID)
+    try:
+        engine = _engine(url, customer=True)
+    except BaseException:
+        if bound is not None:
+            bound.release()
+        raise
     try:
         def work():
             if inspect(engine).get_table_names():
@@ -8979,6 +8996,9 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
     except BaseException:
         engine.dispose()
         raise
+    finally:
+        if bound is not None:
+            bound.release()
     return CustomerStore(engine, VERSION, tenant, copying=copying, bound=bound)
 
 
@@ -9275,46 +9295,54 @@ class Stores:
             why = self._unserved.get(tenant)
         return WHY.get(why, why) if why is not None else None
 
-    def recheck(self):
+    def recheck(self, run=None):
         """Decision 4, A-2, A-3, the timer's pass: each customer not served looked at again (one served again is a
         change, said by changes()), and each not reached at the last pass tried again - not reached at
-        UNREACHABLE_PASSES passes in a row, it is not served (unreachable). Returns the tenants served again."""
-        again = []
-        for tenant in sorted(self.not_served()):
-            row = self._directory.customer_row(tenant)
-            if row is None or row["state"] == BEING_MADE:
-                continue
-            try:
-                own = _customer_open(self.where(row), tenant, read_only=self.read_only, bound=self._bound)
-            except StoreError:
-                continue   # still not served, for the reason it was: nothing said again
-            if not self.read_only:
-                self._directory.customer_state(tenant, SERVING)
-            with self._lock:
-                was = self._unserved.pop(tenant, None)
-                self._rows[tenant] = dict(row, state=SERVING, why=None)
-                self._changes.append(("served again", tenant, was))
-            self._kept(tenant, own)
-            again.append(tenant)
+        UNREACHABLE_PASSES passes in a row, it is not served (unreachable). C-5: run(kind, tenants, one) runs each
+        customer's look apart, by the timer's deadline (None: one after another). Returns the tenants served again."""
+        run = run or (lambda kind, tenants, one: {t: ("done", one(t)) for t in tenants})
+        got = run("recheck", sorted(self.not_served()), self._looked_again)
+        again = [t for t, (kind, value) in sorted(got.items()) if kind == "done" and value]
         with self._lock:
             trying = sorted(self._unreachable)
-        for tenant in trying:
-            try:   # C-4: its engine may be open: a connection is asked of it, as a call would
-                self._store_of(tenant).tenant(tenant)
-                with self._lock:
-                    self._unreachable.pop(tenant, None)
-            except Busy:
-                with self._lock:
-                    passes = self._unreachable.get(tenant, 0) + 1
-                    self._unreachable[tenant] = passes
-                if passes >= UNREACHABLE_PASSES:
-                    with self._lock:
-                        self._unreachable.pop(tenant, None)
-                    self._not_serve(tenant, "unreachable")
-            except NotServed:
-                with self._lock:
-                    self._unreachable.pop(tenant, None)
+        run("retry", trying, self._tried_again)
         return again
+
+    def _looked_again(self, tenant):
+        """C-5: one customer not served looked at again; whether it is served again."""
+        row = self._directory.customer_row(tenant)
+        if row is None or row["state"] == BEING_MADE:
+            return False
+        try:
+            own = _customer_open(self.where(row), tenant, read_only=self.read_only, bound=self._bound)
+        except StoreError:
+            return False   # still not served, for the reason it was: nothing said again
+        if not self.read_only:
+            self._directory.customer_state(tenant, SERVING)
+        with self._lock:
+            was = self._unserved.pop(tenant, None)
+            self._rows[tenant] = dict(row, state=SERVING, why=None)
+            self._changes.append(("served again", tenant, was))
+        self._kept(tenant, own)
+        return True
+
+    def _tried_again(self, tenant):
+        """C-5: one customer not reached at the last pass, tried again."""
+        try:   # C-4: its engine may be open: a connection is asked of it, as a call would
+            self._store_of(tenant).tenant(tenant)
+            with self._lock:
+                self._unreachable.pop(tenant, None)
+        except Busy:
+            with self._lock:
+                passes = self._unreachable.get(tenant, 0) + 1
+                self._unreachable[tenant] = passes
+            if passes >= UNREACHABLE_PASSES:
+                with self._lock:
+                    self._unreachable.pop(tenant, None)
+                self._not_serve(tenant, "unreachable")
+        except NotServed:
+            with self._lock:
+                self._unreachable.pop(tenant, None)
 
     def changes(self, at):
         """Amendment A-3: each change since the last - into "not served", or "served again" - kept in the directory (the
@@ -9503,7 +9531,14 @@ class Stores:
                 if os.path.lexists(name):
                     os.unlink(name)
         else:
-            engine = _engine(url, customer=True)
+            if self._bound is not None and not self._bound.acquire(timeout=POOL_WAIT):   # C-10: counted in the bound
+                raise Busy(BUSY_SAID)
+            try:
+                engine = _engine(url, customer=True)
+            except BaseException:
+                if self._bound is not None:
+                    self._bound.release()
+                raise
             try:
                 def work():
                     if _held(engine) == "empty":
@@ -9517,6 +9552,8 @@ class Stores:
                 _guard(work)
             finally:
                 engine.dispose()
+                if self._bound is not None:
+                    self._bound.release()
         self._directory.customer_gone(row["tenant"])
         with self._lock:
             self._unserved.pop(row["tenant"], None)
@@ -9543,10 +9580,16 @@ class Stores:
         if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
             raise StoreError("no first run is open with that code; nothing was changed")
         own = self._store_of(tenant)   # A-1: found served (NotServed, Busy: the code as it was) before it is voided
-        if own.accounts(tenant, limit=1):
+        if not self._directory.first_run_open(code, at, tenant=tenant):
             raise StoreError("no first run is open with that code; nothing was changed")
-        got = self._directory.code_take(tenant, code, at)
-        own.account_add(tenant, admin, ROLES[0], kdf, salt, digest, at, (who, what))
+        try:   # C-10: made only where it holds none, judged in the same transaction as its making
+            own.account_add(tenant, admin, ROLES[0], kdf, salt, digest, at, (who, what), alone=True)
+        except StoreError:
+            raise StoreError("no first run is open with that code; nothing was changed") from None
+        try:   # C-10: then every open code of that customer voided (a code withdrawn between: the account stands)
+            got = self._directory.code_take(tenant, code, at)
+        except StoreError:
+            got = self._directory.customer_row(tenant)
         return {"tenant": tenant, "name": got["name"], "suffix": got["suffix"]}
 
     def _pay(self, n):
@@ -9562,19 +9605,24 @@ class Stores:
         self._directory.owed_paid(n)
         return True
 
-    def owed_write(self):
-        """Decision 5, the timer's: every line owed to a customer's record written there, then taken away. Returns
-        how many were written."""
+    def owed_write(self, run=None):
+        """Decision 5, the timer's: every line owed to a customer's record written there, then taken away. C-5:
+        run(kind, tenants, one) writes each customer's apart, by the timer's deadline. Returns how many were
+        written."""
         self._writable()
+        run = run or (lambda kind, tenants, one: {t: ("done", one(t)) for t in tenants})
+        got = run("owed", self._directory.owed_tenants(limit=min(BATCH, BATCH_MOST)), self._owed_one)   # A-15
+        return sum(value for kind, value in got.values() if kind == "done")
+
+    def _owed_one(self, tenant):
         paid = 0
-        for tenant in self._directory.owed_tenants(limit=min(BATCH, BATCH_MOST)):   # A-15: each customer apart
-            for row in self._directory.owed(limit=min(OWED_PASS, BATCH_MOST), tenant=tenant):
-                try:   # written twice where a death fell between: said too much, never too little
-                    self._store_of(tenant).record_add(tenant, row["who"], row["what"], row["at"])
-                except StoreError:
-                    break   # this customer's wait the next pass; the others go on
-                self._directory.owed_paid(row["n"])
-                paid += 1
+        for row in self._directory.owed(limit=min(OWED_PASS, BATCH_MOST), tenant=tenant):
+            try:   # written twice where a death fell between: said too much, never too little
+                self._store_of(tenant).record_add(tenant, row["who"], row["what"], row["at"])
+            except StoreError:
+                break   # this customer's wait the next pass; the others go on
+            self._directory.owed_paid(row["n"])
+            paid += 1
         return paid
 
     def operator_leave(self, digest, at, who, whats, end=False, lapsed=None):
@@ -9711,6 +9759,27 @@ def _directory_version(engine):
         raise StoreError("the directory is of the form %d, newer than this code knows (%d): refused" % (
             version, DIRECTORY_VERSION))
     return version
+
+
+def directory_findings(url):
+    """C-11: the installation's findings open, read from the directory at url alone - [{kind, suffix, why, first,
+    last}], the newest first, at most BATCH."""
+    _held_file(url)
+    engine = _engine(url)
+    try:
+        def work():
+            if _held(engine) != "directory":
+                raise StoreError("the database holds no installation's directory")
+            f = INSTALLATION_FINDINGS
+            with engine.connect() as c:
+                rows = c.execute(select(f.c.kind, f.c.tenant, f.c.why, f.c.first, f.c.last).where(f.c.ended.is_(None))
+                                 .order_by(f.c.n.desc()).limit(BATCH)).all()
+                names = dict(c.execute(select(CUSTOMERS.c.tenant, CUSTOMERS.c.suffix)).all())
+            return [{"kind": r.kind, "suffix": names.get(r.tenant, "-"), "why": r.why, "first": r.first,
+                     "last": r.last} for r in rows]
+        return _guard(work)
+    finally:
+        engine.dispose()
 
 
 def directory_stores(url):

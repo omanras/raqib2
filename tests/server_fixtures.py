@@ -336,3 +336,31 @@ def single(url):
 def store_url(s, tenant):
     """ADR-0023 decision 1: the URL of a customer's own store, as the installation s's directory names it."""
     return s.where(s._directory.customer_row(tenant))
+
+
+def stopped(url, beside):
+    """ADR-0023 D-6: a customer's store made one that cannot be reached, by its own name alone - on PostgreSQL its
+    database closed to connections and its sessions ended, from a connection to beside (the test's directory database:
+    never the server, never another database); on SQLite its file put aside and a folder in its place (D-4: a file
+    that cannot be opened). Returns the function that puts it back."""
+    if store.kind(url) == "sqlite":
+        path = store._url(url).database
+        os.rename(path, path + ".aside")
+        os.mkdir(path)
+
+        def back():
+            os.rmdir(path)
+            os.rename(path + ".aside", path)
+        return back
+    name = store._url(url).database
+    assert name.startswith(MADE_PREFIX)   # the test's own database, and no other
+    engine = server_engine(beside)
+    with engine.connect() as c:
+        c.exec_driver_sql("ALTER DATABASE %s WITH ALLOW_CONNECTIONS false" % name)
+        c.exec_driver_sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s'" % name)
+
+    def back():
+        with engine.connect() as c2:
+            c2.exec_driver_sql("ALTER DATABASE %s WITH ALLOW_CONNECTIONS true" % name)
+        engine.dispose()
+    return back

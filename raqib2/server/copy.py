@@ -577,7 +577,8 @@ def _split_walk(source, target, tenants, held, say, batch, sealers=None, unopene
         if sealers is not None and tenant in sealers.mine:   # A-9: its key's identifier, kept from its making
             target.customer_key_set(tenant, sealers.mine[tenant][1])
         if unopened and tenant in unopened:   # C-8: a finding of the installation for each such customer
-            target.finding(store.KEY_KIND, tenant, "sealed unopened", web.now())
+            target.finding(store.KEY_KIND, tenant, words.counted_why("sealed unopened", {   # D-5: counted by kind
+                {"accounts": "f", "outputs": "o", "sso": "s"}[t]: n for t, n in unopened[tenant].items()}), web.now())
         same = _split_same(source, target, tenant, counted, batch, sealers)
         say("%s: %s" % (held[tenant]["suffix"], "every row of the small tables compared whole, the count of the large "
                         "ones, each run's head and the record's own check: the same" if same else "NOT THE SAME"))

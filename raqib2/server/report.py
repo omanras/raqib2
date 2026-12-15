@@ -634,6 +634,8 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
         kind, counts = got[customer]
         if kind == apart.LATE:
             counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
+        elif kind in (apart.RUNNING, apart.CROWDED):   # C-6
+            counts = {"said": words.CUSTOMER_RUNNING if kind == apart.RUNNING else words.CUSTOMER_CROWDED}
         elif kind == apart.FAULT:
             counts = {"said": words.REPORT_CUSTOMER_UNREAD}
         rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "counts": counts})

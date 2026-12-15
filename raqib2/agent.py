@@ -1679,9 +1679,11 @@ class Agent:
             raise
         except Exception as exc:   # ADR-0023 A-21 (G-3): any fault of its own work, not four kinds
             k = self.state.get("collect")
+            # C-12: a read of the file that failed is said as that; any other fault by a word of its own, its kind
+            word = ({"word": "file", "how": "not readable"} if isinstance(exc, OSError) else
+                    {"word": "fault", "kind": type(exc).__name__[:64]})
             if k:
-                k.update(stage="end", pending=None, scan=None,
-                         said=list(k.get("said") or []) + [{"word": "file", "how": "not readable"}])
+                k.update(stage="end", pending=None, scan=None, said=list(k.get("said") or []) + [word])
             self.state["collect_said"] = "a collection's own work failed (%s): ended here, its end sent next, %s" % (
                 type(exc).__name__, written(now()))
 

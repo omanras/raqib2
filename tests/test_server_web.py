@@ -735,7 +735,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed", "oidc_fresh",
                            "continue_passed"},
         "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line", "sso_private_ok",
-                     "installation_alarm", "endpoints_counted"},   # ADR-0013 decision 1: whose the settings are
+                     "installation_alarm", "endpoints_counted",
+                     "own_findings"},   # ADR-0023 C-11: the findings shown where no provider is held   # ADR-0013 decision 1: whose the settings are
         "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
         "operator": {"sign_in_local", "own", "provider_page", "keys_unopened"},
@@ -778,7 +779,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
             # ADR-0022 decision 19: the start's tenant, read from its suffix (or the session's); the return's, from
             # the binding cookie its start set; the timer's, its own walk's - each read under its tenant first
             assert first == "tenant", (function, method, first)
-        elif function == "keys_unopened":   # C-1: at the start, each customer through its own calls
+        elif function in ("keys_unopened", "sealed_kinds"):   # C-1, C-14: at the start, each through its own calls
             assert first == "customer", (function, method, first)
         elif function == "provider_page" and first == "customer":   # ADR-0008 decision 4: each customer's own calls
             assert method in {"tenant", "record_add", "alarms", "open_alarms", "customer_code", "customer_code_make",
