@@ -611,3 +611,34 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   page, report, log line or error; no road that makes a key anew where its identifier is kept; a second factor
   whose key cannot be read is never read as no second factor. A-1, A-3 and A-20 of Amendment A fixed; A-2 and
   A-4 partly (C-4, C-3). The reviewer ran nothing: every finding is read from the code.
+
+## Amendment D (the Table, 2026-12-15) - P10.2b landed; its rest is task P10.2c; P10 in four
+
+- D-0 (landed). P10.2b landed as fa3b9bd: the four musts of Amendment C (C-1, C-2, C-3, C-4), each with a test
+  red on 6a301d7, and C-8, C-9, the greater part of C-13, C-14's Q-1, Q-5 and Q-7, C-7 for two kinds. The gate
+  was green both ways, by the builder's word 1702 on SQLite and 2046 with PostgreSQL. GitHub's run waits
+  (ADR-0015 D-0).
+- D-1 (not built, and where it goes). C-5, C-6, C-10, C-11, C-12, the three named tests of C-13, C-14's Q-2 and
+  Q-4, C-7 for the remaining kinds of finding, and C-15 were not built. They are a review's rulings and are not
+  carried into a task of new work: they are task P10.2c, on this branch, before P10.3. P10 is therefore in four
+  tasks. What P10.2c leaves of C-15 alone may go to P10.3; of the rest nothing may.
+- D-2 (question 1). Accepted. On the code page a store not served or busy answers a GET as a session not found
+  (sent to the sign-in) and a POST by the code's refusal. That is the answer anyone without a waiting sign-in is
+  given, and no waiting sign-in can be begun at a store not served; one begun before the store fell is ended by
+  it, which is the careful way.
+- D-3 (question 2). Confirmed. A customer whose counts were read and whose day's line could not be written is a
+  row that says not shown, its counts withheld: a reading that is not recorded is not shown.
+- D-4 (question 3). Confirmed. A store file that cannot be opened is counted on SQLite as a connection that
+  fails on a database server: busy at the call, and toward not served: unreachable by the passes.
+- D-5 (question 4). Yes. The finding sealed unopened says, beside its customer, how many fields were not opened,
+  by kind (a second factor's secret, a single sign-on's client secret, and so on): numbers and kinds only, never
+  a value, an account's name or a row's identifier. Built in P10.2c.
+- D-6 (C-4's test). C-4's test replaces the engine's connect; no database is stopped. That is said as it is: a
+  database really stopped under an engine kept open is NOT measured. P10.2c measures it on the rig's PostgreSQL
+  where the test can end the connections of its own test database alone (by that database's name, never the
+  server, never another database); where it cannot, it stays said as not measured.
+- D-7 (what the next reviewer reads). Part two of P10.3's review reads fa3b9bd and P10.2c's commit as one: the
+  four musts first (is the report's line ever written where its counts were not read; can a failed pass end a
+  finding; is any road of sign-in left that answers a store's state apart; is a connection's fault at any call
+  counted), then C-8's refusal before anything is made, then the two tests changed to pass (test_reading's 503
+  and test_sso_review's count) - whether each change follows a ruling or hides a fault.
