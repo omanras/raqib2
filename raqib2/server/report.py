@@ -630,7 +630,8 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
                 return {"said": words.REPORT_LINE_UNWRITTEN}
         return counts
     got = (reads or apart.SHARED).each("report", [e["tenant"] for e in shown if e.get("state") not in store.REMOVED],
-                                       one, apart.REPORT_SECONDS)   # ADR-0023 decision 6: each by a deadline of its own
+                                       one, apart.REPORT_SECONDS,   # ADR-0023 decision 6: each by a deadline of its
+                                       whole=apart.WHOLE_SECONDS)   # own; K-8 q-1: and the whole by its bound
     for entry in shown:
         customer = entry["tenant"]
         kind, counts = got.get(customer, (None, None))
@@ -641,6 +642,8 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
             counts = {"said": words.customer_destroyed(entry.get("why") or "-")}
         elif kind == apart.LATE:   # F-10 (T-1): its line, if its read ends, is undone where the deadline fell
             counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
+        elif kind in (apart.CUT, apart.CUT_BEGUN):   # K-8 q-1: the whole bound fell; its line undone as a late one's
+            counts = {"said": words.customer_cut(apart.WHOLE_SECONDS, kind == apart.CUT_BEGUN, "report")}
         elif kind in (apart.RUNNING, apart.CROWDED):   # C-6
             counts = {"said": words.CUSTOMER_RUNNING if kind == apart.RUNNING else words.CUSTOMER_CROWDED}
         elif kind == apart.FAULT:

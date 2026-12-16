@@ -417,7 +417,9 @@ class Judge:
         self.unended = unended or (lambda seconds: None)
         self.lock = threading.Lock()
 
-    def __call__(self, doc):
+    def __call__(self, doc, base=None):
+        """K-8 q-2: base, the folder the act's folder is made in where none was given at the making (the console's: the
+        customer's own store's folder, or the installation's own private folder - never the system's temporary one)."""
         doc = form(doc)
         home_refused = [words.policy_home_refused(n, rid) for n, rid in homes(doc)]
         if home_refused:
@@ -425,7 +427,7 @@ class Judge:
         if not self.lock.acquire(blocking=False):
             raise Busy([words.POLICY_BUSY])
         try:
-            home = tempfile.mkdtemp(prefix="raqib2-policy-", dir=self.base)
+            home = tempfile.mkdtemp(prefix="raqib2-policy-", dir=self.base if self.base is not None else base)
             ended = None
             try:
                 os.chmod(home, 0o700)

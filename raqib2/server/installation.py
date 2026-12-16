@@ -120,6 +120,11 @@ def _judged(path, folder):
         raise Refused(words.installation_not_ours(path, "open to others (mode %o)" % (st.st_mode & 0o777)))
 
 
+def judged_folder(path):
+    """K-8 q-2: a folder of the closed folder (the policies' judging), judged as the closed folder is."""
+    _judged(path, True)
+
+
 def closed(state, make=False):
     """Decision 4: the closed folder of the state - made 0700 where it is not and make is given - judged; its path,
     or None where it is not there and make is not given. Refused where it is not the service's alone."""

@@ -14,6 +14,13 @@ from raqib import protected
 from raqib2 import agent, policy, service
 from raqib2.server import api, policy as console_policy, store, web
 from test_ingest import SERVER, clock, console_of, enrolled, make_token, url  # noqa: F401
+import test_ingest  # noqa: E402
+
+
+def console_of(url_, *args, **kwargs):  # noqa: F811 - ADR-0023 K-8 q-2: on a database server a policy is judged in
+    """the installation's own folder, the state's: the console is given one there, as install-server.sh gives it."""
+    return test_ingest.console_of(url_, *args, state=fx.state_of(url_), **kwargs)
+
 
 LINUX = {"label": "contracts", "system": "linux", "path": "/srv/contracts"}
 WINDOWS = {"label": "contracts", "system": "windows", "path": "C:\\Data\\Contracts", "names_leave": True}

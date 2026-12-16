@@ -1257,6 +1257,8 @@ def policy_engine_refused(said):
     return "The engine refuses it: %s" % said
 
 
+POLICY_NO_PLACE = ("A policy is judged on a database server in the installation's own private folder, the state's "
+                   "(--state): this console was given none, so nothing was judged nor kept (ADR-0023 K-8).")
 POLICY_BUSY = ("The engine is judging a policy on this server now: nothing was kept. Ask again in a moment.")   # A-1:
 # words of nobody's
 
@@ -3137,6 +3139,12 @@ PROVIDER_READ_APART = provider_read_apart(10, 4)   # apart.REPORT_SECONDS, apart
 
 def customer_not_reached(seconds_):
     return "not reached in %d s: its store did not answer within its deadline (ADR-0023 decision 6)" % seconds_
+
+
+def customer_cut(seconds_, begun, what="page"):
+    """K-8 q-1: a customer not read because the bound on the whole page (or report) fell - never left out (rule 4)."""
+    return ("not read: the bound of %d s on the whole %s fell before its read %s (ADR-0023 K-8); nothing of it is "
+            "shown - ask again" % (seconds_, what, "ended" if begun else "began"))
 
 
 CUSTOMER_RUNNING = ("not read now: a read of it of this kind runs already, past its deadline or not yet ended - "

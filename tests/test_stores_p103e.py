@@ -15,7 +15,7 @@ from raqib2.server import store, web, words, removal
 from test_server_web import clock  # noqa: F401 - the console's clock, replaced (a fixture)
 from test_stores_p102 import tenant_of
 from test_stores_p103 import said
-from test_stores_p103b import installation_lines, keyed, quiet
+from test_stores_p103b import installation_lines, keyed, own_lines, quiet
 
 AT = "2026-12-15T10:00:00.000Z"
 ENDS = "2026-12-16T10:00:00.000Z"
@@ -229,8 +229,10 @@ def test_the_store_s_writes_of_the_page_answer_by_the_row_where_no_engine_is_hel
                  "sso_private": lambda: s.sso_private_set(b, True, AT, ("op-one@provider", "private"))}
         for name, call in calls.items():
             assert s._directory.customer_attach(b) or s._directory.customer_row(b)["state"] == store.SERVING
+            s.removed_let_go(web.now())   # K-10 (T-2): a pass after the attach - no longer one named by none
             with s._calling(b):
                 s._store_of(b)   # its engine held, as the page's read left it
+            assert b in s._open, name   # T-2: held in every case, not the store of no customer
             fired = []
 
             def judged(self, tenant):   # the detach and the pass fall just after the row was first judged
@@ -372,6 +374,7 @@ def test_a_side_file_left_after_its_store_s_file_is_unlinked_is_named_and_the_st
     assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True,
                            store_gone=True) == removal.DONE, text(got)
     assert "no store found, none removed" in text(got) and store.STORE_FILE + "-shm" in text(got)
+    assert not os.path.exists(path + "-shm") and not os.path.exists(path)   # K-6 (T-8): ended 0 with none left
 
 
 def test_under_store_gone_the_method_s_words_and_the_folder_s_and_the_database_s_are_true(url, keys, monkeypatch):
@@ -624,6 +627,7 @@ def test_the_master_page_answers_409_for_a_customer_detached_after_its_read_engi
                         self.removed_let_go(web.now())
                 return held
             monkeypatch.setattr(store.Stores, "tenant", tenant)
+            before = own_lines(s, b)   # K-10 (T-3): what its own record holds before the act
             data = {"form": form_of(page), "mine": PASSWORD, "code": code_now(key), "act": act_, "tenant": b}
             if act_ in ("private", "sso_private"):
                 data["allowed"] = "on"
@@ -632,6 +636,7 @@ def test_the_master_page_answers_409_for_a_customer_detached_after_its_read_engi
             monkeypatch.setattr(store.Stores, "tenant", real)
             assert armed == [b] and answer.status_code == 409, (let_go_, answer.status_code)
             assert escaped(words.CUSTOMER_REMOVED) in answer.text
+            assert own_lines(s, b) == before, (act_, let_go_)   # K-5 (T-3): nothing written in the detached store
             assert (b not in s._open) or not let_go_
     finally:
         s.close()

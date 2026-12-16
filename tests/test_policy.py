@@ -20,6 +20,13 @@ from raqib2.server import api, output, policy, store, web, words
 from test_ingest import (PASSWORD, SERVER, add_account, alpha, clock, console_of, enrolled,  # noqa: F401
                          fast_digests, form_of, make_token, page_client, sign_in, url, write)
 from test_server_provider import act as provider_act, provider_installation
+import test_ingest  # noqa: E402
+
+
+def console_of(url_, *args, **kwargs):  # noqa: F811 - ADR-0023 K-8 q-2: on a database server a policy is judged in
+    """the installation's own folder, the state's: the console is given one there, as install-server.sh gives it."""
+    return test_ingest.console_of(url_, *args, state=fx.state_of(url_), **kwargs)
+
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)

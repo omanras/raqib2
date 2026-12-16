@@ -84,12 +84,12 @@ def add_account(s, tenant, name, role):
                   ("provider", words.record_account_added(name, role)))
 
 
-def console_of(url_, organisation="Alpha organisation", admin="alpha-admin"):
+def console_of(url_, organisation="Alpha organisation", admin="alpha-admin", state=None):
     s = store.make(url_)
     tenant = store.new_tenant_id()
     s.tenant_add(tenant, organisation, web.now())
     add_account(s, tenant, admin, "administrator")
-    application = web.app(s)
+    application = web.app(s, state=state)
     return s, tenant, application, sign_in(page_client(application), organisation, admin)
 
 

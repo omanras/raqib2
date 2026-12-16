@@ -61,6 +61,20 @@ def at(second=0, minute=0):
     return "2026-11-28T10:%02d:%02d.000Z" % (minute, second)
 
 
+def state_of(url):
+    """ADR-0023 K-8 q-2: a state folder of its own (0700) for a console on a database server, where its policies are
+    judged; None on SQLite (there they are judged under the customer's own store). Removed at the run's end."""
+    if store.kind(url) == "sqlite":
+        return None
+    import atexit
+    import shutil
+    import tempfile
+    folder = tempfile.mkdtemp(prefix=MADE_PREFIX + "state-")
+    os.chmod(folder, 0o700)
+    atexit.register(shutil.rmtree, folder, True)
+    return folder
+
+
 def sqlite_url(tmp_path, name="store.db"):
     return "sqlite:///" + (tmp_path / name).as_posix()
 

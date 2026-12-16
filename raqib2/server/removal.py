@@ -764,13 +764,20 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             step = "its store"
             if store_gone:   # H-2: nothing of its store removed, its folder left as it is
                 left.append("no store found, none removed (--store-gone)")
-                if kind == "sqlite":
+                if kind == "sqlite":   # K-6: a side file found is removed as the store's own, or the run fails here
+                    sides = _store_gone_sides(where, removed, left)
+                    if sides:
+                        step = "its store's side files"
+                        raise store.StoreError("a side file of its store could not be removed: %s" % ", ".join(sides))
                     left += _store_gone_left(where)
                 elif absent:
                     left.append("its database, %s, is not there by its server's answer: nothing of it is left to "
                                 "drop" % named)
             elif kind == "sqlite":
-                gone = _store_file_removed(where, tenant, removed, left)   # I-2 (S-3): each said at its own removal
+                try:   # I-2 (S-3): each said at its own removal; K-4: the main file known as removed at its unlink,
+                    _store_file_removed(where, tenant, removed, left)   # whatever fails after it
+                finally:
+                    gone = STORE_FILE_SAID in removed
                 if left:
                     step = "its store's side files"
                     raise store.StoreError("a side file of its store could not be removed")
@@ -808,7 +815,8 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                     "on one customer" % (me, said))
             else:   # I-2: before its row - run again; its key's file is still in the folder for that run
                 say("%s: FAILED %s - run it again%s to finish it%s" % (
-                    me, said, " with --store-gone (its store was removed by this run)" if gone else "",
+                    me, said, " with --store-gone (its store was removed by this run)" if gone else
+                    " with --store-gone (as this run was given)" if store_gone else "",
                     "; its key's file is still in the key folder for that run" if key_path else ""))
             return FAILED
         failed_after, key_gone, counted = [], False, None   # I-2: after its row - never run again; what is left said
@@ -819,8 +827,10 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                 removed.append("its key's file")
             except OSError as exc:
                 failed_after.append("its key (%s)" % type(exc).__name__)
-                left.append("its key's file, of the identifier %s, left in the key folder: to be deleted at the "
-                            "machine" % kept)
+                left.append(("its key's file, of the identifier %s, left in the key folder: to be deleted at the "
+                             "machine" % kept) if kept is not None else   # K-4: no identifier kept, none named
+                            ("its key's file, %s, left in the key folder (the directory keeps no identifier of it): "
+                             "to be deleted at the machine" % os.path.basename(key_path)))
         if names is not None:
             try:
                 counted = s.attempts_forgotten(row["suffix"], names)
@@ -830,8 +840,9 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                             "at a sign-in once its window has passed")
         at = web.now()
         dropped = kind != "sqlite" and (gone or (store_gone and not absent))   # I-2 (S-4): named whenever it is there
+        deleted = gone or key_gone or any(one.startswith(SIDE_SAID) for one in removed)   # K-6: a side file too
         method = "; ".join(m for m in (
-            DELETED if gone or key_gone else "no file was deleted by this run",
+            DELETED if deleted else "no file was deleted by this run",
             KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
             "its database, %s, is to be dropped at the machine (or its cluster)" % named if dropped else None) if m)
         counts = ("%d sign-in counts kept under its suffix removed" % counted if counted is not None else
@@ -855,6 +866,9 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
         say("%s: FAILED at %s, after its row was written destroyed: the customer %s is destroyed; removed by this run: "
             "%s; %s; left: %s. A second run finds no customer of that suffix: what is left ends as said" % (
                 me, failed, row["suffix"], ", ".join(removed), counts, "; ".join(left)))
+        if dropped:   # K-4: on a database server its database is still to be dropped at the machine, said here too
+            say("%s: its database, %s, is to be dropped at the machine (or its cluster where it was a cluster of its "
+                "own): the console's role holds no right to drop a database (ADR-0023, ruled B)" % (me, named))
         return FAILED
     say("%s: the customer %s is destroyed: removed by this run: %s; its row kept as destroyed, with the day %s and no "
         "other data - its name and suffix free again; %s" % (me, row["suffix"], ", ".join(removed), at[:10], counts))
@@ -865,7 +879,7 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             "the console's role holds no right to drop a database (ADR-0023, ruled B); %s" % (
                 me, named, "its tables alone were dropped" if gone else "it holds no store, and this run dropped "
                                                                         "nothing"))
-    for said in (DELETED if gone or key_gone else None, KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
+    for said in (DELETED if deleted else None, KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
                  WHOLE_SAID):
         if said:
             say("%s: %s" % (me, said))
@@ -875,6 +889,8 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
 
 
 SIDE_ENDS = ("-journal", "-wal", "-shm")   # a SQLite store's side files, beside its main file
+STORE_FILE_SAID = "its store's file"       # K-4: said at the main file's unlink, and read back for the words after
+SIDE_SAID = "its store's side file"        # K-6: said at a side file's unlink
 
 
 def _store_file_removed(where, tenant, removed, left):
@@ -890,12 +906,12 @@ def _store_file_removed(where, tenant, removed, left):
         if not os.path.lexists(main):
             raise store.StoreError("its store's file was not there when it was to be removed")
         os.unlink(main)
-        removed.append("its store's file")
+        removed.append(STORE_FILE_SAID)
         for end in SIDE_ENDS:
             if os.path.lexists(main + end):
                 try:
                     os.unlink(main + end)
-                    removed.append("its store's side file %s" % (store.STORE_FILE + end))
+                    removed.append("%s %s" % (SIDE_SAID, store.STORE_FILE + end))
                 except OSError as exc:
                     left.append("its store's side file %s, left in its folder (%s)" % (store.STORE_FILE + end,
                                                                                        type(exc).__name__))
@@ -904,15 +920,29 @@ def _store_file_removed(where, tenant, removed, left):
     return True
 
 
+def _store_gone_sides(where, removed, left):
+    """K-6 (J-1 q-2 under --store-gone): each side file of its store found in its folder removed as the store's own,
+    said at its own unlink; one that cannot be removed named in left. Returns the names of those left (the run then
+    fails before its row: no row is written destroyed while a file of its store is known to remain)."""
+    main = os.path.join(os.path.dirname(store._url(where).database), store.STORE_FILE)
+    stuck = []
+    for end in SIDE_ENDS:
+        if os.path.lexists(main + end):
+            try:
+                os.unlink(main + end)
+                removed.append("%s %s" % (SIDE_SAID, store.STORE_FILE + end))
+            except OSError as exc:
+                stuck.append(store.STORE_FILE + end)
+                left.append("its store's side file %s, left in its folder (%s)" % (store.STORE_FILE + end,
+                                                                                   type(exc).__name__))
+    return stuck
+
+
 def _store_gone_left(where):
-    """I-2 (S-5), I-5: under --store-gone on SQLite - the side files left in its folder named, and its folder said as
-    there and left as it is (it may be a mount point), or as not there."""
+    """I-2 (S-5), I-5: under --store-gone on SQLite - its folder said as there and left as it is (it may be a mount
+    point), or as not there (K-6: its side files were removed before, or the run failed)."""
     folder = os.path.dirname(store._url(where).database)
-    main = os.path.join(folder, store.STORE_FILE)
     out = []
-    sides = [store.STORE_FILE + end for end in SIDE_ENDS if os.path.lexists(main + end)]
-    if sides:
-        out.append("its store's side files left in its folder, not removed: %s" % ", ".join(sides))
     out.append(("its folder, %s, left as it is (it may be a mount point)" if os.path.isdir(folder) else
                 "its folder, %s, is not there") % folder)
     return out

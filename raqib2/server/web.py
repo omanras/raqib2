@@ -1170,6 +1170,8 @@ class Console:
             return None
         if kind == apart.LATE:
             return words.customer_not_reached(seconds_)
+        if kind in (apart.CUT, apart.CUT_BEGUN):   # K-8 q-1: the bound on the whole page fell - its own row says so
+            return words.customer_cut(apart.WHOLE_SECONDS, kind == apart.CUT_BEGUN)
         if kind == apart.RUNNING:   # C-6
             return words.CUSTOMER_RUNNING
         if kind == apart.CROWDED:
@@ -3335,7 +3337,7 @@ class Console:
             return (self.store.alarms(customer, at), self.store.open_alarms(customer),
                     self.store.output_private(customer), self.store.sso_private(customer))
         got = self.apart.each("page", [e["tenant"] for e in listed if e.get("state") not in store.REMOVED],
-                              provider_page_read, apart.PAGE_SECONDS)
+                              provider_page_read, apart.PAGE_SECONDS, whole=apart.WHOLE_SECONDS)   # K-8 q-1
         for entry in listed:   # ADR-0023 decision 6: a deadline for each customer, four at once
             customer = entry["tenant"]
             removed = removed_said(entry)   # decision 7: said, never read, never a nought, and no act offered
@@ -3721,7 +3723,7 @@ class Console:
         if holes and not reason:
             raise policy.Refused([words.policy_reason_needed(holes)])
         self.asked_before(seat, group, in_force, before, formed, form)   # G-5, I-6, I-7: asked in words first
-        judged, said = self.judge(formed)
+        judged, said = self.judged(formed, seat.tenant)
         if judged == before:
             raise policy.Refused([words.POLICY_UNCHANGED])
         number = (in_force["number"] if in_force is not None else 0) + 1
@@ -3734,6 +3736,33 @@ class Console:
                               offs=policy.offs(in_force["offs"] if in_force else {}, before, judged, reason),
                               kind=kind, from_word=from_word, alarm=bool(policy.holes(before, judged)))
         return words.policy_made(group["name"], word), said["applied"]
+
+    JUDGING = "judging"   # K-8 q-2: the folder of policies judged, in the state's closed folder (a database server)
+
+    def judged(self, formed, tenant):
+        """K-8 q-2: the engine's judging of a customer's policy, its act's folder made where the customer's own store
+        lies where that store is a file (SQLite) - on its own partition, with its store - and on a database server in
+        the installation's own private folder (the state's closed folder, 0700), never the system's temporary folder;
+        refused in words where there is neither. A judge given another way (the tests') is asked as it is."""
+        if not isinstance(self.judge, policy.Judge) or self.judge.base is not None:
+            return self.judge(formed)
+        return self.judge(formed, base=self.judging_place(tenant))
+
+    def judging_place(self, tenant):
+        folder = self.store.own_folder(tenant)
+        if folder is not None:
+            return folder
+        if not self.state:
+            raise policy.Refused([words.POLICY_NO_PLACE])
+        try:
+            closed = installation.closed(self.state, make=True)
+            path = os.path.join(closed, self.JUDGING)
+            if not os.path.lexists(path):
+                os.mkdir(path, 0o700)
+            installation.judged_folder(path)
+        except (installation.Refused, OSError):
+            raise policy.Refused([words.POLICY_NO_PLACE]) from None
+        return path
 
     def settings_page(self, request, form, seat):
         """Decision 10: every setting of the organisation, and where each is set - on the console, or still the

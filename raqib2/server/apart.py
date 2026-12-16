@@ -14,8 +14,11 @@ AT_ONCE = 4            # decision 6: at most four customers read at once
 PAGE_SECONDS = 2       # decision 6: a customer's reads on a page (the master page)
 REPORT_SECONDS = 10    # decision 6: a customer's reads in the provider's report
 TIMER_SECONDS = 10     # decision 6: the timer's pass of a customer, bounded likewise (chosen as the report's)
+WHOLE_SECONDS = 10     # K-8 q-1: the whole time of the page of all customers, and of the provider's report (chosen;
+#                        NOT measured until P10.6) - a customer not read by then is a row that says so
 
 DONE, LATE, FAULT = "done", "late", "fault"
+CUT, CUT_BEGUN = "cut", "cut begun"   # K-8 q-1: the whole bound fell before its read began / before its read ended
 RUNNING, CROWDED = "running", "crowded"   # C-6: a read of that kind of that customer runs already; too many run late
 LATE_MOST = 8   # C-6: the reads past their deadline the installation lets run, of one family; beyond, none is begun
 TIMER_KINDS = ("timer", "lapse", "recheck", "retry", "owed")   # F-10 (T-2): the timer's own family, counted apart, so
@@ -49,13 +52,17 @@ class Apart:
         with self._lock:
             return sorted(t for k, t in self._late if kind is None or k == kind)
 
-    def each(self, kind, tenants, read, seconds, at_once=AT_ONCE, clock=time.monotonic):
+    def each(self, kind, tenants, read, seconds, at_once=AT_ONCE, clock=time.monotonic, whole=None):
         """read(tenant) for each tenant, at most at_once at a time, each by a deadline of seconds from its own start.
         Returns {tenant: (DONE, its value) | (LATE, None) | (FAULT, the exception)} - every tenant given, none left
-        out. A tenant whose earlier read of this kind still runs past its deadline is LATE at once."""
+        out. A tenant whose earlier read of this kind still runs past its deadline is LATE at once. K-8 q-1: whole, a
+        bound in seconds on the whole of it - no read is begun after it falls (CUT) and none is waited for past it: a
+        read's own deadline is never later than it, and one it ends before that read's own is CUT_BEGUN. Which
+        customers are read first when it cuts is not ruled: the order given (NOT built)."""
         tenants = list(tenants)
         results, running, waiting = {}, {}, list(tenants)
         finished = queue.Queue()
+        bound = None if whole is None else clock() + whole
 
         def work(tenant, state, ends):
             _LOCAL.ends = ends
@@ -70,6 +77,10 @@ class Apart:
             finished.put((tenant, box))
 
         while waiting or running:
+            if bound is not None and waiting and clock() >= bound:   # K-8 q-1: none begun once the whole bound fell
+                for tenant in waiting:
+                    results[tenant] = (CUT, None)
+                waiting = []
             while waiting and len(running) < at_once:
                 tenant = waiting.pop(0)
                 with self._lock:   # C-6: at most one read of a kind for a customer, marked from its start
@@ -82,8 +93,10 @@ class Apart:
                         continue
                     self._running.add((kind, tenant))
                 state = {"ended": False}
-                running[tenant] = (clock() + seconds, state)
-                threading.Thread(target=work, args=(tenant, state, time.monotonic() + seconds), daemon=True,
+                own = seconds if bound is None else max(0.0, min(seconds, bound - clock()))   # K-8: never past the
+                state["cut"] = own < seconds   # whole bound; one it shortens is said as cut by it, not as late
+                running[tenant] = (clock() + own, state)
+                threading.Thread(target=work, args=(tenant, state, time.monotonic() + own), daemon=True,
                                  name="raqib2-apart-%s" % kind).start()
             if not running:
                 continue
@@ -100,7 +113,7 @@ class Apart:
                             continue
                         self._late.add((kind, tenant))
                     del running[tenant]
-                    results[tenant] = (LATE, None)
+                    results[tenant] = (CUT_BEGUN if state.get("cut") else LATE, None)
                 continue
             if tenant in running:
                 del running[tenant]

@@ -14,6 +14,14 @@ from raqib2.server import api, policy as console_policy, store, web, words
 from test_ingest import PASSWORD, clock, console_of, enrolled, form_of, make_token, raw, url  # noqa: F401
 from test_policy import escaped, group_page, said
 from test_policy_places import CONFIRM, in_force, last_act
+import test_ingest  # noqa: E402
+import server_fixtures as fx  # noqa: E402
+
+
+def console_of(url_, *args, **kwargs):  # noqa: F811 - ADR-0023 K-8 q-2: on a database server a policy is judged in
+    """the installation's own folder, the state's: the console is given one there, as install-server.sh gives it."""
+    return test_ingest.console_of(url_, *args, state=fx.state_of(url_), **kwargs)
+
 
 SINCE = "2026-12-03T10:00:00.000Z"
 

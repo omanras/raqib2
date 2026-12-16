@@ -660,6 +660,13 @@ and another customer's silences are judged within two seconds. Measured (measure
 page of fifty customers in 0.17 s on SQLite and 0.96 s on PostgreSQL, 0.52 s and 2.9 s with every engine closed;
 with one store slow, 2.0 s, and again at once while its read runs; with k stores slow, about k/4 (rounded up) times
 two seconds - ten slow, six seconds at every page; the provider's report of fifty in 0.9 s and 2.9 s.
+Since ADR-0023 K-8 (q-1) the page of all customers and the provider's report have the bound of ten seconds on the
+whole page (and on the whole report) beside each customer's own deadline: once it falls no read is begun and none
+is waited for - a read's own deadline is never later than it - and each customer not read by then is a row of its
+own that says so, with the cause ("not read: the bound of 10 s on the whole page fell before its read began", or
+"ended"), never left out (rule 4); its report's line, if its read ends later, is undone as a late one's is. The
+customers are read in the page's own order (by name), so which customers are read first when it cuts is not ruled
+and is NOT built. Ten seconds is chosen and NOT measured (P10.6's).
 
 **Keys** (ruled A, D): `raqib2 server run --keys FOLDER` names the installation's key folder (install-server.sh:
 `/etc/raqib2/keys`, beside the factor key, 0700, never under the state): each customer's own key (`<tenant
@@ -795,6 +802,13 @@ first-run code where the old was open. Where the installation has no provider an
 account, `raqib2 server operator-code` makes another first administrator's code (A-1); a code is voided only
 after its store is found served.
 
+**Statements by hand** (ADR-0002 decision 1; ADR-0023 I-5 (7), K-7). The store writes no SQL by hand but five
+statements, named in one place (`BY_HAND`): the statistics, the statement's deadline, the held read, the pragmas
+and the exclusive lock. BY_HAND is the whole list of statements given by hand; the read-only setting given to a
+database server's session at its connection's start (`default_transaction_read_only`) is a setting and not a
+statement, and is named beside the list. A test reads every module of the product, not the store alone, for any
+other road to the driver (K-10).
+
 **What is held, and what is not** (decision 3). On SQLite every byte the console writes for a customer lies in
 its folder: its database and its journal; every SQLite connection keeps its temporary tables and sorts in memory
 (`PRAGMA temp_store = MEMORY`), and archives, reports and forms are made in memory. Measured here by a test on
@@ -814,10 +828,16 @@ partition, or a cluster for each customer (the rig ran one server); the memory o
 swap (a customer's rows pass through one process); the system's journal (its lines name no customer); free space
 and deleted blocks of a partition; a backup made of the whole state folder. Measured (on a virtual machine of 2
 processors and 7.8 GiB, Ubuntu 24.04, docs/measurements/2026-12-15-stores.md): the judging of a policy writes the
-policy's document - a customer's added rule whole, in files named by its id - in a folder of the system's temporary
-folder, one for every customer (0700), for its run of about half a second, and removes it after: nothing was left
-there after ten judgings and one ended at its bound, but while it runs that rule lies outside the customer's
-partition (a debt of A-19, carried); `temp_store` in memory cost about 10 MiB of the process's peak for the
+policy's document - a customer's added rule whole, in files named by its id - in a folder of its act (0700), for its
+run of about half a second, and removes it after: nothing was left after ten judgings and one ended at its bound
+(measured where that folder was made in the system's temporary folder, before ADR-0023 K-8). Since K-8 (q-2) a
+policy is judged in a folder under the customer's own store where that store is a file (SQLite: beside its
+database, on its own partition, so that decision 3's words hold for it too), and on a database server in the
+installation's own private folder - the state's closed folder (`--state`, 0700), never in the system's temporary
+folder: there a customer's added rule lies on the console's disk, apart from its database, for the judging's run
+(at most its bound) and is removed after; a folder that could not be removed is said in the log. A console on a
+database server given no `--state` judges no policy: the page says so, and nothing is kept. The new place is NOT
+measured yet (P10.6's); `temp_store` in memory cost about 10 MiB of the process's peak for the
 reports at 100,000 lines, and no time worth saying (each report under a second). SQLite's own temporary files cannot be seen once made (they are unlinked
 at their opening): the pragma, read on every engine the code makes, is their proof (A-14). Two published texts are named in
 this README for the meaning of their terms alone - NIST SP 800-88 Rev. 2 (media sanitisation) and NIST SP 800-86
@@ -879,11 +899,28 @@ asks for a key folder that ties.
   store, not by each road's own care: every road that gives or keeps one - each call, the first administrator's
   making, the timer's second look, the finishing of a making, the adding of a customer, the opening's walk, a
   copy's - does it inside the count, and a taking outside it is refused as a fault of the code (I-1); the pass
-  judges the count and the engine under one lock, writes the mark only where the count is none, and an engine
-  it takes out while a call still runs on it is closed at a later pass, never under that call. A store opened and
+  judges the count and the engine under one lock, writes the mark only where the count is none (K-2: and where
+  no engine of that customer is held apart). An engine of a customer is never closed under a call that runs on it,
+  on any road - the detach's pass, the row found not serving, the eviction past the table's bound, the idle sweep
+  (ADR-0023 K-2): it is taken out of the table, given to no new call (a call that was given it before keeps it,
+  where its row still serves), and closed at the end of the last call running on it; a pass closes any it finds
+  with no call left, whatever the row says then, attached again too; the eviction takes the least used engine with
+  no call running, and where every one has a call the least used is taken out and waits as above. Those taken out
+  and not yet closed are counted apart (`parked()` beside `opened()`), closed before a let-go mark is written and
+  at the console's stop; there are at most as many as the calls running at once. A-4's arithmetic is said with
+  them: the table's bound is set so that ten connections of each store open fit half the process's open files, and
+  each engine taken out holds its connections until its last call ends, so the files held are at most (the stores
+  open + those taken out) times ten - the other half of the limit is what they may take; NOT measured. A store opened and
   not kept is closed on every path, a failed second read of the directory among them (I-3). In the narrow race
   where the customer is detached between the page's read and the act, a code and each private setting answer by
-  the row - 409, as every other road does - whether the console still holds its engine or has let it go (I-3). The detach's time is the machine's clock where the command ran, the mark's
+  the row - 409, as every other road does - whether the console still holds its engine or has let it go (I-3). The
+  console writes nothing into a store that is not serving (ADR-0023 K-5): each of its acts on a customer's store - a
+  code made, each private setting, a first administrator's code, an operator's entry, a line paid or owed - judges
+  the row before its first write, whether or not the console holds its engine, so that a code's act on a customer
+  detached writes no line in that customer's record; a line owed to a detached customer waits, owed, in the
+  directory. Between the row's read and the write a detach can still fall (no transaction spans the directory and a
+  store, decision 5): a narrow race, said. The customer's own calls (its endpoints' lines, its pages) are not judged
+  by the row at each call: until the console's next pass they go to the engine it holds (Q-15), as said above. The detach's time is the machine's clock where the command ran, the mark's
   time the console's: each machine's own clock, so "let go at" may read earlier than "detached since" where the
   clocks are apart (H-4). One console serves one directory (Q-14): where more than one runs, the mark of one is not
   the word of another, and destroy then goes by `--console-stopped` alone; more than one console is NOT measured.
@@ -945,10 +982,17 @@ asks for a key folder that ties.
   beside a console that still holds the store, and say to run it again (I-5); NOT measured on a real server. Where
   the customer's database cannot be used at all, destroy is refused, `--store-gone` or not, since nothing can be
   known of its store; where its server answers that the database is not there (read in the server's own list of
-  its databases, from the directory's connection, where the directory is on the same server by host and port), that
-  is no store found and `--store-gone` is its way. Where that cannot be told (a database on another server than the
-  directory's), the way is an empty database of that name made at the machine, then `--store-gone` (I-5). One act
-  at a time on one customer at the machine: no lock is taken across acts; destroy reads the row again just before
+  its databases, from the directory's connection, where the directory is on the same server), that is no store
+  found and `--store-gone` is its way. The same server is told only where both addresses - the directory's and the
+  customer's - name one host and one port named in the address itself, alike (K-3); where either names its server
+  another way (a service's name, an address of a host apart, a host or a port in its query, a list of hosts, a
+  socket's folder, no host or no port at all), the server cannot be told: the database is never read as not there,
+  and destroy stays refused, under `--store-gone` too. One host and port that stands before more than one server (a
+  pooler that routes by the database's name) cannot be seen by the console: `--store-gone` is not for such an
+  installation; NOT measured. Where that cannot be told, the way is an empty database of that name made at the
+  machine, then `--store-gone` (I-5). One act
+  at a time on one customer at the machine - the administrator's to keep, enforced by nothing; the acts at the
+  machine stay outside the console's count of its calls (K-7): no lock is taken across acts; destroy reads the row again just before
   its store's removal and is refused there (ending 1, nothing removed) where it is no longer detached, and writes
   the row destroyed only where it is still detached - where it is not, the closing line says truly what this run
   removed and names no second run (I-4). Two acts truly at once are NOT measured. It is refused, before
@@ -958,6 +1002,13 @@ asks for a key folder that ties.
   folder is left as it is, and said so (it may be a mount point), or said as not there where it is not; the side
   files left in it are named. In every run each thing is said as removed only where this run removed it, at its
   own removal - the store's main file as soon as it is unlinked, a side file that could not be unlinked named apart.
+  Under `--store-gone` a side file found in its folder (a journal, a WAL) is removed as the store's own, said at its
+  removal; one that cannot be removed fails the run before its row, named, with the words to run it again with
+  `--store-gone`: no row is written destroyed while a file of the store is known to remain (K-6). The store's main
+  file is known as removed at its unlink, whatever fails after it, so no run that removed it says to run again
+  without `--store-gone`; a run on a database server that fails after its row says on the terminal that its
+  database is to be dropped at the machine; a key's file found where the directory keeps no identifier of it is
+  said so, and no identifier is named (K-4).
   It removes in this order (I-2): the store, the row, the key's file, the sign-in counts. A run that fails before
   the row says to run it again - with `--store-gone` where this run removed the store - and the key's file is still
   in the folder for that run, so it is tied by it as before; a run that fails after the row never says to run
@@ -1763,8 +1814,9 @@ policy holding an old one's document; a policy copied to another group is the wa
 before many.
 
 Before it is kept, the engine judges it whole - nothing the engine can judge is judged by the console's own code: in
-a child process of the server's own Python (isolated, no shell), in a folder the server makes for that act (0700)
-and removes after it, each added rule is made by the engine's form and judged by its loader and fixture runner, then
+a child process of the server's own Python (isolated, no shell), in a folder the server makes for that act (0700) -
+under the customer's own store's folder on SQLite, in the state's closed folder on a database server, never in the
+system's temporary folder (ADR-0023 K-8) - and removes after it, each added rule is made by the engine's form and judged by its loader and fixture runner, then
 the overlay entries are given to its overlay against its catalog and those rules, which measures a changed
 threshold. What it refuses is shown in its own words, and nothing is kept. A place beginning with `~` is refused (an
 endpoint's engine has a home of its own); at most 64 rules are added; the count of a rule's names is the engine's to

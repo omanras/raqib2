@@ -263,7 +263,8 @@ def test_each_text_filled_over_its_page_is_in_its_own_store_alone_and_in_no_othe
     at = "sqlite:///" + str(state / "raqib2.db") if store.kind(url) == "sqlite" else url
     with store.open(at) as s:
         a, b = (tenant_add(s, n) for n in ("Alpha organisation", "Beta organisation"))
-        application = web.app(s, factor_key=FACTOR_KEY)
+        application = web.app(s, factor_key=FACTOR_KEY,   # K-8 q-2: a policy on a database server is judged in
+                              state=str(state) if store.kind(url) != "sqlite" else None)   # the state's own folder
         clients = {t: signed_in(application, n) for t, n in ((a, "alpha"), (b, "beta"))}
         marks, files = {}, {}
         for t, word in ((a, "alpha"), (b, "beta")):
