@@ -1,27 +1,27 @@
-# HANDOFF - P10.6  (the measures made again: ADR-0023 Amendments K and L; 2026-12-16)
+# HANDOFF - P10.7  (the fixes of the review of P10.5 and P10.6: ADR-0023 Amendment M; 2026-12-16)
 
-Task: make the measures K and L name, and make the paper and README true. One small fix of the product
-(L-1 K8-1), with its test red before it. Nothing else under raqib2/ is touched.
-Read first: ADR-0023 Amendments K (K-1, K-8, K-9) and L; docs/review/2026-12-16-P10.4.md (M-1, S-8 to
-S-13, MEASURES B-2, B-3, B-6, Q-7, Q-9, Q-10); docs/measurements/2026-12-15-stores.md.
+Task: build Amendment M's items M-1 to M-11. Each product item has a test that is red before it.
+Read first: ADR-0023 Amendments K, L and M; docs/review/2026-12-16-P10.6.md (the packet: M-1 to M-3,
+S-1 to S-11, Q-1, Q-14, TESTS, MEASURES); the code it names by file and line.
 
 Scope:
-  tests/measure_stores*.py  tests/measure_report.py  docs/measurements/2026-12-15-stores.md  README.md
-  raqib2/server/removal.py  tests/test_stores_p106.py  docs/review/2026-12-16-P10.6-questions.md
+  raqib2/  tests/test_*.py  tests/server_fixtures.py  tests/measure_stores*.py  tests/measure_report.py
+  docs/measurements/2026-12-15-stores.md  README.md  docs/review/2026-12-16-P10.7-questions.md
 
-What is asked (in this order):
-  1. L-1 K8-1: destroy removes a judging folder left under the customer's folder and says it.
-  2. K-9, the script: it removes what it made (SQLite too), clears only a folder it made, uses the
-     tests' exact prefix; every claim of the paper comes from the script as committed.
-  3. K-1: the cold measure with one customer, every request truly cold.
-  4. L-2: the whole bound (10, 20, 50 slow; 200 none slow, warm and cold; both kinds); the policy's
-     folder in its new places; engines taken out beside the open ones; one directory read beside a
-     call; tests/measure_report.py mended and run once.
-  5. K-9, the paper and README: each claim the packet names is measured, or said as inferred, or as NOT
-     measured; the versions named; README says which numbers stay not measured, its lines wrapped.
-  A measure that shows a chosen number to be wrong changes nothing: it is a question.
-Rules for the runs: one heavy run at a time; never while the gate runs; only databases of the tests'
-  prefix, every one dropped; each run bounded, stopped by its id past an hour and said.
+What is asked (in this order; the product first, then the one measure, then the words):
+  1. M-1 (must): no destroy ends done with a file at the store's own path, under `--store-gone` too.
+  2. M-5, M-6: an engine being closed is counted until closed; one failed close leaves no other
+     unclosed; a call is given its own engine again before the table of customers not known.
+  3. M-4: a policy change refused where the row is not serving. M-7: the whole bound before each begin.
+  4. M-8: a failure after the unlink ends FAILED in words. M-9: the journal names no customer.
+  5. M-10: the console empties its own judging folder at its start and says how many.
+  6. M-3 (must): the provider's report measured with its day's lines (50 and 200 none slow, warm and
+     cold, both kinds; 50 with ten slow). One heavy run at a time, never while the gate runs.
+  7. M-2 (must) and M-11: the paper's and README's words, each as the packet names it.
+  The chosen numbers stay (M-13, M-14): README says the three limits plainly; nothing else of them.
+Where a ruling cannot be built as written, do not build another: say so in the questions file, build
+  the careful side and name it. Never weaken a test to make it pass. No wait goes into any act.
 Rules: no real address, host or user name, no name or path of this machine in a tracked file; no
-  exploit code or attack steps; stop only programs you started, by their id, never by name.
-End: ONE commit `landed: P10.6 ...` or `STOP: P10.6 ...` behind tools/gate.sh green both ways; not pushed.
+  exploit code or attack steps; stop only programs you started, by their id, never by name; only
+  databases of the tests' prefix, every one dropped. What you cannot finish is named as not built.
+End: ONE commit `landed: P10.7 ...` or `STOP: P10.7 ...` behind tools/gate.sh green both ways; not pushed.

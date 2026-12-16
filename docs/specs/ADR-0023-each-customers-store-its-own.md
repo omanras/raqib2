@@ -1063,3 +1063,78 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   again on 2026-12-16 and why.
 - L-3 (the tasks). P10 stays in ten tasks; P10.6 is the last. After the review of P10.5 and P10.6 the phase is
   closed here.
+
+## Amendment M (the Table, 2026-12-16) - P10.5 and P10.6 reviewed REDO; the fixes are P10.7
+
+- M-0 (landed, reviewed). P10.6 landed as 7802554: the measures made again, the paper and README, and L-1 K8-1
+  in destroy; the gate green both ways by the builder's word, 1863 on SQLite and 2320 with PostgreSQL. A fresh
+  reviewer read P10.5 and P10.6 as one, K-2 first: REDO, three musts (one road of K-6 in the product; three
+  claims said as measured that the script did not print; the provider's report measured without its day's lines
+  and not said so), eleven shoulds, seventeen questions. K-2 found built on every road read but two narrow ones
+  (M-5, M-6); rule 11 found kept. Filed as docs/review/2026-12-16-P10.6.md. The fixes are one task more on the
+  same branch, P10.7. GitHub's run waits (ADR-0015 D-0).
+- M-1 (the packet's M-1, must). K-6 holds for the main file too, under `--store-gone` too. A file at the store's
+  own path that holds no table at all (no bytes, or emptied) is the store's own: destroy removes it, says it as
+  removed and that it held no table, and only then writes its row. Where it cannot be removed the run fails
+  before its row and names it. A file there that holds what the product did not write is never removed: the run
+  fails before its row and names it. No run ends done with a file at the store's path.
+- M-2 (the packet's M-2, must). Each of the three is said as what the script printed: (a) the engines of the run
+  of twelve are said as read after the run, or the script reads them at the peak and the run is made again; (b)
+  ten, twenty and fifty slow, each named; every other count of slow stores is NOT measured; (c) README says the
+  connection's share of a call as inferred by subtraction, in that word.
+- M-3 (the packet's M-3, must). The provider's report is measured as the console makes it, its day's lines
+  written: 50 customers and 200, none slow, warm and cold, on both kinds, and 50 with ten slow. Each number of
+  P10.6 that was of a report without its day's lines is said as that, wherever it stands (the paper, README, the
+  questions), or is replaced by the new one. tests/measure_report.py says which it makes.
+- M-4 (S-1, Q-5). A policy is never judged for a customer whose row is not serving. Where the customer's own
+  folder is not given because the row is detached or destroyed, the change of policy is refused in words true of
+  both kinds (the customer's store is not served now); nothing is judged in another place, and the refusal's
+  words name no database server where there is none. This is K-5's side for this one act; it costs no read that
+  is not made already. The paper's (6) says what holds.
+- M-5 (S-3, S-4). K-2's two narrow roads are closed. An engine taken out of the table to be closed is counted
+  with the engines taken out until its close has returned, on every road (the eviction, the sweep, the row not
+  serving): no let-go mark is written while one is closing. A close that fails does not leave the others: each
+  engine in a list is closed in its turn whatever the one before did; the failure is said in the journal, names
+  no customer, and the engine is counted as not closed where the open engines are said.
+- M-6 (Q-1). One engine for one call, whatever happens to the row meanwhile: a call that holds an engine is
+  given that same engine each time it asks, before the table of customers not known is read.
+- M-7 (S-5). The whole bound is read before every begin. No read is begun after it fell; a customer not begun is
+  said as cut and never enters the late reads. README's sentence is then true as it stands.
+- M-8 (S-6). K-4 holds whatever fails after the unlink, the closing of the store's lock too: the run ends FAILED
+  in the product's words, which name `--store-gone`, never in a trace.
+- M-9 (S-7). The system's journal names no customer. The line on a judging folder left gives the folder's own
+  name and says it lies under a customer's store folder or under the installation's judging folder; it gives no
+  path that holds a customer's identifier.
+- M-10 (Q-14, the builder's q-6). The installation's judging folder is the console's own and closed. At its
+  start, before it serves, the console removes whatever lies in it (real folders of the product's name; never a
+  link followed; anything else is left and named in the journal), and says how many it removed, naming no
+  customer. One console serves one directory (H), so nothing there is another's work in hand.
+- M-11 (the words: S-2, S-8 to S-11). README's section on `--store-gone` says what the run now does (the side
+  files and the judging folder removed and said; M-1's file). Each cause or reach the packet names is said as
+  inferred, or as NOT measured, or is taken out: the eight late reads as the cause; steady ingest past 64
+  customers, measured for passes in order alone; the rig's spread; a console's death; the cut reads still
+  running. The paper's head names each run made before the script's last changes, one by one. The slow cases are
+  said as run warm alone; cold with stores slow is NOT measured. README tells the administrator to name the host
+  and the port in both addresses, and why (K-3).
+- M-12 (confirmed; the careful sides built). A judging folder left is removed under `--store-gone` too, and one
+  that cannot be removed fails the run before its row; any real folder of the product's name directly in the
+  customer's folder is the product's own, whatever it holds. At the console's stop every engine is closed
+  without waiting for a call still running (no wait goes into any act); README says it; what such a call then
+  answers is NOT measured. Why the reports on PostgreSQL were slower than in P10.4's run stays not measured, and
+  is said so.
+- M-13 (L-1 stays; D-17, his to overrule). The stricter side of K-5 for the customer's own calls was measured:
+  one read of the directory costs about 0.09 ms beside a call of 0.11 to 0.25 ms on SQLite, and 0.35 ms beside
+  4.3 to 4.5 ms on PostgreSQL, on the rig. On a server it would draw on the directory's five connections at
+  every line sent; that was NOT measured. L-1 stays as ruled, not the stricter side.
+- M-14 (three chosen numbers a measure puts in doubt; D-17, his to overrule). Measured on the rig: with ten or
+  more of fifty stores slow the page of all customers read two or three of the fifty; the provider's report,
+  whose whole bound equals each customer's own deadline, was cut at five of fifty then; and a report over 200
+  customers none slow was never whole on PostgreSQL. Every row said the truth of its customer, and each
+  customer's own console was not touched. The numbers stay as chosen (eight late reads, ten seconds, 64
+  engines): none is a fault of what a customer's store holds or of who reads it, and a new number chosen without
+  a measure would be one more guess. README says the three limits plainly, as limits of the provider's page and
+  report at that size. Named and NOT built, for the commander's word: a store that ran late read last on the
+  next page; the report's whole bound apart from a customer's deadline; a report made off the request and
+  fetched when ready.
+- M-15 (the tasks). P10 is in eleven tasks. P10.7 builds M-1 to M-11, each product item with its test red before
+  it. After its review the phase is closed here.
