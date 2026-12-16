@@ -1,27 +1,26 @@
-# HANDOFF - P10.7  (the fixes of the review of P10.5 and P10.6: ADR-0023 Amendment M; 2026-12-16)
+# HANDOFF - P10.8  (the leavings of P10.7's review: ADR-0023 Amendment N; 2026-12-16)
 
-Task: build Amendment M's items M-1 to M-11. Each product item has a test that is red before it.
-Read first: ADR-0023 Amendments K, L and M; docs/review/2026-12-16-P10.6.md (the packet: M-1 to M-3,
-S-1 to S-11, Q-1, Q-14, TESTS, MEASURES); the code it names by file and line.
+Task: build Amendment N's items N-1 to N-9. Each product item has a test that is red before it.
+Read first: ADR-0023 Amendments M and N; docs/review/2026-12-16-P10.7.md (the packet: S-1 to S-9, Q-1,
+Q-2, Q-7, Q-9, Q-10, Q-11); the code it names by file and line.
 
 Scope:
-  raqib2/  tests/test_*.py  tests/server_fixtures.py  tests/measure_stores*.py  tests/measure_report.py
-  docs/measurements/2026-12-15-stores.md  README.md  docs/review/2026-12-16-P10.7-questions.md
+  raqib2/  tests/test_*.py  tests/server_fixtures.py  tests/measure_stores.py
+  docs/measurements/2026-12-15-stores.md  README.md  docs/review/2026-12-16-P10.8-questions.md
 
-What is asked (in this order; the product first, then the one measure, then the words):
-  1. M-1 (must): no destroy ends done with a file at the store's own path, under `--store-gone` too.
-  2. M-5, M-6: an engine being closed is counted until closed; one failed close leaves no other
-     unclosed; a call is given its own engine again before the table of customers not known.
-  3. M-4: a policy change refused where the row is not serving. M-7: the whole bound before each begin.
-  4. M-8: a failure after the unlink ends FAILED in words. M-9: the journal names no customer.
-  5. M-10: the console empties its own judging folder at its start and says how many.
-  6. M-3 (must): the provider's report measured with its day's lines (50 and 200 none slow, warm and
-     cold, both kinds; 50 with ten slow). One heavy run at a time, never while the gate runs.
-  7. M-2 (must) and M-11: the paper's and README's words, each as the packet names it.
-  The chosen numbers stay (M-13, M-14): README says the three limits plainly; nothing else of them.
+What is asked (in this order; the product first, then the words):
+  1. N-1: an engine taken out is closed though a later read of the directory fails; the stop too.
+  2. N-2: a change of policy reads the customer's row once before it is judged or written, on a
+     database server too; refused in M-4's words where the row is not serving.
+  3. N-3: no let-go mark for a customer while this console counts its engine as not closed.
+  4. N-9: the whole bound judged on a clock read after the lock is held.
+  5. N-6: M-1's words and reach (not read is not another's; a schema with no table; never a link).
+  6. N-8, N-7: the emptying only under a lock held without waiting; the journal's line in its own words.
+  7. N-4, N-5: README, the comments and the paper, each as the packet names it; the script's count of
+     lines kept report by report. NO measure is run again: what is not measured is said so.
 Where a ruling cannot be built as written, do not build another: say so in the questions file, build
   the careful side and name it. Never weaken a test to make it pass. No wait goes into any act.
 Rules: no real address, host or user name, no name or path of this machine in a tracked file; no
   exploit code or attack steps; stop only programs you started, by their id, never by name; only
   databases of the tests' prefix, every one dropped. What you cannot finish is named as not built.
-End: ONE commit `landed: P10.7 ...` or `STOP: P10.7 ...` behind tools/gate.sh green both ways; not pushed.
+End: ONE commit `landed: P10.8 ...` or `STOP: P10.8 ...` behind tools/gate.sh green both ways; not pushed.

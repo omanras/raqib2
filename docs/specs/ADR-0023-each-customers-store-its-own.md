@@ -1138,3 +1138,81 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   fetched when ready.
 - M-15 (the tasks). P10 is in eleven tasks. P10.7 builds M-1 to M-11, each product item with its test red before
   it. After its review the phase is closed here.
+
+## Amendment N (the Table, 2026-12-16) - P10.7 reviewed NEXT; its leavings are P10.8
+
+- N-0 (landed, reviewed). P10.7 landed as c8c1102: M-1 to M-11, each product item's test red on the tree before
+  it; the gate green both ways by the builder's word, 1881 on SQLite and 2346 with PostgreSQL. A fresh reviewer
+  read it alone: NEXT, no must; nine shoulds, eleven questions; every new number found printed by the script as
+  committed; rule 11 found kept. Filed as docs/review/2026-12-16-P10.7.md. Its leavings are one small task,
+  P10.8; the phase is closed below as M-15 ruled. GitHub's run waits (ADR-0015 D-0).
+- N-1 (S-1). An engine taken out is closed whatever fails after it. In the pass that writes the let-go marks,
+  the engines already taken out are closed though a later read of the directory fails; none stays counted as
+  closing for the life of the process; the stop closes those closing too.
+- N-2 (Q-1; M-4 made whole). M-4 holds on a database server too. M-4's words on no read added are withdrawn for
+  this one act: a change of policy reads the customer's row once before anything is judged or written, and is
+  refused in the same words where the row is not serving. Its cost was measured: about 0.35 ms beside a judging
+  of half a second, once for a change of policy, never for a line sent. Until P10.8 a change of policy on a
+  server in the window after a detach is judged and kept in the store being let go.
+- N-3 (Q-2). The let-go mark is the console's word that it holds nothing of the store. Where the close of a
+  customer's engine failed, this console cannot say so: it writes no let-go mark for that customer while it
+  counts an engine of that customer as not closed, and the acts that wait for the mark say that the console is
+  to be started again. A console at its start holds nothing. The count stays in memory and names no customer in
+  the journal.
+- N-4 (Q-7, S-2, S-3; the day's line). The order stays: a customer's day's line is written before its counts can
+  be shown, so no reading is shown without its line. The other way round can happen and is said: where the whole
+  bound falls between the line's writing and the read's end, the line stands in that customer's own record for a
+  reading whose counts the operator was not shown; the next report of that day finds it and writes no second.
+  README and the comments say this, and no longer that such a line is undone; the paper says that the script's
+  count of lines was not tied to one report, so that the one line more is not shown to be of that report: NOT
+  measured. The script keeps its count report by report from now; it is not run again.
+- N-5 (S-4, S-5, S-8, S-9, Q-8; the words). README's three limits say what was printed: five of fifty read with
+  ten or twenty slow and four with fifty; each number of a report without its day's lines is marked where it
+  stands; what the script judged is said (the rows' words; no customer's console was read by it). README names
+  as NOT measured the report through the console's own page and tests/measure_report.py not run again. The first
+  report of a day is not called the costliest. Added lines are wrapped. The Table has noted P10.6's questions
+  file at its head.
+- N-6 (S-6, Q-11; M-1's words and reach). A file at the store's path that could not be read is named as not
+  read, with the kind of the failure, never as written by another; it is not removed. A file that holds no table
+  but holds anything else of a schema is not a file of no table: it is never removed. What lies at the path is
+  told to be a real file before it is read; a link is never followed.
+- N-7 (S-7). The journal's line at the emptying says what was found, each in its own words: the folder could not
+  be listed, or it is not the service's alone.
+- N-8 (Q-9). The emptying never removes another console's work in hand. A console empties the installation's
+  judging folder only where it holds that folder for itself, by a lock taken without waiting and kept while it
+  runs; where another holds it, nothing is emptied and the journal says so. Where the system gives no such lock,
+  nothing is emptied and that is said. More than one console on one state stays not supported and NOT measured
+  (H).
+- N-9 (Q-10). The whole bound is judged on a clock read after the lock is held: no read begins after the bound
+  fell, and no read's own deadline is later than the bound.
+- N-10 (confirmed). M-1's two moments stand: two acts at once on one customer at the machine are the
+  administrator's to keep (K-7), and README says it. The stop is as M-12 left it.
+- N-11 (the tasks). P10 is in twelve tasks. P10.8 builds N-1 to N-9, each product item with its test red before
+  it; its review is read with the first task of the next phase.
+
+## The closing of phase P10 (the Table, 2026-12-16)
+
+- Built (P10.1 to P10.7). Each customer's store is its own: a file in a folder of its own, or a database of its
+  own on a server, made beforehand at the machine; a key for each customer; a directory that holds no customer's
+  lines. One command splits an older shared store and keeps the old one renamed. The acts at the machine
+  (attach, detach, export, destroy, with `--keys-untied`, `--store-gone`, `--key-lost`) each say what they did
+  and what they left. The console opens at most 64 customers' stores, closes none under a running call, and
+  writes a let-go mark when it holds nothing of a store. The page of all customers and the provider's report
+  read each customer apart, each within its own bound and a whole bound, and say each customer not read in its
+  own row. A policy is judged in the customer's own folder or in a closed folder of the installation. A customer
+  whose store is older, missing or not serving is not served; the others are.
+- Measured. On the rig alone (a virtual machine; Ubuntu 24.04, Python 3.13, PostgreSQL 16, both kinds):
+  docs/measurements/2026-12-15-stores.md, made again on 2026-12-16. Three limits stand measured (M-14): the page
+  with ten or more of fifty stores slow; the report cut then; the report over 200 customers on PostgreSQL never
+  whole (about half read, with its day's lines).
+- NOT measured. Anything on a machine of an installation; a partition really mounted, a tablespace, a cluster
+  for each customer, PostgreSQL's own log; free space and blocks left after a destroy; the limit on open files
+  truly set; a whole database server stopped; a pooler before more than one server; network or TLS to the
+  database; more than one console; two acts on one customer at once; more than 200 customers; millions of lines;
+  a real agent across a detach and an attach; the report through the console's own page; and what the paper
+  names. GitHub's runs: none (ADR-0015 D-0); nothing of P10 is merged.
+- Waits for the commander (taken under D-17, his to overrule). A customer's database made at the machine and not
+  from the console (against D-20's letter for one act); K-5 not reaching a customer's own calls after a detach
+  (L-1, M-13: not the stricter side); the three chosen numbers and their remedies named and not built (M-14);
+  the same server told by host and port alone; no standard claimed or quoted; a console for each customer
+  reached from the provider's console, not built; and each other choice the amendments mark.
