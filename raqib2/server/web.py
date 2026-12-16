@@ -126,6 +126,11 @@ import unicodedata
 import urllib.parse
 
 import uvicorn
+
+try:   # ADR-0023 N-8: the lock the emptying of the judging folder is held by (none on Windows: nothing emptied there)
+    import fcntl
+except ImportError:   # pragma: no cover - not on Linux nor macOS
+    fcntl = None
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from raqib import event, protected
 from starlette.applications import Starlette
@@ -3745,15 +3750,25 @@ class Console:
         lies where that store is a file (SQLite) - on its own partition, with its store - and on a database server in
         the installation's own private folder (the state's closed folder, 0700), never the system's temporary folder;
         refused in words where there is neither. A judge given another way (the tests') is asked as it is."""
+        folder = self.judging_own(tenant)   # N-2: the row read once, before anything is judged or written
         if not isinstance(self.judge, policy.Judge) or self.judge.base is not None:
             return self.judge(formed)
-        return self.judge(formed, base=self.judging_place(tenant))
+        return self.judge(formed, base=self.judging_place(tenant, folder))
 
-    def judging_place(self, tenant):
-        try:   # M-4: a customer whose row is not serving has its policy judged nowhere (the read own_folder makes)
-            folder = self.store.own_folder(tenant)
+    def judging_own(self, tenant):
+        """M-4, N-2: the customer's row read once, on every kind of database: where it is not serving the change of
+        policy is refused in words true of both kinds (nothing judged, nothing kept); else the folder of its own store
+        (SQLite), or None (a database server)."""
+        try:
+            return self.store.own_folder(tenant)
         except store.Removed:
             raise policy.Refused([words.POLICY_NOT_SERVED]) from None
+
+    UNREAD = object()   # judging_place: the customer's row not read yet by the act
+
+    def judging_place(self, tenant, folder=UNREAD):
+        if folder is self.UNREAD:
+            folder = self.judging_own(tenant)
         if folder is not None:
             return folder
         if not self.state:
@@ -3766,6 +3781,8 @@ class Console:
             installation.judged_folder(path)
         except (installation.Refused, OSError):
             raise policy.Refused([words.POLICY_NO_PLACE]) from None
+        if self.judging_lock is None:   # N-8: a folder made after the start is held from its first judging (no wait)
+            self.judging_held(path)
         return path
 
     def judging_left(self, path, said):
@@ -3775,22 +3792,60 @@ class Console:
         under = "installation" if os.path.basename(os.path.dirname(path)) == self.JUDGING else "customer"
         LOG.error(words.LOG_POLICY_FOLDER_LEFT, os.path.basename(path), words.JUDGING_UNDER[under], said)
 
+    judging_lock = None   # N-8: the open folder whose lock this console holds while it runs (None: none held)
+
+    def judging_held(self, path):
+        """N-8: the installation's judging folder held for this console alone - a lock taken without waiting on the
+        folder itself (a link never followed), kept while the console runs. Returns True where held now; else the words
+        of why not, for the journal: another holds it, or the system gives no such lock."""
+        if self.judging_lock is not None:
+            return True
+        if fcntl is None:
+            return words.LOG_JUDGING_UNLOCKED
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        except OSError as exc:
+            return words.LOG_JUDGING_UNLISTED % type(exc).__name__
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)   # no wait: held by another, or not at all
+        except BlockingIOError:
+            _fd_let_go(fd)
+            return words.LOG_JUDGING_HELD
+        except OSError:
+            _fd_let_go(fd)
+            return words.LOG_JUDGING_UNLOCKED
+        self.judging_lock = _Held(fd)
+        return True
+
     def judging_emptied(self):
         """M-10: the installation's judging folder is the console's own and closed: at its start, before it serves,
         whatever lies in it is removed - real folders of the judge's name (a link is never followed); anything else is
-        left and named in the journal - and how many were removed is said, naming no customer (one console serves one
-        directory, H: nothing there is another's work in hand). Returns how many were removed (None: no such folder)."""
+        left and named in the journal - and how many were removed is said, naming no customer. N-8: only where this
+        console holds the folder by its lock, taken without waiting and kept while it runs - where another holds it, or
+        the system gives no such lock, nothing is removed and the journal says so. N-7: each finding in its own words
+        (not the service's alone; could not be listed). Returns how many were removed (None: none)."""
         if not self.state:
             return None
         try:
             closed = installation.closed(self.state)
             path = os.path.join(closed, self.JUDGING) if closed is not None else None
-            if path is None or os.path.islink(path) or not os.path.isdir(path):
+            if path is None or not os.path.lexists(path):
                 return None
             installation.judged_folder(path)
+        except installation.Refused:   # N-7: a link, not a folder, another user's or open to others
+            LOG.error(words.LOG_JUDGING_UNJUDGED)
+            return None
+        except OSError as exc:   # N-7: it could not be looked at
+            LOG.error(words.LOG_JUDGING_UNLISTED, type(exc).__name__)
+            return None
+        held = self.judging_held(path)
+        if held is not True:   # N-8: nothing emptied - another console's work in hand is never removed
+            LOG.error(held)
+            return None
+        try:
             names = sorted(os.listdir(path))
-        except (installation.Refused, OSError) as exc:
-            LOG.error(words.LOG_JUDGING_UNJUDGED, type(exc).__name__)
+        except OSError as exc:   # N-7
+            LOG.error(words.LOG_JUDGING_UNLISTED, type(exc).__name__)
             return None
         removed = 0
         for name in names:
@@ -4627,6 +4682,21 @@ def trust_kept_id(entry):
     SHA-256 of its way, its certificates and since when (public things alone)."""
     said = json.dumps([entry["way"], entry["pem"], entry["since"]], sort_keys=True).encode("ascii")
     return hashlib.sha256(said).hexdigest()[:32]
+
+
+class _Held:
+    """N-8: an open folder whose lock is held - let go when the console is gone (its process's end, or its object's)."""
+
+    def __init__(self, fd):
+        self.fd = fd
+
+    def __del__(self):
+        _fd_let_go(self.fd)
+
+
+def _fd_let_go(fd):
+    """N-8: an open folder let go (its lock with it); a failure here is nothing to say."""
+    os.closerange(fd, fd + 1)
 
 
 class Asked(policy.Refused):

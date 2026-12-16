@@ -622,8 +622,8 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
         if counts.get("said") is None and not apart.in_time():   # its deadline fell: nothing written, nothing shown
             return {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
         if counts.get("said") is None and daily is not None:
-            try:   # F-10 (T-1): the store reads the deadline again after the line, and undoes it where it fell
-                daily(customer)
+            try:   # F-10 (T-1): the store reads the deadline again after the line, and undoes it where it fell then;
+                daily(customer)   # N-4: written before its counts can be shown, so no reading is shown without it
             except store.Late:
                 return {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
             except store.StoreError:
@@ -640,9 +640,11 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
                                                      store.let_go_at(entry.get("why")))}
         elif entry.get("state") == store.DESTROYED:
             counts = {"said": words.customer_destroyed(entry.get("why") or "-")}
-        elif kind == apart.LATE:   # F-10 (T-1): its line, if its read ends, is undone where the deadline fell
-            counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}
-        elif kind in (apart.CUT, apart.CUT_BEGUN):   # K-8 q-1: the whole bound fell; its line undone as a late one's
+        elif kind == apart.LATE:   # F-10 (T-1): its line undone where its deadline fell before the line was checked;
+            counts = {"said": words.customer_not_reached(apart.REPORT_SECONDS)}   # N-4: else it stands (below)
+        elif kind in (apart.CUT, apart.CUT_BEGUN):   # K-8 q-1: the whole bound fell. N-4: where it fell between the
+            #   line's writing and the read's end, the line stands in that customer's own record for a reading whose
+            #   counts the operator was not shown; the next report of that day finds it and writes no second
             counts = {"said": words.customer_cut(apart.WHOLE_SECONDS, kind == apart.CUT_BEGUN, "report")}
         elif kind in (apart.RUNNING, apart.CROWDED):   # C-6
             counts = {"said": words.CUSTOMER_RUNNING if kind == apart.RUNNING else words.CUSTOMER_CROWDED}

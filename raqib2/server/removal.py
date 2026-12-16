@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -57,7 +58,7 @@ PASS_SAID = ("a console that runs lets go of its store at its timer's next pass 
              "timer's deadline of %d seconds, and that time is not counted here; a pass of N customers whose stores do "
              "not answer may take N/4 times %d seconds - and writes in the directory that it let go (raqib2 server "
              "stores --check shows it), at a pass where no call on that customer's store is running in it; until then "
-             "it serves it by the engine it holds")
+             "it serves it by the engine it holds; " + store.UNCLOSED_SAID)
 UNTIED = "the key folder could not be tied to the installation: the directory names no key"
 NOT_TIED = ("the key folder could not be tied to this installation: the directory keeps a key's identifier for this "
             "customer, its key file is not in the folder, and no other customer's key file ties the folder")
@@ -690,8 +691,9 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             kind, named = store.kind(where), store.named(where)
             if store.let_go_at(row["why"]) is None and not console_stopped:
                 raise Refusal("no console has written that it let go of its store since its detach at %s: a console "
-                              "that runs writes it at its timer's next pass; or give --console-stopped, your word "
-                              "that no console of the installation runs" % store.detached_at(row["why"]))
+                              "that runs writes it at its timer's next pass (%s); or give --console-stopped, your "
+                              "word that no console of the installation runs" % (store.detached_at(row["why"]),
+                                                                                  store.UNCLOSED_SAID))
             absent = False
             try:
                 if store.sessions_on(where):   # F-5: as the split refuses, whatever was said
@@ -715,10 +717,16 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             if not found:
                 key_path = None
             tied = tie(s, tenant, keys, lost=key_lost, untied=keys_untied) if keys is not None else None
+            if store_gone and kind == "sqlite":   # N-6 (Q-11): told a real file before it is read; a link never followed
+                _real_file_or_none(where, named)
             try:
                 holds = None if absent else store.customer_holds(where, tenant)   # F-7 (S-1): its store alone
             except store.Busy:
                 raise
+            except store.Unread as exc:   # N-6 (S-6): the library could not read it - not known to be another's
+                if not (store_gone and kind == "sqlite"):
+                    raise
+                raise Refusal("%s is at its store's path and could not be read (%s): not touched" % (named, exc))
             except store.StoreError as exc:   # M-1: a file there the product did not write is named, never removed
                 if not (store_gone and kind == "sqlite"):
                     raise
@@ -949,6 +957,24 @@ def _store_file_removed(where, tenant, removed, left):
 BARE_SAID = STORE_FILE_SAID + ", which held no table"   # M-1: said at the unlink of a file at its store's path
 
 
+def _real_file_or_none(where, named):
+    """N-6 (Q-11), the first of M-1's two moments: what lies at its store's path is told to be a real file (or
+    nothing) before the database library reads it - a link, a folder or anything else is refused, named, never read
+    (a link is never followed)."""
+    main = os.path.abspath(store._url(where).database)
+    try:
+        st = os.lstat(main)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise Refusal("%s is at its store's path and could not be looked at (%s): not touched" % (
+            named, type(exc).__name__)) from None
+    if not stat.S_ISREG(st.st_mode):
+        raise Refusal("%s is at its store's path and is not a real file (%s): not read, not touched" % (
+            named, "a link, never followed" if stat.S_ISLNK(st.st_mode) else
+            "a folder" if stat.S_ISDIR(st.st_mode) else "neither a file nor a folder"))
+
+
 def _store_gone_main(where, tenant, removed):
     """M-1 (K-6 for the main file, under --store-gone on SQLite): a file at its store's own path. None there: False. One
     that holds no table at all (no bytes, or emptied) is the store's own: removed, said as removed and as holding no
@@ -962,7 +988,10 @@ def _store_gone_main(where, tenant, removed):
         raise store.StoreError("%s is at its store's path and is not a file the product wrote: not removed" % main)
     try:
         holds = None if os.path.getsize(main) == 0 else store.customer_holds(where, tenant)
-    except store.StoreError as exc:   # Busy too: not known to hold no table
+    except (store.Unread, store.Busy) as exc:   # N-6 (S-6): not read - not known to hold no table, nor another's
+        raise store.StoreError("its store's file, %s, is there and could not be read (%s): not removed" % (
+            main, exc)) from None
+    except store.StoreError as exc:
         raise store.StoreError("its store's file, %s, is there and holds what the product did not write (%s): not "
                                "removed" % (main, exc)) from None
     except OSError as exc:

@@ -1299,8 +1299,16 @@ LOG_JUDGING_EMPTIED = ("the installation's judging folder emptied at the console
                        "of a policy's judging left by an earlier run removed (ADR-0023 M-10)")
 LOG_JUDGING_STRANGER = ("the installation's judging folder holds %s, which is not a folder of a policy's judging: left "
                         "as it is (ADR-0023 M-10)")
-LOG_JUDGING_UNJUDGED = ("the installation's judging folder is not the service's alone (%s): nothing in it was removed "
-                        "at the console's start (ADR-0023 M-10)")
+LOG_JUDGING_UNJUDGED = ("the installation's judging folder, or the closed folder that holds it, is not the service's "
+                        "alone (a link, not a folder, another user's, or open to others): nothing in it was removed at "
+                        "the console's start (ADR-0023 M-10, N-7)")
+LOG_JUDGING_UNLISTED = ("the installation's judging folder could not be listed (%s): nothing in it was removed at the "
+                        "console's start (ADR-0023 N-7)")
+LOG_JUDGING_HELD = ("the installation's judging folder is held by another console now (its lock, taken without "
+                    "waiting, was not had): nothing in it was removed at this console's start; more than one console "
+                    "on one state is not supported (ADR-0023 N-8)")
+LOG_JUDGING_UNLOCKED = ("the installation's judging folder cannot be held by a lock on this system: nothing in it was "
+                        "removed at the console's start (ADR-0023 N-8)")
 
 
 def field_too_long(said, bound):

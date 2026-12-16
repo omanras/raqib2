@@ -375,11 +375,10 @@ def m_master(args, rig):
         span = report.provider_span("week", "2026-11-25", "", "", "Asia/Muscat", 6, now)
 
         days = iter(range(1, 29))
-        lines = []
 
         def made(day=None):   # M-3: as the console makes it (web.py), each customer's day's line in its own read
             at = "2026-12-%02dT10:00:00.000Z" % (day if day is not None else next(days))
-            del lines[:]
+            lines = []   # N-4: this report's own count - a read of an earlier report that returns late is not in it
 
             def daily(customer):
                 lines.append(s.record_daily(customer, "op-one", words.record_provider_read("op-one", span.said()), at,
@@ -387,13 +386,15 @@ def m_master(args, rig):
             started = time.perf_counter()
             got = report.provider_made(s, span, now, "op-one", at, daily=daily)
             took = time.perf_counter() - started
-            rows = report_rows(got)
-            rows["day's lines written"] = sum(1 for one in lines if one)
-            rows["day's lines found"] = sum(1 for one in lines if not one)
+            held = list(lines)   # N-4: counted as the report returned; a line of its own read cut and ended after
+            rows = report_rows(got)   # this is counted in no report (said so in the line printed above)
+            rows["day's lines written"] = sum(1 for one in held if one)
+            rows["day's lines found"] = sum(1 for one in held if not one)
             return took, rows, int(at[8:10])
         print("  the provider's report is made as the console makes it: report.provider_made with daily, each "
               "customer's day's line written in its own read (store.record_daily), under its deadline and the whole "
-              "bound; each report below on a day of its own unless said")
+              "bound; each report below on a day of its own unless said; its day's lines counted in its own reads "
+              "alone, as it returned (a read of it cut that ends after is counted in none)")
         page()   # the first, its engines warm after
         warm = [page() for _ in range(args.runs)]
         print("  the page, none slow, warm: %s; rows: %s" % (said_ms([t for t, _r in warm]), shown(warm[-1][1])))

@@ -56,7 +56,7 @@ class Apart:
         """read(tenant) for each tenant, at most at_once at a time, each by a deadline of seconds from its own start.
         Returns {tenant: (DONE, its value) | (LATE, None) | (FAULT, the exception)} - every tenant given, none left
         out. A tenant whose earlier read of this kind still runs past its deadline is LATE at once. K-8 q-1: whole, a
-        bound in seconds on the whole of it - no read is begun after it falls (CUT; M-7: read before every begin, so
+        bound in seconds on the whole of it - no read is begun after it falls (CUT; M-7: read before every begin, N-9: after the lock is held, so
         that a customer not begun never enters the late reads) and none is waited for past it: a
         read's own deadline is never later than it, and one it ends before that read's own is CUT_BEGUN. Which
         customers are read first when it cuts is not ruled: the order given (NOT built)."""
@@ -83,27 +83,31 @@ class Apart:
                     results[tenant] = (CUT, None)
                 waiting = []
             while waiting and len(running) < at_once:
-                now = clock()   # M-7: the whole bound read before every begin - none is begun once it fell
-                if bound is not None and now >= bound:
+                tenant = waiting[0]
+                with self._lock:   # C-6: at most one read of a kind for a customer, marked from its start
+                    now = clock()   # M-7, N-9: the whole bound judged before every begin, on a clock read after the
+                    fell = bound is not None and now >= bound   # lock is held - none is begun once it fell
+                    if not fell:
+                        waiting.pop(0)
+                        if (kind, tenant) in self._running:
+                            results[tenant] = (RUNNING, None)
+                            continue
+                        family = kind in TIMER_KINDS   # F-10 (T-2): counted within its own family
+                        if sum(1 for k, _t in self._late if (k in TIMER_KINDS) == family) >= LATE_MOST:
+                            results[tenant] = (CROWDED, None)
+                            continue
+                        self._running.add((kind, tenant))
+                        own = seconds if bound is None else min(seconds, bound - now)   # K-8: never past the bound
+                        ends = now + own if clock is time.monotonic else time.monotonic() + own   # N-9: the thread's
+                if fell:   # deadline from that same reading where the clock is its own - never later than the bound
                     for tenant in waiting:
                         results[tenant] = (CUT, None)
                     waiting = []
                     break
-                tenant = waiting.pop(0)
-                with self._lock:   # C-6: at most one read of a kind for a customer, marked from its start
-                    if (kind, tenant) in self._running:
-                        results[tenant] = (RUNNING, None)
-                        continue
-                    family = kind in TIMER_KINDS   # F-10 (T-2): counted within its own family
-                    if sum(1 for k, _t in self._late if (k in TIMER_KINDS) == family) >= LATE_MOST:
-                        results[tenant] = (CROWDED, None)
-                        continue
-                    self._running.add((kind, tenant))
                 state = {"ended": False}
-                own = seconds if bound is None else min(seconds, bound - now)   # K-8: never past the whole bound
                 state["cut"] = own < seconds   # one it shortens is said as cut by it, not as late
                 running[tenant] = (now + own, state)
-                threading.Thread(target=work, args=(tenant, state, time.monotonic() + own), daemon=True,
+                threading.Thread(target=work, args=(tenant, state, ends), daemon=True,
                                  name="raqib2-apart-%s" % kind).start()
             if not running:
                 continue
