@@ -967,3 +967,73 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   with the cause.
 - J-3 (the tasks). P10 stays in eight tasks; P10.4 is the last. After its review the phase is closed in this ADR
   with what was built, measured and not measured, and what waits for the commander.
+
+## Amendment K (the Table, 2026-12-16) - P10.3e and P10.4 reviewed REDO; the fixes are P10.5 and P10.6
+
+- K-0 (landed, reviewed). P10.4 landed as e315dfb: the nine measures, nothing of the product changed; the gate
+  green both ways by the builder's word, 1832 on SQLite and 2278 with PostgreSQL. A fresh reviewer read P10.3e
+  and P10.4 as one: REDO, one must (a measure said as measured that the script did not measure), thirteen
+  shoulds, eleven questions; I-1 found built on every road read; filed as docs/review/2026-12-16-P10.4.md. Its
+  findings are two tasks on the same branch: P10.5 (the product and its tests) and P10.6 (the measures made
+  again where K names them, the paper and README's numbers); the next reviewer reads the two as one. GitHub's
+  run waits (ADR-0015 D-0).
+- K-1 (M-1, must; P10.6). The cold measure with one customer is withdrawn: half of its requests were warm. It is
+  made again with every cold request truly cold (the sweep's time never earlier than the last use), and until
+  then the paper says it as NOT measured. The rows of 50 and 200 stand.
+- K-2 (S-1, S-2, T-1; raised to a must by J-1 q-1's letter; P10.5). No engine of a customer is closed under a
+  call that runs on it, on any road: the detach's pass, the row found not serving, the eviction past decision
+  5's bound, the idle sweep. Such an engine is taken out of the table, gives its store to no new call, and is
+  closed at the end of the last call running on it; a pass closes any it finds with no call, whatever the row's
+  state then, attached again too. The eviction takes the least used engine with no call running; where every one
+  has a call it takes the least used and that one waits as above. Engines taken out and not yet closed are
+  counted and said wherever the open engines are said, and they are closed before a let-go mark is written and
+  at the console's stop. Their number is bounded by the calls running at once; A-4's arithmetic is said with
+  them. Tests: an engine taken out is given to no call, is closed at its call's end, and is closed by a pass
+  after an attach.
+- K-3 (S-3, T-5; P10.5). The same server is told only where both addresses name one host and one port in the
+  address itself. Where either names its server another way (a service's name, an address of a host apart, a
+  list of hosts, no host at all), the server cannot be told: the database is never read as not there, and the
+  destroy stays refused, under `--store-gone` too. One host and port that stands before more than one server
+  cannot be seen by the console: README says so, and that `--store-gone` is not for such an installation; NOT
+  measured. Taken under D-17; his to overrule.
+- K-4 (S-4 to S-6, T-7; P10.5). Destroy's words: a run on a database server that fails after its row says on the
+  terminal that the database is to be dropped at the machine; where the directory keeps no identifier for a
+  key's file found, the words say that and name no identifier; the store's main file is known as removed at its
+  unlink, whatever fails after it, so no run says to run again without `--store-gone` after it removed the file.
+- K-5 (S-7, T-3; P10.5). The console writes nothing into a store that is not serving: an act judges the row
+  before its first write, whether or not an engine is held. A code's act on a customer detached writes no line
+  in that customer's record. README's words made true.
+- K-6 (Q-1, T-8; P10.5). J-1 q-2 holds under `--store-gone` too: no row is written destroyed while a file of the
+  store, the main one or a side file, is known to remain. A run under `--store-gone` that finds a side file
+  removes it as the store's own; where it cannot, it fails before the row and names the file.
+- K-7 (Q-2, Q-11). Confirmed, both. The acts at the machine stay outside the console's count; one act at a time
+  on one customer is the administrator's to keep, said in README, enforced by nothing, NOT measured with two at
+  once. BY_HAND is the whole list of statements given by hand; the read-only setting given at a connection's
+  start is a setting and not a statement, and is named beside the list.
+- K-8 (the measures' questions; P10.5 where built). q-1, decision 6: the page of all customers and the
+  provider's report get a bound on their whole time, ten seconds, chosen and not measured until P10.6; a
+  customer not read by then is said in its own row as not read, with the cause, never left out (rule 4); which
+  customers are read first when the bound cuts is not ruled and is said as not built. q-2, decision 3: a policy
+  is judged in a folder under the customer's own store where the store is a file; on a database server, in a
+  private folder of the installation's own and never the system's temporary folder; decision 3's words are then
+  true for a store that is a file, and README says what lies where on a server, and for how long. q-3: sixty-
+  four stays, until the unit's limit is truly set and the files are counted under writes. q-4: A-2 stays exact:
+  no idle connection is kept on a database server. q-5: the slow request in two hundred is said as not
+  explained, and no cause is written beside it. q-6: the two marker tests stay whole; no bound on one test's
+  time. q-7: tests/measure_report.py is mended in P10.6 so that it runs. Q-10: the rig is a virtual machine: its
+  numbers are said as the rig's, and README keeps its line that they are NOT measured on a machine of an
+  installation. Taken under D-17; his to overrule.
+- K-9 (S-8 to S-13, B-2, B-3, B-6; P10.6). The script's words are made true: it removes what it made, on SQLite
+  too, and clears only a folder it made itself; its own prefix is the tests' exact one. In the paper and in
+  README each claim the packet names as wider than what ran is either measured by the script as committed or
+  said as inferred, or as NOT measured: the rule of k slow stores beyond the two that ran, the trial of twelve,
+  the connection's share of a page's and the ingest's time, the split under the default setting, the freed
+  blocks, the files under writes, the seventy customers' run and its evictions, the report that took longer than
+  a second once. The versions of SQLite and of the driver are named. README says which of its numbers stay not
+  measured, each; its added lines are wrapped; the doubled word goes. After P10.5 the page's whole bound (K-8)
+  and the policy's folder are measured.
+- K-10 (the tests; P10.5). T-1 to T-8 are each mended or written: the race's test holds an engine in every one
+  of its cases; the roads named as not exercised are exercised; the store's rule on statements by hand reads
+  every module of the product and not the store alone.
+- K-11 (the tasks). P10 is in ten tasks: the eight of I-8, P10.5 and P10.6. After the review of the last two the
+  phase is closed here.
