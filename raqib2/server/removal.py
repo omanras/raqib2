@@ -715,9 +715,17 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             if not found:
                 key_path = None
             tied = tie(s, tenant, keys, lost=key_lost, untied=keys_untied) if keys is not None else None
-            holds = None if absent else store.customer_holds(where, tenant)   # F-7 (S-1): its store alone
+            try:
+                holds = None if absent else store.customer_holds(where, tenant)   # F-7 (S-1): its store alone
+            except store.Busy:
+                raise
+            except store.StoreError as exc:   # M-1: a file there the product did not write is named, never removed
+                if not (store_gone and kind == "sqlite"):
+                    raise
+                raise Refusal("%s is at its store's path and holds what the product did not write (%s): not touched" % (
+                    named, exc))
             if holds is False:
-                raise Refusal("its database holds what is not its own store alone: not touched")
+                raise Refusal("its database holds what is not its own store alone (%s): not touched" % named)
             if holds is None and not store_gone:   # H-2: no store found - perhaps a volume not mounted
                 raise Refusal(NO_STORE % (named + (ABSENT_SAID if absent else "")))
             if holds and store_gone:   # H-2: the word is not true
@@ -763,8 +771,12 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                 raise store.StoreError(NO_LONGER % (now_["state"] if now_ else "not named") + ": refused there, before "
                                        "its store's removal")
             step = "its store"
-            if store_gone:   # H-2: nothing of its store removed, its folder left as it is
-                left.append("no store found, none removed (--store-gone)")
+            if store_gone:   # H-2: no store of it removed, its folder left as it is
+                bare = False
+                if kind == "sqlite":   # M-1: a file at its store's path holding no table is its own: removed and said;
+                    bare = _store_gone_main(where, tenant, removed)   # any other there fails the run here, named
+                left.append("no store found, %s (--store-gone)" % ("its file held no table and was removed" if bare else
+                                                                   "none removed"))
                 if kind == "sqlite":   # K-6: a side file found is removed as the store's own, or the run fails here
                     sides = _store_gone_sides(where, removed, left)
                     if sides:
@@ -851,7 +863,8 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                             "at a sign-in once its window has passed")
         at = web.now()
         dropped = kind != "sqlite" and (gone or (store_gone and not absent))   # I-2 (S-4): named whenever it is there
-        deleted = gone or key_gone or any(one.startswith((SIDE_SAID, JUDGING_SAID)) for one in removed)   # K-6, K8-1
+        deleted = gone or key_gone or any(one.startswith((STORE_FILE_SAID, SIDE_SAID, JUDGING_SAID)) for one in
+                                          removed)   # K-6, K8-1, M-1
         method = "; ".join(m for m in (
             DELETED if deleted else "no file was deleted by this run",
             KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
@@ -930,6 +943,42 @@ def _store_file_removed(where, tenant, removed, left):
                                                                                        type(exc).__name__))
     finally:
         held.close()
+    return True
+
+
+BARE_SAID = STORE_FILE_SAID + ", which held no table"   # M-1: said at the unlink of a file at its store's path
+
+
+def _store_gone_main(where, tenant, removed):
+    """M-1 (K-6 for the main file, under --store-gone on SQLite): a file at its store's own path. None there: False. One
+    that holds no table at all (no bytes, or emptied) is the store's own: removed, said as removed and as holding no
+    table (BARE_SAID): True. Anything else there - a link, a folder, a store found, what the product did not write, or
+    a file of no table that cannot be removed - fails the run here, before its row, named (StoreError): no run ends
+    done with a file at its store's path."""
+    main = os.path.abspath(store._url(where).database)
+    if not os.path.lexists(main):
+        return False
+    if os.path.islink(main) or not os.path.isfile(main):
+        raise store.StoreError("%s is at its store's path and is not a file the product wrote: not removed" % main)
+    try:
+        holds = None if os.path.getsize(main) == 0 else store.customer_holds(where, tenant)
+    except store.StoreError as exc:   # Busy too: not known to hold no table
+        raise store.StoreError("its store's file, %s, is there and holds what the product did not write (%s): not "
+                               "removed" % (main, exc)) from None
+    except OSError as exc:
+        raise store.StoreError("its store's file, %s, is there and could not be read (%s): not removed" % (
+            main, type(exc).__name__)) from None
+    if holds is not None:
+        raise store.StoreError("its store's file, %s, is there and holds %s: not removed" % (
+            main, "its store" if holds else "what is not its own store alone"))
+    try:
+        os.unlink(main)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise store.StoreError("its store's file, %s, holds no table and could not be removed (%s)" % (
+            main, type(exc).__name__)) from None
+    removed.append(BARE_SAID)
     return True
 
 

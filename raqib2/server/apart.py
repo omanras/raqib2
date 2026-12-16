@@ -56,7 +56,8 @@ class Apart:
         """read(tenant) for each tenant, at most at_once at a time, each by a deadline of seconds from its own start.
         Returns {tenant: (DONE, its value) | (LATE, None) | (FAULT, the exception)} - every tenant given, none left
         out. A tenant whose earlier read of this kind still runs past its deadline is LATE at once. K-8 q-1: whole, a
-        bound in seconds on the whole of it - no read is begun after it falls (CUT) and none is waited for past it: a
+        bound in seconds on the whole of it - no read is begun after it falls (CUT; M-7: read before every begin, so
+        that a customer not begun never enters the late reads) and none is waited for past it: a
         read's own deadline is never later than it, and one it ends before that read's own is CUT_BEGUN. Which
         customers are read first when it cuts is not ruled: the order given (NOT built)."""
         tenants = list(tenants)
@@ -82,6 +83,12 @@ class Apart:
                     results[tenant] = (CUT, None)
                 waiting = []
             while waiting and len(running) < at_once:
+                now = clock()   # M-7: the whole bound read before every begin - none is begun once it fell
+                if bound is not None and now >= bound:
+                    for tenant in waiting:
+                        results[tenant] = (CUT, None)
+                    waiting = []
+                    break
                 tenant = waiting.pop(0)
                 with self._lock:   # C-6: at most one read of a kind for a customer, marked from its start
                     if (kind, tenant) in self._running:
@@ -93,9 +100,9 @@ class Apart:
                         continue
                     self._running.add((kind, tenant))
                 state = {"ended": False}
-                own = seconds if bound is None else max(0.0, min(seconds, bound - clock()))   # K-8: never past the
-                state["cut"] = own < seconds   # whole bound; one it shortens is said as cut by it, not as late
-                running[tenant] = (clock() + own, state)
+                own = seconds if bound is None else min(seconds, bound - now)   # K-8: never past the whole bound
+                state["cut"] = own < seconds   # one it shortens is said as cut by it, not as late
+                running[tenant] = (now + own, state)
                 threading.Thread(target=work, args=(tenant, state, time.monotonic() + own), daemon=True,
                                  name="raqib2-apart-%s" % kind).start()
             if not running:

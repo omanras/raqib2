@@ -107,6 +107,7 @@ import functools
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import re
@@ -131,6 +132,10 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.pool import NullPool, StaticPool
 
 from raqib import event
+
+LOG = logging.getLogger("raqib2.server.store")
+LOG_UNCLOSED = "an engine of a customer's store could not be closed (%s): counted as not closed (ADR-0023 M-5)"
+#              M-5, M-9: the journal's line names no customer - the error's kind alone
 
 VERSION = 13          # decision 5: the schema this store makes and works on (2: ADR-0009; 3: ADR-0011; 4: ADR-0012;
 #                       5: ADR-0014 E-4, what an endpoint said of its protected places; 6: ADR-0015 decision 7, what
@@ -1659,12 +1664,13 @@ class _Locked:
         self._engine, self._connection = engine, connection
 
     def close(self):
+        """M-8: a failure of the database library here is a StoreError (said in the act's words, never a trace)."""
         if self._connection is not None:
+            connection, self._connection = self._connection, None
             try:
-                self._connection.close()
+                _guard(connection.close)
             finally:
-                self._connection = None
-                self._engine.dispose()
+                _guard(self._engine.dispose)
 
 
 def store_locked(url, tenant):
@@ -9569,6 +9575,8 @@ class Stores:
         self._here = threading.local()   # I-1: this thread's own counts - a store is given only inside one of them
         self._parked = {}        # I-1, K-2: tenant -> engines taken out while a call ran on them, closed at its last call's
         self._users = {}         # K-2: engine -> the calls running now that were given it (closed at the last one's end)
+        self._closing = {}       # M-5: engine -> its tenant, taken out and being closed now (counted until it returned)
+        self._unclosed = 0       # M-5: engines whose close failed - counted as not closed, said where the open ones are
         self._open_most = OPEN_MOST
         after = None
         while walk:   # decision 4, E: each customer's store looked at once at the opening; one not served is said
@@ -9610,8 +9618,7 @@ class Stores:
             self._changes.append(("not served", tenant, why))
         with self._lock:   # K-2: taken out; closed now only where no call runs on it, else at its last call's end
             gone = self._out(tenant, self._open.pop(tenant, None))
-        for held in gone:
-            held.close()
+        self._close_each(gone)
 
     def _made_finished(self, row):
         """A-7: a customer `being made` at a start, finished where its store is whole (its mark taken off, its row
@@ -9654,9 +9661,12 @@ class Stores:
             opened += [held for parked in self._parked.values() for held in parked]
             self._parked, self._users = {}, {}   # K-2: those taken out are closed at the console's stop too
             nobody, self._nobody = self._nobody, None
-        for s in opened + ([nobody] if nobody is not None else []):
-            s.close()
-        self._directory.close()
+            for held in opened:
+                self._closing[held] = None
+        try:   # M-5: each closed in its turn, whatever the one before did
+            self._close_each(opened + ([nobody] if nobody is not None else []))
+        finally:
+            self._directory.close()
 
     # the route
 
@@ -9695,8 +9705,7 @@ class Stores:
                     self._running[key] = left
                 else:
                     self._running.pop(key, None)
-            for held in closing:   # K-2: an engine taken out while this call ran on it, closed at its last call's end
-                held.close()
+            self._close_each(closing)   # K-2: an engine taken out while this call ran on it, closed at its last call's end
 
     def _mine(self):
         held = getattr(self._here, "counted", None)
@@ -9736,8 +9745,39 @@ class Stores:
                 parked[:] = [held for held in parked if held is not engine]
                 if not parked:
                     del self._parked[tenant]
-                return [engine]
+                return self._to_close(tenant, [engine])
         return []
+
+    def _to_close(self, tenant, engines):
+        """M-5 (under the lock): engines taken out to be closed by the caller outside the lock - counted with those taken
+        out (parked()) until each close has returned, so that no let-go mark is written while one is closing."""
+        for engine in engines:
+            self._closing[engine] = tenant
+        return engines
+
+    def _close_each(self, engines):
+        """M-5: each engine closed in its turn, whatever the one before did; one whose close fails is said in the journal
+        (naming no customer) and counted as not closed (unclosed()); each is no longer counted as closing once its close
+        returned. Returns how many were closed."""
+        done, fault = 0, None
+        for engine in engines:
+            try:
+                engine.close()
+                done += 1
+            except Exception as exc:   # said and counted; the next is closed all the same
+                LOG.error(LOG_UNCLOSED, type(exc).__name__)
+                with self._lock:
+                    self._unclosed += 1
+            except BaseException as exc:   # the next is closed all the same; raised after
+                fault = fault if fault is not None else exc
+                with self._lock:
+                    self._unclosed += 1
+            finally:
+                with self._lock:
+                    self._closing.pop(engine, None)
+        if fault is not None:
+            raise fault
+        return done
 
     def _out(self, tenant, engine):
         """K-2 (under the lock): an engine taken out of the table (popped by the caller) - given to no call again; to be
@@ -9748,7 +9788,7 @@ class Stores:
         if self._users.get(engine):
             self._parked.setdefault(tenant, []).append(engine)
             return []
-        return [engine]
+        return self._to_close(tenant, [engine])
 
     def _parked_free(self):
         """K-2 (under the lock): every engine taken out with no call left on it, whatever its customer's row says now
@@ -9756,7 +9796,7 @@ class Stores:
         free = []
         for tenant, parked in list(self._parked.items()):
             kept = [held for held in parked if self._users.get(held)]
-            free += [held for held in parked if not self._users.get(held)]
+            free += self._to_close(tenant, [held for held in parked if not self._users.get(held)])
             if kept:
                 self._parked[tenant] = kept
             else:
@@ -9802,9 +9842,10 @@ class Stores:
                 closing = self._give(tenant, held)
             unserved = self._unserved.get(tenant)
         if held is not None and (mine is None or mine is held):
-            for gone in closing:
-                gone.close()
+            self._close_each(closing)
             return held
+        if mine is not None:   # M-6: this call's own engine, taken out while it ran - given to it again whatever its row
+            return mine        # says now, before the table of customers not known is read (one engine for one call)
         with self._lock:
             if tenant in self._strangers:   # A-6: a tenant named by none, kept as an open store is - no read again
                 self._strangers.move_to_end(tenant)
@@ -9831,8 +9872,6 @@ class Stores:
         if row["state"] != SERVING:
             self._not_serve(tenant, row["why"] or row["state"])
             raise NotServed("the customer is not served: %s (ADR-0023 decision 4)" % WHY.get(row["state"], row["state"]))
-        if mine is not None:   # K-2: this call's own engine, taken out while it ran - its row serving, given to it alone
-            return mine
         try:
             s = _customer_open(self.where(row), tenant, read_only=self.read_only, copying=self.copying,
                                bound=self._bound, marks=(MARK, SPLIT_MARK) if self.copying else ())
@@ -9872,7 +9911,7 @@ class Stores:
             self._strangers.pop(tenant, None)   # named now
             if tenant in self._open:   # another thread opened it first: one engine each customer
                 other = self._open[tenant]
-                gone = [s] + self._give(tenant, other)
+                gone = self._to_close(tenant, [s]) + self._give(tenant, other)
             else:
                 self._open[tenant] = s
                 self._used[tenant] = self._at
@@ -9883,8 +9922,7 @@ class Stores:
                     held = self._open.pop(old)
                     self._used.pop(old, None)
                     gone += self._out(old, held)
-        for held in gone:
-            held.close()
+        self._close_each(gone)   # M-5: counted as taken out until each close returned; one failing leaves no other
         return other
 
     def _nobody_store(self):
@@ -9908,9 +9946,7 @@ class Stores:
                 self._used.pop(t, None)
             for t in [t for t, used in self._strangers.items() if used < now_ - IDLE_MOST * 1000]:
                 del self._strangers[t]   # A-6: idle as an engine is, and forgotten as it is
-        for s in gone:
-            s.close()
-        return len(gone)
+        return self._close_each(gone)
 
     def opened(self):
         """Decision 5: how many customers' engines are open now (in the table; those taken out: parked())."""
@@ -9919,9 +9955,15 @@ class Stores:
 
     def parked(self):
         """K-2: how many engines were taken out of the table while a call ran on them and are not closed yet - each
-        closed at the end of the last call running on it; at most one for each call running now."""
+        closed at the end of the last call running on it; at most one for each call running now. M-5: and those taken
+        out whose close has not returned yet, on every road."""
         with self._lock:
-            return sum(len(parked) for parked in self._parked.values())
+            return sum(len(parked) for parked in self._parked.values()) + len(self._closing)
+
+    def unclosed(self):
+        """M-5: how many engines' close failed (each said in the journal, naming no customer) - not closed."""
+        with self._lock:
+            return self._unclosed
 
     def not_served(self):
         """Decision 4, E: {tenant: the word of WHY} of every customer whose store is not served now."""
@@ -10016,11 +10058,13 @@ class Stores:
             if len(rows) < min(BATCH, BATCH_MOST):
                 break
             after = rows[-1]["tenant"]
-        for held in gone:
-            held.close()
+        closed = self._close_each(gone)
         for row in marking:   # F-5: written once its engine is closed - the word destroy waits for
+            with self._lock:   # M-5: not while an engine of it taken out on another road is still being closed
+                if any(t == row["tenant"] for t in self._closing.values()):
+                    continue
             self._directory.customer_let_go(row["tenant"], row["why"], at)
-        return len(gone)
+        return closed
 
     def removed(self):
         """Decision 7: {tenant: its state} of every customer detached or destroyed (the directory alone)."""
@@ -10077,12 +10121,13 @@ class Stores:
 
     def own_folder(self, tenant):
         """K-8 q-2: the folder of the customer's own store where that store is a file (SQLite): where its policy is
-        judged; None on a database server, where no customer has a folder at the console (or no such customer)."""
+        judged; None on a database server, where no customer has a folder at the console. M-4: where the row read here
+        is not serving (detached, destroyed, not named, or not served), Removed - its policy is judged nowhere."""
         if self.kind != "sqlite" or self._folder is None:
             return None
         row = self._directory.customer_row(tenant) if isinstance(tenant, str) and TENANT_ID.match(tenant) else None
-        if row is None or row["state"] in REMOVED:
-            return None
+        if row is None or row["state"] != SERVING:
+            raise Removed(REMOVED_SAID)
         return os.path.dirname(_url(self.where(row)).database)
 
     def database_absent(self, url):

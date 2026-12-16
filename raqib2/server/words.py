@@ -1259,6 +1259,8 @@ def policy_engine_refused(said):
 
 POLICY_NO_PLACE = ("A policy is judged on a database server in the installation's own private folder, the state's "
                    "(--state): this console was given none, so nothing was judged nor kept (ADR-0023 K-8).")
+POLICY_NOT_SERVED = ("The customer's store is not served now (detached or destroyed at the machine, or not served): "
+                     "nothing was judged nor kept (ADR-0023 M-4).")
 POLICY_BUSY = ("The engine is judging a policy on this server now: nothing was kept. Ask again in a moment.")   # A-1:
 # words of nobody's
 
@@ -1290,7 +1292,15 @@ LOG_JUDGING_UNENDED = ("a policy's judging passed its bound of %g s and was ende
                        "it")   # C-13
 POLICY_ANSWER_LACKING = ("The engine's judging answered without what its answer must hold (a fault of the server's "
                          "own child): nothing was kept.")   # C-13
-LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s (%s)"            # A-5
+LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s, under %s (%s)"   # A-5; M-9: its
+#                         own name and where it lies (JUDGING_UNDER), never a path that holds a customer's identifier
+JUDGING_UNDER = {"customer": "a customer's store folder", "installation": "the installation's judging folder"}   # M-9
+LOG_JUDGING_EMPTIED = ("the installation's judging folder emptied at the console's start, before it serves: %d folders "
+                       "of a policy's judging left by an earlier run removed (ADR-0023 M-10)")
+LOG_JUDGING_STRANGER = ("the installation's judging folder holds %s, which is not a folder of a policy's judging: left "
+                        "as it is (ADR-0023 M-10)")
+LOG_JUDGING_UNJUDGED = ("the installation's judging folder is not the service's alone (%s): nothing in it was removed "
+                        "at the console's start (ADR-0023 M-10)")
 
 
 def field_too_long(said, bound):

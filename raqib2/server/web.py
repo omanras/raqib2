@@ -700,8 +700,9 @@ class Console:
         self.reading = None   # ADR-0020: the reading API (reading.Reading), made by app()
         # ADR-0012 decision 4, A-1: the engine's judging of a policy - a child process, one at a time, bounded; a
         # folder of its act not removed is said in the log (A-5)
-        self.judge = policy.Judge(left=lambda path, said: LOG.error(words.LOG_POLICY_FOLDER_LEFT, path, said),
+        self.judge = policy.Judge(left=self.judging_left,   # M-9: the folder's own name and where, no customer's path
                                   unended=lambda seconds: LOG.error(words.LOG_JUDGING_UNENDED, seconds))   # C-13
+        self.judging_emptied()   # M-10: the installation's judging folder emptied at its start, before it serves
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         with open(STYLESHEET, "rb") as handle:
@@ -3749,7 +3750,10 @@ class Console:
         return self.judge(formed, base=self.judging_place(tenant))
 
     def judging_place(self, tenant):
-        folder = self.store.own_folder(tenant)
+        try:   # M-4: a customer whose row is not serving has its policy judged nowhere (the read own_folder makes)
+            folder = self.store.own_folder(tenant)
+        except store.Removed:
+            raise policy.Refused([words.POLICY_NOT_SERVED]) from None
         if folder is not None:
             return folder
         if not self.state:
@@ -3763,6 +3767,44 @@ class Console:
         except (installation.Refused, OSError):
             raise policy.Refused([words.POLICY_NO_PLACE]) from None
         return path
+
+    def judging_left(self, path, said):
+        """A-5, M-9: a judging folder not removed, said in the journal by its own name and by where it lies - under the
+        installation's judging folder or under a customer's store folder - never by a path that holds a customer's
+        identifier."""
+        under = "installation" if os.path.basename(os.path.dirname(path)) == self.JUDGING else "customer"
+        LOG.error(words.LOG_POLICY_FOLDER_LEFT, os.path.basename(path), words.JUDGING_UNDER[under], said)
+
+    def judging_emptied(self):
+        """M-10: the installation's judging folder is the console's own and closed: at its start, before it serves,
+        whatever lies in it is removed - real folders of the judge's name (a link is never followed); anything else is
+        left and named in the journal - and how many were removed is said, naming no customer (one console serves one
+        directory, H: nothing there is another's work in hand). Returns how many were removed (None: no such folder)."""
+        if not self.state:
+            return None
+        try:
+            closed = installation.closed(self.state)
+            path = os.path.join(closed, self.JUDGING) if closed is not None else None
+            if path is None or os.path.islink(path) or not os.path.isdir(path):
+                return None
+            installation.judged_folder(path)
+            names = sorted(os.listdir(path))
+        except (installation.Refused, OSError) as exc:
+            LOG.error(words.LOG_JUDGING_UNJUDGED, type(exc).__name__)
+            return None
+        removed = 0
+        for name in names:
+            one = os.path.join(path, name)
+            if not name.startswith(policy.PREFIX) or os.path.islink(one) or not os.path.isdir(one):
+                LOG.error(words.LOG_JUDGING_STRANGER, name)
+                continue
+            said = policy.removed_folder(one)
+            if said is None:
+                removed += 1
+            else:
+                self.judging_left(one, said)
+        (LOG.warning if removed else LOG.info)(words.LOG_JUDGING_EMPTIED, removed)
+        return removed
 
     def settings_page(self, request, form, seat):
         """Decision 10: every setting of the organisation, and where each is set - on the console, or still the

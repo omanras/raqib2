@@ -374,10 +374,26 @@ def m_master(args, rig):
         now = store.millis("2026-11-28T12:00:00.000Z")
         span = report.provider_span("week", "2026-11-25", "", "", "Asia/Muscat", 6, now)
 
-        def made():
+        days = iter(range(1, 29))
+        lines = []
+
+        def made(day=None):   # M-3: as the console makes it (web.py), each customer's day's line in its own read
+            at = "2026-12-%02dT10:00:00.000Z" % (day if day is not None else next(days))
+            del lines[:]
+
+            def daily(customer):
+                lines.append(s.record_daily(customer, "op-one", words.record_provider_read("op-one", span.said()), at,
+                                            words.PROVIDER_READ))
             started = time.perf_counter()
-            got = report.provider_made(s, span, now, "op-one", "2026-12-15T10:00:00.000Z")
-            return time.perf_counter() - started, report_rows(got)
+            got = report.provider_made(s, span, now, "op-one", at, daily=daily)
+            took = time.perf_counter() - started
+            rows = report_rows(got)
+            rows["day's lines written"] = sum(1 for one in lines if one)
+            rows["day's lines found"] = sum(1 for one in lines if not one)
+            return took, rows, int(at[8:10])
+        print("  the provider's report is made as the console makes it: report.provider_made with daily, each "
+              "customer's day's line written in its own read (store.record_daily), under its deadline and the whole "
+              "bound; each report below on a day of its own unless said")
         page()   # the first, its engines warm after
         warm = [page() for _ in range(args.runs)]
         print("  the page, none slow, warm: %s; rows: %s" % (said_ms([t for t, _r in warm]), shown(warm[-1][1])))
@@ -389,15 +405,19 @@ def m_master(args, rig):
             said_ms([t for t, _r in cold]), "; ".join(shown(r) for _t, r in cold)))
         made()
         warm = [made() for _ in range(3)]
-        print("  the provider's report over a week, none slow, warm: %s; rows: %s" % (
-            said_s([t for t, _r in warm]), "; ".join(shown(r) for _t, r in warm)))
+        print("  the provider's report over a week, none slow, warm, day's lines written: %s; rows: %s" % (
+            said_s([t for t, _r, _d in warm]), "; ".join(shown(r) for _t, r, _d in warm)))
+        again = [made(warm[-1][2]) for _ in range(2)]
+        print("  the provider's report over a week, none slow, warm, again on the last one's day (day's lines found): "
+              "%s; rows: %s" % (said_s([t for t, _r, _d in again]), "; ".join(shown(r) for _t, r, _d in again)))
         cold = []
         for _ in range(3):
             clock.cold(s)
             cold.append(made())
-        print("  the provider's report over a week, none slow, cold: %s; rows: %s" % (
-            said_s([t for t, _r in cold]), "; ".join(shown(r) for _t, r in cold)))
-        print("  engines open after: %d, taken out and not yet closed: %d" % (s.opened(), s.parked()))
+        print("  the provider's report over a week, none slow, cold, day's lines written: %s; rows: %s" % (
+            said_s([t for t, _r, _d in cold]), "; ".join(shown(r) for _t, r, _d in cold)))
+        print("  engines open after: %d, taken out and not yet closed: %d, whose close failed: %d" % (
+            s.opened(), s.parked(), s.unclosed()))
         for count in [k for k in args.slow if k <= len(tenants)]:   # the first in the page's and the report's order
             slow = set(tenants[1:1 + count]) if count < len(tenants) else set(tenants)   # but one; or every one
             back = slowed("alarms", slow, 5)
@@ -412,10 +432,10 @@ def m_master(args, rig):
             time.sleep(11)   # every slow read ended
             back = slowed("report_measure", slow, 5)
             try:
-                print("  %d of them sleeping 5 s at each read of the report:" % count)
+                print("  %d of them sleeping 5 s at each read of the report (warm; its day's lines written):" % count)
                 for n in range(2):
                     late = len(apart.SHARED.running_late())
-                    took, rows = made()
+                    took, rows, _d = made()
                     print("    report %d: %.2f s; rows: %s (late before it: %d)" % (n + 1, took, shown(rows), late))
             finally:
                 back()

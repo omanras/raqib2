@@ -27,7 +27,7 @@ import time
 from raqib import event
 
 import server_fixtures as fx
-from raqib2.server import report, store
+from raqib2.server import report, store, words
 
 LINES, ENDPOINTS, FINDINGS, RECORD = 100000, 200, 5000, 10000
 BEGIN = store.millis("2026-10-29T00:00:00.000Z")
@@ -146,11 +146,17 @@ def measured(args):
             customers(s, print)
             now = store.millis("2026-11-28T12:00:00.000Z")
             span = report.provider_span("week", "2026-11-25", "", "", "Asia/Muscat", 6, now)
-            median, times = timed(lambda: report.provider_made(s, span, now, "measurer@provider", "x"))
-            got = report.provider_made(s, span, now, "measurer@provider", "x")
-            print("database: %s; the provider's report over a week at %d customers (%d read): %.2f s (median of "
-                  "three: %s)" % (store.kind(args.db), CUSTOMERS, len(got["read"]), median,
-                                  ", ".join("%.2f" % t for t in times)))
+            at = "2026-11-28T12:00:00.000Z"
+
+            def daily(customer):   # M-3: as the console gives it (web.py): each customer's day's line in its own read
+                s.record_daily(customer, "measurer@provider", words.record_provider_read("measurer", span.said()), at,
+                               words.PROVIDER_READ)
+            median, times = timed(lambda: report.provider_made(s, span, now, "measurer@provider", at, daily=daily))
+            got = report.provider_made(s, span, now, "measurer@provider", at, daily=daily)
+            print("database: %s; the provider's report over a week at %d customers (%d read), as the console makes "
+                  "it - with its day's lines (written at the first of the three, found at the others): %.2f s "
+                  "(median of three: %s)" % (store.kind(args.db), CUSTOMERS, len(got["read"]), median,
+                                             ", ".join("%.2f" % t for t in times)))
         finally:
             s.close()
         return 0
