@@ -1037,3 +1037,29 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   every module of the product and not the store alone.
 - K-11 (the tasks). P10 is in ten tasks: the eight of I-8, P10.5 and P10.6. After the review of the last two the
   phase is closed here.
+
+## Amendment L (the Table, 2026-12-16) - P10.5 landed; P10.6 opened (the measures made again)
+
+- L-0 (landed). P10.5 landed as ef25a6b: K-2 to K-8 and K-10 by the builder's word, each product item's test red
+  on the tree before it; the gate green both ways, by the builder's word 1859 on SQLite and 2316 with
+  PostgreSQL. Not built, by K-8's own word: which customers are read first when the whole bound cuts. Not
+  reviewed yet: the next reviewer reads it with P10.6, K-2 first. GitHub's run waits (ADR-0015 D-0).
+- L-1 (the builder's questions). K5-1: K-5 does not reach the customer's own calls. A line sent or a page asked
+  between a detach's row and the console's next pass goes to the engine the console still holds, and is answered
+  in true words; the let-go mark is the line after which the console writes nothing, and the acts that need the
+  store let go wait for it. A read of the directory on every call is not added. This is not the stricter side:
+  taken under D-17, his to overrule, and P10.6 measures what the stricter side would cost (one read of the
+  directory beside a call). K8-1: a judging folder left under a customer's own folder is the product's own and
+  holds a rule of that customer: destroy removes it with the store, says it as removed, and never names it as
+  files the product did not write (P10.6). Confirmed, the careful sides built: a port left out of an address is
+  a port not named (README says to name it); a console on a database server given no state folder judges no
+  policy and says so; one engine for one call; the whole bound's two rows.
+- L-2 (P10.6, the measures made again). K-1 and K-9 whole, and beside them: the whole bound of ten seconds on
+  the page and the provider's report - with 10, 20 and 50 stores slow, and with 200 customers none slow, warm
+  and cold, on both kinds: where the bound begins to cut and what the rows then say; the policy's folder in its
+  new places on both kinds: where the rule lies, for how long, what is left after; the engines taken out, said
+  beside the open ones in measure (5); the cost of one read of the directory beside a call (L-1);
+  tests/measure_report.py mended and run once. The paper keeps its name and says, at its head, what was made
+  again on 2026-12-16 and why.
+- L-3 (the tasks). P10 stays in ten tasks; P10.6 is the last. After the review of P10.5 and P10.6 the phase is
+  closed here.
