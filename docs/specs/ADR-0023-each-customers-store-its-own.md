@@ -1216,3 +1216,10 @@ read; the condition of ADR-0022 B-2 on question 2 is found held.
   (L-1, M-13: not the stricter side); the three chosen numbers and their remedies named and not built (M-14);
   the same server told by host and port alone; no standard claimed or quoted; a console for each customer
   reached from the provider's console, not built; and each other choice the amendments mark.
+
+## Note (the Table, 2026-12-16) - P10.8 landed, not yet reviewed
+
+P10.8 (Amendment N, N-1 to N-9) landed as one commit behind the gate green both ways, by the builder's word 1899
+tests on SQLite and 2370 with PostgreSQL; no measure was run in it. It is not reviewed: by N-11 its review is
+read with P11.1 (ADR-0024), and the builder's ten questions (docs/review/2026-12-16-P10.8-questions.md) are
+ruled then. Until then N-1 to N-9 are built and not reviewed.
