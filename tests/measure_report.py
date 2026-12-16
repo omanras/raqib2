@@ -4,8 +4,11 @@ test's): run by hand,
 
     python tests/measure_report.py --db URL
 
-with engine/ and tests/ on the path, into a database that holds no table (a SQLite file is made where it is not there;
-any other is emptied of the store's tables after). The lines are the engine's form, made here and put as the store
+with engine/ and tests/ on the path, into a database that holds no table (a SQLite file is made where it is not there,
+and its customers' folder beside it: both are the measurer's to remove; any other is emptied of the store's tables
+after, and each customer's database, made with the tests' own prefix, is dropped). ADR-0023 (P10.6, K-8 q-7): the store
+given is an installation's directory, and each customer's store is reached as the tests reach it (inside a count of
+the measure's own), never by the directory's own engine. The lines are the engine's form, made here and put as the store
 keeps them, by the store's own tables, over thirty days; two hundred endpoints are heard by the store's own method; the
 server's findings and the record are written by the store's own writers of them, chained. Each report is the console's
 own (report.made), by day over thirty-one days of the zone Asia/Muscat, the median of three. It prints times in
@@ -77,7 +80,8 @@ CUSTOMERS, CUSTOMER_LINES = 200, 200
 
 
 def customers(s, say):
-    """A-7: two hundred customers, each its own tenant, filled by the store's own tables and writers."""
+    """A-7: two hundred customers, each its own tenant, filled by the store's own tables and writers - each in its own
+    store (ADR-0023), reached inside a count of the measure's own."""
     begun = time.perf_counter()
     for k in range(CUSTOMERS):
         tenant = store.new_tenant_id()
@@ -85,7 +89,8 @@ def customers(s, say):
         names = ["endpoint-%d.example" % e for e in range(5)]
         for name in names:
             s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], "2026-11-22T00:00:00.000Z")
-        with s._engine.begin() as c:
+        own = fx.store_of(s, tenant)
+        with own._engine.begin() as c:
             rows, fields = [], []
             for i in range(CUSTOMER_LINES):
                 raw, name = line(i), names[i % 5]
@@ -97,8 +102,8 @@ def customers(s, say):
                 fields.append(store._fields(tenant, i + 1, raw))
             c.execute(store.insert(store.EVENTS), rows)
             c.execute(store.insert(store.EVENT_FIELDS), fields)
-        with s._engine.begin() as c:
-            s._lock(c, tenant)
+        with own._engine.begin() as c:
+            own._lock(c, tenant)
             for j in range(10):
                 store.Store._finding(c, tenant, store.GAP, names[j % 5], "2026-11-23T00:00:%02d.000Z" % j, detail="g")
             for j in range(20):
@@ -121,8 +126,20 @@ def main(argv=None):
     parser.add_argument("--db", required=True)
     parser.add_argument("--customers-only", action="store_true")
     args = parser.parse_args(argv)
+    made = []
     if store.kind(args.db) != "sqlite":
         fx.refuse_held(args.db)
+        store.TESTS_MADE = fx.database_maker(args.db, made)   # ADR-0023: each customer's database, the tests' prefix
+    try:
+        return measured(args)
+    finally:
+        if store.kind(args.db) != "sqlite":
+            fx.drop(args.db)
+            fx.databases_dropped(args.db, made)
+            store.TESTS_MADE = None
+
+
+def measured(args):
     if args.customers_only:
         s = store.open(args.db)
         try:
@@ -136,14 +153,12 @@ def main(argv=None):
                                   ", ".join("%.2f" % t for t in times)))
         finally:
             s.close()
-            if store.kind(args.db) != "sqlite":
-                fx.drop(args.db)
         return 0
     s = store.open(args.db)
     try:
         tenant = store.new_tenant_id()
         s.tenant_add(tenant, "Measured organisation", "2026-10-28T00:00:00.000Z")
-        fill(s, tenant, print)
+        fill(fx.store_of(s, tenant), tenant, print)   # its own store (ADR-0023)
         now = store.millis("2026-11-28T12:00:00.000Z")
         span = report.span_of("day", "2026-10-29", "2026-11-28", "Asia/Muscat", 6, now)
         print("database: %s; a span of %d days by day, %d pieces" % (store.kind(args.db), 31, len(span.pieces)))
@@ -170,8 +185,6 @@ def main(argv=None):
     begun = time.perf_counter()
     said = fx.moved(args.db)
     print("the ninth form's step on this store: %.2f s %r" % (time.perf_counter() - begun, said))
-    if store.kind(args.db) != "sqlite":
-        fx.drop(args.db)
     return 0
 
 

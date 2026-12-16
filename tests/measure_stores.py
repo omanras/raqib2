@@ -1,17 +1,22 @@
-"""ADR-0023 Amendment J (P10.4): the measures of each customer's store its own, J-2's (1) to (9). Not a test, and not
-collected by the gate (its name is no test's): run by hand, one measure at a time,
+"""ADR-0023 Amendments J, K and L (P10.4, made again in P10.6): the measures of each customer's store its own, J-2's (1)
+to (8), with K-1 and L-2's. Not a test, and not collected by the gate (its name is no test's): run by hand, one measure
+at a time,
 
     python tests/measure_stores.py MEASURE --db URL --work FOLDER [--runs N] [--counts 1,50,200] [--lines 100000]
+                                   [--customers 50] [--slow 1,10,20,50] [--pragma memory|default]
 
 with the tree, engine/ and tests/ on the path. MEASURE is one of ingest, master, split, reports, bounds, policy, acts,
-connection. --db: on SQLite a file under --work (made there; the folder is the measure's own and is emptied after); on
-a database server a database that holds no table - each customer's database is made beside it with the tests' own
-prefix (server_fixtures.MADE_PREFIX) and dropped after, with the store's tables of the database given. --work: an
-empty folder of the measurer's own, for the files a measure makes; every file made there is removed after. What it
-prints is times (milliseconds or seconds, as said), the median and the spread, and peak memory where asked. The
-lines are made by the engine's own writer (server_fixtures.written_run) or as tests/measure_report.py makes them; the
-requests go through the console's whole app in process (starlette's test client: no TLS, no socket). The ninth
-measure (the tests' run) is pytest's own --durations, read by hand; it is not here."""
+connection. --work: a folder of the measurer's; the measure makes one folder of its own in it (its name begins with the
+tests' prefix, server_fixtures.MADE_PREFIX), puts every file it makes there, and removes that folder whole at its end -
+nothing else under --work is read, cleared or removed. --db: on SQLite its kind alone is read (the measure's store is a
+file in its own folder, with its customers' folders beside it, all removed with the folder); on a database server a
+database that holds no table - each customer's database is made beside it with the tests' own prefix and dropped after,
+and the store's tables of the database given are dropped after (each database of that prefix found after is said). What
+it prints is times (milliseconds or seconds, as said), the median and the spread, peak memory where asked, and the
+versions of Python, SQLAlchemy, the SQLite library or the database server and its driver. The lines are made by the
+engine's own writer (server_fixtures.written_run) or as tests/measure_report.py makes them; the requests go through the
+console's whole app in process (starlette's test client: no TLS, no socket). The tests' run (J-2's ninth) is pytest's own
+--durations, read by hand; it is not here."""
 
 import argparse
 import base64
@@ -36,40 +41,106 @@ import server_fixtures as fx
 from raqib2.server import apart, policy, removal, report, store, web, words
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FAR = ("2026-12-15T00:00:00.000Z", "2026-12-16T00:00:00.000Z")   # sweeps far apart: every engine idle is closed
+BEGIN = "2026-12-15T00:00:00.000Z"   # the measure's own time of its sweeps (no clock is read by the store's sweep)
 
 
 # --- the measure's own: its databases, its numbers, its memory -----------------------------------------------------
 
 class Rig:
-    """The databases of one measure: on a server, the database given refused unless it holds no table, and each
-    customer's database made with the tests' prefix; all of them dropped at clear()."""
+    """K-9 (S-8): the measure's own. A folder made by the measure itself under --work (the tests' prefix in its name),
+    every file of the measure in it, removed whole at close(); nothing else of --work touched. On SQLite the measure's
+    store is a file in that folder (the URL given is read for its kind alone). On a server: the database given refused
+    unless it holds no table, each customer's database made with the tests' exact prefix, and all of them dropped at
+    clear() and close(), the given database's store tables with them."""
 
-    def __init__(self, url):
-        self.url, self.made = url, []
-        if store.kind(url) != "sqlite":
+    def __init__(self, url, work):
+        if not os.path.isdir(work):
+            raise SystemExit("--work: %s is not a folder" % work)
+        self.server, self.made = store.kind(url) != "sqlite", []
+        if self.server:
             fx.refuse_held(url)
+        self.folder = tempfile.mkdtemp(prefix=fx.MADE_PREFIX + "measure-", dir=work)
+        os.chmod(self.folder, 0o700)
+        self.stores = os.path.join(self.folder, "the-store")   # on SQLite the installation's state: its store and
+        os.mkdir(self.stores, 0o700)                              # its customers' folders (an export lies outside it)
+        self.url = url if self.server else "sqlite:///" + os.path.join(self.stores, "store.db")
+        if self.server:
             store.TESTS_MADE = fx.database_maker(url, self.made)
 
-    @property
-    def server(self):
-        return store.kind(self.url) != "sqlite"
-
     def clear(self):
+        """The stores made so far removed: on SQLite the store's file, its side files and its customers' folders (each
+        in the measure's own folder, its name beginning with the store's), on a server every database made dropped."""
         if not self.server:
-            folder = os.path.dirname(store._url(self.url).database)
-            for name in os.listdir(folder):
-                path = os.path.join(folder, name)
-                shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+            for name in os.listdir(self.stores):
+                if name.startswith("store.db"):
+                    path = os.path.join(self.stores, name)
+                    shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
             return
         fx.drop(self.url)
         fx.databases_dropped(self.url, self.made)
         del self.made[:]
 
     def close(self):
-        if self.server:
+        try:
             self.clear()
+        finally:
+            shutil.rmtree(self.folder, ignore_errors=True)
             store.TESTS_MADE = None
+        print("the measure's folder removed: %s" % (not os.path.exists(self.folder)))
+        if self.server:
+            engine = fx.server_engine(self.url)
+            try:
+                with engine.connect() as c:
+                    left = c.exec_driver_sql("SELECT count(*) FROM pg_database WHERE left(datname, %d) = '%s'" % (
+                        len(fx.MADE_PREFIX), fx.MADE_PREFIX)).scalar()
+            finally:
+                engine.dispose()
+            print("databases of the tests' prefix on the server after: %d" % left)
+
+
+class Clock:
+    """K-1 (M-1): the sweep's time, always later than every use stamped before it (a use is stamped with the time of
+    the last sweep), so that every engine is closed by it; a sweep that leaves one open or taken out is a fault."""
+
+    def __init__(self):
+        self.at = store.millis(BEGIN)
+
+    def cold(self, s, most=60):
+        """Swept again, a second apart and at most most seconds, while an engine taken out still has a call running
+        (a read past its deadline or cut by the whole bound is not stopped: K-2 closes its engine at its end)."""
+        for _ in range(most + 1):
+            self.at += 2 * store.IDLE_MOST * 1000
+            s.sweep(store._instant_text(self.at))
+            if not s.opened() and not s.parked():
+                return
+            time.sleep(1)
+        raise RuntimeError("not cold: %d engines open and %d taken out after the sweeps" % (s.opened(), s.parked()))
+
+
+def versions(url):
+    """The versions the numbers were made with (K-9, S-13): read from the libraries' own metadata and from the database
+    itself, the library imported by the store alone."""
+    from importlib import metadata
+    said = ["python %s" % sys.version.split()[0], "SQLAlchemy %s" % metadata.version("sqlalchemy")]
+    if store.kind(url) == "sqlite":
+        engine = store.create_engine("sqlite://")
+        query, name = "SELECT sqlite_version()", "the SQLite library"
+    else:
+        engine = fx.server_engine(url)
+        query, name = "SHOW server_version", "the server: PostgreSQL"
+        said.append("the driver: psycopg %s" % metadata.version("psycopg"))
+    try:
+        with engine.connect() as c:
+            said.append("%s %s" % (name, c.exec_driver_sql(query).scalar()))
+    finally:
+        engine.dispose()
+    return "; ".join(said)
+
+
+def esc(text):
+    """A word as the console's page holds it (escaped as the tests read it)."""
+    from test_server_web import escaped
+    return escaped(text)
 
 
 def said_ms(times):
@@ -159,23 +230,28 @@ def child(args, mode, extra=()):
 # --- (1) the ingest's cost with 1, 50 and 200 customer stores, the engines' table warm and cold ---------------------
 
 def m_ingest(args, rig):
+    """K-1 (M-1): every cold request truly cold - the sweep's time never earlier than the last use, the table found
+    empty after it, and each request's engine found open or not just before it is sent (said, counted)."""
     from test_stores_p103 import credential
     lines = fx.written_run(os.path.join(args.work, "run.jsonl"), "run-1", "host.example", 2 * args.runs + 3)
     for n in args.counts:
         begun = time.perf_counter()
         s = store.open(rig.url)
+        clock = Clock()
         try:
             tenants = [tenant_of(s, "Customer %03d" % k) for k in range(n)]
             creds = [credential(s, t, "c%03d" % k) for k, t in enumerate(tenants)]
             made = time.perf_counter() - begun
             c = TestClient(web.app(s), base_url="https://console.example")
             sent = {k: 0 for k in range(n)}
+            found = {"cold": [0, 0], "warm": [0, 0], "again": [0, 0]}   # [found open before, found closed before]
 
-            def post(k):
+            def post(k, kind):
                 i = sent[k]
                 if n == 1:   # one endpoint: paced under the API's own rate of one endpoint (api.RATE a second)
                     time.sleep(0.06)
                 body = {"run": "run-1", "from": i + 1, "lines": [base64.b64encode(lines[i]).decode("ascii")]}
+                found[kind][0 if tenants[k] in s._open else 1] += 1   # the measure's own look at the table
                 started = time.perf_counter()
                 got = c.post("/api/v1/lines", content=json.dumps(body),
                              headers={"authorization": "Bearer " + creds[k], "content-type": "application/json"})
@@ -186,22 +262,24 @@ def m_ingest(args, rig):
                 return took
             cold, warm, again = [], [], []
             rounds = args.runs if n == 1 else 1
-            for r in range(rounds):   # one customer: each round its engine closed, then a line cold and one warm
-                s.sweep(FAR[r % 2])
+            for _r in range(rounds):   # each round: every engine closed by a sweep later than every use, then cold, warm
+                clock.cold(s)
                 for k in range(n):
-                    cold.append(post(k))
-                    warm.append(post(k))
+                    cold.append(post(k, "cold"))
+                    warm.append(post(k, "warm"))
             if n > 1:   # a pass over every customer again, in the same order: warm where all fit the table
-                again = [post(k) for k in range(n)]
+                again = [post(k, "again") for k in range(n)]
             print("ingest, %d customer store(s) (%d made in %.1f s; open at once at most %d): one line a request" % (
                 n, n, made, s._open_most))
-            print("  cold (its engine closed, the store opened by the request): %s" % said_ms(cold))
-            print("  warm (its engine open): %s" % said_ms(warm))
+            print("  cold (its engine closed, the store opened by the request): %s; its engine found open before it "
+                  "%d, closed %d" % (said_ms(cold), found["cold"][0], found["cold"][1]))
+            print("  warm (its engine open): %s; found open before it %d, closed %d" % (
+                said_ms(warm), found["warm"][0], found["warm"][1]))
             if again:
-                print("  a pass over all %d again, in order (%s): %s" % (
-                    n, "each warm" if n <= s._open_most else "each closed by then: the least used first",
-                    said_ms(again)))
-            print("  engines open after: %d; process: rss %.0f MiB, open files %d" % (s.opened(), rss_mib(), fds()))
+                print("  a pass over all %d again, in order: %s; found open before it %d, closed %d" % (
+                    n, said_ms(again), found["again"][0], found["again"][1]))
+            print("  engines open after: %d, taken out and not yet closed: %d; process: rss %.0f MiB, open files %d" % (
+                s.opened(), s.parked(), rss_mib(), fds()))
         finally:
             s.close()
         rig.clear()
@@ -233,7 +311,38 @@ def slowed(name, tenants, seconds):
     return lambda: setattr(store.Store, name, real)
 
 
+def page_rows(text):
+    """The rows of the master page that say a customer not read, by their words (as the page holds them, escaped)."""
+    return {"not reached in its own deadline": text.count(esc(words.customer_not_reached(apart.PAGE_SECONDS))),
+            "cut before its read began": text.count(esc(words.customer_cut(apart.WHOLE_SECONDS, False))),
+            "cut before its read ended": text.count(esc(words.customer_cut(apart.WHOLE_SECONDS, True))),
+            "a read of it runs": text.count(esc(words.CUSTOMER_RUNNING)),
+            "eight run late": text.count(esc(words.CUSTOMER_CROWDED))}
+
+
+def report_rows(made):
+    """The rows of the provider's report: how many read, and each other by its words."""
+    said = {words.customer_not_reached(apart.REPORT_SECONDS): "not reached in its own deadline",
+            words.customer_cut(apart.WHOLE_SECONDS, False, "report"): "cut before its read began",
+            words.customer_cut(apart.WHOLE_SECONDS, True, "report"): "cut before its read ended",
+            words.CUSTOMER_RUNNING: "a read of it runs", words.CUSTOMER_CROWDED: "eight run late"}
+    rows = {"read": len(made["read"])}
+    for row in made["tables"][0]["rows"]:
+        if row[-1] in said:
+            rows[said[row[-1]]] = rows.get(said[row[-1]], 0) + 1
+        elif row[-1]:   # said by its first words
+            other = "other: %s" % row[-1][:60]
+            rows[other] = rows.get(other, 0) + 1
+    return rows
+
+
+def shown(rows):
+    return ", ".join("%s %d" % (k, v) for k, v in rows.items() if v) or "every row read"
+
+
 def m_master(args, rig):
+    """(2) and L-2: the master page and the provider's report, none slow warm and cold, then with k stores slow
+    (--slow): each page's and report's time and what its rows say, beside the bound on the whole (K-8 q-1)."""
     import test_server_provider as tp
     import test_server_web as tw
     web.now = tw.Clock()
@@ -242,11 +351,18 @@ def m_master(args, rig):
     with contextlib.redirect_stdout(captured.buffer):
         p = tp.provider_installation(rig.url, web.now, captured)
     s, op = p["store"], p["op"]
+    clock = Clock()
     try:
         alpha = s.tenant_named("Alpha organisation")
+        begun = time.perf_counter()
         tenants = [alpha] + [tenant_of(s, "Customer %03d" % k) for k in range(args.customers - 1)]
         for t in tenants:
             filled_small(s, t)
+        print("master page and provider's report, %d customers, each 5 endpoints and 200 lines (made in %.1f s); the "
+              "page shows %d; each customer by %d s on the page and %d s in the report, %d at once, %d late at most; "
+              "the whole bound %d s" % (len(tenants), time.perf_counter() - begun, web.PROVIDER_PAGE,
+                                        apart.PAGE_SECONDS, apart.REPORT_SECONDS, apart.AT_ONCE, apart.LATE_MOST,
+                                        apart.WHOLE_SECONDS))
 
         def page():
             started = time.perf_counter()
@@ -254,38 +370,56 @@ def m_master(args, rig):
             took = time.perf_counter() - started
             if got.status_code != 200:
                 raise RuntimeError("the master page answered %d" % got.status_code)
-            return took, got.text
-        page()   # the first, its engines warm after
-        times = [page()[0] for _ in range(args.runs)]
-        print("master page, %d customers, each 5 endpoints and 200 lines; none slow: %s" % (len(tenants),
-                                                                                           said_ms(times)))
-        s.sweep(FAR[0])
-        print("  the first page after every engine was closed: %s" % said_ms([page()[0]]))
+            return took, page_rows(got.text)
         now = store.millis("2026-11-28T12:00:00.000Z")
         span = report.provider_span("week", "2026-11-25", "", "", "Asia/Muscat", 6, now)
-        made = []
-        for _ in range(3):
+
+        def made():
             started = time.perf_counter()
             got = report.provider_made(s, span, now, "op-one", "2026-12-15T10:00:00.000Z")
-            made.append(time.perf_counter() - started)
-        print("  the provider's report over a week, %d customers (%d read): %s" % (len(tenants), len(got["read"]),
-                                                                                  said_s(made)))
-        for count in (1, apart.LATE_MOST + 2):
-            slow = set(tenants[1:1 + count])
+            return time.perf_counter() - started, report_rows(got)
+        page()   # the first, its engines warm after
+        warm = [page() for _ in range(args.runs)]
+        print("  the page, none slow, warm: %s; rows: %s" % (said_ms([t for t, _r in warm]), shown(warm[-1][1])))
+        cold = []
+        for _ in range(3):
+            clock.cold(s)
+            cold.append(page())
+        print("  the page, none slow, cold (every engine closed before each): %s; rows: %s" % (
+            said_ms([t for t, _r in cold]), "; ".join(shown(r) for _t, r in cold)))
+        made()
+        warm = [made() for _ in range(3)]
+        print("  the provider's report over a week, none slow, warm: %s; rows: %s" % (
+            said_s([t for t, _r in warm]), "; ".join(shown(r) for _t, r in warm)))
+        cold = []
+        for _ in range(3):
+            clock.cold(s)
+            cold.append(made())
+        print("  the provider's report over a week, none slow, cold: %s; rows: %s" % (
+            said_s([t for t, _r in cold]), "; ".join(shown(r) for _t, r in cold)))
+        print("  engines open after: %d, taken out and not yet closed: %d" % (s.opened(), s.parked()))
+        for count in [k for k in args.slow if k <= len(tenants)]:   # the first in the page's and the report's order
+            slow = set(tenants[1:1 + count]) if count < len(tenants) else set(tenants)   # but one; or every one
             back = slowed("alarms", slow, 5)
             try:
-                print("  %d of them sleeping 5 s at each read (the deadline %d s, %d at once, %d late at most):" % (
-                    count, apart.PAGE_SECONDS, apart.AT_ONCE, apart.LATE_MOST))
-                for n in range(5):
-                    late = len(apart.SHARED.running_late("page"))
-                    took, text = page()
-                    print("    page %d: %.2f s; rows: not reached %d, a read of it runs %d, eight run late %d (late "
-                          "before it: %d)" % (n + 1, took, text.count(words.customer_not_reached(apart.PAGE_SECONDS)),
-                                              text.count(words.CUSTOMER_RUNNING), text.count(words.CUSTOMER_CROWDED),
-                                              late))
-                time.sleep(11)   # every slow read ended
+                print("  %d of them sleeping 5 s at each read of the page:" % count)
+                for n in range(3):
+                    late = len(apart.SHARED.running_late())
+                    took, rows = page()
+                    print("    page %d: %.2f s; rows: %s (late before it: %d)" % (n + 1, took, shown(rows), late))
             finally:
                 back()
+            time.sleep(11)   # every slow read ended
+            back = slowed("report_measure", slow, 5)
+            try:
+                print("  %d of them sleeping 5 s at each read of the report:" % count)
+                for n in range(2):
+                    late = len(apart.SHARED.running_late())
+                    took, rows = made()
+                    print("    report %d: %.2f s; rows: %s (late before it: %d)" % (n + 1, took, shown(rows), late))
+            finally:
+                back()
+            time.sleep(11)
     finally:
         s.close()
 
@@ -304,18 +438,21 @@ def m_split(args, rig):
         if rig.server:
             places = {"directory": store.TESTS_MADE(None, "directory"),
                       "measured-organisation": store.TESTS_MADE(tenant, "measured-organisation")}
-        got = child(args, "child-split", ["--places", json.dumps(places)])
+        got = child(args, "child-split", ["--places", json.dumps(places), "--pragma", args.pragma])
         times.append(got["seconds"])
         peaks.append(got["peak"])
         print("  run %d: the split ended %s in %.1f s, peak %.0f MiB (the process's whole)" % (
             run + 1, got["ended"], got["seconds"], got["peak"]))
         rig.clear()
-    print("split of one organisation of 100,000 alarm lines, 200 endpoints, 5,000 findings, 10,000 lines of its "
-          "record: %s; peak %s MiB" % (said_s(times), ", ".join("%.0f" % p for p in peaks)))
+    print("split of one organisation of %d alarm lines, 200 endpoints, 5,000 findings, 10,000 lines of its record "
+          "(temp_store %s): %s; peak %s MiB" % (mr.LINES, args.pragma if not rig.server else "the server's",
+                                                said_s(times), ", ".join("%.0f" % p for p in peaks)))
 
 
 def child_split(args):
     from raqib2.server import copy
+    if args.pragma == "default":   # the measure's own comparison: the pragma the product sets, put back to SQLite's own
+        store.PRAGMAS["sqlite"] = ("PRAGMA temp_store = DEFAULT",)
     places = json.loads(args.places)
     begun = time.perf_counter()
     ended = copy.split(args.db, lambda line: None, True, places=places)
@@ -337,7 +474,7 @@ def m_reports(args, rig):
         s.close()
     for pragma in ("memory", "default") if not rig.server else ("server",):
         got = child(args, "child-reports", ["--tenant", tenant, "--pragma", pragma])
-        print("reports at 100,000 lines, temp_store %s: opened, peak %.0f MiB" % (pragma, got["opened"]))
+        print("reports at %d lines, temp_store %s: opened, peak %.0f MiB" % (mr.LINES, pragma, got["opened"]))
         for kind, times, peak in got["kinds"]:
             print("  report %-10s by day over 31 days: %s; peak after %.0f MiB" % (kind, said_s(times), peak))
         print("  alarms as one period, and its file: %s; peak after %.0f MiB" % (said_s(got["file"][0]),
@@ -418,7 +555,8 @@ def server_connections(url):
     engine = fx.server_engine(url)
     try:
         with engine.connect() as c:
-            return c.exec_driver_sql("SELECT count(*) FROM pg_stat_activity WHERE datname LIKE 'raqib2t%%'").scalar()
+            return c.exec_driver_sql("SELECT count(*) FROM pg_stat_activity WHERE left(datname, %d) = '%s'" % (
+                len(fx.MADE_PREFIX), fx.MADE_PREFIX)).scalar()   # K-9 (B-2): the tests' exact prefix
     finally:
         engine.dispose()
 
@@ -429,13 +567,15 @@ def m_bounds(args, rig):
         soft, hard, min(store.OPEN_MOST, soft // 2 // store.POOL_MOST), store.OPEN_MOST))
     s = store.open(rig.url)
     try:
-        tenants = [tenant_of(s, "Customer %03d" % k) for k in range(args.customers)]
-        s.sweep(FAR[0])
+        tenants = [tenant_of(s, "Customer %03d" % k) for k in range(max(args.customers, store.OPEN_MOST,
+                                                                      store.CONNECTIONS_MOST + 10))]
+        Clock().cold(s)
         before, files = rss_mib(), fds()
         for t in tenants[:store.OPEN_MOST]:
             s.endpoints(t)
-        print("%d customers' engines opened, one call each: rss +%.1f MiB (%.2f MiB each), open files +%d" % (
-            s.opened(), rss_mib() - before, (rss_mib() - before) / max(1, s.opened()), fds() - files))
+        print("%d customers' engines opened, one call each: rss +%.1f MiB (%.2f MiB each), open files +%d; taken out "
+              "and not yet closed: %d" % (s.opened(), rss_mib() - before, (rss_mib() - before) / max(1, s.opened()),
+                                          fds() - files, s.parked()))
         one = tenants[0]
         engine = own_of(s, one)._engine
         gate, holding = threading.Event(), []
@@ -444,44 +584,67 @@ def m_bounds(args, rig):
         got, seen = at_once(s, [one] * (store.POOL_MOST + 2), lambda t: s.endpoints(t), gate)
         undo()
         print("%d calls at once on one customer's store, each holding its connection: %s; open files at the peak "
-              "+%d" % (store.POOL_MOST + 2, summary(got), seen["files"] - files))
+              "+%d; engines open %d, taken out and not yet closed %d" % (store.POOL_MOST + 2, summary(got),
+                                                                         seen["files"] - files, s.opened(),
+                                                                         s.parked()))
         if rig.server:
             many = tenants[:store.CONNECTIONS_MOST + 10]
-            gate, holding, undos = threading.Event(), [], []
-            for t in many:
-                undos.append(held_at_checkout(own_of(s, t)._engine, gate, holding))
-            counted = {}
+            gate, holding = threading.Event(), []
+            counted, table = {}, dict(s._open)   # the measure's own look at the table before
+            # K-9 (B-3): every customer's connection held, the engines opened during the run too (a customer's engine
+            # on a server is of NullPool, A-2; the directory's pool is not): no call runs unheld past an eviction
+            undo = held_at_checkout(store.NullPool, gate, holding)
 
             def count():
                 time.sleep(1.5)
                 counted["server"] = server_connections(rig.url)
+                counted["open"], counted["out"] = s.opened(), s.parked()
             counter = threading.Thread(target=count)
             counter.start()
             got, seen = at_once(s, many, lambda t: s.endpoints(t), gate)
             counter.join()
-            for u in undos:
-                u()
+            undo()
             print("%d calls at once, one on each of %d customers (the bound %d): %s; the server's connections to the "
                   "customers' databases at the peak, counted by the server: %d" % (
                       len(many), len(many), store.CONNECTIONS_MOST, summary(got), counted["server"]))
+            out = [t for t, e in table.items() if s._open.get(t) is not e]
+            print("  the engines' table: %d open before; at the peak %d open and %d taken out and not yet closed; after "
+                  "%d open and %d taken out; of the %d open before, %d taken out of the table by it (evicted past the "
+                  "bound of %d)" % (len(table), counted["open"], counted["out"], s.opened(), s.parked(), len(table),
+                                    len(out), store.OPEN_MOST))
     finally:
         s.close()
 
 
 # --- (6) the policy's judging and its temporary folder (the P10.1 builder's question 13) ---------------------------
 
+def marked_in(folder, marker):
+    """Whether any file under folder holds the marker."""
+    for root, _dirs, names in os.walk(folder):
+        for name in names:
+            with open(os.path.join(root, name), "rb") as handle:
+                if marker in handle.read():
+                    return True
+    return False
+
+
 def m_policy(args, rig):
+    """(6) and L-2 (K-8 q-2): a policy judged by the console as it judges one (Console.judged: its act's folder under
+    the customer's own store's folder where the store is a file, in the state's closed folder on a server), the system's
+    temporary folder (TMPDIR) an empty folder of the measure's own: where the rule lies, for how long, what is left."""
     from test_policy import TF, SLOW
-    folder = os.path.join(args.work, "tmp")
-    os.mkdir(folder)
-    os.environ["TMPDIR"] = folder
+    temp, state = os.path.join(args.work, "tmp"), os.path.join(args.work, "state")
+    os.mkdir(temp, 0o700)
+    os.mkdir(state, 0o700)
+    os.environ["TMPDIR"] = temp
     tempfile.tempdir = None   # read TMPDIR again
-    marker = TF["id"]   # the customer's own text: the id of the rule it added (the tests' added rule, as they judge it)
+    marker = TF["id"].encode("ascii")   # the customer's own text: the id of the rule it added (the tests' added rule)
     doc = policy.added(policy.switched(policy.empty(), "NET-TOOL", "off"), dict(TF, values=["terraform"]))
     seen = []
     real = policy.Judge.run
 
     def run(self, doc_, home):
+        begun = time.perf_counter()
         try:
             return real(self, doc_, home)
         finally:
@@ -490,29 +653,53 @@ def m_policy(args, rig):
                 for name in names:
                     path = os.path.join(root, name)
                     with open(path, "rb") as handle:
-                        held.append((os.path.relpath(path, home), os.path.getsize(path),
-                                     marker.encode("ascii") in handle.read()))
-            seen.append((os.path.dirname(home) == folder, oct(os.stat(home).st_mode & 0o777), held))
+                        held.append((os.path.relpath(path, home), os.path.getsize(path), marker in handle.read()))
+            seen.append((home, oct(os.stat(home).st_mode & 0o777), held, time.perf_counter() - begun))
     policy.Judge.run = run
-    times = []
-    for _ in range(args.runs):
-        begun = time.perf_counter()
-        policy.Judge()(doc)
-        times.append(time.perf_counter() - begun)
-    print("a policy judged (one rule added holding a marker, one switched off): %s" % said_ms(times))
-    where, mode, held = seen[0]
-    print("  its folder: in the system's temporary folder (TMPDIR) %s; mode %s; files in it when the child ended: %s"
-          % (where, mode, held or "none"))
-    print("  the temporary folder after %d judgings: %s" % (args.runs, os.listdir(folder) or "empty"))
+    s = store.open(rig.url)
     try:
-        policy.Judge(seconds=1, command=lambda folders: [sys.executable, "-I", "-c", SLOW])(doc)
-    except policy.Ended:
-        pass
-    where, mode, held = seen[-1]
-    print("  a judging ended at its bound (a stand-in child that writes a file and sleeps): files when it was ended: "
-          "%s; the temporary folder after: %s" % (held or "none", os.listdir(folder) or "empty"))
-    print("  the marker in any file under the temporary folder after: %s" % any(
-        marker.encode("ascii") in open(os.path.join(r, n), "rb").read() for r, _d, ns in os.walk(folder) for n in ns))
+        a = tenant_of(s, "Alpha organisation")
+        console = web.app(s, state=state).console
+        place = console.judging_place(a)
+        own = s.own_folder(a)
+        if own is not None:
+            where = "the folder of the customer's own store (beside its file): %s" % (place == own)
+        else:
+            where = "the installation's state folder, at %s, mode %s" % (os.path.relpath(place, state),
+                                                                         oct(os.stat(place).st_mode & 0o777))
+        times = []
+        for _ in range(args.runs):
+            begun = time.perf_counter()
+            console.judged(doc, a)
+            times.append(time.perf_counter() - begun)
+        home, mode, held, _ran = seen[0]
+        print("a policy judged by the console (one rule added holding a marker, one switched off): %s" % said_ms(times))
+        print("  its act's folder made in %s; the act's folder directly in it: %s; mode %s" % (
+            where, os.path.dirname(home) == place, mode))
+        print("  the files in it when the child ended: %s" % (held or "none"))
+        print("  the child's run, while the rule lay there (from the folder made to its removal, at most the judging's "
+              "whole time above): %s" % said_ms([r for _h, _m, _f, r in seen]))
+        print("  after %d judgings: in its place %s; the marker in any file there: %s; the temporary folder: %s" % (
+            args.runs, sorted(n for n in os.listdir(place) if n.startswith("raqib2-policy-")) or "no act's folder",
+            marked_in(place, marker), os.listdir(temp) or "empty"))
+        console.judge = policy.Judge(seconds=1, command=lambda folders: [sys.executable, "-I", "-c", SLOW])
+        try:
+            console.judged(doc, a)
+        except policy.Ended as exc:
+            removed = exc.removed
+        else:
+            removed = "not ended"
+        home, mode, held, _ran = seen[-1]
+        print("  a judging ended at its bound (a stand-in child that writes a file and sleeps): in its place's act's "
+              "folder %s when it was ended: %s; said removed: %s; after, in its place: %s; the temporary folder: %s" % (
+                  os.path.dirname(home) == place, held or "none", removed,
+                  sorted(n for n in os.listdir(place) if n.startswith("raqib2-policy-")) or "no act's folder",
+                  os.listdir(temp) or "empty"))
+        print("  the marker in any file under the temporary folder after: %s; under the state folder: %s" % (
+            marked_in(temp, marker), marked_in(state, marker)))
+    finally:
+        s.close()
+        policy.Judge.run = real
 
 
 # --- (7) each act's time on a store of 100,000 lines -----------------------------------------------------------------
@@ -595,6 +782,14 @@ def m_connection(args, rig):
                 times.append(time.perf_counter() - begun)
             print("the console's call %-9s on a customer's store (%s): %s; connections opened: %.2f a call" % (
                 title, store.kind(rig.url), said_ms(times), (len(counted) - before) / float(n)))
+        row = s._directory.customer_row(tenant)   # L-1: what the stricter side would add to each call
+        times = []
+        for _ in range(n):
+            begun = time.perf_counter()
+            s._directory.customer_row(tenant)
+            times.append(time.perf_counter() - begun)
+        print("one read of the directory (the customer's row, its state %s), as the stricter side would add to each "
+              "call: %s" % (row["state"], said_ms(times)))
         if not rig.server:
             return
         none, pooled = (store.create_engine(store._url(target), poolclass=store.NullPool),
@@ -634,15 +829,18 @@ def main(argv=None):
     parser.add_argument("--places", default="{}")
     parser.add_argument("--tenant")
     parser.add_argument("--pragma", default="memory")
+    parser.add_argument("--slow", default="1,10,20,50")
     parser.add_argument("--lines", type=int, default=mr.LINES)
     args = parser.parse_args(argv)
     mr.LINES = args.lines   # the alarm lines of a large store (100,000 unless scaled down, and then said)
     args.counts = [int(n) for n in args.counts.split(",")]
+    args.slow = [int(n) for n in args.slow.split(",") if n]
     if args.measure in CHILDREN:
         CHILDREN[args.measure](args)
         return 0
-    print("database: %s; python %s; processors %d" % (store.kind(args.db), sys.version.split()[0], os.cpu_count()))
-    rig = Rig(args.db)
+    rig = Rig(args.db, args.work)
+    args.db, args.work = rig.url, rig.folder   # every file of the measure, and its children's, in its own folder
+    print("database: %s; %s; processors %d" % (store.kind(args.db), versions(args.db), os.cpu_count()))
     begun = time.perf_counter()
     try:
         MEASURES[args.measure](args, rig)

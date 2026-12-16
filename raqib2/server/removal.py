@@ -29,6 +29,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -769,6 +770,11 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                     if sides:
                         step = "its store's side files"
                         raise store.StoreError("a side file of its store could not be removed: %s" % ", ".join(sides))
+                    stuck = _judging_removed(where, removed, left)   # L-1 K8-1: under --store-gone too
+                    if stuck:
+                        step = "its policy's judging folders"
+                        raise store.StoreError("a folder of its policy's judging could not be removed: %s" % ", ".join(
+                            stuck))
                     left += _store_gone_left(where)
                 elif absent:
                     left.append("its database, %s, is not there by its server's answer: nothing of it is left to "
@@ -781,6 +787,11 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                 if left:
                     step = "its store's side files"
                     raise store.StoreError("a side file of its store could not be removed")
+                stuck = _judging_removed(where, removed, left)   # L-1 K8-1: the product's own, removed with the store
+                if stuck:
+                    step = "its policy's judging folders"
+                    raise store.StoreError("a folder of its policy's judging could not be removed: %s" % ", ".join(
+                        stuck))
                 folder = os.path.dirname(store._url(where).database)
                 try:
                     os.rmdir(folder)
@@ -840,7 +851,7 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                             "at a sign-in once its window has passed")
         at = web.now()
         dropped = kind != "sqlite" and (gone or (store_gone and not absent))   # I-2 (S-4): named whenever it is there
-        deleted = gone or key_gone or any(one.startswith(SIDE_SAID) for one in removed)   # K-6: a side file too
+        deleted = gone or key_gone or any(one.startswith((SIDE_SAID, JUDGING_SAID)) for one in removed)   # K-6, K8-1
         method = "; ".join(m for m in (
             DELETED if deleted else "no file was deleted by this run",
             KEY_SAID if key_gone else KEY_LOST_SAID if key_lost else None,
@@ -891,6 +902,8 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
 SIDE_ENDS = ("-journal", "-wal", "-shm")   # a SQLite store's side files, beside its main file
 STORE_FILE_SAID = "its store's file"       # K-4: said at the main file's unlink, and read back for the words after
 SIDE_SAID = "its store's side file"        # K-6: said at a side file's unlink
+JUDGING_SAID = "its policy's judging folder"   # L-1 K8-1: said at a judging folder's removal
+JUDGING_PREFIX = "raqib2-policy-"          # policy.Judge's act's folder, made under the customer's own folder (K-8 q-2)
 
 
 def _store_file_removed(where, tenant, removed, left):
@@ -935,6 +948,31 @@ def _store_gone_sides(where, removed, left):
                 stuck.append(store.STORE_FILE + end)
                 left.append("its store's side file %s, left in its folder (%s)" % (store.STORE_FILE + end,
                                                                                    type(exc).__name__))
+    return stuck
+
+
+def _judging_removed(where, removed, left):
+    """L-1 K8-1: a folder of its policy's judging left under the customer's own folder (a console that died while it
+    judged) is the product's own and holds a rule of that customer: removed with its store, each said at its own
+    removal, never named as files the product did not write. Only a folder of the judge's own name, a folder and not a
+    link, directly in the customer's folder; one that cannot be removed is named in left. Returns the names of those
+    left (the run then fails before its row, as for a side file: K-6)."""
+    folder = os.path.dirname(store._url(where).database)
+    try:
+        names = sorted(os.listdir(folder))
+    except FileNotFoundError:
+        return []
+    stuck = []
+    for name in names:
+        path = os.path.join(folder, name)
+        if not name.startswith(JUDGING_PREFIX) or os.path.islink(path) or not os.path.isdir(path):
+            continue
+        try:
+            shutil.rmtree(path)
+            removed.append("%s %s" % (JUDGING_SAID, name))
+        except OSError as exc:
+            stuck.append(name)
+            left.append("%s %s, left in its folder (%s)" % (JUDGING_SAID, name, type(exc).__name__))
     return stuck
 
 
