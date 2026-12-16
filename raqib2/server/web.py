@@ -209,7 +209,10 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        "collect_ask": ("administrator",), "collect_withdraw": ("administrator",),
        # ADR-0022 decision 2: the organisation's single sign-on - its administrator's (an operator only while entered
        # as its administrator); an analyst and an auditor read whether it is on
-       "sso_set": ("administrator",)}
+       "sso_set": ("administrator",),
+       # ADR-0024 decisions 3, 4: another account's role changed, another account removed - an organisation's
+       # administrator's (an operator only while entered as its administrator, under its own name)
+       "account_role": ("administrator",), "account_remove": ("administrator",)}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
@@ -230,7 +233,8 @@ PATHS = ("/", "/first-run", "/sign-in", "/sign-in/code", "/second-factor", "/pro
          "/timeline", "/search",   # ADR-0016
          "/cases", "/case", "/case/add", "/case/export",   # ADR-0017
          "/reports", "/reports/file", "/provider/reports", "/provider/reports/file",   # ADR-0018
-         "/sign-in/local", "/sign-in/oidc/start", "/sign-in/oidc/back") + tuple(   # ADR-0022: logged by path alone
+         "/sign-in/local", "/sign-in/oidc/start", "/sign-in/oidc/back",
+         "/password") + tuple(   # ADR-0024 decision 2   # ADR-0022: logged by path alone
     "/api/read/v1/" + kind for kind in store.READ_KINDS)   # ADR-0020: a list's address (reading.PREFIX; one thing's
 #                                                             is logged as a path the console does not serve)
 HEADERS = (
@@ -268,7 +272,8 @@ STATE_MOST = 512                 # the characters of a state read at all
 # decision 15, Amendment A-14: a fresh mark is for one act, by its own name (its page's word, a dot, the act) - the
 # fixed list of guarded acts - and it leads back to the act's page; FRESH_PATHS: a request's path, its page's word and
 # the act a form names where it names none
-FRESH_PAGE_ACTS = {"accounts": ("add", "provider", "way", "require", "reset", "unbind"), "output": ("set", "trial"),
+FRESH_PAGE_ACTS = {"accounts": ("add", "provider", "way", "require", "reset", "unbind", "role", "remove"),   # ADR-0024
+                   "output": ("set", "trial"),
                    "settings": ("sso_discover", "sso_set", "sso_roles", "read_make"), "enrolment": ("make", "machine"),
                    "group": ("place-add", "place-change", "place-remove", "switch", "threshold", "add", "remove-rule",
                              "notices", "beat", "back", "copy", "rename", "remove"), "groups": ("make",),
@@ -745,6 +750,7 @@ class Console:
                       methods=["POST"]),
                 Route("/record", self.route(self.record, seated=True), methods=["GET"]),
                 Route("/accounts", self.route(self.accounts, seated=True), methods=["GET", "POST"]),
+                Route("/password", self.route(self.password_page, seated=True), methods=["GET", "POST"]),   # ADR-0024
                 Route("/output", self.route(self.output_page, seated=True), methods=["GET", "POST"]),
                 Route("/groups", self.route(self.groups_page, seated=True), methods=["GET", "POST"]),   # ADR-0012
                 Route("/group", self.route(self.group_page, seated=True), methods=["GET", "POST"]),
@@ -2984,19 +2990,26 @@ class Console:
 
     def accounts(self, request, form, seat):
         """The organisation's accounts; an administrator adds one, sets whether a second factor is required of
-        every account (its own entry of CAN), and resets another account's second factor (A-2) - each guarded."""
+        every account (its own entry of CAN), and resets another account's second factor (A-2) - each guarded.
+        ADR-0024: an administrator changes another account's role and removes another account (each its own entry
+        of CAN), each guarded."""
         may = seat.role in CAN["account_add"]
         message, tone, status = None, "calm", 200
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             act = field(form, "act", store.WORD)
-            if seat.role not in CAN[{"require": "factor_required", "reset": "factor_reset"}.get(act, "account_add")]:
+            if seat.role not in CAN[{"require": "factor_required", "reset": "factor_reset", "role": "account_role",
+                                     "remove": "account_remove"}.get(act, "account_add")]:
                 raise HTTPException(403)
             name, role = field(form, "name", store.NAME), field(form, "role", store.WORD)
             password, again = field(form, "password"), field(form, "again")
             refused = self.guarded(request, seat, form) if act != "end" else None   # ending weakens nothing
             if refused:
                 message, tone, status = refused[0], "alarm", refused[1]
+            elif act == "role":   # ADR-0024 decision 3
+                message, tone, status = self.role_changed(seat, name, role)
+            elif act == "remove":   # ADR-0024 decisions 4 to 7
+                message, tone, status = self.account_removed(seat, form, name)
             elif act == "end":   # ADR-0022 decision 14: an account's sessions ended at once, recorded
                 try:
                     if self.store.account(seat.tenant, name) is None:
@@ -3078,6 +3091,91 @@ class Console:
         return self.page("accounts.html", seat, "accounts", status, rows=rows, may=may, roles=store.ROLES,
                          message=message, tone=tone, more=after, plain=self.plain(),
                          required=bool(self.store.tenant(seat.tenant)["factor"]))
+
+    def role_changed(self, seat, name, role):
+        """ADR-0024 decisions 3, 8: another account's role changed - refused, each in its own words, nothing written:
+        the account that asks, one not held, one that comes by the provider, one that would leave no administrator, or
+        no break-glass administrator; the same role is said, nothing written; else one write: the role, every session
+        of the account ended, and the record's line with the role before and after. (message, tone, status)"""
+        if role not in store.ROLES:
+            return words.ROLE_WRONG, "alarm", 400
+        if name == seat.account:
+            return words.ROLE_SELF, "alarm", 400
+        try:
+            before = self.store.account_role_set(seat.tenant, name, role, now(), (
+                seat.account, lambda held, ended: words.record_role_set(name, held, role, ended)), by_hand=True)
+        except store.Unknown:
+            return words.ACCOUNT_NOT_HELD, "alarm", 400
+        except store.ByProvider:
+            return words.ROLE_BY_PROVIDER, "alarm", 400
+        except store.LastAdministrator:
+            return words.LAST_ADMINISTRATOR, "alarm", 400
+        except store.BreakGlass:   # ADR-0022 decision 11, kept as built
+            return words.BREAK_GLASS_REFUSED, "alarm", 400
+        return (words.ROLE_SAME if before is None else words.ROLE_CHANGED), "calm", 200
+
+    def account_removed(self, seat, form, name):
+        """ADR-0024 decisions 4 to 8: another account removed, its name typed again - refused, each in its own words,
+        nothing written: the account that asks, the name again not the same, one not held, one that would leave no
+        administrator, or no break-glass administrator; else the store's one write, and its answer says what ended
+        with it and how many reading tokens of its making stay live. The box that ends those is on unless the form
+        says it was shown and taken off. (message, tone, status)"""
+        if name == seat.account:
+            return words.REMOVE_SELF, "alarm", 400
+        if not name or field(form, "again_name", store.NAME) != name:
+            return words.REMOVE_NAME_DIFFERS, "alarm", 400
+        reading = not (field(form, "reading_box", 8) == "on" and field(form, "reading", 8) != "on")
+        try:
+            said = self.store.account_remove(seat.tenant, name, now(), (
+                seat.account, lambda got: words.record_account_removed(name, got)), reading=reading)
+        except store.Unknown:
+            return words.ACCOUNT_NOT_HELD, "alarm", 400
+        except store.LastAdministrator:
+            return words.LAST_ADMINISTRATOR, "alarm", 400
+        except store.BreakGlass:   # ADR-0022 decision 11, kept as built
+            return words.BREAK_GLASS_REFUSED, "alarm", 400
+        return words.removed_said(said), "calm", 200
+
+    def password_page(self, request, form, seat):
+        """ADR-0024 decision 2: a person's own password, of a seated account of an organisation that holds one (its
+        way local or break-glass): asked again as every guarded act asks it, the new one twice under a new account's
+        rules, never the old one; one write - a new salt, the digest, how it was made, every other session of the
+        account ended, this one kept - and one line of the record that holds neither password. An account that comes
+        by the provider holds no password anyone knows: the page says so and changes nothing. An operator's own
+        password is not in this task: the page is not served to one."""
+        if seat.operator is not None:
+            raise HTTPException(404)
+        holds = not seat.provider
+        message, tone, status = None, "calm", 200
+        if request.method == "POST":
+            self.check_post(request, form, seat.form)
+            refused = self.guarded(request, seat, form) if holds else (words.PASSWORD_BY_PROVIDER, 400)
+            if refused:
+                message, tone, status = refused[0], "alarm", refused[1]
+            else:
+                message, tone, status = self.password_changed(seat, field(form, "password"), field(form, "again"))
+        return self.page("password.html", seat, "password", status, holds=holds, message=message, tone=tone)
+
+    def password_changed(self, seat, password, again):
+        """Decision 2: the new password judged and written by the store's one write. (message, tone, status)"""
+        me = self.own(seat)
+        problem = password_problem(password, again)
+        if me is None:
+            return words.ACCOUNT_NOT_HELD, "alarm", 400
+        if problem:
+            return problem, "alarm", 400
+        if same(password_digest(password, me["salt"], me["kdf"]), me["digest"]):
+            return words.PASSWORD_SAME, "alarm", 400
+        salt = secrets.token_hex(SALT_BYTES)
+        try:
+            self.store.account_password_set(seat.tenant, seat.account, kdf(), salt, password_digest(password, salt),
+                                            seat.digest, now(), (seat.account, lambda ended: (
+                                                words.record_password_changed(seat.account, ended))))
+        except store.Unknown:
+            return words.ACCOUNT_NOT_HELD, "alarm", 400
+        except store.ByProvider:
+            return words.PASSWORD_BY_PROVIDER, "alarm", 400
+        return words.PASSWORD_CHANGED, "calm", 200
 
     def output_page(self, request, form, seat):
         """ADR-0011 decisions 1, 2, 7: the organisation's output to a collector. Every role sees whether it is on and

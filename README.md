@@ -424,6 +424,48 @@ The seed, for a look at the pages: `server init --provider ...`, then `tests/see
   factors turned on, off and reset, customers and codes, the server's own commands - read by operators at
   `/provider/record`. A customer's record says when an account's password was right and its code was not.
 
+## The accounts in full (ADR-0024, P11.1)
+
+Three acts, on the console, each in the organisation's own store and in one write:
+
+- **One's own password.** A person changes its own password at `/password`, a page every seated account that holds
+  a password (its way local or break-glass) reaches from every page's places. It asks the password now (and the code
+  where the second factor is on), counted and slowed as a sign-in is, and the new one twice, under a new account's
+  rules; the new one may not be the old one. One write: a new salt, the digest and how it was made, every other
+  session of the account ended (the one that asked is kept), and one line of the record that names the account and
+  holds neither password. An account that comes by the provider holds no password anyone knows: the page says so and
+  changes nothing. A provider's operator's own password is not changed there.
+- **A role changed.** An administrator changes another account's role on the Accounts page (a guarded act, its own
+  entry of the roles' table). One write: the role, every session of the account ended (a role lowered holds at once;
+  a role raised begins at a new sign-in), and one line of the record with the role before and after. Refused, each in
+  its own words, with nothing written: one's own account; an account that comes by the provider (its role is set at
+  each of its sign-ins, from the role table on the Settings page where a roles claim is named); a change that would
+  leave the organisation no administrator; a change ADR-0022's rule of a break-glass administrator refuses. The same
+  role is said, and nothing is written.
+- **An account removed.** An administrator removes another account on the Accounts page (a guarded act, its own entry
+  of the roles' table), its name typed again. One write, all or none: its sessions ended; its row, with its digest,
+  its second factor and its spare codes; its way, its break-glass mark and its tie to the provider; the enrolment
+  tokens it made that are not used up, withdrawn; the reading tokens it made that are live, ended - unless the
+  administrator takes the form's box off, and then how many stay live is in the answer and in the record's line; and
+  one line of the record with who removed it, its name, its role, its way and those counts. The record's lines are
+  never removed, and its name stays wherever it stands as text (who made a case, a note, an export, a token, an
+  account); collections it asked and cases it made stay, the organisation's. Refused, each in its own words, with
+  nothing written: one's own account; a name typed again that is not the same; a removal that would leave no
+  administrator, or no break-glass administrator while single sign-on is on. The name may be made again: a new account
+  with a new salt, no second factor and no tie to a provider; the record holds the removal and the making. A person
+  who comes by the provider to an account removed finds no account, as for one never made.
+
+A session of an account removed, or of one whose role changed, is no session at its next request. An operator entered
+as an administrator does these acts as it does the others, under its own name in the record. Two acts on one account
+truly at once are not designed for beyond the organisation's lock: each act reads the account under that lock before
+it writes, and one that finds it gone is refused as not held.
+
+Not built, named for the commander (ADR-0024 decision 9): an administrator that sets another account's password (the
+way is to remove the account and make it again, each recorded); a password that must be changed at the first sign-in
+(it needs a column); a history of old passwords; an account switched off and kept (it needs a column). Not measured:
+a real browser, two administrators acting on one account truly at once, an account of a real identity provider, and
+these acts on a real server of an installation.
+
 ## Single sign-on by OpenID Connect (ADR-0022, P9.1)
 
 An organisation's administrator may set, on the Settings page, the organisation's own OpenID Connect provider, so

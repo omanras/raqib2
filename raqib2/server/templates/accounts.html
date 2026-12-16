@@ -65,6 +65,34 @@
 </form>
 </section>
 <section class="card narrow">
+<h2>{{ w.CHANGE_ROLE }}</h2>
+<p class="aside">{{ w.CHANGE_ROLE_SAYS }}</p>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="role">
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.ROLE_SET }}</button>
+</form>
+</section>
+<section class="card narrow">
+<h2>{{ w.REMOVE_ACCOUNT }}</h2>
+<p class="aside">{{ w.REMOVE_ACCOUNT_SAYS }}</p>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="remove">
+<input type="hidden" name="reading_box" value="on">
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.NAME_AGAIN }}<input name="again_name" required maxlength="200" autocomplete="off"></label>
+<label><input type="checkbox" name="reading" value="on" checked> {{ w.READING_END }}</label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.REMOVE }}</button>
+</form>
+</section>
+<section class="card narrow">
 <h2>{{ w.REQUIRE }}</h2>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">

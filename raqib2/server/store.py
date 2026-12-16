@@ -1445,6 +1445,16 @@ class BreakGlass(StoreError):
     written."""
 
 
+class LastAdministrator(StoreError):
+    """ADR-0024 decisions 3, 4: a role lowered or an account removed that would leave the organisation no account of
+    the administrator's role: nothing was written."""
+
+
+class ByProvider(StoreError):
+    """ADR-0024 decisions 2, 3: an account that comes by the provider - its role set at each of its sign-ins, and no
+    password anyone knows - asked a role by hand or a password: nothing was written."""
+
+
 class Busy(Conflict):
     """ADR-0023 decision 5: no connection of the customer's store came within its wait (the engine's pool, or the
     installation's count of connections): nothing was read or written; ask again."""
@@ -2809,6 +2819,15 @@ def _entry(entry):
     if not isinstance(what, str) or not what:
         raise StoreError("what: a text")
     return who, what
+
+
+def _entry_said(entry):
+    """ADR-0024: the line of the record given beside an act whose words wait for what its write finds: (who, what),
+    what a function of it."""
+    if not isinstance(entry, (list, tuple)) or len(entry) != 2 or not callable(entry[1]):
+        raise StoreError("entry: (who, what), what a function of what the act's write finds")
+    _text(entry[0], NAME, "who")
+    return entry[0], entry[1]
 
 
 def _past(keys, after):
@@ -8198,29 +8217,139 @@ class Store:
             return True
 
     @_written
-    def account_role_set(self, tenant, name, role, at, entry):
+    def account_role_set(self, tenant, name, role, at, entry, by_hand=False):
         """Decision 13: the store's first change of an account's role - one write, with entry in the record; a role
         lowered that would leave no break-glass administrator while single sign-on is on is refused (BreakGlass).
-        Returns the role before (None: the same)."""
+        Returns the role before (None: the same, nothing written). ADR-0024 decisions 3, 8 - by_hand, an
+        administrator's act of the accounts page: the account read under the lock; one that comes by the provider is
+        refused (ByProvider), and a role lowered that would leave the organisation no administrator
+        (LastAdministrator), nothing written; else in the one write every session of the account ended, and entry's
+        line, entry being (who, what(the role before, the sessions ended))."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
         if role not in ROLES:
             raise StoreError("role: one of %s" % ", ".join(ROLES))
-        who, what = _entry(entry)
+        who, what = _entry_said(entry) if by_hand else _entry(entry)
+        akey = name_key(name)
         with self._write() as c:
             self._lock(c, tenant)
             held = c.execute(select(ACCOUNTS.c.role).where(ACCOUNTS.c.tenant == tenant,
-                                                           ACCOUNTS.c.key == name_key(name))).first()
+                                                           ACCOUNTS.c.key == akey)).first()
             if held is None:
                 raise Unknown("no account of that name in this tenant")
+            if by_hand and self._way_of(c, tenant, akey) == "provider":
+                raise ByProvider("an account that comes by the provider takes its role at its sign-in; nothing was "
+                                 "changed")
             if held.role == role:
                 return None
-            c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == name_key(name))
+            c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == akey)
                       .values(role=role))
             if role != "administrator":   # A-2: the mark goes with the administrator's role
-                self._glass_taken(c, tenant, name_key(name))
+                self._glass_taken(c, tenant, akey)
+            if by_hand:
+                self._administrator_held(c, tenant)
             self._break_glass_held(c, tenant)
+            if by_hand:
+                what = what(held.role, self._sessions_gone(c, tenant, akey))
             self._record_entry(c, tenant, who, what, at)
             return held.role
+
+    @staticmethod
+    def _way_of(c, tenant, akey):
+        """ADR-0024: an account's way, read in its act's own write - local where it has no row."""
+        row = c.execute(select(ACCOUNT_WAYS.c.way).where(ACCOUNT_WAYS.c.tenant == tenant,
+                                                         ACCOUNT_WAYS.c.account_key == akey)).first()
+        return row.way if row is not None else "local"
+
+    @staticmethod
+    def _administrator_held(c, tenant):
+        """ADR-0024 decisions 3, 4, read in the act's own write after its change: at least one account of the
+        administrator's role; else LastAdministrator, and the write is undone whole."""
+        if c.execute(select(func.count()).select_from(ACCOUNTS).where(
+                ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.role == "administrator")).scalar_one() < 1:
+            raise LastAdministrator("this would leave the organisation no administrator; nothing was changed")
+
+    @staticmethod
+    def _sessions_gone(c, tenant, akey, kept=None):
+        """ADR-0024 decisions 2, 3, 5: every session of the account ended (but kept, the one that asked), in the act's
+        own write - and with them their fresh marks and the fresh starts that wait for them (ADR-0022 decision 15).
+        Returns how many sessions ended."""
+        mine = [SESSIONS.c.tenant == tenant, SESSIONS.c.account_key == akey]
+        if kept is not None:
+            mine.append(SESSIONS.c.digest != kept)
+        ended = list(c.execute(select(SESSIONS.c.digest).where(*mine).limit(BATCH_MOST)).scalars())
+        for chunk in _chunks(ended):
+            c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest.in_(chunk)))
+            c.execute(delete(SSO_FRESH).where(SSO_FRESH.c.tenant == tenant, SSO_FRESH.c.session.in_(chunk)))
+            c.execute(delete(SSO_PENDING).where(SSO_PENDING.c.tenant == tenant, SSO_PENDING.c.session.in_(chunk)))
+        if c.execute(select(SESSIONS.c.digest).where(*mine).limit(1)).first() is not None:
+            raise Conflict("more sessions than one write ends; nothing was changed - ask again")
+        return len(ended)
+
+    @_written
+    def account_password_set(self, tenant, name, kdf, salt, digest, kept, at, entry):
+        """ADR-0024 decision 2: the tenant's account's own password changed - in one write its new salt, its digest
+        and how it was made (never the password), every other session of the account ended (kept, the session that
+        asked, stays), and entry's line, entry being (who, what(the sessions ended)), which names the account and
+        never a password. The account read under the lock: Unknown where it is not held; ByProvider where it comes by
+        the provider (it holds no password anyone knows). Returns how many sessions ended."""
+        _tenant(tenant), _text(name, NAME, "name"), _secret(kdf, salt, digest), _hex(kept, "kept"), _time(at, "at")
+        who, what = _entry_said(entry)
+        akey = name_key(name)
+        with self._write() as c:
+            self._lock(c, tenant)
+            if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant,
+                                                      ACCOUNTS.c.key == akey)).first() is None:
+                raise Unknown("no account of that name in this tenant")
+            if self._way_of(c, tenant, akey) == "provider":
+                raise ByProvider("an account that comes by the provider holds no password anyone knows; nothing was "
+                                 "changed")
+            c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == akey)
+                      .values(kdf=kdf, salt=salt, digest=digest))
+            ended = self._sessions_gone(c, tenant, akey, kept=kept)
+            self._record_entry(c, tenant, who, what(ended), at)
+            return ended
+
+    @_written
+    def account_remove(self, tenant, name, at, entry, reading=True):
+        """ADR-0024 decisions 4 to 8: the tenant's account removed, in one write under the organisation's lock, all or
+        none - its sessions ended (with their fresh marks and starts); its row, which holds its salt, its digest, its
+        second factor and its spare codes; its way, its break-glass mark and its tie to the provider (ACCOUNT_WAYS);
+        the enrolment tokens it made and that are not used up, withdrawn; the reading tokens it made and that are live,
+        ended (by the administrator, READ_ENDED) where reading, else left live and counted; and entry's line, entry
+        being (who, what(said)). Never removed nor rewritten: the record's lines, and the name where it stands as text
+        (who made a case, a note, an export, a token, an account). The account read under the lock: Unknown where it
+        is not held; LastAdministrator where none of the administrator's role would be left; BreakGlass where single
+        sign-on is on and no break-glass administrator would be left - nothing written. Returns said: {role, way,
+        sessions, enrolment, reading, reading_live}."""
+        _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
+        who, what = _entry_said(entry)
+        akey = name_key(name)
+        with self._write() as c:
+            self._lock(c, tenant)
+            row = c.execute(select(ACCOUNTS.c.name, ACCOUNTS.c.role).where(ACCOUNTS.c.tenant == tenant,
+                                                                           ACCOUNTS.c.key == akey)).first()
+            if row is None:
+                raise Unknown("no account of that name in this tenant")
+            said = {"role": row.role, "way": self._way_of(c, tenant, akey)}
+            said["sessions"] = self._sessions_gone(c, tenant, akey)
+            c.execute(delete(ACCOUNT_WAYS).where(ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey))
+            c.execute(delete(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == akey))
+            self._administrator_held(c, tenant)
+            self._break_glass_held(c, tenant)
+            said["enrolment"] = c.execute(update(TOKENS).where(
+                TOKENS.c.tenant == tenant, TOKENS.c.maker == row.name, self._good(at)).values(withdrawn=at)).rowcount
+            live = and_(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.maker == row.name, READ_TOKENS.c.ended.is_(None),
+                        READ_TOKENS.c.ends > at)
+            if reading:
+                said["reading"] = c.execute(update(READ_TOKENS).where(live).values(
+                    ended=at, ender=who, end_how=READ_ENDED)).rowcount
+                said["reading_live"] = 0
+            else:
+                said["reading"] = 0
+                said["reading_live"] = c.execute(select(func.count()).select_from(READ_TOKENS).where(
+                    live)).scalar_one()
+            self._record_entry(c, tenant, who, what(dict(said)), at)
+            return said
 
     @_guarded
     def account_by_subject(self, tenant, iss, sub):

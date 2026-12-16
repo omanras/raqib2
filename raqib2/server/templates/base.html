@@ -23,6 +23,9 @@
 <li><a href="/installation"{% if place == "installation" %} class="here" aria-current="page"{% endif %}>{{ w.INSTALLATION_NAV }}</a></li>
 {% endif %}
 <li><a href="/second-factor"{% if place == "second-factor" %} class="here" aria-current="page"{% endif %}>{{ w.FACTOR_NAV }}</a></li>
+{% if seat.tenant and not seat.operator and not seat.provider %}
+<li><a href="/password"{% if place == "password" %} class="here" aria-current="page"{% endif %}>{{ w.PASSWORD_NAV }}</a></li>
+{% endif %}
 </ul>
 <form method="post" action="/sign-out" class="out">
 <input type="hidden" name="form" value="{{ seat.form }}">

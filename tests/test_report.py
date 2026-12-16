@@ -539,6 +539,10 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_customer_act": ("detached", "alpha", "ab" * 16, "raqib2 at the machine"),
     "record_destroyed": ("raqib2 at the machine", "2026-12-15T10:00:00.000Z", "alpha", "ab" * 16, "sqlite",
                          "its store", "0.0.0", "deleted, not sanitised"),
+    # ADR-0024 (P11.1): one's own password, a role changed by an administrator, an account removed
+    "record_password_changed": ("n", 1), "record_role_set": ("n", "analyst", "auditor", 2),
+    "record_account_removed": ("n", {"role": "analyst", "way": "local", "sessions": 1, "enrolment": 0, "reading": 2,
+                                     "reading_live": 0}),
 }
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
              "RECORD_KINDS", "RECORD_KIND_NAMES", "RECORD_OTHER"}   # the table itself
