@@ -144,3 +144,11 @@ with PostgreSQL) and was read by a fresh reviewer with P10.8: no must, decisions
   maker. It is let into nothing by that (read in the code: no act is given by a maker's name). Telling the two
   apart needs a column.
 - A-12. P11.2 builds A-1 to A-9 with ADR-0023 Amendment O's items; its review is read with the task after it.
+
+## Note (the Table, 2026-12-21) - P11.2 landed, not yet reviewed
+
+P11.2 (Amendment A's A-1 to A-9 and ADR-0023 Amendment O's O-1 to O-6) landed as one commit behind the gate
+green both ways, by the builder's own run 1944 tests on SQLite and 2448 with PostgreSQL; no measure was run.
+Twenty of its tests were red before their items; nine passed at once (the items that are tests alone, and O-3's
+roads already built). It is not reviewed: by A-12 its review is read with P12.1 (ADR-0025), and its builder's
+questions (docs/review/2026-12-21-P11.2-questions.md) are ruled then.

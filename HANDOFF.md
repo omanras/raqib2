@@ -1,26 +1,26 @@
-# HANDOFF - P11.2  (the leavings of the review of P10.8 and P11.1; 2026-12-21)
+# HANDOFF - P12.1  (a time shown in the organisation's own time: ADR-0025; 2026-12-21)
 
-Task: build ADR-0024 Amendment A (A-1 to A-9) and ADR-0023 Amendment O (O-1 to O-6). Each product item
-with a test that fails without it.
+Task: build ADR-0025, decisions 1 to 10: every time a page shows is shown in the organisation's own zone with
+its offset; nothing kept, sent, exported or logged changes. Each product item with a test red before it.
 
-Read first: docs/specs/ADR-0024-the-accounts-in-full.md (whole, with Amendment A);
-docs/specs/ADR-0023-each-customers-store-its-own.md Amendments N and O only; docs/review/2026-12-21-P11.1.md.
+Read first: docs/specs/ADR-0025-a-time-shown-in-the-organisations-own-time.md (whole); ADR-0018 decision 11;
+raqib2/server/report.py (the zone's reading: zone_problem, local_day); raqib2/server/store.py tenant_time,
+provider_time; raqib2/server/web.py where a page is rendered and where a span's time is read; the templates.
 
 Scope: raqib2/  tests/test_*.py  tests/server_fixtures.py  README.md
-       docs/measurements/2026-12-15-stores.md  docs/review/2026-12-21-P11.2-questions.md
+       docs/review/2026-12-21-P12.1-questions.md
 
 In order:
-1. A-6: the session's making reads again what the sign-in rested on (both roads).
-2. A-4: the administrator left holds a password. A-1, A-2: the name's form and the order of the guard.
-3. A-7, A-8: the record's line names the tokens ended; the words of a role by the provider.
-4. O-2: a destroy without --store-gone never follows a link. O-4: every close through the counting road.
-5. O-1: the first judging's lock said once. O-3: README, and the tests on PostgreSQL.
-6. Tests alone: A-3, A-5, A-9, O-5. Words alone: O-6, A-9's README line.
+1. Decision 2: the one function, with its tests (the offset, the kept form beside, the clocks' change).
+2. Decisions 3, 4: the zone of a request, the one filter, every template; the test that walks the templates.
+3. Decision 5: said once on each page. Decision 6: a typed time with its own offset.
+4. Decision 9's tests on SQLite and PostgreSQL, the "same bytes under two zones" tests among them; README.
 
-Rules: no table, no column, no change of any store's form: if one is needed, STOP and say why.
-No measure is run. No design answered locally: a choice the letter leaves is built on the careful side and
-named in the questions file. No existing test weakened or removed. No real name, host or address; no path
-of this machine in any file. No exploit code. Stop only programs you started, by their id. Not pushed.
+Rules: no table, no column, no change of any store's form: if one is needed, STOP and say why (decision 1).
+No design answered locally: a choice the ADR's letter leaves is built on the careful side, named in the
+questions file. No existing test weakened or removed: a test that reads a time off a page is changed only to
+read the kept form beside it, and each such change is named in the questions file. No real name, host or
+address; no path of this machine in any file. Stop only programs you started, by their id. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P11.2 ...` or `STOP: P11.2 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P12.1 ...` or `STOP: P12.1 ...`, the tree clean.
