@@ -1223,3 +1223,38 @@ P10.8 (Amendment N, N-1 to N-9) landed as one commit behind the gate green both 
 tests on SQLite and 2370 with PostgreSQL; no measure was run in it. It is not reviewed: by N-11 its review is
 read with P11.1 (ADR-0024), and the builder's ten questions (docs/review/2026-12-16-P10.8-questions.md) are
 ruled then. Until then N-1 to N-9 are built and not reviewed.
+
+## Amendment O (the Table, 2026-12-21) - P10.8 reviewed NEXT; its leavings are in P11.2
+
+P10.8 was read by a fresh reviewer with P11.1 (docs/review/2026-12-21-P11.1.md): no must; N-1 to N-9 built to
+their letter, and beyond it in two places the builder named (q-1, q-5). Ruled under D-17, the commander's to
+overrule:
+
+- O-1 (S-3, q-1, T-7). The lock taken at the first judging that finds or makes the folder is ruled in. What it
+  finds is said in the journal, once for the life of the console and not at every judging: another console holds
+  the folder; the system gives no such lock; the folder could not be opened. The judging goes on, as built.
+  Tested.
+- O-2 (S-4, q-7). N-6 reaches a destroy without `--store-gone` on SQLite too: the customer's store path is told
+  a real file before anything reads it; a link, a folder or anything else there is refused before anything is
+  begun, named, and never followed. No destroy says a store's file was removed where what it removed was a link.
+  Tested.
+- O-3 (S-5, q-5, T-8). The wider reading of "empty" stays on every road and both kinds, the careful side: a
+  database with no table and a view (on a server, a view or a sequence in the default schema) is another's.
+  README says what it asks of whoever makes a customer's database at the machine: made empty, from a template
+  that puts nothing in the default schema; else the customer is not served and it is said. Tested on PostgreSQL
+  by a view and by a sequence, and on the roads of an opening and an attach. NOT measured: a real extension's
+  objects.
+- O-4 (Q-21; N-3 made whole). An engine opened and closed without being kept (a making finished, a store looked
+  at, a store still serving read, a refusal) is closed through the one counting road: a close that fails there
+  is said in the journal and counted, and holds back that customer's let-go mark as N-3 rules. Tested on one of
+  those roads at least; the others named in the questions file as read.
+- O-5 (T-6). N-9 is tested on the branch production takes (the thread's own clock).
+- O-6 (W-1 to W-4). Words. Added lines are wrapped. The lock on a folder is said as held by tests on the rig's
+  Linux alone and NOT measured on any machine of an installation, on macOS or on a network file system. The 0.35
+  ms of N-2 is the paper's read of the directory beside a call; a change of policy with its read is NOT measured
+  as a judging, and README says so (N-2's own words are read so). A report's day's line is said as written or
+  found.
+- O-7 (confirmed as built). q-2 (the lock itself), q-3 (the stop may close twice), q-4 (the count by customer,
+  never lowered), q-6 (not read said as not read), q-8, q-9, and q-10: the script does not wait for reads that
+  end late.
+- O-8. P10's leavings end with P11.2; no task of P10 remains.

@@ -1,26 +1,26 @@
-# HANDOFF - P11.1  (the accounts in full: ADR-0024; 2026-12-16)
+# HANDOFF - P11.2  (the leavings of the review of P10.8 and P11.1; 2026-12-21)
 
-Task: build ADR-0024, decisions 1 to 12: a person's own password changed, an account's role changed by an
-administrator, an account removed by an administrator. Each act with its tests red before it.
+Task: build ADR-0024 Amendment A (A-1 to A-9) and ADR-0023 Amendment O (O-1 to O-6). Each product item
+with a test that fails without it.
 
-Read first: docs/specs/ADR-0024-the-accounts-in-full.md (whole); ADR-0022 decisions 11 to 16; ADR-0003 B-7;
-raqib2/server/web.py `Console.accounts`, `guarded`, CAN; raqib2/server/store.py `account_role_set`,
-`sessions_end`, `account_add`, `read_token_end`, `token_withdraw`.
+Read first: docs/specs/ADR-0024-the-accounts-in-full.md (whole, with Amendment A);
+docs/specs/ADR-0023-each-customers-store-its-own.md Amendments N and O only; docs/review/2026-12-21-P11.1.md.
 
 Scope: raqib2/  tests/test_*.py  tests/server_fixtures.py  README.md
-       docs/review/2026-12-16-P11.1-questions.md
+       docs/measurements/2026-12-15-stores.md  docs/review/2026-12-21-P11.2-questions.md
 
 In order:
-1. Decision 3: the role changed (the store's act made whole, then the page's act and its words).
-2. Decisions 4 to 7: the account removed, in one write; every table that holds what is the account's alone
-   is named in the questions file, with what was done with it.
-3. Decision 2: `/password`, and decision 11's links.
-4. Decision 12's tests on SQLite and PostgreSQL; README (the three acts; decision 9's four things not built).
+1. A-6: the session's making reads again what the sign-in rested on (both roads).
+2. A-4: the administrator left holds a password. A-1, A-2: the name's form and the order of the guard.
+3. A-7, A-8: the record's line names the tokens ended; the words of a role by the provider.
+4. O-2: a destroy without --store-gone never follows a link. O-4: every close through the counting road.
+5. O-1: the first judging's lock said once. O-3: README, and the tests on PostgreSQL.
+6. Tests alone: A-3, A-5, A-9, O-5. Words alone: O-6, A-9's README line.
 
-Rules: no table, no column, no change of any store's form: if one is needed, STOP and say why (decision 1).
-No design answered locally: a choice the ADR's letter leaves is built on the careful side, named in the
-questions file. No real name, host or address; no path of this machine in any file. No exploit code.
-Stop only programs you started, by their id. Not pushed.
+Rules: no table, no column, no change of any store's form: if one is needed, STOP and say why.
+No measure is run. No design answered locally: a choice the letter leaves is built on the careful side and
+named in the questions file. No existing test weakened or removed. No real name, host or address; no path
+of this machine in any file. No exploit code. Stop only programs you started, by their id. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P11.1 ...` or `STOP: P11.1 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P11.2 ...` or `STOP: P11.2 ...`, the tree clean.

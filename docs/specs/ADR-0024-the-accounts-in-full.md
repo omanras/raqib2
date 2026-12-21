@@ -94,3 +94,53 @@ close that, on the console (D-20), with no new road outward.
 To be measured by P11.1's tests in process, on SQLite and PostgreSQL. NOT measured: a real browser; two
 administrators acting on one account truly at once; a removal while that account's own act is in flight; an
 account of a real identity provider; these acts on a real server of an installation.
+
+## Amendment A (the Table, 2026-12-21) - P11.1 reviewed NEXT; its leavings are P11.2
+
+P11.1 landed as one commit behind the gate green both ways (by the builder's word 1914 tests on SQLite, 2399
+with PostgreSQL) and was read by a fresh reviewer with P10.8: no must, decisions 1 to 11 built whole, decision
+12 with gaps (docs/review/2026-12-21-P11.1.md). Ruled under D-17, the commander's to overrule:
+
+- A-1 (S-1, T-2). The role's act and the removal's act judge the posted name's form before the store is called
+  (empty; longer than a name may be, counted as the store counts it), and answer it in words. No error of the
+  store's write on these two acts reaches the fault page: each is answered in words, with nothing written, as
+  the page's older acts do.
+- A-2 (S-2, Q-14, T-3). What a refusal may write. "With nothing written" in decisions 3 and 4 is of the
+  organisation's store and its record. The refusals that read nothing of the store - the account that asks, the
+  name typed again not the same, a role that is none of the three, A-1's form - are judged before the guard, so
+  no password is counted, no code and no spare code is spent and no fresh mark is used on them. The refusals
+  that read the store (not held, by the provider, the last administrator, break-glass) stay behind the guard,
+  and what the guard itself writes there stands: it is the guard's, as on every guarded act.
+- A-3 (T-1). Tested, on both kinds: a removal and a lowering refused for the last administrator and for break-
+  glass, where the account aimed at holds a live session with its fresh mark, leave that session and that mark
+  as they were.
+- A-4 (Q-12; decisions 3, 4 made stricter). The account that must be left is an administrator that holds a
+  password (its way local or break-glass), not any administrator: an organisation left with administrators of
+  the provider alone, single sign-on off, would have no one who can sign in. Both acts refuse what would leave
+  none, in the words of the last administrator.
+- A-5 (Q-11). The provider's sign-in road (ADR-0022 decision 13) stands as built: it is held by ADR-0022's own
+  rule, that while single sign-on is on a break-glass administrator is always left. The Threats line of this ADR
+  is read so. A test shows it: a sign-in through the provider that would lower the one administrator left is
+  refused.
+- A-6 (Q-22; decision 8 made stricter). A sign-in rests on what it checked. The session's making reads again,
+  under the organisation's lock, that what the sign-in rested on still stands - on the password's road the
+  digest it checked, on the provider's road the account's tie to that provider - and where it does not, the
+  sign-in is refused in the one words every refused sign-in has. So a password changed, or an account removed
+  and its name made again, between the check and the session, seats no one. Two acts truly at once stay NOT
+  measured.
+- A-7 (Q-16). The removal's line in the record names each reading token it ended, by the name its page shows and
+  never its value, beside the counts. The tokens' hours not yet said are left to the timer, as built.
+- A-8 (Q-13, W-7). The words of a role refused for an account of the provider say both cases: where a roles
+  claim is named the role follows the role table at each sign-in; where none is named the way is to remove the
+  account and make it again. README says the same.
+- A-9 (T-4, W-6). Decision 10 is tested on the store's own road of a customer not served, for the three acts,
+  where the fixtures give one; where they give none it is said in the questions file as not tested. README's
+  list of what is not measured gains: a removal while that account's own act is in flight.
+- A-10 (confirmed as built). `by_hand` on the store's change of a role; fresh marks and pending starts ended
+  with their sessions; the reading tokens ended where a post holds no word of the box; `/password` not found for
+  an operator; the guard before a new password's rules are judged.
+- A-11 (Q-19; named, not built, his to overrule). Where the administrator leaves a removed account's reading
+  tokens live, they keep its name as their maker, and an account made again under that name is shown as their
+  maker. It is let into nothing by that (read in the code: no act is given by a maker's name). Telling the two
+  apart needs a column.
+- A-12. P11.2 builds A-1 to A-9 with ADR-0023 Amendment O's items; its review is read with the task after it.
