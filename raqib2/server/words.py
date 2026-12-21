@@ -3012,7 +3012,8 @@ RECORD_KINDS = (
     ("signing in and out", ("signed in", "signed out", "a sign-in: ", "first run: ")),
     ("second factors", ("second factor", "a second factor could not be checked")),
     ("accounts", ("account added: ", "account's sessions ended: ", "account marked break-glass: ",   # ADR-0022
-                  "account no more break-glass: ", "account unbound from its provider's subject: ")),
+                  "account no more break-glass: ", "account unbound from its provider's subject: ",
+                  "account removed: ", "own password changed: ", "a role changed by an administrator: ")),   # ADR-0024
     ("enrolment and machines", ("enrolment token ", "an enrolment token ", "the endpoint's bundle fetched",
                                 "the Windows endpoint's bundle fetched", "the script of the token ",
                                 "the script for Windows of the token ", "endpoint enrolled: ",
@@ -3993,3 +3994,65 @@ UNBIND = "Unbind from the provider's subject"
 UNBIND_SAYS = ("After a change of the issuer an account stays bound to the old one and is refused; unbind it here, one "
                "account at a time: its next sign-in through the provider binds it again (an administrator's is an "
                "alarm).")
+
+
+# --- ADR-0024 (P11.1): the accounts in full - one's own password, a role changed, an account removed ---------------
+TITLES["password"] = "Your password"
+PASSWORD_NAV = "Your password"
+PASSWORD_INTRO = ("Change your own password: give the one you have (and your code, where your second factor is on) "
+                  "and the new one twice. Every other session of your account is ended; this one is kept.")
+NEW_PASSWORD = "The new password"
+NEW_AGAIN = "The new password again"
+PASSWORD_CHANGE = "Change the password"
+PASSWORD_CHANGED = ("Your password is changed, every other session of your account is ended, and the act is in the "
+                    "record.")
+PASSWORD_SAME = "The new password is the one you have; nothing was changed."
+PASSWORD_BY_PROVIDER = ("Your account comes by your organisation's sign-in: it holds no password anyone knows, and "
+                        "none is changed here; nothing was changed.")
+
+
+def record_password_changed(name, ended):
+    return "own password changed: %s; %d other session(s) of it ended" % (name, ended)
+
+
+CHANGE_ROLE = "Change another account's role"
+CHANGE_ROLE_SAYS = ("Every session of the account is ended with the change: a role lowered holds at once, and a role "
+                    "raised begins at its next sign-in. An account that comes by the provider takes its role there.")
+ROLE_SET = "Change the role"
+ROLE_CHANGED = "The role is changed, every session of the account is ended, and the act is in the record."
+ROLE_SAME = "The account holds that role already; nothing was changed."
+ROLE_SELF = "Your own role is changed by another administrator, never by you; nothing was changed."
+ROLE_BY_PROVIDER = ("That account comes by the provider: its role is set at each of its sign-ins, from the role table "
+                    "on the Settings page where a roles claim is named, and is not changed here; nothing was changed.")
+LAST_ADMINISTRATOR = "Refused: the organisation would hold no administrator; nothing was changed."
+
+
+def record_role_set(name, before, role, ended):
+    return "a role changed by an administrator: %s, %s to %s; %d session(s) of it ended" % (name, before, role, ended)
+
+
+REMOVE_ACCOUNT = "Remove another account"
+REMOVE_ACCOUNT_SAYS = ("Its sessions, its second factor, its way and its tie to the provider go with it, and the "
+                       "enrolment tokens it made that are not used up are withdrawn. The record keeps every line, and "
+                       "its name stays wherever it made something. The name may be made again later, as a new account.")
+NAME_AGAIN = "Its name, typed again"
+READING_END = "End the reading tokens it made"
+REMOVE_SELF = "Your own account is removed by another administrator, never by you; nothing was changed."
+REMOVE_NAME_DIFFERS = "The name typed again is not the same; nothing was changed."
+
+
+def removed_said(said):
+    """Decisions 5, 6: a removal's answer - what ended with it, and how many reading tokens of its making stay live."""
+    text = ("The account is removed: %d session(s), %d enrolment token(s) and %d reading token(s) of its making ended "
+            "with it, and the act is in the record." % (said["sessions"], said["enrolment"], said["reading"]))
+    if said["reading_live"]:
+        text += (" %d reading token(s) it made stay live: they are ended on the Settings page." %
+                 said["reading_live"])
+    return text
+
+
+def record_account_removed(name, said):
+    return ("account removed: %s, %s, signing in %s; %d session(s) ended; %d enrolment token(s) and %d reading "
+            "token(s) of its making ended; %d reading token(s) of its making left live" % (
+                name, said["role"], WAYS_SAID[said["way"]], said["sessions"], said["enrolment"], said["reading"],
+                said["reading_live"]))

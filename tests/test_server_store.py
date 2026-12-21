@@ -782,6 +782,10 @@ def writers(r, tenant, filled, other):
         "sso_check_failed": lambda: r.sso_check_failed(tenant, fx.at(0), "failed", "alarm"),
         # ADR-0023 E-5 (P10.3): the key's command's one write of sealed fields
         "sealed_put": lambda: r.sealed_put(tenant, [], fx.at(0), ("server", "act")),
+        # ADR-0024 (P11.1): one's own password, an account removed
+        "account_password_set": lambda: r.account_password_set(tenant, "admin", fx.KDF, fx.SALT, fx.SECRET, "d4" * 32,
+                                                               fx.at(0), ("admin", lambda n: "act")),
+        "account_remove": lambda: r.account_remove(tenant, "admin", fx.at(0), ("admin", lambda said: "act")),
     }
 
 
@@ -1195,6 +1199,9 @@ WALK = {
     "sso_off": "the second's own: off already, its own record and finding",
     "account_unbind": "the first's account under the second is not held",
     "sso_check_failed": "the second holds none: nothing written",
+    # ADR-0024 (P11.1): the first's account under the second is not held - no password set, nothing removed
+    "account_password_set": "the first's account under the second is not held",
+    "account_remove": "the first's account under the second is not held",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
@@ -1769,6 +1776,13 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert isinstance(walk("account_unbind", lambda: s.account_unbind(b, "alpha-person", t, ("b", "x"))),
                           store.Unknown)
         assert walk("sso_check_failed", lambda: s.sso_check_failed(b, t, "beta failed", "beta alarm")) == 0
+        for name, act in (   # ADR-0024: the first's account, named under the second, is not held; nothing written
+                ("account_role_set", lambda: s.account_role_set(b, who, "auditor", t, (
+                    "b", lambda before, ended: "x"), by_hand=True)),
+                ("account_password_set", lambda: s.account_password_set(b, who, fx.KDF, fx.SALT, fx.SECRET, digest, t,
+                                                                        ("b", lambda ended: "x"))),
+                ("account_remove", lambda: s.account_remove(b, who, t, ("b", lambda said: "x")))):
+            assert isinstance(walk(name, act), store.Unknown), name
         assert walk("sso_off", lambda: s.sso_off(b, t, ("server", "beta off"), "beta off")) is False
         walk("chain_heads", lambda: s.chain_heads(b))   # ADR-0023 (P10.3): the export's and the key's command's
         walk("sealed_fields", lambda: s.sealed_fields(b))
