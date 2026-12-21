@@ -56,9 +56,9 @@ class Apart:
         """read(tenant) for each tenant, at most at_once at a time, each by a deadline of seconds from its own start.
         Returns {tenant: (DONE, its value) | (LATE, None) | (FAULT, the exception)} - every tenant given, none left
         out. A tenant whose earlier read of this kind still runs past its deadline is LATE at once. K-8 q-1: whole, a
-        bound in seconds on the whole of it - no read is begun after it falls (CUT; M-7: read before every begin, N-9: after the lock is held, so
-        that a customer not begun never enters the late reads) and none is waited for past it: a
-        read's own deadline is never later than it, and one it ends before that read's own is CUT_BEGUN. Which
+        bound in seconds on the whole of it - no read is begun after it falls (CUT; M-7: read before every begin, N-9:
+        after the lock is held, so that a customer not begun never enters the late reads) and none is waited for past
+        it: a read's own deadline is never later than it, and one it ends before that read's own is CUT_BEGUN. Which
         customers are read first when it cuts is not ruled: the order given (NOT built)."""
         tenants = list(tenants)
         results, running, waiting = {}, {}, list(tenants)

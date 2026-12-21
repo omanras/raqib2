@@ -7790,20 +7790,38 @@ class Store:
     # sessions (ADR-0003 decision 4 and B-10): rows, named by the digest of a cookie's random value
 
     @_written
-    def session_add(self, tenant, digest, account, form, at, used_since, made_since, pending=False):
+    def session_add(self, tenant, digest, account, form, at, used_since, made_since, pending=False, checked=None,
+                    subject=None):
         """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
         the value every request of it that changes anything carries (form); made and used at the time given. In
         the same step the account's ended sessions - used before used_since or made before made_since - are swept,
-        and of the rest the oldest are ended until it holds SESSIONS_MOST."""
+        and of the rest the oldest are ended until it holds SESSIONS_MOST. ADR-0024 A-6: a sign-in rests on what it
+        checked - checked, the digest its password was checked against; subject, the (iss, sub) its provider vouched
+        for - read again here under the organisation's lock: where the account is not held, or what was checked no
+        longer stands (the password changed; the account removed and its name made again; its tie to that provider
+        not the one), Unknown, and nothing is written."""
         _tenant(tenant), _hex(digest, "digest"), _text(account, NAME, "account"), _text(form, WORD, "form")
         _time(at, "at"), _time(used_since, "used_since"), _time(made_since, "made_since")
+        if checked is not None:
+            _hex(checked, "checked")
+        if subject is not None:
+            iss, sub = subject
+            _text(iss, REASON, "iss"), _text(sub, SUB_MOST, "sub")
         akey = name_key(account)
         mine = and_(SESSIONS.c.tenant == tenant, SESSIONS.c.account_key == akey)
         with self._write() as c:
             self._lock(c, tenant)
-            if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant,
-                                                      ACCOUNTS.c.key == akey)).first() is None:
+            held = c.execute(select(ACCOUNTS.c.key, ACCOUNTS.c.digest).where(ACCOUNTS.c.tenant == tenant,
+                                                                             ACCOUNTS.c.key == akey)).first()
+            if held is None:
                 raise Unknown("no account of that name in this tenant")
+            if checked is not None and not hmac.compare_digest(str(held.digest), checked):
+                raise Unknown("what the sign-in rested on no longer stands: its password changed since it was checked")
+            if subject is not None:
+                tie = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
+                    ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
+                if tie is None or tie.way != "provider" or tie.subject_key != subject_of(*subject):
+                    raise Unknown("what the sign-in rested on no longer stands: its tie to that provider")
             c.execute(delete(SESSIONS).where(mine, or_(SESSIONS.c.used < used_since, SESSIONS.c.made < made_since)))
             c.execute(insert(SESSIONS).values(tenant=tenant, digest=digest, account_key=akey, account=account,
                                               form=form, made=at, used=at, pending=1 if pending else 0))
@@ -8222,8 +8240,9 @@ class Store:
         lowered that would leave no break-glass administrator while single sign-on is on is refused (BreakGlass).
         Returns the role before (None: the same, nothing written). ADR-0024 decisions 3, 8 - by_hand, an
         administrator's act of the accounts page: the account read under the lock; one that comes by the provider is
-        refused (ByProvider), and a role lowered that would leave the organisation no administrator
-        (LastAdministrator), nothing written; else in the one write every session of the account ended, and entry's
+        refused (ByProvider), and a role lowered that would leave the organisation no administrator that holds a
+        password (LastAdministrator, A-4), nothing written; else in the one write every session of the account ended,
+        and entry's
         line, entry being (who, what(the role before, the sessions ended))."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
         if role not in ROLES:
@@ -8263,10 +8282,16 @@ class Store:
     @staticmethod
     def _administrator_held(c, tenant):
         """ADR-0024 decisions 3, 4, read in the act's own write after its change: at least one account of the
-        administrator's role; else LastAdministrator, and the write is undone whole."""
-        if c.execute(select(func.count()).select_from(ACCOUNTS).where(
-                ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.role == "administrator")).scalar_one() < 1:
-            raise LastAdministrator("this would leave the organisation no administrator; nothing was changed")
+        administrator's role - Amendment A-4: one that holds a password, its way local or break-glass (no row of
+        ACCOUNT_WAYS, or a row not of the provider), since administrators of the provider alone, single sign-on off,
+        would let no one sign in; else LastAdministrator, and the write is undone whole."""
+        ways = ACCOUNTS.outerjoin(ACCOUNT_WAYS, and_(ACCOUNT_WAYS.c.tenant == ACCOUNTS.c.tenant,
+                                                     ACCOUNT_WAYS.c.account_key == ACCOUNTS.c.key))
+        if c.execute(select(func.count()).select_from(ways).where(
+                ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.role == "administrator",
+                or_(ACCOUNT_WAYS.c.way.is_(None), ACCOUNT_WAYS.c.way != "provider"))).scalar_one() < 1:
+            raise LastAdministrator("this would leave the organisation no administrator that holds a password; nothing "
+                                    "was changed")
 
     @staticmethod
     def _sessions_gone(c, tenant, akey, kept=None):
@@ -8315,9 +8340,11 @@ class Store:
         ended (by the administrator, READ_ENDED) where reading, else left live and counted; and entry's line, entry
         being (who, what(said)). Never removed nor rewritten: the record's lines, and the name where it stands as text
         (who made a case, a note, an export, a token, an account). The account read under the lock: Unknown where it
-        is not held; LastAdministrator where none of the administrator's role would be left; BreakGlass where single
+        is not held; LastAdministrator where none of the administrator's role that holds a password would be left
+        (A-4); BreakGlass where single
         sign-on is on and no break-glass administrator would be left - nothing written. Returns said: {role, way,
-        sessions, enrolment, reading, reading_live}."""
+        sessions, enrolment, reading, reading_live}; what is given said with ended beside it, Amendment A-7: [(name,
+        id)] of each reading token it ended."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
         who, what = _entry_said(entry)
         akey = name_key(name)
@@ -8337,7 +8364,10 @@ class Store:
                 TOKENS.c.tenant == tenant, TOKENS.c.maker == row.name, self._good(at)).values(withdrawn=at)).rowcount
             live = and_(READ_TOKENS.c.tenant == tenant, READ_TOKENS.c.maker == row.name, READ_TOKENS.c.ended.is_(None),
                         READ_TOKENS.c.ends > at)
-            if reading:
+            ended = []
+            if reading:   # Amendment A-7: each named in the line, by the name and id its page shows, never its value
+                ended = [(r.name, r.id) for r in c.execute(select(READ_TOKENS.c.name, READ_TOKENS.c.id).where(
+                    live).order_by(READ_TOKENS.c.name, READ_TOKENS.c.id))]
                 said["reading"] = c.execute(update(READ_TOKENS).where(live).values(
                     ended=at, ender=who, end_how=READ_ENDED)).rowcount
                 said["reading_live"] = 0
@@ -8345,7 +8375,7 @@ class Store:
                 said["reading"] = 0
                 said["reading_live"] = c.execute(select(func.count()).select_from(READ_TOKENS).where(
                     live)).scalar_one()
-            self._record_entry(c, tenant, who, what(dict(said)), at)
+            self._record_entry(c, tenant, who, what(dict(said, ended=ended)), at)
             return said
 
     @_guarded
@@ -9605,8 +9635,11 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
         raise
     try:
         def work():
-            if inspect(engine).get_table_names():
-                raise StoreError("the database given for the customer's store is not empty: nothing was written")
+            seen = inspect(engine)   # ADR-0023 O-3: "empty" read as every road reads it (_held) - no table, and no
+            if seen.get_table_names() or seen.get_view_names() or (   # view or sequence of another's in the default
+                    engine.dialect.name == "postgresql" and seen.get_sequence_names()):   # schema
+                raise StoreError("the database given for the customer's store is not empty (a table, a view or a "
+                                 "sequence of its default schema): nothing was written")
             with engine.begin() as c:
                 metadata.create_all(c)
                 c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=mark))
@@ -9779,10 +9812,10 @@ class Stores:
                 _unmarked(own)
                 self._directory.customer_state(row["tenant"], SERVING)
             except StoreError:
-                own.close()
+                self._unkept_closed(row["tenant"], own)   # O-4: through the one counting road
                 return False
             except BaseException:
-                own.close()
+                self._unkept_closed(row["tenant"], own)
                 raise
             self._kept(row["tenant"], own)
             return True
@@ -9926,6 +9959,15 @@ class Stores:
             raise fault
         return done
 
+    def _unkept_closed(self, tenant, engine):
+        """ADR-0023 O-4 (Q-21; N-3 made whole): an engine opened and closed without being kept (a making finished, a
+        store looked at, a store still serving read, a refusal) closed through the one counting road - counted as
+        closing against its customer until its close returned; a close that fails is said in the journal (naming no
+        customer) and counted, and holds back that customer's let-go mark (N-3). Whether it was closed."""
+        with self._lock:
+            self._to_close(tenant, [engine])
+        return self._close_each([engine]) == 1
+
     def _unclosed_one(self, engine):
         """M-5, N-3: an engine whose close failed - counted as not closed, and against its customer (in memory alone,
         named in no journal): no let-go mark is written for that customer while this console runs."""
@@ -9978,11 +10020,11 @@ class Stores:
         try:
             row = self._directory.customer_row(tenant)
         except BaseException:
-            s.close()
+            self._unkept_closed(tenant, s)   # O-4: through the one counting road
             raise
         if row is not None and row["state"] == SERVING:
             return True
-        s.close()
+        self._unkept_closed(tenant, s)
         return False
 
     def _store_of(self, tenant):
@@ -10060,7 +10102,7 @@ class Stores:
         try:
             self._counted(tenant)   # I-1: kept only inside the count; a store not kept is closed (I-3)
         except Uncounted:
-            s.close()
+            self._unkept_closed(tenant, s)   # O-4: through the one counting road
             raise
         s.unreachable = self._unreachable_seen
         with self._lock:
@@ -10169,11 +10211,11 @@ class Stores:
                 still = again is not None and again["state"] not in REMOVED
             else:   # the write itself judges the row: never out of detached or destroyed
                 still = self._directory.customer_state(tenant, SERVING)
-        except BaseException:   # I-3 (S-7): a store opened and not kept is closed on every path
-            own.close()
+        except BaseException:   # I-3 (S-7): a store opened and not kept is closed on every path - O-4: through the
+            self._unkept_closed(tenant, own)   # one counting road
             raise
         if not still:
-            own.close()
+            self._unkept_closed(tenant, own)
             with self._lock:
                 self._unserved.pop(tenant, None)
             return False
@@ -10529,7 +10571,7 @@ class Stores:
             try:
                 self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first)
             except BaseException:
-                made.close()
+                self._unkept_closed(tenant, made)   # O-4: through the one counting road
                 raise
         else:   # A-7: 1 the row, being made; 2 its store made, marked; 3 the mark taken off; 4 the row serving
             self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first,
@@ -10539,7 +10581,7 @@ class Stores:
                 _unmarked(made)
                 self._directory.customer_state(tenant, SERVING)
             except BaseException:
-                made.close()
+                self._unkept_closed(tenant, made)   # O-4: through the one counting road
                 raise
         with self._lock:
             self._rows.pop(tenant, None)
@@ -10759,7 +10801,7 @@ class Stores:
             put = s.copy_put(tenant, "tenants", rows, whole=True) if whole else s.copy_put(tenant, "tenants", rows)
             self._directory.customer_put(tenant, row["name"], row["suffix"], kept, row["made"])
         except BaseException:
-            s.close()
+            self._unkept_closed(tenant, s)   # O-4: through the one counting road
             raise
         self._kept(tenant, s)
         return put

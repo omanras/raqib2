@@ -712,6 +712,8 @@ class Console:
         # folder of its act not removed is said in the log (A-5)
         self.judge = policy.Judge(left=self.judging_left,   # M-9: the folder's own name and where, no customer's path
                                   unended=lambda seconds: LOG.error(words.LOG_JUDGING_UNENDED, seconds))   # C-13
+        self.judging_said, self.judging_said_lock = set(), threading.Lock()   # ADR-0023 O-1: what a judging found
+        #                                                                      of the lock, said once each
         self.judging_emptied()   # M-10: the installation's judging folder emptied at its start, before it serves
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
@@ -1469,12 +1471,6 @@ class Console:
             return self.door(request, "sign_in_local.html", "sign-in-local", 403, message=words.SIGN_IN_REFUSED,
                              tone="alarm", typed=typed)
         at = now()
-        if not operator and on:   # decision 11: a break-glass sign-in while it is on - a line and an alarm
-            said = words.sso_local_alarm(name)
-            self.store.record_add(tenant, name, said, at)
-            self.store.console_finding(tenant, said, at, kind=store.SSO_LOCAL)
-        self.store.attempt_passed(self.source(request), side, name)
-        self.continue_passed(request)
         t = seconds(at)
         earlier = self.bind(request)
         if earlier is not None:
@@ -1488,10 +1484,20 @@ class Console:
                 self.store.installation_record_add(words.operator_who(name), words.RECORD_SIGNED_IN, at)
             tenant = store.PROVIDER_SUFFIX
         else:
-            self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                                   written(t - SESSION_MOST), pending=pending)
+            try:   # ADR-0024 A-6: made only where the digest checked is still the one held, read under the lock
+                self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                                       written(t - SESSION_MOST), pending=pending, checked=account["digest"])
+            except store.Unknown:   # the password changed, or the account removed (and made again), since the check:
+                return self.door(request, "sign_in_local.html", "sign-in-local", 403,   # the one answer; nothing
+                                 message=words.SIGN_IN_REFUSED, tone="alarm", typed=typed)   # passed, nothing said
+            if on:   # decision 11: a break-glass sign-in while it is on - a line and an alarm (A-6: once it is seated)
+                said = words.sso_local_alarm(name)
+                self.store.record_add(tenant, name, said, at)
+                self.store.console_finding(tenant, said, at, kind=store.SSO_LOCAL)
             if not pending:
                 self.store.record_add(tenant, name, words.RECORD_SIGNED_IN, at)
+        self.store.attempt_passed(self.source(request), side, name)   # A-6: passed once its session is made
+        self.continue_passed(request)
         response = redirect("/sign-in/code" if pending else "/provider" if operator else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
         self.end_cookie(request, response, FORM_COOKIE)
@@ -1815,8 +1821,11 @@ class Console:
             self.end(earlier, at)
         pending = account["factor_key"] is not None
         secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
-        self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                               written(t - SSO_SESSION_MOST), pending=pending)
+        try:   # ADR-0024 A-6: made only where the account's tie to this subject still stands, read under the lock
+            self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                                   written(t - SSO_SESSION_MOST), pending=pending, subject=(iss, sub))
+        except store.Unknown:   # removed (and its name made again), or its tie changed, since it was found: the
+            return self.oidc_refused(request)   # road's one answer; nothing passed, no line of a sign-in
         if not pending:
             self.store.record_add(tenant, name, words.record_sso_signed_in(provider_name or name), at)
         source = self.source(request)   # A-6: a sign-in passes what its start counted, and its return's own count
@@ -3003,8 +3012,11 @@ class Console:
                 raise HTTPException(403)
             name, role = field(form, "name", store.NAME), field(form, "role", store.WORD)
             password, again = field(form, "password"), field(form, "again")
-            refused = self.guarded(request, seat, form) if act != "end" else None   # ending weakens nothing
-            if refused:
+            judged = self.account_act_judged(seat, form, act, name, role)   # ADR-0024 A-2: before the guard
+            refused = self.guarded(request, seat, form) if act != "end" and not judged else None   # ending weakens
+            if judged:                                                                             # nothing
+                message, tone, status = judged
+            elif refused:
                 message, tone, status = refused[0], "alarm", refused[1]
             elif act == "role":   # ADR-0024 decision 3
                 message, tone, status = self.role_changed(seat, name, role)
@@ -3092,15 +3104,36 @@ class Console:
                          message=message, tone=tone, more=after, plain=self.plain(),
                          required=bool(self.store.tenant(seat.tenant)["factor"]))
 
+    @staticmethod
+    def account_act_judged(seat, form, act, name, role):
+        """ADR-0024 Amendment A-1, A-2: the refusals of the role's act and the removal's act that read nothing of the
+        store, judged before the guard - so that no password is counted, no code and no spare code is spent and no
+        fresh mark is used on them: a role that is none of the three; the name's form, judged as the store judges it
+        (1 to store.NAME bytes of UTF-8); the account that asks; the name typed again not the same. (message, tone,
+        status), or None for every other act and where the act may go on to the guard."""
+        if act not in ("role", "remove"):
+            return None
+        if act == "role" and role not in store.ROLES:
+            return words.ROLE_WRONG, "alarm", 400
+        try:
+            size = len(name.encode("utf-8"))
+        except UnicodeEncodeError:
+            size = 0
+        if not 0 < size <= store.NAME:
+            return words.ACCOUNT_NAME_FORM, "alarm", 400
+        if name == seat.account:
+            return (words.ROLE_SELF if act == "role" else words.REMOVE_SELF), "alarm", 400
+        if act == "remove" and field(form, "again_name", store.NAME) != name:
+            return words.REMOVE_NAME_DIFFERS, "alarm", 400
+        return None
+
     def role_changed(self, seat, name, role):
         """ADR-0024 decisions 3, 8: another account's role changed - refused, each in its own words, nothing written:
-        the account that asks, one not held, one that comes by the provider, one that would leave no administrator, or
-        no break-glass administrator; the same role is said, nothing written; else one write: the role, every session
-        of the account ended, and the record's line with the role before and after. (message, tone, status)"""
-        if role not in store.ROLES:
-            return words.ROLE_WRONG, "alarm", 400
-        if name == seat.account:
-            return words.ROLE_SELF, "alarm", 400
+        the account that asks, one not held, one that comes by the provider, one that would leave no administrator that
+        holds a password (A-4), or no break-glass administrator; the same role is said, nothing written; else one write:
+        the role, every session of the account ended, and the record's line with the role before and after. The
+        refusals that read nothing of the store are judged before the guard (account_act_judged, A-2); an error of the
+        store's write is answered in words (A-1). (message, tone, status)"""
         try:
             before = self.store.account_role_set(seat.tenant, name, role, now(), (
                 seat.account, lambda held, ended: words.record_role_set(name, held, role, ended)), by_hand=True)
@@ -3112,18 +3145,20 @@ class Console:
             return words.LAST_ADMINISTRATOR, "alarm", 400
         except store.BreakGlass:   # ADR-0022 decision 11, kept as built
             return words.BREAK_GLASS_REFUSED, "alarm", 400
+        except (store.NotServed, store.Busy):   # decision 10: ADR-0023's page, as for every act
+            raise
+        except store.StoreError as exc:   # A-1: never the fault page
+            return self.account_act_failed(exc)
         return (words.ROLE_SAME if before is None else words.ROLE_CHANGED), "calm", 200
 
     def account_removed(self, seat, form, name):
         """ADR-0024 decisions 4 to 8: another account removed, its name typed again - refused, each in its own words,
         nothing written: the account that asks, the name again not the same, one not held, one that would leave no
-        administrator, or no break-glass administrator; else the store's one write, and its answer says what ended
-        with it and how many reading tokens of its making stay live. The box that ends those is on unless the form
-        says it was shown and taken off. (message, tone, status)"""
-        if name == seat.account:
-            return words.REMOVE_SELF, "alarm", 400
-        if not name or field(form, "again_name", store.NAME) != name:
-            return words.REMOVE_NAME_DIFFERS, "alarm", 400
+        administrator that holds a password (A-4), or no break-glass administrator; else the store's one write, and
+        its answer says what ended with it and how many reading tokens of its making stay live. The box that ends
+        those is on unless the form says it was shown and taken off. The refusals that read nothing of the store are
+        judged before the guard (account_act_judged, A-2); an error of the store's write is answered in words (A-1).
+        (message, tone, status)"""
         reading = not (field(form, "reading_box", 8) == "on" and field(form, "reading", 8) != "on")
         try:
             said = self.store.account_remove(seat.tenant, name, now(), (
@@ -3134,7 +3169,19 @@ class Console:
             return words.LAST_ADMINISTRATOR, "alarm", 400
         except store.BreakGlass:   # ADR-0022 decision 11, kept as built
             return words.BREAK_GLASS_REFUSED, "alarm", 400
+        except (store.NotServed, store.Busy):   # decision 10: ADR-0023's page, as for every act
+            raise
+        except store.StoreError as exc:   # A-1: never the fault page
+            return self.account_act_failed(exc)
         return words.removed_said(said), "calm", 200
+
+    @staticmethod
+    def account_act_failed(exc):
+        """A-1: an error of the store's write on the role's act or the removal's (the database failed; another wrote
+        at the same moment) - nothing was written: answered in words, and said in the journal by its kind alone,
+        naming no customer and no account."""
+        LOG.error(words.LOG_ACCOUNT_ACT_FAILED, type(exc).__name__)
+        return words.ACCOUNT_ACT_FAILED, "alarm", 400
 
     def password_page(self, request, form, seat):
         """ADR-0024 decision 2: a person's own password, of a seated account of an organisation that holds one (its
@@ -3880,8 +3927,22 @@ class Console:
         except (installation.Refused, OSError):
             raise policy.Refused([words.POLICY_NO_PLACE]) from None
         if self.judging_lock is None:   # N-8: a folder made after the start is held from its first judging (no wait)
-            self.judging_held(path)
+            held = self.judging_held(path)
+            if held is not True:   # ADR-0023 O-1: what it found said in the journal once while the console runs; the
+                self.judging_unheld_said(held)   # judging goes on, as built
         return path
+
+    def judging_unheld_said(self, held):
+        """O-1 (S-3, q-1): the lock a judging did not have, said once for the life of the console and not at every
+        judging - each finding once: another console holds the folder; the system gives no such lock; the folder could
+        not be opened (the kind of its failure). Names no customer."""
+        why, kind = held
+        with self.judging_said_lock:
+            if why in self.judging_said:
+                return
+            self.judging_said.add(why)
+        reason = words.JUDGING_NOT_HELD[why] % kind if kind is not None else words.JUDGING_NOT_HELD[why]
+        LOG.error(words.LOG_JUDGING_NOT_HELD, reason)
 
     def judging_left(self, path, said):
         """A-5, M-9: a judging folder not removed, said in the journal by its own name and by where it lies - under the
@@ -3894,24 +3955,25 @@ class Console:
 
     def judging_held(self, path):
         """N-8: the installation's judging folder held for this console alone - a lock taken without waiting on the
-        folder itself (a link never followed), kept while the console runs. Returns True where held now; else the words
-        of why not, for the journal: another holds it, or the system gives no such lock."""
+        folder itself (a link never followed), kept while the console runs. Returns True where held now; else why not,
+        (why, kind): another holds it ("held", None), the system gives no such lock ("unlocked", None), or the folder
+        could not be opened ("unopened", the kind of the failure)."""
         if self.judging_lock is not None:
             return True
         if fcntl is None:
-            return words.LOG_JUDGING_UNLOCKED
+            return "unlocked", None
         try:
             fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
         except OSError as exc:
-            return words.LOG_JUDGING_UNLISTED % type(exc).__name__
+            return "unopened", type(exc).__name__
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)   # no wait: held by another, or not at all
         except BlockingIOError:
             _fd_let_go(fd)
-            return words.LOG_JUDGING_HELD
+            return "held", None
         except OSError:
             _fd_let_go(fd)
-            return words.LOG_JUDGING_UNLOCKED
+            return "unlocked", None
         self.judging_lock = _Held(fd)
         return True
 
@@ -3938,7 +4000,9 @@ class Console:
             return None
         held = self.judging_held(path)
         if held is not True:   # N-8: nothing emptied - another console's work in hand is never removed
-            LOG.error(held)
+            why, kind = held
+            LOG.error({"held": words.LOG_JUDGING_HELD, "unlocked": words.LOG_JUDGING_UNLOCKED}.get(why) or (
+                words.LOG_JUDGING_UNLISTED % kind))
             return None
         try:
             names = sorted(os.listdir(path))

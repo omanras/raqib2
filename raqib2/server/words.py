@@ -1309,6 +1309,10 @@ LOG_JUDGING_HELD = ("the installation's judging folder is held by another consol
                     "on one state is not supported (ADR-0023 N-8)")
 LOG_JUDGING_UNLOCKED = ("the installation's judging folder cannot be held by a lock on this system: nothing in it was "
                         "removed at the console's start (ADR-0023 N-8)")
+LOG_JUDGING_NOT_HELD = ("the installation's judging folder is not held by this console's lock at a judging - %s: the "
+                        "judging goes on in it, and this is said once while the console runs (ADR-0023 O-1)")
+JUDGING_NOT_HELD = {"held": "another console holds it", "unlocked": "the system gives no such lock",
+                    "unopened": "the folder could not be opened (%s)"}   # O-1: each said once
 
 
 def field_too_long(said, bound):
@@ -4022,9 +4026,16 @@ ROLE_SET = "Change the role"
 ROLE_CHANGED = "The role is changed, every session of the account is ended, and the act is in the record."
 ROLE_SAME = "The account holds that role already; nothing was changed."
 ROLE_SELF = "Your own role is changed by another administrator, never by you; nothing was changed."
-ROLE_BY_PROVIDER = ("That account comes by the provider: its role is set at each of its sign-ins, from the role table "
-                    "on the Settings page where a roles claim is named, and is not changed here; nothing was changed.")
-LAST_ADMINISTRATOR = "Refused: the organisation would hold no administrator; nothing was changed."
+ROLE_BY_PROVIDER = ("That account comes by the provider, and its role is not changed here: where a roles claim is "
+                    "named on the Settings page, its role follows the role table at each of its sign-ins; where none "
+                    "is named, the way is to remove the account and make it again. Nothing was changed.")   # A-8
+LAST_ADMINISTRATOR = ("Refused: the organisation would hold no administrator that holds a password (one that signs "
+                      "in here, not by the provider); nothing was changed.")   # ADR-0024 A-4
+ACCOUNT_NAME_FORM = "No account's name is empty or longer than 200 bytes; nothing was changed."   # A-1
+ACCOUNT_ACT_FAILED = ("The organisation's store did not take the act now; nothing was changed. Ask again; where it is "
+                      "refused again, the server's journal says the kind of the failure.")   # A-1
+LOG_ACCOUNT_ACT_FAILED = ("an account's role or its removal was not taken by the organisation's store (%s): nothing of "
+                          "it was written, and the act was answered in words (ADR-0024 A-1)")
 
 
 def record_role_set(name, before, role, ended):
@@ -4052,7 +4063,11 @@ def removed_said(said):
 
 
 def record_account_removed(name, said):
+    """Decisions 5, 6 and Amendment A-7: the removal's line - beside the counts, each reading token it ended named by
+    the name and id its page shows (said["ended"]: [(name, id)]), never its value."""
+    ended = said.get("ended") or ()
     return ("account removed: %s, %s, signing in %s; %d session(s) ended; %d enrolment token(s) and %d reading "
-            "token(s) of its making ended; %d reading token(s) of its making left live" % (
+            "token(s) of its making ended; %d reading token(s) of its making left live%s" % (
                 name, said["role"], WAYS_SAID[said["way"]], said["sessions"], said["enrolment"], said["reading"],
-                said["reading_live"]))
+                said["reading_live"], "; the reading token(s) ended: %s" % ", ".join(
+                    "%s (id %s)" % (token, id_) for token, id_ in ended) if ended else ""))

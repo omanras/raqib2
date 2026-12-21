@@ -172,7 +172,8 @@ def test_an_administrator_removes_another_account_in_one_write_and_its_name_may_
         assert store.name_key("person") not in [r["account_key"] for r in s.copy_rows(alpha, "account_ways")]
         lines = s.record(alpha)
         assert lines[:len(record)] == record and len(lines) == len(record) + 1   # never removed, never rewritten
-        assert (lines[-1]["who"], lines[-1]["what"]) == ("admin-one", words.record_account_removed("person", said))
+        ended = dict(said, ended=[("reader 0", "%032x" % 1), ("reader 1", "%032x" % 2)])   # ADR-0024 A-7: named
+        assert (lines[-1]["who"], lines[-1]["what"]) == ("admin-one", words.record_account_removed("person", ended))
         assert gone.get("/fleet").headers["location"] == "/sign-in" and s.session(alpha, digest) is None
         held = {r["digest"]: r for r in s.copy_rows(alpha, "tokens")}
         assert held[tokens[0]]["withdrawn"] is not None and held[tokens[1]]["withdrawn"] == t
@@ -190,7 +191,7 @@ def test_an_administrator_removes_another_account_in_one_write_and_its_name_may_
         assert anew["factor_key"] is None and anew["salt"] != "0f" * web.SALT_BYTES and anew["role"] == "auditor"
         assert s.account_way(alpha, "person")["way"] == "local" and s.session(alpha, digest) is None
         assert gone.get("/fleet").headers["location"] == "/sign-in"   # the old session is gone, not hidden
-        assert [r["what"] for r in s.record(alpha)][-2:] == [words.record_account_removed("person", said),
+        assert [r["what"] for r in s.record(alpha)][-2:] == [words.record_account_removed("person", ended),
                                                              words.record_account_added("person", "auditor")]
         assert seated(application, "person", password=NEW).get("/fleet").status_code == 200
     finally:

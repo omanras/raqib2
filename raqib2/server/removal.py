@@ -694,7 +694,9 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                               "that runs writes it at its timer's next pass (%s); or give --console-stopped, your "
                               "word that no console of the installation runs" % (store.detached_at(row["why"]),
                                                                                   store.UNCLOSED_SAID))
-            absent = False
+            if kind == "sqlite":   # N-6 (Q-11), ADR-0023 O-2: with --store-gone or without it, what lies at its store's
+                _real_file_or_none(where, named)   # path is told a real file before anything reads it; a link, a folder
+            absent = False                         # or anything else there is refused, named, never followed
             try:
                 if store.sessions_on(where):   # F-5: as the split refuses, whatever was said
                     raise Refusal("another session is connected to its database: it is not let go of - a console that "
@@ -717,8 +719,6 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             if not found:
                 key_path = None
             tied = tie(s, tenant, keys, lost=key_lost, untied=keys_untied) if keys is not None else None
-            if store_gone and kind == "sqlite":   # N-6 (Q-11): told a real file before it is read; a link never followed
-                _real_file_or_none(where, named)
             try:
                 holds = None if absent else store.customer_holds(where, tenant)   # F-7 (S-1): its store alone
             except store.Busy:
@@ -937,8 +937,14 @@ def _store_file_removed(where, tenant, removed, left):
     try:
         if os.name == "nt":   # a file held open is not removed there: let go just before (NOT measured)
             held.close()
-        if not os.path.lexists(main):
-            raise store.StoreError("its store's file was not there when it was to be removed")
+        try:   # ADR-0023 O-2: at the removal too, only a real file is unlinked and said as its store's file
+            st = os.lstat(main)
+        except FileNotFoundError:
+            raise store.StoreError("its store's file was not there when it was to be removed") from None
+        if not stat.S_ISREG(st.st_mode):
+            raise store.StoreError("what lies at its store's path is not a real file (%s): not removed, never "
+                                   "followed" % ("a link" if stat.S_ISLNK(st.st_mode) else "a folder" if
+                                                 stat.S_ISDIR(st.st_mode) else "neither a file nor a folder"))
         os.unlink(main)
         removed.append(STORE_FILE_SAID)
         for end in SIDE_ENDS:
@@ -960,7 +966,7 @@ BARE_SAID = STORE_FILE_SAID + ", which held no table"   # M-1: said at the unlin
 def _real_file_or_none(where, named):
     """N-6 (Q-11), the first of M-1's two moments: what lies at its store's path is told to be a real file (or
     nothing) before the database library reads it - a link, a folder or anything else is refused, named, never read
-    (a link is never followed)."""
+    (a link is never followed). ADR-0023 O-2: on SQLite with --store-gone or without it, before anything is begun."""
     main = os.path.abspath(store._url(where).database)
     try:
         st = os.lstat(main)

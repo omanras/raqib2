@@ -438,20 +438,23 @@ Three acts, on the console, each in the organisation's own store and in one writ
 - **A role changed.** An administrator changes another account's role on the Accounts page (a guarded act, its own
   entry of the roles' table). One write: the role, every session of the account ended (a role lowered holds at once;
   a role raised begins at a new sign-in), and one line of the record with the role before and after. Refused, each in
-  its own words, with nothing written: one's own account; an account that comes by the provider (its role is set at
-  each of its sign-ins, from the role table on the Settings page where a roles claim is named); a change that would
-  leave the organisation no administrator; a change ADR-0022's rule of a break-glass administrator refuses. The same
+  its own words, with nothing written: one's own account; an account that comes by the provider (where a roles claim
+  is named on the Settings page, its role follows the role table at each of its sign-ins; where none is named, the
+  way is to remove the account and make it again - ADR-0024 A-8); a change that would leave the organisation no
+  administrator that holds a password (A-4); a change ADR-0022's rule of a break-glass administrator refuses. The same
   role is said, and nothing is written.
 - **An account removed.** An administrator removes another account on the Accounts page (a guarded act, its own entry
   of the roles' table), its name typed again. One write, all or none: its sessions ended; its row, with its digest,
   its second factor and its spare codes; its way, its break-glass mark and its tie to the provider; the enrolment
   tokens it made that are not used up, withdrawn; the reading tokens it made that are live, ended - unless the
   administrator takes the form's box off, and then how many stay live is in the answer and in the record's line; and
-  one line of the record with who removed it, its name, its role, its way and those counts. The record's lines are
+  one line of the record with who removed it, its name, its role, its way and those counts, and each reading token
+  it ended named by the name and id its page shows, never its value (A-7). The record's lines are
   never removed, and its name stays wherever it stands as text (who made a case, a note, an export, a token, an
   account); collections it asked and cases it made stay, the organisation's. Refused, each in its own words, with
   nothing written: one's own account; a name typed again that is not the same; a removal that would leave no
-  administrator, or no break-glass administrator while single sign-on is on. The name may be made again: a new account
+  administrator that holds a password (A-4), or no break-glass administrator while single sign-on is on. The name may
+  be made again: a new account
   with a new salt, no second factor and no tie to a provider; the record holds the removal and the making. A person
   who comes by the provider to an account removed finds no account, as for one never made.
 
@@ -460,11 +463,30 @@ as an administrator does these acts as it does the others, under its own name in
 truly at once are not designed for beyond the organisation's lock: each act reads the account under that lock before
 it writes, and one that finds it gone is refused as not held.
 
+Made stricter after the review (ADR-0024 Amendment A, P11.2). The administrator that must be left is one that holds
+a password (its way local or break-glass): an organisation left with administrators of the provider alone, single
+sign-on off, would have no one who can sign in, so both acts refuse that in the words of the last administrator
+(A-4). The provider's own sign-in road is held by ADR-0022's rule that while single sign-on is on a break-glass
+administrator is always left: a sign-in through the provider that would lower the one administrator left is refused
+(A-5). A sign-in rests on what it checked: the session's making reads again, under the organisation's lock, the
+digest the password was checked against (on the provider's road, the account's tie to that provider), and where it
+no longer stands the sign-in is refused in the one words every refused sign-in has - so a password changed, or an
+account removed and its name made again, between the check and the session, seats no one (A-6). The two acts judge
+the posted name's form (empty, or longer than 200 bytes) before the store is called, and an error of the store's
+write is answered in words, never the fault page, its kind alone in the journal (A-1). The refusals that read
+nothing of the store - one's own account, the name typed again not the same, a role that is none of the three, a
+name of no form - are judged before the guard: no password is counted, no code or spare code is spent and no fresh
+mark is used on them; the refusals that read the store (not held, by the provider, the last administrator,
+break-glass) stay behind the guard, and what the guard writes there stands (A-2). A refused removal or lowering
+leaves the session aimed at and its fresh mark as they were (A-3).
+
 Not built, named for the commander (ADR-0024 decision 9): an administrator that sets another account's password (the
 way is to remove the account and make it again, each recorded); a password that must be changed at the first sign-in
 (it needs a column); a history of old passwords; an account switched off and kept (it needs a column). Not measured:
-a real browser, two administrators acting on one account truly at once, an account of a real identity provider, and
-these acts on a real server of an installation.
+a real browser, two administrators acting on one account truly at once, a removal while that account's own act is in
+flight, a sign-in racing a password's change or a removal truly at once (A-6 is held by tests that make the change
+between the check and the session), an account of a real identity provider, and these acts on a real server of an
+installation.
 
 ## Single sign-on by OpenID Connect (ADR-0022, P9.1)
 
@@ -737,7 +759,8 @@ four with fifty (ADR-0023 N-5; the twenty and the fifty are P10.6's, of a report
 made again as the console makes it, five read); and a report over 200 customers none slow was never whole on
 PostgreSQL on the rig. These are limits of the provider's page and report at that size, measured on the rig alone.
 What the script judged is the rows' own words (each row said its customer read, or not read with its cause); no
-customer's console was read by it, and the report it made wrote a day's line in the record of each customer it read.
+customer's console was read by it, and the report it made wrote or found a day's line in the record of each
+customer it read (a report made again on one day finds the line the first wrote; ADR-0023 O-6).
 The report through the console's own page is NOT measured (the script made it by report.provider_made with the
 console's daily line, not through /provider/reports, which has its own making bound and the installation's line),
 and tests/measure_report.py was not run again after it began writing the day's lines.
@@ -796,8 +819,16 @@ mark off and the row serving (A-7): a row `being made` at a start is finished wh
 finding of the installation; `customer-add` run again for it finishes it or removes what that act marked and
 begins again. A session is bound to a customer only while it is bound to none (A-8). A customer's database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
-the stores' file's owner is checked. On SQLite a command that makes a store refuses where it is not run as the
-owner of the directory's file (A-18), and every folder made for a store is 0700. These numbers are chosen. Measured on
+the stores' file's owner is checked. A customer's database on a database server is made at the machine by its
+administrator: made empty, from a template that puts nothing in the default schema (`TEMPLATE template0` is one
+way). A database that holds no table but a view, or on a server a sequence, in that schema is read as another's on
+every road that reads "empty" and on both kinds - the installation's opening, a customer's opening, the attach, the
+split, and the making of a customer's store, which refuses a database given that holds one (ADR-0023 N-6, O-3; the
+making's refusal is P11.2's careful side): the customer is then not served and it is said (its row, a finding of
+the installation, a line of the log). Held by tests with a view and, on PostgreSQL, a sequence, on the roads of an
+opening, an attach and a making; a real extension's objects are NOT measured. On SQLite a command that makes a
+store refuses where it is not run as the owner of the directory's file (A-18), and every folder made for a store is
+0700. These numbers are chosen. Measured on
 the rig, a virtual machine of 2 processors and 7.8 GiB (Ubuntu 24.04), on SQLite and on PostgreSQL 16 on the same
 machine, docs/measurements/2026-12-15-stores.md (NOT measured on a machine of an installation): seventy calls at once
 on seventy customers' databases, every connection held, held 60 connections, the server's own count, and the ten past
@@ -931,10 +962,16 @@ named in the journal) and says in the journal how many it removed, naming no cus
 that folder for itself, by a lock taken without waiting on the folder and kept while it runs (ADR-0023 N-8): where
 another console holds it, or where the system gives no such lock (Windows), nothing is emptied and the journal says
 so; a folder that could not be listed, or one that is not the service's alone, is said each in its own words (N-7).
-More than one console on one state stays not supported and NOT measured; the lock on a folder is NOT measured on
-macOS. A change of policy reads the customer's row in the directory once, before anything is judged or written, on
-both kinds (M-4, N-2: about 0.35 ms on PostgreSQL on the rig beside a judging of half a second, once for a change of
-policy, never for a line sent): where the row is detached or destroyed (or not served) the change is refused in
+Where the folder is made after the start, the first judging that finds or makes it takes that lock (ADR-0023 O-1);
+where a judging cannot have it - another console holds the folder, the system gives no such lock, or the folder
+could not be opened - the judging goes on in it, and what was found is said in the journal once for the life of the
+console, each finding once, never at every judging. More than one console on one state stays not supported and NOT
+measured; the lock on a folder is held by tests on the rig's Linux alone and NOT measured on any machine of an
+installation, on macOS or on a network file system (O-6). A change of policy reads the customer's row in the
+directory once, before anything is judged or written, on both kinds (M-4, N-2: its cost is one read of the
+directory - 0.35 ms on PostgreSQL is the paper's read of the directory beside a call, (8) - once for a change of
+policy, never for a line sent; a change of policy with its read is NOT measured as a judging, O-6): where the row is
+detached or destroyed (or not served) the change is refused in
 words that the customer's store is not served now - nothing is judged in any place and nothing is kept; on SQLite
 the customer's own folder is found from that row. Before P10.8, on a database server, a change of policy in the
 window after a detach was judged in the installation's folder and kept in the store being let go, through the
@@ -1125,13 +1162,17 @@ asks for a key folder that ties.
   with a file at the store's path (M-1). A file there that the database library could not read is named as not
   read, with the kind of the failure, never as written by another, and is not removed; a file of no table that
   holds anything else of a schema (a view) is not a file of no table and is never removed; what lies at the path
-  is told to be a real file before it is read, and a link is never followed (ADR-0023 N-6). The file is looked at
-  twice, at the run's first check and at the act, and nothing holds it between: two acts at once on one customer
-  at the machine are the administrator's to keep (K-7, N-10). The side files found in its folder are removed and said, and so is a folder
-  of the policy's judging left there (L-1, M-12); one of these that cannot be removed fails the run before its row,
-  named. The customer's folder is then left as it is, and said so (it may be a mount point), or said as not there
-  where it is not. In every run each thing is said as removed only where this run removed it, at its
-  own removal - the store's main file as soon as it is unlinked, a side file that could not be unlinked named apart.
+  is told to be a real file before it is read, and a link is never followed (ADR-0023 N-6). Without `--store-gone`
+  too (O-2): on SQLite what lies at the customer's store path is told a real file before anything reads it, and a
+  link, a folder or anything else there is refused before anything is begun, named and never followed; at the
+  removal itself only a real file is unlinked and said as its store's file, so no destroy says a store's file was
+  removed where what it removed was a link. The file is looked at twice, at the run's first check and at the act,
+  and nothing holds it between: two acts at once on one customer at the machine are the administrator's to keep
+  (K-7, N-10). The side files found in its folder are removed and said, and so is a folder of the policy's judging
+  left there (L-1, M-12); one of these that cannot be removed fails the run before its row, named. The customer's
+  folder is then left as it is, and said so (it may be a mount point), or said as not there where it is not. In
+  every run each thing is said as removed only where this run removed it, at its own removal - the store's main
+  file as soon as it is unlinked, a side file that could not be unlinked named apart.
   Under `--store-gone` a side file found in its folder (a journal, a WAL) is removed as the store's own, said at its
   removal; one that cannot be removed fails the run before its row, named, with the words to run it again with
   `--store-gone`: no row is written destroyed while a file of the store is known to remain (K-6). The store's main
