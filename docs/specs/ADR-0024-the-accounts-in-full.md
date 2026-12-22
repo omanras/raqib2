@@ -177,3 +177,37 @@ letter, no must. Ruled under D-17, the commander's to overrule:
   README's sentence of A-6 says the operators are within it.
 - B-6 (confirmed as built). The builder's q-1 to q-13; the token's id beside its name in the removal's line is
   ruled in (names may repeat over time; neither lets anyone in).
+
+## Amendment C (the Table, 2026-12-22) - P12.2's part reviewed: one must; the fixes are P12.3
+
+P12.2's part of this ADR (B-1 to B-5) was read by a fresh reviewer (docs/review/2026-12-22-P12.2.md): B-2, B-4
+and B-5 whole, B-1 and B-3 in part. The rightful sign-ins it followed were all found still seated. Ruled under
+D-17, the commander's to overrule:
+
+- C-1 (M-2, must). A first sign-in through the provider rests on the account that waits under that person's name
+  at the provider. The session's making reads that again in its write: the account still comes by the provider,
+  is bound to no one, and is kept under that same provider's name; where it is not, the sign-in is refused in
+  the one words and nothing is written. The ending of sessions for claims of no role reads the same. Tested: the
+  account removed and its name made again for another person of the provider, and as a local one, between the
+  finding and the making.
+- C-2 (S-1). After the one write of the binding, the role and the session, nothing can turn that sign-in into a
+  refusal while the account stays bound. The alarm of an administrator's first binding and the record's line are
+  written in that same write. The ending of the browser's earlier session comes after and cannot fail the sign-
+  in: where it cannot be ended (another organisation's store not served), it is said in the journal, naming no
+  customer, and the sign-in stands.
+- C-3 (S-2). The fresh sign-in's road takes the role before from its own write, as the sign-in's road does: no
+  chained line holds a role before that was read outside the write.
+- C-4 (S-3). A code given for an account or an operator removed after the pending session was read is answered
+  in the one words of a refused sign-in, and no line of a wrong code is written for a code that was not judged.
+- C-5 (Q-7, W-4, W-5). No words say that nothing was written where that is not known. The journal's line of a
+  failed account act, the docstrings, and the store's own words for a commit whose outcome is not known say that
+  it is not known and where to look. Where such words reach an API's answer they are left as they are and named
+  in the questions file.
+- C-6 (Q-2; B-1 read exactly). A sign-in refused writes on no account but the person's own, and on that only
+  after its tie is read: claims that give no role end that person's own sessions (ADR-0022 decision 13), as
+  built.
+- C-7 (T-3). Tested: an operator's second factor turned on between its check and its session; that a refusal on
+  the provider's road leaves the browser's earlier session; B-4's words on the removal's act.
+- C-8 (confirmed as built). A first sign-in given no role binds nothing; a code for a pending session that
+  ended, or past its five minutes, answered in the one words; the way read again when the code is given; the
+  fresh sign-in's road reading again; the earlier session ended after the new one is made.

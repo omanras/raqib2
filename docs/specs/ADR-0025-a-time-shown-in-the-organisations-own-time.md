@@ -105,3 +105,30 @@ the commander's to overrule:
   kept form in the source alone; the eleven older tests changed, none weakened.
 - A-8. P12.2 builds A-1 to A-6 with ADR-0024 Amendment B and ADR-0023 Amendment P. Until it lands, a page of
   0.22.0's successors may say one zone and show a time in another: nothing of P12 is called done.
+
+## Amendment B (the Table, 2026-12-22) - P12.2 reviewed REDO; the fixes are P12.3
+
+P12.2 landed as one commit behind the gate green both ways (by the builder's word 2004 tests on SQLite, 2551
+with PostgreSQL) and was read by a fresh reviewer (docs/review/2026-12-22-P12.2.md): A-1 on pages and A-2 found
+whole, and two musts, one of them here. The gate was green with an answer that leaves broken: no test asked it.
+Ruled under D-17, the commander's to overrule:
+
+- B-1 (M-1, must). What leaves is text, as before P12. A report's words made for the reading API - and for any
+  reader that is not a page - are the same bytes as before P12.1; the page's road alone makes the shown form.
+  The API's report asked while the server's timer is late answers as it did, and says that silence is not being
+  judged. Tested: that answer, byte for byte, under two zones; and the comparison of the API's answers under two
+  zones asks every kind of list the API has, each in a state that shows A-1's words where it has them.
+- B-2 (one guard more). No object of the showing way can reach an answer that leaves: a test asks every road
+  that leaves (each kind of the API, each form of the output, a case's export, each report file) in the states
+  of A-3 and holds that each is made of text alone.
+- B-3 (Q-12; decision 4). A value that is not a kept time is shown as today and never marked as a time not read:
+  the Installation page's word for a certificate of the unit's own, in the table and the list of trusts too.
+  Tested in that state.
+- B-4 (Q-17). A time a person typed is given back in its field as it was typed, its offset with it, not in the
+  kept form. Tested; README's list is made whole.
+- B-5 (T-3, W-2, W-3). Tested: A-4 on the provider's own zone and on a zone this server does not know. README
+  names the reading API among what leaves unchanged.
+- B-6 (confirmed as built). The showing way moved to its own module unchanged; A-2 on every road; A-3 to A-6;
+  what an agent said of itself shown as kept words; the journal's line of a zone not read naming the kind of
+  failure alone.
+- B-7. Nothing of P12 is called done until P12.3 lands and is read.

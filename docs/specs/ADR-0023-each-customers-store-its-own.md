@@ -1281,3 +1281,14 @@ the letter, no must. Ruled under D-17, the commander's to overrule:
   gate it opens - and not on a margin of time, holding all they held; each change named in the questions file.
 - P-6 (Q-13; named, stays). A link above the store's path, in the installation's own folders, is outside O-2's
   letter and stays so: those folders are the installation's private ones.
+
+## Amendment Q (the Table, 2026-12-22) - Amendment P's building reviewed, whole; two leavings in P12.3
+
+P-1 to P-5 were read by a fresh reviewer (docs/review/2026-12-22-P12.2.md) and found whole; the two tests of P-5
+hold all they held, on the test's own clock. Ruled under D-17, the commander's to overrule:
+
+- Q-1 (the builder's q-16). The third test that rests on seconds of the real clock (the provider's report with
+  one slow customer) is made to rest on the test's own clock as P-5 rules, holding all it held.
+- Q-2 (the reviewer's Q-18; P-2 made whole). On a destroy on SQLite nothing opens the customer's store by its
+  path without its own look that a real file lies there: the run's begun line and the reading of the accounts'
+  names too. Tested.
