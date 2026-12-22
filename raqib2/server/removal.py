@@ -221,10 +221,12 @@ class Lines:
     """F-4: an act's lines - "begun" in both records before anything changes, then a closing line in both (after a
     destroy, in the installation's alone). H-3 (S-5): begun once its begun lines are asked for - an act that fails
     before them ends 2, after them 1. S-6: a closing line that cannot be written is said on the terminal, with what
-    was changed."""
+    was changed. ADR-0023 Q-2: look, a destroy's own look at what lies at its store's path, before the customer's
+    record is opened by it: StoreError where it is no real file - its line is then in the installation's alone."""
 
-    def __init__(self, s, row, act, who, me, say, owe=False):
+    def __init__(self, s, row, act, who, me, say, owe=False, look=None):
         self.s, self.row, self.act, self.who, self.me, self.say, self.owe = s, row, act, who, me, say, owe
+        self.look = look or (lambda: None)
         self.own_written = []
         self.begun = False
 
@@ -234,6 +236,7 @@ class Lines:
         what, at = words.record_act(self.act, state, self.who, detail), web.now()
         why = None
         try:
+            self.look()
             held = self.s.act_store(self.row)
         except store.StoreError as exc:
             held, why = None, str(exc)
@@ -694,6 +697,9 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                               "that runs writes it at its timer's next pass (%s); or give --console-stopped, your "
                               "word that no console of the installation runs" % (store.detached_at(row["why"]),
                                                                                   store.UNCLOSED_SAID))
+            def look():   # Q-2: before each thing of this run that opens the store by its path, its own look at it
+                if kind == "sqlite":
+                    _told_real(os.path.abspath(store._url(where).database), absent=True)
             if kind == "sqlite":   # N-6 (Q-11), ADR-0023 O-2: with --store-gone or without it, what lies at its store's
                 _real_file_or_none(where, named)   # path is told a real file before anything reads it; a link, a folder
             absent = False                         # or anything else there is refused, named, never followed
@@ -719,6 +725,8 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             if not found:
                 key_path = None
             tied = tie(s, tenant, keys, lost=key_lost, untied=keys_untied) if keys is not None else None
+            if kind == "sqlite":
+                _real_file_or_none(where, named)   # Q-2: what holds it is read next
             try:
                 holds = None if absent else store.customer_holds(where, tenant)   # F-7 (S-1): its store alone
             except store.Busy:
@@ -740,6 +748,7 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                 raise Refusal("--store-gone is given, but its store is found where the directory says (%s): nothing "
                               "was removed" % named)
             if holds and kind == "sqlite":   # H-3 (S-2): its exclusive lock can be had now, or refused
+                _real_file_or_none(where, named)   # Q-2
                 store.store_locked(where, tenant).close()
         except Refusal as exc:
             return _refused(me, say, exc)
@@ -756,7 +765,7 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                     say("%s: %s" % (me, said))
             return REFUSED
         who = who_at_machine()
-        lines = Lines(s, row, "destroy", who, me, say)
+        lines = Lines(s, row, "destroy", who, me, say, look=look)
         lines.both("begun", "to remove %s%s" % (what, "; " + given if given else ""))
         names, not_counted = None, None   # F-9 (Q-5), H-3 (S-8): the sign-in counts under its suffix, by the counts' key
         if keys is None:
@@ -766,6 +775,7 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
         else:
             try:
                 if _counting(s, keys):
+                    look()   # Q-2: its accounts' names are read from it next
                     names = _account_names(s, row)
                 else:
                     not_counted = ("the key folder holds no key of the sign-in counts (a console that ran without "
@@ -956,12 +966,15 @@ def _store_file_removed(where, tenant, removed, left):
     return True
 
 
-def _told_real(main):
+def _told_real(main, absent=False):
     """O-2, P-2: what lies at a store's path told a real file by the system's own word of it, a link never followed;
-    StoreError, named, where it is anything else or not there."""
+    StoreError, named, where it is anything else or not there. absent (Q-2): nothing there is left to what would open
+    it, which makes no file and says so in its own words."""
     try:
         st = os.lstat(main)
     except FileNotFoundError:
+        if absent:
+            return
         raise store.StoreError("its store's file was not there when it was to be removed") from None
     if not stat.S_ISREG(st.st_mode):
         raise store.StoreError("what lies at its store's path is not a real file (%s): not removed, never "

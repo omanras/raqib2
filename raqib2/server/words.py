@@ -4072,8 +4072,15 @@ ACCOUNT_NAME_FORM = "No account's name is empty or longer than 200 bytes; nothin
 ACCOUNT_ACT_FAILED = ("The organisation's store failed at the act, and whether it was done is not known here: the "
                       "accounts' page and the record show whether it was. Look there before asking again; the server's "
                       "journal says the kind of the failure.")   # A-1, B-4: a failure, never said as nothing changed
-LOG_ACCOUNT_ACT_FAILED = ("an account's role or its removal was not taken by the organisation's store (%s): nothing of "
-                          "it was written, and the act was answered in words (ADR-0024 A-1)")
+LOG_ACCOUNT_ACT_FAILED = ("the organisation's store failed at an account's role or its removal (%s): whether it was "
+                          "done is not known here - the accounts' page and the record show whether it was; the act "
+                          "was answered in words that say so (ADR-0024 A-1, C-5)")
+STORE_ACT_NOT_KNOWN = ("The store failed as this act was written, and it is not known whether it was done: this page "
+                       "and the record show whether it was. Look there before asking again.")   # C-5
+LOG_EARLIER_NOT_ENDED = ("a sign-in through the provider stands, but the browser's earlier session could not be ended "
+                         "(%s): the browser holds it no more, and it ends by its own time (ADR-0024 C-2)")
+LOG_COUNTS_NOT_PASSED = ("a sign-in through the provider stands, but what its start and its return counted could not "
+                         "be taken back (%s): each count ends by itself (ADR-0024 C-2)")
 
 
 def record_role_set(name, before, role, ended):

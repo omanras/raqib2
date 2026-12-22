@@ -37,7 +37,7 @@ import unicodedata
 import zoneinfo
 
 from raqib2.server import apart, store, words
-from raqib2.server.shown import Kept, Told
+from raqib2.server.shown import Told, kept
 
 KINDS = ("sight", "alarms", "endpoints", "places", "acts", "cases")   # decision 2: (a) to (f), fixed
 GRAINS = ("day", "week", "month", "period")   # decision 3, D-22: as is customary
@@ -276,15 +276,24 @@ class Sight:
         return got
 
 
-def timer_word(s_passed, high, now):
+def timer_word(s_passed, high, now, page=False):
     """Decision 4 (ADR-0016 A-1): the timer's own word where the span reaches past its last whole pass by more than its
-    allowance, or it never passed; else None. ADR-0025 A-1: on the page its time is in the page's zone; the file holds
-    the words as they were (cleaned() takes their text)."""
+    allowance, or it never passed; else None. Text, its time in the kept form - what a report's file and the reading
+    API's answer hold, as before ADR-0025 (its Amendment B-1); page: the page's road alone asks the shown form."""
     if s_passed is None:
         return words.TIMER_NEVER
     if store.millis(s_passed) < min(high, now) - store.STALE * 1000:
-        return Told(words.timer_old, Kept(s_passed), words.ago((now - store.millis(s_passed)) / 1000.0))
+        return told(page, words.timer_old, s_passed, words.ago((now - store.millis(s_passed)) / 1000.0), times=1)
     return None
+
+
+def told(page, said, *given, times):
+    """ADR-0025 B-1: the words of what is given (said: a function of it; the first times of it kept times, or None) -
+    text, for whoever makes a report, whatever it is sent in; on the page's road alone (page) words that show each time
+    in the page's zone (shown.Told). No object of the showing way is made for what leaves."""
+    if not page:
+        return said(*given)
+    return Told(said, *[kept(g) for g in given[:times]], *given[times:])
 
 
 # --- the tables ----------------------------------------------------------------------------------------------------
@@ -372,10 +381,11 @@ def bounds():
 
 # --- the six reports (decision 2) ----------------------------------------------------------------------------------
 
-def made(s, tenant, kind, span, now, organisation, who, at):
+def made(s, tenant, kind, span, now, organisation, who, at, page=False):
     """The report of one kind over the span, of the tenant's alone: {kind, title, organisation, span, zone, said: fixed
     words it says, sight: over the whole span, timer: the timer's word or None, tables, rows: the rows shown, made: at,
-    by: who}. Refused or Past in words."""
+    by: who}. Refused or Past in words. All of it text and counts, for a file and for the reading API alike; page
+    (ADR-0025 B-1): asked by the page's road alone, a time in the timer's word shown in the page's zone."""
     if kind not in KINDS:
         raise Refused(words.REPORT_KIND_WRONG)
     measured(s, tenant, span)
@@ -442,7 +452,7 @@ def made(s, tenant, kind, span, now, organisation, who, at):
     return {"kind": kind, "title": words.REPORT_KINDS[kind], "organisation": organisation, "span": span.said(),
             "first": span.first.isoformat(), "last": span.last.isoformat(), "grain": span.grain, "zone": span.zone,
             "week": span.week, "said": said, "sight": words.report_sight_said(whole),
-            "timer": timer_word(sight.passed, span.high, now), "tables": tables, "made": at, "by": who,
+            "timer": timer_word(sight.passed, span.high, now, page=page), "tables": tables, "made": at, "by": who,
             "rows": sum(len(t["rows"]) + (1 if t["others"] else 0) for t in tables)}
 
 
@@ -597,10 +607,10 @@ def customer_counts(s, customer, span, now):
         return {"said": words.REPORT_CUSTOMER_UNREAD}
 
 
-def provider_made(s, span, now, who, at, reads=None, daily=None):
+def provider_made(s, span, now, who, at, reads=None, daily=None, page=False):
     """Decision 6: one row for each customer, at most CUSTOMERS_MOST, read one after another through each customer's own
     calls (D-10), counts alone - nothing of a customer's content; the others in one row, not read. {span, zone, week,
-    rows: [{tenant, name, suffix, counts}], others: their number, tables, ...}."""
+    rows: [{tenant, name, suffix, counts}], others: their number, tables, ...}. page: as made()'s (ADR-0025 B-1)."""
     listed, after = [], None
     while len(listed) <= CUSTOMERS_MOST:
         got = s.directory(after=after, limit=store.BATCH)
@@ -638,9 +648,8 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
         customer = entry["tenant"]
         kind, counts = got.get(customer, (None, None))
         if entry.get("state") == store.DETACHED:   # ADR-0023 decision 7: said, never read, never a nought
-            since, let_go = store.detached_at(entry.get("why")), store.let_go_at(entry.get("why"))
-            counts = {"said": Told(words.customer_detached, Kept(since) if since else "-",   # ADR-0025 A-1: shown in
-                                   Kept(let_go) if let_go else None)}   # the page's zone; the file as before
+            counts = {"said": told(page, lambda since, let_go: words.customer_detached(since or "-", let_go),
+                                   store.detached_at(entry.get("why")), store.let_go_at(entry.get("why")), times=2)}
         elif entry.get("state") == store.DESTROYED:
             counts = {"said": words.customer_destroyed(entry.get("why") or "-")}
         elif kind == apart.LATE:   # F-10 (T-1): its line undone where its deadline fell before the line was checked;

@@ -4,7 +4,6 @@ failing at any call is busy and counted toward "not served: unreachable" (C-4) -
 directory across a restart (C-7). On SQLite and on each database RAQIB2_TEST_DATABASES names. None skips."""
 
 import threading
-import time
 
 import pytest
 from starlette.testclient import TestClient
@@ -12,7 +11,7 @@ from starlette.testclient import TestClient
 import server_fixtures as fx
 from raqib2.server import api, apart, store, web, words
 from test_server_web import clock  # noqa: F401 - the console's clock, replaced (a fixture)
-from test_stores_p102 import PASSWORD, admin, key_folder, places_for, sealed_single, sleeping, tenant_of
+from test_stores_p102 import PASSWORD, admin, key_folder, places_for, sealed_single, tenant_of
 
 AT = "2026-12-15T10:00:00.000Z"
 DAY = "2026-12-14"
@@ -40,30 +39,46 @@ def let_go(own):
 
 def test_the_report_s_page_writes_its_day_line_only_where_read_and_no_customer_withholds_it(
         url, clock, capsys, monkeypatch):
+    """ADR-0023 Q-1: the reads' deadline is of the test's own clock, which stands still but where the slow customer's
+    read moves it - once every other customer's read has ended - and that read ends when the test opens its gate:
+    whatever the machine's load, the others are in time and the slow one late. The page answers while it still runs:
+    never waited for."""
     from test_server_provider import provider_installation
-    monkeypatch.setattr(apart, "REPORT_SECONDS", 3)
+    monkeypatch.setattr(apart, "REPORT_SECONDS", 3)   # of the test's clock
     p = provider_installation(url, clock, capsys)
     s, op = p["store"], p["op"]
+    gate, waited, real = threading.Event(), [], store.Store.report_measure
     try:
         alpha = s.tenant_named("Alpha organisation")
         down, busy, slow = (tenant_of(s, n) for n in ("Down organisation", "Busy organisation", "Slow organisation"))
+        others = [t for t in s.provider_tenants() if t != slow]
         s._not_serve(down, "older")
-        own = held_busy(s, busy)
-        sleeping(monkeypatch, "report_measure", slow, 5)
+        own, reads = held_busy(s, busy), fx.own_clock(monkeypatch)
+
+        def measure(self, tenant, *args, **kwargs):
+            if tenant == slow and not waited:
+                waited.append(True)
+                for n, t in enumerate(others, 1):   # each one's read ended, the last with the clock's moving
+                    fx.until(lambda t=t: fx.ended_of(apart.SHARED, "report", t), "the end of another customer's read")
+                reads.moved(3.5)
+                assert gate.wait(fx.HUNG)
+            return real(self, tenant, *args, **kwargs)
+        monkeypatch.setattr(store.Store, "report_measure", measure)
         try:
-            began = time.monotonic()
             shown = op.get("/provider/reports?span=day&on=%s" % DAY)
-            took = time.monotonic() - began
         finally:
             let_go(own)
-        assert shown.status_code == 200 and took < 5, (shown.status_code, took)
+        assert shown.status_code == 200 and waited
+        assert not gate.is_set() and not fx.ended_of(apart.SHARED, "report", slow)   # it runs still: not waited for
         assert "Alpha organisation" in shown.text and words.customer_not_reached(3) in shown.text
         assert words.CUSTOMER_BUSY.split(":")[0] in shown.text and "not served" in shown.text
         assert [r["what"] for r in s.record(alpha, limit=store.BATCH) if r["what"].startswith(words.PROVIDER_READ)]
+        gate.set()   # its read ends past its deadline: no line even then
+        fx.until(lambda: fx.ended_of(apart.SHARED, "report", slow), "the end of the late read")
         for t in (busy, slow):   # no line where nothing was read
-            time.sleep(3) if t == slow else None   # its read ends past its deadline: no line even then
             assert not [r for r in s.record(t, limit=store.BATCH) if r["what"].startswith(words.PROVIDER_READ)]
     finally:
+        gate.set()
         s.close()
 
 

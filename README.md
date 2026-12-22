@@ -482,24 +482,42 @@ leaves the session aimed at and its fresh mark as they were (A-3).
 
 Made stricter again (ADR-0024 Amendment B, P12.2). The reading again of A-6 is an operator's as an account's: an
 operator removed, or removed and its name made again, between the check and the session is refused in the one words
-(B-2); so is a code given for a pending session that ended before it - a password changed, a role changed, an
-account or an operator removed, its five minutes over. The session's making reads again, in the same write, whether
-that way of signing in is still allowed to that account (B-3): by a password, that the account does not come by the
-provider, and while single sign-on is on that it is a break-glass one; by the provider, that single sign-on is on
-with that issuer; and that no second factor was turned on since, which its session would have passed over. When the
-code makes the session whole, its way is read again too. On the provider's road a sign-in refused writes on no
-account (B-1): the first binding and the role of the claims are written in the session's own write, after the tie is
-read again, or not at all; claims that give no role end the account's sessions only where its tie still stands, and
-bind nothing. Where the store itself failed at the change of a role or at a removal - not a refusal - the words say
-so, and that the accounts' page and the record show whether it was done (B-4); a refusal still says that nothing was
-changed.
+(B-2); so is a code given for a pending session that ended before it - a password changed, a role changed, an account
+or an operator removed, its five minutes over. The session's making reads again, in the same write, whether that way
+of signing in is still allowed to that account (B-3): by a password, that the account does not come by the provider,
+and while single sign-on is on that it is a break-glass one; by the provider, that single sign-on is on with that
+issuer; and that no second factor was turned on since, which its session would have passed over. When the code makes
+the session whole, its way is read again too. On the provider's road a sign-in refused writes on no account (B-1): the
+first binding and the role of the claims are written in the session's own write, after what the sign-in rests on is
+read again (a first one's: C-1, below), or not at all; claims that give no role end the account's sessions only where
+its tie still stands, and bind nothing. Where the store itself failed at the change of a role or at a removal - not a
+refusal - the words say so, and that the accounts' page and the record show whether it was done (B-4); a refusal still
+says that nothing was changed.
+
+Made stricter once more (ADR-0024 Amendment C, P12.3). A first sign-in through the provider has no tie yet: it rests
+on the account that waits, kept under that person's name at the provider. The session's making reads that again in its
+write - the account still comes by the provider, is bound to no one and is kept under that same name - and where it is
+not (removed, and its name made again for another person or as a local account) the sign-in is refused in the one
+words and nothing is written; the ending of sessions for claims of no role reads the same (C-1). The binding, the
+role, the session, the alarm of an administrator's first binding and the sign-in's line of the record are one write,
+all or none; what follows it - the browser's earlier session ended, the sign-in's counts taken back - cannot refuse
+it: where a step fails (an earlier session of an organisation whose store is not served) the journal says so, naming
+no customer, and the sign-in stands (C-2). A line of a role changed by the provider's claims holds the role before as
+its own write found it (C-3). A code given for an account or an operator removed since its pending session was read is
+answered in the one words of a refused sign-in: a code that was not judged is no wrong code, and is no line of one
+(C-4). Where the store fails at the commit of a write itself, it is not known whether the write was taken: the store's
+words, the journal's line of a failed change of a role or removal, and the pages' answers to an act say that and where
+to look, never that nothing was changed (C-5); a write refused before its commit still says so, which is true of it. A
+sign-in refused writes on no account but the person's own, and on that only after its tie is read: claims that give no
+role end that person's own sessions (C-6).
 
 Not built, named for the commander (ADR-0024 decision 9): an administrator that sets another account's password (the
 way is to remove the account and make it again, each recorded); a password that must be changed at the first sign-in
 (it needs a column); a history of old passwords; an account switched off and kept (it needs a column). Not measured:
 a real browser, two administrators acting on one account truly at once, a removal while that account's own act is in
 flight, a sign-in racing a password's change or a removal truly at once (A-6 is held by tests that make the change
-between the check and the session), an account of a real identity provider, and these acts on a real server of an
+between the check and the session), a commit whose answer a database truly lost (C-5 is held by tests that make the
+driver's own commit fail, done or not), an account of a real identity provider, and these acts on a real server of an
 installation.
 
 ## Single sign-on by OpenID Connect (ADR-0022, P9.1)
@@ -1184,7 +1202,9 @@ asks for a key folder that ties.
   is told to be a real file before it is read, and a link is never followed (ADR-0023 N-6). Without `--store-gone`
   too (O-2): on SQLite what lies at the customer's store path is told a real file before anything reads it, and a
   link, a folder or anything else there is refused before anything is begun, named and never followed; at the act it
-  is told so again before anything opens it (P-2), and at the removal itself only a real file is unlinked and said
+  is told so again before anything opens it (P-2) - each thing of the run that opens it has a look of its own, the
+  reading of what it holds, its lock's first try, the run's begun line in its own record and the reading of its
+  accounts' names too (Q-2) - and at the removal itself only a real file is unlinked and said
   as its store's file, so no destroy says a store's file was removed where what it removed was a link.
   The file is looked at twice, at the run's first check and at the act,
   and nothing holds it between: two acts at once on one customer at the machine are the administrator's to keep
@@ -1514,27 +1534,33 @@ and says so, never a zone guessed, and the journal says it too: one line for eac
 the console, naming no customer. A kept time that cannot be read is shown as it is kept, marked. On a day the clocks
 change the offset tells two instants an hour apart.
 
-Words made at the page with a time in them, each such time in the page's zone (ADR-0025 A-1): the server's timer
-late (Fleet, Findings, the timeline, a report on its page); an installation's finding at a page's head; how far back
-a search at its bound read; a silence, a reading refused until an hour's end, a zone or a token set; a collection's
-words of what was not given (a silence inside its span, the lines seen around an empty one, the file's first line);
-a reading token's last hour; a certificate refused on the Installation page; the row of a customer detached on the
-provider's report and on its page of customers. A file that leaves holds the same words as before, their times in
-UTC: a report's file, a case's export. Kept words are never rewritten: a record's entry, a finding's detail, what an
-agent said of itself (why it is blind) and an engine's own line are shown as they were written, a time inside them
-standing in UTC with its Z, and the page's line says so. Not in a zone: a report's days, weeks and months, which are
-the zone's own already (cut by it), the day a customer was destroyed, and the example of a form.
+Words made at the page with a time in them, each such time in the page's zone (ADR-0025 A-1): the server's timer late
+(Fleet, Findings, the timeline, a report on its page); an installation's finding at a page's head; how far back a
+search at its bound read; a silence, a reading refused until an hour's end, a zone or a token set; a collection's
+words of what was not given (a silence inside its span, the lines seen around an empty one, the file's first line); a
+reading token's last hour; a certificate refused on the Installation page; the row of a customer detached on the
+provider's report and on its page of customers. The page's road alone makes the shown form (B-1): what leaves holds
+the same words as before, their times in UTC - a report's file, a case's export, an output's lines and the reading
+API's answers, a report's words in them too (that the server's timer is late, and silence not being judged). A value
+kept where a time stands that is no time - the word of a certificate of the unit's own, on the Installation page - is
+shown as it is, and is never marked as a time not read (B-3). Kept words are never rewritten: a record's entry, a
+finding's detail, what an agent said of itself (why it is blind) and an engine's own line are shown as they were
+written, a time inside them standing in UTC with its Z, and the page's line says so. Not in a zone: a report's days,
+weeks and months, which are the zone's own already (cut by it), the day a customer was destroyed, the example of a
+form, and a span as a person typed it, given back in its field.
 
 A time typed in a form (the timeline's and the search's span, a collection's span) is read as before, in UTC
 (2026-11-28T10:00:00.000Z), or with its own offset (2026-11-28T14:00:00+04:00), turned to the instant it names; a time
 with no zone and no Z is refused, never read as the organisation's. The form's words show both, the organisation's
-present offset as the example. The reading API takes the one UTC form alone, as before.
+present offset as the example. A span typed on the timeline or the search is given back in its field as it was typed,
+its offset with it (B-4), and stands so outside the page's zone; one refused is not said back. The reading API takes
+the one UTC form alone, as before.
 
 What never changes with a zone: every time kept, chained, sent, exported or logged - the store's rows, the record's
-lines and digests, an output's lines in each form, the API's answers, a case's export and its manifest, a report's
-file, the journal - each in UTC in its kept form; no table and no column were added for it. Not built (ADR-0025
-decision 10): a zone of each person's own, the browser's zone, times in an endpoint's own zone, a twelve-hour clock or
-a date in another order.
+lines and digests, an output's lines in each form, the reading API's answers, a case's export and its manifest, a
+report's file, the journal - each in UTC in its kept form; no table and no column were added for it. Not built
+(ADR-0025 decision 10): a zone of each person's own, the browser's zone, times in an endpoint's own zone, a
+twelve-hour clock or a date in another order.
 
 The provider's report (/provider/reports, the operators' alone) has one row for each customer, counts alone - endpoints
 enrolled, alarms kept by level, endpoints silent and their silent minutes, the server's blind minutes, gaps and breaks,

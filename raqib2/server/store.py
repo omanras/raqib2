@@ -62,7 +62,8 @@ A-1 (one writer of a tenant at a time): every write of one tenant is made in one
 statement writes that tenant's own row, changing nothing (_lock): a row lock on every product, and on SQLite
 the write lock itself, which lets one writer in at a time. What a write reads - a line's number, its run's head
 - is read after it, inside the transaction. A write the database did not take now ends as Conflict: nothing was
-written, ask again; the word "twice" is said of a held line alone.
+written, ask again - or, where it failed at the commit itself, not known, and where to look (ADR-0024 C-5); the word
+"twice" is said of a held line alone.
 
 A-2 (a database the store cannot use): whatever fails at the first connection is said in the store's words - the
 kind, and what failed - and the store asks a product that can say its encoding which it is, refusing any but
@@ -1388,7 +1389,10 @@ SPLIT_OWN = OWN + ("operator_codes", "first_run")
 
 
 class StoreError(Exception):
-    """A refusal or a failure of the store, in words that hold no value of another tenant."""
+    """A refusal or a failure of the store, in words that hold no value of another tenant. unsure (ADR-0024 C-5): the
+    database failed at a write's commit itself, so that it is not known whether the write was taken; else nothing of
+    it was written."""
+    unsure = False
 
 
 class Unknown(StoreError):
@@ -1397,7 +1401,8 @@ class Unknown(StoreError):
 
 class Conflict(StoreError):
     """A write the database did not take now (another wrote at the same moment, or it was busy): nothing of it was
-    written; ask again (A-1)."""
+    written; ask again (A-1) - unless it failed at the commit itself (unsure, ADR-0024 C-5): then it is not known
+    whether it was taken, and its words say so and where to look."""
 
 
 class Refused(StoreError):
@@ -3265,7 +3270,9 @@ def _guarded(method):
 
 
 def _written(method):
-    """A-1: a write - a key or a lock the database refused now is a Conflict (nothing written: ask again)."""
+    """A-1: a write - a key or a lock the database refused now is a Conflict (nothing written: ask again). ADR-0024
+    C-5: a failure at the commit itself - the answer of it lost, perhaps - is of the same kind, its words and its mark
+    (unsure) that it is not known whether the write was taken; a key refused at a commit is known: nothing written."""
     @functools.wraps(method)
     def written(self, *args, **kwargs):
         try:
@@ -3275,12 +3282,46 @@ def _written(method):
         except PoolTimeout:   # ADR-0023 decision 5: no connection of its store came within its wait
             raise Busy(BUSY_SAID) from None
         except (IntegrityError, OperationalError) as exc:
+            if _at_commit(exc) and not isinstance(exc, IntegrityError):
+                raise _not_known(Conflict, exc) from None
             raise Conflict("the database did not take the write now (%s): another wrote at the same moment, or it "
                            "was busy; nothing of it was written - ask again" % type(exc).__name__) from None
         except SQLAlchemyError as exc:
+            if _at_commit(exc):
+                raise _not_known(StoreError, exc) from None
             raise StoreError("the database failed (%s)" % type(exc).__name__) from None
     written.writes = True
     return written
+
+
+@contextlib.contextmanager
+def _transaction(engine):
+    """A write's transaction, as engine.begin() gives it - a failure at its commit itself marked (_at_commit)."""
+    begun = engine.begin()
+    c = begun.__enter__()
+    try:
+        yield c
+    except BaseException as exc:
+        if not begun.__exit__(type(exc), exc, exc.__traceback__):
+            raise
+    else:
+        try:
+            begun.__exit__(None, None, None)
+        except SQLAlchemyError as exc:
+            exc.raqib2_at_commit = True
+            raise
+
+
+def _at_commit(exc):
+    return getattr(exc, "raqib2_at_commit", False)
+
+
+def _not_known(kind, exc):
+    """ADR-0024 C-5: the failure of a commit, of the kind it always had, in words that say what is known of it."""
+    said = kind("the database failed at the commit of a write (%s): it is not known whether the write was taken - look "
+                "at the record, or at what the write changes, before asking again" % type(exc).__name__)
+    said.unsure = True
+    return said
 
 
 def _paged(table, where, after, before, newest, limit):
@@ -3331,7 +3372,7 @@ class Store:
         self._engine.dispose()
 
     def _write(self):
-        return self._engine.begin()
+        return _transaction(self._engine)
 
     def _read(self):
         return self._engine.connect()
@@ -7806,7 +7847,7 @@ class Store:
 
     @_written
     def session_add(self, tenant, digest, account, form, at, used_since, made_since, pending=False, checked=None,
-                    subject=None, bind=None, role=None):
+                    subject=None, bind=None, role=None, line=None):
         """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
         the value every request of it that changes anything carries (form); made and used at the time given. In
         the same step the account's ended sessions - used before used_since or made before made_since - are swept,
@@ -7816,10 +7857,15 @@ class Store:
         longer stands (the password changed; the account removed and its name made again; its tie to that provider
         not the one), Unknown, and nothing is written. Amendment B: with either, whether that way of signing in is still
         allowed to the account is read again too (B-3: _way_still); and what the provider's sign-in writes on the
-        account is written here, after the tie is read, or not at all (B-1) - bind, the entry of its first binding: the
-        tie made now, NotBound where it is bound already or the subject is another's; role, (the role of its claims,
-        (who, what(the role before))): its role set with that entry where it changes, BreakGlass as ADR-0022 decision
-        11 rules. Returns, with either, {sso: whether single sign-on is on, role: the account's role before}."""
+        account is written here, after what it rests on is read, or not at all (B-1) - bind, a first sign-in's, which
+        has no tie yet: (the entry of its binding, the provider's name the account waits under, the words of an
+        alarm); Amendment C-1: that it still waits, kept under that name, is read again first (_waits), Unknown where
+        it does not; then the tie made now, NotBound where it is bound already or the subject is another's. role, (the
+        role of its claims, (who, what(the role before))): its role set with that entry where it changes, BreakGlass
+        as ADR-0022 decision 11 rules. Amendment C-2: the alarm of a first binding of an account that was an
+        administrator's, and line, the entry of the sign-in itself, are of this same write, so that a sign-in stands
+        whole or is not there. Returns, with checked or subject, {sso: whether single sign-on is on, role: the
+        account's role before}."""
         _tenant(tenant), _hex(digest, "digest"), _text(account, NAME, "account"), _text(form, WORD, "form")
         _time(at, "at"), _time(used_since, "used_since"), _time(made_since, "made_since")
         if checked is not None:
@@ -7827,8 +7873,11 @@ class Store:
         if subject is not None:
             iss, sub = subject
             _text(iss, REASON, "iss"), _text(sub, SUB_MOST, "sub")
-        elif bind is not None or role is not None:
-            raise StoreError("bind, role: a sign-in's through the provider, of its subject alone")
+        elif bind is not None or role is not None or line is not None:
+            raise StoreError("bind, role, line: a sign-in's through the provider, of its subject alone")
+        if bind is not None:
+            bound, named, alarm = bind
+            _text(named, NAME, "named"), _text(alarm, REASON, "alarm")
         if role is not None and role[0] not in ROLES:
             raise StoreError("role: one of %s" % ", ".join(ROLES))
         akey, got = name_key(account), None
@@ -7841,18 +7890,24 @@ class Store:
                 raise Unknown("no account of that name in this tenant")
             if checked is not None and not hmac.compare_digest(str(held.digest), checked):
                 raise Unknown("what the sign-in rested on no longer stands: its password changed since it was checked")
-            if subject is not None and bind is None:
+            if bind is not None:
+                self._waits(c, tenant, akey, named)
+            elif subject is not None:
                 self._tied(c, tenant, akey, subject)
             if checked is not None or subject is not None:
                 got = {"sso": self._way_still(c, tenant, account, pending, iss=iss if subject is not None else None),
                        "role": held.role}
             if bind is not None:
                 self._bound_now(c, tenant, akey, iss, sub, at)
-                self._record_entry(c, tenant, *_entry(bind), at)
+                self._record_entry(c, tenant, *_entry(bound), at)
             if role is not None and role[0] != held.role:
                 self._role_put(c, tenant, akey, role[0])
                 self._break_glass_held(c, tenant)
                 self._record_entry(c, tenant, *_entry((role[1][0], role[1][1](held.role))), at)
+            if bind is not None and held.role == "administrator":   # ADR-0022 A-8: an administrator's first binding
+                self._finding(c, tenant, SSO_BOUND, None, at, detail=alarm, alarm=1)
+            if line is not None:
+                self._record_entry(c, tenant, *_entry(line), at)
             c.execute(delete(SESSIONS).where(mine, or_(SESSIONS.c.used < used_since, SESSIONS.c.made < made_since)))
             c.execute(insert(SESSIONS).values(tenant=tenant, digest=digest, account_key=akey, account=account,
                                               form=form, made=at, used=at, pending=1 if pending else 0))
@@ -7863,14 +7918,25 @@ class Store:
         return got
 
     @staticmethod
-    def _tied(c, tenant, akey, subject, first=False):
+    def _tied(c, tenant, akey, subject):
         """ADR-0024 A-6, B-1: the account's tie to that subject of the provider read again in an act's own write -
-        Unknown where it does not stand. first: a first sign-in's, whose account comes by the provider and is bound to
-        no subject yet."""
+        Unknown where it does not stand."""
         tie = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
             ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
-        if tie is None or tie.way != "provider" or tie.subject_key != (None if first else subject_of(*subject)):
+        if tie is None or tie.way != "provider" or tie.subject_key != subject_of(*subject):
             raise Unknown("what the sign-in rested on no longer stands: its tie to that provider")
+
+    @staticmethod
+    def _waits(c, tenant, akey, named):
+        """ADR-0024 C-1: what a first sign-in rests on, which has no tie yet, read again in its act's own write - the
+        account still comes by the provider and is kept under that provider's name; Unknown where it is not: removed and
+        its name made again, for another person of the provider or as a local one. Returns whether it is bound to no
+        one still (bound to one by another first sign-in at once is told apart: NotBound, in _bound_now)."""
+        held = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.provider_key, ACCOUNT_WAYS.c.subject_key).where(
+            ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
+        if held is None or held.way != "provider" or held.provider_key != digest_of(named):
+            raise Unknown("what the sign-in rested on no longer stands: no account waits under that provider's name")
+        return held.subject_key is None
 
     def _way_still(self, c, tenant, account, pending, iss=None):
         """ADR-0024 B-3 (Q-32), in the write that makes a session, or makes it whole (its code given), under the
@@ -8316,11 +8382,11 @@ class Store:
         and entry's
         line, entry being (who, what(the role before, the sessions ended)). Amendment B-1 - subject, the (iss, sub) a
         fresh sign-in's claims are of: the account's tie to it read again here before anything is written; Unknown where
-        it does not stand."""
+        it does not stand; C-3: entry then (who, what(the role before)), the role this write found."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
         if role not in ROLES:
             raise StoreError("role: one of %s" % ", ".join(ROLES))
-        who, what = _entry_said(entry) if by_hand else _entry(entry)
+        who, what = _entry_said(entry) if by_hand or subject is not None else _entry(entry)
         akey = name_key(name)
         with self._write() as c:
             self._lock(c, tenant)
@@ -8341,6 +8407,8 @@ class Store:
             self._break_glass_held(c, tenant)
             if by_hand:
                 what = what(held.role, self._sessions_gone(c, tenant, akey))
+            elif subject is not None:
+                what = what(held.role)
             self._record_entry(c, tenant, who, what, at)
             return held.role
 
@@ -8514,10 +8582,11 @@ class Store:
                   .values(iss=iss, sub=sub, subject_key=subject_of(iss, sub), bound=at))
 
     @_written
-    def sessions_end(self, tenant, name, at=None, entry=None, subject=None, first=False):
+    def sessions_end(self, tenant, name, at=None, entry=None, subject=None, first=None):
         """Decisions 13, 14: every session of the tenant's account ended at once - with entry in the record where one
         is given. Returns how many ended. ADR-0024 B-1 - subject, the (iss, sub) whose claims give no role: the
-        account's tie to it read again here first (first: the account not bound yet), Unknown where it does not stand
+        account's tie to it read again here first; C-1 - first, a first sign-in's, which has no tie yet: the provider's
+        name the account waits under, read again so (_waits), bound to no one still; Unknown where it does not stand
         and nothing written."""
         _tenant(tenant), _text(name, NAME, "name")
         if entry is not None:
@@ -8525,8 +8594,11 @@ class Store:
             who, what = _entry(entry)
         with self._write() as c:
             self._lock(c, tenant)
-            if subject is not None:
-                self._tied(c, tenant, name_key(name), subject, first=first)
+            if first is not None:
+                if not self._waits(c, tenant, name_key(name), first):
+                    raise Unknown("what the sign-in rested on no longer stands: its account is bound now")
+            elif subject is not None:
+                self._tied(c, tenant, name_key(name), subject)
             ended = c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant,
                                                      SESSIONS.c.account_key == name_key(name))).rowcount
             c.execute(delete(SSO_FRESH).where(SSO_FRESH.c.tenant == tenant, SSO_FRESH.c.session.not_in(
@@ -8991,7 +9063,7 @@ class CustomerStore(Store):
             raise Unknown("no such tenant")
         if self._read_only:
             raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
-        return self._bounded(self._engine.begin)
+        return self._bounded(lambda: _transaction(self._engine))
 
     def _read(self):
         return self._bounded(self._engine.connect)
@@ -9070,7 +9142,7 @@ class Directory(Store):
     def _write(self):
         if self._read_only:
             raise StoreError("this store was opened to be read (a copy's source): it writes nothing")
-        return self._engine.begin()
+        return _transaction(self._engine)
 
     @staticmethod
     def _lock_installation(c):

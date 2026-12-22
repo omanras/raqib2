@@ -4,7 +4,9 @@ being made (shown_in), and the words of words.py that hold a kept time (Told, ea
 Apart from web.py (Amendment A, A-1), so that what makes words for a page and for what leaves alike - a report, a
 certificate's refusal - gives them once: on a page each time in them is shown in the page's zone, its kept form beside
 it; as text (str) - a report's file, a command's answer, a log, the record - they are the words as they were, the kept
-form in them, byte for byte (decisions 1 and 8). Nothing here reads a clock, a store or a request."""
+form in them, byte for byte (decisions 1 and 8). Amendment B-1: a report is made of text, for its file and for the
+reading API alike, and the page's road alone asks these words of it (report.told): no object of this module reaches an
+answer that leaves. Nothing here reads a clock, a store or a request."""
 
 import contextlib
 import contextvars

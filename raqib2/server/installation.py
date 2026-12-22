@@ -742,8 +742,11 @@ def fingerprints(pem):
 
 
 def entry_shown(handed):
-    """A-2: what the page shows of a trust handed - its way, since when, and its certificates' fingerprints."""
-    return {"way": handed["way"], "since": handed["since"], "marks": [f[:16] for f in fingerprints(handed["pem"])]}
+    """A-2: what the page shows of a trust handed - its way, since when, and its certificates' fingerprints. ADR-0025
+    B-3: since None where what is kept is no time but the word of the unit's own certificate (words.HANDED_UNIT, which
+    the page then says as it is): never marked as a time not read."""
+    since = handed["since"] if handed["since"] != words.HANDED_UNIT else None
+    return {"way": handed["way"], "since": since, "marks": [f[:16] for f in fingerprints(handed["pem"])]}
 
 
 def subject_of(name):
