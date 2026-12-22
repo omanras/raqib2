@@ -1292,3 +1292,14 @@ hold all they held, on the test's own clock. Ruled under D-17, the commander's t
 - Q-2 (the reviewer's Q-18; P-2 made whole). On a destroy on SQLite nothing opens the customer's store by its
   path without its own look that a real file lies there: the run's begun line and the reading of the accounts'
   names too. Tested.
+
+## Amendment R (the Table, 2026-12-22) - Amendment Q's building reviewed, whole; two leavings in P12.4
+
+Q-1 and Q-2 were read by a fresh reviewer (docs/review/2026-12-22-P12.3.md) and found whole. Ruled under D-17,
+the commander's to overrule:
+
+- R-1 (S-5). A look at the store's path that fails otherwise than "not there" is a refusal of the run, said in
+  words, never a traceback; where the run's begun line was written, its closing line is written. Tested.
+- R-2 (T-6, W-3). The test of the provider's report with one slow customer rests on the order the directory
+  gives its customers: said in the test, or made not to rest on it. README's two sentences on the looks of a
+  destroy are made one.

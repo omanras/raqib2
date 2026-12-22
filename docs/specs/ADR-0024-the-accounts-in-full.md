@@ -211,3 +211,38 @@ D-17, the commander's to overrule:
 - C-8 (confirmed as built). A first sign-in given no role binds nothing; a code for a pending session that
   ended, or past its five minutes, answered in the one words; the way read again when the code is given; the
   fresh sign-in's road reading again; the earlier session ended after the new one is made.
+
+## Amendment D (the Table, 2026-12-22) - P12.3's part reviewed NEXT; its leavings are P12.4
+
+P12.3's part of this ADR (C-1 to C-7) was read by a fresh reviewer (docs/review/2026-12-22-P12.3.md): C-1 found
+whole, every rightful way of signing in followed and found unchanged in effect; no must. What is left is of one
+kind: words, lines and alarms where a write's answer is lost or a later write fails. Ruled under D-17, the
+commander's to overrule:
+
+- D-1 (S-1). The first run. The first administrator's making and the closing of the one-time code are one write.
+  Where that write's answer is lost, the page says that it is not known whether the administrator was made and
+  that signing in shows it; never that the code is not this installation's.
+- D-2 (S-2, W-4). The Installation page's acts are done first and their line is written after. Where the line's
+  own write is not known to be taken, the words are again what is true there: the act may have been done, the
+  page shows what is in force now, and the record may hold no line of it.
+- D-3 (S-3). At the machine. Where the commit of a detach or an attach was not answered, the failed line of both
+  records and the terminal say that it is not known whether the row changed and how to see it; never that
+  nothing else was changed. No line already written is touched.
+- D-4 (S-4, W-1). A console that holds no key for the second factor judges no code: no line of a wrong code is
+  written for it. It is said in the journal, once for the life of the console.
+- D-5 (Q-7). Where the one write of a sign-in through the provider is not answered, the refusal is said in the
+  journal by the kind of the failure, naming no customer. README says what may then stand: an account bound and
+  a record's line of a sign-in for which the browser was given no session; the next sign-in finds it.
+- D-6 (Q-8). The password's road as C-2 rules the provider's: the sign-in's line, and a break-glass sign-in's
+  line and alarm, are written in the session's own write. No alarm is lost by a later write that fails.
+- D-7 (Q-9). The alarm of an administrator's first binding is raised also where the claims of that same write
+  make the account an administrator.
+- D-8 (Q-12). On the fresh sign-in's road a failure of the store is said as the store's failure - as not known
+  where the commit was not answered - and never answered or chained as "no role".
+- D-9 (Q-13). Where the confirming of a second factor is not answered, the words say that it may be on, that its
+  spare codes were not shown, and the way out (it is turned off and on again, or an administrator resets it).
+- D-10 (named, stays). A code refused once to its rightful person where the factor changed between its judging
+  and its taking: left as built.
+- D-11 (tests). Each of D-1 to D-9 with a test that fails without it; the provider's sign-in with its commit
+  lost; the order of the lines where the browser's earlier session is an operator's entered in that
+  organisation. The walk that holds C-5 says in its own words what it cannot see.

@@ -132,3 +132,21 @@ Ruled under D-17, the commander's to overrule:
   what an agent said of itself shown as kept words; the journal's line of a zone not read naming the kind of
   failure alone.
 - B-7. Nothing of P12 is called done until P12.3 lands and is read.
+
+## Amendment C (the Table, 2026-12-22) - P12.3 reviewed NEXT; P12's rulings are built
+
+P12.3 landed as one commit behind the gate green both ways (by the builder's word 2066 tests on SQLite, 2662
+with PostgreSQL; one earlier run red by the builder's own way of starting it, kept and said) and was read by a
+fresh reviewer (docs/review/2026-12-22-P12.3.md): no must; both musts of the review before found closed. Ruled
+under D-17, the commander's to overrule:
+
+- C-1 (where P12 stands). Built and read: decisions 1 to 10, Amendment A and Amendment B. Every time a page
+  shows is in the page's zone with its offset; the provider's own pages are in the provider's time; what leaves
+  is the bytes it was before P12 - by the tests, and by the builder's comparison outside the tree of sixty API
+  answers and twelve report files with the code before P12.1, which is its word alone. Three tasks and two
+  verdicts of REDO it took: the first for words made in code that the walk of the templates could not see, the
+  second for an answer that leaves which no test asked.
+- C-2 (T-1). The guard of B-2 hears every making of an object of the showing way, the one made directly too, or
+  its own words say what it does hear.
+- C-3 (NOT measured, as it stands). A real browser, and the page's line and marks under the console's style; a
+  server whose list of zones is older or newer than the rig's; what the read of the zone costs a page.
