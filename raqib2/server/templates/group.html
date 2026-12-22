@@ -11,7 +11,7 @@
 <dt>{{ w.GROUP_ENDPOINTS }}</dt><dd>{{ group.endpoints }}</dd>
 <dt>{{ w.GROUP_POLICY }}</dt><dd class="mono">{{ group.word }}</dd>
 {% if in_force %}
-<dt>{{ w.GROUP_POLICY_MADE }}</dt><dd class="time">{{ in_force.made }}</dd>
+<dt>{{ w.GROUP_POLICY_MADE }}</dt><dd class="time">{{ in_force.made|when }}</dd>
 <dt>{{ w.MAKER }}</dt><dd>{{ in_force.maker }}</dd>
 <dt>{{ w.REASON }}</dt><dd>{{ in_force.reason or "" }}</dd>
 {% endif %}
@@ -44,7 +44,7 @@
 <table class="accounts members">
 <thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th></tr></thead>
 <tbody>
-{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at or "" }}</td><td>{{ policy_state(m, w) }}</td><td>{{ places_cell(m.places, w) }}</td></tr>{% endfor %}
+{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at|when("") }}</td><td>{{ policy_state(m, w) }}</td><td>{{ places_cell(m.places, w) }}</td></tr>{% endfor %}
 </tbody>
 </table>
 {% else %}
@@ -102,7 +102,7 @@
 <table class="accounts history">
 <thead><tr><th scope="col">{{ w.POLICY_WORD }}</th><th scope="col">{{ w.GROUP_POLICY_MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.POLICY_KIND }}</th><th scope="col">{{ w.POLICY_FROM }}</th><th scope="col">{{ w.REASON }}</th></tr></thead>
 <tbody>
-{% for p in history %}<tr><td class="mono">{{ p.word }}</td><td class="time">{{ p.made }}</td><td>{{ p.maker }}</td><td>{{ w.POLICY_KINDS[p.kind] }}</td><td class="mono">{{ p.from_word or "" }}</td><td>{{ p.reason or "" }}</td></tr>{% endfor %}
+{% for p in history %}<tr><td class="mono">{{ p.word }}</td><td class="time">{{ p.made|when }}</td><td>{{ p.maker }}</td><td>{{ w.POLICY_KINDS[p.kind] }}</td><td class="mono">{{ p.from_word or "" }}</td><td>{{ p.reason or "" }}</td></tr>{% endfor %}
 </tbody>
 </table>
 {% else %}

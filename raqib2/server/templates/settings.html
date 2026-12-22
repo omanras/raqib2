@@ -14,7 +14,7 @@
 <dt>{{ w.SETTINGS_GROUPS }}</dt><dd>{{ groups }}</dd>
 </dl>
 <h2>{{ w.SETTINGS_TIME }}</h2>
-<p class="aside">{{ w.SETTINGS_TIME_NOW }}: {{ w.time_said(time.zone, time.week, time.at, time.by) }} {{ w.REPORT_OTHER_PAGES }}</p>
+<p class="aside">{{ w.SETTINGS_TIME_NOW }}: {{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }} {{ w.REPORT_OTHER_PAGES }}</p>
 {% if may_time %}
 <form method="post" action="/settings" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -33,16 +33,16 @@
 {% if sso %}
 <dt>{{ w.SSO_ISSUER }}</dt><dd><code>{{ sso.issuer }}</code></dd>
 <dt>{{ w.SSO_CLIENT }}</dt><dd><code>{{ sso.client_id }}</code></dd>
-<dt>{{ w.SSO_SECRET_AT }}</dt><dd class="mono">{{ sso.secret_at }}</dd>
+<dt>{{ w.SSO_SECRET_AT }}</dt><dd class="mono">{{ sso.secret_at|when }}</dd>
 <dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso.authorization }}</code></dd>
 <dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso.token }}</code></dd>
 <dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso.keys }}</code></dd>
 <dt>{{ w.SSO_CLAIMS }}</dt><dd>{{ w.sso_claims(sso.name_claim, sso.group_claim, sso.scopes) }}</dd>
 <dt>{{ w.SSO_ROLES }}</dt><dd>{% if sso.roles %}{% for value, role in sso.roles %}<span class="role">{{ w.ROLES[role] }}</span> <code>{{ value }}</code>{% if not loop.last %}; {% endif %}{% endfor %}{% else %}{{ w.SSO_ROLES_NONE }}{% endif %}</dd>
-<dt>{{ w.SSO_CONFIRMED }}</dt><dd class="mono">{{ sso.confirmed or w.SSO_NOT_CONFIRMED }}</dd>
+<dt>{{ w.SSO_CONFIRMED }}</dt><dd class="mono">{{ sso.confirmed|when(w.SSO_NOT_CONFIRMED) }}</dd>
 {% if sso.differs %}<dt>{{ w.SSO_DIFFERS }}</dt><dd class="notice alarm">{{ sso.differs }}</dd>{% endif %}
 <dt>{{ w.SSO_BREAK_GLASS }}</dt><dd>{{ sso.break_glass }}</dd>
-<dt>{{ w.SSO_CHECKED }}</dt><dd>{% if sso.checked %}<span class="mono">{{ sso.checked }}</span> {{ sso.check_word }}{% else %}{{ w.SSO_CHECK_NONE }}{% endif %}</dd>
+<dt>{{ w.SSO_CHECKED }}</dt><dd>{% if sso.checked %}<span class="mono">{{ sso.checked|when }}</span> {{ sso.check_word }}{% else %}{{ w.SSO_CHECK_NONE }}{% endif %}</dd>
 {% endif %}
 </dl>
 {% if sso_why %}<p class="notice alarm" role="status">{{ sso_why }}</p>{% endif %}
@@ -109,7 +109,7 @@
 <table class="accounts read-tokens">
 <thead><tr>{% for c in w.READ_COLUMNS %}<th scope="col">{{ c }}</th>{% endfor %}<th scope="col"></th></tr></thead>
 <tbody>
-{% for r in read_tokens %}<tr><td>{{ r.name }}</td><td class="mono">{{ r.id }}</td><td>{{ r.maker }}</td><td class="mono">{{ r.made }}</td><td class="mono">{{ r.ends }}</td><td>{{ r.kinds|join(", ") }}</td><td>{{ r.quiet }}</td><td class="mono">{{ r.used }}{% if r.unused %} - {{ r.unused }}{% endif %}</td><td>{{ r.hour }}</td><td>{{ r.failures }}</td><td><span class="state {{ 'active' if r.state == 'live' else 'silent' }}">{{ w.READ_STATES[r.state] }}</span>{% if r.ended %} <span class="mono">{{ r.ended }}</span>{% if r.ender %} {{ r.ender }}{% endif %}{% endif %}</td>
+{% for r in read_tokens %}<tr><td>{{ r.name }}</td><td class="mono">{{ r.id }}</td><td>{{ r.maker }}</td><td class="mono">{{ r.made|when }}</td><td class="mono">{{ r.ends|when }}</td><td>{{ r.kinds|join(", ") }}</td><td>{{ r.quiet }}</td><td class="mono">{{ r.used|when(w.READ_NEVER_USED) }}{% if r.unused %} - {{ r.unused }}{% endif %}</td><td>{{ r.hour }}</td><td>{{ r.failures }}</td><td><span class="state {{ 'active' if r.state == 'live' else 'silent' }}">{{ w.READ_STATES[r.state] }}</span>{% if r.ended %} <span class="mono">{{ r.ended|when }}</span>{% if r.ender %} {{ r.ender }}{% endif %}{% endif %}</td>
 <td>{% if may_end and r.state in ("live", "past") %}<form method="post" action="/settings"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="read_end"><input type="hidden" name="token" value="{{ r.id }}"><button type="submit">{{ w.READ_FORM_END }}</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody>
 </table>

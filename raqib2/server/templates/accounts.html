@@ -6,7 +6,7 @@
 <thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.ACCOUNT_WAY }}</th>{% if may %}<th scope="col"></th>{% endif %}</tr></thead>
 <tbody>
 {% for r in rows %}
-<tr><td>{{ r.name }}</td><td><span class="role">{{ w.ROLES[r.role] }}</span></td><td class="time">{{ r.made }}</td><td>{{ r.maker }}</td><td>{{ w.way_said(r.way, r.provider_name, r.bound) }}</td>{% if may %}<td><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
+<tr><td>{{ r.name }}</td><td><span class="role">{{ w.ROLES[r.role] }}</span></td><td class="time">{{ r.made|when }}</td><td>{{ r.maker }}</td><td>{{ w.way_said(r.way, r.provider_name, r.bound) }}</td>{% if may %}<td><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
 {% endfor %}
 </tbody>
 </table>

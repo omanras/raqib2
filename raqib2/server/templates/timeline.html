@@ -26,19 +26,19 @@
 {% for r in rows %}
 {% if r.source == "line" %}
 <tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
-<td class="time">{{ r.at }}</td>
+<td class="time">{{ r.at|when }}</td>
 <td><span class="num">{{ w.SEQ }} {{ r.seq }}</span> {{ r.kind }}{% if r.alarm %} <span class="state state-alarm">{{ w.STATES["alarm"] }}</span>{% endif %}{% if r.broken %} <span class="state state-break">{{ w.STATES["break"] }}</span> <span class="why">{{ r.why }}</span>{% endif %}{% if r.jump %} <span class="state state-jump">{{ w.STATES["jump"] }}</span> <span class="why">{{ r.jump }}</span>{% endif %}</td>
 {{ five(r, w) }}
 <td class="text">{{ r.summary }}{% if r.line %}<div class="raw"><span class="label">{{ w.LINE }}</span> <code>{{ r.line }}</code></div>{% endif %}</td>
 </tr>
 {% elif r.source == "silence" %}
-<tr class="row-silent"><td class="time">{{ r.at }}</td><td><span class="state state-silent">{{ w.STATES["silent"] }}</span></td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ r.said }}</td></tr>
+<tr class="row-silent"><td class="time">{{ r.at|when }}</td><td><span class="state state-silent">{{ w.STATES["silent"] }}</span></td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ r.said }}</td></tr>
 {% elif r.source == "absence" %}
-<tr class="row-alarm"><td class="time">{{ r.at }}</td><td><span class="state state-absent">{{ w.STATES["absent"] }}</span> {{ r.kind }}</td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ w.ABSENCE_SAID }} {{ r.detail }}</td></tr>
+<tr class="row-alarm"><td class="time">{{ r.at|when }}</td><td><span class="state state-absent">{{ w.STATES["absent"] }}</span> {{ r.kind }}</td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ w.ABSENCE_SAID }} {{ r.detail }}</td></tr>
 {% elif r.source == "run" %}
-<tr><td class="time">{{ r.at }}</td><td>{{ w.RUN }} <span class="mono">{{ r.run }}</span></td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ r.said }}{% if r.unproven %} {{ r.unproven }}{% endif %}</td></tr>
+<tr><td class="time">{{ r.at|when }}</td><td>{{ w.RUN }} <span class="mono">{{ r.run }}</span></td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ r.said }}{% if r.unproven %} {{ r.unproven }}{% endif %}</td></tr>
 {% else %}
-<tr class="{% if r.state != "active" %}row-alarm{% endif %}"><td class="time">{{ r.at }}</td><td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span> {{ r.kind }}</td><td></td><td></td><td></td><td class="quiet">{{ w.SIGHT }}</td><td></td><td class="text">{{ r.detail }}{% if r.heard %} <span class="quiet">{{ w.LAST_HEARD }} {{ r.heard }}</span>{% endif %}</td></tr>
+<tr class="{% if r.state != "active" %}row-alarm{% endif %}"><td class="time">{{ r.at|when }}</td><td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span> {{ r.kind }}</td><td></td><td></td><td></td><td class="quiet">{{ w.SIGHT }}</td><td></td><td class="text">{{ r.detail }}{% if r.heard %} <span class="quiet">{{ w.LAST_HEARD }} {{ r.heard|when }}</span>{% endif %}</td></tr>
 {% endif %}
 {% endfor %}
 </tbody>

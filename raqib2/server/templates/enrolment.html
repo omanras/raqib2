@@ -9,7 +9,7 @@
 <thead><tr><th scope="col">{{ w.TOKEN_MARK }}</th><th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.TOKEN_LEFT }}</th><th scope="col">{{ w.TOKEN_ENDS }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th>{% if may %}<th scope="col">{{ w.WITHDRAW }}</th>{% endif %}</tr></thead>
 <tbody>
 {% for r in rows %}
-<tr><td class="mono">{{ r.mark }}</td><td>{{ w.TOKEN_STATES[r.state] }}{% if r.withdrawn %} <span class="quiet">{{ w.credential_withdrawn_at(r.withdrawn) }}</span>{% endif %}</td><td>{{ r.left }}</td><td class="time">{{ r.ends }}</td><td class="time">{{ r.made }}</td><td>{{ r.maker }}</td>
+<tr><td class="mono">{{ r.mark }}</td><td>{{ w.TOKEN_STATES[r.state] }}{% if r.withdrawn %} <span class="quiet">{{ told(w.credential_withdrawn_at, r.withdrawn|kept) }}</span>{% endif %}</td><td>{{ r.left }}</td><td class="time">{{ r.ends|when }}</td><td class="time">{{ r.made|when }}</td><td>{{ r.maker }}</td>
 {% if may %}<td>{% if not r.withdrawn %}<form method="post" action="/enrolment"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="withdraw"><input type="hidden" name="token" value="{{ r.digest }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>{% endif %}</tr>
 {% endfor %}
 </tbody>

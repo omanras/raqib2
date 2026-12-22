@@ -36,7 +36,7 @@
 {% for r in rows %}
 <tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
 <td class="num">{{ r.seq }}</td>
-<td class="time">{{ r.received }}</td>
+<td class="time">{{ r.received|when }}</td>
 <td><a href="{{ r.timeline }}">{{ r.endpoint }}</a></td>
 <td>{{ r.kind }}{% if r.alarm %} <span class="state state-alarm">{{ w.STATES["alarm"] }}</span>{% endif %}{% if r.broken %} <span class="state state-break">{{ w.STATES["break"] }}</span> <span class="why">{{ r.why }}</span>{% endif %}</td>
 {{ five(r, w) }}

@@ -433,7 +433,7 @@ def test_the_master_page_shows_detached_and_destroyed_and_acts_on_neither(url, c
         page = op.get("/provider")
         assert page.status_code == 200
         why = s._directory.customer_row(beta)["why"]
-        assert escaped(words.customer_detached(store.detached_at(why), store.let_go_at(why))) in page.text
+        assert fx.told(words.customer_detached, store.detached_at(why), store.let_go_at(why)) in page.text
         assert escaped(words.customer_destroyed(s._directory.customer_row(gamma)["why"])) in page.text   # apart
         for tenant in (beta, gamma):
             assert 'name="tenant" value="%s"' % tenant not in page.text   # no act offered

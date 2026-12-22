@@ -14,7 +14,7 @@
 <thead><tr><th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.AT }}</th><th scope="col">{{ w.WHO }}</th><th scope="col">{{ w.WHAT }}</th></tr></thead>
 <tbody>
 {% for r in rows %}
-<tr><td class="num">{{ r.seq }}</td><td class="time">{{ r.at }}</td><td>{{ r.who }}</td><td class="text">{{ r.what }}</td></tr>
+<tr><td class="num">{{ r.seq }}</td><td class="time">{{ r.at|when }}</td><td>{{ r.who }}</td><td class="text">{{ r.what }}</td></tr>
 {% endfor %}
 </tbody>
 </table>

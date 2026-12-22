@@ -15,7 +15,7 @@ import secrets
 
 from raqib import event, eventlog
 
-from raqib2.server import store
+from raqib2.server import store, web
 
 GIVEN = os.environ.get("RAQIB2_TEST_DATABASES", "").split()
 PARAMS = list(range(1 + len(GIVEN)))
@@ -385,3 +385,10 @@ def stopped(url, beside):
             c2.exec_driver_sql("ALTER DATABASE %s WITH ALLOW_CONNECTIONS true" % name)
         engine.dispose()
     return back
+
+
+def told(said, *given):
+    """ADR-0025: words that hold a kept time as a page shows them - each time in its shown form, its kept form beside
+    it in the time element's datetime (UTC, where the organisation set no zone)."""
+    return web.Told(said, *[web.Kept(g) if isinstance(g, str) and store.TIME_FORM.match(g) else g
+                            for g in given]).__html__()

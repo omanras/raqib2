@@ -417,7 +417,7 @@ def test_a_name_enrolled_is_refused_until_an_administrator_withdraws_its_credent
     page = c.get("/endpoint?name=alpha-laptop.example")
     done = c.post("/endpoint?name=alpha-laptop.example", data={"form": form_of(page)})
     assert done.status_code == 200 and words.CREDENTIAL_WITHDRAWN in done.text
-    assert words.credential_withdrawn_at(clock()) in done.text
+    assert fx.told(words.credential_withdrawn_at, clock()) in done.text
     assert words.record_credential_withdrawn("alpha-laptop.example") in [r["what"] for r in s.record(tenant)]
     write(events, clock, "alpha-run")
     assert one.run(once=True) == 3

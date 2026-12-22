@@ -1478,8 +1478,33 @@ An organisation's own time is its zone, by its name in the common list (Asia/Mus
 is made (UTC and Monday where none is given); its administrator changes it on the Settings page, a recorded act. The
 zone is read by the standard library's zoneinfo from the system's own data: a zone the server does not know is refused
 in words, and on a system with no data of zones only UTC is taken (on Debian and Ubuntu that data is the package
-tzdata). What is kept stays in the server's one time; the zone decides only where a report's day, week and month
-begin, and every report says it. Every other page still speaks UTC (not in this task).
+tzdata). What is kept stays in the server's one time; the zone decides where a report's day, week and month
+begin, and every report says it.
+
+A time shown (ADR-0025). Every kept time a page's template prints is shown in the organisation's own zone, as the day,
+the time to the second and the zone's offset from UTC at that instant, always with the offset (2026-11-28 14:00:00
++04:00); the kept form stands beside it in the page's markup, in the `time` element's `datetime`
+(2026-11-28T10:00:00.000Z). An account and an operator entered into an organisation see that organisation's zone; the
+provider's own pages (its customers, its record, its reports, the installation) its own; a page with no seat (signing
+in, the first run, a fault) UTC. Each page that shows a time says once, at its head, which zone its times are shown in
+and that they are kept and sent in UTC; a zone that cannot be read, or that the server's system does not know, shows
+the page in UTC and says so, never a zone guessed. A kept time that cannot be read is shown as it is kept, marked. On a
+day the clocks change the offset tells two instants an hour apart. Kept words that hold a time - a record's entries, a
+finding's detail, an engine's own line - are shown as they are kept, their times in UTC. Not yet in the zone, and still
+written in UTC with their Z: the words of the server's timer being late, of the installation's findings at the head of
+an administrator's pages, of a search that met its bound, of a reading token's last hour, and of a certificate refused
+on the Installation page.
+
+A time typed in a form (the timeline's and the search's span, a collection's span) is read as before, in UTC
+(2026-11-28T10:00:00.000Z), or with its own offset (2026-11-28T14:00:00+04:00), turned to the instant it names; a time
+with no zone and no Z is refused, never read as the organisation's. The form's words show both, the organisation's
+present offset as the example. The reading API takes the one UTC form alone, as before.
+
+What never changes with a zone: every time kept, chained, sent, exported or logged - the store's rows, the record's
+lines and digests, an output's lines in each form, the API's answers, a case's export and its manifest, a report's
+file, the journal - each in UTC in its kept form; no table and no column were added for it. Not built (ADR-0025
+decision 10): a zone of each person's own, the browser's zone, times in an endpoint's own zone, a twelve-hour clock or
+a date in another order.
 
 The provider's report (/provider/reports, the operators' alone) has one row for each customer, counts alone - endpoints
 enrolled, alarms kept by level, endpoints silent and their silent minutes, the server's blind minutes, gaps and breaks,

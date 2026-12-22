@@ -384,7 +384,7 @@ def test_the_page_says_what_leaves_before_it_is_on_and_the_token_is_sealed_and_n
     assert row["enabled"] == 1 and row["token"] != TOKEN and application.console.output_token(tenant, row["token"]) == (
         TOKEN)
     page = c.get("/output")
-    assert TOKEN not in page.text and escaped(words.output_token_at(row["token_at"])) in page.text
+    assert TOKEN not in page.text and fx.told(words.output_token_at, row["token_at"]) in page.text
     held = [r for t in store.ORDER for r in s.copy_rows(tenant, t)] + s.record(tenant) + s.findings(tenant)
     assert TOKEN not in repr(held) and TOKEN not in caplog.text
     (line,) = [r["what"] for r in s.record(tenant) if "output" in r["what"]]

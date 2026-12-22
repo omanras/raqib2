@@ -17,6 +17,16 @@ TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "account
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server's clock"
+# ADR-0025: a time shown in the organisation's own time
+TIME_AS_KEPT = "as kept: not read as a time"
+TIME_ZONE_UNREAD = ("The zone set for this page could not be read, or is not known to this server: its times are shown "
+                    "in UTC (+00:00), never in a zone guessed. Every time is kept and sent in UTC.")
+
+
+def times_shown(zone, offset, provider=False):
+    """ADR-0025 decision 5: said once on each page that shows a time."""
+    return ("Times here are shown in %s (%s now), the %s own zone, each with its offset; every time is kept and sent in "
+            "UTC, its UTC form beside it." % (zone, offset, "provider's" if provider else "organisation's"))
 SIGN_OUT = "Sign out"
 ROLES = {"administrator": "administrator", "analyst": "analyst", "auditor": "auditor"}
 NEWER = "Back to the newest"
@@ -2384,12 +2394,31 @@ TIMELINE_OPEN = "Its timeline"
 SERVER_AT = "Server's time"
 SPAN = "Span"
 SPAN_HOURS = "The hours before now"
-SPAN_SINCE = "From (UTC, as 2026-11-28T10:00:00.000Z)"
-SPAN_UNTIL = "To, not taken (UTC, the same form)"
+TIME_EXAMPLE = "2026-11-28T10:00:00.000Z"   # ADR-0025 decision 6: the one written form's example, of UTC
+
+
+def time_example(offset):
+    """ADR-0025 decision 6: the example's instant written with its own offset (+04:00: 2026-11-28T14:00:00+04:00)."""
+    sign = -1 if offset[:1] == "-" else 1
+    minutes = 600 + sign * (int(offset[1:3]) * 60 + int(offset[4:6]))
+    return "2026-11-%02dT%02d:%02d:00%s" % (28 + minutes // 1440, minutes % 1440 // 60, minutes % 60, offset[:6])
+
+
+def time_ways(offset):
+    """ADR-0025 decision 6: the two ways a time is typed, the organisation's present offset as the example."""
+    return "UTC, as %s, or a time with its own offset, as %s" % (TIME_EXAMPLE, time_example(offset))
+
+
+def span_since(offset):
+    return "From (%s)" % time_ways(offset)
+
+
+SPAN_UNTIL = "To, not taken (either way, the same forms)"
 SPAN_SHOW = "Show"
 SPAN_TIME_WRONG = ("A span is given by its start and its end, each a time of UTC in the one written form, of ASCII "
-                   "digits, as 2026-11-28T10:00:00.000Z, with no space before or after it - or by the hours before "
-                   "now, of the list offered.")
+                   "digits, as 2026-11-28T10:00:00.000Z, or a time that carries its own offset, as "
+                   "2026-11-28T14:00:00+04:00, with no space before or after it - a time with neither is not read as "
+                   "the organisation's - or by the hours before now, of the list offered.")
 SPAN_ORDER = "A span's end comes after its start."
 
 
@@ -2832,8 +2861,8 @@ REPORT_NOT_SENT = ("Nothing is scheduled, mailed or sent: a report is made when 
                    "no call out for it.")
 REPORT_KEPT_STORED = ("Counted from what the console keeps: the lines that carry an alarm or break their chain, its own "
                       "findings, each run's count, the record and the cases (D-12).")
-REPORT_OTHER_PAGES = ("Days, weeks and months are cut here by the organisation's own zone (Settings); every other page "
-                      "still speaks in the server's one time, UTC - not in this task.")
+REPORT_OTHER_PAGES = ("Days, weeks and months are cut here by the organisation's own zone (Settings); every page shows "
+                      "its times in that zone too, and every time is kept, sent and written in a file in UTC.")
 REPORT_PERSON = ("A report by endpoint or by program is knowledge of a person's doings (T-16): it is allowed, and it "
                  "is written in the record.")
 REPORT_KIND = "Report"
@@ -3490,9 +3519,10 @@ COLLECT_ASKED_ENDED = "Asked and ended at once: see its words below."
 COLLECT_WITHDRAWN_DONE = "Withdrawn."
 COLLECT_ENDED_ALREADY = "That collection has ended: nothing was withdrawn."
 COLLECT_NOT_HELD = "No such collection of this case."
-COLLECT_SPAN_WRONG = ("Refused: the span is its start and its end in the one written form (2026-11-28T10:00:00.000Z), at "
-                      "most 24 hours long, ending no later than now and beginning no earlier than 30 days ago; nothing "
-                      "was asked.")
+COLLECT_SPAN_WRONG = ("Refused: the span is its start and its end, each in the one written form of UTC (as "
+                      "2026-11-28T10:00:00.000Z) or with its own offset (as 2026-11-28T14:00:00+04:00), at most 24 "
+                      "hours long, ending no later than now and beginning no earlier than 30 days ago; nothing was "
+                      "asked.")
 COLLECT_REASON_WRONG = ("Refused: the reason is 8 to 500 characters, no control but a tab and a line's end, nothing that "
                         "reorders what is read; nothing was asked.")
 COLLECT_ENDPOINT_WRONG = "Refused: no endpoint of that name in the organisation; nothing was asked."

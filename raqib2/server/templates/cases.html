@@ -23,7 +23,7 @@
 <td class="num"><a href="/case?n={{ c.number }}">{{ c.number }}</a></td>
 <td class="text"><a href="/case?n={{ c.number }}">{{ c.name }}</a></td>
 <td><span class="state state-{{ c.state }}">{{ w.STATES[c.state] }}</span></td>
-<td class="time">{{ c.made }}</td><td>{{ c.maker }}</td>
+<td class="time">{{ c.made|when }}</td><td>{{ c.maker }}</td>
 <td class="num">{{ c.lines }}</td><td class="num">{{ c.findings }}</td><td class="num">{{ c.runs }}</td><td class="num">{{ c.size }}</td><td class="num">{{ c.notes }}</td>
 </tr>
 {% endfor %}

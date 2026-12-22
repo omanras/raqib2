@@ -107,6 +107,7 @@ engine's file (A-2).
 
 import base64
 import contextlib
+import contextvars
 import datetime
 import hashlib
 import heapq
@@ -353,6 +354,141 @@ def seconds(at):
     return store.millis(at) / 1000.0
 
 
+# --- ADR-0025: a time shown in the organisation's own time -------------------------------------------------------
+# Decision 2: a kept time read whole - the one written form, or a certificate's own (to the second, with Z); a time
+# typed with its own offset (decision 6); what begins as a time does (a kept time that cannot be read is marked).
+SHOWN_FORM = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]{3})?Z\Z")
+TYPED_OFFSET = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]{3})?([+-])([0-9]{2}):"
+                          r"([0-9]{2})\Z")
+SHOWN = contextvars.ContextVar("shown", default=None)   # decision 3: the zone of the page being made, its request's
+SHOWN_UTC = {"tz": datetime.timezone.utc, "zone": store.ZONE_UTC, "provider": False, "unread": False}
+
+
+def offset_said(offset):
+    """An offset from UTC as +04:00 or -03:30 (and its seconds, where a zone's history holds them: never rounded)."""
+    total = offset.days * 86400 + offset.seconds
+    sign, total = "-" if total < 0 else "+", abs(total)
+    said = "%s%02d:%02d" % (sign, total // 3600, total % 3600 // 60)
+    return said + (":%02d" % (total % 60) if total % 60 else "")
+
+
+def time_shown(kept, tz):
+    """Decision 2, the one way of showing: a kept time as the same instant in tz - the day, the time to the second (cut,
+    never rounded) and the zone's offset from UTC at that instant, always (2026-11-28 14:00:00 +04:00); None where it
+    is not a kept time read whole."""
+    given = SHOWN_FORM.match(kept) if isinstance(kept, str) else None
+    if given is None:
+        return None
+    try:
+        moment = datetime.datetime.strptime(given.group(1), "%Y-%m-%dT%H:%M:%S").replace(
+            tzinfo=datetime.timezone.utc).astimezone(tz)
+    except (ValueError, OverflowError):
+        return None
+    return "%04d-%02d-%02d %02d:%02d:%02d %s" % (moment.year, moment.month, moment.day, moment.hour, moment.minute,
+                                                moment.second, offset_said(moment.utcoffset()))
+
+
+@contextlib.contextmanager
+def shown_in(tz, zone, provider=False, unread=False):
+    """Decision 3: the zone a page is made in, for the page alone (UTC where none is)."""
+    token = SHOWN.set({"tz": tz, "zone": zone, "provider": provider, "unread": unread})
+    try:
+        yield
+    finally:
+        SHOWN.reset(token)
+
+
+def shown_zone():
+    return SHOWN.get() or SHOWN_UTC
+
+
+class Html(str):
+    """Markup the page takes as it is (its __html__): made here alone, every text in it escaped (escape)."""
+
+    def __html__(self):
+        return self
+
+
+def escape(text):
+    """A text escaped as the pages escape it (&, <, >, the two quotes)."""
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&#34;")
+            .replace("'", "&#39;"))
+
+
+def time_markup(value, otherwise=None):
+    """Decision 4, the one filter: a kept time as its shown form in the page's zone, the kept form beside it in the time
+    element's datetime; a kept time that cannot be read shown as it is kept, marked, never guessed. A value that is not
+    a kept time - None, empty (otherwise, where given, in its place), a count - is shown as today."""
+    if value is None or value == "":
+        return otherwise if otherwise is not None else value
+    if not isinstance(value, str):
+        return value
+    shown = time_shown(value, shown_zone()["tz"])
+    if shown is None:
+        return Html('<span class="unread">%s</span> <span class="quiet">(%s)</span>' % (escape(value),
+                                                                                       escape(words.TIME_AS_KEPT)))
+    return Html('<time datetime="%s">%s</time>' % (escape(value), escape(shown)))
+
+
+def offset_now():
+    """Decision 6: the page's zone's present offset, the example of a time typed with its own."""
+    return time_shown(now(), shown_zone()["tz"]).rsplit(" ", 1)[1]
+
+
+def zones_said():
+    """Decision 5: the page's zone said once, in the same place on each page; where it could not be read, so said."""
+    zone = shown_zone()
+    return words.TIME_ZONE_UNREAD if zone["unread"] else words.times_shown(zone["zone"], offset_now(),
+                                                                          zone["provider"])
+
+
+class Kept(str):
+    """Decision 4: a kept time given to words (Told), shown through the one filter where the words are shown."""
+
+
+def kept(value, otherwise=None):
+    """The filter that marks a kept time given to words; empty or None: otherwise, where given."""
+    if isinstance(value, str) and value:
+        return Kept(value)
+    return otherwise if otherwise is not None else value
+
+
+def said_together(*parts):
+    """Words said one after the other, those given (Told, where one holds a kept time)."""
+    return " ".join(p for p in parts if p)
+
+
+class Told:
+    """Decision 4: words of words.py that hold a kept time (each given as Kept). On a page, each such time is shown
+    through the one filter and the rest escaped; as text, the words as they are, the kept form in them."""
+
+    def __init__(self, said, *given):
+        self.said, self.given = said, given
+
+    def __str__(self):
+        return self.said(*[str(g) if isinstance(g, (Kept, Told)) else g for g in self.given])
+
+    def __eq__(self, other):   # the same words, as text
+        return str(self) == (str(other) if isinstance(other, (str, Told)) else other)
+
+    def __hash__(self):
+        return hash(str(self))
+
+    def __html__(self):
+        marks, given = [], []
+        for value in self.given:
+            if isinstance(value, (Kept, Told)):   # a time, or words that hold one
+                mark = "\x00%d.%s\x00" % (len(marks), secrets.token_hex(8))
+                marks.append((mark, str(time_markup(str(value))) if isinstance(value, Kept) else value.__html__()))
+                given.append(mark)
+            else:
+                given.append(value)
+        text = escape(self.said(*given))
+        for mark, markup in marks:
+            text = text.replace(mark, markup)
+        return text
+
+
 def kdf():
     """The kind of digest an account is made with now: scrypt at SCRYPT's parameters."""
     return "scrypt:%d:%d:%d:%d" % (SCRYPT["n"], SCRYPT["r"], SCRYPT["p"], SCRYPT_LENGTH)
@@ -497,7 +633,8 @@ FACTOR_KEY_MOST = 256   # A-5: the bytes of the server's key file
 def removed_said(entry):
     """ADR-0023 decision 7: the words of a customer's row that is detached or destroyed (a directory's row), or None."""
     if entry.get("state") == store.DETACHED:
-        return words.customer_detached(store.detached_at(entry.get("why")) or "-", store.let_go_at(entry.get("why")))
+        since, let_go = store.detached_at(entry.get("why")), store.let_go_at(entry.get("why"))   # ADR-0025: shown
+        return Told(words.customer_detached, Kept(since) if since else "-", Kept(let_go) if let_go else None)
     if entry.get("state") == store.DESTROYED:
         return words.customer_destroyed(entry.get("why") or "-")
     return None
@@ -717,6 +854,9 @@ class Console:
         self.judging_emptied()   # M-10: the installation's judging folder emptied at its start, before it serves
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
+        # ADR-0025 decision 4: every kept time a page prints, by one filter (and kept: one given to words, told)
+        self.pages.filters.update(when=time_markup, kept=kept)
+        self.pages.globals.update(told=Told, offset_now=offset_now, zones_said=zones_said)
         with open(STYLESHEET, "rb") as handle:
             self.css = handle.read()
 
@@ -1281,9 +1421,23 @@ class Console:
 
     # making pages
 
-    def render(self, name, status=200, **values):
-        page = self.pages.get_template(name).render(w=words, **values)
+    def render(self, name, status=200, zone_shown=None, **values):
+        """A page made in the zone its request read (ADR-0025 decision 3): UTC where it has none - no seat, a fault."""
+        with shown_in(**(zone_shown or SHOWN_UTC)):
+            page = self.pages.get_template(name).render(w=words, **values)
         return HTMLResponse(page, status_code=status)
+
+    def zone_of(self, seat):
+        """ADR-0025 decision 3: the zone a seated page is shown in, read once in its request from the seat's own tenant
+        alone (rule 11) - the organisation's, for an account and an operator entered; the provider's own, for its own
+        pages - {tz, zone, provider, unread}. A zone that cannot be read, or is not known to this server, is UTC and
+        said on the page (rule 4), never a zone guessed."""
+        provider = seat.tenant is None
+        try:
+            held = self.store.provider_time() if provider else self.store.tenant_time(seat.tenant)
+            return {"tz": report.tz_of(held["zone"]), "zone": held["zone"], "provider": provider, "unread": False}
+        except Exception:   # whatever failed, the page is shown in UTC and says so; nothing of it is said back
+            return dict(SHOWN_UTC, provider=provider, unread=True)
 
     def page(self, name, seat, place, status=200, **values):
         values.setdefault("message", None)
@@ -1293,7 +1447,8 @@ class Console:
         values.setdefault("own_findings", self.own_findings(seat))   # C-11
         page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
-        return self.render(name, status, seat=seat, place=place, title=words.TITLES[place], at=now(), **values)
+        return self.render(name, status, zone_shown=self.zone_of(seat), seat=seat, place=place,
+                           title=words.TITLES[place], at=now(), **values)
 
     def door(self, request, name, place, status=200, **values):
         """A page before a session: it carries a value of its own against forged posts, in its form and in a
@@ -2219,7 +2374,7 @@ class Console:
             words.READING_TIMELINE, words.READING_SEARCH, words.READING_CASE, words.READING_REPORT,
             words.READING_REPORT_FILE), READINGS_AN_HOUR,
             lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED, probe=probe)
-        return words.reading_refused(READINGS_AN_HOUR, got["until"]) if got["refused"] else None
+        return Told(words.reading_refused, READINGS_AN_HOUR, Kept(got["until"])) if got["refused"] else None
 
     def provider_reading(self, seat, what, probe=False):
         """ADR-0018 A-6: an operator's reading of the provider's report in the installation's own record, under the same
@@ -2227,7 +2382,7 @@ class Console:
         got = self.store.installation_record_reading(
             seat.account, what, now(), (words.READING_PROVIDER_MADE, words.READING_PROVIDER_TAKEN), READINGS_AN_HOUR,
             lambda until: words.record_reading_refused(READINGS_AN_HOUR, until), words.READING_REFUSED, probe=probe)
-        return words.reading_refused(READINGS_AN_HOUR, got["until"]) if got["refused"] else None
+        return Told(words.reading_refused, READINGS_AN_HOUR, Kept(got["until"])) if got["refused"] else None
 
     def timeline(self, request, form, seat):
         """ADR-0016 decisions 2, 4, 5 and 9: one endpoint's timeline over a span (at most seven days, the last day by
@@ -2256,7 +2411,8 @@ class Console:
         timer = self.timer_over(seat, until)
         values["adding"] = self.adding(seat, name, lines=[r["seq"] for r in got["lines"]], findings=[
             r["seq"] for r in got["findings"] + got["absences"]], runs=[r["run"] for r in got["runs"]])
-        values.update(rows=rows, span=words.span_said(since, until), timer=timer, quiet=not rows and timer is None,
+        values.update(rows=rows, span=Told(words.span_said, Kept(since), Kept(until)), timer=timer,
+                      quiet=not rows and timer is None,
                       bounded=[words.timeline_bounded(source, store.TIMELINE_MOST)
                                for source in ("lines", "findings", "absences", "runs") if got["bounded"][source]])
         return self.page("timeline.html", seat, "timeline", **values)
@@ -2319,7 +2475,7 @@ class Console:
             page["next"] = canon + [("before", got["next"]), ("sealed", stamp),
                                     ("seal", self.page_seal(seat, canon, got["next"], stamp))]
         page["adding"] = self.adding(seat, None, **{got["source"]: [r["seq"] for r in got["rows"]]})
-        page.update(got=got, rows=rows, span=words.span_said(since, until),
+        page.update(got=got, rows=rows, span=Told(words.span_said, Kept(since), Kept(until)),
                     bounded=words.search_bounded(got["read"], got["reached"]) if got["bounded"] else None)
         return self.page("search.html", seat, "search", **page)
 
@@ -2393,7 +2549,7 @@ class Console:
         refused = self.reading_written(seat, words.record_case_opened(number, held["name"], shown))
         if refused:   # A-4 (F-5): past the bound, no more than the list of cases shows of it, and no act's form
             values.update(may=False, export=False, case={k: held[k] for k in LISTED_OF_A_CASE}, refused=True)
-            return self.page("case.html", seat, "case", 429, message=" ".join(m for m in (message, refused) if m),
+            return self.page("case.html", seat, "case", 429, message=Told(said_together, message, refused),
                              tone="alarm", **values)
         values["rows"] = {"lines": [shown_(r) for r in parts["lines"]],
                           "findings": [finding_shown(r) for r in parts["findings"]],
@@ -2486,7 +2642,7 @@ class Console:
         if refused:
             return self.case_view(request, seat, number, refused[0], "alarm", refused[1])
         at = now()
-        since, until = time_param(field(form, "since", 24)), time_param(field(form, "until", 24))
+        since, until = typed_time(field(form, "since", TIME_MOST)), typed_time(field(form, "until", TIME_MOST))
         t = store.millis(at)
         if since is None or until is None or not (
                 t - store.COLLECT_BACK_DAYS * store.DAY <= store.millis(since) < store.millis(until) <= t
@@ -5082,7 +5238,8 @@ def output_shown(row):
             "form": row["form"], "kind": row["kind"], "path": row["path"] or "",
             "form_said": words.FORM_WORDS[row["form"]], "kind_said": words.KIND_WORDS[row["kind"]],
             "told_seq": row["told_seq"], "told_at": row["told_at"], "told_answer": row["told_answer"] or "",
-            "counted": words.output_counted(*(row[k] for k in store.OUTPUT_COUNTS), since=row["counted_since"])}
+            "counted": Told(words.output_counted, *(row[k] for k in store.OUTPUT_COUNTS), Kept(
+                row["counted_since"]) if row["counted_since"] else None)}
 
 
 def finding_shown(row):
@@ -5106,7 +5263,7 @@ def read_shown(row, at):
     unused = state == "live" and t - seconds(since) > store.READ_UNUSED_DAYS * 86400
     return {"id": row["id"], "name": row["name"], "maker": row["maker"], "made": row["made"], "ends": row["ends"],
             "kinds": row["kinds"].split(","), "quiet": words.read_quiet_said(row["quiet"]),
-            "used": row["used"] or words.READ_NEVER_USED, "unused": words.READ_UNUSED if unused else None,
+            "used": row["used"], "unused": words.READ_UNUSED if unused else None,
             "hour": words.read_hour_said(row["hour"]), "failures": row["failures"] if row["failed_hour"] == written(
                 t // 3600 * 3600) else 0, "state": state, "ended": row["ended"], "ender": row["ender"]}
 
@@ -5115,8 +5272,34 @@ def read_shown(row, at):
 
 def time_param(text):
     """A-2: a time typed, taken only where it is the one written form in ASCII digits and a real instant; else
-    None."""
+    None. (The API's and the kept lines' own reading: unchanged by ADR-0025, decision 1.)"""
     return text if store.TIME_FORM.match(text) and event.instant(text) else None
+
+
+def typed_time(text):
+    """ADR-0025 decision 6: a time a person types in a page's form - the one written form of UTC, as before
+    (time_param); or a time that carries its own offset (2026-11-28T14:00:00+04:00, its milliseconds given or not),
+    turned to the instant it names, in the one written form. Else None: a time with no zone and no Z is refused,
+    never read as the organisation's (a span read an hour wrong hides evidence); so is -00:00, an offset RFC 3339
+    says is not known."""
+    if not isinstance(text, str):
+        return None
+    if store.TIME_FORM.match(text):
+        return time_param(text)
+    given = TYPED_OFFSET.match(text)
+    if given is None:
+        return None
+    stamp, part, sign, hours, minutes = given.groups()
+    if int(hours) > 23 or int(minutes) > 59 or (sign == "-" and hours == minutes == "00"):
+        return None
+    try:
+        moment = datetime.datetime.strptime(stamp + (part or ".000"), "%Y-%m-%dT%H:%M:%S.%f")
+        moment -= (1 if sign == "+" else -1) * datetime.timedelta(hours=int(hours), minutes=int(minutes))
+    except (ValueError, OverflowError):
+        return None
+    at = "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" % (moment.year, moment.month, moment.day, moment.hour, moment.minute,
+                                                  moment.second, moment.microsecond // 1000)
+    return at if store.TIME_FORM.match(at) and event.instant(at) else None
 
 
 def span_of(params, offered, days):
@@ -5126,7 +5309,7 @@ def span_of(params, offered, days):
     days long. problem: the page's words where it does not fit, which never say back what was given."""
     since_text, until_text = field(params, "since", TIME_MOST), field(params, "until", TIME_MOST)
     if since_text or until_text:
-        since, until = time_param(since_text), time_param(until_text)
+        since, until = typed_time(since_text), typed_time(until_text)
         if since is None or until is None:
             return None, None, None, words.SPAN_TIME_WRONG
         if not store.millis(since) < store.millis(until):
@@ -5230,11 +5413,12 @@ def timeline_rows(got, since):
     last = {}
     for row, raw in zip(reversed(lines), reversed(got["lines"])):   # in the order received, by instants (A-2)
         when = raw["engine_time"]
-        if raw["run_key"] is None or not raw["read"] or when is None or time_param(when) is None:
+        if raw["run_key"] is None or not raw["read"] or when is None or not (
+                isinstance(when, str) and store.TIME_FORM.match(when) and event.instant(when)):   # the kept form alone
             continue
         held = last.get(raw["run_key"])
         if held is not None and store.millis(when) < store.millis(held):
-            row["jump"] = words.clock_jumped(held)
+            row["jump"] = Told(words.clock_jumped, Kept(held))
         last[raw["run_key"]] = when
     findings = [dict(finding_shown(r), source="finding", at=r["at"]) for r in got["findings"]]
     absences = [dict(finding_shown(r), source="absence", at=r["at"]) for r in got["absences"]]
@@ -5252,19 +5436,19 @@ def timeline_rows(got, since):
         if f["kind"] == store.SILENT:
             if open_ is not None:   # placed at the earlier silence's own start, within the span
                 silences.append({"source": "silence", "at": open_["at"] if open_["at"] >= since else since,
-                                 "said": words.silent_unknown(
-                    open_["heard"] or open_["at"]) if cut and open_ is got["silent_before"] else words.silent_again(
-                    open_["heard"] or open_["at"], f["at"])})
+                                 "said": Told(words.silent_unknown, Kept(
+                    open_["heard"] or open_["at"])) if cut and open_ is got["silent_before"] else Told(
+                    words.silent_again, Kept(open_["heard"] or open_["at"]), Kept(f["at"]))})
             open_ = f
         else:
-            silences.append({"source": "silence", "at": f["at"], "said": words.silent_between(f["heard"] or f["at"],
-                                                                                              f["at"])})
+            silences.append({"source": "silence", "at": f["at"], "said": Told(
+                words.silent_between, Kept(f["heard"] or f["at"]), Kept(f["at"]))})
             open_ = None
     if open_ is not None:
         unknown = cut and open_ is got["silent_before"]
         silences.append({"source": "silence", "at": open_["at"] if open_["at"] >= since else since,
-                         "said": (words.silent_unknown if unknown else words.silent_open)(open_["heard"] or
-                                                                                         open_["at"])})
+                         "said": Told(words.silent_unknown if unknown else words.silent_open,
+                                      Kept(open_["heard"] or open_["at"]))})
     silences.sort(key=lambda r: r["at"], reverse=True)
     return list(heapq.merge(lines, findings, absences, runs, silences, key=lambda r: r["at"], reverse=True))
 

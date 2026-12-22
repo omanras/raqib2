@@ -10,7 +10,7 @@
 <dl class="facts">
 <dt>{{ w.NAME }}</dt><dd class="mono">{{ about.name }}</dd>
 <dt>{{ w.STATE }}</dt><dd><span class="state state-{{ about.state }}">{{ w.STATES[about.state] }}</span></dd>
-<dt>{{ w.HEARD }}</dt><dd class="time">{% if about.state == "silent" %}{{ w.silent_since(about.heard) }}{% else %}{{ about.heard }}{% endif %} <span class="quiet">({{ about.since }})</span></dd>
+<dt>{{ w.HEARD }}</dt><dd class="time">{% if about.state == "silent" %}{{ told(w.silent_since, about.heard|kept) }}{% else %}{{ about.heard|when }}{% endif %} <span class="quiet">({{ about.since }})</span></dd>
 <dt>{{ w.BEAT }}</dt><dd>{{ about.beat }}</dd>
 <dt>{{ w.ENGINE }}</dt><dd class="mono">{{ about.engine }}</dd>
 <dt>{{ w.POLICY }}</dt><dd class="mono">{{ about.policy }}</dd>
@@ -23,8 +23,8 @@
 {% if enrolled %}
 <dl class="facts">
 <dt>{{ w.SYSTEM }}</dt><dd class="mono">{{ enrolled.system }}</dd>
-<dt>{{ w.ENROLLED_AT }}</dt><dd class="time">{{ enrolled.made }}</dd>
-<dt>{{ w.CREDENTIAL }}</dt><dd>{% if enrolled.withdrawn %}{{ w.credential_withdrawn_at(enrolled.withdrawn) }}{% else %}{{ w.CREDENTIAL_GOOD }}{% endif %}</dd>
+<dt>{{ w.ENROLLED_AT }}</dt><dd class="time">{{ enrolled.made|when }}</dd>
+<dt>{{ w.CREDENTIAL }}</dt><dd>{% if enrolled.withdrawn %}{{ told(w.credential_withdrawn_at, enrolled.withdrawn|kept) }}{% else %}{{ w.CREDENTIAL_GOOD }}{% endif %}</dd>
 </dl>
 {% if may and not enrolled.withdrawn %}
 <form method="post" action="{{ here }}" class="stack">
@@ -43,10 +43,10 @@
 <dt>{{ w.GROUP }}</dt><dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
 <dt>{{ w.POLICY_GROUP_WORD }}</dt><dd class="mono">{{ policy.word or w.GROUP_NOT_KEPT }}</dd>
 <dt>{{ w.POLICY_STATE }}</dt><dd>{{ policy_state(policy, w) }}</dd>
-{% if policy.since %}<dt>{{ w.POLICY_SINCE }}</dt><dd class="time">{{ policy.since }}</dd>{% endif %}
+{% if policy.since %}<dt>{{ w.POLICY_SINCE }}</dt><dd class="time">{{ policy.since|when }}</dd>{% endif %}
 {% if policy.refused %}<dt>{{ w.POLICY_REFUSAL }}</dt><dd><span class="mono">{{ policy.refused.word }}</span> {{ policy.refused.why }}{% if policy.refused.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
 {% if policy.not_policy %}<dt>{{ w.NOT_POLICY_SHOWN }}</dt><dd><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> <span class="mono">{{ policy.not_policy.word }}</span> {{ policy.not_policy.why }}{% if policy.not_policy.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
-{% if policy.at %}<dt>{{ w.POLICY_LAST_SAID }}</dt><dd class="time">{{ policy.at }}</dd>{% endif %}
+{% if policy.at %}<dt>{{ w.POLICY_LAST_SAID }}</dt><dd class="time">{{ policy.at|when }}</dd>{% endif %}
 </dl>
 {% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
 {% if policy.state == "none" %}
@@ -115,7 +115,7 @@
 {% if notices is none %}
 <p class="notice alarm notices-unsaid">{{ w.NOTICES_UNSAID }}</p>
 {% else %}
-<p class="notices-made">{{ w.notices_made(notices.made, notices.since or "-") }}</p>
+<p class="notices-made">{{ told(w.notices_made, notices.made, notices.since|kept("-")) }}</p>
 <p class="notices-policy">{{ w.notices_policy(notices.policy) }}</p>
 <p class="notices-nobody {% if notices.nobody %}notice alarm{% else %}quiet{% endif %}"{% if notices.nobody %} role="alert"{% endif %}>{{ w.notices_nobody(notices.nobody) }}</p>
 {% if notices.before is none %}<p class="quiet notices-before">{{ w.NOTICES_BEFORE_UNSAID }}</p>{% else %}<p class="notices-before">{{ w.notices_before(notices.before) }}</p>{% endif %}
@@ -144,7 +144,7 @@
 <dt>{{ w.HOST_NAME }}</dt><dd class="mono">{% if about.identity.host %}{{ about.identity.host }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</dd>
 <dt>{{ w.OS }}</dt><dd class="mono">{{ about.identity.system }}</dd>
 <dt>{{ w.VERSION }}</dt><dd class="mono">{% if about.identity.version %}{{ about.identity.version }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</dd>
-<dt>{{ w.IDENTITY_AT }}</dt><dd class="time">{{ about.identity_at }}</dd>
+<dt>{{ w.IDENTITY_AT }}</dt><dd class="time">{{ about.identity_at|when }}</dd>
 </dl>
 <h3>{{ w.INTERFACES }}</h3>
 {% if about.identity.interfaces %}
@@ -176,7 +176,7 @@
 <dl class="facts">
 <dt>{{ w.ORIGIN }}</dt><dd class="mono">{{ about.origin }}</dd>
 <dt>{{ w.ADDRESS }}</dt><dd class="mono">{% if about.address %}{{ about.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
-<dt>{{ w.ORIGIN_AT }}</dt><dd class="time">{{ about.origin_at }}</dd>
+<dt>{{ w.ORIGIN_AT }}</dt><dd class="time">{{ about.origin_at|when }}</dd>
 </dl>
 {% else %}
 <p class="quiet">{{ w.ORIGIN_NONE }}</p>
@@ -196,7 +196,7 @@
 <thead><tr><th scope="col">{{ w.RUN }}</th><th scope="col">{{ w.BEGUN }}</th><th scope="col">{{ w.RUN_COUNTED }}</th><th scope="col">{{ w.HELD_WHOLE }}</th><th scope="col">{{ w.ONLY_COUNTED }}</th><th scope="col">{{ w.CHAIN_VALUE }}</th></tr></thead>
 <tbody>
 {% for r in runs %}
-<tr><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun }}</td><td class="num">{{ r.count }}</td>
+<tr><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun|when }}</td><td class="num">{{ r.count }}</td>
 {% if r.whole is none %}<td colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>{% else %}<td class="num">{{ r.whole }}</td><td class="num">{{ r.counted }}</td><td class="mono">{{ r.chain or r.unproven }}</td>{% endif %}</tr>
 {% endfor %}
 </tbody>

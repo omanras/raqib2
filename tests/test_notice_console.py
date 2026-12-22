@@ -126,7 +126,7 @@ def test_the_beat_s_three_counts_are_kept_and_shown_the_last_a_line_of_its_own_a
         assert escaped(words.NOTICES_UNSAID) in page and "notices-made" not in page and "road-said" not in page
         heard(s, tenant, "told.example", notices={"made": 3, "policy": 1, "nobody": 2, "since": SINCE})
         page = c.get("/endpoint?name=told.example").text
-        assert escaped(words.notices_made(3, SINCE)) in page and escaped(words.notices_policy(1)) in page
+        assert fx.told(words.notices_made, 3, SINCE) in page and escaped(words.notices_policy(1)) in page
         assert 'class="notices-nobody notice alarm" role="alert">%s' % escaped(words.notices_nobody(2)) in page
         assert escaped(words.ROAD_UNSAID) in page and escaped(words.NOTICES_BEFORE_UNSAID) in page
         heard(s, tenant, "told.example")   # a beat that says nothing of them keeps the last

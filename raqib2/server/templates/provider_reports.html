@@ -2,7 +2,7 @@
 {% from "report_tables.html" import tables %}
 {% block body %}
 <p class="aside">{{ w.PROVIDER_REPORT_INTRO }} {{ w.PROVIDER_REPORT_SAID }} {{ w.PROVIDER_READ_APART }} {{ w.REPORT_NOT_SENT }}</p>
-<p class="aside">{{ w.time_said(time.zone, time.week, time.at, time.by) }}</p>
+<p class="aside">{{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }}</p>
 <form method="get" action="/provider/reports" class="span">
 <label>{{ w.PROVIDER_SPAN }} <select name="span">{% for k in spans %}<option value="{{ k }}"{% if k == span %} selected{% endif %}>{{ w.PROVIDER_SPANS[k] }}</option>{% endfor %}</select></label>
 <label>{{ w.PROVIDER_ON }} <input name="on" value="{{ on }}" maxlength="10"></label>

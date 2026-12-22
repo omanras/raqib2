@@ -42,7 +42,7 @@
 <td class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
 <td class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</td>
 <td class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
-<td class="time">{% if r.state == "silent" %}{{ w.silent_since(r.heard) }}{% else %}{{ r.heard }}{% endif %}</td>
+<td class="time">{% if r.state == "silent" %}{{ told(w.silent_since, r.heard|kept) }}{% else %}{{ r.heard|when }}{% endif %}</td>
 <td class="num">{{ r.since }}</td>
 <td class="num">{{ r.beat }}</td>
 <td>{% if r.breaks %}<span class="state state-break">{{ w.STATES["break"] }}</span> {{ r.breaks }}{% else %}<span class="state state-whole">{{ w.STATES.whole }}</span>{% endif %}</td>

@@ -53,7 +53,8 @@
 <span class="org"><strong>{{ w.PROVIDER_NAV }}</strong></span>
 {% endif %}
 <span class="who"><span class="label">{{ w.SIGNED_IN_AS }}</span> <strong>{{ seat.account }}</strong>{% if seat.role %} <span class="role">{{ w.ROLES[seat.role] }}</span>{% endif %}</span>
-<span class="clock"><span class="label">{{ w.SERVER_TIME }}</span> <time>{{ at }}</time></span>
+<span class="clock"><span class="label">{{ w.SERVER_TIME }}</span> {{ at|when }}</span>
+<span class="zones" role="note">{{ zones_said() }}</span>
 </header>
 <main>
 <h1>{{ title }}</h1>

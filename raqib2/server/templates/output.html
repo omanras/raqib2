@@ -18,19 +18,19 @@
 <tr><th scope="row">{{ w.OUTPUT_FORM }}</th><td>{{ row.form_said }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_KIND }}</th><td>{{ row.kind_said }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_ADDRESS }}</th><td>{{ row.address }}{{ row.path }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_TOKEN }}</th><td>{{ w.output_token_at(row.token_at) }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_TOKEN }}</th><td>{{ told(w.output_token_at, row.token_at|kept) }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_FROM }}</th><td>{{ row["from"] }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_WAITING }}</th><td>{{ row.waiting }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_SENT_AT }}</th><td class="time">{{ row.sent_at or w.OUTPUT_NEVER_SENT }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_SENT_AT }}</th><td class="time">{{ row.sent_at|when(w.OUTPUT_NEVER_SENT) }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_FAILURES }}</th><td>{% if row.failures %}<span class="state alarm">{{ row.failures }}</span>{% else %}0{% endif %}</td></tr>
-{% if row.failing_since %}<tr><th scope="row">{{ w.OUTPUT_FAILING_SINCE }}</th><td class="time">{{ row.failing_since }}</td></tr>{% endif %}
-{% if row.failed_at %}<tr><th scope="row">{{ w.OUTPUT_LAST_FAILURE }}</th><td><span class="time">{{ row.failed_at }}</span> {{ row.failure }}</td></tr>{% endif %}
-{% if row.trial_asked %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_WAITING }}</th><td class="time">{{ row.trial_asked }}</td></tr>{% endif %}
-{% if row.trial_at %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_LAST }}</th><td><span class="time">{{ row.trial_at }}</span> {{ row.trial_answer }}</td></tr>{% endif %}
+{% if row.failing_since %}<tr><th scope="row">{{ w.OUTPUT_FAILING_SINCE }}</th><td class="time">{{ row.failing_since|when }}</td></tr>{% endif %}
+{% if row.failed_at %}<tr><th scope="row">{{ w.OUTPUT_LAST_FAILURE }}</th><td><span class="time">{{ row.failed_at|when }}</span> {{ row.failure }}</td></tr>{% endif %}
+{% if row.trial_asked %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_WAITING }}</th><td class="time">{{ row.trial_asked|when }}</td></tr>{% endif %}
+{% if row.trial_at %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_LAST }}</th><td><span class="time">{{ row.trial_at|when }}</span> {{ row.trial_answer }}</td></tr>{% endif %}
 {% if row.told_seq %}<tr><th scope="row">{{ w.OUTPUT_TOLD_WAITING }}</th><td>{{ row.told_seq }}</td></tr>{% endif %}
-{% if row.told_at %}<tr><th scope="row">{{ w.OUTPUT_TOLD_LAST }}</th><td><span class="time">{{ row.told_at }}</span> {{ row.told_answer }}</td></tr>{% endif %}
+{% if row.told_at %}<tr><th scope="row">{{ w.OUTPUT_TOLD_LAST }}</th><td><span class="time">{{ row.told_at|when }}</span> {{ row.told_answer }}</td></tr>{% endif %}
 <tr><th scope="row">{{ w.OUTPUT_COUNTED }}</th><td>{{ row.counted }} {{ w.OUTPUT_COUNTS_NOT_FAILURE }}</td></tr>
-{% if row.next_try and row.failures %}<tr><th scope="row">{{ w.OUTPUT_NEXT_TRY }}</th><td class="time">{{ row.next_try }}</td></tr>{% endif %}
+{% if row.next_try and row.failures %}<tr><th scope="row">{{ w.OUTPUT_NEXT_TRY }}</th><td class="time">{{ row.next_try|when }}</td></tr>{% endif %}
 </tbody>
 </table>
 {% else %}

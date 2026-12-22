@@ -3,7 +3,7 @@
 <p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
 {% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL_RECORD }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
-{% if findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(findings|length) }}<ul>{% for f in findings %}<li>{{ w.installation_finding(f.suffix, f.said, f.first, f.last, f.kind) }}</li>{% endfor %}</ul></div>{% endif %}
+{% if findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(findings|length) }}<ul>{% for f in findings %}<li>{{ told(w.installation_finding, f.suffix, f.said, f.first|kept, f.last|kept, f.kind) }}</li>{% endfor %}</ul></div>{% endif %}
 {% if owed %}<div class="notice alarm" role="status">{{ w.owed_lines(owed) }}</div>{% endif %}
 <form method="get" action="/provider" class="search">
 <label>{{ w.SEARCH }}<input name="q" value="{{ q }}" maxlength="200"></label>
@@ -63,7 +63,7 @@
 <thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.FACTOR_NAV }}</th></tr></thead>
 <tbody>
 {% for o in operators %}
-<tr><td>{{ o.name }}</td><td class="time">{{ o.made }}</td><td>{{ o.maker }}</td><td>{% if o.factor %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</td></tr>
+<tr><td>{{ o.name }}</td><td class="time">{{ o.made|when }}</td><td>{{ o.maker }}</td><td>{% if o.factor %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -73,7 +73,7 @@
 <thead><tr><th scope="col">{{ w.CODE_MARK }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.CODE_ENDS }}</th><th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.TAKER }}</th></tr></thead>
 <tbody>
 {% for c in codes %}
-<tr><td class="mono">{{ c.mark }}</td><td class="time">{{ c.made }}</td><td>{{ c.maker }}</td><td class="time">{{ c.ends }}</td>
+<tr><td class="mono">{{ c.mark }}</td><td class="time">{{ c.made|when }}</td><td>{{ c.maker }}</td><td class="time">{{ c.ends|when }}</td>
 <td>{{ w.CODE_STATES[c.state] }}{% if c.state == "open" %}
 <form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="operator-withdraw"><input type="hidden" name="which" value="{{ c.digest }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>
 <td>{{ c.taker or "" }}</td></tr>

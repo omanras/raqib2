@@ -372,13 +372,14 @@ def test_the_timeline_page_says_each_source_newest_first_and_its_opening_is_one_
         page = c.get("/timeline?name=" + name)
         assert page.status_code == 200
         for said in ("T1059.001, T1003", "T1059", words.TECHNIQUES_NONE, words.LINE_NOT_READ, words.TECHNIQUES_SAID,
-                     words.STATES["silent"], words.STATES["absent"], words.STATES["jump"], words.clock_jumped(when(9)),
-                     words.SIGHT, "same-program", "SAME-RULE", words.silent_between(when(20), when(30)),
+                     words.STATES["silent"], words.STATES["absent"], words.STATES["jump"],
+                     words.SIGHT, "same-program", "SAME-RULE",
                      words.TIMELINE_RECORD_ALONE, words.TIMELINE_PERSON, words.ABSENCE_SAID,
                      words.TIMELINE_JUMPS_READ):
             assert escaped(said) in page.text, said
+        assert fx.told(words.silent_between, when(20), when(30)) in page.text   # ADR-0025: its kept form beside
         assert page.text.index("same gap detail") < page.text.index("Same Words in a summary")   # newest first
-        assert page.text.count(escaped(words.clock_jumped(when(9)))) == 1
+        assert page.text.count(fx.told(words.clock_jumped, when(9))) == 1
         rows = 8 + 3 + 1 + 1   # the kept lines, the endpoint's findings, the absence, the silence
         assert recorded(s, tenant) == held + [words.record_timeline(name, when(60 - 24 * 60), when(60), rows)]
         assert "Same Words" not in recorded(s, tenant)[-1]   # never the rows
@@ -457,8 +458,8 @@ def test_a_silence_at_the_findings_bound_says_what_is_not_known(url, tmp_path, c
         monkeypatch.setattr(store, "TIMELINE_MOST", 2)
         page = c.get("/timeline?name=%s&since=%s&until=%s" % (name, when(10), when(30))).text
         assert escaped(words.timeline_bounded("findings", 2)) in page
-        assert escaped(words.silent_unknown(when(0))) in page   # its hearing again is among the findings not read
-        assert escaped(words.silent_open(when(0))) not in page
+        assert fx.told(words.silent_unknown, when(0)) in page   # its hearing again is among the findings not read
+        assert fx.told(words.silent_open, when(0)) not in page
         rows = web.timeline_rows({"lines": [], "absences": [], "runs": [], "findings": [
             {"seq": 2, "kind": store.SILENT, "at": when(20), "heard": when(17), "alarm": 1, "endpoint": name,
              "beat": 60, "detail": None}], "silent_before": {"seq": 1, "kind": store.SILENT, "at": when(4),
@@ -537,7 +538,7 @@ def test_each_account_writes_a_bounded_number_of_readings_an_hour_and_past_it_is
         assert searched(c).status_code == 200
         held = recorded(s, tenant)
         for refused in (c.get("/timeline?name=same-endpoint.example"), searched(c, rule="SAME-RULE")):
-            assert refused.status_code == 429 and escaped(words.reading_refused(2, when(120))) in refused.text
+            assert refused.status_code == 429 and fx.told(words.reading_refused, 2, when(120)) in refused.text
             assert "Same Words in a summary" not in refused.text
         assert recorded(s, tenant) == held + [words.record_reading_refused(2, when(120))]   # one line of the hour
         add_account(s, tenant, "alpha-analyst", "analyst", "alpha-admin")
@@ -655,7 +656,7 @@ def test_two_tenants_of_the_same_endpoint_s_name_each_count_their_own_runs_silen
             assert "%s-sending-" % other not in page and page.count("%s gap " % word) == runs
             assert "%s gap" % other not in page
             assert page.count('class="state state-absent"') == 1
-            assert page.count(escaped(words.silent_between(when(5), when(12)))) == 1
+            assert page.count(fx.told(words.silent_between, when(5), when(12))) == 1
         for who, rows in ((c, 1), (b, 2)):
             assert searched(who, rule="SAME-RULE", words="same words").text.count("<tr class=") == rows
         assert "alpha gap" in searched(c, kind="gap").text and "alpha gap" not in searched(b, kind="gap").text

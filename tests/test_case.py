@@ -638,7 +638,7 @@ def test_opening_a_case_is_a_reading_under_the_hour_s_bound(url, tmp_path, clock
         assert c.get("/case?n=1").status_code == 200 and c.get("/timeline?name=x").status_code == 404
         assert c.get("/case?n=1").status_code == 200
         refused = c.get("/case?n=1")
-        assert refused.status_code == 429 and escaped(words.reading_refused(2, when(120))) in refused.text
+        assert refused.status_code == 429 and fx.told(words.reading_refused, 2, when(120)) in refused.text
         assert recorded(s, tenant)[-1] == words.record_reading_refused(2, when(120))
         assert sum(w.startswith(words.READING_CASE) for w in recorded(s, tenant)) == 2
     finally:

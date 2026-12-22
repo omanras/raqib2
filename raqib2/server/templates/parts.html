@@ -9,7 +9,7 @@
 {% for r in rows %}
 <tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
 <td class="num">{{ r.seq }}</td>
-<td class="time">{{ r.received }}</td>
+<td class="time">{{ r.received|when }}</td>
 {% if with_endpoint %}<td><a href="{{ r.href }}">{{ r.endpoint }}</a></td>{% endif %}
 <td>{% if r.broken %}<span class="state state-break">{{ w.STATES["break"] }}</span> <span class="why">{{ r.why }}</span>{% else %}<span class="quiet">{{ w.CONTINUES }}</span>{% endif %}</td>
 <td>{{ r.kind }}{% if r.alarm %} <span class="state state-alarm">{{ w.STATES["alarm"] }}</span>{% endif %}</td>
@@ -17,7 +17,7 @@
 <td class="mono">{{ r.rule }}{% if r.place %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ r.place }}</div>{% elif r.place_unbelieved %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ w.EVENT_PLACE_UNBELIEVED }}</div>{% endif %}<div class="techniques"><span class="label">{{ w.TECHNIQUES }}</span> {% if r.techniques is none %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% elif r.techniques %}{{ r.techniques|join(", ") }}{% else %}{{ w.TECHNIQUES_NONE }}{% endif %}</div></td>
 <td class="text">{{ r.summary }}{% if r.line %}<div class="raw"><span class="label">{{ w.LINE }}</span> <code>{{ r.line }}</code></div>{% endif %}</td>
 <td class="mono text">{{ r.subject }}</td>
-<td class="time">{{ r.time }}</td>
+<td class="time">{{ r.time|when }}</td>
 </tr>
 {% endfor %}
 </tbody>
@@ -33,10 +33,10 @@
 {% for r in rows %}
 <tr class="{% if r.state != "active" %}row-alarm{% endif %}">
 <td class="num">{{ r.seq }}</td>
-<td class="time">{{ r.at }}</td>
+<td class="time">{{ r.at|when }}</td>
 {% if with_endpoint %}<td>{% if r.href %}<a href="{{ r.href }}">{{ r.endpoint }}</a>{% endif %}</td>{% endif %}
 <td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span> {{ r.kind }}</td>
-<td class="time">{{ r.heard }}</td>
+<td class="time">{{ r.heard|when }}</td>
 <td>{{ r.beat }}</td>
 <td class="text">{{ r.detail }}</td>
 </tr>
@@ -44,7 +44,7 @@
 </tbody>
 </table>
 {% endmacro %}
-{% macro policy_state(p, w) %}<span class="state state-{{ p.state }}">{{ w.STATES[p.state] }}</span>{% if p.held and p.state != "none" %} <span class="mono">{{ p.held }}</span>{% endif %}{% if p.state == "behind" %} <span class="quiet">({{ w.POLICY_GROUP_WORD }} <span class="mono">{{ p.word }}</span>; {{ w.behind_since(p.since) }})</span>{% endif %}{% if p.held and not p.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}{% if p.state == "refused" %} <span class="why">{{ p.refused.why }}</span>{% endif %}{% endmacro %}
+{% macro policy_state(p, w) %}<span class="state state-{{ p.state }}">{{ w.STATES[p.state] }}</span>{% if p.held and p.state != "none" %} <span class="mono">{{ p.held }}</span>{% endif %}{% if p.state == "behind" %} <span class="quiet">({{ w.POLICY_GROUP_WORD }} <span class="mono">{{ p.word }}</span>; {{ told(w.behind_since, p.since|kept) }})</span>{% endif %}{% if p.held and not p.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}{% if p.state == "refused" %} <span class="why">{{ p.refused.why }}</span>{% endif %}{% endmacro %}
 {% macro guard(w) %}
 <label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off"></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" autocomplete="current-password"></label>
@@ -53,7 +53,7 @@
 {% macro places_cell(p, w) %}{% if p is none %}<span class="quiet">-</span>{% elif p.apart %}<span class="quiet">{{ p.apart }}</span>{% elif p.count %}<span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.places_unwatched_count(p.count) }}{% elif p.said is none %}<span class="state state-unsaid">{{ w.STATES["unsaid"] }}</span>{% elif p.named or p.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}{% endmacro %}
 {% macro five(r, w) %}
 {% if not r.read %}<td class="quiet" colspan="5">{{ w.NOT_HELD_READ }}</td>{% else %}
-<td class="time">{% if r.read_time %}{{ r.read_time }}{% else %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% endif %}</td>
+<td class="time">{% if r.read_time %}{{ r.read_time|when }}{% else %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% endif %}</td>
 <td class="mono">{% if r.read_rule %}{{ r.read_rule }}{% else %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% endif %}</td>
 <td>{% if r.read_level %}<span class="sev sev-{{ r.tone }}">{{ r.read_level }}</span>{% else %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% endif %}</td>
 <td class="mono">{% if r.read_techniques is none %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% elif r.read_techniques %}{{ r.read_techniques|join(", ") }}{% else %}<span class="quiet">{{ w.TECHNIQUES_NONE }}</span>{% endif %}</td>
@@ -63,7 +63,7 @@
 {% macro span_form(action, name, offered, hours, since, until, w) %}
 {% if name %}<input type="hidden" name="name" value="{{ name }}">{% endif %}
 <label>{{ w.SPAN_HOURS }} <select name="hours">{% for h in offered %}<option value="{{ h }}"{% if h == hours %} selected{% endif %}>{{ w.span_hours(h) }}</option>{% endfor %}</select></label>
-<label>{{ w.SPAN_SINCE }} <input name="since" value="{{ since }}" maxlength="40" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.span_since(offset_now()) }} <input name="since" value="{{ since }}" maxlength="40" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SPAN_UNTIL }} <input name="until" value="{{ until }}" maxlength="40" autocomplete="off" spellcheck="false"></label>
 {% endmacro %}
 {% macro case_adding(adding, seat, w) %}

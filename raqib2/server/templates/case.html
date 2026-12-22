@@ -5,8 +5,8 @@
 <dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ case.number }}</dd>
 <dt>{{ w.CASE_NAME }}</dt><dd class="text">{{ case.name }}</dd>
 <dt>{{ w.CASE_STATE }}</dt><dd><span class="state state-{{ case.state }}">{{ w.STATES[case.state] }}</span></dd>
-<dt>{{ w.CASE_MADE }}</dt><dd><span class="time">{{ case.made }}</span> {{ case.maker }}</dd>
-{% if not refused and case.closed %}<dt>{{ w.CASE_CLOSED_AT }}</dt><dd><span class="time">{{ case.closed }}</span> {{ case.closer }}</dd>{% endif %}
+<dt>{{ w.CASE_MADE }}</dt><dd><span class="time">{{ case.made|when }}</span> {{ case.maker }}</dd>
+{% if not refused and case.closed %}<dt>{{ w.CASE_CLOSED_AT }}</dt><dd><span class="time">{{ case.closed|when }}</span> {{ case.closer }}</dd>{% endif %}
 {% if not refused and case.source %}<dt>{{ w.CASE_SOURCE }}</dt><dd><a href="/case?n={{ case.source }}">{{ case.source }}</a></dd>{% endif %}
 <dt>{{ w.CASE_LINES }}</dt><dd class="num">{{ case.lines }}</dd>
 <dt>{{ w.CASE_FINDINGS }}</dt><dd class="num">{{ case.findings }}</dd>
@@ -27,7 +27,7 @@
 <thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.RUN }}</th><th scope="col">{{ w.BEGUN }}</th><th scope="col">{{ w.RUN_COUNTED }}</th><th scope="col">{{ w.HELD_WHOLE }}</th><th scope="col">{{ w.ONLY_COUNTED }}</th><th scope="col">{{ w.CHAIN_VALUE }}</th></tr></thead>
 <tbody>
 {% for r in rows.runs %}
-<tr><td>{{ r.endpoint }}</td><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun }}</td><td class="num">{{ r.count }}</td>
+<tr><td>{{ r.endpoint }}</td><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun|when }}</td><td class="num">{{ r.count }}</td>
 {% if r.whole is none %}<td colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>{% else %}<td class="num">{{ r.whole }}</td><td class="num">{{ r.counted }}</td><td class="mono">{{ r.chain or r.unproven }}</td>{% endif %}</tr>
 {% endfor %}
 </tbody>
@@ -36,7 +36,7 @@
 {% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endif %}
 <h2>{{ w.CASE_NOTES }}</h2>
 {% for note in rows.notes %}
-<div class="note"><span class="label">{{ note.n }}</span> <span class="time">{{ note.at }}</span> {{ note.who }}<pre class="text">{{ note.text }}</pre></div>
+<div class="note"><span class="label">{{ note.n }}</span> <span class="time">{{ note.at|when }}</span> {{ note.who }}<pre class="text">{{ note.text }}</pre></div>
 {% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endfor %}
 {% if more.notes %}<p><a href="{{ more.notes }}">{{ w.CASE_MORE }}</a></p>{% endif %}
 <h2>{{ w.CASE_ACTS }}</h2>
@@ -45,7 +45,7 @@
 <thead><tr><th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.AT_SERVER }}</th><th scope="col">{{ w.CASE_BY }}</th><th scope="col">{{ w.WHAT }}</th><th scope="col">{{ w.CASE_EXPORT_NUMBER }}</th><th scope="col">{{ w.CASE_ARCHIVE_BYTES }}</th><th scope="col">{{ w.CASE_MANIFEST }}</th></tr></thead>
 <tbody>
 {% for a in rows.acts %}
-<tr><td class="num">{{ a.record_seq }}</td><td class="time">{{ a.at }}</td><td>{{ a.who }}</td><td>{{ a.kind }}</td><td class="num">{{ a.export or "" }}</td><td class="num">{{ a.size or "" }}</td><td class="mono">{{ a.digest or "" }}</td></tr>
+<tr><td class="num">{{ a.record_seq }}</td><td class="time">{{ a.at|when }}</td><td>{{ a.who }}</td><td>{{ a.kind }}</td><td class="num">{{ a.export or "" }}</td><td class="num">{{ a.size or "" }}</td><td class="mono">{{ a.digest or "" }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -58,8 +58,8 @@
 <dl class="about">
 <dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ k.number }}</dd>
 <dt>{{ w.ENDPOINT }}</dt><dd>{{ k.endpoint }}</dd>
-<dt>{{ w.CASE_BY }}</dt><dd><span class="time">{{ k.asked }}</span> {{ k.asker }}</dd>
-<dt>{{ w.COLLECT_SPAN }}</dt><dd><span class="time">{{ k.since }}</span> - <span class="time">{{ k.until }}</span></dd>
+<dt>{{ w.CASE_BY }}</dt><dd><span class="time">{{ k.asked|when }}</span> {{ k.asker }}</dd>
+<dt>{{ w.COLLECT_SPAN }}</dt><dd><span class="time">{{ k.since|when }}</span> - <span class="time">{{ k.until|when }}</span></dd>
 <dt>{{ w.CASE_STATE }}</dt><dd><span class="state">{{ k.state_said }}</span></dd>
 <dt>{{ w.COLLECT_COUNTS }}</dt><dd class="num">{{ k.lines }} / {{ k.backlog_lines }} / {{ k.size }} / {{ k.digests }}</dd>
 <dt>{{ w.COLLECT_PROOF_TITLE }}</dt><dd>{{ k.proof_said or w.COLLECT_IN_HAND }}</dd>
@@ -84,7 +84,7 @@
 <thead><tr><th scope="col">{{ w.COLLECT_PLACE }}</th><th scope="col">{{ w.COLLECT_TIME }}</th><th scope="col">{{ w.COLLECT_KIND }}</th><th scope="col">{{ w.COLLECT_COUNTED }}</th><th scope="col">{{ w.COLLECT_LINE }}</th></tr></thead>
 <tbody>
 {% for r in given.rows %}
-<tr><td class="num">{{ r.place }}</td><td class="time">{{ r.time or w.COLLECT_NOT_READ }}</td><td>{{ r.kind or w.COLLECT_NOT_READ }}</td><td>{% if r.counted %}{{ w.COLLECT_WAS_COUNTED }}{% else %}{{ w.COLLECT_NOT_COUNTED }}{% endif %}</td><td><pre class="text">{{ r.text }}</pre></td></tr>
+<tr><td class="num">{{ r.place }}</td><td class="time">{{ r.time|when(w.COLLECT_NOT_READ) }}</td><td>{{ r.kind or w.COLLECT_NOT_READ }}</td><td>{% if r.counted %}{{ w.COLLECT_WAS_COUNTED }}{% else %}{{ w.COLLECT_NOT_COUNTED }}{% endif %}</td><td><pre class="text">{{ r.text }}</pre></td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -119,8 +119,8 @@
 <h2>{{ w.COLLECT_ASK }}</h2>
 <p class="aside">{{ w.COLLECT_ASK_SAID }}</p>
 <label>{{ w.ENDPOINT }} <input name="endpoint" maxlength="200" required autocomplete="off"></label>
-<label>{{ w.COLLECT_SINCE }} <input name="since" maxlength="24" required autocomplete="off"></label>
-<label>{{ w.COLLECT_UNTIL }} <input name="until" maxlength="24" required autocomplete="off"></label>
+<label>{{ w.COLLECT_SINCE }} ({{ w.time_ways(offset_now()) }}) <input name="since" maxlength="40" required autocomplete="off"></label>
+<label>{{ w.COLLECT_UNTIL }} <input name="until" maxlength="40" required autocomplete="off"></label>
 <label>{{ w.COLLECT_REASON }}<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>

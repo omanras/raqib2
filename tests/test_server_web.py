@@ -563,7 +563,7 @@ def test_the_fleet_says_silence_and_breaks_of_the_whole_organisation_whatever_pa
     later = re.search(r'href="(/fleet\?after=[^"]+)"', page).group(1)
     row = alpha["client"].get(later).text.split("z-quiet.example</a>", 1)
     assert "row-silent" in row[0].rsplit("<tr", 1)[1] and words.STATES["silent"] in row[0].rsplit("<tr", 1)[1]
-    assert words.silent_since(heard) in row[1] and words.ago(61) in row[1] and words.beat(20) in row[1]
+    assert fx.told(words.silent_since, heard) in row[1] and words.ago(61) in row[1] and words.beat(20) in row[1]
     fill(s, tenant, alpha["tmp"], "zz", clock())
     page = alpha["client"].get("/fleet").text
     assert escaped(words.fleet_broken(1, 3)) in page and "zz-endpoint.example" not in page
@@ -754,7 +754,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
                                     "key_said"},   # ADR-0023 A-9: a customer's key in trouble, said
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
         # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
-        "provider_time": {"provider_report_asked", "provider_report_values"},
+        "provider_time": {"provider_report_asked", "provider_report_values",
+                          "zone_of"},   # ADR-0025 decision 3: the provider's own pages in its own time
         "provider_time_set": {"provider_reports"},
         "installation_record_reading": {"provider_reading"},   # ADR-0018 A-6: an operator's readings, bounded
     }
