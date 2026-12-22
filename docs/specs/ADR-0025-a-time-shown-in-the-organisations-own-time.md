@@ -64,3 +64,44 @@ task shows every time on a page in the organisation's own time and changes nothi
 To be measured by P12.1's tests in process, on SQLite and PostgreSQL, with the zones the rig's system holds. NOT
 measured: a real browser; a server whose list of zones is older or newer than the rig's; what the one more read
 of the zone costs a page.
+
+## Amendment A (the Table, 2026-12-22) - P12.1 reviewed REDO; the fixes are P12.2
+
+P12.1 landed as one commit behind the gate (1958 tests on SQLite; with PostgreSQL 2470 on the second run, the
+first having failed one old test once: ADR-0023 P-5) and was read by a fresh reviewer with P11.2: two musts
+(docs/review/2026-12-22-P12.1.md). Decision 1 was found to hold on every road read: nothing kept, chained, sent,
+exported or logged changed. The builder itself had reported decisions 4, 5 and 9 not whole. Ruled under D-17,
+the commander's to overrule:
+
+- A-1 (M-1, must). Every time in words made in code that a page shows goes through the one way, shown in the
+  page's zone with its offset and its kept form beside it: the timer's words (Fleet, Findings, the timeline, the
+  reports' page); an installation's finding at a page's head; the search's bound; a collection's words on a
+  case's page (silence, empty, older); a reading token's hour; the Installation page's refusals of a
+  certificate; the detached row of the provider's reports' page. A file that leaves holds the same bytes as
+  before (decision 8): where a page and a file share words, only the page's change.
+- A-2 (M-2, must; decision 3 made exact). The zone is the page's, not the seat's alone. The provider's own pages
+  - its page of customers, its record, its reports' pages, the installation's page where a provider is - are
+  shown in the provider's own time whoever is seated, an operator entered into a customer too, and the page's
+  line names it as the provider's own time. Every other page of a seat with a tenant is in that tenant's zone.
+- A-3 (T-1, T-2, Q-17). A test reads every page the tests can make, under a zone that is not UTC, with the
+  states that show A-1's words (a timer's pass that is old, a search at its bound, a collection of each outcome,
+  a token used, a certificate refused, a customer detached, an operator entered on each of the provider's
+  pages): no time in the kept form stands as text a person reads, outside the kept words of A-5. The two older
+  assertions that hold UTC words on a page as right are changed to the shown form, each named.
+- A-4 (S-5). A zone that could not be read is said on the page, as built, and in the journal: one line for each
+  kind of failure for the life of the console, naming no customer (rule 4).
+- A-5 (S-6, Q-20, W-1 to W-3). Kept words are never rewritten: a record's line, a finding's detail and an
+  engine's own line are shown as they were written, their times in UTC with Z. The page's line says so, truly:
+  the times are shown in the zone with their offset; a time inside a kept line stands as written, in UTC;
+  nothing is promised of a form "beside" that a reader cannot see. The words of the reports' page and README's
+  list are made true and whole.
+- A-6 (T-3 to T-6). Tests. The line that leaves by an output is compared under two zones truly set. A record's
+  line written while a zone is set (a span typed with its offset) is held to its UTC form and its digest. A
+  collection's span typed with an offset, with Z and with neither, and its form's words. The walk of the
+  templates refuses a kept time printed outside the one way or names each exemption. For each kind of page one
+  test holds the shown text by a form made in the test, not by the product's own function.
+- A-7 (confirmed as built). The one function; a typed time read by `typed_time` with -00:00 refused; the API's
+  own reading untouched; report tables' days and counts left as made; a time inside a select's option with its
+  kept form in the source alone; the eleven older tests changed, none weakened.
+- A-8. P12.2 builds A-1 to A-6 with ADR-0024 Amendment B and ADR-0023 Amendment P. Until it lands, a page of
+  0.22.0's successors may say one zone and show a time in another: nothing of P12 is called done.

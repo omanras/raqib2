@@ -1258,3 +1258,26 @@ overrule:
   never lowered), q-6 (not read said as not read), q-8, q-9, and q-10: the script does not wait for reads that
   end late.
 - O-8. P10's leavings end with P11.2; no task of P10 remains.
+
+## Amendment P (the Table, 2026-12-22) - Amendment O's building reviewed, no must; its leavings are in P12.2
+
+P11.2's part of this ADR (O-1 to O-6) was read by a fresh reviewer (docs/review/2026-12-22-P12.1.md): built to
+the letter, no must. Ruled under D-17, the commander's to overrule:
+
+- P-1 (S-1). The test and the taking of the judging folder's lock are under one lock of the console's own: two
+  judgings at once in one console never say that another console holds the folder. Tested.
+- P-2 (S-4). At the act too, on SQLite, the store's path is told a real file before anything opens it. Tested
+  without replacing what opens it.
+- P-3 (Q-15). The closes still outside the counting road - in a customer's opening where the form is refused, in
+  a making that fails, in a making dropped - go through it.
+- P-4 (Q-14). The making reads "empty" as every road does: ruled in. README says its effect on a server: a
+  making refused for a database that holds another's leaves its row as being made, and it is made again only
+  with a database that is empty.
+- P-5 (T-9; a test that failed once). On P12.1's first gate with PostgreSQL one older test failed once and
+  passed with nothing changed (tests/test_stores_p102b.py, a pass whose step fails; its timer's second is one).
+  The reviewer read it as a race of the test's own, margins of a second or less, and no sign of a fault in the
+  product; this is NOT proven. A test that fails by the machine's load is a false alarm that hides a true one
+  (rule 4): that test and O-5's second test are made to rest on events the test itself gives - its own clock, a
+  gate it opens - and not on a margin of time, holding all they held; each change named in the questions file.
+- P-6 (Q-13; named, stays). A link above the store's path, in the installation's own folders, is outside O-2's
+  letter and stays so: those folders are the installation's private ones.

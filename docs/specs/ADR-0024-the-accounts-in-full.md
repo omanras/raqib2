@@ -152,3 +152,28 @@ green both ways, by the builder's own run 1944 tests on SQLite and 2448 with Pos
 Twenty of its tests were red before their items; nine passed at once (the items that are tests alone, and O-3's
 roads already built). It is not reviewed: by A-12 its review is read with P12.1 (ADR-0025), and its builder's
 questions (docs/review/2026-12-21-P11.2-questions.md) are ruled then.
+
+## Amendment B (the Table, 2026-12-22) - P11.2 reviewed, no must; its leavings are in P12.2
+
+P11.2 was read by a fresh reviewer with P12.1 (docs/review/2026-12-22-P12.1.md): A-1 to A-9 built to their
+letter, no must. Ruled under D-17, the commander's to overrule:
+
+- B-1 (S-2). On the provider's road nothing is written on any account before the session's making has read the
+  tie again: the role from the provider's claims, and any ending of sessions that follows it, are written in
+  that same write or after it, never before. A sign-in refused writes on no account.
+- B-2 (S-3; A-6 reaches the operators). An operator's session's making reads again, in its write, the digest its
+  sign-in checked; an operator removed, or removed and made again, is refused in the one words. A pending
+  session ended before its code was given (a password changed, a role changed, an account removed) is answered
+  in the one words of a refused sign-in. Neither reaches the fault page.
+- B-3 (Q-32; A-6 made wider). The session's making reads again, under the same lock, whether that way of signing
+  in is still allowed to that account: single sign-on on or off and, on the provider's road, its issuer; the
+  account's way and its break-glass mark; whether a second factor is now required of it. Where it is no longer
+  allowed, the sign-in is refused in the one words. What cannot be read in that one write is named in the
+  questions file, not guessed.
+- B-4 (Q-33). Where the store itself failed on the role's act or the removal's act - not a refusal - the words
+  do not say that nothing was changed: they say the store failed and that the accounts' page and the record show
+  whether it was. A refusal still says nothing was changed, which is true of it.
+- B-5 (T-8, W-4). Tested: no break-glass alarm is written for a sign-in refused at the session's making.
+  README's sentence of A-6 says the operators are within it.
+- B-6 (confirmed as built). The builder's q-1 to q-13; the token's id beside its name in the removal's line is
+  ruled in (names may repeat over time; neither lets anyone in).
