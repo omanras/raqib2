@@ -10,12 +10,16 @@ run time.
 
 import base64
 import os
+import queue
 import re
 import secrets
+import threading
+import time
+import types
 
 from raqib import event, eventlog
 
-from raqib2.server import store, web
+from raqib2.server import apart, store, web
 
 GIVEN = os.environ.get("RAQIB2_TEST_DATABASES", "").split()
 PARAMS = list(range(1 + len(GIVEN)))
@@ -392,3 +396,59 @@ def told(said, *given):
     it in the time element's datetime (UTC, where the organisation set no zone)."""
     return web.Told(said, *[web.Kept(g) if isinstance(g, str) and store.TIME_FORM.match(g) else g
                             for g in given]).__html__()
+
+
+# --- ADR-0023 P-5: a deadline that falls by an event of the test's, never by the machine's load ---------------------
+
+HUNG = 120   # seconds of the real clock after which a wait for an event that never came fails its test, said as that
+
+
+class OwnClock:
+    """A clock of the test's own: it stands where the test left it, and moves only where the test moves it."""
+
+    def __init__(self):
+        self.at = 0.0
+
+    def __call__(self):
+        return self.at
+
+    def moved(self, seconds):
+        self.at += seconds
+
+
+class Woken(queue.Queue):
+    """A queue whose wait is woken often, so that who waits reads the test's clock again; what falls is told by that
+    clock alone."""
+
+    def get(self, block=True, timeout=None):
+        return super().get(block, None if timeout is None else min(timeout, 0.02))
+
+
+def own_clock(monkeypatch):
+    """The clock of the reads of each customer apart (apart.py) replaced by the test's own, on the very branch
+    production takes: no clock is given to each(), and the one it takes is the one a read's thread reads."""
+    clock, each = OwnClock(), apart.Apart.each
+    taken = tuple(clock if d is time.monotonic else d for d in each.__defaults__)
+    assert taken != each.__defaults__, "each() takes its clock another way now"
+    monkeypatch.setattr(each, "__defaults__", taken)
+    monkeypatch.setattr(apart, "time", types.SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(apart, "queue", types.SimpleNamespace(Queue=Woken, Empty=queue.Empty))
+    return clock
+
+
+def until(event, said):
+    """Waits for an event of the test's (event() true); HUNG alone ends the wait, and fails the test."""
+    ends = time.monotonic() + HUNG
+    while not event():
+        assert time.monotonic() < ends, "it never came: %s" % said
+        threading.Event().wait(0.005)
+
+
+def ended_of(reads, kind, tenant, then=None):
+    """Whether no read of that kind of that customer runs - and then(), done while none can begin or end."""
+    with reads._lock:
+        if (kind, tenant) in reads._running:
+            return False
+        if then is not None:
+            then()
+        return True

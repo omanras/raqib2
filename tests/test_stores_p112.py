@@ -8,7 +8,6 @@ on a folder is held by these tests on the rig's Linux alone: NOT measured on a m
 
 import logging
 import os
-import threading
 import time
 
 import pytest
@@ -347,16 +346,16 @@ def test_a_store_not_kept_outside_the_count_is_closed_through_the_counting_road(
 # --- O-5 (T-6): N-9 on the branch production takes ---------------------------------------------------------------------
 
 class Sleeping:
-    """Apart's lock, whose first taking waits the seconds given on the real clock - a wait for the lock, as another
-    read held it."""
+    """Apart's lock, at whose first taking the seconds given pass - on the real clock, or by passing - a wait for the
+    lock, as another read held it."""
 
-    def __init__(self, lock, seconds):
-        self._lock, self._seconds = lock, seconds
+    def __init__(self, lock, seconds, passing=time.sleep):
+        self._lock, self._seconds, self._passing = lock, seconds, passing
 
     def acquire(self, *args, **kwargs):
         got = self._lock.acquire(*args, **kwargs)
         if self._seconds:
-            time.sleep(self._seconds)
+            self._passing(self._seconds)
             self._seconds = 0
         return got
 
@@ -380,15 +379,18 @@ def test_on_the_thread_s_own_clock_no_read_begins_after_the_whole_bound_fell_whi
     assert got == {"t1": (apart.CUT, None)} and begun == []
 
 
-def test_on_the_thread_s_own_clock_no_read_s_deadline_is_later_than_the_whole_bound():
+def test_on_the_thread_s_own_clock_no_read_s_deadline_is_later_than_the_whole_bound(monkeypatch):
     """O-5: no clock given - a second of the bound's second and a half passes while a begin waits for the lock: the
-    read's own deadline is what is left of the bound (at most half a second), not its own five."""
+    read's own deadline is what is left of the bound (half a second), not its own five. P-5: on the branch production
+    takes (the clock each() takes is the one the read's thread reads), that clock the test's own, moved by the wait
+    alone - so that what is left is told exactly, and a thread slow to start is not a read past its bound."""
+    clock = fx.own_clock(monkeypatch)
     reads, left = apart.Apart(), []
-    reads._lock = Sleeping(reads._lock, 1.0)
+    reads._lock = Sleeping(reads._lock, 1.0, passing=clock.moved)
     got = reads.each("page", ["t1"], lambda t: left.append(apart.remaining_ms()) or t, 5, whole=1.5)
-    assert left and left[0] <= 500, left
-    assert got["t1"] == (apart.DONE, "t1")
-    assert threading.active_count() >= 1
+    assert left == [500] and clock() == 1.0, left
+    assert got == {"t1": (apart.DONE, "t1")}
+    assert reads.running_late() == [] and reads._running == set()   # nothing of it runs on
 
 
 # --- O-3, O-6: README's and the paper's words ---------------------------------------------------------------------------

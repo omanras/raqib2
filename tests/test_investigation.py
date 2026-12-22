@@ -431,7 +431,7 @@ def test_a_blind_time_is_never_shown_as_a_quiet_one(url, tmp_path, clock):
         assert blind.count('class="state state-absent"') == 1
         later = "/timeline?name=%s&since=%s&until=%s" % (name, when(51), when(52))
         stalled = c.get(later).text   # the timer's last pass at fifty, the span to fifty-two: past its allowance
-        assert escaped(words.timer_old(when(50), words.ago(10 * 60))) in stalled
+        assert fx.told(words.timer_old, when(50), words.ago(10 * 60)) in stalled
         assert escaped(words.TIMELINE_QUIET) not in stalled
         s.endpoint_heard(tenant, name, fx.ENGINE_VERSION, "p-1", [], when(50, 10), beat=3600)
         for k in range(1, 20):   # the timer passing every half minute, to the span's end
@@ -514,7 +514,7 @@ def test_the_search_page_records_each_search_never_its_words_and_a_sealed_next_p
         assert len(recorded(s, tenant)) == count + 2   # another search's seal: written
         monkeypatch.setattr(store, "SEARCH_ASKED", 2)
         met = searched(c, words="summary").text   # A-4: met its bound, nothing found among the rows read
-        assert escaped(words.search_bounded(2, when(14))) in met and escaped(words.search_rows_none_read(2)) in met
+        assert fx.told(words.search_bounded, 2, when(14)) in met and escaped(words.search_rows_none_read(2)) in met
         assert escaped(words.SEARCH_ROWS_NONE) not in met
         for role in ("analyst", "auditor"):
             add_account(s, tenant, "alpha-" + role, role, "alpha-admin")

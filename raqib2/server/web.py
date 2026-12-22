@@ -107,7 +107,6 @@ engine's file (A-2).
 
 import base64
 import contextlib
-import contextvars
 import datetime
 import hashlib
 import heapq
@@ -144,6 +143,8 @@ from cryptography.fernet import Fernet, InvalidToken   # A-5: the pinned library
 
 from raqib2 import agent
 from raqib2.server import apart, case, installation, machine, output, policy, reading, report, sso, store, words
+from raqib2.server.shown import (SHOWN_UTC, Kept, Told, kept, said_together, shown_in, shown_zone,   # ADR-0025: the
+                                 time_markup, time_shown)   # one way of showing a kept time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "templates")
@@ -354,80 +355,10 @@ def seconds(at):
     return store.millis(at) / 1000.0
 
 
-# --- ADR-0025: a time shown in the organisation's own time -------------------------------------------------------
-# Decision 2: a kept time read whole - the one written form, or a certificate's own (to the second, with Z); a time
-# typed with its own offset (decision 6); what begins as a time does (a kept time that cannot be read is marked).
-SHOWN_FORM = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]{3})?Z\Z")
+# --- ADR-0025: a time shown in the organisation's own time (shown.py; here, what reads the console's clock) ----------
+# Decision 6: a time typed with its own offset
 TYPED_OFFSET = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]{3})?([+-])([0-9]{2}):"
                           r"([0-9]{2})\Z")
-SHOWN = contextvars.ContextVar("shown", default=None)   # decision 3: the zone of the page being made, its request's
-SHOWN_UTC = {"tz": datetime.timezone.utc, "zone": store.ZONE_UTC, "provider": False, "unread": False}
-
-
-def offset_said(offset):
-    """An offset from UTC as +04:00 or -03:30 (and its seconds, where a zone's history holds them: never rounded)."""
-    total = offset.days * 86400 + offset.seconds
-    sign, total = "-" if total < 0 else "+", abs(total)
-    said = "%s%02d:%02d" % (sign, total // 3600, total % 3600 // 60)
-    return said + (":%02d" % (total % 60) if total % 60 else "")
-
-
-def time_shown(kept, tz):
-    """Decision 2, the one way of showing: a kept time as the same instant in tz - the day, the time to the second (cut,
-    never rounded) and the zone's offset from UTC at that instant, always (2026-11-28 14:00:00 +04:00); None where it
-    is not a kept time read whole."""
-    given = SHOWN_FORM.match(kept) if isinstance(kept, str) else None
-    if given is None:
-        return None
-    try:
-        moment = datetime.datetime.strptime(given.group(1), "%Y-%m-%dT%H:%M:%S").replace(
-            tzinfo=datetime.timezone.utc).astimezone(tz)
-    except (ValueError, OverflowError):
-        return None
-    return "%04d-%02d-%02d %02d:%02d:%02d %s" % (moment.year, moment.month, moment.day, moment.hour, moment.minute,
-                                                moment.second, offset_said(moment.utcoffset()))
-
-
-@contextlib.contextmanager
-def shown_in(tz, zone, provider=False, unread=False):
-    """Decision 3: the zone a page is made in, for the page alone (UTC where none is)."""
-    token = SHOWN.set({"tz": tz, "zone": zone, "provider": provider, "unread": unread})
-    try:
-        yield
-    finally:
-        SHOWN.reset(token)
-
-
-def shown_zone():
-    return SHOWN.get() or SHOWN_UTC
-
-
-class Html(str):
-    """Markup the page takes as it is (its __html__): made here alone, every text in it escaped (escape)."""
-
-    def __html__(self):
-        return self
-
-
-def escape(text):
-    """A text escaped as the pages escape it (&, <, >, the two quotes)."""
-    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&#34;")
-            .replace("'", "&#39;"))
-
-
-def time_markup(value, otherwise=None):
-    """Decision 4, the one filter: a kept time as its shown form in the page's zone, the kept form beside it in the time
-    element's datetime; a kept time that cannot be read shown as it is kept, marked, never guessed. A value that is not
-    a kept time - None, empty (otherwise, where given, in its place), a count - is shown as today."""
-    if value is None or value == "":
-        return otherwise if otherwise is not None else value
-    if not isinstance(value, str):
-        return value
-    shown = time_shown(value, shown_zone()["tz"])
-    if shown is None:
-        return Html('<span class="unread">%s</span> <span class="quiet">(%s)</span>' % (escape(value),
-                                                                                       escape(words.TIME_AS_KEPT)))
-    return Html('<time datetime="%s">%s</time>' % (escape(value), escape(shown)))
 
 
 def offset_now():
@@ -440,53 +371,6 @@ def zones_said():
     zone = shown_zone()
     return words.TIME_ZONE_UNREAD if zone["unread"] else words.times_shown(zone["zone"], offset_now(),
                                                                           zone["provider"])
-
-
-class Kept(str):
-    """Decision 4: a kept time given to words (Told), shown through the one filter where the words are shown."""
-
-
-def kept(value, otherwise=None):
-    """The filter that marks a kept time given to words; empty or None: otherwise, where given."""
-    if isinstance(value, str) and value:
-        return Kept(value)
-    return otherwise if otherwise is not None else value
-
-
-def said_together(*parts):
-    """Words said one after the other, those given (Told, where one holds a kept time)."""
-    return " ".join(p for p in parts if p)
-
-
-class Told:
-    """Decision 4: words of words.py that hold a kept time (each given as Kept). On a page, each such time is shown
-    through the one filter and the rest escaped; as text, the words as they are, the kept form in them."""
-
-    def __init__(self, said, *given):
-        self.said, self.given = said, given
-
-    def __str__(self):
-        return self.said(*[str(g) if isinstance(g, (Kept, Told)) else g for g in self.given])
-
-    def __eq__(self, other):   # the same words, as text
-        return str(self) == (str(other) if isinstance(other, (str, Told)) else other)
-
-    def __hash__(self):
-        return hash(str(self))
-
-    def __html__(self):
-        marks, given = [], []
-        for value in self.given:
-            if isinstance(value, (Kept, Told)):   # a time, or words that hold one
-                mark = "\x00%d.%s\x00" % (len(marks), secrets.token_hex(8))
-                marks.append((mark, str(time_markup(str(value))) if isinstance(value, Kept) else value.__html__()))
-                given.append(mark)
-            else:
-                given.append(value)
-        text = escape(self.said(*given))
-        for mark, markup in marks:
-            text = text.replace(mark, markup)
-        return text
 
 
 def kdf():
@@ -851,6 +735,8 @@ class Console:
                                   unended=lambda seconds: LOG.error(words.LOG_JUDGING_UNENDED, seconds))   # C-13
         self.judging_said, self.judging_said_lock = set(), threading.Lock()   # ADR-0023 O-1: what a judging found
         #                                                                      of the lock, said once each
+        self.judging_taking = threading.RLock()   # P-1: the folder's making and its lock's test and taking, one at once
+        self.zones_unread, self.zones_unread_lock = set(), threading.Lock()   # ADR-0025 A-4: the kinds said
         self.judging_emptied()   # M-10: the installation's judging folder emptied at its start, before it serves
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
@@ -1228,8 +1114,9 @@ class Console:
             found = self.store.installation_findings(limit=PAGE)
         except store.StoreError:
             return []
-        return [words.installation_finding(seat.suffix or "-", words.finding_why(f["why"], store.WHY), f["first"],
-                                           f["last"], f["kind"]) for f in found if f["tenant"] == seat.tenant]
+        return [Told(words.installation_finding, seat.suffix or "-", words.finding_why(f["why"], store.WHY),
+                     Kept(f["first"]), Kept(f["last"]), f["kind"])   # ADR-0025 A-1: its times in the page's zone
+                for f in found if f["tenant"] == seat.tenant]
 
     def key_missing(self, seat):
         """A-9: the words a customer's page says while its key is in trouble, or None."""
@@ -1427,17 +1314,33 @@ class Console:
             page = self.pages.get_template(name).render(w=words, **values)
         return HTMLResponse(page, status_code=status)
 
-    def zone_of(self, seat):
-        """ADR-0025 decision 3: the zone a seated page is shown in, read once in its request from the seat's own tenant
-        alone (rule 11) - the organisation's, for an account and an operator entered; the provider's own, for its own
-        pages - {tz, zone, provider, unread}. A zone that cannot be read, or is not known to this server, is UTC and
-        said on the page (rule 4), never a zone guessed."""
-        provider = seat.tenant is None
+    PROVIDER_PLACES = ("provider", "provider-record", "provider-reports")   # ADR-0025 A-2: the provider's own pages
+
+    def zone_of(self, seat, place):
+        """ADR-0025 decision 3, made exact by Amendment A-2: the zone is the page's, not the seat's alone - {tz, zone,
+        provider, unread}, read once, where the page is made. The provider's own time on the provider's own pages - its
+        page of customers, its record, its reports' pages, the installation's page where a provider is (its operators'
+        alone: whose()) - whoever is seated, an operator entered into a customer too, and on a page of an operator
+        entered nowhere; every other page of a seat with a tenant in that tenant's own zone, read from that tenant
+        alone (rule 11). A zone that cannot be read, or is not known to this server, is UTC, said on the page and once
+        for each kind of failure in the journal (A-4, rule 4), never a zone guessed."""
+        provider = seat.tenant is None or place in self.PROVIDER_PLACES or (
+            place == "installation" and seat.operator is not None)
         try:
             held = self.store.provider_time() if provider else self.store.tenant_time(seat.tenant)
             return {"tz": report.tz_of(held["zone"]), "zone": held["zone"], "provider": provider, "unread": False}
-        except Exception:   # whatever failed, the page is shown in UTC and says so; nothing of it is said back
+        except Exception as exc:   # whatever failed, the page is shown in UTC and says so; nothing of it is said back
+            self.zone_unread_said(type(exc).__name__)
             return dict(SHOWN_UTC, provider=provider, unread=True)
+
+    def zone_unread_said(self, kind):
+        """A-4 (S-5): a zone that could not be read, in the journal: one line for each kind of failure for the life of
+        the console, naming no customer and holding nothing of the failure but its kind."""
+        with self.zones_unread_lock:
+            if kind in self.zones_unread:
+                return
+            self.zones_unread.add(kind)
+        LOG.error(words.LOG_ZONE_UNREAD, kind)
 
     def page(self, name, seat, place, status=200, **values):
         values.setdefault("message", None)
@@ -1447,7 +1350,7 @@ class Console:
         values.setdefault("own_findings", self.own_findings(seat))   # C-11
         page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
-        return self.render(name, status, zone_shown=self.zone_of(seat), seat=seat, place=place,
+        return self.render(name, status, zone_shown=self.zone_of(seat, place), seat=seat, place=place,
                            title=words.TITLES[place], at=now(), **values)
 
     def door(self, request, name, place, status=200, **values):
@@ -1633,19 +1536,25 @@ class Console:
         pending = account["factor_key"] is not None or (on and not operator)   # A-2: never whole before the code
         secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
         if operator:
-            self.store.operator_session_add(store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                                            written(t - SESSION_MOST), pending=pending)
+            try:   # ADR-0024 B-2: an operator's as an account's - the digest it checked read again in the write
+                self.store.operator_session_add(store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                                                written(t - SESSION_MOST), pending=pending, checked=account["digest"])
+            except store.Unknown:   # removed (and made again), or its second factor turned on, since the check
+                return self.door(request, "sign_in_local.html", "sign-in-local", 403,
+                                 message=words.SIGN_IN_REFUSED, tone="alarm", typed=typed)
             if not pending:
                 self.store.installation_record_add(words.operator_who(name), words.RECORD_SIGNED_IN, at)
             tenant = store.PROVIDER_SUFFIX
         else:
-            try:   # ADR-0024 A-6: made only where the digest checked is still the one held, read under the lock
-                self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                                       written(t - SESSION_MOST), pending=pending, checked=account["digest"])
+            try:   # ADR-0024 A-6, B-3: made only where the digest checked is still the one held, and its way of signing
+                seated = self.store.session_add(   # in still allowed to it, read under the lock
+                    tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                    written(t - SESSION_MOST), pending=pending, checked=account["digest"])
             except store.Unknown:   # the password changed, or the account removed (and made again), since the check:
                 return self.door(request, "sign_in_local.html", "sign-in-local", 403,   # the one answer; nothing
                                  message=words.SIGN_IN_REFUSED, tone="alarm", typed=typed)   # passed, nothing said
-            if on:   # decision 11: a break-glass sign-in while it is on - a line and an alarm (A-6: once it is seated)
+            if seated["sso"]:   # decision 11: a break-glass sign-in while it is on, as the making read it - a line and
+                #                 an alarm (A-6: once it is seated)
                 said = words.sso_local_alarm(name)
                 self.store.record_add(tenant, name, said, at)
                 self.store.console_finding(tenant, said, at, kind=store.SSO_LOCAL)
@@ -1900,10 +1809,20 @@ class Console:
         if auth_time is None or auth_time < seconds(pending["made"]) - sso.SKEW:
             return self.oidc_refuse(request, tenant, "fresh", said=words.SSO_FRESH_OLD)
         account = self.store.account(tenant, session["account"])   # A-1: a fresh sign-in is a sign-in - its roles
-        refused = self.oidc_role(request, tenant, setting, claims, account, at) if account else (
-            self.oidc_refused(request))
+        if account is None:
+            return self.oidc_refused(request)
+        role, refused = self.oidc_role(request, tenant, setting, claims, account["name"], at)
         if refused is not None:   # no match: its sessions ended, no mark made
             return refused
+        if role is not None:
+            try:   # ADR-0024 B-1: written only where the account's tie still stands, read again in the write
+                self.store.account_role_set(tenant, account["name"], role, at, (
+                    words.SSO_WHO, words.record_role_changed(account["name"], account["role"], role)),
+                    subject=(claims["iss"], claims["sub"]))
+            except store.Unknown:
+                return self.oidc_refused(request)
+            except store.StoreError:
+                return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
         self.store.sso_fresh_add(tenant, pending["session"], pending["act"], at,
                                  (session["account"], words.record_fresh(pending["act"])))
         source = self.source(request)   # A-6: what its start and its return counted, passed
@@ -1915,35 +1834,35 @@ class Console:
         self.binding_end(response)
         return response
 
-    def oidc_role(self, request, tenant, setting, claims, account, at):
+    def oidc_role(self, request, tenant, setting, claims, name, at, first=False):
         """Decision 13, Amendment A-1 - at every return that vouches for a person, a sign-in's and a fresh one's alike:
-        the highest role a row of the table gives the values the roles claim holds is written to the account's row (a
-        line of the record where it changes), before anything else is done; no match (or the values sent elsewhere)
-        ends the account's sessions and gives no entry and no mark. None where it may go on; else the answer."""
+        the highest role a row of the table gives the values the roles claim holds, for its caller to write with the
+        account's tie read again (ADR-0024 B-1: never before it); no match (or the values sent elsewhere) ends the
+        account's sessions, in a write that reads that tie first, and gives no entry and no mark. first: a first
+        sign-in's, whose account is not bound yet. (the role or None, the refusal's answer or None)."""
         if not setting["group_claim"]:
-            return None
-        name = account["name"]
+            return None, None
         values = sso.values_of(claims, setting["group_claim"])
         role = sso.role_matched(values, setting["roles"]) if values != sso.MOVED else None
-        if role is None:
-            self.store.sessions_end(tenant, name, at, (words.SSO_WHO, words.record_no_role(name, values == sso.MOVED)))
-            return self.oidc_refused(request, words.SSO_NO_ROLE)
-        if role != account["role"]:
-            try:
-                self.store.account_role_set(tenant, name, role, at, (words.SSO_WHO, words.record_role_changed(
-                    name, account["role"], role)))
-            except store.StoreError:
-                return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
-        return None
+        if role is not None:
+            return role, None
+        try:
+            self.store.sessions_end(tenant, name, at, (words.SSO_WHO, words.record_no_role(name, values == sso.MOVED)),
+                                    subject=(claims["iss"], claims["sub"]), first=first)
+        except store.Unknown:   # the tie no longer stands: nothing written on an account that is not the person's
+            return None, self.oidc_refused(request)
+        return None, self.oidc_refused(request, words.SSO_NO_ROLE)
 
     def oidc_signed(self, request, tenant, setting, claims, at, started):
         """Decisions 12, 13, 14, 16: the account the token names - bound by iss and sub, or the one made first under
         the name claim's value, bound now for good (one bound to another sub: refused, recorded, an alarm) - its role
         from the claim by the table (no match: the fixed words, its sessions ended, no session), then a new session:
         pending where the console's own second factor is on (asked next), and an administrator without one is led to
-        turn it on."""
+        turn it on. ADR-0024 B-1: the first binding and the role are written in the session's own write, after the tie
+        and what the sign-in rests on are read again there, or not at all; what follows - the alarm of an
+        administrator's first binding, the browser's earlier session ended, the lines - after it."""
         iss, sub = claims["iss"], claims["sub"]
-        name = self.store.account_by_subject(tenant, iss, sub)
+        name, bind = self.store.account_by_subject(tenant, iss, sub), None
         provider_name = sso.name_of(claims, setting["name_claim"])
         if name is None:
             if setting["name_claim"] == "email" and claims.get("email_verified") is not True:   # A-8
@@ -1954,33 +1873,34 @@ class Console:
             if held["sub"] is not None:   # A-9: a name bound to another subject - its own kind, an alarm
                 said = words.sso_bound_elsewhere(held["name"])
                 return self.oidc_refuse(request, tenant, "bound elsewhere", detail=held["name"], alarm=said)
-            try:
-                self.store.account_bind(tenant, held["name"], iss, sub, at, (held["name"], words.record_sso_bound(
-                    held["name"], iss)))
-            except store.StoreError:   # A-9: two first sign-ins of one name at once - their own kind, an alarm
-                return self.oidc_refuse(request, tenant, "bound at once", detail=held["name"],
-                                        alarm=words.sso_bound_at_once(held["name"]))
             name = held["name"]
-            first = self.store.account(tenant, name)
-            if first is not None and first["role"] == "administrator":   # A-8: an administrator's first binding
-                self.store.console_finding(tenant, words.sso_admin_bound(name), at, kind=store.SSO_BOUND)
+            bind = (name, words.record_sso_bound(name, iss))
         account = self.store.account(tenant, name)
         if account is None:
             return self.oidc_refuse(request, tenant, "no account", said=words.SSO_NO_ACCOUNT)
-        refused = self.oidc_role(request, tenant, setting, claims, account, at)
+        role, refused = self.oidc_role(request, tenant, setting, claims, name, at, first=bind is not None)
         if refused is not None:
             return refused
         t = seconds(at)
+        pending = account["factor_key"] is not None
+        secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
+        try:   # ADR-0024 A-6, B-3: made only where the account's tie to this subject still stands, and single
+            seated = self.store.session_add(   # sign-on is on with this issuer, read under the lock
+                tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
+                written(t - SSO_SESSION_MOST), pending=pending, subject=(iss, sub), bind=bind,
+                role=None if role is None else (role, (words.SSO_WHO, lambda before: words.record_role_changed(
+                    name, before, role))))
+        except store.Unknown:   # removed (and its name made again), or its tie changed, since it was found: the
+            return self.oidc_refused(request)   # road's one answer; nothing passed, no line of a sign-in
+        except store.NotBound:   # A-9: two first sign-ins of one name at once - their own kind, an alarm
+            return self.oidc_refuse(request, tenant, "bound at once", detail=name, alarm=words.sso_bound_at_once(name))
+        except store.BreakGlass:   # ADR-0022 decision 11: a role that would leave no break-glass administrator
+            return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
+        if bind is not None and seated["role"] == "administrator":   # A-8: an administrator's first binding
+            self.store.console_finding(tenant, words.sso_admin_bound(name), at, kind=store.SSO_BOUND)
         earlier = self.bind(request)   # a strict cookie may not be sent on this navigation: where it is, ended
         if earlier is not None:
             self.end(earlier, at)
-        pending = account["factor_key"] is not None
-        secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
-        try:   # ADR-0024 A-6: made only where the account's tie to this subject still stands, read under the lock
-            self.store.session_add(tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                                   written(t - SSO_SESSION_MOST), pending=pending, subject=(iss, sub))
-        except store.Unknown:   # removed (and its name made again), or its tie changed, since it was found: the
-            return self.oidc_refused(request)   # road's one answer; nothing passed, no line of a sign-in
         if not pending:
             self.store.record_add(tenant, name, words.record_sso_signed_in(provider_name or name), at)
         source = self.source(request)   # A-6: a sign-in passes what its start counted, and its return's own count
@@ -1991,6 +1911,14 @@ class Console:
                              next="/sign-in/code" if pending else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
         self.binding_end(response)
+        return response
+
+    def pending_ended(self, request):
+        """ADR-0024 B-2: a pending session ended before its code was given - its password changed, its role changed, its
+        account or operator removed, its five minutes over, or its way no longer allowed (B-3) - answered in the one
+        words of a refused sign-in, on the page a sign-in begins at; its cookie ended, nothing passed, no line."""
+        response = self.door(request, "sign_in.html", "sign-in", 403, message=words.SIGN_IN_REFUSED, tone="alarm")
+        self.end_cookie(request, response, SESSION_COOKIE)
         return response
 
     def sign_in_code(self, request, form):
@@ -2010,6 +1938,9 @@ class Console:
         """sign_in_code's reads and writes (ADR-0008 decision 6, A-3)."""
         seat = self.bind(request, pending=True)
         if seat is None:
+            if request.method == "POST" and request.cookies.get(self.cookie_name(request, SESSION_COOKIE)) and (
+                    self.bind(request, touch=False) is None):   # ADR-0024 B-2: a code for a session that ended, and no
+                return self.pending_ended(request)              # session made whole beside it
             return redirect("/sign-in")
         if request.method == "GET":
             return self.door(request, "sign_in_code.html", "sign-in-code")
@@ -2025,20 +1956,27 @@ class Console:
                              tone="alarm")
         me = self.own(seat)
         at = now()
-        if me is None or me["factor_key"] is None or not self.code_taken(seat, me, field(form, "code", 64)):
+        if me is None:   # B-2: its account, or its operator, removed since
+            return self.pending_ended(request)
+        if me["factor_key"] is None or not self.code_taken(seat, me, field(form, "code", 64)):
             if seat.operator is not None:
                 self.store.installation_record_add(seat.account, words.RECORD_CODE_WRONG, at)
             else:
                 self.store.record_add(seat.tenant, seat.account, words.RECORD_CODE_WRONG, at)
             said = words.FACTOR_NO_KEY if self.sealer is None else words.FACTOR_CODE_REFUSED
             return self.door(request, "sign_in_code.html", "sign-in-code", 403, message=said, tone="alarm")
-        self.store.attempt_passed(self.source(request), side, name)
         secret = secrets.token_urlsafe(SESSION_BYTES)
+        try:   # ADR-0024 B-2, B-3: whole only where it still stands and its way is still allowed, read in the write
+            if seat.operator is not None:
+                self.store.operator_session_used(seat.digest, at, confirm=True, anew=store.digest_of(secret))
+            else:
+                self.store.session_used(seat.tenant, seat.digest, at, confirm=True, anew=store.digest_of(secret))
+        except store.Unknown:
+            return self.pending_ended(request)
+        self.store.attempt_passed(self.source(request), side, name)   # A-6: passed once its session is made
         if seat.operator is not None:
-            self.store.operator_session_used(seat.digest, at, confirm=True, anew=store.digest_of(secret))
             self.store.installation_record_add(seat.account, words.RECORD_SIGNED_IN, at)
         else:
-            self.store.session_used(seat.tenant, seat.digest, at, confirm=True, anew=store.digest_of(secret))
             self.store.record_add(seat.tenant, seat.account, words.RECORD_SIGNED_IN, at)
         response = redirect("/provider" if seat.operator is not None else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (
@@ -2205,7 +2143,8 @@ class Console:
         passed = self.store.passed(seat.tenant)
         if passed is None:
             return words.TIMER_NEVER
-        return words.timer_old(passed, words.ago(t - seconds(passed))) if t - seconds(passed) > store.STALE else None
+        return Told(words.timer_old, Kept(passed), words.ago(t - seconds(passed))) if (   # ADR-0025 A-1: shown
+            t - seconds(passed) > store.STALE) else None
 
     def fleet(self, request, form, seat):
         at = now()
@@ -2362,7 +2301,7 @@ class Console:
         if passed is None:
             return words.TIMER_NEVER
         if store.millis(passed) < store.millis(until) - store.STALE * 1000:
-            return words.timer_old(passed, words.ago(seconds(now()) - seconds(passed)))
+            return Told(words.timer_old, Kept(passed), words.ago(seconds(now()) - seconds(passed)))
         return None
 
     def reading_written(self, seat, what, probe=False):
@@ -2476,7 +2415,7 @@ class Console:
                                     ("seal", self.page_seal(seat, canon, got["next"], stamp))]
         page["adding"] = self.adding(seat, None, **{got["source"]: [r["seq"] for r in got["rows"]]})
         page.update(got=got, rows=rows, span=Told(words.span_said, Kept(since), Kept(until)),
-                    bounded=words.search_bounded(got["read"], got["reached"]) if got["bounded"] else None)
+                    bounded=Told(words.search_bounded, got["read"], Kept(got["reached"])) if got["bounded"] else None)
         return self.page("search.html", seat, "search", **page)
 
     # ADR-0017: a case and its export
@@ -4077,8 +4016,9 @@ class Console:
         try:
             closed = installation.closed(self.state, make=True)
             path = os.path.join(closed, self.JUDGING)
-            if not os.path.lexists(path):
-                os.mkdir(path, 0o700)
+            with self.judging_taking:   # ADR-0023 P-1: made once by two judgings at once
+                if not os.path.lexists(path):
+                    os.mkdir(path, 0o700)
             installation.judged_folder(path)
         except (installation.Refused, OSError):
             raise policy.Refused([words.POLICY_NO_PLACE]) from None
@@ -4113,7 +4053,14 @@ class Console:
         """N-8: the installation's judging folder held for this console alone - a lock taken without waiting on the
         folder itself (a link never followed), kept while the console runs. Returns True where held now; else why not,
         (why, kind): another holds it ("held", None), the system gives no such lock ("unlocked", None), or the folder
-        could not be opened ("unopened", the kind of the failure)."""
+        could not be opened ("unopened", the kind of the failure). ADR-0023 P-1: whether it is held and the taking are
+        under one lock of the console's own, so that of two judgings at once the second waits for the first and finds
+        it held here, never taken for another console's."""
+        with self.judging_taking:
+            return self._judging_taken(path)
+
+    def _judging_taken(self, path):
+        """judging_held, under the console's own lock (judging_taking)."""
         if self.judging_lock is not None:
             return True
         if fcntl is None:
@@ -4649,7 +4596,8 @@ class Console:
                         try:
                             message = self.installation_act(request, form, seat, act, memo)
                         except installation.Refused as exc:   # its words alone: never a key, never a library's
-                            message, tone, status = str(exc), "alarm", getattr(exc, "status", 400)
+                            message = exc.args[0] if exc.args else ""   # ADR-0025 A-1: a time in them shown
+                            tone, status = "alarm", getattr(exc, "status", 400)
                             confirm = getattr(exc, "confirm", None)
                         except OSError as exc:
                             message, tone, status = words.installation_fault(type(exc).__name__), "alarm", 500
@@ -5264,8 +5212,15 @@ def read_shown(row, at):
     return {"id": row["id"], "name": row["name"], "maker": row["maker"], "made": row["made"], "ends": row["ends"],
             "kinds": row["kinds"].split(","), "quiet": words.read_quiet_said(row["quiet"]),
             "used": row["used"], "unused": words.READ_UNUSED if unused else None,
-            "hour": words.read_hour_said(row["hour"]), "failures": row["failures"] if row["failed_hour"] == written(
+            "hour": hour_told(row["hour"]), "failures": row["failures"] if row["failed_hour"] == written(
                 t // 3600 * 3600) else 0, "state": state, "ended": row["ended"], "ender": row["ender"]}
+
+
+def hour_told(hour):
+    """ADR-0025 A-1: the words of a reading token's last hour, the hour in them in the page's zone."""
+    if hour is None:
+        return words.read_hour_said(None)
+    return Told(lambda at: words.read_hour_said(dict(hour, hour=at)), Kept(hour["hour"]))
 
 
 # --- ADR-0016: an endpoint's timeline, the search ----------------------------------------------------------------
@@ -5375,11 +5330,22 @@ def line_text(raw):
                    for ch in raw.decode("latin-1"))   # A-13: a backslash is itself escaped
 
 
+COLLECT_TIMES = ("first", "from", "to", "before", "after")   # the times an entry of a collection's words may hold
+
+
+def collect_told(entry):
+    """ADR-0025 A-1: one word of what a collection was not given (words.collect_said), each time in it in the page's
+    zone; an export's and an answer's words are made by case.py and reading.py, as before."""
+    held = [k for k in COLLECT_TIMES if isinstance(entry.get(k), str) and entry[k]]
+    return Told(lambda *times: words.collect_said(dict(entry, **dict(zip(held, times)))), *[Kept(entry[k])
+                                                                                            for k in held])
+
+
 def collection_shown(row):
     """ADR-0021 decisions 1, 13: a collection as its case's page shows it - its request, state, counts, proof and the
     words of what was not given, each its own; never a line."""
     return dict(row, state_said=words.COLLECT_STATE_SAID[row["state"]], said_words=[
-        words.collect_said(w) for w in row["said"]], proof_said=words.COLLECT_PROOF.get(row["proof"]) if row[
+        collect_told(w) for w in row["said"]], proof_said=words.COLLECT_PROOF.get(row["proof"]) if row[
         "proof"] else None, open=row["state"] in store.COLLECT_OPEN)
 
 

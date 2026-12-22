@@ -930,21 +930,17 @@ JUDGING_PREFIX = "raqib2-policy-"          # policy.Judge's act's folder, made u
 def _store_file_removed(where, tenant, removed, left):
     """I-2 (S-3): a customer's SQLite store removed under its exclusive lock (H-3, S-2: taken again, a lock lost between
     the two takes fails the run with nothing removed) - its main file said as removed as soon as it is unlinked, each
-    side file at its own unlink, a side file that cannot be unlinked named in left apart. Whether the main file went."""
+    side file at its own unlink, a side file that cannot be unlinked named in left apart. Whether the main file went.
+    ADR-0023 P-2 (S-4): what lies at the path is told a real file here too before anything opens it, and again before
+    its unlink (O-2)."""
     folder = os.path.dirname(store._url(where).database)
     main = os.path.join(folder, store.STORE_FILE)
+    _told_real(main)   # P-2: a link found here is never followed, not even to be locked
     held = store.store_locked(where, tenant)   # S-2: held from its last check to the removal
     try:
         if os.name == "nt":   # a file held open is not removed there: let go just before (NOT measured)
             held.close()
-        try:   # ADR-0023 O-2: at the removal too, only a real file is unlinked and said as its store's file
-            st = os.lstat(main)
-        except FileNotFoundError:
-            raise store.StoreError("its store's file was not there when it was to be removed") from None
-        if not stat.S_ISREG(st.st_mode):
-            raise store.StoreError("what lies at its store's path is not a real file (%s): not removed, never "
-                                   "followed" % ("a link" if stat.S_ISLNK(st.st_mode) else "a folder" if
-                                                 stat.S_ISDIR(st.st_mode) else "neither a file nor a folder"))
+        _told_real(main)   # O-2: at the removal too, only a real file is unlinked and said as its store's file
         os.unlink(main)
         removed.append(STORE_FILE_SAID)
         for end in SIDE_ENDS:
@@ -958,6 +954,19 @@ def _store_file_removed(where, tenant, removed, left):
     finally:
         held.close()
     return True
+
+
+def _told_real(main):
+    """O-2, P-2: what lies at a store's path told a real file by the system's own word of it, a link never followed;
+    StoreError, named, where it is anything else or not there."""
+    try:
+        st = os.lstat(main)
+    except FileNotFoundError:
+        raise store.StoreError("its store's file was not there when it was to be removed") from None
+    if not stat.S_ISREG(st.st_mode):
+        raise store.StoreError("what lies at its store's path is not a real file (%s): not removed, never "
+                               "followed" % ("a link" if stat.S_ISLNK(st.st_mode) else "a folder" if
+                                             stat.S_ISDIR(st.st_mode) else "neither a file nor a folder"))
 
 
 BARE_SAID = STORE_FILE_SAID + ", which held no table"   # M-1: said at the unlink of a file at its store's path

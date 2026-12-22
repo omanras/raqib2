@@ -3,6 +3,7 @@ failed pass a finding, ended only by a whole one (C-2); the one refusal on every
 failing at any call is busy and counted toward "not served: unreachable" (C-4) - then the findings read from the
 directory across a restart (C-7). On SQLite and on each database RAQIB2_TEST_DATABASES names. None skips."""
 
+import threading
 import time
 
 import pytest
@@ -69,7 +70,11 @@ def test_the_report_s_page_writes_its_day_line_only_where_read_and_no_customer_w
 # --- C-2: a pass in which a step failed is a failed pass; its finding ends only by a whole pass ----------------------
 
 def test_a_pass_whose_step_fails_is_a_finding_and_a_late_then_failing_one_is_not_ended(url, tmp_path, monkeypatch):
-    monkeypatch.setattr(apart, "TIMER_SECONDS", 1)
+    """ADR-0023 P-5: the passes' deadline is of the test's own clock, which stands still but where the slow pass moves
+    it - once the other customer's pass has ended - and the slow pass ends when the test opens its gate: whatever the
+    machine's load, the good customer's pass is in time and the slow one late."""
+    monkeypatch.setattr(apart, "TIMER_SECONDS", 60)   # of the test's clock (a statement's own bound is of it too)
+    clock, gate = fx.own_clock(monkeypatch), threading.Event()
     with store.open(url) as s:
         f = [fx.fill(s, tmp_path, w, minute=i) for i, w in enumerate(("alpha", "beta"))]
     bad, good = f[0]["tenant"], f[1]["tenant"]
@@ -84,7 +89,9 @@ def test_a_pass_whose_step_fails_is_a_finding_and_a_late_then_failing_one_is_not
             if tenant == bad and mode["how"] == "fail":
                 raise store.StoreError("the database failed (a made-up fault)")
             if tenant == bad and mode["how"] == "slow":
-                time.sleep(2)
+                fx.until(lambda: fx.ended_of(timer.apart, "timer", good, then=lambda: clock.moved(61)),
+                         "the end of the other customer's pass")
+                assert gate.wait(fx.HUNG)
             return real(self, tenant, at)
         monkeypatch.setattr(store.Store, "silences", silences)
         timer.tick()
@@ -93,7 +100,8 @@ def test_a_pass_whose_step_fails_is_a_finding_and_a_late_then_failing_one_is_not
         mode["how"] = "slow"
         timer.tick()
         assert {x["why"] for x in s.installation_findings()} == {"late"}
-        time.sleep(1.5)
+        gate.set()
+        fx.until(lambda: fx.ended_of(timer.apart, "timer", bad), "the end of the late pass")
         mode["how"] = "fail"
         timer.tick()   # late, then failing: never "on time again"
         assert [x["why"] for x in s.installation_findings()] == ["fault"]

@@ -1445,6 +1445,11 @@ class BreakGlass(StoreError):
     written."""
 
 
+class NotBound(StoreError):
+    """ADR-0022 decision 12, A-9: an account not bound to a subject of the provider now - bound already, or the subject
+    another account's (two first sign-ins of one name at once): nothing was written."""
+
+
 class LastAdministrator(StoreError):
     """ADR-0024 decisions 3, 4: a role lowered or an account removed that would leave the organisation no account of
     the administrator's role: nothing was written."""
@@ -3565,17 +3570,27 @@ class Store:
                     for r in rows]
 
     @_written
-    def operator_session_add(self, digest, operator, form, at, used_since, made_since, pending=False):
+    def operator_session_add(self, digest, operator, form, at, used_since, made_since, pending=False, checked=None):
         """An operator's session, as session_add makes an account's (ADR-0003 B-10), bound to no customer. The
-        sweep and the cap end sessions bound to no customer alone (A-1): an entered one ends by its leaving."""
+        sweep and the cap end sessions bound to no customer alone (A-1): an entered one ends by its leaving. ADR-0024
+        B-2, B-3: checked, the digest its sign-in's password was checked against, is read again here, in the session's
+        own write: an operator removed, or removed and its name made again, or whose second factor was turned on since
+        (its session would be whole without its code) - Unknown, and nothing is written."""
         _hex(digest, "digest"), _text(operator, NAME, "operator"), _text(form, WORD, "form"), _time(at, "at")
         _time(used_since, "used_since"), _time(made_since, "made_since")
+        if checked is not None:
+            _hex(checked, "checked")
         okey = name_key(operator)
         mine = OPERATOR_SESSIONS.c.operator_key == okey
         with self._write() as c:
             self._lock_installation(c)
-            if c.execute(select(OPERATORS.c.key).where(OPERATORS.c.key == okey)).first() is None:
+            held = c.execute(select(OPERATORS.c.digest, OPERATORS.c.factor_key).where(OPERATORS.c.key == okey)).first()
+            if held is None:
                 raise Unknown("no operator of that name")
+            if checked is not None and not hmac.compare_digest(str(held.digest), checked):
+                raise Unknown("what the sign-in rested on no longer stands: another operator of that name")
+            if checked is not None and held.factor_key is not None and not pending:
+                raise Unknown("what the sign-in rested on no longer stands: a second factor is on since it was checked")
             free = OPERATOR_SESSIONS.c.tenant.is_(None)   # A-1: a session bound to a customer is never swept here
             c.execute(delete(OPERATOR_SESSIONS).where(mine, free, or_(OPERATOR_SESSIONS.c.used < used_since,
                                                                        OPERATOR_SESSIONS.c.made < made_since)))
@@ -7791,7 +7806,7 @@ class Store:
 
     @_written
     def session_add(self, tenant, digest, account, form, at, used_since, made_since, pending=False, checked=None,
-                    subject=None):
+                    subject=None, bind=None, role=None):
         """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
         the value every request of it that changes anything carries (form); made and used at the time given. In
         the same step the account's ended sessions - used before used_since or made before made_since - are swept,
@@ -7799,7 +7814,12 @@ class Store:
         checked - checked, the digest its password was checked against; subject, the (iss, sub) its provider vouched
         for - read again here under the organisation's lock: where the account is not held, or what was checked no
         longer stands (the password changed; the account removed and its name made again; its tie to that provider
-        not the one), Unknown, and nothing is written."""
+        not the one), Unknown, and nothing is written. Amendment B: with either, whether that way of signing in is still
+        allowed to the account is read again too (B-3: _way_still); and what the provider's sign-in writes on the
+        account is written here, after the tie is read, or not at all (B-1) - bind, the entry of its first binding: the
+        tie made now, NotBound where it is bound already or the subject is another's; role, (the role of its claims,
+        (who, what(the role before))): its role set with that entry where it changes, BreakGlass as ADR-0022 decision
+        11 rules. Returns, with either, {sso: whether single sign-on is on, role: the account's role before}."""
         _tenant(tenant), _hex(digest, "digest"), _text(account, NAME, "account"), _text(form, WORD, "form")
         _time(at, "at"), _time(used_since, "used_since"), _time(made_since, "made_since")
         if checked is not None:
@@ -7807,21 +7827,32 @@ class Store:
         if subject is not None:
             iss, sub = subject
             _text(iss, REASON, "iss"), _text(sub, SUB_MOST, "sub")
-        akey = name_key(account)
+        elif bind is not None or role is not None:
+            raise StoreError("bind, role: a sign-in's through the provider, of its subject alone")
+        if role is not None and role[0] not in ROLES:
+            raise StoreError("role: one of %s" % ", ".join(ROLES))
+        akey, got = name_key(account), None
         mine = and_(SESSIONS.c.tenant == tenant, SESSIONS.c.account_key == akey)
         with self._write() as c:
             self._lock(c, tenant)
-            held = c.execute(select(ACCOUNTS.c.key, ACCOUNTS.c.digest).where(ACCOUNTS.c.tenant == tenant,
-                                                                             ACCOUNTS.c.key == akey)).first()
+            held = c.execute(select(ACCOUNTS.c.key, ACCOUNTS.c.digest, ACCOUNTS.c.role).where(
+                ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == akey)).first()
             if held is None:
                 raise Unknown("no account of that name in this tenant")
             if checked is not None and not hmac.compare_digest(str(held.digest), checked):
                 raise Unknown("what the sign-in rested on no longer stands: its password changed since it was checked")
-            if subject is not None:
-                tie = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
-                    ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
-                if tie is None or tie.way != "provider" or tie.subject_key != subject_of(*subject):
-                    raise Unknown("what the sign-in rested on no longer stands: its tie to that provider")
+            if subject is not None and bind is None:
+                self._tied(c, tenant, akey, subject)
+            if checked is not None or subject is not None:
+                got = {"sso": self._way_still(c, tenant, account, pending, iss=iss if subject is not None else None),
+                       "role": held.role}
+            if bind is not None:
+                self._bound_now(c, tenant, akey, iss, sub, at)
+                self._record_entry(c, tenant, *_entry(bind), at)
+            if role is not None and role[0] != held.role:
+                self._role_put(c, tenant, akey, role[0])
+                self._break_glass_held(c, tenant)
+                self._record_entry(c, tenant, *_entry((role[1][0], role[1][1](held.role))), at)
             c.execute(delete(SESSIONS).where(mine, or_(SESSIONS.c.used < used_since, SESSIONS.c.made < made_since)))
             c.execute(insert(SESSIONS).values(tenant=tenant, digest=digest, account_key=akey, account=account,
                                               form=form, made=at, used=at, pending=1 if pending else 0))
@@ -7829,6 +7860,37 @@ class Store:
                                                                                   SESSIONS.c.digest)).scalars())
             for old in kept[SESSIONS_MOST:]:
                 c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant, SESSIONS.c.digest == old))
+        return got
+
+    @staticmethod
+    def _tied(c, tenant, akey, subject, first=False):
+        """ADR-0024 A-6, B-1: the account's tie to that subject of the provider read again in an act's own write -
+        Unknown where it does not stand. first: a first sign-in's, whose account comes by the provider and is bound to
+        no subject yet."""
+        tie = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
+            ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
+        if tie is None or tie.way != "provider" or tie.subject_key != (None if first else subject_of(*subject)):
+            raise Unknown("what the sign-in rested on no longer stands: its tie to that provider")
+
+    def _way_still(self, c, tenant, account, pending, iss=None):
+        """ADR-0024 B-3 (Q-32), in the write that makes a session, or makes it whole (its code given), under the
+        organisation's lock: whether that way of signing in is still allowed to the account. By the provider (iss): its
+        single sign-on is on, with that issuer. By its password: the account does not come by the provider, and while
+        single sign-on is on it passes the one test of break-glass (ADR-0022 A-2). By either, a session made whole -
+        not pending its code - only where no second factor is asked of it: none is on, and it is no break-glass sign-in
+        while single sign-on is on. Else Unknown, and the write is undone. Returns whether single sign-on is on."""
+        row = c.execute(select(SSO.c.enabled, SSO.c.issuer).where(SSO.c.tenant == tenant)).first()
+        on = bool(row is not None and row.enabled)
+        if iss is not None:
+            allowed = on and row.issuer == iss
+        else:
+            allowed = self._way_of(c, tenant, name_key(account)) != "provider" and (
+                not on or self._break_glass_count(c, tenant, account) == 1)
+        factor = c.execute(select(ACCOUNTS.c.factor_key).where(
+            ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == name_key(account))).scalar() is not None
+        if not allowed or (not pending and (factor or (on and iss is None))):
+            raise Unknown("what the sign-in rested on no longer stands: that way of signing in is no longer allowed")
+        return on
 
     @_guarded
     def session(self, tenant, digest):
@@ -7855,8 +7917,9 @@ class Store:
     @_written
     def session_used(self, tenant, digest, at, confirm=False, anew=None):
         """Mark the tenant's session of that digest used at the time given. confirm: its code was given - it is
-        pending no more, and named anew by the digest anew (A-3), only where it was pending. Unknown where there
-        is none."""
+        pending no more, and named anew by the digest anew (A-3), only where it was pending, and only where its way of
+        signing in is still allowed to its account, read again in this write (ADR-0024 B-3). Unknown where there is
+        none, or that no longer stands."""
         _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
         where = [SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest]
         values = {"used": at}
@@ -7865,6 +7928,14 @@ class Store:
             where.append(SESSIONS.c.pending == 1)
         with self._write() as c:
             self._lock(c, tenant)
+            if confirm:
+                whose = c.execute(select(SESSIONS.c.account, SESSIONS.c.account_key).where(*where)).first()
+                if whose is None:
+                    raise Unknown("no such session in this tenant")
+                tie = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.iss).where(
+                    ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == whose.account_key)).first()
+                self._way_still(c, tenant, whose.account, True,
+                                iss=(tie.iss or "") if tie is not None and tie.way == "provider" else None)
             done = c.execute(update(SESSIONS).where(*where).values(**values))
             if done.rowcount != 1:
                 raise Unknown("no such session in this tenant")
@@ -8235,7 +8306,7 @@ class Store:
             return True
 
     @_written
-    def account_role_set(self, tenant, name, role, at, entry, by_hand=False):
+    def account_role_set(self, tenant, name, role, at, entry, by_hand=False, subject=None):
         """Decision 13: the store's first change of an account's role - one write, with entry in the record; a role
         lowered that would leave no break-glass administrator while single sign-on is on is refused (BreakGlass).
         Returns the role before (None: the same, nothing written). ADR-0024 decisions 3, 8 - by_hand, an
@@ -8243,7 +8314,9 @@ class Store:
         refused (ByProvider), and a role lowered that would leave the organisation no administrator that holds a
         password (LastAdministrator, A-4), nothing written; else in the one write every session of the account ended,
         and entry's
-        line, entry being (who, what(the role before, the sessions ended))."""
+        line, entry being (who, what(the role before, the sessions ended)). Amendment B-1 - subject, the (iss, sub) a
+        fresh sign-in's claims are of: the account's tie to it read again here before anything is written; Unknown where
+        it does not stand."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at")
         if role not in ROLES:
             raise StoreError("role: one of %s" % ", ".join(ROLES))
@@ -8258,12 +8331,11 @@ class Store:
             if by_hand and self._way_of(c, tenant, akey) == "provider":
                 raise ByProvider("an account that comes by the provider takes its role at its sign-in; nothing was "
                                  "changed")
+            if subject is not None:
+                self._tied(c, tenant, akey, subject)
             if held.role == role:
                 return None
-            c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == akey)
-                      .values(role=role))
-            if role != "administrator":   # A-2: the mark goes with the administrator's role
-                self._glass_taken(c, tenant, akey)
+            self._role_put(c, tenant, akey, role)
             if by_hand:
                 self._administrator_held(c, tenant)
             self._break_glass_held(c, tenant)
@@ -8271,6 +8343,13 @@ class Store:
                 what = what(held.role, self._sessions_gone(c, tenant, akey))
             self._record_entry(c, tenant, who, what, at)
             return held.role
+
+    def _role_put(self, c, tenant, akey, role):
+        """ADR-0022 decision 13: an account's role written in its act's own write - A-2: a break-glass mark goes with
+        the administrator's role. What must still be left is judged by the act after it."""
+        c.execute(update(ACCOUNTS).where(ACCOUNTS.c.tenant == tenant, ACCOUNTS.c.key == akey).values(role=role))
+        if role != "administrator":
+            self._glass_taken(c, tenant, akey)
 
     @staticmethod
     def _way_of(c, tenant, akey):
@@ -8407,34 +8486,47 @@ class Store:
     @_written
     def account_bind(self, tenant, name, iss, sub, at, entry):
         """Decision 12: at its first sign-in through the provider, the account bound to iss and sub for good, with
-        entry in the record - refused where it is bound already, or another account holds that subject."""
+        entry in the record - refused where it is bound already, or another account holds that subject. ADR-0024 B-1:
+        the console's own first binding is written in its session's making (session_add's bind), by the same rule."""
         _tenant(tenant), _text(name, NAME, "name"), _text(iss, REASON, "iss"), _text(sub, SUB_MOST, "sub")
         _time(at, "at")
         who, what = _entry(entry)
         akey = name_key(name)
         with self._write() as c:
             self._lock(c, tenant)
-            held = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
-                ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
-            if held is None or held.way != "provider" or held.subject_key is not None:
-                raise StoreError("not an account that comes by the provider and waits to be bound")
-            if c.execute(select(ACCOUNT_WAYS.c.account_key).where(
-                    ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.subject_key == subject_of(iss, sub))).first():
-                raise StoreError("another account is bound to that subject")
-            c.execute(update(ACCOUNT_WAYS).where(ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)
-                      .values(iss=iss, sub=sub, subject_key=subject_of(iss, sub), bound=at))
+            self._bound_now(c, tenant, akey, iss, sub, at)
             self._record_entry(c, tenant, who, what, at)
 
+    @staticmethod
+    def _bound_now(c, tenant, akey, iss, sub, at):
+        """Decision 12: the account bound to iss and sub in its act's own write; Unknown where it is no account that
+        comes by the provider, NotBound where it is bound already, or another account holds that subject."""
+        held = c.execute(select(ACCOUNT_WAYS.c.way, ACCOUNT_WAYS.c.subject_key).where(
+            ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)).first()
+        if held is None or held.way != "provider":
+            raise Unknown("not an account that comes by the provider")
+        if held.subject_key is not None:
+            raise NotBound("the account is bound already")
+        if c.execute(select(ACCOUNT_WAYS.c.account_key).where(
+                ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.subject_key == subject_of(iss, sub))).first():
+            raise NotBound("another account is bound to that subject")
+        c.execute(update(ACCOUNT_WAYS).where(ACCOUNT_WAYS.c.tenant == tenant, ACCOUNT_WAYS.c.account_key == akey)
+                  .values(iss=iss, sub=sub, subject_key=subject_of(iss, sub), bound=at))
+
     @_written
-    def sessions_end(self, tenant, name, at=None, entry=None):
+    def sessions_end(self, tenant, name, at=None, entry=None, subject=None, first=False):
         """Decisions 13, 14: every session of the tenant's account ended at once - with entry in the record where one
-        is given. Returns how many ended."""
+        is given. Returns how many ended. ADR-0024 B-1 - subject, the (iss, sub) whose claims give no role: the
+        account's tie to it read again here first (first: the account not bound yet), Unknown where it does not stand
+        and nothing written."""
         _tenant(tenant), _text(name, NAME, "name")
         if entry is not None:
             _time(at, "at")
             who, what = _entry(entry)
         with self._write() as c:
             self._lock(c, tenant)
+            if subject is not None:
+                self._tied(c, tenant, name_key(name), subject, first=first)
             ended = c.execute(delete(SESSIONS).where(SESSIONS.c.tenant == tenant,
                                                      SESSIONS.c.account_key == name_key(name))).rowcount
             c.execute(delete(SSO_FRESH).where(SSO_FRESH.c.tenant == tenant, SSO_FRESH.c.session.not_in(
@@ -9603,9 +9695,17 @@ class Another(StoreError):
     """A customer's store that holds another tenant's row, or none."""
 
 
-def _customer_open(url, tenant, read_only=False, copying=False, bound=None, marks=()):
+class _Raw:
+    """ADR-0023 P-3: an engine of the database library not yet a customer's store, closed as one is."""
+
+    def __init__(self, engine):
+        self.close = engine.dispose
+
+
+def _customer_open(url, tenant, read_only=False, copying=False, bound=None, marks=(), refused=None):
     """Decision 1: the customer's store at url, of its one tenant; a SQLite file that is not there is not made.
-    Amendment A-2: the connections that read its form are counted against the installation's bound too."""
+    Amendment A-2: the connections that read its form are counted against the installation's bound too. P-3 (Q-15):
+    refused(tenant, engine), the router's one counting road (_refused_closed), closes the engine of a form refused."""
     _held_file(url)
     if bound is not None and not bound.acquire(timeout=POOL_WAIT):
         raise Busy(BUSY_SAID)
@@ -9614,7 +9714,7 @@ def _customer_open(url, tenant, read_only=False, copying=False, bound=None, mark
         try:
             version = _guard(lambda: _customer_form(engine, tenant, marks))
         except BaseException:
-            engine.dispose()
+            refused(tenant, engine) if refused is not None else engine.dispose()
             raise
     finally:
         if bound is not None:
@@ -9622,9 +9722,10 @@ def _customer_open(url, tenant, read_only=False, copying=False, bound=None, mark
     return CustomerStore(engine, version, tenant, read_only=read_only, copying=copying, bound=bound)
 
 
-def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=None):
+def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=None, refused=None):
     """Decision 5: a customer's store made in an empty database, marked (MADE_MARK; a copy's or a split's mark), its
-    one tenant row in it where name is given (a copy puts it as it was held). C-10: counted against the bound."""
+    one tenant row in it where name is given (a copy puts it as it was held). C-10: counted against the bound. P-3:
+    refused, as in _customer_open, closes the engine of a making that failed."""
     if bound is not None and not bound.acquire(timeout=POOL_WAIT):
         raise Busy(BUSY_SAID)
     try:
@@ -9648,7 +9749,7 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
                                                      suffix=suffix, factor=0))
         _guard(work)
     except BaseException:
-        engine.dispose()
+        refused(tenant, engine) if refused is not None else engine.dispose()
         raise
     finally:
         if bound is not None:
@@ -9805,7 +9906,8 @@ class Stores:
         serving). Returns whether it was. I-1: counted from its opening to its keeping; I-3: closed where not kept."""
         with self._calling(row["tenant"]):
             try:
-                own = _customer_open(self.where(row), row["tenant"], bound=self._bound, marks=(MADE_MARK,))
+                own = _customer_open(self.where(row), row["tenant"], bound=self._bound, marks=(MADE_MARK,),
+                                     refused=self._refused_closed)
             except StoreError:
                 return False
             try:
@@ -9968,6 +10070,11 @@ class Stores:
             self._to_close(tenant, [engine])
         return self._close_each([engine]) == 1
 
+    def _refused_closed(self, tenant, engine):
+        """P-3 (Q-15): the engine of an opening whose form is refused, of a making that failed or of a making dropped -
+        never a customer's store yet - closed through the same one counting road."""
+        return self._unkept_closed(tenant, _Raw(engine))
+
     def _unclosed_one(self, engine):
         """M-5, N-3: an engine whose close failed - counted as not closed, and against its customer (in memory alone,
         named in no journal): no let-go mark is written for that customer while this console runs."""
@@ -10072,7 +10179,8 @@ class Stores:
             raise NotServed("the customer is not served: %s (ADR-0023 decision 4)" % WHY.get(row["state"], row["state"]))
         try:
             s = _customer_open(self.where(row), tenant, read_only=self.read_only, copying=self.copying,
-                               bound=self._bound, marks=(MARK, SPLIT_MARK) if self.copying else ())
+                               bound=self._bound, marks=(MARK, SPLIT_MARK) if self.copying else (),
+                               refused=self._refused_closed)
         except Unreachable:   # A-2: busy now; not served only where not reached at two passes in a row
             with self._lock:
                 self._unreachable.setdefault(tenant, 0)
@@ -10202,7 +10310,8 @@ class Stores:
         if row is None or row["state"] == BEING_MADE:
             return False
         try:
-            own = _customer_open(self.where(row), tenant, read_only=self.read_only, bound=self._bound)
+            own = _customer_open(self.where(row), tenant, read_only=self.read_only, bound=self._bound,
+                                 refused=self._refused_closed)
         except StoreError:
             return False   # still not served, for the reason it was: nothing said again
         try:
@@ -10394,7 +10503,8 @@ class Stores:
         from the router's engines (a detached customer's is never kept there). Raises as an opening does."""
         if row["state"] == DESTROYED:
             raise StoreError("the customer is destroyed: it has no store")
-        return _customer_open(self.where(row), row["tenant"], read_only=read_only, bound=self._bound)
+        return _customer_open(self.where(row), row["tenant"], read_only=read_only, bound=self._bound,
+                              refused=self._refused_closed)
 
     def _tried_again(self, tenant):
         """C-5: one customer not reached at the last pass, tried again."""
@@ -10567,7 +10677,7 @@ class Stores:
         url, kept = self._place(tenant, suffix, where)
         if self.copying:   # a copy's target: its stores keep its mark, its rows serving
             made = _customer_made(url, tenant, name, suffix, at, self._directory_mark(), copying=True,
-                                  bound=self._bound)
+                                  bound=self._bound, refused=self._refused_closed)
             try:
                 self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first)
             except BaseException:
@@ -10576,7 +10686,8 @@ class Stores:
         else:   # A-7: 1 the row, being made; 2 its store made, marked; 3 the mark taken off; 4 the row serving
             self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first,
                                          state=BEING_MADE)
-            made = _customer_made(url, tenant, name, suffix, at, MADE_MARK, bound=self._bound)
+            made = _customer_made(url, tenant, name, suffix, at, MADE_MARK, bound=self._bound,
+                                  refused=self._refused_closed)
             try:
                 _unmarked(made)
                 self._directory.customer_state(tenant, SERVING)
@@ -10630,9 +10741,11 @@ class Stores:
                         metadata.drop_all(c)
                 _guard(work)
             finally:
-                engine.dispose()
-                if self._bound is not None:
-                    self._bound.release()
+                try:
+                    self._refused_closed(row["tenant"], engine)   # P-3: through the one counting road
+                finally:
+                    if self._bound is not None:
+                        self._bound.release()
         self._directory.customer_gone(row["tenant"])
         with self._lock:
             self._unserved.pop(row["tenant"], None)
@@ -10796,7 +10909,8 @@ class Stores:
                 raise StoreError("a tenant is put once; nothing was put")
         url, kept = self._place(tenant, row.get("suffix"), None)
         mark = self._directory_mark()
-        s = _customer_made(url, tenant, None, None, None, mark, copying=True, bound=self._bound)
+        s = _customer_made(url, tenant, None, None, None, mark, copying=True, bound=self._bound,
+                           refused=self._refused_closed)
         try:
             put = s.copy_put(tenant, "tenants", rows, whole=True) if whole else s.copy_put(tenant, "tenants", rows)
             self._directory.customer_put(tenant, row["name"], row["suffix"], kept, row["made"])

@@ -480,6 +480,20 @@ mark is used on them; the refusals that read the store (not held, by the provide
 break-glass) stay behind the guard, and what the guard writes there stands (A-2). A refused removal or lowering
 leaves the session aimed at and its fresh mark as they were (A-3).
 
+Made stricter again (ADR-0024 Amendment B, P12.2). The reading again of A-6 is an operator's as an account's: an
+operator removed, or removed and its name made again, between the check and the session is refused in the one words
+(B-2); so is a code given for a pending session that ended before it - a password changed, a role changed, an
+account or an operator removed, its five minutes over. The session's making reads again, in the same write, whether
+that way of signing in is still allowed to that account (B-3): by a password, that the account does not come by the
+provider, and while single sign-on is on that it is a break-glass one; by the provider, that single sign-on is on
+with that issuer; and that no second factor was turned on since, which its session would have passed over. When the
+code makes the session whole, its way is read again too. On the provider's road a sign-in refused writes on no
+account (B-1): the first binding and the role of the claims are written in the session's own write, after the tie is
+read again, or not at all; claims that give no role end the account's sessions only where its tie still stands, and
+bind nothing. Where the store itself failed at the change of a role or at a removal - not a refusal - the words say
+so, and that the accounts' page and the record show whether it was done (B-4); a refusal still says that nothing was
+changed.
+
 Not built, named for the commander (ADR-0024 decision 9): an administrator that sets another account's password (the
 way is to remove the account and make it again, each recorded); a password that must be changed at the first sign-in
 (it needs a column); a history of old passwords; an account switched off and kept (it needs a column). Not measured:
@@ -823,9 +837,11 @@ the stores' file's owner is checked. A customer's database on a database server 
 administrator: made empty, from a template that puts nothing in the default schema (`TEMPLATE template0` is one
 way). A database that holds no table but a view, or on a server a sequence, in that schema is read as another's on
 every road that reads "empty" and on both kinds - the installation's opening, a customer's opening, the attach, the
-split, and the making of a customer's store, which refuses a database given that holds one (ADR-0023 N-6, O-3; the
-making's refusal is P11.2's careful side): the customer is then not served and it is said (its row, a finding of
-the installation, a line of the log). Held by tests with a view and, on PostgreSQL, a sequence, on the roads of an
+split, and the making of a customer's store, which refuses a database given that holds one (ADR-0023 N-6, O-3,
+P-4): the customer is then not served and it is said (its row, a finding of the installation, a line of the log). On
+a server a making refused for a database that holds another's leaves its row as being made, and it is made again
+only with a database that is empty: `customer-add` run again while the first still holds the view or the sequence is
+refused. Held by tests with a view and, on PostgreSQL, a sequence, on the roads of an
 opening, an attach and a making; a real extension's objects are NOT measured. On SQLite a command that makes a
 store refuses where it is not run as the owner of the directory's file (A-18), and every folder made for a store is
 0700. These numbers are chosen. Measured on
@@ -965,7 +981,9 @@ so; a folder that could not be listed, or one that is not the service's alone, i
 Where the folder is made after the start, the first judging that finds or makes it takes that lock (ADR-0023 O-1);
 where a judging cannot have it - another console holds the folder, the system gives no such lock, or the folder
 could not be opened - the judging goes on in it, and what was found is said in the journal once for the life of the
-console, each finding once, never at every judging. More than one console on one state stays not supported and NOT
+console, each finding once, never at every judging. The folder's making and the test and the taking of its lock are
+one at a time inside a console (P-1): two judgings at once never say that another console holds it.
+More than one console on one state stays not supported and NOT
 measured; the lock on a folder is held by tests on the rig's Linux alone and NOT measured on any machine of an
 installation, on macOS or on a network file system (O-6). A change of policy reads the customer's row in the
 directory once, before anything is judged or written, on both kinds (M-4, N-2: its cost is one read of the
@@ -1058,7 +1076,8 @@ asks for a key folder that ties.
   engine failed, the console cannot say that it holds nothing of that store: it writes no let-go mark for that
   customer while it counts an engine of it as not closed (in memory alone; its journal names no customer), and
   destroy, which waits for the mark, says that the console is to be started again (N-3); a console at its start
-  holds nothing. At the
+  holds nothing. An engine opened and not kept is closed by the same road (O-4), and so is one never yet a store of
+  the console's: of an opening whose form is refused, of a making that failed, of a making dropped (P-3). At the
   console's stop every engine is closed without waiting for a call still running (no wait goes into any act, M-12);
   what such a call then answers is NOT measured. A-4's arithmetic is said with
   them: the table's bound is set so that ten connections of each store open fit half the process's open files, and
@@ -1164,9 +1183,10 @@ asks for a key folder that ties.
   holds anything else of a schema (a view) is not a file of no table and is never removed; what lies at the path
   is told to be a real file before it is read, and a link is never followed (ADR-0023 N-6). Without `--store-gone`
   too (O-2): on SQLite what lies at the customer's store path is told a real file before anything reads it, and a
-  link, a folder or anything else there is refused before anything is begun, named and never followed; at the
-  removal itself only a real file is unlinked and said as its store's file, so no destroy says a store's file was
-  removed where what it removed was a link. The file is looked at twice, at the run's first check and at the act,
+  link, a folder or anything else there is refused before anything is begun, named and never followed; at the act it
+  is told so again before anything opens it (P-2), and at the removal itself only a real file is unlinked and said
+  as its store's file, so no destroy says a store's file was removed where what it removed was a link.
+  The file is looked at twice, at the run's first check and at the act,
   and nothing holds it between: two acts at once on one customer at the machine are the administrator's to keep
   (K-7, N-10). The side files found in its folder are removed and said, and so is a folder of the policy's judging
   left there (L-1, M-12); one of these that cannot be removed fails the run before its row, named. The customer's
@@ -1481,19 +1501,29 @@ in words, and on a system with no data of zones only UTC is taken (on Debian and
 tzdata). What is kept stays in the server's one time; the zone decides where a report's day, week and month
 begin, and every report says it.
 
-A time shown (ADR-0025). Every kept time a page's template prints is shown in the organisation's own zone, as the day,
-the time to the second and the zone's offset from UTC at that instant, always with the offset (2026-11-28 14:00:00
-+04:00); the kept form stands beside it in the page's markup, in the `time` element's `datetime`
-(2026-11-28T10:00:00.000Z). An account and an operator entered into an organisation see that organisation's zone; the
-provider's own pages (its customers, its record, its reports, the installation) its own; a page with no seat (signing
-in, the first run, a fault) UTC. Each page that shows a time says once, at its head, which zone its times are shown in
-and that they are kept and sent in UTC; a zone that cannot be read, or that the server's system does not know, shows
-the page in UTC and says so, never a zone guessed. A kept time that cannot be read is shown as it is kept, marked. On a
-day the clocks change the offset tells two instants an hour apart. Kept words that hold a time - a record's entries, a
-finding's detail, an engine's own line - are shown as they are kept, their times in UTC. Not yet in the zone, and still
-written in UTC with their Z: the words of the server's timer being late, of the installation's findings at the head of
-an administrator's pages, of a search that met its bound, of a reading token's last hour, and of a certificate refused
-on the Installation page.
+A time shown (ADR-0025). Every kept time a page shows - printed by its template, or inside words the console makes -
+is shown in the page's own zone, as the day, the time to the second and the zone's offset from UTC at that instant,
+always with the offset (2026-11-28 14:00:00 +04:00); the kept form stands in the page's markup alone, in the `time`
+element's `datetime` (2026-11-28T10:00:00.000Z). The zone is the page's: the provider's own pages (its customers,
+its record, its reports, and the installation's page where a provider is) in the provider's own time, whoever is
+seated, an operator entered into a customer too; every other page of an account, or of an operator entered into an
+organisation, in that organisation's zone; a page with no seat (signing in, the first run, a fault) in UTC. Each
+page that shows a time says once, at its head, which zone its times are shown in, whose it is, and that they are
+kept and sent in UTC; a zone that cannot be read, or that the server's system does not know, shows the page in UTC
+and says so, never a zone guessed, and the journal says it too: one line for each kind of failure for the life of
+the console, naming no customer. A kept time that cannot be read is shown as it is kept, marked. On a day the clocks
+change the offset tells two instants an hour apart.
+
+Words made at the page with a time in them, each such time in the page's zone (ADR-0025 A-1): the server's timer
+late (Fleet, Findings, the timeline, a report on its page); an installation's finding at a page's head; how far back
+a search at its bound read; a silence, a reading refused until an hour's end, a zone or a token set; a collection's
+words of what was not given (a silence inside its span, the lines seen around an empty one, the file's first line);
+a reading token's last hour; a certificate refused on the Installation page; the row of a customer detached on the
+provider's report and on its page of customers. A file that leaves holds the same words as before, their times in
+UTC: a report's file, a case's export. Kept words are never rewritten: a record's entry, a finding's detail, what an
+agent said of itself (why it is blind) and an engine's own line are shown as they were written, a time inside them
+standing in UTC with its Z, and the page's line says so. Not in a zone: a report's days, weeks and months, which are
+the zone's own already (cut by it), the day a customer was destroyed, and the example of a form.
 
 A time typed in a form (the timeline's and the search's span, a collection's span) is read as before, in UTC
 (2026-11-28T10:00:00.000Z), or with its own offset (2026-11-28T14:00:00+04:00), turned to the instant it names; a time

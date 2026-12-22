@@ -37,6 +37,7 @@ import unicodedata
 import zoneinfo
 
 from raqib2.server import apart, store, words
+from raqib2.server.shown import Kept, Told
 
 KINDS = ("sight", "alarms", "endpoints", "places", "acts", "cases")   # decision 2: (a) to (f), fixed
 GRAINS = ("day", "week", "month", "period")   # decision 3, D-22: as is customary
@@ -277,11 +278,12 @@ class Sight:
 
 def timer_word(s_passed, high, now):
     """Decision 4 (ADR-0016 A-1): the timer's own word where the span reaches past its last whole pass by more than its
-    allowance, or it never passed; else None."""
+    allowance, or it never passed; else None. ADR-0025 A-1: on the page its time is in the page's zone; the file holds
+    the words as they were (cleaned() takes their text)."""
     if s_passed is None:
         return words.TIMER_NEVER
     if store.millis(s_passed) < min(high, now) - store.STALE * 1000:
-        return words.timer_old(s_passed, words.ago((now - store.millis(s_passed)) / 1000.0))
+        return Told(words.timer_old, Kept(s_passed), words.ago((now - store.millis(s_passed)) / 1000.0))
     return None
 
 
@@ -636,8 +638,9 @@ def provider_made(s, span, now, who, at, reads=None, daily=None):
         customer = entry["tenant"]
         kind, counts = got.get(customer, (None, None))
         if entry.get("state") == store.DETACHED:   # ADR-0023 decision 7: said, never read, never a nought
-            counts = {"said": words.customer_detached(store.detached_at(entry.get("why")) or "-",
-                                                     store.let_go_at(entry.get("why")))}
+            since, let_go = store.detached_at(entry.get("why")), store.let_go_at(entry.get("why"))
+            counts = {"said": Told(words.customer_detached, Kept(since) if since else "-",   # ADR-0025 A-1: shown in
+                                   Kept(let_go) if let_go else None)}   # the page's zone; the file as before
         elif entry.get("state") == store.DESTROYED:
             counts = {"said": words.customer_destroyed(entry.get("why") or "-")}
         elif kind == apart.LATE:   # F-10 (T-1): its line undone where its deadline fell before the line was checked;

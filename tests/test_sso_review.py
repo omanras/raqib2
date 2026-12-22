@@ -245,19 +245,19 @@ def test_a_subject_of_255_bytes_binds_and_a_name_bound_elsewhere_is_its_own_kind
     assert refused.status_code == 403
     elsewhere = (store.SSO_REFUSED, words.sso_bound_elsewhere("person"), 1)
     assert refusals_of() == (words.record_sso_refused("bound elsewhere", "person"), [elsewhere])   # its kind, an alarm
-    real = store.Store.account_bind
+    real = store.Store.session_add   # ADR-0024 B-1: the write a first sign-in's binding is made in
     raced = []
 
-    def other_first(self, tenant_, name, iss, sub, at, entry):   # two first sign-ins of one name at once: the other's
-        if not raced:                                            # binding written between this one's read and write
+    def other_first(self, tenant_, digest, name, form, at, *args, **kwargs):   # two first sign-ins of one name at
+        if not raced:   # once: the other's binding written between this one's read and write
             raced.append(name)
-            real(self, tenant_, name, iss, "the-other-sign-in", at, (name, "the other sign-in"))
-        return real(self, tenant_, name, iss, sub, at, entry)
-    store.Store.account_bind = other_first
+            self.account_bind(tenant_, name, kwargs["subject"][0], "the-other-sign-in", at, (name, "the other sign-in"))
+        return real(self, tenant_, digest, name, form, at, *args, **kwargs)
+    store.Store.session_add = other_first
     try:
         _c, refused = signed(application, provider, sub="second-sub", preferred_username="second@sign-in.example")
     finally:
-        store.Store.account_bind = real
+        store.Store.session_add = real
     assert raced == ["second"] and refused.status_code == 403
     at_once = (store.SSO_REFUSED, words.sso_bound_at_once("second"), 1)
     assert refusals_of() == (words.record_sso_refused("bound at once", "second"), [elsewhere, at_once])

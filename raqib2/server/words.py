@@ -19,14 +19,19 @@ SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server's clock"
 # ADR-0025: a time shown in the organisation's own time
 TIME_AS_KEPT = "as kept: not read as a time"
+TIME_IN_KEPT = "a time inside a kept line stands as it was written, in UTC"   # A-5: a record's, a finding's detail
 TIME_ZONE_UNREAD = ("The zone set for this page could not be read, or is not known to this server: its times are shown "
-                    "in UTC (+00:00), never in a zone guessed. Every time is kept and sent in UTC.")
+                    "in UTC (+00:00), never in a zone guessed. Every time is kept and sent in UTC; %s." % TIME_IN_KEPT)
+LOG_ZONE_UNREAD = ("a zone a page is shown in could not be read (a failure of the kind %s): the page is shown in UTC "
+                   "and says so; this is said once for each kind while the console runs (ADR-0025 A-4)")
 
 
 def times_shown(zone, offset, provider=False):
-    """ADR-0025 decision 5: said once on each page that shows a time."""
-    return ("Times here are shown in %s (%s now), the %s own zone, each with its offset; every time is kept and sent in "
-            "UTC, its UTC form beside it." % (zone, offset, "provider's" if provider else "organisation's"))
+    """ADR-0025 decision 5, made true by A-5: said once on each page that shows a time."""
+    return ("Times here are shown in %s (%s now), the %s own zone, each with its offset; %s; every time is kept and "
+            "sent in UTC." % (zone, offset, "provider's" if provider else "organisation's", TIME_IN_KEPT))
+
+
 SIGN_OUT = "Sign out"
 ROLES = {"administrator": "administrator", "analyst": "analyst", "auditor": "auditor"}
 NEWER = "Back to the newest"
@@ -2861,8 +2866,10 @@ REPORT_NOT_SENT = ("Nothing is scheduled, mailed or sent: a report is made when 
                    "no call out for it.")
 REPORT_KEPT_STORED = ("Counted from what the console keeps: the lines that carry an alarm or break their chain, its own "
                       "findings, each run's count, the record and the cases (D-12).")
-REPORT_OTHER_PAGES = ("Days, weeks and months are cut here by the organisation's own zone (Settings); every page shows "
-                      "its times in that zone too, and every time is kept, sent and written in a file in UTC.")
+REPORT_OTHER_PAGES = ("Days, weeks and months are cut here by the organisation's own zone (Settings); every page of "
+                      "the organisation shows its times in that zone, each with its offset, but a time inside a kept "
+                      "line, which stands as it was written, in UTC. Every time is kept and sent in UTC, and so is "
+                      "every time of a report's file but its days, which are the zone's.")
 REPORT_PERSON = ("A report by endpoint or by program is knowledge of a person's doings (T-16): it is allowed, and it "
                  "is written in the record.")
 REPORT_KIND = "Report"
@@ -4062,8 +4069,9 @@ ROLE_BY_PROVIDER = ("That account comes by the provider, and its role is not cha
 LAST_ADMINISTRATOR = ("Refused: the organisation would hold no administrator that holds a password (one that signs "
                       "in here, not by the provider); nothing was changed.")   # ADR-0024 A-4
 ACCOUNT_NAME_FORM = "No account's name is empty or longer than 200 bytes; nothing was changed."   # A-1
-ACCOUNT_ACT_FAILED = ("The organisation's store did not take the act now; nothing was changed. Ask again; where it is "
-                      "refused again, the server's journal says the kind of the failure.")   # A-1
+ACCOUNT_ACT_FAILED = ("The organisation's store failed at the act, and whether it was done is not known here: the "
+                      "accounts' page and the record show whether it was. Look there before asking again; the server's "
+                      "journal says the kind of the failure.")   # A-1, B-4: a failure, never said as nothing changed
 LOG_ACCOUNT_ACT_FAILED = ("an account's role or its removal was not taken by the organisation's store (%s): nothing of "
                           "it was written, and the act was answered in words (ADR-0024 A-1)")
 

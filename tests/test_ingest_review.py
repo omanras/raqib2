@@ -329,9 +329,9 @@ def test_the_app_starts_the_timer_which_keeps_its_last_pass_and_the_pages_say_wh
             assert s.passed(tenant) == clock() and timer.thread.is_alive()   # a first pass at once
         assert timer.stop.is_set()
         clock.t += store.STALE + 1
-        old = words.timer_old(s.passed(tenant), words.ago(store.STALE + 1))
+        old = fx.told(words.timer_old, s.passed(tenant), words.ago(store.STALE + 1))   # ADR-0025 A-1: as shown
         for path in ("/fleet", "/findings"):
-            assert old in c.get(path).text.replace("&#39;", "'"), path
+            assert old in c.get(path).text, path
         monkeypatch.setattr(store.Store, "silences", lambda self, tenant_, at: (_ for _ in ()).throw(
             store.StoreError("a made-up fault")))
         assert timer.safe() == 0 and timer.faults == 1 and "the server's timer: a fault" in caplog.text
