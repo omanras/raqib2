@@ -1,0 +1,64 @@
+# ADR-0026 - refusing an agent's open of a protected path on Linux: what is measured first
+
+The Table, 2026-12-23. Decisions D-1, D-7, D-17, D-18; CLAUDE.md rules 4, 5, 6, 7, 10; docs/ROADMAP.md Phase 5;
+ADR-0014 (protected paths, watched) and docs/specs/PROTECTED-PATHS.md.
+
+## Status
+
+Accepted by the Table under D-17; the commander's to overrule. This ADR rules a measure and no design: nothing
+under `raqib2/` changes in its task, and D-1 stands - no code of the product stops anything. The design of the
+refusal is a later ADR, written on this measure's numbers. Built as P13.1.
+
+## Context
+
+The commander ruled one act for the product (D-7): refusing an AI agent's open of a path a person protected, on
+Linux and macOS, after it is measured; macOS is set aside (D-18). Rule 7 asks that what an operating system
+gives is measured on a real machine before a design rests on it. Read on the rig, nothing marked and nothing
+refused: its kernel is built with the permission events on opens and answers their opening to root. What such an
+event carries, what it costs every open, what a listener that dies or sticks does to the programs that wait on
+it, and what it does not see, are not known here: a design written without them would promise what the system
+may not give.
+
+## Decisions
+
+- 1 (a measure alone). P13.1 writes a script and a paper. It changes no file of the product, adds no dependency,
+  and is run by a person at a machine, never by the gate, the console or the agent.
+- 2 (what is measured first). The kernel's permission events on opens, as a listening program of root's: they
+  need no module and no program loaded into the kernel. Named and not measured in this task: a program at the
+  kernel's security hooks; the paper records only whether the machine's kernel offers it.
+- 3 (the probe's rails). The script watches only folders it made itself, under a temporary folder of its own:
+  never a mount, never a whole filesystem, never a path it did not make, and it refuses to start where it cannot
+  show that. It answers every event that is not of its own children by letting it go, at once. A guard of its
+  own ends the listening after a bound, whatever else happens, so that no program of the machine is left
+  waiting. It takes its bounds as numbers a person can lower, leaves nothing behind, and says at its end what it
+  removed. A test that needs no rights holds the rails: the refusal to watch a path outside its own folder, and
+  the bound.
+- 4 (what is measured). Each printed by the committed script, as a number with its count or as seen / not seen:
+  (a) an open by a child refused when the listener says so, and what the child is told; (b) what an event
+  carries - the opener's process number - and whether its program and its parents can be read before the answer
+  is given, and what is read where the opener is gone or its number given to another; (c) what an allowed open
+  costs with a listener against without, the median and the slowest hundredth over a stated count; (d) what
+  becomes of an open that waits when the listener ends, and when it is stuck for a bounded time; (e) whether the
+  listener's own opens of a watched file come back to it as events; (f) what the queue of waiting events and the
+  count of watches are bounded by; (g) the same for an event on reading, beside the one on opening.
+- 5 (what it could not see). Measured as seen / not seen, and named in the paper in the product's own words of
+  what is not seen: content reached by a handle opened before the watch began; by a second name of the same file
+  outside the watched folder; a file moved out of the folder; a file made new under it after the watch; a file's
+  content mapped in memory; a handle given by another program. The paper says each outcome and no way of making
+  it.
+- 6 (the paper). docs/measurements/2026-12-23-refusing-an-open.md: the machine (the rig is a virtual machine;
+  its kernel named as the machine gives it, and it is no distribution's own), every number with its count and
+  its command, and NOT measured said as such: a distribution's own kernel; the commander's Linux test machine; a
+  container or another mount namespace; a network file system; the kernel's security hooks; macOS.
+- 7 (the field's word). The same script run by the commander on his Linux test machine is the field claim of
+  this phase. Until it is read, a design may be written on the rig's numbers and no refusal is merged as
+  working.
+- 8 (what the design will have to answer, not answered here). Which opener is an AI agent at the instant of the
+  open, by rule and without a model (rule 3) and without the server (rule 5); what the person and the
+  administrator are told of a refusal; what the agent does when it cannot answer in time - it lets the open go
+  and says so (rule 4) or holds it; how the switch is given and taken back from the console (D-20).
+
+## Measured and not measured
+
+Measured before this ADR, on the rig alone: that its kernel is built with the permission events and that root
+may open a listener; nothing was watched. Everything else is P13.1's to measure.

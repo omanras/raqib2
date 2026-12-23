@@ -246,3 +246,12 @@ commander's to overrule:
 - D-11 (tests). Each of D-1 to D-9 with a test that fails without it; the provider's sign-in with its commit
   lost; the order of the lines where the browser's earlier session is an operator's entered in that
   organisation. The walk that holds C-5 says in its own words what it cannot see.
+
+## Note (the Table, 2026-12-23) - P12.4 landed, not yet reviewed
+
+P12.4 (Amendment D, ADR-0023 Amendment R and ADR-0025 C-2) landed as one commit behind the gate: SQLite green
+with 2142 tests; with PostgreSQL green on its second run with 2798, the first having failed one older test once
+(ADR-0023's note of this day). No rightful sign-in was found refused by the builder's own runs of the sign-in
+tests. It is not reviewed: its review is read with P13.1 (ADR-0026), and its builder's questions
+(docs/review/2026-12-22-P12.4-questions.md) are ruled then - first among them that the first run's making and
+the closing of its code cannot be one write, being in two databases.

@@ -1303,3 +1303,11 @@ the commander's to overrule:
 - R-2 (T-6, W-3). The test of the provider's report with one slow customer rests on the order the directory
   gives its customers: said in the test, or made not to rest on it. README's two sentences on the looks of a
   destroy are made one.
+
+## Note (the Table, 2026-12-23) - a third test that rests on real seconds failed once
+
+On P12.4's first gate with PostgreSQL one older test failed once and passed three times alone and in the second
+run, on the same tree (tests/test_stores_p102c.py, a slow store owed a line does not hold another customer's
+silences; its timer's deadline is one second of the real clock). The builder read the run's log as a stall of
+the machine; this is NOT proven. It is of the kind P-5 and Q-1 ruled: it is to be made to rest on the test's own
+clock in the next task of leavings, with any other test found that sets the timer to real seconds.
