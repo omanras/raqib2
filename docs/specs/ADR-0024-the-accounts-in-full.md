@@ -317,3 +317,11 @@ first-run code whose customer holds an account. Ruled under D-17, the commander'
   by the fault page. README is made true of a fresh sign-in's return (answered as the store's failure). Tested:
   F-1's and F-2's states, the directory failing at the judging, E-3's words where no provider is; the two walks
   of the store's methods see the new functions.
+
+## Note (the Table, 2026-12-23) - P13.3 landed, not yet reviewed
+
+P13.3 (Amendment F, ADR-0026 Amendment B's B-2 to B-4, ADR-0023 Amendment T) landed as one commit behind the
+gate green both ways on its committed tree, 2332 tests on SQLite and 3113 with PostgreSQL; one earlier SQLite
+run was red for a new function not yet named in a list, mended and said. No measure was run and the kept output
+is untouched. It is not reviewed: its review is read with P13.4 (ADR-0027), and its builder's questions
+(docs/review/2026-12-23-P13.3-questions.md) are ruled then.

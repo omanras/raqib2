@@ -1,25 +1,27 @@
-# HANDOFF - P13.3  (the leavings of the review of P13.2; 2026-12-23)
+# HANDOFF - P13.4  (refusing an open on Linux: the helper's second listener; ADR-0027; 2026-12-23)
 
-Task: build ADR-0024 Amendment F (F-1 to F-9), ADR-0026 Amendment B (B-2, B-3, B-4's words) and ADR-0023
-Amendment T (T-1). Each product item with a test that fails without it.
+Task: build ADR-0027 decisions 1, 2, 3, 5, 7 and the lines of decision 6, in the engine, behind a switch
+that nothing turns on. No rule, no alarm, no console setting in this task (they are P13.5 and P13.6).
 
-Read first: docs/review/2026-12-23-P13.2.md (it names the file, the function and the line of each item);
-ADR-0024 Amendments E and F only; ADR-0026 Amendments A and B; ADR-0023 Amendments S and T only (its end).
+Read first: docs/specs/ADR-0027-refusing-an-open-the-design.md (whole); ADR-0026 Amendments A and B;
+docs/measurements/2026-12-23-refusing-an-open.md; ADR-0014 decisions 2, 3, 5; engine/raqib/protected.py and
+its tests (engine/tests/test_protected*.py); tests/measure_refusal.py for the interface and the rails.
 
-Scope: raqib2/  tests/test_*.py  tests/server_fixtures.py  tests/measure_refusal.py  README.md
-       docs/measurements/2026-12-23-refusing-an-open.md  docs/review/2026-12-23-P13.3-questions.md
+Scope: engine/raqib/  engine/tests/  README.md  docs/review/2026-12-23-P13.4-questions.md
 
 In order:
-1. F-1, F-2, F-7: the first run's readings and words. After them, the whole of the sign-in tests.
-2. F-3, F-6, F-8. F-4: the command that prints the installation's record, read only. F-5. F-9.
-3. T-1: the eight test files the review names; no assert that cannot fail.
-4. B-2, B-3: the script's ends, the rails' test first. B-4: the paper's words. NO measure is run.
+1. Decision 10's rails for the tests, first: a guard and the kernel's timer, folders of the test's own.
+2. Decision 1: the second listener, and the answer from the watch's own record. Decision 2: who is let go.
+3. Decision 3: the bound of every answer; the guard that ends a listener that stopped answering; the fall
+   back to watched. Decision 7. The lines of decision 6 (refused; let go for want of time; ended; overflowed).
+4. Tests both ways for each, under the rails and without rights where a stand-in serves. README: built,
+   its switch off, NOT merged as working, NOT measured beyond the rig.
 
-Rules: nothing kept, chained, sent or exported changes by a byte; a new line may say new words. No table, no
-column, no change of any store's form: if one is needed, STOP and say why. The kept output of the measure
-(the .txt) is not touched and the measure is not run. No design answered locally. No existing test weakened
-or removed; each one changed is named with why. No real name, host or address; no path of this machine in
-any file. No exploit code. Stop only programs you started, by their id. Not pushed.
+Rules: the switch is off and nothing in the tree turns it on outside a test. Nothing else stops anything
+(D-1): no process ended, nothing isolated, nothing removed. No dependency added. Tests that ask the kernel's
+permission events watch only folders they made and are skipped, and counted, where rights are not given.
+No design answered locally. No existing test weakened or removed. No real name, host or address; no path
+of this machine in any file. No exploit code. Stop only programs you started, by their id. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P13.3 ...` or `STOP: P13.3 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P13.4 ...` or `STOP: P13.4 ...`, the tree clean.
