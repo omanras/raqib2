@@ -616,7 +616,7 @@ def test_the_rig_s_stand_serves_the_bundle_alone_to_the_token_alone():
         def get(path, token):
             request = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + token})
             try:
-                with urllib.request.urlopen(request, timeout=10) as answer:
+                with urllib.request.urlopen(request, timeout=fx.HUNG) as answer:
                     return answer.status, answer.read()
             except urllib.error.HTTPError as exc:
                 return exc.code, exc.read()

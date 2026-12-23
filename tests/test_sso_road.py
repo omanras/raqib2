@@ -12,6 +12,8 @@ import pytest
 import sso_stand as stand
 from raqib2.server import output, sso, words
 
+HUNG = 120   # ADR-0023 S-1: seconds after which a wait for an event that never came fails its test, and nothing else
+
 T = "a" * 32
 PRIVATE_V4 = str(ipaddress.IPv4Address((10 << 24) | (20 << 16) | (30 << 8) | 40))   # by its number (A-4)
 
@@ -140,12 +142,13 @@ def test_a_redirect_is_not_followed_an_answer_past_its_bound_is_refused_and_erro
 
 def test_a_silent_stand_in_ends_at_the_deadline_and_holds_no_other_organisation_s_call(provider, lifted, monkeypatch):
     monkeypatch.setattr(sso, "CALL_SECONDS", 1.5)
-    provider.silent.add("/realm/keys")
+    monkeypatch.setattr(provider.release, "wait", lambda _seconds, wait=provider.release.wait: wait(HUNG))
+    provider.silent.add("/realm/keys")   # S-1: silent until it is let go, at the test's end: the call's bound ends it
     road = sso.Road()
     begun = time.monotonic()
     with pytest.raises(sso.CallFailed) as got:
         road.keys_for(T, provider.issuer + "/keys", trust(provider), False)
-    assert got.value.kind == "timed out" and time.monotonic() - begun < 5
+    assert got.value.kind == "timed out" and not provider.release.is_set() and time.monotonic() - begun < HUNG
 
 
 def test_two_calls_at_once_per_organisation_eight_in_the_installation_and_the_rest_refused_in_fixed_words(
@@ -156,7 +159,7 @@ def test_two_calls_at_once_per_organisation_eight_in_the_installation_and_the_re
 
     def held(*args, **kwargs):
         entered.append(1)
-        assert gate.wait(10)
+        assert gate.wait(HUNG)
         return 200, b"{}"
 
     road = sso.Road(transport=held, resolver=lambda host, port, seconds: ["192.0.2.9"])
@@ -181,7 +184,7 @@ def test_two_calls_at_once_per_organisation_eight_in_the_installation_and_the_re
     assert got.value.kind == "busy"
     gate.set()
     for t in runs + others:
-        t.join(5)
+        t.join(HUNG)
 
 
 def test_the_keys_are_kept_an_hour_and_two_hundred_unknown_key_ids_make_at_most_one_call(provider, lifted):

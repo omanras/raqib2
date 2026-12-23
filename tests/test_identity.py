@@ -272,7 +272,7 @@ def test_the_address_a_request_went_out_from_is_the_request_s_own_never_another_
                 break
             body += more
         if first:
-            second_done.wait(10)   # bounded: the first is answered once the second was
+            second_done.wait(fx.HUNG)   # bounded: the first is answered once the second was
         end.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
         end.shutdown(socket.SHUT_WR)
         end.close()
@@ -291,19 +291,20 @@ def test_the_address_a_request_went_out_from_is_the_request_s_own_never_another_
     read = {}
 
     def one(port):
-        read[port] = (send("POST", "http://127.0.0.1:%d/api/v1/beat" % port, {}, b"{}", seconds=20), send.local)
+        read[port] = (send("POST", "http://127.0.0.1:%d/api/v1/beat" % port, {}, b"{}", seconds=fx.HUNG),
+                      send.local)
         if port == 8442:
             second_done.set()
     first = threading.Thread(target=one, args=(8441,))
     first.start()
     try:
-        assert first_made.wait(10)   # the first's connection made before the second request begins
+        assert first_made.wait(fx.HUNG)   # the first's connection made before the second request begins
         second = threading.Thread(target=one, args=(8442,))
         second.start()
-        second.join(20)
+        second.join(fx.HUNG)
     finally:
         second_done.set()
-        first.join(20)
+        first.join(fx.HUNG)
     assert not first.is_alive() and not second.is_alive()
     assert read == {8441: ((200, b"{}"), "192.0.2.41"), 8442: ((200, b"{}"), "192.0.2.42")}
     assert send.local is None   # this thread sent none

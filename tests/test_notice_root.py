@@ -111,7 +111,7 @@ def test_as_root_each_caller_of_another_number_is_answered_with_its_own_alone_an
         finally:
             listener.kill()
             listener.wait(30)
-        end = time.monotonic() + 5
+        end = time.monotonic() + 120   # S-1: a wait for an event; its number ends a hang alone
         while os.path.lexists(os.path.join(folder, notice.SOCKET_NAME)) and time.monotonic() < end:
             time.sleep(0.05)
         assert not os.path.lexists(os.path.join(folder, notice.SOCKET_NAME))   # closed, removed
@@ -144,10 +144,10 @@ def test_as_root_the_engine_reads_a_process_s_owner_from_the_kernel_with_its_sta
     process, root's, is the system's (no person); a process number the start does not match is not read."""
     from raqib import discover, owner
     read = owner.linux_reader()
-    child = subprocess.Popen([python(), "-I", "-c", "import time; time.sleep(30)"], user=ALICE, group=ALICE,
+    child = subprocess.Popen([python(), "-I", "-c", "import time; time.sleep(600)"], user=ALICE, group=ALICE,
                              extra_groups=[], cwd="/")
     try:
-        end = time.monotonic() + 10
+        end = time.monotonic() + 120
         while time.monotonic() < end and os.stat("/proc/%d" % child.pid).st_uid != ALICE:
             time.sleep(0.02)
         started = discover.proc_start_times([child.pid])[0][child.pid]
@@ -256,7 +256,7 @@ def test_as_root_p46_after_every_end_of_the_watch_its_group_is_looked_at_and_wha
             assert group in members and len(members) >= 2, (how, members)   # the watch and its helper(s)
             if how == "its own":
                 s.child.send_signal(signal.SIGKILL)   # the test's own child alone: the watch ends by itself
-                end = time.monotonic() + 30   # P4.6b (D-2): its end learned as the service learns it, not reaped
+                end = time.monotonic() + 120   # P4.6b (D-2): its end learned as the service learns it, not reaped
                 while os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None and \
                         time.monotonic() < end:
                     time.sleep(0.05)

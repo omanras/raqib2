@@ -17,7 +17,6 @@ import re
 import socket
 import ssl
 import threading
-import time
 import urllib.error
 import urllib.request
 
@@ -824,11 +823,7 @@ def test_a_client_of_the_standard_library_reads_over_tls_on_the_loopback(url, tm
                                                access_log=False))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
-        for _ in range(200):
-            if server.started:
-                break
-            time.sleep(0.05)
-        assert server.started
+        fx.until(lambda: server.started, "the server's start")
         context = ssl.create_default_context(cafile=cert)   # the certificate checked, never gone round
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                              urllib.request.HTTPSHandler(context=context))
@@ -840,7 +835,7 @@ def test_a_client_of_the_standard_library_reads_over_tls_on_the_loopback(url, tm
                                              headers={"Authorization": "Bearer " + token_,
                                                       "Content-Type": "application/json"})
             try:
-                with opener.open(request, timeout=10) as answer:
+                with opener.open(request, timeout=fx.HUNG) as answer:
                     return answer.status, {k.lower(): v for k, v in answer.headers.items()}, json.loads(
                         answer.read())
             except urllib.error.HTTPError as exc:
@@ -858,9 +853,9 @@ def test_a_client_of_the_standard_library_reads_over_tls_on_the_loopback(url, tm
             context=ssl.create_default_context()))
         with pytest.raises(urllib.error.URLError):   # a client that does not trust it is not answered
             refused.open(urllib.request.Request(base + reading.PREFIX + "cases", data=b"{}", method="POST"),
-                         timeout=10)
+                         timeout=fx.HUNG)
         server.should_exit = True
-        thread.join(10)
+        thread.join(fx.HUNG)
     finally:
         sock.close()
         s.close()
@@ -959,8 +954,7 @@ def test_a_slow_body_is_refused_408_before_any_seat_or_any_read_of_the_store(url
             sent = []
 
             async def receive():
-                await asyncio.sleep(2)
-                return {"type": "http.request", "body": b"{}", "more_body": False}
+                await asyncio.Event().wait()   # S-1: a body that never comes: its bound alone ends the wait
 
             async def send(message):
                 sent.append(message)

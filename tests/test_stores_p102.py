@@ -7,8 +7,6 @@ database RAQIB2_TEST_DATABASES names. None skips."""
 import json
 import os
 import re
-import threading
-import time
 
 import pytest
 from cryptography.fernet import Fernet
@@ -323,23 +321,13 @@ def test_continue_reads_the_same_at_the_engine_for_a_customer_named_and_one_name
 
 # --- 4. decision 6: the provider's pages, its report and the timer read each customer by a deadline of its own ------
 
-def sleeping(monkeypatch, name, tenant, seconds_):
-    """The store's method name sleeps seconds_ for tenant alone (a store slow to answer)."""
-    real = getattr(store.Store, name)
-
-    def slow(self, *args, **kwargs):
-        if (args[0] if args else kwargs.get("tenant")) == tenant:
-            time.sleep(seconds_)
-        return real(self, *args, **kwargs)
-    monkeypatch.setattr(store.Store, name, slow)
-
-
 def test_a_store_that_sleeps_five_seconds_delays_the_master_page_by_no_more_than_its_deadline(
         url, clock, capsys, monkeypatch):
-    """Decision 6: the master page reads each customer by two seconds of its own, four at once: a store that sleeps
-    five is a row that says "not reached in 2 s" - never left out, never a nought - the page answers within its
-    deadline, and a page again while it still sleeps does not wait for it; entering a customer not served is refused
-    in words."""
+    """Decision 6: the master page reads each customer by two seconds of its own, four at once: a store slower than
+    that is a row that says so - never left out, never a nought - the page answers without waiting for it, and so does
+    a page again while it is still read; entering a customer not served is refused in words. ADR-0023 S-1: the deadline
+    is of the test's own clock (a minute of it here: a statement's own bound is of it too), moved past it by the slow
+    read once the other customer's has ended; that read ends when the test opens its gate, and no sooner."""
     from test_server_provider import provider_installation
     from test_server_web import escaped
     p = provider_installation(url, clock, capsys)
@@ -347,73 +335,90 @@ def test_a_store_that_sleeps_five_seconds_delays_the_master_page_by_no_more_than
     try:
         alpha = s.tenant_named("Alpha organisation")
         beta = tenant_of(s, "Beta organisation")
-        sleeping(monkeypatch, "alarms", alpha, 5)
-        began = time.monotonic()
+        assert apart.PAGE_SECONDS == 2 and apart.WHOLE_SECONDS > apart.PAGE_SECONDS   # decision 6's own numbers
+        monkeypatch.setattr(apart, "PAGE_SECONDS", 60), monkeypatch.setattr(apart, "WHOLE_SECONDS", 600)
+        reads, begun = fx.own_clock(monkeypatch), fx.begun_of(monkeypatch, apart.SHARED)
+
+        def late():   # the other customer's read begun and ended, then the clock moved
+            fx.until(lambda: ("page", beta) in begun and fx.ended_of(apart.SHARED, "page", beta),
+                     "the end of the other customer's read")
+            reads.moved(61)
+        gate, came = fx.held_at(monkeypatch, "alarms", alpha, late)
         page = op.get("/provider")
-        took = time.monotonic() - began
-        assert page.status_code == 200 and took < apart.PAGE_SECONDS + 1.5, took
-        assert page.text.count(words.customer_not_reached(apart.PAGE_SECONDS)) == 1
+        assert page.status_code == 200 and came and not fx.ended_of(apart.SHARED, "page", alpha)   # never waited for
+        assert page.text.count(words.customer_not_reached(60)) == 1
         assert "Beta organisation" in page.text and "Alpha organisation" in page.text
-        began = time.monotonic()
         assert words.CUSTOMER_RUNNING in op.get("/provider").text   # C-6: its read runs, marked from its start
-        assert time.monotonic() - began < 1.5   # its read still runs: not begun again, not waited for
+        assert not gate.is_set() and not fx.ended_of(apart.SHARED, "page", alpha)   # not begun again, not waited for
         s._not_serve(beta, "older")
         form = fx.FORM.search(op.get("/provider").text).group(1)
         refused = op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": beta})
         assert refused.status_code == 503 and escaped(words.CUSTOMER_NOT_SERVED) in refused.text
+        gate.set()
+        fx.until(lambda: fx.ended_of(apart.SHARED, "page", alpha), "the end of the late read")
     finally:
         s.close()
 
 
 def test_the_timer_passes_each_customer_apart_and_another_s_silences_are_judged_on_time(url, tmp_path, monkeypatch):
-    """Decision 6: a customer whose store sleeps five seconds does not hold the timer's pass of another: the other's
-    silences are judged within a second or two of the pass's start; the slow one past its deadline is a finding of the
-    installation's with an alarm, and the pass ends by its deadline, not by the sleep."""
-    monkeypatch.setattr(apart, "TIMER_SECONDS", 2)
+    """Decision 6: a customer whose store is slow does not hold the timer's pass of another: the other's silences are
+    judged while the slow one's pass still runs; the slow one past its deadline is a finding of the installation's with
+    an alarm, and the tick ends by that deadline, not by the slow pass. ADR-0023 S-1: the deadline is of the test's own
+    clock, moved past it by the slow pass once the other's has ended; that pass ends when the test opens its gate."""
+    monkeypatch.setattr(apart, "TIMER_SECONDS", 60)   # of the test's clock (a statement's own bound is of it too)
     with store.open(url) as s:
         f = [fx.fill(s, tmp_path, w, minute=i) for i, w in enumerate(("alpha", "beta"))]
     slow, other = sorted(x["tenant"] for x in f)   # the slow one first, as the walk takes them
     s = store.open(url)
     try:
         application = web.app(s)
-        sleeping(monkeypatch, "silences", slow, 5)
-        ended = {}
-        real = store.Store.silences
-
-        def timed(self, tenant, at):
-            done = real(self, tenant, at)
-            ended.setdefault(tenant, time.monotonic())
-            return done
-        monkeypatch.setattr(store.Store, "silences", timed)
         timer = api.Timer(s, application.console)
-        began = time.monotonic()
+        clock_, begun = fx.own_clock(monkeypatch), fx.begun_of(monkeypatch, timer.apart)
+        judged = []
+
+        def late():   # the other customer's pass begun and ended, its silences judged by then, then the clock moved
+            fx.until(lambda: ("timer", other) in begun and fx.ended_of(timer.apart, "timer", other),
+                     "the end of the other customer's pass")
+            judged.extend(x["kind"] for x in s.findings(other))
+            clock_.moved(61)
+        gate, came = fx.held_at(monkeypatch, "silences", slow, late)
         timer.tick()
-        took = time.monotonic() - began
-        assert ended[other] - began < 1.5 and took < 4, (ended, took)
-        assert store.SILENT in [x["kind"] for x in s.findings(other)]   # judged on time
+        assert came and not gate.is_set() and not fx.ended_of(timer.apart, "timer", slow)   # the tick did not wait
+        assert store.SILENT in judged   # judged on time: while the slow one's pass still ran, before its deadline
         found = [(x["tenant"], x["kind"], x["why"]) for x in s.installation_findings()]
         assert found == [(slow, store.PASS_KIND, "late")]
         assert words.record_not_passed(s.customer(slow)["suffix"], store.WHY["late"]) in [
             r["what"] for r in s.installation_record()]
+        gate.set()
+        fx.until(lambda: fx.ended_of(timer.apart, "timer", slow), "the end of the late pass")
     finally:
         s.close()
 
 
 def test_the_provider_s_report_reads_each_customer_by_its_deadline_and_says_where_each_was_read(url, monkeypatch):
-    """Decision 6: the report reads each customer by a deadline of its own (ten seconds; one here): a store slower is a
-    row that says so; the report's words say where each was read from, not "the one store"."""
-    monkeypatch.setattr(apart, "REPORT_SECONDS", 1)
+    """Decision 6: the report reads each customer by a deadline of its own (ten seconds; a minute of the test's own
+    clock here, S-1): a store slower is a row that says so, and is not waited for; the report's words say where each was
+    read from, not "the one store"."""
+    assert apart.REPORT_SECONDS == 10
+    monkeypatch.setattr(apart, "REPORT_SECONDS", 60), monkeypatch.setattr(apart, "WHOLE_SECONDS", 600)
+    reads, begun = fx.own_clock(monkeypatch), fx.begun_of(monkeypatch, apart.SHARED)
     with store.open(url) as s:
         a, b = sorted((tenant_of(s, "Alpha organisation"), tenant_of(s, "Beta organisation")))
-        sleeping(monkeypatch, "report_measure", a, 3)
+
+        def late():   # the other customer's read begun and ended, then the clock moved
+            fx.until(lambda: ("report", b) in begun and fx.ended_of(apart.SHARED, "report", b),
+                     "the end of the other customer's read")
+            reads.moved(61)
+        gate, came = fx.held_at(monkeypatch, "report_measure", a, late)
         now = store.millis("2026-11-28T12:00:00.000Z")
         span = report.span_of("period", "2026-11-27", "2026-11-28", "UTC", 0, now)
-        began = time.monotonic()
         made = report.provider_made(s, span, now, "op-one", AT)
-        assert time.monotonic() - began < 2.5
+        assert came and not gate.is_set() and not fx.ended_of(apart.SHARED, "report", a)   # it runs still
         rows = made["tables"][0]["rows"]
         assert made["read"] == [b] and len(rows) == 2   # never left out; C-1: "read" holds what was read alone
-        assert sorted(r[-1] == words.customer_not_reached(1) for r in rows) == [False, True]
+        assert sorted(r[-1] == words.customer_not_reached(60) for r in rows) == [False, True]
+        gate.set()
+        fx.until(lambda: fx.ended_of(apart.SHARED, "report", a), "the end of the late read")
         assert words.PROVIDER_READ_APART in made["said"] and words.PROVIDER_ONE_STORE not in made["said"]
     assert words.PROVIDER_READ_APART == words.provider_read_apart(10, apart.AT_ONCE)
 

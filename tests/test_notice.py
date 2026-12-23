@@ -19,6 +19,7 @@ import pytest
 from raqib2 import notice, service
 from raqib2 import policy as endpoint_policy
 
+HUNG = 120   # ADR-0023 S-1: seconds after which a wait for an event that never came fails its test, and nothing else
 RUN = "2026-12-03T10:00:00.000Z-4242"
 ALICE, BOB = "uid:4321", "sid:S-1-5-21-1000000001-1000000002-1000000003-1001"   # made-up owners
 TREE_A, TREE_B, TREE_SYS = "101:claude:2026-12-03T10:00:01.000000Z", "202:codex:2026-12-03T10:00:02.000000Z", \
@@ -357,11 +358,11 @@ def test_windows_the_pipe_its_first_instance_each_caller_by_its_token_and_anythi
     callers.put({"request": b"notices 0\n", "sid": BOB[4:]})
     callers.put({"request": b"run something\n", "sid": BOB[4:]})
     callers.put({"request": b"state\n", "sid": None})
-    end = time.monotonic() + 10
+    end = time.monotonic() + HUNG
     while (road.counts["answered"] < 2 or road.counts["refused"] < 1) and time.monotonic() < end:
         time.sleep(0.02)
     road.close()
-    road.thread.join(5)
+    road.thread.join(HUNG)
     assert road.counts["answered"] == 2 and road.counts["refused"] == 1
     assert all(not h["first"] for h in stand.made[1:]) and len(stand.made) == 4   # one of ours always stands
     bob = json.loads(stand.written[0])
@@ -572,11 +573,11 @@ def test_a1_a_caller_gone_before_it_is_taken_is_counted_and_one_instance_of_ours
     for _ in range(3):
         callers.put({"gone": True, "request": b"", "sid": None})
     callers.put({"request": b"state\n", "sid": None})
-    end = time.monotonic() + 10
+    end = time.monotonic() + HUNG
     while road.counts["answered"] < 1 and time.monotonic() < end:
         time.sleep(0.02)
     road.close()
-    road.thread.join(5)
+    road.thread.join(HUNG)
     assert road.counted() == dict(road.counted(), gone=3, answered=1, fault=0) and road.failed is None
     for gone_handle in (0, 1, 2):   # P4.6b (D-11, G-4): each gone instance closed only after the next of ours was made
         assert stand.events.index(("made", gone_handle + 1)) < stand.events.index(("closed", gone_handle))
@@ -602,11 +603,11 @@ def test_a4_a_caller_s_fault_of_any_kind_is_counted_with_its_kind_and_the_road_g
     callers.put({"request": b"notices 7\n", "sid": None})
     callers.put({"request": b"state\n", "sid": None, "revert": True})
     callers.put({"request": b"state\n", "sid": None})
-    end = time.monotonic() + 10
+    end = time.monotonic() + HUNG
     while (road.counts["fault"] < 2 or road.counts["answered"] < 1) and time.monotonic() < end:
         time.sleep(0.02)
     road.close()
-    road.thread.join(5)
+    road.thread.join(HUNG)
     assert road.counted() == {"answered": 1, "refused": 0, "busy": 0, "slow": 0, "gone": 0, "fault": 2}
     assert road.fault_kind in ("RuntimeError", "SystemExit") and road.failed is None
     assert sorted(stand.closed) == [0, 1, 2, 3]   # the instance of a thread that ended by a fault closed too
@@ -779,7 +780,7 @@ def test_p46b_d7_d11_a_caller_s_thread_that_cannot_start_gives_back_its_slot_and
     assert road.open() is None
     monkeypatch.setattr(threading.Thread, "start", refused)
     callers.put({"request": b"state\n", "sid": None})
-    road.thread.join(10)
+    road.thread.join(HUNG)
     monkeypatch.undo()
     assert road.failed == "the listening end failed (RuntimeError)" and road.callers == 0 and not road.draining()
     assert stand.closed.count(0) == 1 and stand.closed.count(1) == 1 and len(stand.closed) == 2   # each once
@@ -796,7 +797,7 @@ def test_p46b_d7_d11_a_caller_s_thread_that_cannot_start_gives_back_its_slot_and
     monkeypatch.setattr(threading.Thread, "start", refused)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.connect(linux.path())
-        linux.thread.join(10)
+        linux.thread.join(HUNG)
         conn.settimeout(5)
         assert conn.recv(16) == b""   # closed by the service
     monkeypatch.undo()
@@ -821,7 +822,7 @@ def test_p46b_d7_on_linux_slow_is_a_caller_that_took_too_long_and_the_service_s_
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
                 conn.connect(road.path())
                 conn.sendall(data)
-                conn.settimeout(10)
+                conn.settimeout(HUNG)
                 try:
                     return conn.recv(4096)
                 except OSError:
@@ -833,10 +834,10 @@ def test_p46b_d7_on_linux_slow_is_a_caller_that_took_too_long_and_the_service_s_
         monkeypatch.setattr(notice, "CALLER_SECONDS", 0.3)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:   # says nothing: past its seconds
             conn.connect(road.path())
-            conn.settimeout(10)
+            conn.settimeout(HUNG)
             assert conn.recv(16) == b""
         monkeypatch.undo()
-        end = time.monotonic() + 10
+        end = time.monotonic() + HUNG
         while (road.counted()["fault"] < 2 or road.counted()["slow"] < 1) and time.monotonic() < end:
             time.sleep(0.02)
         assert road.counted() == dict(road.counted(), fault=2, slow=1, answered=0)
@@ -973,11 +974,11 @@ def test_p46b_d7_on_windows_slow_gone_and_a_fault_are_counted_as_on_linux(tmp_pa
     assert road.open() is None
     for caller in ({"slow": True}, {"left": True}, {"broken": True}, {}):
         callers.put(dict(caller, request=b"state\n", sid=None))
-    end = time.monotonic() + 10
+    end = time.monotonic() + HUNG
     while sum(road.counted().values()) < 4 and time.monotonic() < end:
         time.sleep(0.02)
     road.close()
-    road.thread.join(5)
+    road.thread.join(HUNG)
     assert road.counted() == {"answered": 1, "refused": 0, "busy": 0, "slow": 1, "gone": 1, "fault": 1}
     assert road.fault_kind == "OSError"   # the service's own write that failed otherwise: a fault, said as a hole
 
@@ -993,7 +994,7 @@ def test_g4_a_count_let_go_is_taken_away_only_once_an_answer_that_holds_it_was_s
                        system="nt", pipe="\\\\.\\pipe\\raqib2-test", pipes=lambda: stand, told=m.told)
     assert road.open() is None
     callers.put({"request": b"notices 0\n", "sid": BOB[4:], "gone": True})
-    end = time.monotonic() + 10
+    end = time.monotonic() + HUNG
     while road.counts["gone"] < 1 and time.monotonic() < end:
         time.sleep(0.02)
     assert m.let_go[BOB] == 1   # not sent: kept
@@ -1001,6 +1002,6 @@ def test_g4_a_count_let_go_is_taken_away_only_once_an_answer_that_holds_it_was_s
     while road.counts["answered"] < 1 and time.monotonic() < end:
         time.sleep(0.02)
     road.close()
-    road.thread.join(5)
+    road.thread.join(HUNG)
     assert [json.loads(w)["let_go"] for w in stand.written.values()] == [1] and BOB not in m.let_go
     assert m.let_go[ALICE] == 1   # another person's, not told: kept

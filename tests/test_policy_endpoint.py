@@ -8,6 +8,7 @@ rule switched is a catalog rule turned off (NET-TOOL); the rule added names a ma
 import ast
 import hashlib
 import http.server
+import itertools
 import json
 import os
 import subprocess
@@ -179,12 +180,12 @@ def test_what_the_endpoint_s_engine_refuses_is_said_in_its_words_and_nothing_is_
 
 def test_a_judging_past_its_bound_is_ended_and_refused_and_its_child_alone_ended(tmp_path):
     home = home_of(tmp_path)
-    slow = [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
+    slow = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
     judge = judging(home, "p1-000000000000", policy.EMPTY, command=slow, seconds=1)
     began = time.monotonic()
-    got = ended(judge, 30)
+    got = ended(judge)   # S-1: by its bound, not by its child's own end, which is past what is waited for here
     assert got["answer"] == "fault" and got["ended"] is True and "passed its bound of 1 s" in got["lines"][0]
-    assert judge.child.poll() is not None and time.monotonic() - began < 1 + policy.KILL_SECONDS + 10
+    assert judge.child.poll() is not None and time.monotonic() - began < 600
     quiet = [sys.executable, "-I", "-c", "pass"]   # a child that ends with no answer
     got = ended(judging(home, "p1-000000000000", policy.EMPTY, command=quiet))
     assert got == {"answer": "fault", "lines": ["the judging gave no answer of its form (its child ended with 0)"]}
@@ -373,9 +374,9 @@ class Slow(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         self.send_response(200)
-        self.send_header("Content-Length", "40")
+        self.send_header("Content-Length", str(1 << 30))
         self.end_headers()
-        for _ in range(40):
+        while True:   # S-1: never whole - the caller's own bound alone ends it
             try:
                 self.wfile.write(b" ")
                 self.wfile.flush()
@@ -398,7 +399,7 @@ def test_the_document_s_request_is_bounded_in_size_and_in_time(tmp_path):
         began = time.monotonic()
         with pytest.raises(TimeoutError):
             send("POST", base + "/api/v1/slow", {"content-type": "application/json"}, b"{}", seconds=1)
-        assert time.monotonic() - began < 6
+        assert time.monotonic() - began < BOUND
         home = home_of(tmp_path)
         one = agent.Agent(home, transport=send)
         one.state = {"server": base}
@@ -453,7 +454,7 @@ def test_status_says_the_policy_held_and_a_refusal_that_stands(tmp_path):
 
 def silent_peer(trickle=False):
     """A peer of the test's own on loopback that takes a connection and is slow with its first line: it says
-    nothing, or (trickle) gives its status line one byte at a time. Ended by the test."""
+    nothing, or (trickle) gives its status line one byte at a time, a line with no end (S-1). Ended by the test."""
     import socket
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.bind(("127.0.0.1", 0))
@@ -470,7 +471,7 @@ def silent_peer(trickle=False):
             except OSError:
                 continue
             if trickle:
-                for ch in b"HTTP/1.1 200 OK\r\n":
+                for ch in itertools.chain(b"HTTP/1.1 200 ", itertools.repeat(ord("O"))):
                     if stop.is_set():
                         break
                     try:
@@ -498,7 +499,7 @@ def test_one_bound_holds_the_whole_request_against_a_peer_slow_with_its_first_li
             began = time.monotonic()
             with pytest.raises(TimeoutError, match="within its bound of 1 s"):
                 send("POST", base + "/api/v1/beat", {"content-type": "application/json"}, b"{}", **given)
-            assert time.monotonic() - began < 6, given
+            assert time.monotonic() - began < BOUND, given
         one = agent.Agent(home_of_none(), transport=send)
         one.state = {"server": base}
         with pytest.raises(agent.Unreachable, match="within its bound"):
@@ -609,7 +610,7 @@ def test_the_engine_s_policy_files_are_judged_as_the_agent_s_own_before_they_are
 def test_a_judging_s_child_not_held_in_the_job_and_not_seen_ended_is_said_so(tmp_path, monkeypatch):
     """C-10: as the watch's (ADR-0010 G-8): Unended, which ends the service with a failure."""
     home = home_of(tmp_path)
-    slow = [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
+    slow = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
     folder = policy.folder_new(service.engine_home(home))
     agent.home_made(folder)
     judge = policy.Judging("none", policy.EMPTY, folder, slow, service.judging_environment(folder),

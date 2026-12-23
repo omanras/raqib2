@@ -502,6 +502,7 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_case_made": (3, "n"), "record_case_noted": (3, "n", 1, "ab" * 32), "record_case_opened": (3, "n", 2),
     "record_case_refused": (3, "n", "busy", 2), "record_code_made": ("op",), "record_code_withdrawn": ("op",),
     "record_credential_withdrawn": ("n",), "record_customer_added": ("sf",), "record_customer_code": ("sf", "made"),
+    "record_code_stood": ("sf",),   # ADR-0024 E-1
     "record_customer_made": ("op",), "record_not_served": ("alpha", "its store is missing"),
     "record_served_again": ("alpha",), "record_key_trouble": ("alpha", "its key is missing"),
     "record_key_well": ("alpha",), "record_not_passed": ("alpha", "late"), "record_passed_again": ("alpha",), "record_enrolled": ("n", "linux", "abc"), "record_entered": ("op", "auditor", ""),
@@ -547,6 +548,7 @@ SAMPLES = {   # each of the record's words, as a line of it is written
 NOT_LINES = {"record_whole", "RECORD_BROKEN", "RECORD_INTRO", "RECORD_NONE", "RECORD_ENROLMENT",   # page words, a who
              "RECORD_KINDS", "RECORD_KIND_NAMES", "RECORD_OTHER"}   # the table itself
 INSTALLATION_ALONE = {"record_customer_added", "record_customer_code", "record_first_operator", "record_operator_made",
+                      "record_code_stood",   # ADR-0024 E-1: a code closed by the console, the installation's own line
                       "record_operator_removed", "record_private_customer", "record_provider_report",
                       "record_provider_time", "RECORD_OPERATOR_CODE", "RECORD_OPERATOR_CODE_WITHDRAWN",
                       "record_sso_private_customer",   # ADR-0022: the installation's own line

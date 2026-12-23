@@ -1391,8 +1391,23 @@ SPLIT_OWN = OWN + ("operator_codes", "first_run")
 class StoreError(Exception):
     """A refusal or a failure of the store, in words that hold no value of another tenant. unsure (ADR-0024 C-5): the
     database failed at a write's commit itself, so that it is not known whether the write was taken; else nothing of
-    it was written."""
-    unsure = False
+    it was written. closed (ADR-0024 E-1): a first administrator's making not done that found an account standing, and
+    closed its code."""
+    unsure = closed = False
+
+
+class NotOpen(StoreError):
+    """No first run is open with the code given (ADR-0008 A-6): one refusal, which says nothing of why; nothing was
+    changed. ADR-0024 E-2: apart from a store that failed, whose code was not judged by it."""
+
+
+class Stands(StoreError):
+    """ADR-0023 C-10, ADR-0024 E-2: a first administrator asked where the customer holds an account already: none was
+    made."""
+
+
+class NameHeld(StoreError):
+    """An operator of that name is held already: nothing was changed (ADR-0024 E-2: a code given with it was right)."""
 
 
 class Unknown(StoreError):
@@ -3566,7 +3581,7 @@ class Store:
         and void the code - and (ADR-0024 D-1) add line, (who, what), to the installation's record: one write. Any other
         case is one refusal, which says nothing of why."""
         _hex(code, "code"), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
-        refused = StoreError("no first run is open with that code; nothing was changed")
+        refused = NotOpen("no first run is open with that code; nothing was changed")
         with self._write() as c:
             self._lock_installation(c)
             row = c.execute(select(PROVIDER.c.digest).where(PROVIDER.c.used.is_(None))).first()
@@ -3580,7 +3595,7 @@ class Store:
     @staticmethod
     def _operator_put(c, name, kdf, salt, digest, at, maker):
         if c.execute(select(OPERATORS.c.key).where(OPERATORS.c.key == name_key(name))).first() is not None:
-            raise StoreError("an operator of that name is held already; nothing was changed")
+            raise NameHeld("an operator of that name is held already; nothing was changed")
         c.execute(insert(OPERATORS).values(key=name_key(name), name=name, kdf=kdf, salt=salt, digest=digest, made=at,
                                            maker=maker))
 
@@ -3889,7 +3904,7 @@ class Store:
             row = c.execute(select(OPERATOR_CODES.c.maker).where(
                 OPERATOR_CODES.c.digest == code, OPERATOR_CODES.c.used.is_(None), OPERATOR_CODES.c.ends > at)).first()
             if row is None:
-                raise StoreError("no first run is open with that code; nothing was changed")
+                raise NotOpen("no first run is open with that code; nothing was changed")
             self._operator_put(c, name, kdf, salt, digest, at, row.maker)
             c.execute(update(OPERATOR_CODES).where(OPERATOR_CODES.c.digest == code).values(used=at, taker=name))
             if line is not None:
@@ -7769,8 +7784,8 @@ class Store:
         with self._write() as c:
             self._lock(c, tenant)
             if alone and c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant).limit(1)).first():
-                raise StoreError("it holds an account already: a first administrator is made only where none is "
-                                 "held; nothing was changed")   # ADR-0023 C-10: judged in its making's transaction
+                raise Stands("it holds an account already: a first administrator is made only where none is held; "
+                             "nothing was changed")   # ADR-0023 C-10: judged in its making's transaction
             if c.execute(select(ACCOUNTS.c.key).where(ACCOUNTS.c.tenant == tenant,
                                                       ACCOUNTS.c.key == name_key(name))).first() is not None:
                 raise StoreError("an account of that name is held in this tenant already; nothing was changed")
@@ -9344,7 +9359,7 @@ class Directory(Store):
     def code_take(self, tenant, code, at):
         """Decision 5, a first administrator by code: the code voided first, in the directory alone. Returns {name,
         suffix} of its customer; any other case is one refusal, which says nothing of why."""
-        refused = StoreError("no first run is open with that code; nothing was changed")
+        refused = NotOpen("no first run is open with that code; nothing was changed")
         _hex(code, "code"), _time(at, "at")
         if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
             raise refused
@@ -9360,6 +9375,33 @@ class Directory(Store):
             if done.rowcount != 1 or held is None:
                 raise refused
         return {"name": held.name, "suffix": held.suffix}
+
+    @_guarded
+    def codes_open(self, at, first=False, limit=BATCH):
+        """ADR-0024 E-1: the customers a first administrator's code is open for at at, by their ids, at most limit
+        (first: the installation's own first run's alone)."""
+        _time(at, "at"), _limit(limit)
+        where = [FIRST_RUN.c.first == 1] if first else []
+        with self._read() as c:
+            return list(c.execute(select(FIRST_RUN.c.tenant).where(*_open_code(at), *where)
+                                  .order_by(FIRST_RUN.c.tenant).limit(limit)).scalars())
+
+    @_written
+    def code_stood(self, tenant, at, entry):
+        """ADR-0024 E-1: the customer's open code closed because an account of it stands, with its line - entry: (who,
+        what(its suffix)) - in the installation's record, in one write. It is kept apart from a code taken and from one
+        withdrawn, which hold the one time each: this holds both, the same. Returns whether one was open."""
+        _tenant(tenant), _time(at, "at")
+        who, what = entry
+        with self._write() as c:
+            self._lock_installation(c)
+            done = c.execute(update(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant, *_open_code(at))
+                             .values(used=at, withdrawn=at))
+            if done.rowcount != 1:
+                return False
+            suffix = c.execute(select(CUSTOMERS.c.suffix).where(CUSTOMERS.c.tenant == tenant)).scalar()
+            self._installation_entry(c, *_entry((who, what(suffix))), at)
+        return True
 
     @_written
     def code_put(self, tenant, code, at, ends):
@@ -10867,49 +10909,109 @@ class Stores:
         _hex(code, "code"), _time(ends, "ends")
         return self._customer_add(tenant, name, at, suffix, code, ends, False, where)
 
-    def first_run_take(self, code, admin, kdf, salt, digest, at, entry, tenant=None):
+    def first_run_take(self, code, admin, kdf, salt, digest, at, entry, tenant=None, stood=None):
         """Decision 5, a first administrator by code (TENANT.CODE), as C-10 rules: the account and its line in the
-        customer's store, in one write; then the code voided in the directory. Returns {tenant, name, suffix}; any other
-        case is one refusal - but a making whose commit was not answered, which is raised as that (unsure), never as a
-        code not open (ADR-0024 D-1). The two are of two stores, which no transaction spans (decision 5): so that the
-        administrator's making and its code's closing still go together, wherever the making is not taken as done the
-        customer's store is looked at, and where it holds an account - made by a write whose answer was lost, or by an
-        earlier giving of this code whose closing failed - the code is voided then (_code_spent)."""
+        customer's store, in one write; then the code voided in the directory - two writes, of two stores, which no
+        transaction spans (decision 5; ADR-0024 E-1: accepted, in that order). Returns {tenant, name, suffix}, and
+        where the code could not be voided after it, or is not known to have been, open: the kind of that failure.
+        ADR-0024 E-2, each refusal its own: NotOpen, no first run is open with that code; Stands, the customer holds an
+        account; any other is the store's failure, before anything was made (or unsure, where the making's commit was
+        not answered). E-1: wherever the making is not taken as done, an account the customer's store is found to hold -
+        made by a write whose answer was lost, by an earlier giving, by another road - closes the code (stood: the
+        entry of that closing, as code_stood takes it): the refusal then says closed."""
         self._writable()
         _hex(code, "code"), _text(admin, NAME, "admin"), _secret(kdf, salt, digest), _time(at, "at")
         who, what = _entry(entry)
+        refused = NotOpen("no first run is open with that code; nothing was changed")
         if not isinstance(tenant, str) or not TENANT_ID.match(tenant):
-            raise StoreError("no first run is open with that code; nothing was changed")
+            raise refused
         with self._calling(tenant):   # I-1 (S-1): counted from its store found to the account made on it
             try:   # K-5: the row judged before the act's first write, whether an engine is held or not
                 self._judged_serving(tenant)
             except Removed:
-                raise StoreError("no first run is open with that code; nothing was changed") from None
+                raise refused from None
+            row = self._directory.customer_row(tenant)   # E-2: read before the making, not after it
             own = self._store_of(tenant)   # A-1: found served (NotServed, Busy: the code as it was) before it is voided
-            if not self._directory.first_run_open(code, at, tenant=tenant):
-                raise StoreError("no first run is open with that code; nothing was changed")
+            if row is None or not self._directory.first_run_open(code, at, tenant=tenant):
+                raise refused
             try:   # C-10: made only where it holds none, judged in the same transaction as its making
                 own.account_add(tenant, admin, ROLES[0], kdf, salt, digest, at, (who, what), alone=True)
             except StoreError as exc:
-                self._code_spent(own, tenant, code, at)
-                if exc.unsure:
-                    raise
-                raise StoreError("no first run is open with that code; nothing was changed") from None
+                stands, closed = self._code_spent(own, tenant, at, stood)
+                if stands and not exc.unsure and not isinstance(exc, Stands):   # failed, and one stands by an earlier
+                    exc = Stands("it holds an account already; nothing was changed")   # giving
+                exc.closed = closed
+                raise exc from None
+        made = {"tenant": tenant, "name": row["name"], "suffix": row["suffix"]}
         try:   # C-10: then every open code of that customer voided (a code withdrawn between: the account stands)
-            got = self._directory.code_take(tenant, code, at)
-        except StoreError:
-            got = self._directory.customer_row(tenant)
-        return {"tenant": tenant, "name": got["name"], "suffix": got["suffix"]}
+            self._directory.code_take(tenant, code, at)
+        except StoreError as exc:
+            try:
+                left = self._directory.first_run_open(code, at, tenant=tenant)
+            except StoreError:
+                left = True   # not known: said as open, and closed by the console's next look where it is
+            if left:
+                made["open"] = type(exc).__name__
+        return made
 
-    def _code_spent(self, own, tenant, code, at):
-        """ADR-0024 D-1: the open code of a customer whose own store holds an account voided - it makes no other (C-10),
-        and left open it would lead every sign-in of an installation's first organisation back to its first run. Where
-        the store cannot be read, or the code not voided now, it waits for the code's next giving."""
+    CODE_STOOD = ("the console", lambda suffix: "the first administrator's code of %s closed: an account of it stood" %
+                  suffix)   # ADR-0024 E-1: the entry of a closing whose caller gave none
+
+    def _code_spent(self, own, tenant, at, entry=None):
+        """ADR-0024 E-1: (whether the customer's own store is found to hold an account, whether its open code was closed
+        for it now): it makes no other (C-10), and left open it would lead every sign-in of an installation's first
+        organisation back to its first run. A store that cannot be read, or a code not closed now, waits for the
+        console's next look (first_run_stood, codes_stood)."""
+        stands = False
         try:
-            if own.accounts(tenant, limit=1):
-                self._directory.code_take(tenant, code, at)
+            stands = bool(own.accounts(tenant, limit=1))
+            return stands, stands and self._directory.code_stood(tenant, at, entry or self.CODE_STOOD)
         except StoreError:
-            pass
+            return stands, False
+
+    def _code_stood(self, tenant, at, entry):
+        """ADR-0024 E-1, one customer: None where its store holds no account, or it is not served, busy or removed (its
+        code stays as it is: said elsewhere, looked at again); else whether its open code was closed now. A failure is
+        raised."""
+        try:
+            with self._calling(tenant):
+                self._judged_serving(tenant)
+                if not self._store_of(tenant).accounts(tenant, limit=1):
+                    return None
+        except (NotServed, Busy, Removed):
+            return None
+        return self._directory.code_stood(tenant, at, entry or self.CODE_STOOD)
+
+    def first_run_stood(self, at, entry=None):
+        """ADR-0024 E-1: the installation's own first run, open: closed where its customer is found to hold an account.
+        Returns None where none does (it is open still), else (whether it was closed now, the kind of the failure
+        that kept it open or None): with an account standing no sign-in is led to it either way."""
+        tenants = self._directory.codes_open(at, first=True, limit=1)
+        if not tenants:
+            return None
+        try:
+            with self._calling(tenants[0]):
+                self._judged_serving(tenants[0])
+                stands = bool(self._store_of(tenants[0]).accounts(tenants[0], limit=1))
+        except StoreError:   # not known: the first run stays as it is
+            return None
+        if not stands:
+            return None
+        try:
+            self._writable()
+            return self._directory.code_stood(tenants[0], at, entry or self.CODE_STOOD), None
+        except StoreError as exc:
+            return False, type(exc).__name__
+
+    def codes_stood(self, at, entry=None, run=None):
+        """ADR-0024 E-1, the timer's: every open code of a first administrator whose customer is found to hold an
+        account, closed - each customer looked at apart, by the timer's deadline (run, as owed_write takes it).
+        Returns how many were closed."""
+        self._writable()
+        run = run or (lambda kind, tenants, one: {t: ("done", one(t)) for t in tenants})
+        tenants = self._directory.codes_open(at, limit=min(BATCH, BATCH_MOST))
+        got = run("code", tenants, lambda tenant: self._code_stood(tenant, at, entry)) if tenants else {}
+        return sum(1 for kind, value in got.values() if kind == "done" and value)
 
     def _pay(self, n):
         """Decision 5: an owed line written in its customer's record, then taken away; False where it could not be

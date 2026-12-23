@@ -20,6 +20,7 @@ from raqib import winservice
 from raqib2 import agent, cli, service, winsvc
 from test_winlist import OWN_SID, USERS_MODIFY, windows_seams
 
+HUNG = 120   # ADR-0023 S-1: seconds after which a wait for an event that never came fails its test, and nothing else
 CODE = "C:\\Program Files\\Raqib2"
 STATE = "C:\\ProgramData\\Raqib2"
 COMMAND = ('"C:\\Program Files\\Raqib2\\python\\python.exe" "C:\\Program Files\\Raqib2\\app" agent service run '
@@ -239,11 +240,11 @@ class System:
         if not self.manager:
             return winsvc.NOT_BY_THE_MANAGER
         if not self.connects:
-            self.release.wait(5)
+            self.release.wait(HUNG)
             return 0
         thread = threading.Thread(target=main)
         thread.start()
-        thread.join(30)
+        thread.join(HUNG)
         return 0
 
     def register(self, name, handler):
@@ -274,7 +275,7 @@ class System:
 
     def stop_when_running(self, control=1):
         def stopper():
-            end = time.monotonic() + 20
+            end = time.monotonic() + HUNG
             while time.monotonic() < end and (winsvc.RUNNING, 5, 0, 0) not in self.statuses():
                 time.sleep(0.01)
             self.handler(control)
@@ -289,7 +290,7 @@ class Supervisor:
 
     def run(self):
         self.ran = True
-        end = time.monotonic() + 20
+        end = time.monotonic() + HUNG
         while not self.stopping and time.monotonic() < end and self.ends is None:
             time.sleep(0.01)
         if self.ends == "raises":
@@ -303,7 +304,7 @@ def runner(system, home, supervisor=None, **kwargs):
     def build(place, out, **given):
         built.append((place, out, given))
         return supervisor or Supervisor()
-    run = winsvc.Runner(system, home=home, build=build, connect_wait=kwargs.pop("connect_wait", 5), end_wait=5,
+    run = winsvc.Runner(system, home=home, build=build, connect_wait=kwargs.pop("connect_wait", HUNG), end_wait=HUNG,
                         **kwargs)
     run.raise_every = 60   # no check-point raised here, but where a test asks it
     run.whole = lambda place: place   # the test's own folders stand for whole paths of a drive
@@ -409,7 +410,7 @@ def test_a_stop_before_running_starts_nothing_and_is_stopped_with_exit_0(monkeyp
     def build(place, out, **given):
         system.handler(1)   # the Stop comes while it is still starting
         return supervisor
-    run = winsvc.Runner(system, home=home, build=build, end_wait=5, whole=lambda place: place)
+    run = winsvc.Runner(system, home=home, build=build, end_wait=HUNG, whole=lambda place: place)
     assert run.run() == 0 and not supervisor.ran
     assert system.statuses() == [(winsvc.START_PENDING, 0, 0, 0), (winsvc.STOP_PENDING, 0, 0, 0),
                                  (winsvc.STOPPED, 0, 0, 0)]
@@ -488,7 +489,7 @@ def test_at_a_stop_on_windows_the_child_is_asked_first_and_ended_hard_only_past_
     ticks = [0.0]
     supervisor = service.Supervisor(str(tmp_path), out=io.StringIO(), mono=lambda: ticks[0],
                                     sleep=lambda s: ticks.__setitem__(0, ticks[0] + s) or time.sleep(0.01))
-    supervisor.child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    supervisor.child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
     pid = supervisor.child.pid
     asked = []
     real = service.asked_end
@@ -583,8 +584,15 @@ def test_a_stop_sets_the_supervisor_s_stop_itself_where_the_interrupt_fails(monk
 def test_while_it_judges_it_says_it_is_still_starting_with_a_moving_check_point(monkeypatch, tmp_path):
     windows_seams(monkeypatch, own=SY)
     judged = agent.code_judged
-    monkeypatch.setattr(agent, "code_judged", lambda **kw: (time.sleep(0.5), judged(**kw))[1])
     home, system = str(tmp_path / "Raqib2"), System()
+
+    def judging(**kw):   # S-1: it judges until three check-points were said, however slow the machine is to say them
+        end = time.monotonic() + HUNG
+        while len([p for p in list(system.points) if p[0] == winsvc.START_PENDING and p[1]]) < 3 and (
+                time.monotonic() < end):
+            time.sleep(0.01)
+        return judged(**kw)
+    monkeypatch.setattr(agent, "code_judged", judging)
     system.stop_when_running()
     run, _built = runner(system, home)
     run.raise_every = 0.05
@@ -714,7 +722,7 @@ def test_the_child_s_error_stream_is_kept_bounded_in_the_engine_s_home(monkeypat
                                     errors=errors)
     supervisor.start()
     supervisor.child.wait(30)
-    end = time.monotonic() + 10
+    end = time.monotonic() + HUNG
     while time.monotonic() < end and not open(errors, "rb").read().endswith(b"is not kept\n"):
         time.sleep(0.05)
     with open(errors, "rb") as handle:
@@ -730,7 +738,7 @@ def test_the_runner_takes_its_home_from_its_command_alone(monkeypatch, tmp_path,
     windows_seams(monkeypatch, own=SY)
     for home in (None, "relative\\Raqib2", "C:\\ProgramData\\Raqib2 "):
         run = winsvc.Runner(System(env={"ProgramData": "C:\\ProgramData"}), home=home, build=lambda *a, **k: None,
-                            end_wait=5)
+                            end_wait=HUNG)
         assert run.run() == 2 and run.code == winsvc.EXIT_PLACE
         assert "its home was not given by --home in its command" in capsys.readouterr().err
     args = cli.parser().parse_args(["agent", "service", "run", "--home", STATE])

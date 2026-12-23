@@ -273,7 +273,8 @@ def test_a_code_left_open_beside_its_administrator_is_closed_when_it_is_given_ag
                 assert first_run(c, code).status_code == 200   # made: said as made
         assert s.first_run_open() and [a["name"] for a in s.accounts(tenant)] == ["alpha-admin"]
         again = first_run(c, code, name="another-admin")
-        assert again.status_code == 403 and escaped(words.FIRST_RUN_REFUSED) in again.text   # it was used
+        assert again.status_code == 403 and escaped(words.FIRST_RUN_STANDS) in again.text   # E-2: its account stands
+        assert escaped(words.FIRST_RUN_REFUSED) not in again.text
         assert not s.first_run_open() and [a["name"] for a in s.accounts(tenant)] == ["alpha-admin"]
         assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
     finally:
@@ -288,7 +289,8 @@ def test_a_first_run_refused_before_its_write_leaves_the_code_and_a_wrong_code_i
         c = client(application)
         with monkeypatch.context() as m:
             m.setattr(fx.store_of(s, tenant), "account_add", failing)
-            assert first_run(c, code).status_code == 403
+            failed = first_run(c, code)
+            assert failed.status_code == 403 and escaped(words.FIRST_RUN_STORE_FAILED) in failed.text   # E-2
         assert s.first_run_open() and s.accounts(tenant) == []
         wrong = first_run(c, tenant + ".not-the-code")
         assert wrong.status_code == 403 and escaped(words.FIRST_RUN_REFUSED) in wrong.text
@@ -495,8 +497,8 @@ def entered(s, tenant, c, cookie):
 def test_the_order_of_the_lines_where_the_browser_s_earlier_session_is_an_operator_s_entered_there(
         url, clock, provider, lifted):
     """D-11 (the builder's q-6 of P12.3, accepted): through the provider, the sign-in's line, then the operator's leaving,
-    each once - the earlier session is ended after the one write; by a password the leaving stands before it, as it
-    always did, since that road ends the earlier session before the making."""
+    each once - the earlier session is ended after the one write; by a password the same since E-4 (P13.2): the
+    break-glass alarm's line, of the session's own write, then the leaving, then the line of its code."""
     got = installation(url, clock, provider)
     s, tenant, application, key = got["store"], got["tenant"], got["app"], got["key"]
     try:
@@ -516,7 +518,7 @@ def test_the_order_of_the_lines_where_the_browser_s_earlier_session_is_an_operat
         clock.t += web.STEP
         assert local(c, "alpha-admin@alpha-organisation", PASSWORD).headers["location"] == "/sign-in/code"
         assert give_code(c, code_now(key)).headers["location"] == "/fleet" and s.operator_session(digest) is None
-        assert recorded(s, tenant)[length:] == [left, words.sso_local_alarm("alpha-admin"), words.RECORD_SIGNED_IN]
+        assert recorded(s, tenant)[length:] == [words.sso_local_alarm("alpha-admin"), left, words.RECORD_SIGNED_IN]
         assert s.record_check(tenant) == []
     finally:
         s.close()

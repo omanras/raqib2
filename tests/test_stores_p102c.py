@@ -7,7 +7,6 @@ RAQIB2_TEST_DATABASES names. None skips."""
 import json
 import os
 import threading
-import time
 
 import pytest
 from cryptography.fernet import Fernet
@@ -17,7 +16,7 @@ import server_fixtures as fx
 from raqib2 import agent, cli
 from raqib2.server import api, apart, copy, store, web, words
 from test_server_web import clock  # noqa: F401 - the console's clock, replaced (a fixture)
-from test_stores_p102 import PASSWORD, admin, key_folder, places_for, sealed_single, sleeping, tenant_of
+from test_stores_p102 import PASSWORD, admin, key_folder, places_for, sealed_single, tenant_of
 from test_stores_p102b import held_busy, let_go
 
 AT = "2026-12-15T10:00:00.000Z"
@@ -31,62 +30,84 @@ def url(request, tmp_path):
 # --- 1. C-6: one read of a kind for a customer, marked from its start; late reads counted; the statement's deadline -
 
 def test_one_read_of_a_kind_runs_for_a_customer_and_beyond_eight_late_none_is_begun(monkeypatch):
+    """ADR-0023 S-1: the deadlines are of the test's own clock, which stands still but where the second read moves it;
+    each read ends when the test opens its gate."""
+    clock_ = fx.own_clock(monkeypatch)
     reads = []
-    gate = threading.Event()
+    gate, second = fx.Gate(), fx.Gate()
 
     def slow(tenant):
         reads.append(tenant)
-        gate.wait(5)
+        assert gate.wait()
+        return tenant
+
+    def past(tenant):   # its deadline falls while it runs
+        clock_.moved(1)
+        assert second.wait()
         return tenant
     reads_ = apart.Apart()
     first = {}
     t = threading.Thread(target=lambda: first.update(reads_.each("page", ["a" * 32], slow, 3)))
     t.start()
-    time.sleep(0.3)
+    fx.until(lambda: reads == ["a" * 32], "the first read's beginning")
     got = reads_.each("page", ["a" * 32], slow, 3)   # begun while the first runs, not yet late
     assert got == {"a" * 32: (apart.RUNNING, None)} and reads == ["a" * 32]
     gate.set()
-    t.join(5)
+    t.join(fx.HUNG)
     assert first["a" * 32][0] == apart.DONE
     monkeypatch.setattr(apart, "LATE_MOST", 1)
-    gate.clear()
-    late = reads_.each("page", ["b" * 32], slow, 0.2)
+    late = reads_.each("page", ["b" * 32], past, 0.2)
     assert late == {"b" * 32: (apart.LATE, None)} and reads_.running_late() == ["b" * 32]
     assert reads_.each("report", ["c" * 32], slow, 1) == {"c" * 32: (apart.CROWDED, None)}   # beyond the bound
-    gate.set()
+    second.set()
+    fx.until(lambda: reads_.running_late() == [], "the end of the late read")
 
 
-def test_a_late_read_on_a_database_server_is_ended_by_its_statement_s_deadline(url):
+def test_a_late_read_on_a_database_server_is_ended_by_its_statement_s_deadline(url, monkeypatch):
     """C-6: on PostgreSQL the read's own statement deadline ends it at the server, and its connection returns to the
-    bound; on SQLite a late read holds its thread until it ends (said in README) - here one that sleeps in the
-    store's own connection, counted as running late."""
+    bound; on SQLite a late read holds its thread until it ends (said in README) - here one held in the store's own
+    connection, counted as running late. ADR-0023 S-1: the read's deadline is of the test's own clock, moved by the read
+    once its statement's own bound was given to the server; it asks the server a sleep longer than the test waits at
+    all, once it is told as late - so that its end is the server's, whatever the machine's load."""
     with store.open(url) as s:
         a = tenant_of(s, "Alpha organisation")
         own = fx.store_of(s, a)
         sqlite = store.kind(url) == "sqlite"
+        reads, clock_, gate, ended = apart.Apart(), fx.own_clock(monkeypatch), fx.Gate(), []
 
         def read(tenant):
-            with own._read() as c:
-                if sqlite:
-                    time.sleep(2)
-                else:
-                    c.exec_driver_sql("SELECT pg_sleep(5)")
+            try:
+                with own._read() as c:
+                    clock_.moved(1.5)
+                    fx.until(lambda: reads.running_late() == [a], "the read told as late")
+                    if sqlite:
+                        assert gate.wait()
+                    else:
+                        c.exec_driver_sql("SELECT pg_sleep(%d)" % (10 * fx.HUNG))
+            except Exception as exc:
+                ended.append(str(exc))
+                raise
+            ended.append("read")
             return "read"
-        reads = apart.Apart()
-        began = time.monotonic()
         assert reads.each("timer", [a], read, 1)[a][0] == apart.LATE
-        time.sleep(1.5)
         if sqlite:
-            assert reads.running_late() == [] and time.monotonic() - began < 4
-        else:   # cancelled by the server at its deadline: no longer running, though it asked five seconds
-            assert reads.running_late() == [] and time.monotonic() - began < 4
+            assert reads.running_late() == [a] and ended == []   # it holds its thread until it ends
+            gate.set()
+        fx.until(lambda: reads.running_late() == [], "the end of the late read")
+        if sqlite:
+            assert ended == ["read"]
+        else:   # cancelled by the server at its deadline: no longer running, though it asked twenty minutes
+            assert len(ended) == 1 and "statement timeout" in ended[0], ended
             assert s._bound._value == store.CONNECTIONS_MOST
 
 
 # --- 2. C-5: the tick's other work apart - an owed line to a slow store does not hold another's silences ------------
 
-def test_a_slow_store_owed_a_line_does_not_hold_another_customer_s_silences(url, tmp_path, monkeypatch):
-    monkeypatch.setattr(apart, "TIMER_SECONDS", 1)
+def test_a_slow_store_owed_a_line_does_not_hold_another_customer_s_silences(url, tmp_path, monkeypatch, caplog):
+    """ADR-0023 S-1: the timer's deadline is of the test's own clock, moved past it by the owed line's write alone,
+    which ends when the test opens its gate: the other customer's silences are judged, and the tick ends, while it
+    runs."""
+    monkeypatch.setattr(apart, "TIMER_SECONDS", 60)   # of the test's clock (a statement's own bound is of it too)
     with store.open(url) as s:
         f = [fx.fill(s, tmp_path, w, minute=i) for i, w in enumerate(("alpha", "beta"))]
     slow, other = f[0]["tenant"], f[1]["tenant"]
@@ -94,20 +115,26 @@ def test_a_slow_store_owed_a_line_does_not_hold_another_customer_s_silences(url,
     try:
         application = web.app(s)
         s.owe(slow, "op", "a line owed", AT)
-        sleeping(monkeypatch, "record_add", slow, 4)
-        ended = {}
+        clock_ = fx.own_clock(monkeypatch)
+        gate, came = fx.held_at(monkeypatch, "record_add", slow, lambda: clock_.moved(61))
+        judged = {}
         real = store.Store.silences
 
-        def timed(self, tenant, at):
+        def seen(self, tenant, at):
             done = real(self, tenant, at)
-            ended.setdefault(tenant, time.monotonic())
+            judged.setdefault(tenant, bool(came) and not gate.is_set())   # judged while the owed line's write runs
             return done
-        monkeypatch.setattr(store.Store, "silences", timed)
-        began = time.monotonic()
-        api.Timer(s, application.console).tick()
-        assert ended[other] - began < 3, ended[other] - began
+        monkeypatch.setattr(store.Store, "silences", seen)
+        timer = api.Timer(s, application.console)
+        timer.tick()
+        assert judged[other] is True, judged
+        assert came and not gate.is_set() and not fx.ended_of(timer.apart, "owed", slow)   # the tick did not wait
+        assert words.LOG_TIMER_SKIPPED % ("owed", 1) in [r.getMessage() for r in caplog.records]   # late, and said
+        gate.set()
+        fx.until(lambda: fx.ended_of(timer.apart, "owed", slow), "the end of the owed line's write")
+        s.owed_write()   # a server's database ended the late write by its own bound: the line waits owed, for this pass
+        assert [r["what"] for r in s.record(slow, limit=store.BATCH)].count("a line owed") == 1 and s.owed() == []
     finally:
-        time.sleep(3.5)
         s.close()
 
 

@@ -522,10 +522,10 @@ customer: an account bound, its alarm and a line of a sign-in for which the brow
 stand, and the next sign-in finds it (D-5). On a fresh sign-in's road a store that fails is said as the store's
 failure, or as not known where the commit was not answered, and in the journal by its kind - never as "no role", which
 is said, and chained, of claims that give none and of the break-glass rule alone (D-8). The first administrator's
-making and the closing of its one-time code go together, though they are of two stores: where the making is not
+making and the closing of its one-time code are two writes, of two stores, in that order: where the making is not
 answered the page says that it is not known and that signing in shows it, and wherever the customer's store is found
-to hold an account the code is closed; a code left open because the store could not be read then is closed when it is
-given again. An operator's making, its code's closing and its line are one write (D-1). An act of the Installation
+to hold an account the code is closed (below, E-1). An operator's making, its code's closing and its line are one
+write (D-1). An act of the Installation
 page is done before its line is written: where that line's write is not known to be taken, the page says that the act
 may have been done, that it shows what is in force now, and that the record may hold no line of it (D-2). At the
 machine, a detach or an attach whose row's write was not answered says, in both records and on the terminal, that it
@@ -534,6 +534,24 @@ second factor judges no code but a spare one, which needs none: no line of a wro
 the journal says it once for the life of the console (D-4). A second factor whose confirming was not answered may be
 on, its spare codes not shown: it is turned off and on again, or an administrator resets it (D-9). Left as it is: a
 code refused once to its rightful person where the second factor changed between its judging and its taking (D-10).
+
+What that review left (ADR-0024 Amendment E, P13.2). The first run: a making that was answered can leave its code open,
+where the directory fails just after it. The journal says so at once, and nobody has to give the code again: the
+console closes it where it next finds that code's customer holding an account - at the next page or sign-in where it
+is the installation's first, which is then not led to the first run, else at the timer's pass - and says so in the
+journal. A code closed so is written as closed because an account stood - a line of the installation's record, in the
+closing's own write, and the word on the master page - never as taken (E-1). A right code is never answered as one that
+is not this installation's: a store that failed, was busy or was not served when it was given is said as the store's
+failure, the code open still; an account that stands already, and an operator's name held already, are said as that;
+and nothing that fails after a making is answered as a refusal of it (E-2). By a password too the browser's earlier
+session is ended after the session's own write and cannot refuse the sign-in: one that cannot be ended - of an
+organisation whose store is not served, say - is a line of the journal (E-4). On a return known to be a fresh sign-in
+a store that fails before the sign-in was judged is said as the store's failure too, and in the journal by its kind
+(E-5); and where the claims give no role and that write was not answered, the page says that your sessions may have
+been ended (E-7). On a console without the key a spare code judged wrong is answered as a code that was not right
+(E-6). At the machine, a destroy whose row's commit, or whose closing line's, was not answered is said as not known,
+with where to look, never as not written; and a later run that finds no customer of that suffix says that its key's
+file is left in the key folder, where it is (E-3).
 
 Not built, named for the commander (ADR-0024 decision 9): an administrator that sets another account's password (the
 way is to remove the account and make it again, each recorded); a password that must be changed at the first sign-in
@@ -928,7 +946,8 @@ answered as any refused sign-in is, and the one refusal's words say for every re
 organisation may be one that cannot be served now; a sign-in whose store turns not served or busy while it is
 answered gets that one refusal at the one cost, never a 503 - on every road of sign-in: the password, the second
 factor's code page (the session as not found, or the code's refusal), single sign-on's start (as a suffix not
-held, by the same read) and its return, the first run (B-2 Q-4, C-3). A tenant the directory does not name is
+held, by the same read) and its return; and on the first run, where whoever gave a right code is told that the
+store failed (B-2 Q-4, C-3; ADR-0024 E-2). A tenant the directory does not name is
 kept as asked, as an open store is (at most 1024, idle ten minutes, forgotten as an engine is). On a second call
 the same statements reach the directory and the store, in the same order, for a customer named and one named by
 none - a test sees them at the engine; a first call differs: an id the directory does not name reads the

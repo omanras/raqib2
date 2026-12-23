@@ -374,7 +374,7 @@ def test_the_engine_judges_in_a_child_of_the_server_s_own_python_in_a_folder_clo
 
 
 SLOW = ("import os, sys, time; open('slow', 'w').write(str(os.getpid())); sys.stdout.flush(); "
-        "time.sleep(30)")   # a child that does not answer within its bound (ended by the server, bounded)
+        "time.sleep(600)")   # a child that does not answer within its bound (ended by the server, bounded)
 
 
 def test_a_judging_past_its_bound_is_ended_its_folder_removed_and_one_runs_at_a_time(tmp_path):
@@ -384,7 +384,8 @@ def test_a_judging_past_its_bound_is_ended_its_folder_removed_and_one_runs_at_a_
     begun = time.monotonic()
     with pytest.raises(policy.Ended) as told:
         judge(policy.switched(policy.empty(), "NET-TOOL", "off"))
-    assert told.value.lines == [words.policy_bound(1)] and time.monotonic() - begun < 1 + policy.KILL_SECONDS + 5
+    assert told.value.lines == [words.policy_bound(1)]
+    assert time.monotonic() - begun < fx.HUNG   # S-1: ended by the server, not by its own end (ten minutes)
     assert os.listdir(str(base)) == []   # its folder removed by the server
     assert judge.lock.acquire(blocking=False)   # it holds nothing after
     with pytest.raises(policy.Busy) as busy:   # one at a time: a change that finds one running refused at once

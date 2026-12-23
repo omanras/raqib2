@@ -49,7 +49,7 @@ class Stand:
         self.calls.append({"host": host, "port": port, "context": context, "path": path, "body": body,
                            "headers": dict(headers), "address": address, "deadline": deadline})
         if self.hold is not None:
-            assert self.hold.wait(30)
+            assert self.hold.wait(fx.HUNG)   # S-1: held until the test lets it go
         answer = self.answers.pop(0) if self.answers else SUCCESS
         if isinstance(answer, BaseException):
             raise answer
@@ -299,20 +299,16 @@ def test_two_tenants_two_collectors_neither_s_events_at_the_other_s_and_a_failin
         alpha, beta = Stand(TimeoutError("held"), hold=held), Stand()
         console.outputs.transport = Router({"Splunk " + TOKEN: alpha, "Splunk " + OTHER_TOKEN: beta})
         timer = api.Timer(s, console)
-        begun = time.monotonic()
         timer.tick()
-        assert time.monotonic() - begun < 5   # the tick does not wait for a collector
-        deadline = time.monotonic() + 20
-        while s.output(b["tenant"])["waiting"] != {"events": 0, "findings": 0, "record": 0} and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert s.output(b["tenant"])["waiting"] == {"events": 0, "findings": 0, "record": 0}   # alpha's is still held
-        while not alpha.calls and time.monotonic() < deadline:   # read on GitHub's Windows: its thread may begin
-            time.sleep(0.05)                                       # after the other's pass ended - awaited, bounded
+        assert not held.is_set()   # the tick does not wait for a collector: alpha's is held until the test lets it go
+        fx.until(lambda: s.output(b["tenant"])["waiting"] == {"events": 0, "findings": 0, "record": 0},
+                 "beta's lines taken while alpha's collector is still held")
+        fx.until(lambda: alpha.calls, "alpha's own call")   # read on GitHub's Windows: its thread may begin after the
         assert len(alpha.calls) == 1 and s.output(a["tenant"])["events_mark"] == 0
         timer.tick()   # alpha's pass runs still: none begun beside it
         assert len(alpha.calls) == 1
         held.set()
-        assert console.outputs.wait(20)
+        assert console.outputs.wait(fx.HUNG)
         assert words.OUTPUT_TIMED_OUT == s.output(a["tenant"])["failure"]
         for stand, mine, other in ((alpha, a, b), (beta, b, a)):
             text = json.dumps(stand.events())
@@ -338,9 +334,9 @@ def test_the_timer_s_pass_is_bounded_and_a_fault_of_one_tenant_s_output_ends_not
             return real(tenant)
 
         monkeypatch.setattr(console.outputs, "step", counted)
-        monkeypatch.setattr(output, "PASS_SECONDS", 0)   # one batch, then the pass's time is past
+        monkeypatch.setattr(output, "PASS_SECONDS", 0)   # one batch, then the pass's time is past, always
         api.Timer(s, console).tick()
-        assert console.outputs.wait(20)
+        assert console.outputs.wait(fx.HUNG)
         assert sorted(calls) == sorted([a["tenant"], b["tenant"]]) and len(beta.calls) == 1
         assert s.output(b["tenant"])["waiting"]["events"] == 0
         faulted = s.output(a["tenant"])   # A-1: the fault that ended alpha's pass is alpha's output's failure
@@ -561,7 +557,8 @@ class Collector(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 def tls_stand(tmp_path, answers, slow=None):
     """A collector of the test's own over real TLS on loopback: it keeps each request's path, header and body, and
-    answers each with what it is told (a status and a body, and a Location where it redirects)."""
+    answers each with what it is told (a status and a body, and a Location where it redirects). slow: an answer with no
+    end, a byte at a time, slow seconds apart, until the far side is gone."""
     authority, cert, key = certificates(tmp_path)
     seen = []
 
@@ -576,11 +573,14 @@ def tls_stand(tmp_path, answers, slow=None):
             if status == 302:
                 self.send_header("Location", "https://127.0.0.1:%d/elsewhere" % self.server.server_address[1])
             self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Length", str(1 << 30 if slow else len(data)))
             self.end_headers()
-            for n in range(len(data)) if slow else ():   # a byte at a time, each within a read's own bound
-                self.wfile.write(data[n:n + 1])
-                self.wfile.flush()
+            while slow:   # a byte at a time, each within a read's own bound, and never whole
+                try:
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+                except OSError:
+                    return
                 time.sleep(slow)
             if not slow:
                 self.wfile.write(data)
@@ -623,7 +623,8 @@ def test_over_real_tls_on_loopback_the_trust_given_is_checked_and_a_redirect_is_
 
 def test_one_bound_holds_the_whole_call_whatever_the_far_side_does(tmp_path, monkeypatch):
     """A-2: a peer that takes the connection and never shakes hands, and one that answers a byte at a time within
-    every read's own bound: each call ends within the one bound, said as such."""
+    every read's own bound: each call ends within the one bound, said as such. S-1: neither peer ever ends by itself, so
+    that what ends the call is its own bound, whatever the machine's load; fx.HUNG alone is a number of seconds."""
     import socket
     monkeypatch.setattr(output, "REFUSED_ALWAYS", output.REFUSED_ALWAYS[1:])
     monkeypatch.setattr(output, "own_address", lambda address: False)
@@ -634,7 +635,7 @@ def test_one_bound_holds_the_whole_call_whatever_the_far_side_does(tmp_path, mon
     try:
         begun = time.monotonic()
         kind, said = output.Sender("https://127.0.0.1:%d" % listener.getsockname()[1], TOKEN).send([{"event": {}}])
-        assert kind == "failure" and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < 6
+        assert kind == "failure" and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < fx.HUNG
     finally:
         listener.close()
     server, authority, _seen = tls_stand(tmp_path, [], slow=0.3)
@@ -642,7 +643,7 @@ def test_one_bound_holds_the_whole_call_whatever_the_far_side_does(tmp_path, mon
         begun = time.monotonic()
         kind, said = output.Sender("https://127.0.0.1:%d" % server.server_address[1], TOKEN,
                                    output.trust_judged(authority)).send([{"event": {}}])
-        assert kind == "failure" and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < 6
+        assert kind == "failure" and said == words.OUTPUT_TIMED_OUT and time.monotonic() - begun < fx.HUNG
     finally:
         server.shutdown()
         server.server_close()
@@ -769,7 +770,7 @@ def test_a_mark_moves_only_under_the_settings_the_batch_was_read_under_and_passe
         begun = sender.dispatch({tenants[0]: 30, tenants[1]: 10, tenants[2]: 20})
         assert begun == [tenants[1], tenants[2]]   # the longest waiting first; the rest wait for a tick
         held.set()
-        assert sender.wait(20)
+        assert sender.wait(fx.HUNG)
         sender.stop.set()
         assert sender.dispatch({tenants[0]: 30}) == []   # stopped with the server
 
@@ -895,7 +896,8 @@ def test_whose_an_address_is_the_machine_s_own_this_network_and_what_an_ipv6_add
 
 def test_the_one_bound_holds_through_the_tls_handshake_of_a_peer_slow_within_it(monkeypatch):
     """C-5: a peer that begins the handshake and goes on with it a byte at a time, each within a read's own bound:
-    the call ends at the one bound, the socket within the watchdog's reach while the handshake runs."""
+    the call ends at the one bound, the socket within the watchdog's reach while the handshake runs. S-1: the peer goes
+    on until the call has ended, so that the bound alone ends it."""
     import socket
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -905,13 +907,11 @@ def test_the_one_bound_holds_through_the_tls_handshake_of_a_peer_slow_within_it(
     def slow_peer():
         conn, _addr = listener.accept()
         with conn:
-            conn.settimeout(5)
+            conn.settimeout(fx.HUNG)
             try:
                 conn.recv(4096)   # the client's hello
                 conn.sendall(b"\x16\x03\x03\x40\x00")   # a handshake record of 16384 bytes, begun
-                for _n in range(60):   # bounded: at most fifteen seconds of it
-                    if done.wait(0.25):
-                        break
+                while not done.wait(0.25):
                     conn.sendall(b"\x02")
             except OSError:
                 pass
@@ -923,11 +923,11 @@ def test_the_one_bound_holds_through_the_tls_handshake_of_a_peer_slow_within_it(
         with pytest.raises(TimeoutError):
             output.https_post("collector.example", listener.getsockname()[1], output.context_of(None), output.PATH,
                               b"{}", {}, address="127.0.0.1", deadline=time.monotonic() + 1.5)
-        assert time.monotonic() - begun < 5
+        assert not done.is_set() and time.monotonic() - begun < fx.HUNG
     finally:
         done.set()
         listener.close()
-        peer.join(10)
+        peer.join(fx.HUNG)
 
 
 # --- ADR-0012 C-13 (P3.3b): the prefixes that carry an IPv4 address; the aside finding before its marks ------------

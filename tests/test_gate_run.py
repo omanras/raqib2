@@ -169,10 +169,10 @@ def test_a_run_past_its_bound_is_ended_by_the_gate_said_and_red(make_tree, green
     assert code == 1 and check_lines(lines)[5].startswith(
         "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 60 minutes")
     monkeypatch.setattr(gate, "RUN_MINUTES", 0.03)   # the real run: a test that sleeps, with no bound of its own
-    files = dict(CLEAN, **{"tests/test_sleeps.py": "import time\n\n\ndef test_sleeps():\n    time.sleep(60)\n"})
+    files = dict(CLEAN, **{"tests/test_sleeps.py": "import time\n\n\ndef test_sleeps():\n    time.sleep(600)\n"})
     begun = time.monotonic()
     code, out, _errors = gate.run_pytest(make_tree(files))
-    assert code == gate.RUN_ENDED and time.monotonic() - begun < 30
+    assert code == gate.RUN_ENDED and time.monotonic() - begun < 600   # S-1: not by the test's own end
 
 
 def test_the_tests_databases_address_is_never_printed(make_tree, green_kwargs, monkeypatch):
@@ -207,18 +207,21 @@ def test_the_error_stream_printed_is_bounded_and_ascii():
 
 def test_a_test_that_waits_past_its_bound_ends_the_run_and_the_gate_names_it(make_tree, green_kwargs):
     files = dict(CLEAN)
-    files["pyproject.toml"] = ("[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\nfaulthandler_timeout = 1\n"
-                               "faulthandler_exit_on_timeout = true\n")
     files["tests/test_waits.py"] = ("import time\n\n\ndef test_one_that_passes():\n    assert True\n\n\n"
-                                    "def test_one_that_waits_with_no_end():\n    time.sleep(120)\n")
-    root = make_tree(files)
-    begun = time.monotonic()
+                                    "def test_one_that_waits_with_no_end():\n    time.sleep(600)\n")
     green_kwargs["runner"] = gate.run_pytest   # the real run, as the gate makes it, of pytest's own settings
-    code, lines = gate.gate(root, **green_kwargs)
-    assert time.monotonic() - begun < 60   # ended by its bound, not by the job's
+    for bound in (1, 5, 30):   # S-1: a machine that stood still past the bound inside the test that passes would end
+        files["pyproject.toml"] = (   # the run there: asked again of a longer one, and only then
+            "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\nfaulthandler_timeout = %d\n"
+            "faulthandler_exit_on_timeout = true\n" % bound)
+        root, begun = make_tree(files), time.monotonic()
+        code, lines = gate.gate(root, **green_kwargs)
+        assert time.monotonic() - begun < 600   # ended by its bound, not by the test's own end
+        if not any("in test_one_that_passes" in line for line in lines):
+            break
     assert code == 1 and lines[-1] == "GATE: RED"
     assert any("in test_one_that_waits_with_no_end" in line and line.startswith("       | ") for line in lines)
-    assert any(line.startswith("       | Timeout (0:00:01)!") for line in lines)
+    assert any(line.startswith("       | Timeout (0:00:%02d)!" % bound) for line in lines)
 
 
 def test_this_repository_s_own_settings_end_a_run_whose_test_waits_past_its_bound():

@@ -426,14 +426,14 @@ def test_a_failed_daily_fetch_is_a_record_line_two_in_a_row_an_alarm_once_and_a_
     provider.answers["/realm/.well-known/openid-configuration"] = (503, b"{}", {})
     for n in range(3):
         clock.t += console.DAY + 1
-        console.sso_tick(tenant, web.now()).join(10)
+        console.sso_tick(tenant, web.now()).join(fx.HUNG)
     lines = [r["what"] for r in s.record(tenant) if r["who"] == store.SSO_CHECK_WHO]
     assert len(lines) == 3 and all("refused by status (503)" in x for x in lines)
     alarms = [f for f in s.findings(tenant) if f["detail"] == words.sso_check_alarm(store.SSO_CHECK_ALARM)]
     assert len(alarms) == 1   # once
     del provider.answers["/realm/.well-known/openid-configuration"]
     clock.t += console.DAY + 1
-    console.sso_tick(tenant, web.now()).join(10)
+    console.sso_tick(tenant, web.now()).join(fx.HUNG)
     assert s.record(tenant, newest=True, limit=1)[0]["what"] == store.CHECK_AGAIN % 3
     assert s.sso(tenant)["check_word"] == store.CHECK_TAKEN
     glass = client(got["app"], https=True)   # the page says the last check's time and its word
@@ -526,6 +526,8 @@ def test_the_return_refuses_crit_jku_x5u_jwk_before_any_keys_call_and_200_unknow
     s, tenant, application = got["store"], got["tenant"], got["app"]
     person(s, tenant)
     monkeypatch.setattr(web, "FREE_ATTEMPTS", 1000)   # two hundred refusals from one source on purpose
+    stood = time.monotonic()   # S-1: the road's clock stands: the two hundred fall within one five minutes
+    monkeypatch.setattr(application.console.sso_road, "clock", lambda: stood)
     real = provider.token_for
     for name in ("crit", "jku", "x5u", "jwk"):
         provider.token_for = lambda nonce, _n=name, **claims: stand.signed(
@@ -535,12 +537,11 @@ def test_the_return_refuses_crit_jku_x5u_jwk_before_any_keys_call_and_200_unknow
         assert refused.status_code == 403 and provider.count("/realm/keys") == 0, name
     provider.token_for = real
     assert signed(application, provider)[1].status_code == 200 and provider.count("/realm/keys") == 1
-    begun = time.monotonic()
     for n in range(200):
         provider.kid["rsa"] = "unknown-%d" % n
         _c, waited = signed(application, provider)
         assert notice(waited) == words.SSO_KEYS_WAIT
-    assert provider.count("/realm/keys") <= 2 and time.monotonic() - begun < 600
+    assert provider.count("/realm/keys") <= 2
     got["store"].close()
 
 

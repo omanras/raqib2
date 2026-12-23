@@ -529,12 +529,14 @@ def test_p45b_the_rig_s_seventh_part_reads_the_pipe_s_own_list_and_its_first_lin
     assert windows_rig.list_of(json.dumps({"list": "O:SY"}) + "\n") == "O:SY" and windows_rig.list_of("") is None
 
     class Never:
-        def readline(self):
-            import time
-            time.sleep(5)
+        said = __import__("threading").Event()
+
+        def readline(self):   # S-1: nothing is said until the bound has passed and the test lets it
+            self.said.wait(600)
             return "late\n"
-    assert windows_rig.first_line(io.StringIO("standing 7\n"), 5) == "standing 7"
+    assert windows_rig.first_line(io.StringIO("standing 7\n"), 120) == "standing 7"
     assert windows_rig.first_line(Never(), 0.2) == ""
+    Never.said.set()
 
 
 def test_p45c_the_seventh_part_waits_for_the_watch_the_service_now_runs_and_says_why_no_notice_came():

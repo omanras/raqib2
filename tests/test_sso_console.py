@@ -8,7 +8,6 @@ import html
 import logging
 import re
 import threading
-import time
 import urllib.parse
 
 import pytest
@@ -441,7 +440,7 @@ def test_two_organisations_b_holds_nothing_of_a_and_a_s_silent_provider_delays_n
                                                                                             lifted, monkeypatch,
                                                                                             caplog):
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(sso, "CALL_SECONDS", 4)
+    monkeypatch.setattr(sso, "CALL_SECONDS", fx.HUNG)   # S-1: A's call lasts until the test lets its provider go
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     pa, pb = stand.Provider(tmp_path / "a"), stand.Provider(tmp_path / "b")
@@ -458,15 +457,17 @@ def test_two_organisations_b_holds_nothing_of_a_and_a_s_silent_provider_delays_n
         sso_on(b_admin, clock, b_key, pb)
         person(s, got["tenant"])
         person(s, beta, provider_name="person@sign-in.example")
+        pa.release = fx.Gate()
         pa.silent.add("/realm/token")
         a_road, a_query = started(application, "person@alpha-organisation")
         waited = threading.Thread(target=back, args=(a_road, pa.give(a_query)), daemon=True)
-        begun = time.monotonic()
         waited.start()
-        time.sleep(0.3)
+        fx.until(lambda: pa.count("/realm/token") == 1, "A's call to its silent provider")
         _b, done = signed(application, pb, "person@beta-organisation")
-        assert done.status_code == 200 and time.monotonic() - begun < 3   # A's provider holds nothing of B's
-        waited.join(10)
+        assert done.status_code == 200 and waited.is_alive()   # A's provider holds nothing of B's: it is silent still
+        pa.release.set()
+        waited.join(fx.HUNG)
+        assert not waited.is_alive()
         b_pages = done.text + b_admin.get("/settings").text + b_admin.get("/record").text + b_admin.get(
             "/findings").text
         a_marks = [pa.issuer, "127.0.0.1:%d" % pa.port, "Alpha organisation"]
@@ -487,7 +488,7 @@ def test_the_timer_fetches_the_addresses_once_a_day_and_a_changed_one_is_not_tak
     clock.t += console.DAY + 1
     provider.document["jwks_uri"] = provider.issuer + "/keys-moved"
     thread = console.sso_tick(tenant, web.now())
-    thread.join(10)
+    thread.join(fx.HUNG)
     assert provider.count("/realm/.well-known/openid-configuration") == seen + 1
     held = s.sso(tenant)
     assert held["keys"] == provider.issuer + "/keys" and "keys-moved" in held["differs"]

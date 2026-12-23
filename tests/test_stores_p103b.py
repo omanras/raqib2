@@ -61,7 +61,7 @@ def installation_lines(s):
     return [r["what"] for r in s.installation_record(limit=store.BATCH)]
 
 
-def quiet(url, where, most=30.0):
+def quiet(url, where, most=fx.HUNG):
     """G-5's second cause kept out of a test, never out of an act: before a destroy that follows other acts, wait until
     the server lists no backend on the customer's database but its autovacuum workers - read from the directory's
     database, so that the reading session is not one on the customer's. The act itself never waits (H-5)."""
@@ -660,9 +660,8 @@ def test_an_agent_of_a_detached_customer_keeps_its_place_and_sends_after_the_att
 
 def test_the_provider_s_late_reads_never_keep_the_timer_from_beginning_and_a_pass_not_begun_has_its_word(monkeypatch):
     monkeypatch.setattr(apart, "LATE_MOST", 1)
-    reads = apart.Apart()
-    gate = __import__("threading").Event()
-    assert reads.each("page", ["a" * 32], lambda t: gate.wait(5), 0.1)["a" * 32][0] == apart.LATE
+    reads, clock_, gate = apart.Apart(), fx.own_clock(monkeypatch), fx.Gate()   # S-1: the test's own clock and gate
+    assert reads.each("page", ["a" * 32], lambda t: clock_.moved(0.2) or gate.wait(), 0.1)["a" * 32][0] == apart.LATE
     assert reads.each("report", ["b" * 32], lambda t: t, 1)["b" * 32][0] == apart.CROWDED   # the provider's family
     assert reads.each("timer", ["c" * 32], lambda t: t, 1)["c" * 32][0] == apart.DONE   # the timer's: its own count
     gate.set()

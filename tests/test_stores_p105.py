@@ -7,7 +7,6 @@ RAQIB2_TEST_DATABASES names. None skips."""
 import ast
 import os
 import threading
-import time
 
 import pytest
 from cryptography.fernet import Fernet
@@ -15,7 +14,7 @@ from cryptography.fernet import Fernet
 import server_fixtures as fx
 from raqib2.server import apart, copy, policy, removal, report, store, web, words
 from test_server_web import clock  # noqa: F401 - the console's clock, replaced (a fixture)
-from test_stores_p102 import sleeping, tenant_of
+from test_stores_p102 import tenant_of
 from test_stores_p103 import said
 from test_stores_p103b import installation_lines, keyed, own_lines, quiet
 
@@ -491,18 +490,23 @@ def test_the_main_file_is_known_as_removed_at_its_unlink_whatever_fails_after_it
 
 # --- K-8 q-1: the bound on the whole page and on the provider's report ------------------------------------------------
 
-def test_the_whole_bound_cuts_every_read_not_begun_and_every_read_not_ended_and_says_each_never_left_out():
+def test_the_whole_bound_cuts_every_read_not_begun_and_every_read_not_ended_and_says_each_never_left_out(monkeypatch):
     """K-8 q-1: none begun once the whole bound fell (CUT), none waited for past it (CUT_BEGUN, its own deadline
-    shortened to it), a read whose own deadline fell first still LATE - every tenant given in the answer."""
-    reads, release = apart.Apart(), threading.Event()
+    shortened to it), a read whose own deadline fell first still LATE - every tenant given in the answer. ADR-0023 S-1:
+    on the test's own clock, moved by each read as it begins; none of them ends before the answer is given."""
+    clock_ = fx.own_clock(monkeypatch)
+    reads, release, begun = apart.Apart(), fx.Gate(), []
+
+    def held(tenant):
+        begun.append(tenant)
+        clock_.moved({"t1": 0.7, "t2": 0.4}[tenant])
+        return release.wait() and tenant
     try:
-        began = time.monotonic()
-        got = reads.each("page", ["t1", "t2", "t3", "t4"], lambda t: release.wait(30) and t, 0.6, at_once=1,
-                         whole=1.0)
-        took = time.monotonic() - began
+        got = reads.each("page", ["t1", "t2", "t3", "t4"], held, 0.6, at_once=1, whole=1.0)
         assert got == {"t1": (apart.LATE, None), "t2": (apart.CUT_BEGUN, None), "t3": (apart.CUT, None),
                        "t4": (apart.CUT, None)}
-        assert took < 2.0
+        assert begun == ["t1", "t2"] and not release.is_set()   # answered while both ran: neither was waited for
+        assert reads.running_late() == ["t1", "t2"]
         assert reads.each("page", ["t5"], lambda t: t, 1, whole=1.0) == {"t5": (apart.DONE, "t5")}
     finally:
         release.set()
@@ -512,22 +516,27 @@ def test_the_master_page_and_the_report_give_the_whole_bound_and_say_each_custom
         url, clock, capsys, monkeypatch):
     from test_server_provider import provider_installation
     from test_server_web import escaped
-    monkeypatch.setattr(apart, "WHOLE_SECONDS", 1)
     got = provider_installation(url, clock, capsys)
+    # ADR-0023 S-1: of the test's own clock, moved past the whole bound by the read it cuts; that read ends at its gate
+    monkeypatch.setattr(apart, "WHOLE_SECONDS", 60)
+    monkeypatch.setattr(apart, "PAGE_SECONDS", 120), monkeypatch.setattr(apart, "REPORT_SECONDS", 120)
+    reads = fx.own_clock(monkeypatch)
     s, op = got["store"], got["op"]
     try:
         alpha = s.tenant_named("Alpha organisation")
-        sleeping(monkeypatch, "alarms", alpha, 3)
-        began = time.monotonic()
+        gate, came = fx.held_at(monkeypatch, "alarms", alpha, lambda: reads.moved(61))
         page = op.get("/provider")
-        assert page.status_code == 200 and time.monotonic() - began < 2.8
-        assert escaped(words.customer_cut(1, True)) in page.text
-        sleeping(monkeypatch, "report_measure", alpha, 3)
+        assert page.status_code == 200 and came and not gate.is_set()   # its read was not waited for
+        assert escaped(words.customer_cut(60, True)) in page.text
+        gate.set()
+        gate, came = fx.held_at(monkeypatch, "report_measure", alpha, lambda: reads.moved(61))
         now = store.millis("2026-12-16T12:00:00.000Z")
         span = report.span_of("period", "2026-12-15", "2026-12-16", "UTC", 0, now)
         made = report.provider_made(s, span, now, "op-one", AT, reads=apart.Apart())
         rows = made["tables"][0]["rows"]
-        assert alpha not in made["read"] and words.customer_cut(1, True, "report") in [r[-1] for r in rows]
+        assert came and not gate.is_set()
+        assert alpha not in made["read"] and words.customer_cut(60, True, "report") in [r[-1] for r in rows]
+        gate.set()
     finally:
         s.close()
 

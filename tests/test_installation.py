@@ -800,7 +800,7 @@ def free_port():
         return probe.getsockname()[1]
 
 
-def handshake(port, authority, bound=5):
+def handshake(port, authority, bound=fx.HUNG):
     """The certificate a new connection to the console is served: its SHA-256, verified by the tests' authority
     (the certificate the test itself made) and by the address. None where it does not answer."""
     trusted = ssl.create_default_context(cadata=authority.pem().decode("ascii"))
@@ -818,6 +818,7 @@ def hashlib_of(der):
 
 
 def until(test, bound, what):
+    bound = max(bound, fx.HUNG)   # S-1: a wait for an event of a real process; its number ends a hang alone
     end = time.monotonic() + bound
     while time.monotonic() < end:
         got = test()

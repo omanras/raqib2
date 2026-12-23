@@ -1,0 +1,73 @@
+the machine: Linux 6.18.44-fc-v5705, x86_64; 2 processors; 7.8 GiB of memory; Python 3.13.18
+the system's own settings of a listener, read and not measured: max_queued_events 16384, max_user_groups 128, max_user_marks 68109
+the measure asked: first; the bounds: --forks 40000, --opens 20000, --queue 17000, --seconds 20.0, --stuck 1.0, --times 5, --watches 1000
+(d) opening: one waits and the listener closes its handle: told done 1 after 0.3 to 0.3 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(d) opening: one waits and the guard ends the listener: told done 1 after 1251.3 to 1251.3 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(d) reading: one waits and the listener closes its handle: told done 1 after 0.5 to 0.5 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(d) reading: one waits and the guard ends the listener: told done 1 after 1250.9 to 1250.9 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+events of processes not the script's own, let go at once: 0 (counted in 2 of 4 listenings)
+listenings ended: 2 by itself, 2 by the guard, 0 by its timer, 0 by a fault
+removed: the script's own folder, 1 folders and 1 files in it; still there: no
+the machine: Linux 6.18.44-fc-v5705, x86_64; 2 processors; 7.8 GiB of memory; Python 3.13.18
+the system's own settings of a listener, read and not measured: max_queued_events 16384, max_user_groups 128, max_user_marks 68109
+the measure asked: all; the bounds: --forks 40000, --opens 20000, --queue 17000, --seconds 20.0, --stuck 1.0, --times 5, --watches 1000
+(d) opening: one waits and the listener closes its handle: told done 1 after 0.5 to 0.5 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(d) opening: one waits and the guard ends the listener: told done 1 after 1250.8 to 1250.8 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(d) reading: one waits and the listener closes its handle: told done 1 after 0.4 to 0.4 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(d) reading: one waits and the guard ends the listener: told done 1 after 1250.6 to 1250.6 ms; the next one, with no listener: told done 1 after 0.0 to 0.0 ms (1 of each)
+(a) opening: a child the listener answers `refused`: told EPERM 1000 (of 1000)
+(a) opening: a child the listener answers `allowed`: told done 1000 (of 1000)
+(a) opening: events of the two children: 2000
+(a) reading: a child the listener answers `refused`: told EPERM 1000 (of 1000)
+(a) reading: a child the listener answers `allowed`: told done 1000 (of 1000)
+(a) reading: events of the two children: 2000
+(a) opening: an open for writing that would empty the file, refused: told EPERM 5 after 0.1 to 0.4 ms; the file's content, read whole after each, is as it was: seen (5 of 5)
+(a) opening: an open that would make a new file, refused: told EPERM 5 after 0.1 to 0.1 ms; the new file is there all the same, empty: seen (5 of 5)
+(b) opening: events that carry the child's own process number: 1000 of 1000; read before the answer was given: its program 1000 of 1000, its parents up to the first process 1000 of 1000 (6 parents)
+(b) opening: that reading of /proc took: median 61.0 us, slowest hundredth from 118.1 us (1000 events)
+(b) opening: the opener ended, its parent not yet told: its program not seen (0 of 5), its name seen (5 of 5), its start seen (5 of 5)
+(b) opening: the opener gone: its program not seen (0 of 5), its name not seen (0 of 5), its start not seen (0 of 5)
+(b) opening: a handle of the process came with the event: seen (5 of 5); it says that the opener ended: seen (5 of 5)
+(b) the opener's number given to another child, after 32375 made: a program is read under the number: seen (1 of 1); its start is another than the opener's: seen (1 of 1); the event's handle of the process still says ended: seen (1 of 1)
+(b) reading: events that carry the child's own process number: 1000 of 1000; read before the answer was given: its program 1000 of 1000, its parents up to the first process 1000 of 1000 (6 parents)
+(b) reading: that reading of /proc took: median 59.7 us, slowest hundredth from 111.5 us (1000 events)
+(b) reading: the opener ended, its parent not yet told: its program not seen (0 of 5), its name seen (5 of 5), its start seen (5 of 5)
+(b) reading: the opener gone: its program not seen (0 of 5), its name not seen (0 of 5), its start not seen (0 of 5)
+(b) reading: a handle of the process came with the event: seen (5 of 5); it says that the opener ended: seen (5 of 5)
+(c) opening, no listener: median 0.8 us, slowest hundredth from 1.3 us, slowest 52.4 us (20000, in 5 rounds; the listener was asked 0 times)
+(c) opening, a listener that allows at once: median 34.2 us, slowest hundredth from 68.0 us, slowest 1251.8 us (20000, in 5 rounds; the listener was asked 20000 times)
+(c) opening, a listener that reads the program and its parents, then allows: median 98.4 us, slowest hundredth from 196.5 us, slowest 1658.6 us (20000, in 5 rounds; the listener was asked 20000 times)
+(c) opening, the same listener, the file in a folder beside, not watched: median 0.6 us, slowest hundredth from 1.2 us, slowest 61.8 us (20000, in 5 rounds; the listener was asked 0 times)
+(c) reading, no listener: median 0.4 us, slowest hundredth from 0.7 us, slowest 40.8 us (20000, in 5 rounds; the listener was asked 0 times)
+(c) reading, a listener that allows at once: median 31.3 us, slowest hundredth from 61.1 us, slowest 423.7 us (20000, in 5 rounds; the listener was asked 20000 times)
+(c) reading, a listener that reads the program and its parents, then allows: median 95.4 us, slowest hundredth from 159.1 us, slowest 2350.8 us (20000, in 5 rounds; the listener was asked 20000 times)
+(c) reading, the same listener, the file in a folder beside, not watched: median 0.4 us, slowest hundredth from 0.7 us, slowest 41.2 us (20000, in 5 rounds; the listener was asked 0 times)
+(d) opening: one waits and the listener closes its handle: told done 5 after 0.3 to 0.4 ms; the next one, with no listener: told done 5 after 0.0 to 0.0 ms (5 of each)
+(d) opening: one waits and the guard ends the listener: told done 5 after 1250.7 to 1251.2 ms; the next one, with no listener: told done 5 after 0.0 to 0.0 ms (5 of each)
+(d) reading: one waits and the listener closes its handle: told done 5 after 0.2 to 0.4 ms; the next one, with no listener: told done 5 after 0.0 to 0.1 ms (5 of each)
+(d) reading: one waits and the guard ends the listener: told done 5 after 1250.2 to 1250.9 ms; the next one, with no listener: told done 5 after 0.0 to 0.0 ms (5 of each)
+(d) opening: the listener stuck for 1.00 s, then it allows: the child is told done 5 after 1002.0 to 1002.2 ms; the listener's answer was taken: seen (5 of 5)
+(d) opening: a child that waits is ended by a signal, the listener still stuck: gone after 0.4 to 0.6 ms; its program read after that: not seen (0 of 5); the listener's late answer for it: taken 5
+(d) opening: a process that is not one of the listener's children, meanwhile: told done 5 after 0.1 to 0.3 ms
+(d) reading: the listener stuck for 1.00 s, then it allows: the child is told done 5 after 1001.2 to 1002.3 ms; the listener's answer was taken: seen (5 of 5)
+(d) reading: a child that waits is ended by a signal, the listener still stuck: gone after 0.4 to 0.6 ms; its program read after that: not seen (0 of 5); the listener's late answer for it: taken 5
+(d) reading: a process that is not one of the listener's children, meanwhile: told done 5 after 0.1 to 0.2 ms
+(e) the listener's own opens of a watched file come back to it: seen (100 of 100); its own reads: seen (100 of 100)
+(e) its reads by the handle an event brought come back to it: not seen (0 of 100)
+(f) the queue: 17000 events made and none read; told of afterwards: 16384, and the queue's own word that it overflowed: seen (1 of 1)
+(f) an open of a watched file while the queue is full: told done 5 after 0.0 to 0.1 ms; the listener was asked about it: not seen (0 of 5)
+(f) an open after it, the queue read empty: told done 5 after 0.0 to 0.3 ms; the listener was asked about it: seen (5 of 5)
+(f) watches asked for by one listener: 1000; held: 1000; refused: none. The bound itself is never reached here, and NOT measured
+(5) a file of the folder, by its own name: its opening seen (5 of 5); its reading seen (5 of 5)
+(5) by a handle opened before any listening began: its reading not seen (0 of 5)
+(5) by a handle opened while the listener watched another folder alone, before the watch of this one: its reading not seen (0 of 5)
+(5) the same file, opened anew after that watch: its opening seen (5 of 5); its reading seen (5 of 5)
+(5) by a second name of the file, outside the folder: its opening not seen (0 of 5); its reading not seen (0 of 5)
+(5) a file moved out of the folder: its opening not seen (0 of 5); its reading not seen (0 of 5)
+(5) a file made new in the folder after the watch began: its opening seen (5 of 5); its reading seen (5 of 5)
+(5) a file in a folder made new in it: its opening not seen (0 of 5); its reading not seen (0 of 5)
+(5) a file's content mapped in memory: its opening seen (5 of 5); its mapping not seen (0 of 5); its reading in memory not seen (0 of 5)
+(5) by a handle another program gave: the giver's opening seen (5 of 5); its taking not seen (0 of 5); its reading by the taker seen (5 of 5)
+events of processes not the script's own, let go at once: 0 (counted in 65 of 77 listenings)
+listenings ended: 65 by itself, 12 by the guard, 0 by its timer, 0 by a fault
+removed: the script's own folder, 1035 folders and 17064 files in it; still there: no

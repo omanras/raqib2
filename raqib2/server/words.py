@@ -355,10 +355,33 @@ FIRST_RUN = "First run"
 FIRST_RUN_SAYS = "Give the one-time code you were given, and make the account it is for. A code works once."
 CODE = "One-time code"
 FIRST_RUN_MAKE = "Make the first administrator"
-FIRST_RUN_REFUSED = "That is not the one-time code of this installation, or it was used."
+FIRST_RUN_REFUSED = ("No account is made with that code: it is not the one-time code of this installation, or it was "
+                     "used, withdrawn or ended. Where it was used by you, sign in with the name and the password you "
+                     "gave with it: that shows whether the account was made.")   # ADR-0024 E-2: true of a code used too
 FIRST_RUN_NOT_KNOWN = ("The store failed as the account was made, and it is not known whether it was made. Signing in "
                        "with that name and that password shows it. Where the sign-in is refused, or leads back to "
                        "this page, give the code again.")   # ADR-0024 D-1
+# ADR-0024 E-2: a code that was right is never said as one that is not this installation's
+FIRST_RUN_STORE_FAILED = ("The store failed, was busy or was not served when the code was given: no account was made, "
+                          "and the code is open still. Give it again in a moment; where it fails again, tell who runs "
+                          "this console.")
+FIRST_RUN_STANDS = ("This organisation holds an account already, so no first administrator is made with this code. "
+                    "Where you gave it before, the account may have been made then: signing in with the name and the "
+                    "password you gave shows it.")
+FIRST_RUN_NAME_HELD = ("An operator of that name is held already: no account was made, and the code is open still. "
+                       "Give it again with another name.")
+LOG_FIRST_RUN_FAILED = ("an account asked with a one-time code was not made, or is not known to have been: the store "
+                        "failed (%s); it was answered as the store's failure (ADR-0024 E-2)")
+LOG_FIRST_RUN_COUNTS_NOT_PASSED = ("an account was made with a one-time code, but what the giving counted could not be "
+                                   "taken back (%s): each count ends by itself (ADR-0024 E-2)")
+LOG_CODE_LEFT_OPEN = ("a first administrator was made, but its one-time code could not be closed (%s): it makes no "
+                      "other; the console closes it where it next finds that organisation holding an account, and says "
+                      "so (ADR-0024 E-1)")
+LOG_CODES_CLOSED = ("%d one-time code(s) of a first administrator, left open, closed by the console: an account of the "
+                    "organisation stood (ADR-0024 E-1)")
+LOG_CODE_NOT_CLOSED = ("a one-time code of a first administrator, left open where an account of its organisation "
+                       "stands, could not be closed now (%s): it is tried again; signing in is not led to the first "
+                       "run by it. Said once for each kind of failure for the life of this console (ADR-0024 E-1)")
 
 # --- errors (decision 7): a number and no detail of the fault -----------------------------------------------------
 ERRORS = {400: "The request was not understood.", 403: "Refused.", 404: "Not found.",
@@ -778,6 +801,12 @@ def record_key_well(suffix):
 
 
 # ADR-0023 decision 7, B-5 (d), (g): removing a customer - each act's lines, its page's words
+def customer_said(suffix, tenant):
+    """How an act at the machine names its customer at the head of its lines in the installation's record (its suffix
+    and id): read back where its suffix is freed (ADR-0024 E-3)."""
+    return "the customer %s (%s)" % (suffix, tenant)
+
+
 def record_customer_act(act, suffix, tenant, who):
     """B-5 (g): an act at the machine, in the installation's record - who, what, of which customer (its suffix and id)."""
     return "the customer %s (%s): %s by %s (ADR-0023 decision 7)" % (suffix, tenant, act, who)
@@ -880,7 +909,8 @@ RESET_FACTOR = "Reset the second factor of another account"
 RESET = "Reset"
 ACCOUNT_NOT_HELD = "No other account of that name; nothing was changed."
 ENTER_MOVED = "The session was moved elsewhere at the same moment; it is not in this customer, and its record says so."
-CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open"}
+CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open",
+               "closed": "closed: an account stood"}   # ADR-0024 E-1: by the console, not taken by a giving
 CUSTOMER_CODE = "First administrator's code"
 MAKE_CODE = "Make another"
 CODE_WITHDRAWN = "The code was withdrawn, and the act is in the records."
@@ -928,6 +958,15 @@ def record_customer_added(suffix):
 
 def record_customer_code(suffix, done):
     return "the first administrator's code of %s %s" % (suffix, done)
+
+
+THE_CONSOLE = "the console"   # ADR-0024 E-1: who closed it - no person did
+
+
+def record_code_stood(suffix):
+    """ADR-0024 E-1: a code closed because an account stood, never as taken: a line of the installation's record."""
+    return record_customer_code(suffix, "closed by the console: an account of it stood, and a first administrator is "
+                                        "made only where none does")
 
 
 def record_code_made(operator):
@@ -3690,8 +3729,13 @@ SSO_NO_ROLE = ("Your organisation's sign-in vouched for you; this console gives 
 SSO_STORE_FAILED = ("Your organisation's sign-in vouched for you, but this console's store failed before the act could "
                     "be let through. Try the act again; where it fails again, tell your administrator.")
 SSO_STORE_NOT_KNOWN = ("Your organisation's sign-in vouched for you, but this console's store failed as it was "
-                       "written, and it is not known what of it was taken: your role here may have changed. Your page "
-                       "and the record show it. Try the act again.")   # both: ADR-0024 D-8
+                       "written, and it is not known what of it was taken: your role here may have changed - or, "
+                       "where your organisation gives you none for this console, your sessions here may have been "
+                       "ended. Your page and the record show it. Try the act again; where the console asks you to sign "
+                       "in, your sessions were ended.")   # both: ADR-0024 D-8; the sessions: E-7
+SSO_FRESH_STORE_FAILED = ("This console's store failed before your organisation's sign-in was judged here: the act was "
+                          "not let through, and nothing of your account was changed. Try the act again; where it fails "
+                          "again, tell your administrator.")   # ADR-0024 E-5
 SSO_NO_ACCOUNT = ("Your organisation's sign-in vouched for you; this console holds no account for you; ask its "
                   "administrator.")
 SSO_KEYS_WAIT = ("Your organisation's sign-in sent a token signed by a key the console does not hold yet, and it "
@@ -4096,6 +4140,9 @@ LOG_EARLIER_NOT_ENDED = ("a sign-in through the provider stands, but the browser
                          "(%s): the browser holds it no more, and it ends by its own time (ADR-0024 C-2)")
 LOG_COUNTS_NOT_PASSED = ("a sign-in through the provider stands, but what its start and its return counted could not "
                          "be taken back (%s): each count ends by itself (ADR-0024 C-2)")
+LOG_SIGN_IN_EARLIER_NOT_ENDED = ("a sign-in on the console's own pages stands, but the browser's earlier session could "
+                                 "not be ended (%s): the browser holds it no more, and it ends by its own time "
+                                 "(ADR-0024 E-4)")
 LOG_SIGN_IN_COUNTS_NOT_PASSED = ("a sign-in on the console's own pages stands, but what it counted could not be taken "
                                  "back (%s): each count ends by itself (ADR-0024 D-6)")
 LOG_SIGN_IN_NOT_KNOWN = ("a sign-in through the provider was refused: the organisation's store failed at the commit "

@@ -72,7 +72,7 @@ def test_end_to_end_a_place_named_on_the_console_s_page_is_watched_by_the_servic
     shift = [0.0, 0.0]   # the wall's clock of the agent, and the service's forward clock, moved on by the test
     monkeypatch.setattr(agent, "now", lambda: time.time() + shift[0])
     try:
-        end = time.monotonic() + 60
+        end = time.monotonic() + 120
         while not answering(port) and console.poll() is None and time.monotonic() < end:
             time.sleep(0.2)
         assert answering(port), (tmp_path / "console.log").read_text()
@@ -133,7 +133,7 @@ def test_end_to_end_a_place_named_on_the_console_s_page_is_watched_by_the_servic
             return state is not None and service.state_pid(state) == s.child.pid and not [
                 p for p in ((state.get("host") or {}).get("protected") or {}).get("places") or ()
                 if p.get("label") == PLACE_LABEL]
-        end = time.monotonic() + 60
+        end = time.monotonic() + 120
         while not unwatched() and time.monotonic() < end:
             s.look()
             time.sleep(0.25)

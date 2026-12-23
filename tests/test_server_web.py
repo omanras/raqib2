@@ -299,14 +299,17 @@ def test_the_digest_is_scrypt_at_the_ruled_parameters_at_most_two_at_once(monkey
     ruled = "scrypt:%d:%d:%d:%d" % (2 ** 17, 8, 1, web.SCRYPT_LENGTH)
     real = web.password_digest(PASSWORD, "0f" * 16, ruled)
     assert len(real) == 64 and real != web.password_digest(PASSWORD, "0f" * 16)
-    working, most = [0], [0]
+    working, most, lock = [0], [0], threading.Lock()
     scrypt = web.hashlib.scrypt
 
     def counted(*args, **kwargs):
-        working[0] += 1
-        most[0] = max(most[0], working[0])
-        threading.Event().wait(0.05)
-        working[0] -= 1
+        with lock:
+            working[0] += 1
+            most[0] = max(most[0], working[0])
+        fx.until(lambda: most[0] >= 2, "two digests at once")   # S-1: the first waits for a second beside it
+        threading.Event().wait(0.05)   # and a third, were it let in, has a moment to be seen
+        with lock:
+            working[0] -= 1
         return scrypt(*args, **kwargs)
 
     monkeypatch.setattr(web.hashlib, "scrypt", counted)
@@ -776,7 +779,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
                                        ("sso_lead", "tenant"), ("account_break_glass", "tenant"),   # ADR-0022 A-2
                                        ("console_finding", "tenant")}, (method, first)
         elif function in ("oidc_start", "oidc_back", "oidc_refuse", "oidc_fresh", "oidc_signed", "sso_tick",
-                          "sso_daily_fetch", "sso_private_ok", "oidc_returned", "oidc_role"):
+                          "sso_daily_fetch", "sso_private_ok", "oidc_returned", "oidc_judged", "oidc_role"):
             # ADR-0022 decision 19: the start's tenant, read from its suffix (or the session's); the return's, from
             # the binding cookie its start set; the timer's, its own walk's - each read under its tenant first
             assert first == "tenant", (function, method, first)

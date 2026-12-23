@@ -219,6 +219,16 @@ def _row(s, suffix, states):
 
 ROW_NOT_KNOWN = ("it is not known whether its row was %s: raqib2 server stores says whether the customer is detached "
                  "now, and since when")   # ADR-0024 D-3: where the commit of the row's write was not answered
+# ADR-0024 E-3: what a commit not answered leaves not known, and a key's file found left by a later run
+DESTROY_NOT_KNOWN = ("it is not known whether its row was written destroyed: raqib2 server stores says whether a "
+                     "customer of that suffix is held still, detached; where it names none, its row was written")
+LINE_NOT_KNOWN = ("it is not known whether its closing line%s is in the installation's record (%s): the provider's "
+                  "record on the console shows it")
+OWN_LINE_NOT_KNOWN = ("it is not known whether the customer's own record holds its line '%s' (%s): its page of the "
+                      "record shows it")
+KEY_LEFT = ("its key's file, %s, is left in the key folder, though the customer that had this suffix is destroyed: it "
+            "is to be deleted at the machine")
+KEYS_UNLISTED = "the key folder could not be listed (%s): whether a key's file of that suffix is left is not known"
 
 
 class Lines:
@@ -238,7 +248,7 @@ class Lines:
         if state == "begun":
             self.begun = True
         what, at = words.record_act(self.act, state, self.who, detail), web.now()
-        why = None
+        why, unsure = None, False
         try:
             self.look()
             held = self.s.act_store(self.row)
@@ -250,13 +260,15 @@ class Lines:
                 self.own_written.append(state)
                 return True
             except store.StoreError as exc:
-                why = str(exc)
+                why, unsure = str(exc), exc.unsure
             finally:
                 held.close()
         if self.owe:   # its record owed the line, written when its store can be (the timer's pass, or an attach)
             self.s.owe(self.row["tenant"], ACT_WHO, what, at)
             self.say("%s: the customer's own record could not be written (%s): its line '%s' is owed, kept in the "
                      "directory until it can be" % (self.me, why, state))
+        elif unsure:   # ADR-0024 E-3: a commit not answered is never said as a line not written
+            self.say("%s: %s" % (self.me, OWN_LINE_NOT_KNOWN % (state, why)))
         else:
             self.say("%s: the customer's own record could not be written (%s): its line '%s' is in the installation's "
                      "record alone" % (self.me, why, state))
@@ -279,7 +291,8 @@ class Lines:
 
     def closing(self, state, detail, changed, alone=False, installation_first=False):
         """S-6: the closing line, in both records (alone: the installation's); where it cannot be written, the terminal
-        says what was changed and that the line was not written. Returns whether it was written."""
+        says what was changed and that the line was not written - or (ADR-0024 E-3) where its commit was not answered,
+        that it is not known, and where to look. Returns whether it was written."""
         try:
             if alone:
                 self.installation(state, detail)
@@ -287,6 +300,9 @@ class Lines:
                 self.both(state, detail, installation_first)
             return True
         except store.StoreError as exc:
+            if exc.unsure:
+                self.say("%s: %s. Changed: %s" % (self.me, LINE_NOT_KNOWN % (" '%s'" % state, exc), changed))
+                return False
             self.say("%s: its closing line '%s' could not be written (%s): it is not in the installation's record. "
                      "Changed: %s" % (self.me, state, exc, changed))
             return False
@@ -681,6 +697,31 @@ def export(url, suffix, to, say=print, keys=None, batch=store.BATCH):
 
 # --- destroy (decision 7; B-5 a to d; F-3, F-5) -------------------------------------------------------------------------
 
+def _keys_left(s, suffix, keys):
+    """ADR-0024 E-3: where no customer of that suffix is held, the key files the key folder still holds of one that had
+    it and was destroyed - by the file's name. A destroyed row keeps no suffix: whose a file is, is read from
+    the installation's record, whose line of that destroy names both (words.customer_said). No other customer's file is
+    named (rule 11), and nothing is removed."""
+    suffix = suffix.strip().lower() if isinstance(suffix, str) else suffix
+    if keys is None or not isinstance(suffix, str) or not store.SUFFIX.match(suffix) or s.act_row(suffix) is not None:
+        return []
+    gone = set()
+    for name in os.listdir(keys):
+        tenant = name[:-len(web.KEY_SUFFIX)] if name.endswith(web.KEY_SUFFIX) else ""
+        row = s.customer(tenant) if store.TENANT_ID.match(tenant) else None
+        if row is not None and row["state"] == store.DESTROYED:
+            gone.add(tenant)
+    found, after = set(), 0
+    while gone - found:
+        lines = s.installation_record(after=after, limit=store.BATCH_MOST)
+        found |= {t for t in gone if any(r["what"].startswith(words.customer_said(suffix, t)) for r in lines)}
+        if len(lines) < store.BATCH_MOST:
+            break
+        after = lines[-1]["seq"]
+    return sorted(t + web.KEY_SUFFIX for t in found)
+
+
+
 def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_stopped=False, keys_untied=False,
             store_gone=False):
     """I-2: its store removed first, then its row written destroyed, then its key's file deleted, then its sign-in
@@ -698,7 +739,16 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
     lines = None
     try:
         try:
-            row = _row(s, suffix, (store.DETACHED,))
+            try:
+                row = _row(s, suffix, (store.DETACHED,))
+            except Refusal as exc:
+                ended = _refused(me, say, exc)
+                try:
+                    for name in _keys_left(s, suffix, keys):   # ADR-0024 E-3
+                        say("%s: %s" % (me, KEY_LEFT % name))
+                except OSError as failed:
+                    say("%s: %s" % (me, KEYS_UNLISTED % type(failed).__name__))
+                return ended
             tenant, where = row["tenant"], s.where(row)
             kind, named = store.kind(where), store.named(where)
             if store.let_go_at(row["why"]) is None and not console_stopped:
@@ -856,11 +906,16 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             removed.append("its row's name, suffix and store (the day kept)")
         except (store.StoreError, OSError) as exc:
             why = exc if isinstance(exc, store.StoreError) else type(exc).__name__
-            said = "at %s (%s); removed by this run: %s%s; its row is not written destroyed; its own record holds no " \
-                   "closing line" % (step, why, ", ".join(removed) or "nothing", "; left: " + "; ".join(left) if left
-                                     else "")
+            unsure = step == "its directory's row" and getattr(exc, "unsure", False)   # ADR-0024 E-3
+            said = "at %s (%s); removed by this run: %s%s; %s; its own record holds no closing line" % (
+                step, why, ", ".join(removed) or "nothing", "; left: " + "; ".join(left) if left else "",
+                DESTROY_NOT_KNOWN if unsure else "its row is not written destroyed")
             lines.closing("failed", said, said, alone=True)
-            if "no longer detached" in str(why):   # I-4: another act's - said truly, no second run named
+            if unsure:   # E-3: where it was taken, a second run finds no customer - what it says is said here too
+                say("%s: FAILED %s - where it is held still, run it again with --store-gone to finish it%s" % (
+                    me, said, "; where it is not, its key's file, %s, is left in the key folder: to be deleted at the "
+                    "machine" % os.path.basename(key_path) if key_path else ""))
+            elif "no longer detached" in str(why):   # I-4: another act's - said truly, no second run named
                 say("%s: FAILED %s - another act at the machine changed its row while this one ran: one act at a time "
                     "on one customer" % (me, said))
             else:   # I-2: before its row - run again; its key's file is still in the folder for that run
@@ -906,8 +961,8 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             s.installation_record_add(ACT_WHO, words.record_server_command(words.record_destroyed(
                 who, at, row["suffix"], tenant, kind, done, __version__, method, given)), at)
         except store.StoreError as exc:
-            say("%s: its closing line could not be written (%s): it is not in the installation's record. Removed by "
-                "this run: %s" % (me, exc, done))
+            say("%s: %s. Removed by this run: %s" % (me, LINE_NOT_KNOWN % ("", exc) if exc.unsure else (   # E-3
+                "its closing line could not be written (%s): it is not in the installation's record" % exc), done))
             return FAILED
     except store.StoreError as exc:
         return _ended(me, say, exc, lines)

@@ -24,6 +24,8 @@ from raqib2 import engine as carried
 from raqib2 import policy as policy_
 from raqib2.server import api, store
 
+HUNG = 120   # ADR-0023 S-1: seconds after which a wait for an event that never came fails its test, and nothing else
+
 CHILD = """
 import os, signal, sys, time
 mode, log = sys.argv[1], sys.argv[2]
@@ -95,8 +97,9 @@ def the_clock(monkeypatch):
 
 
 def until(test):
-    """A real child's start or end: looked at for a moment at a time, ten seconds at most."""
-    for _ in range(2000):
+    """A real child's start or end: looked at for a moment at a time, HUNG seconds at most (S-1)."""
+    end = time.monotonic() + HUNG
+    while time.monotonic() < end:
         if test():
             return True
         time.sleep(0.005)
@@ -509,8 +512,8 @@ def made(doc, number=1):
     return policy.word_of(number, text), text
 
 
-def judged_by_now(s, bound=60):
-    """A real judging's child (the engine of engine/) ended, then looked at by the service: a minute at most."""
+def judged_by_now(s, bound=HUNG):
+    """A real judging's child (the engine of engine/) ended, then looked at by the service: HUNG at most."""
     end = time.monotonic() + bound
     while s.judging.child.poll() is None and time.monotonic() < end:
         time.sleep(0.02)
@@ -1121,7 +1124,7 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
     shift = [0.0, 0.0]   # the wall's clock of the agent, and the service's forward clock, moved on by the test
     monkeypatch.setattr(agent, "now", lambda: time.time() + shift[0])
     try:
-        end = time.monotonic() + 60
+        end = time.monotonic() + HUNG
         while not answering(port) and console.poll() is None and time.monotonic() < end:
             time.sleep(0.2)
         assert answering(port), (tmp_path / "console.log").read_text()
@@ -1416,12 +1419,13 @@ def test_a_document_that_cannot_be_held_is_a_refusal_that_stands_and_each_word_h
 # --- E-2: the one bound ----------------------------------------------------------------------------------------------
 
 class Answering(http.server.BaseHTTPRequestHandler):
-    """A console of the tests' own on loopback: it answers after the wait the server is given."""
+    """A console of the tests' own on loopback: it answers once the test lets it (S-1)."""
 
     def do_POST(self):
         length = int(self.headers.get("content-length") or 0)
         self.rfile.read(length)
-        time.sleep(self.server.wait)
+        self.server.arrived.set()
+        assert self.server.let_go.wait(HUNG)
         body = json.dumps({"word": "heard"}).encode("ascii")
         self.send_response(200)
         self.send_header("content-type", "application/json")
@@ -1433,9 +1437,9 @@ class Answering(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def answering_after(wait):
+def answering_when_let():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answering)
-    server.wait, server.daemon_threads = wait, True
+    server.arrived, server.let_go, server.daemon_threads = threading.Event(), threading.Event(), True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -1449,54 +1453,77 @@ def silent_listener():
 
 
 def test_what_a_request_s_bound_ends_is_its_own_alone(tmp_path):
-    quiet, slow = silent_listener(), answering_after(1.5)
+    """S-1: the first request begun, the second begun and arrived while the first waited still, then the first ended at
+    its bound, then the second answered - each told by an event. Where the machine stood still so long that the first
+    ended before the second had arrived, the order was not had and it is asked again with a longer bound."""
+    for bound in (1, 5, 30):
+        if one_bound_beside_another(bound):
+            return
+    raise AssertionError("the second request never arrived while the first waited")
+
+
+def one_bound_beside_another(bound):
+    quiet, slow = silent_listener(), answering_when_let()
     send = agent.transport_for("http://127.0.0.1:1")
-    results = {}
+    results, begun = {}, threading.Event()
 
     def first():
-        start = time.monotonic()
+        begun.set()
         try:
-            send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=1)
-        except TimeoutError:
-            results["first"] = time.monotonic() - start
+            send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=bound)
+        except TimeoutError as exc:
+            results["first"] = str(exc)
 
     def second():
         results["second"] = send("POST", "http://127.0.0.1:%d/api/v1/beat" % slow.server_address[1],
-                                 {"content-type": "application/json"}, b"{}", seconds=10)
+                                 {"content-type": "application/json"}, b"{}", seconds=HUNG)
     try:
         a = threading.Thread(target=first)
         a.start()
-        time.sleep(0.3)
+        assert begun.wait(HUNG)
+        quiet.settimeout(HUNG)
+        held, _address = quiet.accept()   # the first's connection made before the second's request begins
         b = threading.Thread(target=second)
         b.start()
-        a.join(30)
-        b.join(30)
-        assert not a.is_alive() and not b.is_alive()
-        assert results["first"] < 5   # the first ended at its bound ...
-        assert results["second"][0] == 200   # ... and the second, alive then, was not ended by it
+        assert slow.arrived.wait(HUNG)
+        beside = a.is_alive()
+        a.join(HUNG)
+        assert not a.is_alive() and "within its bound of %d s" % bound in results["first"]   # ended at its bound ...
+        assert "second" not in results
+        slow.let_go.set()
+        b.join(HUNG)
+        assert not b.is_alive() and results["second"][0] == 200   # ... and the second, alive then, was not ended by it
+        held.close()
+        return beside
     finally:
+        slow.let_go.set()
         quiet.close()
         slow.shutdown()
         slow.server_close()
 
 
 def test_a_connection_made_after_the_bound_has_passed_is_ended_at_once(monkeypatch):
+    """S-1: on the test's own forward clock, moved past the bound by the slow look-up; the listener never answers."""
     quiet = silent_listener()
-    made = []
+    made, forward = [], [0.0]
     real = socket.create_connection
 
     def late(address, timeout=None, *given, **more):
-        time.sleep(1.5)   # a name looked up slowly: the connection is made after the bound has passed
-        sock = real(address, 5, *given, **more)
+        forward[0] += 1.5   # a name looked up slowly: the connection is made after the bound has passed
+        sock = real(address, HUNG, *given, **more)
         made.append(sock)
         return sock
     monkeypatch.setattr(socket, "create_connection", late)
+    monkeypatch.setattr(agent, "mono", lambda: forward[0])
+    waited, settimeout = [], socket.socket.settimeout
+    monkeypatch.setattr(socket.socket, "settimeout", lambda self, value: waited.append((self, value)) or settimeout(
+        self, value))
     send = agent.transport_for("http://127.0.0.1:1")
-    start = time.monotonic()
     try:
         with pytest.raises(TimeoutError):
             send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=1)
-        assert time.monotonic() - start < 6 and len(made) == 1   # not the 30 s each wait was given before
+        assert len(made) == 1 and forward == [1.5]   # not the 30 s each wait was given before: no wait was given it
+        assert [value for sock, value in waited if sock is made[0]] == [HUNG]   # the look-up's own, and no other
     finally:
         quiet.close()
 
@@ -1700,22 +1727,38 @@ def test_a_folder_others_may_write_or_a_thing_not_a_socket_is_never_taken_and_th
 
 
 def test_the_callers_at_once_and_the_seconds_each_may_take_are_bounded(tmp_path, monkeypatch):
-    monkeypatch.setattr(notice, "CALLER_SECONDS", 1)
+    """S-1: the places are held for as long as the test holds them where the callers at once are asked, and the bound of
+    each is then asked of callers that never speak: no order of the two rests on a second of the machine's."""
+    monkeypatch.setattr(notice, "CALLER_SECONDS", 10 * HUNG)
     road, folder, calls = road_of(tmp_path)
     assert road.open() is None
     held = []
-    try:
-        for _ in range(notice.CALLERS_MOST):   # each says nothing: each holds a place until its bound
+
+    def silent():   # each says nothing: each holds a place until its bound
+        for _ in range(notice.CALLERS_MOST):
             conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             conn.connect(road.path())
             held.append(conn)
-        time.sleep(0.3)
+        assert until(lambda: road.callers == notice.CALLERS_MOST)
+    try:
+        silent()
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as late:
-            late.settimeout(10)
+            late.settimeout(HUNG)
             late.connect(road.path())
             assert late.recv(10) == b""   # closed at once
         assert until(lambda: road.counts["busy"] >= 1)
+        assert road.counts["slow"] == 0 and road.callers == notice.CALLERS_MOST   # none of them ended by its bound
+        while held:
+            held.pop().close()
+        assert until(lambda: road.callers == 0)
+        busy = road.counts["busy"]
+        monkeypatch.setattr(notice, "CALLER_SECONDS", 1)
+        for _ in range(notice.CALLERS_MOST):
+            conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            conn.connect(road.path())
+            held.append(conn)
         assert until(lambda: road.counts["slow"] == notice.CALLERS_MOST)   # each ended at its bound
+        assert until(lambda: road.callers == 0) and road.counts["busy"] == busy
         assert notice.ask_socket(b"state\n", folder, root=os.geteuid())["answer"] == "state"
     finally:
         for conn in held:

@@ -1072,6 +1072,13 @@ class Timer:
         except Exception as exc:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # ADR-0024 E-1: a first administrator's code left open where an account stands, closed and said
+            closed = self.store.codes_stood(at, web.CODE_STOOD, run=self.apart_run)
+            if closed:
+                LOG.warning(words.LOG_CODES_CLOSED, closed)
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
 
     def safe(self):
         try:

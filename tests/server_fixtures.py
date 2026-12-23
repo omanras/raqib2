@@ -436,6 +436,31 @@ def own_clock(monkeypatch):
     return clock
 
 
+class Gate(threading.Event):
+    """S-1: an event the test opens: whoever waits at it waits until then, whatever bound it gives, or for HUNG."""
+
+    def wait(self, timeout=None):
+        return super().wait(HUNG)
+
+
+def held_at(monkeypatch, name, tenant, before=None):
+    """ADR-0023 S-1: the store's method name waits, for tenant alone, at a gate of the test's - after before(), once -
+    and then goes on: a store slow for as long as the test says, and no number of seconds. Returns (the gate, begun: a
+    list that holds one thing once a call came to it)."""
+    real, gate, begun = getattr(store.Store, name), Gate(), []
+
+    def slow(self, *args, **kwargs):
+        if (args[0] if args else kwargs.get("tenant")) == tenant and not gate.is_set():
+            if not begun:
+                begun.append(True)
+                if before is not None:
+                    before()
+            assert gate.wait(), "the test's gate was never opened"
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(store.Store, name, slow)
+    return gate, begun
+
+
 def until(event, said):
     """Waits for an event of the test's (event() true); HUNG alone ends the wait, and fails the test."""
     ends = time.monotonic() + HUNG
