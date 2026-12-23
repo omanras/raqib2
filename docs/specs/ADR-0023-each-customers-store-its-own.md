@@ -1321,3 +1321,15 @@ PostgreSQL and passed unchanged (P-5, Q-1, and this day's note). Ruled under D-1
   rules, holding all it held. Every other test that sets the server's timer, a deadline or a bound in real
   seconds and asserts on what happened within them is found by one search and either mended the same way or
   named in the questions file with why it cannot fail by the machine's load.
+
+## Amendment T (the Table, 2026-12-23) - S-1's building reviewed: no test weakened, exactness lost in some
+
+S-1 was read by a fresh reviewer (docs/review/2026-12-23-P13.2.md): no test was found that passes with its
+product behaviour removed; in eight files a bound that is kept, but late, now passes. Ruled under D-17:
+
+- T-1. Where a test's purpose is the bound itself - a deadline kept, a call that does not wait for another - it
+  holds that bound on the test's own clock, read by the product, and not by a stand of two minutes. An assert
+  that cannot fail (a gate only the test opens, asked whether it is open) is taken out or made into one that
+  can.
+- T-2 (named, stays). Tests that run on the product's own default deadlines without setting them are left on the
+  real clock: ten seconds for a call, two for a page. None has failed; each is named in the questions file.

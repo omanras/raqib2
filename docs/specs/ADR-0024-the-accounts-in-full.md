@@ -286,3 +286,34 @@ Ruled under D-17, the commander's to overrule:
   the password's road and the break-glass alarm with it; D-2 at the restart; E-5.
 - E-9 (confirmed as built; named). An operator's making and second factor with their line in one write; the
   builder's q-5 to q-8, q-10, q-12. A failed look at a side file of a store read as nothing there: named, stays.
+
+## Amendment F (the Table, 2026-12-23) - P13.2's part reviewed NEXT; its leavings are P13.3
+
+P13.2's part of this ADR (E-1 to E-8) was read by a fresh reviewer (docs/review/2026-12-23-P13.2.md): no must;
+no rightful sign-in newly refused; the console's own closing of a code found to close nothing but a customer's
+first-run code whose customer holds an account. Ruled under D-17, the commander's to overrule:
+
+- F-1 (S-2). One reading of "a first run is open": a code withdrawn is not open, wherever it is asked. No sign-
+  in is led to a first run that no code can take. Tested in the state the review names.
+- F-2 (S-1). "No account was made" is said only where an account was looked for and none stood. Where the look
+  itself failed - the store busy, not served, or failing - the words say that it is not known and that signing
+  in shows it, on the page and in the console's own closing.
+- F-3 (S-3). The provider's page offers another code only where the store would make one: a code closed because
+  an account stood is shown as closed and offers none.
+- F-4 (S-4, q-11). The installation's record can be read where no provider is: a command at the machine prints
+  its last lines, read only, by the one who holds the directory. The words that send a person to see a line name
+  what is there in that installation - the provider's page, or that command.
+- F-5 (S-5). Where a destroy's row may have been taken with its answer lost, the terminal names all that may be
+  left and how each is seen: the key's file, the sign-in counts under the freed suffix, and on a database server
+  the database still to be dropped. A later run that finds no such customer says the same of what it finds.
+- F-6 (q-2). A code closed by the console is said in the customer's own record too, as a withdrawal is: the line
+  owed is written in the directory's own write.
+- F-7 (Q-2). Where the console closes a code between a rightful making and that giving's own taking, the giving
+  still writes its line: that the account was made by that code. The record then holds both, truly.
+- F-8 (Q-3, q-6, q-1). Where more codes are open than one pass reads, it is said in the journal. E-2 names its
+  one exception: a detached customer's code is answered as no code. Marking a code closed by the two columns
+  that exist is no change of form: accepted; the column's comment and the reader's docstring are made true.
+- F-9 (E-2's rest; W-1, W-2; T-5, T-6). A directory that fails while a code is judged is answered in words, not
+  by the fault page. README is made true of a fresh sign-in's return (answered as the store's failure). Tested:
+  F-1's and F-2's states, the directory failing at the judging, E-3's words where no provider is; the two walks
+  of the store's methods see the new functions.

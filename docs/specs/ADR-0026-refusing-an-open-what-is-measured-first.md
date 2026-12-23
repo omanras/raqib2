@@ -101,3 +101,23 @@ once, 126 where the opener's program and parents are read first. Ruled under D-1
   other listener of root's on that machine, and that it is not to be run on a machine that serves anyone.
 - A-8 (confirmed as built). The whole of decision 4 (d); the kernel's timer behind the guard; NOT measured said
   where a process number does not return.
+
+## Amendment B (the Table, 2026-12-23) - the rig's numbers are the kept run's; P13.2's part reviewed NEXT
+
+P13.2's part of this ADR (A-2 to A-6) was read by a fresh reviewer (docs/review/2026-12-23-P13.2.md): the five
+rails held, no road found that leaves a watch with no one answering, the paper agreeing with the kept output.
+Ruled under D-17, the commander's to overrule:
+
+- B-1 (the builder's q-17; Amendment A corrected). The rig's numbers are those of the one kept run
+  (docs/measurements/2026-12-23-refusing-an-open.txt): an open costs a median of 0.8 microseconds with no
+  listener, 34.2 with a listener that allows at once, 98.4 where the opener's program and parents are read
+  first. The 37 and 126 that Amendment A's head quotes were of the earlier run, whose output was not kept; they
+  are not to be quoted. A-1, what the design must not promise, rests on neither pair and stands.
+- B-2 (S-6). The terminal's quit is met as a hang-up is, and the two narrow moments the review names are closed:
+  at any signal a program can meet, the folder is removed and what was removed is said.
+- B-3 (Q-1, W-3, W-4). Where a watch is refused the script asks for no more, says so, and does not print that
+  the bound was never reached. The paper claims of the kept file only what that file holds.
+- B-4 (no measure run again). B-2 and B-3 change the script's ends and words and no measure: the kept run
+  stands, and the paper says which state of the script printed it.
+- B-5 (the field's run, as told to the commander). As root, on his Linux test machine alone: the first check;
+  then all with lowered counts; then the defaults. Its output is the field's word of this phase.
