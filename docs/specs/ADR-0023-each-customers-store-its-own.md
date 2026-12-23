@@ -1311,3 +1311,13 @@ run, on the same tree (tests/test_stores_p102c.py, a slow store owed a line does
 silences; its timer's deadline is one second of the real clock). The builder read the run's log as a stall of
 the machine; this is NOT proven. It is of the kind P-5 and Q-1 ruled: it is to be made to rest on the test's own
 clock in the next task of leavings, with any other test found that sets the timer to real seconds.
+
+## Amendment S (the Table, 2026-12-23) - no test rests on real seconds
+
+Three times an older test that sets a deadline in seconds of the real clock failed once on the gate with
+PostgreSQL and passed unchanged (P-5, Q-1, and this day's note). Ruled under D-17:
+
+- S-1. tests/test_stores_p102c.py (a slow store owed a line) is made to rest on the test's own clock as P-5
+  rules, holding all it held. Every other test that sets the server's timer, a deadline or a bound in real
+  seconds and asserts on what happened within them is found by one search and either mended the same way or
+  named in the questions file with why it cannot fail by the machine's load.

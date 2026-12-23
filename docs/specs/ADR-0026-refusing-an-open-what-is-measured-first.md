@@ -62,3 +62,42 @@ may not give.
 
 Measured before this ADR, on the rig alone: that its kernel is built with the permission events and that root
 may open a listener; nothing was watched. Everything else is P13.1's to measure.
+
+## Amendment A (the Table, 2026-12-23) - P13.1 reviewed NEXT; what the design must not promise; leavings P13.2
+
+P13.1 landed as one commit; the gate was green on SQLite by the builder (2156 tests) and with PostgreSQL by the
+Table on the same tree (2812). A fresh reviewer read it with P12.4 (docs/review/2026-12-23-P13.1.md): no must,
+and no road found by which a watch outlives both its guard and the kernel's timer. Measured on the rig alone, a
+virtual machine whose kernel is no distribution's own (docs/measurements/2026-12-23-refusing-an-open.md): a
+refused open is told EPERM, 1000 of 1000; the opener's number, program and parents were read before the answer,
+1000 of 1000; an open costs a median of 0.8 microseconds with no listener, 37 with a listener that allows at
+once, 126 where the opener's program and parents are read first. Ruled under D-17, the commander's to overrule:
+
+- A-1 (what the design must not promise). On these numbers the design of the refusal promises none of these:
+  that a refusal holds whatever happens - a listener that ended, was ended, or whose queue overflowed (16384
+  events) refuses nothing, and an overflow names no file and no count: each is a finding of its own; that a
+  refused making changed nothing - an empty file of the new name is left; that the content is out of reach - not
+  seen were a handle opened before the watch, a second name outside the folder, a file moved out, a mapping
+  after its opening, and a file in a folder made new inside, and of a handle given to another program only the
+  giver's opening; that it costs nothing; that a stuck agent harms nobody - every opener waits as long as it is
+  stuck; that a number names the opener once the opener has ended; that the agent may freely open what it
+  watches - its own opens come back to it; anything of a distribution's kernel, a container, a network file
+  system or the commander's machine.
+- A-2 (S-6; before the field's run). A hang-up is met as the other signals are: the script's folder is removed
+  and what was removed is said. A person's session that drops leaves nothing behind.
+- A-3 (S-7, S-8). That a refused open kept the file's content is measured as content, at each open, and counted
+  so. The check run before all else takes a reading as well as an opening.
+- A-4 (the builder's q-1). The script reads the system's three settings that bound a listener and prints them,
+  said as read and not measured. It never reaches a bound: that would take what other listeners of the machine
+  may need.
+- A-5 (T-4, T-5). The test holds the five rails the review names as loosenable with it green, and the guard's
+  and the timer's tests rest on events the test gives, not on real seconds (ADR-0023 Amendment S).
+- A-6 (W-5 to W-7). The measure is run once more on the rig with the mended script, and the paper is written
+  from that one run, whose printed output is kept in the tree beside the paper so that every number can be
+  checked. A second run is said only where its output is kept too. What was measured on opening alone is said
+  so, and listed as NOT measured for reading.
+- A-7 (the field's run; q-5). For the commander's machine: the first check alone; then all with the counts
+  lowered; then the defaults. He is told before he runs it that the script's watches count beside those of any
+  other listener of root's on that machine, and that it is not to be run on a machine that serves anyone.
+- A-8 (confirmed as built). The whole of decision 4 (d); the kernel's timer behind the guard; NOT measured said
+  where a process number does not return.

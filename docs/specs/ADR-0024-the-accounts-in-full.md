@@ -255,3 +255,34 @@ with 2142 tests; with PostgreSQL green on its second run with 2798, the first ha
 tests. It is not reviewed: its review is read with P13.1 (ADR-0026), and its builder's questions
 (docs/review/2026-12-22-P12.4-questions.md) are ruled then - first among them that the first run's making and
 the closing of its code cannot be one write, being in two databases.
+
+## Amendment E (the Table, 2026-12-23) - P12.4 reviewed NEXT; its leavings are in P13.2
+
+P12.4 was read by a fresh reviewer with P13.1 (docs/review/2026-12-23-P13.1.md): no must; no rightful sign-in
+newly refused, no road that seats a person without its line or its alarm, the slowing of wrong passwords whole.
+Ruled under D-17, the commander's to overrule:
+
+- E-1 (S-1, the builder's q-1, Q-1; D-1 read exactly). The first administrator's making and the closing of the
+  one-time code are two writes, in two databases: accepted, in that order. A code left open after a making that
+  was answered is said in the journal, and its closing does not wait for the person to give it again: the
+  console closes it wherever it next finds that code's customer holding an account, and says so. A code closed
+  so is written as closed because an account stood, never as taken by a giving that was refused.
+- E-2 (S-2, q-2, W-2). No road of the first run says that a code is not this installation's where the code was
+  right: a store that fails after the making, or is busy or not served when the code is given, is said as the
+  store's failure, and where the administrator may have been made the words say that signing in shows it. The
+  count passed after a making is guarded as a sign-in's is.
+- E-3 (S-3, q-11, Q-2). At the machine, a destroy: a row's commit, or a closing line's, that was not answered is
+  said as not known, with how to see it, never as not written. Where a later run finds no such customer and a
+  key file of its name left in the key folder, it says that the file is left.
+- E-4 (S-4, q-4). On the password's road too the browser's earlier session is ended after the session's own
+  write and cannot refuse the sign-in; where it cannot be ended it is said in the journal.
+- E-5 (S-5; D-8 made whole). On a return known to be a fresh sign-in, a store's failure anywhere on the road is
+  said as the store's failure and in the journal, by its kind.
+- E-6 (q-9, W-3; D-4 read exactly). A console without the key judges no code but a spare one. A spare code
+  judged wrong there is answered as a code that was not right.
+- E-7 (W-1, W-4). README and the words say: that a making answered can leave its code open and what the console
+  then does; at claims of no role, that what may have been done is the ending of the person's sessions.
+- E-8 (T-1, T-2). Tested: that no operator's session stands where its line failed; E-2's road; a commit lost on
+  the password's road and the break-glass alarm with it; D-2 at the restart; E-5.
+- E-9 (confirmed as built; named). An operator's making and second factor with their line in one write; the
+  builder's q-5 to q-8, q-10, q-12. A failed look at a side file of a store read as nothing there: named, stays.

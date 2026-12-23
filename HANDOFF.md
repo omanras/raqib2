@@ -1,25 +1,27 @@
-# HANDOFF - P13.1  (refusing an open on Linux: the measure first; ADR-0026; 2026-12-23)
+# HANDOFF - P13.2  (the leavings of the review of P12.4 and P13.1; 2026-12-23)
 
-Task: build ADR-0026, decisions 1 to 6: a script that measures the kernel's permission events on opens,
-within its rails, and the paper of what it printed on the rig. A measure alone: nothing of the product.
+Task: build ADR-0026 Amendment A (A-2 to A-6), ADR-0024 Amendment E (E-1 to E-8) and ADR-0023 Amendment S.
+Each product item with a test that fails without it.
 
-Read first: docs/specs/ADR-0026-refusing-an-open-what-is-measured-first.md (whole); the manual pages of the
-interface on the rig (fanotify, fanotify_init, fanotify_mark); tests/measure_stores.py for the way a measure
-script and its paper are written here (docs/measurements/2026-12-15-stores.md, its head alone).
+Read first: docs/review/2026-12-23-P13.1.md (it names the file, the function and the line of each item);
+ADR-0026 (whole, with Amendment A); ADR-0024 Amendments D and E only; ADR-0023 Amendment S (its end).
 
-Scope: tests/measure_refusal.py  tests/test_measure_refusal.py
-       docs/measurements/2026-12-23-refusing-an-open.md  docs/review/2026-12-23-P13.1-questions.md
+Scope: raqib2/  tests/test_*.py  tests/server_fixtures.py  tests/measure_refusal.py  README.md
+       docs/measurements/2026-12-23-refusing-an-open.md  docs/measurements/2026-12-23-refusing-an-open.txt
+       docs/review/2026-12-23-P13.2-questions.md
 
 In order:
-1. Decision 3's rails, with their test (it needs no rights and is run by the gate): seen red, then built.
-2. Decision 4, (a) to (g), then decision 5: each measure printed by the script, run on the rig as root.
-3. The paper: every number as the script printed it, with its count and its command; NOT measured said.
+1. E-1, E-2: the first run. E-4: the password's road. E-5. After each, the whole of the sign-in tests.
+2. E-3, E-6, E-7. E-8's tests.
+3. S-1: no test rests on real seconds (the one named, then the search).
+4. A-2 to A-5: the script and its test, the rails first. Then A-6: the measure run once on the rig as root,
+   the smallest counts first; its output kept as the .txt beside the paper; the paper from that run alone.
 
-Rules: no file under raqib2/ changes; no dependency is added (the standard library alone). The script watches
-only folders it made, lets go at once every event that is not of its own children, and ends its listening by
-its own guard: run it first with the smallest counts. It is never run by the gate. No measure is said that
-the committed script did not print. The paper says outcomes and no way of making them. No real name, host or
-address; no path of this machine in any file. Stop only programs you started, by their id. Not pushed.
+Rules: nothing kept, chained, sent or exported changes by a byte; a new line may say new words. No table, no
+column, no change of any store's form: if one is needed, STOP and say why. The measure's rails are not
+loosened for any measure; the gate never runs it. No measure is said that the kept output does not hold.
+No design answered locally. No existing test weakened or removed; each one changed is named with why. No
+real name, host or address; no path of this machine in any file, the kept output among them. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P13.1 ...` or `STOP: P13.1 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P13.2 ...` or `STOP: P13.2 ...`, the tree clean.
