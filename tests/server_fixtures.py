@@ -404,16 +404,107 @@ HUNG = 120   # seconds of the real clock after which a wait for an event that ne
 
 
 class OwnClock:
-    """A clock of the test's own: it stands where the test left it, and moves only where the test moves it."""
+    """A clock of the test's own: it stands where the test left it, and moves only where the test moves it. T-1: it
+    counts how often it was read (read), and a timer set on it (own_waits) falls where it is moved to its time; the
+    bounds seen kept until a second before them are in kept (past)."""
 
     def __init__(self):
-        self.at = 0.0
+        self.at, self.read, self.kept = 0.0, 0, []
+        self._timers, self._lock = [], threading.Lock()
 
     def __call__(self):
-        return self.at
+        with self._lock:
+            self.read += 1
+            return self.at
 
     def moved(self, seconds):
-        self.at += seconds
+        with self._lock:
+            self.at += seconds
+            due = [t for t in self._timers if t.falls <= self.at]
+            self._timers = [t for t in self._timers if t not in due]
+        for timer in due:
+            timer.function()
+
+    def _timer(self, timer, held):
+        with self._lock:
+            self._timers = [t for t in self._timers if t is not timer] + ([timer] if held else [])
+
+
+def own_waits(monkeypatch, clock, *modules, joins=False):
+    """ADR-0023 T-1: the clock, the timers and the waits of those modules on the test's own clock. A timer falls when
+    the clock is moved to its time, and at no other; a wait with a bound - a place waited for, a sleep; joins: a thread
+    joined too, where the test lets none of them end by itself - is that much time of this clock where what is waited
+    for has not come, so that a call that waited shows it."""
+
+    class Timer:   # as threading.Timer is used: made, made a daemon, started, cancelled
+        daemon = False
+
+        def __init__(self, interval, function):
+            self.interval, self.function, self.falls = interval, function, None
+
+        def start(self):
+            self.falls = clock.at + self.interval
+            clock._timer(self, True)
+
+        def cancel(self):
+            clock._timer(self, False)
+
+    class Thread(threading.Thread):
+        def join(self, timeout=None):
+            if timeout is None:
+                return super().join(HUNG)
+            return clock.moved(timeout) if self.is_alive() else super().join()
+
+    class BoundedSemaphore(threading.BoundedSemaphore):
+        def acquire(self, blocking=True, timeout=None):
+            if super().acquire(blocking=False):
+                return True
+            if blocking:
+                clock.moved(HUNG if timeout is None else timeout)
+            return False
+    for module in modules:
+        monkeypatch.setattr(module, "threading", types.SimpleNamespace(**dict(
+            vars(threading), Timer=Timer, BoundedSemaphore=BoundedSemaphore, **({"Thread": Thread} if joins else {}))))
+        if hasattr(module, "time"):
+            monkeypatch.setattr(module, "time", types.SimpleNamespace(**dict(vars(time), monotonic=clock,
+                                                                             sleep=clock.moved)))
+    return clock
+
+
+def at_its_bound(clock, bound, call, reached, said):
+    """ADR-0023 T-1: call() in a thread of its own, against a far side that never ends by itself; once reached() it is
+    known to wait there. The clock is moved to a second before the bound - it waits still - and then a second past it:
+    it ends. Returns ("answer", its value) or ("raised", its exception)."""
+    begun, got = clock.at, []
+
+    def run():
+        try:
+            got.append(("answer", call()))
+        except BaseException as exc:   # said by the test that asked
+            got.append(("raised", exc))
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    until(lambda: got or reached(), said)
+    clock.moved(begun + bound - 1 - clock.at)
+    thread.join(0.2)   # a call that ended before its bound has this long to show it; one that keeps it is not hurried
+    assert not got, ("it ended before its bound", got)
+    clock.moved(2)
+    thread.join(HUNG)
+    assert got, "it did not end at its bound"
+    return got[0]
+
+
+def past(clock, bound, waited):
+    """ADR-0023 T-1: the clock moved to a second before a bound, and - once whoever waits has read it there, twice - to
+    a second past it: the bound is where it is said to be, on both sides. Where nothing had been let go before it
+    (waited() true) it is put in clock.kept, for the test to read: this may run in the slow read's own thread, whose
+    failure nobody hears."""
+    clock.moved(bound - 1)
+    seen = clock.read
+    until(lambda: clock.read > seen + 4, "a reading of the clock by whoever waits")
+    if waited():
+        clock.kept.append(bound)
+    clock.moved(2)
 
 
 class Woken(queue.Queue):
@@ -437,10 +528,15 @@ def own_clock(monkeypatch):
 
 
 class Gate(threading.Event):
-    """S-1: an event the test opens: whoever waits at it waits until then, whatever bound it gives, or for HUNG."""
+    """S-1: an event the test opens: whoever waits at it waits until then, whatever bound it gives, or for HUNG (times
+    over: T-1, a far side that must not end by itself before who waits for the end of a call has given it up)."""
+
+    def __init__(self, times=1):
+        super().__init__()
+        self.times = times
 
     def wait(self, timeout=None):
-        return super().wait(HUNG)
+        return super().wait(self.times * HUNG)
 
 
 def held_at(monkeypatch, name, tenant, before=None):

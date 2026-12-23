@@ -365,6 +365,16 @@ FIRST_RUN_NOT_KNOWN = ("The store failed as the account was made, and it is not 
 FIRST_RUN_STORE_FAILED = ("The store failed, was busy or was not served when the code was given: no account was made, "
                           "and the code is open still. Give it again in a moment; where it fails again, tell who runs "
                           "this console.")
+# F-2: "no account was made" (above) is said only where an account was looked for and none stood; where the look failed:
+FIRST_RUN_NOT_LOOKED = ("The store failed, was busy or was not served when the code was given, so it is not known "
+                        "whether an account was made with it, by this giving or by one before. Signing in with the "
+                        "name and the password you gave shows it. Where the sign-in is refused, or leads back to this"
+                        " page, give the code again in a moment; where it fails again, tell who runs this console.")
+# F-9: said to whoever gives any code, right or not: it says nothing of the code
+FIRST_RUN_NOT_JUDGED = ("The store failed or was busy when the code was given, so the code was not judged: this says "
+                        "nothing of whether it is right. Give it again in a moment. Where you gave it before, signing"
+                        " in with the name and the password you gave then shows whether the account was made. Where "
+                        "it fails again, tell who runs this console.")
 FIRST_RUN_STANDS = ("This organisation holds an account already, so no first administrator is made with this code. "
                     "Where you gave it before, the account may have been made then: signing in with the name and the "
                     "password you gave shows it.")
@@ -377,6 +387,18 @@ LOG_FIRST_RUN_COUNTS_NOT_PASSED = ("an account was made with a one-time code, bu
 LOG_CODE_LEFT_OPEN = ("a first administrator was made, but its one-time code could not be closed (%s): it makes no "
                       "other; the console closes it where it next finds that organisation holding an account, and says "
                       "so (ADR-0024 E-1)")
+LOG_FIRST_RUN_NOT_JUDGED = ("a one-time code given on the first-run page was not judged: the directory failed (%s); "
+                            "it was answered in words, and nothing was made (ADR-0024 F-9)")
+LOG_CODE_GAVE_UNSAID = ("a first administrator was made by its one-time code, which was closed before that giving had "
+                        "ended, and the line that says so could not be written (%s); the line of the making is in its "
+                        "organisation's own record (ADR-0024 F-7)")
+LOG_CODE_NOT_LOOKED = ("a one-time code of the installation's first administrator is open, and it is not known "
+                       "whether an account of its organisation stands: the look at it failed (%s). Every sign-in is "
+                       "led to the first run until the look succeeds; signing in then shows it. Said once for each "
+                       "kind of failure for the life of this console (ADR-0024 F-2)")
+LOG_CODES_BEYOND = ("the timer: %d one-time code(s) of first administrators are open beyond the ones one pass looks "
+                    "at: whether an account stands for them is not looked at until others are closed, taken, "
+                    "withdrawn or ended. Said once while it lasts (ADR-0024 F-8)")
 LOG_CODES_CLOSED = ("%d one-time code(s) of a first administrator, left open, closed by the console: an account of the "
                     "organisation stood (ADR-0024 E-1)")
 LOG_CODE_NOT_CLOSED = ("a one-time code of a first administrator, left open where an account of its organisation "
@@ -967,6 +989,17 @@ def record_code_stood(suffix):
     """ADR-0024 E-1: a code closed because an account stood, never as taken: a line of the installation's record."""
     return record_customer_code(suffix, "closed by the console: an account of it stood, and a first administrator is "
                                         "made only where none does")
+
+
+RECORD_CODE_CLOSED = "the first administrator's code closed by the console: an account of the organisation stood"
+#                    ADR-0024 F-6: the customer's own record's
+
+
+def record_code_gave(suffix):
+    """ADR-0024 F-7: beside the line of a code the console closed - the account that stood was made by that very code,
+    whose giving had not ended yet. A line of the installation's record: it names no account."""
+    return record_customer_code(suffix, "had made the account that stood: the console closed it between the making and "
+                                        "the end of that code's own giving")
 
 
 def record_code_made(operator):
@@ -3111,6 +3144,7 @@ RECORD_KINDS = (
     ("the output", ("the output to the collector: ", "a trial event ", "an output to a private network's address ")),
     ("the provider's operators", ("the provider's operator ", "the organisation was made by the provider's operator ",
                                   "a first administrator's code made by ", "the first administrator's code withdrawn by ",
+                                  "the first administrator's code closed by ",   # ADR-0024 F-6
                                   "the provider read ")),
     ("readings: timelines, searches, cases and reports", ("opened the timeline of the endpoint ", "searched ",
                                                          "opened the case ", "opened the report ",

@@ -711,14 +711,18 @@ def test_a_second_tenant_s_administrator_finds_nothing_of_the_first_on_any_page_
 
 def store_calls(tree):
     """(the function a call is in, the method, the first argument's text) for every call of a Store method's name,
-    on whatever object (B-9)."""
+    on whatever object (B-9) - and (ADR-0024 F-9) for every call of a method that the installation's own class alone has
+    (store.Stores), on the console's store."""
     methods = {n for n, v in vars(store.Store).items() if callable(v) and not n.startswith("_")}
+    alone = {n for n, v in vars(store.Stores).items() if callable(v) and not n.startswith("_")} - methods
     found = []
     for function in ast.walk(tree):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         for node in ast.walk(function):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in methods:
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and (
+                    node.func.attr in methods or (node.func.attr in alone and
+                                                  ast.unparse(node.func.value) == "self.store")):
                 owner = ast.unparse(node.func.value)
                 first = ast.unparse(node.args[0]) if node.args else None
                 found.append((function.name, owner, node.func.attr, first))
@@ -733,7 +737,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     may = {   # ADR-0008 A-9: each of the installation's methods, held to the functions that may call it
         "tenant_signing": {"sign_in", "plain", "whose", "installation_line", "installation_alarm",   # ADR-0013
                            "endpoints_counted", "sign_in_local", "oidc_start"},   # ADR-0022: the name first
-        "first_run_open": {"first_run_page", "first_run"},
+        "first_run_open": {"first_run_page", "first_run"},   # first_run_page's own reading of a code: first_run_kind
         "first_run_take": {"first_run_page"}, "attempt": {"counted", "continue_counted"},   # ADR-0023 A-5
         "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed", "oidc_fresh",
                            "continue_passed"},
@@ -763,13 +767,26 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "installation_record_reading": {"provider_reading"},   # ADR-0018 A-6: an operator's readings, bounded
     }
     assert set(may) <= set(store.INSTALLATION)
+    alone = {   # ADR-0024 F-9 (T-6): the methods of store.Stores alone, each held to the functions that may call it
+        "first_run_stood": {"first_run"}, "customer_held": {"provider_page"},   # E-1; F-3
+        "changes": {"served_said"}, "customer": {"key_said", "provider_page"}, "customer_key": {"key_read"},
+        "customer_key_set": {"key_read"}, "destroyed_count": {"provider_page"}, "destroyed_rows": {"provider_page"},
+        "finding": {"key_said"}, "finding_ended": {"key_said"},
+        "installation_findings": {"own_findings", "provider_page"}, "owed": {"provider_page"},
+        "own_folder": {"judging_own"}, "served": {"customer_unread", "sign_in"},
+    }
+    assert not set(alone) & {n for n, v in vars(store.Store).items() if callable(v)}
+    assert {m for _f, _o, m, _a in calls} >= set(alone)   # each is seen by this walk
     for function, _owner, method, first in calls:
         function = {"signed_local": "sign_in_local", "code_signed": "sign_in_code",   # ADR-0023 B-2 Q-4, C-3
+                    "first_run_kind": "first_run_page",   # ADR-0024 F-2: the code read before a making, and after one
                     "provider_page_read": "provider_page"}.get(function, function)   # decision 6: each apart
         assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",
                               "operator_factor_pending_clear"} | set(store.COPY), (function, method)
         if method in store.INSTALLATION:
             assert function in may.get(method, ()), (function, method)
+        elif not hasattr(store.Store, method):
+            assert function in alone.get(method, ()), (function, method)
         elif function in ("bind", "leave"):
             assert first == "tenant", (function, method)
         elif function == "sign_in":   # ADR-0022 decision 5: Continue reads the suffix's tenant and its setting alone

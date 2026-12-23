@@ -29,6 +29,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 
@@ -222,13 +223,32 @@ ROW_NOT_KNOWN = ("it is not known whether its row was %s: raqib2 server stores s
 # ADR-0024 E-3: what a commit not answered leaves not known, and a key's file found left by a later run
 DESTROY_NOT_KNOWN = ("it is not known whether its row was written destroyed: raqib2 server stores says whether a "
                      "customer of that suffix is held still, detached; where it names none, its row was written")
-LINE_NOT_KNOWN = ("it is not known whether its closing line%s is in the installation's record (%s): the provider's "
-                  "record on the console shows it")
+LINE_NOT_KNOWN = "it is not known whether its closing line%s is in the installation's record (%s): %s shows it"
+RECORD_ON_THE_CONSOLE = "the provider's record on the console"   # ADR-0024 F-4: what is there in this installation
+RECORD_AT_THE_MACHINE = "raqib2 server installation-record, at the machine,"
 OWN_LINE_NOT_KNOWN = ("it is not known whether the customer's own record holds its line '%s' (%s): its page of the "
                       "record shows it")
 KEY_LEFT = ("its key's file, %s, is left in the key folder, though the customer that had this suffix is destroyed: it "
             "is to be deleted at the machine")
+KEY_MAY_BE_LEFT = "its key's file, %s, in the key folder, where its name shows it: to be deleted at the machine"   # F-5
+COUNTS_LEFT = ("its sign-in counts, under the suffix it had: kept as digests, which nothing lists; each ends by "
+               "itself, swept at a sign-in once its window has passed, and until then a customer given that suffix "
+               "has them")
+DATABASE_LEFT = ("its database, %s, to be dropped at the machine (or its cluster where it was a cluster of its own): "
+                 "the database server's own list of its databases shows it")
+LEFT_BY_A_DESTROY = "of the customer that had this suffix and is destroyed, may be left: %s"
 KEYS_UNLISTED = "the key folder could not be listed (%s): whether a key's file of that suffix is left is not known"
+
+
+def _line_not_known(s, state, exc):
+    """ADR-0024 E-3, F-4: a closing line's commit not answered: not known, and where that line is seen in this very
+    installation - the provider's page where it has a provider, the command at the machine where it has none, both where
+    that cannot be read now."""
+    try:
+        where = RECORD_AT_THE_MACHINE if s.provider() is None else RECORD_ON_THE_CONSOLE
+    except store.StoreError:
+        where = "%s (or, where the installation has a provider, %s)" % (RECORD_AT_THE_MACHINE, RECORD_ON_THE_CONSOLE)
+    return LINE_NOT_KNOWN % (state, exc, where)
 
 
 class Lines:
@@ -301,7 +321,7 @@ class Lines:
             return True
         except store.StoreError as exc:
             if exc.unsure:
-                self.say("%s: %s. Changed: %s" % (self.me, LINE_NOT_KNOWN % (" '%s'" % state, exc), changed))
+                self.say("%s: %s. Changed: %s" % (self.me, _line_not_known(self.s, " '%s'" % state, exc), changed))
                 return False
             self.say("%s: its closing line '%s' could not be written (%s): it is not in the installation's record. "
                      "Changed: %s" % (self.me, state, exc, changed))
@@ -721,6 +741,43 @@ def _keys_left(s, suffix, keys):
     return sorted(t + web.KEY_SUFFIX for t in found)
 
 
+BEGUN = re.compile(r": destroy begun: to remove (?:its store \((.+?)\)|no store \((.+?): none found\))(?: and its key)?"
+                   r"(?:; | by )")   # what a destroy's begun line says it would remove (destroy, below), read back
+
+
+def _rest_left(s, suffix):
+    """ADR-0024 F-5: where no customer of that suffix is held, what else may be left of one that had it and was
+    destroyed, read from the installation's record, whose lines of that destroy name both: its sign-in counts where
+    that run's closing line does not stand (it says of them itself), and its database where its server lists it still,
+    or cannot be asked here. Of no other customer (rule 11); nothing is removed."""
+    suffix = suffix.strip().lower() if isinstance(suffix, str) else suffix
+    if not isinstance(suffix, str) or not store.SUFFIX.match(suffix) or s.act_row(suffix) is not None:
+        return []
+    begun, ended, after = {}, set(), 0
+    head = words.customer_said(suffix, "")[:-1]   # its suffix and the bracket its id is in
+    while True:
+        lines = s.installation_record(after=after, limit=store.BATCH_MOST)
+        for what in (r["what"] for r in lines if r["what"].startswith(head)):
+            tenant = what[len(head):].partition(")")[0]
+            said = BEGUN.match(what, len(head) + len(tenant) + 1)
+            if said is not None:
+                begun[tenant] = said.group(1) or said.group(2)
+            elif what[len(head) + len(tenant) + 1:].startswith(" destroyed by "):
+                ended.add(tenant)
+        if len(lines) < store.BATCH_MOST:
+            break
+        after = lines[-1]["seq"]
+    left = []
+    for tenant, named in sorted(begun.items()):
+        row = s.customer(tenant) if store.TENANT_ID.match(tenant) else None
+        if row is None or row["state"] != store.DESTROYED:
+            continue
+        left += [COUNTS_LEFT] if tenant not in ended else []
+        if not named.startswith("the SQLite file ") and s.database_left(named) is not False:
+            left.append(DATABASE_LEFT % named)
+    return left
+
+
 
 def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_stopped=False, keys_untied=False,
             store_gone=False):
@@ -743,6 +800,9 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                 row = _row(s, suffix, (store.DETACHED,))
             except Refusal as exc:
                 ended = _refused(me, say, exc)
+                rest = _rest_left(s, suffix)
+                if rest:   # ADR-0024 F-5: beside its key's file, below
+                    say("%s: %s" % (me, LEFT_BY_A_DESTROY % "; ".join(rest)))
                 try:
                     for name in _keys_left(s, suffix, keys):   # ADR-0024 E-3
                         say("%s: %s" % (me, KEY_LEFT % name))
@@ -912,9 +972,12 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
                 DESTROY_NOT_KNOWN if unsure else "its row is not written destroyed")
             lines.closing("failed", said, said, alone=True)
             if unsure:   # E-3: where it was taken, a second run finds no customer - what it says is said here too
-                say("%s: FAILED %s - where it is held still, run it again with --store-gone to finish it%s" % (
-                    me, said, "; where it is not, its key's file, %s, is left in the key folder: to be deleted at the "
-                    "machine" % os.path.basename(key_path) if key_path else ""))
+                rest = [KEY_MAY_BE_LEFT % os.path.basename(key_path)] if key_path else []   # F-5: all that may be left,
+                rest.append(COUNTS_LEFT)                                        # and how each is seen
+                if kind != "sqlite" and (gone or not absent):
+                    rest.append(DATABASE_LEFT % named)
+                say("%s: FAILED %s - where it is held still, run it again with --store-gone to finish it; where it is "
+                    "not, may be left: %s" % (me, said, "; ".join(rest)))
             elif "no longer detached" in str(why):   # I-4: another act's - said truly, no second run named
                 say("%s: FAILED %s - another act at the machine changed its row while this one ran: one act at a time "
                     "on one customer" % (me, said))
@@ -961,7 +1024,7 @@ def destroy(url, suffix, undone, say=print, keys=None, key_lost=False, console_s
             s.installation_record_add(ACT_WHO, words.record_server_command(words.record_destroyed(
                 who, at, row["suffix"], tenant, kind, done, __version__, method, given)), at)
         except store.StoreError as exc:
-            say("%s: %s. Removed by this run: %s" % (me, LINE_NOT_KNOWN % ("", exc) if exc.unsure else (   # E-3
+            say("%s: %s. Removed by this run: %s" % (me, _line_not_known(s, "", exc) if exc.unsure else (   # E-3
                 "its closing line could not be written (%s): it is not in the installation's record" % exc), done))
             return FAILED
     except store.StoreError as exc:

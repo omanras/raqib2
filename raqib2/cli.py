@@ -35,6 +35,7 @@ from raqib2 import __version__
 DB_VARIABLE = "RAQIB2_DB"   # ADR-0005 decision 4: the database's URL, off the command line
 END_CODE = 75               # ADR-0013 decision 7: the service ended itself, for its unit to start it again
 LISTEN = "127.0.0.1:8443"   # decision 2: the loopback address, where no certificate is given
+RECORD_LAST = 20            # ADR-0024 F-4: the lines of the installation's record a command prints, where none is said
 CODE_BYTES = 24             # the first run's one-time code: 192 random bits
 CHECK_OLDER, CHECK_NONE = 3, 4   # ADR-0017 A-1: `server upgrade-store --check`'s words for the installer, as codes
 UNDONE = "--cannot-be-undone"   # ADR-0017 B-3: the flag without which the move changes nothing
@@ -238,6 +239,20 @@ def parser():
         DB_VARIABLE))
     stores.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
     stores.add_argument("--check", action="store_true", required=True, help="read and say; change nothing")
+    record = server_commands.add_parser(
+        "installation-record", help="print the last lines of the installation's own record, each as it is kept",
+        description="ADR-0024 F-4: the last lines of the installation's own record, the oldest of them first, each "
+                    "printed as it is kept (what the provider's record shows on the console, and the one way to see it "
+                    "where the installation has no provider). Run as the directory's owner (on a database server the "
+                    "owner of --keys). It reads the directory alone, writes nothing and opens no customer's store. It "
+                    "ends 0 done, 2 refused.")
+    record.add_argument("--db", metavar="URL", help="the installation's directory (default: the variable %s)" % (
+        DB_VARIABLE))
+    record.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
+    record.add_argument("--keys", metavar="DIR",
+                        help="on a database server: the installation's key folder (the service's user's own, 0700)")
+    record.add_argument("--last", type=int, default=RECORD_LAST, metavar="N",
+                        help="how many lines at most (default %d)" % RECORD_LAST)
     acts = (("store-detach", "detach a customer: its sign-in, ingest and API refused, its store left where it is"),
             ("store-attach", "attach a detached customer again, where its store and key answer the directory"),
             ("store-export", "copy one customer's whole store into a new SQLite file, with its manifest"),
@@ -1264,6 +1279,37 @@ def server_stores(args):
     return 1 if bad or unnamed or counted else 0
 
 
+def server_installation_record(args):
+    """ADR-0024 F-4: the last lines of the installation's record, printed as they are kept - for whoever holds the
+    directory, by the judgement of the acts at the machine (removal.owner_problem). The lines alone on the output; what
+    the command says of them, on the other stream."""
+    me = "raqib2 server installation-record"
+    modules = _server_modules("server installation-record")
+    if modules is None:
+        return 2
+    store, _web = modules
+    args.db = db_of(args, "server installation-record")
+    if args.db is None:
+        return 2
+    from raqib2.server import removal
+    problem = removal.owner_problem(args.db, args.keys)
+    if problem is None and not 1 <= args.last <= store.BATCH_MOST:
+        problem = "--last: a number of lines from 1 to %d" % store.BATCH_MOST
+    try:
+        lines, held = ([], 0) if problem is not None else store.directory_record(args.db, args.last)
+    except store.StoreError as exc:
+        problem = exc
+    if problem is not None:
+        print("%s: refused: %s; nothing was changed" % (me, problem), file=sys.stderr)
+        return 2
+    for line in lines:
+        print(line)
+    said = "%d of the %d lines the installation's record holds, the last ones, the oldest of them first" % (
+        len(lines), held)
+    print("%s: %s" % (me, said if held else "the installation's record holds no line"), file=sys.stderr)
+    return 0
+
+
 def server_act(args):
     """ADR-0023 decisions 7, 8 and E-5: removing a customer, its export, the key's command (raqib2/server/removal.py)."""
     command = "server " + args.server_command
@@ -1347,6 +1393,8 @@ def main(argv=None):
         return server_split_store(args)
     if args.command == "server" and args.server_command == "stores":
         return server_stores(args)
+    if args.command == "server" and args.server_command == "installation-record":
+        return server_installation_record(args)
     if args.command == "server" and args.server_command in ("store-detach", "store-attach", "store-export",
                                                             "store-destroy", "customer-key"):
         return server_act(args)

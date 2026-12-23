@@ -249,7 +249,8 @@ def test_a_first_run_whose_answer_is_lost_is_said_as_not_known_and_signing_in_sh
             assert c.get("/sign-in").headers["location"] == "/first-run"   # that shows it
             assert first_run(c, code).status_code == 200
             assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
-        assert recorded(s, tenant) == [words.RECORD_FIRST_RUN, words.RECORD_SIGNED_IN]
+        closed = [words.RECORD_CODE_CLOSED] if done else []   # F-6: by the console, at the look after the lost answer
+        assert recorded(s, tenant) == [words.RECORD_FIRST_RUN] + closed + [words.RECORD_SIGNED_IN]
     finally:
         s.close()
 

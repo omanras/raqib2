@@ -892,6 +892,7 @@ class Timer:
         self.stop = threading.Event()
         self.thread = None
         self.faults, self.faults_lock = 0, threading.Lock()
+        self.codes_beyond = False   # ADR-0024 F-8: said that more codes are open than a pass reads, while it lasts
         self.apart = getattr(console, "apart", None) or apart.SHARED   # ADR-0023 decision 6
         # decision 6, C-7: whether a customer's pass is a finding open is read from the directory at each pass
 
@@ -1073,9 +1074,12 @@ class Timer:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
         try:   # ADR-0024 E-1: a first administrator's code left open where an account stands, closed and said
-            closed = self.store.codes_stood(at, web.CODE_STOOD, run=self.apart_run)
+            closed, beyond = self.store.codes_stood(at, web.CODE_STOOD, run=self.apart_run)
             if closed:
                 LOG.warning(words.LOG_CODES_CLOSED, closed)
+            if beyond and not self.codes_beyond:   # F-8
+                LOG.error(words.LOG_CODES_BEYOND, beyond)
+            self.codes_beyond = bool(beyond)
         except Exception as exc:
             self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)

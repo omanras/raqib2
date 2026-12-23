@@ -385,6 +385,54 @@ def test_the_systems_settings_are_read_and_said_as_read_and_no_bound_of_the_watc
             1000, 6810, 819, 100, 50, 1]
 
 
+@pytest.mark.parametrize("refused", [None, "ENOSPC"], ids=["none refused", "one refused"])
+def test_where_a_watch_is_refused_no_more_is_asked_for_and_the_bound_is_not_said_to_be_unreached(script, monkeypatch,
+                                                                                                capsys, refused):
+    """Amendment B-3 (Q-1, W-3): other listeners of the user's may hold what is left of the bound: a watch refused is
+    said as that, nothing is said of a bound never reached, and no watch is asked for after it - by the listener, which
+    stops at the first, nor by any measure that would come after."""
+    if not LINUX:
+        return test_elsewhere_than_on_linux_it_runs_nothing()
+    log = []
+
+    class Refusing(Queue):
+        def __init__(self, script, folders, mask, children, may_be_refused=False, **more):
+            super().__init__(script, folders, mask, children, full=False, **more)
+            if may_be_refused and refused:
+                self.begun = {"listening": 3, "refused": refused}
+    monkeypatch.setattr(Queue, "log", log, raising=False)
+    monkeypatch.setattr(mr, "Listening", Refusing)
+    monkeypatch.setattr(mr, "Child", lambda script: types.SimpleNamespace(pid=5000, must=lambda *given: None,
+                                                                         end=lambda: None))
+    monkeypatch.setattr(mr, "settings", lambda: {"max_user_marks": 40})
+    if refused:
+        with pytest.raises(mr.Fault, match="no more is asked for"):
+            mr.bounds(script)
+    else:
+        mr.bounds(script)
+    said = capsys.readouterr().out
+    assert log[-1][0] == "begun" and "watches asked for by one listener: 4; held: %d; refused: %s." % (
+        (3, "ENOSPC, and no more was asked for") if refused else (4, "none")) in said, said
+    assert ("never reached" in said) is (refused is None), said
+    assert ("whether that was the bound of a user's watches is not known" in said) is (refused is not None), said
+
+
+def test_a_listener_stops_asking_at_the_first_watch_that_is_refused(own, monkeypatch):
+    """B-3, in the listener itself: what it says it holds, and that no folder after the refused one was asked for."""
+    asked, said = [], []
+    monkeypatch.setattr(mr, "_init", lambda _flags: None)
+
+    def watch(_own, _listener, path, _mask):
+        asked.append(path)
+        if len(asked) == 3:
+            raise OSError(28, "a made-up refusal")
+    monkeypatch.setattr(mr, "watch", watch)
+    one = mr.Listener(own, {"act": "allow", "children": [], "folders": list("abcde"), "mask": mr.OPENING}, None)
+    one.tell = lambda **given: said.append(given)
+    one.run()
+    assert asked == ["a", "b", "c"] and said == [{"listening": 2, "refused": "ENOSPC"}]
+
+
 def test_the_settings_are_the_systems_own_three():
     held = mr.settings()
     assert sorted(held) == ["max_queued_events", "max_user_groups", "max_user_marks"]
@@ -469,11 +517,11 @@ sys.exit(mr.main(["first"]))
 
 
 @pytest.mark.parametrize("heard", [True, False], ids=["its output heard", "its output gone"])
-@pytest.mark.parametrize("name", ["SIGHUP", "SIGTERM", "SIGINT"])
+@pytest.mark.parametrize("name", ["SIGHUP", "SIGTERM", "SIGINT", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGALRM", "SIGXCPU"])
 def test_a_signal_that_ends_it_leaves_nothing_behind_and_what_was_removed_is_said(tmp_path, name, heard):
     """A-2 (S-6): a hang-up as the others - given to its whole group, as a terminal that goes away gives it: the folder
     is removed with what is in it, though nobody is left to hear it said. The measure is stood in for: nothing is
-    watched."""
+    watched. Amendment B-2: the terminal's quit too, and every other signal that a program can meet."""
     if not LINUX:
         return test_elsewhere_than_on_linux_it_runs_nothing()
     number = getattr(signal, name)
@@ -509,7 +557,7 @@ def test_a_hang_up_a_person_set_aside_stays_set_aside_and_a_second_signal_cuts_n
     if not LINUX:
         return test_elsewhere_than_on_linux_it_runs_nothing()
     before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    others = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    others = {number: signal.getsignal(number) for number in mr.ENDS if number != signal.SIGHUP}   # B-2: each it meets
     try:
         mr.met()
         assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
@@ -522,6 +570,84 @@ def test_a_hang_up_a_person_set_aside_stays_set_aside_and_a_second_signal_cuts_n
         signal.signal(signal.SIGHUP, before)
         for number, held in others.items():
             signal.signal(number, held)
+
+
+STEPS = """
+import contextlib, io, os, signal, sys
+sys.path.insert(0, sys.argv[1])
+import measure_refusal as mr
+os.geteuid = lambda: 0
+mr.machine = mr.settings_said = lambda: None
+
+def first(script):          # a child ended and one left, a process under its guard ended: what the measures are made of
+    script.own.file(script.own.folder("inside"), "one")
+    mr.Child(script).end()
+    mr.guarded(lambda line: line.recv(16), 60).finish()
+    mr.Child(script)
+mr.first, mr.MEASURES = first, {}
+own = {code: name for name, code in (("main", mr.main.__code__), ("taken", mr.taken.__code__),
+                                     ("Child.end", mr.Child.end.__code__), ("Held.finish", mr.Held.finish.__code__))}
+usual = {number: signal.getsignal(number) for number in mr.ENDS}
+
+def run(step):
+    at, given = [0], []
+    def trace(frame, event, _argument):
+        if frame.f_code not in own:
+            return None
+        if event == "line" and not given and callable(signal.getsignal(signal.SIGTERM)):
+            at[0] += 1
+            if at[0] == step:
+                given.append("%s, line %d" % (own[frame.f_code], frame.f_lineno))
+                os.kill(os.getpid(), signal.SIGTERM)
+        return trace
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        sys.settrace(trace)
+        try:
+            code = mr.main(["first"])
+        except SystemExit as ended:
+            code = ended.code
+        finally:
+            sys.settrace(None)
+    for number, handler in usual.items():
+        signal.signal(number, handler)
+    return given, code, said.getvalue()
+
+step = 0
+while True:
+    step += 1
+    given, code, said = run(step)
+    if not given:
+        break
+    left = [each for each in os.listdir(os.environ["TMPDIR"]) if each.startswith(mr.PREFIX)]
+    with contextlib.suppress(ChildProcessError):
+        left.append("a process: %s" % (os.waitpid(-1, os.WNOHANG),))
+    if any(os.waitstatus_to_exitcode(status) == -signal.SIGKILL for status in mr.TAKEN.values()):
+        left.append("a process waited for until its guard ended it")
+    mr.TAKEN.clear()
+    whole = "removed: the script's own folder" in said and "listenings ended: " in said
+    if left or code != 143 or "STOPPED: by the signal 15" not in said or not (whole or "removed" not in said):
+        print("at %s: code %s, left %s, said %r" % (given[0], code, left, said))
+    elif whole:
+        print("whole")
+print("steps %d" % (step - 1))
+"""
+
+
+def test_a_signal_met_at_any_step_of_its_end_removes_the_folder_and_says_so(tmp_path):
+    """Amendment B-2 (S-6): the two narrow moments - between the end of the measures and the end's own road, and between
+    a child's end taken and its being known as taken - and every other step of main() and of a child's end: a signal
+    given there, one run for each. The folder is removed, no process is left, and the words are whole. No listener is
+    opened: the measure is stood in for, by what every measure is made of."""
+    if not LINUX:
+        return test_elsewhere_than_on_linux_it_runs_nothing()
+    run = subprocess.run([sys.executable, "-c", STEPS, os.path.dirname(mr.__file__)], capture_output=True,
+                         env=dict(os.environ, TMPDIR=str(tmp_path)), timeout=HUNG * 4)
+    said = run.stdout.decode("ascii").splitlines()
+    assert run.returncode == 0 and said, run.stderr.decode("utf-8", "replace")[-2000:]
+    wrong = [line for line in said[:-1] if line != "whole"]
+    assert wrong == [], "\n".join(wrong)
+    assert said.count("whole") > 30 and said[-1].startswith("steps "), said[-1]   # each of them seen, and not a few
 
 
 def test_no_measure_starts_without_the_right_or_on_another_system(monkeypatch, capsys):

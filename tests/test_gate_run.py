@@ -168,11 +168,28 @@ def test_a_run_past_its_bound_is_ended_by_the_gate_said_and_red(make_tree, green
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
     assert code == 1 and check_lines(lines)[5].startswith(
         "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 60 minutes")
-    monkeypatch.setattr(gate, "RUN_MINUTES", 0.03)   # the real run: a test that sleeps, with no bound of its own
-    files = dict(CLEAN, **{"tests/test_sleeps.py": "import time\n\n\ndef test_sleeps():\n    time.sleep(600)\n"})
-    begun = time.monotonic()
-    code, out, _errors = gate.run_pytest(make_tree(files))
-    assert code == gate.RUN_ENDED and time.monotonic() - begun < 600   # S-1: not by the test's own end
+    files = dict(CLEAN, **{"tests/test_sleeps.py": (   # the real run: a test that sleeps, with no bound of its own
+        "import time\n\n\ndef test_sleeps():\n    open('it-sleeps', 'w').close()\n    time.sleep(600)\n")})
+    root, asked, runs = make_tree(files), [], []
+
+    class Run(subprocess.Popen):
+        """ADR-0023 T-1: the run's bound is of the test's own clock: once its test is seen to sleep, all of it
+        passes."""
+
+        def communicate(self, input=None, timeout=None):
+            if timeout is None:
+                return super().communicate(input)
+            runs.append(self)
+            ends = time.monotonic() + 120
+            while not os.path.exists(os.path.join(str(root), "it-sleeps")):
+                assert self.poll() is None and time.monotonic() < ends, "the test that sleeps never began"
+                time.sleep(0.02)
+            asked.append(timeout)
+            raise subprocess.TimeoutExpired(self.args, timeout)
+    monkeypatch.setattr(subprocess, "Popen", Run)
+    code, out, _errors = gate.run_pytest(root)
+    assert code == gate.RUN_ENDED and asked == [60 * 60]   # its bound, exactly, asked for once
+    assert runs[0].poll() is not None   # and ended there by the gate, not by the test's own end
 
 
 def test_the_tests_databases_address_is_never_printed(make_tree, green_kwargs, monkeypatch):

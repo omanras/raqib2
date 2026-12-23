@@ -186,7 +186,7 @@ def test_a_code_closed_by_a_giving_that_was_refused_is_written_as_closed_and_nev
         assert [a["name"] for a in s.accounts(tenant)] == ["by-the-machine"] and state_of_code(s, tenant) == "closed"
         assert own_lines(s)[length:] == [words.record_code_stood("alpha-organisation")]
         assert journal(caplog).count(words.LOG_CODES_CLOSED % 1) == 1
-        assert recorded(s, tenant) == ["made"]
+        assert recorded(s, tenant) == ["made", words.RECORD_CODE_CLOSED]   # ADR-0024 F-6: in its own record too
     finally:
         s.close()
 
@@ -198,7 +198,8 @@ def test_a_code_closed_by_a_giving_that_was_refused_is_written_as_closed_and_nev
 def test_a_store_that_fails_when_a_right_code_is_given_is_said_as_the_store_s_failure(url, clock, monkeypatch, caplog,
                                                                                       where, how):
     """E-2 (q-2): failed, busy or not served before anything was made: the store's failure, the code open still, a line
-    of the journal by its kind; given again it makes the account."""
+    of the journal by its kind; given again it makes the account. F-2: that no account was made is said where one was
+    looked for after the making; where the store was never found nobody looked, and it is said as not known."""
     s, code, application = made(url)
     tenant = code.partition(".")[0]
     try:
@@ -210,7 +211,8 @@ def test_a_store_that_fails_when_a_right_code_is_given_is_said_as_the_store_s_fa
             else:
                 m.setattr(store.Stores, "_store_of", raising(how))
             answered = first_run(c, code)
-        assert answered.status_code == 403 and escaped(words.FIRST_RUN_STORE_FAILED) in answered.text
+        said = words.FIRST_RUN_STORE_FAILED if where == "the making" else words.FIRST_RUN_NOT_LOOKED
+        assert answered.status_code == 403 and escaped(said) in answered.text
         assert escaped(words.FIRST_RUN_REFUSED) not in answered.text
         lines = journal(caplog)
         assert lines.count(words.LOG_FIRST_RUN_FAILED % how) == 1 and names_no_one(lines, tenant), lines
@@ -276,8 +278,8 @@ def test_a_directory_that_goes_down_after_the_making_never_says_that_the_code_wa
         assert lines.count(words.LOG_FIRST_RUN_COUNTS_NOT_PASSED % "StoreError") == 1, lines
         assert names_no_one(lines, tenant), lines
         assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
-        assert state_of_code(s, tenant) == "closed" and recorded(s, tenant) == [words.RECORD_FIRST_RUN,
-                                                                                words.RECORD_SIGNED_IN]
+        assert state_of_code(s, tenant) == "closed" and recorded(s, tenant) == [
+            words.RECORD_FIRST_RUN, words.RECORD_CODE_CLOSED, words.RECORD_SIGNED_IN]   # F-6
     finally:
         s.close()
 

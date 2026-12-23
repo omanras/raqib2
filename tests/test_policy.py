@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import types
 
 import pytest
 from starlette.testclient import TestClient
@@ -377,15 +378,45 @@ SLOW = ("import os, sys, time; open('slow', 'w').write(str(os.getpid())); sys.st
         "time.sleep(600)")   # a child that does not answer within its bound (ended by the server, bounded)
 
 
-def test_a_judging_past_its_bound_is_ended_its_folder_removed_and_one_runs_at_a_time(tmp_path):
+def bounded_child(monkeypatch, clock):
+    """ADR-0023 T-1: the judging's child is a real one, and its wait's bound is of the test's own clock: once the child
+    is seen to run, all of that bound passes there. Returns the children made."""
+    made = []
+
+    class Child(policy.subprocess.Popen):
+        over = False
+
+        def wait(self, timeout=None):
+            if self.over or timeout is None:
+                return super().wait(fx.HUNG)
+            fx.until(lambda: os.path.exists(os.path.join(self.home, "slow")), "the child's beginning")
+            clock.moved(timeout)
+            raise policy.subprocess.TimeoutExpired(self.args, timeout)
+
+        def kill(self):
+            self.over = True
+            super().kill()
+
+    def begun(*args, **kwargs):
+        made.append(Child(*args, **kwargs))
+        made[-1].home = kwargs["cwd"]
+        return made[-1]
+    monkeypatch.setattr(policy, "subprocess", types.SimpleNamespace(**dict(vars(policy.subprocess), Popen=begun)))
+    return made
+
+
+def test_a_judging_past_its_bound_is_ended_its_folder_removed_and_one_runs_at_a_time(tmp_path, monkeypatch):
     base = tmp_path / "judging"
     base.mkdir()
     judge = policy.Judge(seconds=1, base=str(base), command=lambda folders: [sys.executable, "-I", "-c", SLOW])
-    begun = time.monotonic()
-    with pytest.raises(policy.Ended) as told:
-        judge(policy.switched(policy.empty(), "NET-TOOL", "off"))
+    clock_ = fx.OwnClock()
+    with monkeypatch.context() as m:
+        made = bounded_child(m, clock_)
+        with pytest.raises(policy.Ended) as told:
+            judge(policy.switched(policy.empty(), "NET-TOOL", "off"))
     assert told.value.lines == [words.policy_bound(1)]
-    assert time.monotonic() - begun < fx.HUNG   # S-1: ended by the server, not by its own end (ten minutes)
+    assert clock_.at == 1 and len(made) == 1 and made[0].poll() is not None   # T-1: waited for its bound, no more, and
+    #                                                                           ended there by the server
     assert os.listdir(str(base)) == []   # its folder removed by the server
     assert judge.lock.acquire(blocking=False)   # it holds nothing after
     with pytest.raises(policy.Busy) as busy:   # one at a time: a change that finds one running refused at once

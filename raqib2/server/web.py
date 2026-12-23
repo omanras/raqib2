@@ -635,7 +635,9 @@ def code_state(code, at):
     return "ended" if code["ends"] is not None and code["ends"] <= at else "open"
 
 
-CODE_STOOD = (words.THE_CONSOLE, words.record_code_stood)   # ADR-0024 E-1: the entry of a code closed so
+CODE_STOOD = (words.THE_CONSOLE, words.record_code_stood, words.RECORD_CODE_CLOSED)   # ADR-0024 E-1, F-6: the entry of
+#                                                a code closed so - in the installation's record, in the customer's own
+CODE_GAVE = (words.THE_CONSOLE, words.record_code_gave)   # F-7: a giving's, whose code was closed before it ended
 
 
 def password_problem(password, again):
@@ -713,7 +715,7 @@ class Console:
             s.counting(base64.urlsafe_b64decode(key_in(keys, COUNTS_KEY)))
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
         self.no_key, self.no_key_lock = False, threading.Lock()   # ADR-0024 D-4: said that it holds no key, once
-        self.codes_unclosed, self.codes_unclosed_lock = set(), threading.Lock()   # ADR-0024 E-1: the kinds said
+        self.codes_unclosed, self.codes_unclosed_lock = set(), threading.Lock()   # ADR-0024 E-1, F-2: what was said
         self.apart = apart.SHARED   # ADR-0023 decision 6: each customer read apart, by a deadline of its own
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
         # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start (and again
@@ -1267,23 +1269,27 @@ class Console:
     def first_run(self):
         """Whether the installation's first run is still open (A-2); once closed it stays closed here. ADR-0024 E-1: an
         open one whose customer is found to hold an account is closed there and then, and said - it leads no sign-in to
-        the first run, whether or not its closing was taken now (it is then tried again; said once for each kind)."""
+        the first run, whether or not its closing was taken now (it is then tried again; said once for each kind). F-1:
+        open is what a code can still take, at this moment. F-2: where the look itself failed it stays open, and the
+        journal says that whether an account stands is not known (once for each kind)."""
         if self.closed:
             return False
-        if self.store.first_run_open():
-            got = self.store.first_run_stood(now(), CODE_STOOD)
+        at = now()
+        if self.store.first_run_open(at=at):
+            got = self.store.first_run_stood(at, CODE_STOOD)
             if got is None:
                 return True
             closed, kind = got
             if closed:
                 LOG.warning(words.LOG_CODES_CLOSED, 1)
             if kind is not None:
+                line = words.LOG_CODE_NOT_LOOKED if closed is None else words.LOG_CODE_NOT_CLOSED
                 with self.codes_unclosed_lock:
-                    said = kind in self.codes_unclosed
-                    self.codes_unclosed.add(kind)
+                    said = (line, kind) in self.codes_unclosed
+                    self.codes_unclosed.add((line, kind))
                 if not said:
-                    LOG.error(words.LOG_CODE_NOT_CLOSED, kind)
-                return False
+                    LOG.error(line, kind)
+                return closed is None
         self.closed = True
         return False
 
@@ -1420,27 +1426,29 @@ class Console:
         installation, whether a code is open or not, and a code not good gets the one answer (A-6). ADR-0024 D-1: a
         making whose write was not answered is not that: it is said as not known, and that signing in shows it. E-2:
         nor is a store that failed, was busy or was not served when a right code was given - the store's failure -,
-        nor an account that stands already, nor an operator's name held; and nothing after a making can fail it."""
+        nor an account that stands already, nor an operator's name held; and nothing after a making can fail it. E-2's
+        one exception (F-8): the code of a customer detached or destroyed is no code. F-2: that no account was made is
+        said only where one was looked for and none stood. F-9: a directory that fails before the code is judged - at
+        its count, or at its reading - is answered in words that say nothing of the code."""
         if request.method == "GET":
             return self.door(request, "first_run.html", "first-run")
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
         code, admin = field(form, "code").strip(), field(form, "name", store.NAME)
         password, again = field(form, "password"), field(form, "again")
-        wait = self.counted(request, FIRST_RUN_ORGANISATION, admin)
-        if wait:
-            return self.door(request, "first_run.html", "first-run", 429, message=words.sign_in_wait(wait),
-                             tone="alarm")
-        at = now()
         digest_ = store.digest_of(code)
         tenant, dot, secret = code.partition(".")   # ADR-0023 decision 2: a first administrator's code is TENANT.CODE,
         tenant = tenant if dot and store.TENANT_ID.match(tenant) else None   # found from its tenant first
-        kind = None
-        if tenant is not None and self.store.first_run_open(store.digest_of(secret), at, tenant=tenant):
-            kind = "account"
-        elif (self.store.provider(digest_) or {}).get("same"):
-            kind = "first operator"
-        elif self.store.operator_code_open(digest_, at):
-            kind = "operator"
+        try:
+            wait = self.counted(request, FIRST_RUN_ORGANISATION, admin)
+            if wait:
+                return self.door(request, "first_run.html", "first-run", 429, message=words.sign_in_wait(wait),
+                                 tone="alarm")
+            at = now()
+            kind = self.first_run_kind(digest_, secret, tenant, at)
+        except store.StoreError as exc:   # F-9: not judged, nothing made; the status such a failure had
+            LOG.error(words.LOG_FIRST_RUN_NOT_JUDGED, type(exc).__name__)
+            return self.door(request, "first_run.html", "first-run", 500, message=words.FIRST_RUN_NOT_JUDGED,
+                             tone="alarm")
         if kind is None:
             return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
                              tone="alarm")
@@ -1463,25 +1471,42 @@ class Console:
                 signs = words.operator_who(admin)
             else:
                 made = self.store.first_run_take(store.digest_of(secret), admin, kdf(), salt, digest, at,
-                                                 (admin, words.RECORD_FIRST_RUN), tenant=tenant, stood=CODE_STOOD)
+                                                 (admin, words.RECORD_FIRST_RUN), tenant=tenant, stood=CODE_STOOD,
+                                                 gave=CODE_GAVE)
                 signs = admin if plain else "%s@%s" % (admin, made["suffix"])
         except store.StoreError as exc:
             if exc.closed:   # E-1: its code closed because an account stood, and said
                 LOG.warning(words.LOG_CODES_CLOSED, 1)
+            if kind != "account" and not exc.unsure:   # F-2: an operator and its code's closing are one write: the code
+                try:                                   # open still says that none was made with it
+                    exc.none = self.first_run_kind(digest_, secret, tenant, at) == kind
+                except store.StoreError:
+                    pass
             status, said = self.first_run_refused(exc)
             return self.door(request, "first_run.html", "first-run", status, tone="alarm", message=said)
         if made.get("open") is not None:   # E-1: its code left open: the console closes it (first_run, the timer)
             LOG.error(words.LOG_CODE_LEFT_OPEN, made["open"])
+        if made.get("unsaid") is not None:   # F-7: closed between by the console, its giving's own line not written
+            LOG.error(words.LOG_CODE_GAVE_UNSAID, made["unsaid"])
         try:   # E-2: guarded as a sign-in's: a count that cannot be passed refuses nothing, and is said
             self.store.attempt_passed(self.source(request), FIRST_RUN_ORGANISATION, admin)
         except Exception as exc:
             LOG.error(words.LOG_FIRST_RUN_COUNTS_NOT_PASSED, type(exc).__name__)
         return self.door(request, "sign_in.html", "sign-in", message=words.first_run_done(signs), plain=plain)
 
+    def first_run_kind(self, digest_, secret, tenant, at):
+        """What an open one-time code is for - "account", "first operator", "operator" - or None: no such code."""
+        if tenant is not None and self.store.first_run_open(store.digest_of(secret), at, tenant=tenant):
+            return "account"
+        if (self.store.provider(digest_) or {}).get("same"):
+            return "first operator"
+        return "operator" if self.store.operator_code_open(digest_, at) else None
+
     @staticmethod
     def first_run_refused(exc):
         """ADR-0024 D-1, E-2: (the status, the words) of a making the store did not answer as done. The one refusal is
-        of a code no first run is open with, alone; a failure of the store is a line of the journal by its kind."""
+        of a code no first run is open with, alone; a failure of the store is a line of the journal by its kind, and
+        (F-2) says that no account was made only where one was looked for and none stood."""
         if isinstance(exc, store.NotOpen):
             return 403, words.FIRST_RUN_REFUSED
         if isinstance(exc, store.Stands):
@@ -1489,7 +1514,9 @@ class Console:
         if isinstance(exc, store.NameHeld):
             return 403, words.FIRST_RUN_NAME_HELD
         LOG.error(words.LOG_FIRST_RUN_FAILED, type(exc).__name__)   # its status as it was (ADR-0023 C-3: never a 503)
-        return (500, words.FIRST_RUN_NOT_KNOWN) if exc.unsure else (403, words.FIRST_RUN_STORE_FAILED)
+        if exc.unsure:
+            return 500, words.FIRST_RUN_NOT_KNOWN
+        return 403, words.FIRST_RUN_STORE_FAILED if exc.none else words.FIRST_RUN_NOT_LOOKED
 
     def sign_in(self, request, form):
         """ADR-0022 decision 5: the name first, in every installation, so that the page's shape says nothing of any
@@ -3704,7 +3731,8 @@ class Console:
 
         def provider_page_read(customer):   # D-10: each customer through its own calls
             return (self.store.alarms(customer, at), self.store.open_alarms(customer),
-                    self.store.output_private(customer), self.store.sso_private(customer))
+                    self.store.output_private(customer), self.store.sso_private(customer),
+                    self.store.customer_held(customer))   # ADR-0024 F-3
         got = self.apart.each("page", [e["tenant"] for e in listed if e.get("state") not in store.REMOVED],
                               provider_page_read, apart.PAGE_SECONDS, whole=apart.WHOLE_SECONDS)   # K-8 q-1
         for entry in listed:   # ADR-0023 decision 6: a deadline for each customer, four at once
@@ -3715,12 +3743,13 @@ class Console:
             if said is not None:   # decisions 4, 6: a row that says so, never left out, never a nought
                 rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": said})
                 continue
-            counts, alarms, private, sso_private = got[customer][1]
+            counts, alarms, private, sso_private, holds = got[customer][1]
             code = self.store.customer_code(customer)
             rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": None,
                          "endpoints": counts["endpoints"], "silent": counts["silent"],
                          "alarms": words.customer_alarms(alarms["events"], alarms["findings"]),
                          "code": code_state(code, at), "open": code_state(code, at) == "open",
+                         "another": not holds and code_state(code, at) not in ("taken", "closed"),   # ADR-0024 F-3
                          "private": private, "sso_private": sso_private})   # ADR-0022 decision 7
         after = "/provider?" + urllib.parse.urlencode(dict({"after": listed[-1]["name"]}, **({"q": q} if q else {}))) if (
             more) else None

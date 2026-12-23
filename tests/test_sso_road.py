@@ -9,6 +9,7 @@ import socket
 import time
 
 import pytest
+import server_fixtures as fx
 import sso_stand as stand
 from raqib2.server import output, sso, words
 
@@ -141,14 +142,23 @@ def test_a_redirect_is_not_followed_an_answer_past_its_bound_is_refused_and_erro
 
 
 def test_a_silent_stand_in_ends_at_the_deadline_and_holds_no_other_organisation_s_call(provider, lifted, monkeypatch):
-    monkeypatch.setattr(sso, "CALL_SECONDS", 1.5)
-    monkeypatch.setattr(provider.release, "wait", lambda _seconds, wait=provider.release.wait: wait(HUNG))
+    """ADR-0023 T-1: the deadline is of the test's own clock, ten minutes of it: a second before it the call is held
+    still; at it, it ends. Meanwhile another organisation's call is answered, and took no time of that clock."""
+    monkeypatch.setattr(sso, "CALL_SECONDS", 600)
+    clock = fx.own_waits(monkeypatch, fx.OwnClock(), sso, output)
+    monkeypatch.setattr(provider.release, "wait", lambda _seconds, wait=provider.release.wait: wait(3 * HUNG))
     provider.silent.add("/realm/keys")   # S-1: silent until it is let go, at the test's end: the call's bound ends it
-    road = sso.Road()
-    begun = time.monotonic()
-    with pytest.raises(sso.CallFailed) as got:
-        road.keys_for(T, provider.issuer + "/keys", trust(provider), False)
-    assert got.value.kind == "timed out" and not provider.release.is_set() and time.monotonic() - begun < HUNG
+    road, beside = sso.Road(), []
+
+    def reached():
+        if provider.count("/realm/keys") and not beside:
+            beside.append(road.discover("b" * 32, provider.issuer, trust(provider), False)["issuer"])
+            assert clock.at == 0
+        return beside
+    kind, got = fx.at_its_bound(clock, 600, lambda: road.keys_for(T, provider.issuer + "/keys", trust(provider), False),
+                                reached, "the call at the silent provider")
+    assert kind == "raised" and isinstance(got, sso.CallFailed) and got.kind == "timed out", got
+    assert beside == [provider.issuer]
 
 
 def test_two_calls_at_once_per_organisation_eight_in_the_installation_and_the_rest_refused_in_fixed_words(

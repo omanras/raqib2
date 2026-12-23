@@ -16,7 +16,7 @@
 {% for r in rows %}
 {% if r.served %}<tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td colspan="7"><strong>{{ r.served }}</strong></td></tr>{% else %}
 <tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td>{{ r.endpoints }}</td><td>{% if r.silent %}<span class="state state-silent">{{ w.STATES["silent"] }}</span> {% endif %}{{ r.silent }}</td><td>{{ r.alarms }}</td>
-<td>{{ w.CODE_STATES[r.code] }}{% if r.code != "taken" %}
+<td>{{ w.CODE_STATES[r.code] }}{% if r.another %}
 <form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="code"><input type="hidden" name="tenant" value="{{ r.tenant }}">
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>

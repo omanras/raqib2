@@ -342,14 +342,15 @@ def test_a_store_that_sleeps_five_seconds_delays_the_master_page_by_no_more_than
         def late():   # the other customer's read begun and ended, then the clock moved
             fx.until(lambda: ("page", beta) in begun and fx.ended_of(apart.SHARED, "page", beta),
                      "the end of the other customer's read")
-            reads.moved(61)
+            fx.past(reads, 60, lambda: apart.SHARED.running_late("page") == [])   # T-1: a second before it, waited for
         gate, came = fx.held_at(monkeypatch, "alarms", alpha, late)
         page = op.get("/provider")
         assert page.status_code == 200 and came and not fx.ended_of(apart.SHARED, "page", alpha)   # never waited for
+        assert reads.kept == [60]   # past its bound, and not a second sooner
         assert page.text.count(words.customer_not_reached(60)) == 1
         assert "Beta organisation" in page.text and "Alpha organisation" in page.text
         assert words.CUSTOMER_RUNNING in op.get("/provider").text   # C-6: its read runs, marked from its start
-        assert not gate.is_set() and not fx.ended_of(apart.SHARED, "page", alpha)   # not begun again, not waited for
+        assert reads.at == 61 and not fx.ended_of(apart.SHARED, "page", alpha)   # not begun again, not waited for
         s._not_serve(beta, "older")
         form = fx.FORM.search(op.get("/provider").text).group(1)
         refused = op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": beta})
@@ -380,10 +381,11 @@ def test_the_timer_passes_each_customer_apart_and_another_s_silences_are_judged_
             fx.until(lambda: ("timer", other) in begun and fx.ended_of(timer.apart, "timer", other),
                      "the end of the other customer's pass")
             judged.extend(x["kind"] for x in s.findings(other))
-            clock_.moved(61)
+            fx.past(clock_, 60, lambda: timer.apart.running_late("timer") == [])   # T-1: a second before it, waited for
         gate, came = fx.held_at(monkeypatch, "silences", slow, late)
         timer.tick()
-        assert came and not gate.is_set() and not fx.ended_of(timer.apart, "timer", slow)   # the tick did not wait
+        assert came and not fx.ended_of(timer.apart, "timer", slow)   # the tick did not wait past that deadline,
+        assert clock_.kept == [60]                                    # and waited until it
         assert store.SILENT in judged   # judged on time: while the slow one's pass still ran, before its deadline
         found = [(x["tenant"], x["kind"], x["why"]) for x in s.installation_findings()]
         assert found == [(slow, store.PASS_KIND, "late")]
@@ -408,12 +410,12 @@ def test_the_provider_s_report_reads_each_customer_by_its_deadline_and_says_wher
         def late():   # the other customer's read begun and ended, then the clock moved
             fx.until(lambda: ("report", b) in begun and fx.ended_of(apart.SHARED, "report", b),
                      "the end of the other customer's read")
-            reads.moved(61)
+            fx.past(reads, 60, lambda: apart.SHARED.running_late("report") == [])   # T-1
         gate, came = fx.held_at(monkeypatch, "report_measure", a, late)
         now = store.millis("2026-11-28T12:00:00.000Z")
         span = report.span_of("period", "2026-11-27", "2026-11-28", "UTC", 0, now)
         made = report.provider_made(s, span, now, "op-one", AT)
-        assert came and not gate.is_set() and not fx.ended_of(apart.SHARED, "report", a)   # it runs still
+        assert came and not fx.ended_of(apart.SHARED, "report", a) and reads.kept == [60]   # it runs still
         rows = made["tables"][0]["rows"]
         assert made["read"] == [b] and len(rows) == 2   # never left out; C-1: "read" holds what was read alone
         assert sorted(r[-1] == words.customer_not_reached(60) for r in rows) == [False, True]

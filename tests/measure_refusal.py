@@ -1,4 +1,4 @@
-"""ADR-0026 (P13.1, P13.2): what Linux gives a listener that is asked before a file is opened or read (fanotify's
+"""ADR-0026 (P13.1 to P13.3): what Linux gives a listener that is asked before a file is opened or read (fanotify's
 permission events), measured. Not a test, never run by the gate, no part of the product: run by a person, as root, on
 a machine,
 
@@ -11,21 +11,23 @@ seen to be let go when its listener ends, nothing more is run. The standard libr
 two calls.
 
 The rails (decision 3), held by tests/test_measure_refusal.py. The script makes one folder of its own in the system's
-temporary folder and watches folders inside it alone: the path is walked from that folder by handles, no link
-followed, and the handle so reached is what is watched - a folder with what is in it, never a mount, never a file
-system. An event of a process that is not one of its own children is let go at once, whatever is measured. An event of
-its own child is left unanswered in `waiting` alone (and in `first`, its smallest case), for --stuck seconds and the
-guard's margin after them: two seconds at most whatever is asked. In `bounds` an open is asked for only when the queue
-is known to be full, and --stuck bounds it too, were it to wait; the queue filled is the script's own listener's. What
-a user's listeners share - their count, the count of their watches - is never reached (Amendment A-4): one listener at
-a time, and at most a tenth of the watches the system says a user may have. Every listening is a process of its own,
-the only one that holds the listener's handle; before it begins, a guard - another process, which shares no code with
-the measure - holds it by a handle of the process and ends it at its bound, and a timer of the kernel's own ends it a
-moment later were the guard gone: the kernel lets every waiting open go when the handle is closed. Outside its folder
-it reads /proc for the number an event carries (and its parents) and for the system's three settings of a listener,
-printed as read and not measured (A-4), nothing else. At its end - and where it is asked to end, or interrupted, or
-the session it was run from drops (A-2) - it removes its folder and says what it removed; ended by the signal no
-program can meet it leaves its folder there, and no listening."""
+temporary folder and watches folders inside it alone: the path is walked from that folder by handles, no link followed,
+and the handle so reached is what is watched - a folder with what is in it, never a mount, never a file system. An event
+of a process that is not one of its own children is let go at once, whatever is measured. An event of its own child is
+left unanswered in `waiting` alone (and in `first`, its smallest case), for --stuck seconds and the guard's margin after
+them: two seconds at most whatever is asked. In `bounds` an open is asked for only when the queue is known to be full,
+and --stuck bounds it too, were it to wait; the queue filled is the script's own listener's. What a user's listeners
+share - their count, the count of their watches - is not reached by the script alone (Amendment A-4): one listener at a
+time, and at most a tenth of the watches the system says a user may have; where other listeners hold what is left and
+one is refused, no more is asked for and the run ends (B-3). Every listening is a process of its own, the only one that
+holds the listener's handle; before it begins, a guard - another process, which shares no code with the measure - holds
+it by a handle of the process and ends it at its bound, and a timer of the kernel's own ends it a moment later were the
+guard gone: the kernel lets every waiting open go when the handle is closed. Outside its folder it reads /proc for the
+number an event carries (and its parents) and for the system's three settings of a listener, printed as read and not
+measured (A-4), nothing else. At its end - and where it is asked to end, or interrupted, or the session it was run from
+drops (A-2), or its terminal's quit is given, or any other signal that a program can meet (B-2) - it removes its folder
+and says what it removed. Ended by the signal no program can meet, or by a fault of its own that the system ends it for,
+it leaves its folder there, and no listening."""
 
 import argparse
 import collections
@@ -70,10 +72,16 @@ META, INFO, RESPONSE = struct.Struct("=IBBHQii"), struct.Struct("=BBH"), struct.
 KINDS = (("opening", OPENING), ("reading", READING))
 
 Event = collections.namedtuple("Event", "mask handle pid process")
-ENDS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, name))    # A-2
+TO_ALL = tuple(getattr(signal, name) for name in ("SIGINT", "SIGHUP", "SIGQUIT") if hasattr(signal, name))  # A-2, B-2:
+#                                        a terminal's, given to its whole group: the script alone meets them for all
+ENDS = TO_ALL + tuple(getattr(signal, name) for name in (       # B-2: each other that ends a program, and can be met
+    "SIGTERM", "SIGUSR1", "SIGUSR2", "SIGALRM", "SIGVTALRM", "SIGPROF", "SIGXCPU", "SIGIO", "SIGPWR", "SIGSTKFLT")
+    if hasattr(signal, name)) + (
+        tuple(range(signal.SIGRTMIN, signal.SIGRTMAX + 1)) if hasattr(signal, "SIGRTMIN") else ())
 SETTINGS = ("max_queued_events", "max_user_groups", "max_user_marks")     # A-4: under the kernel's own /proc/sys
 WATCHES_SHARE, WATCHES_UNREAD = 10, 100     # A-4: a tenth of the watches a user may have; where that is not read, few
 STARTED = set()     # the processes the script started and has not taken the end of yet
+TAKEN = {}          # B-2: the end of each it has taken, until its number is another's
 OURS = []       # the script's ends of its children's lines: each child closes them, so that a line's end is seen
 
 
@@ -199,10 +207,19 @@ def settle(event, children, act, answer):
 
 
 def taken(pid):
-    """The end of a process of the script's own, waited for: its status."""
-    status = os.waitpid(pid, 0)[1]
-    STARTED.discard(pid)
-    return status
+    """The end of a process of the script's own, waited for: its status, the same one where it was taken before (B-2).
+    No signal is heard between its taking and its being known as taken, so that whoever ends the script waits for no
+    process that is gone; the wait itself is cut short by any."""
+    if pid in TAKEN and pid not in STARTED:
+        return TAKEN[pid]
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
+    try:
+        TAKEN[pid] = os.waitpid(pid, 0)[1]
+        STARTED.discard(pid)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+    return TAKEN[pid]
 
 
 def _fork():
@@ -212,6 +229,7 @@ def _fork():
         pid = os.fork()
         if pid:
             STARTED.add(pid)
+            TAKEN.pop(pid, None)
         return pid
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, held)
@@ -225,9 +243,8 @@ def _forked(work, line):
         return pid
     code = 1
     try:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        for number in (signal.SIGINT, signal.SIGHUP):       # given to the whole group: the script itself meets them,
-            signal.signal(number, signal.SIG_IGN)           # and its children end with their lines
+        for number in ENDS:     # what is given to the whole group the script itself meets, and its children end with
+            signal.signal(number, signal.SIG_IGN if number in TO_ALL else signal.SIG_DFL)               # their lines
         for ours in OURS:
             if ours is not line:
                 ours.close()
@@ -250,9 +267,9 @@ class Held:
         self.pid, self.guard, self.line = pid, guard, line
 
     def finish(self):
+        self.line.close()           # B-2: closed first, so that whoever ends the script here waits for no guard's bound
         if self.line in OURS:
             OURS.remove(self.line)
-        self.line.close()
         ended, guarded_by = taken(self.pid), taken(self.guard)
         code = os.waitstatus_to_exitcode(ended)
         if os.waitstatus_to_exitcode(guarded_by) == 3 and code == -signal.SIGKILL:
@@ -263,7 +280,7 @@ class Held:
 def _guard(process, seconds, armed):
     """The guard's whole life: it holds the process by its handle, and ends it at the bound if it has not ended."""
     os.setsid()
-    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for number in TO_ALL + (signal.SIGTERM,):
         signal.signal(number, signal.SIG_IGN)
     keep, at = sorted((process, armed)), 3
     for kept in keep + [os.sysconf("SC_OPEN_MAX")]:
@@ -698,7 +715,8 @@ class Child:
         self.line.close()
         if reap:
             taken(self.pid)
-            self.script.children.remove(self)
+            if self in self.script.children:
+                self.script.children.remove(self)
         else:
             os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOWAIT)
 
@@ -1030,8 +1048,15 @@ def bounds(script):
     asked = watches_most(script.bounds.watches, settings()["max_user_marks"])
     folders = [script.own.folder("watches", "%d" % number) for number in range(asked)]
     with Listening(script, folders, OPENING, [], may_be_refused=True) as listening:
-        say("(f) watches asked for by one listener: %d; held: %d; refused: %s. The bound itself is never reached here, "
-            "and NOT measured" % (len(folders), listening.begun["listening"], listening.begun.get("refused", "none")))
+        refusal = listening.begun.get("refused")
+        say("(f) watches asked for by one listener: %d; held: %d; refused: %s" % (
+            len(folders), listening.begun["listening"],
+            "none. The bound itself is never reached here, and NOT measured" if refusal is None else
+            "%s, and no more was asked for. What refused it - whether that was the bound of a user's watches is not "
+            "known - is NOT measured" % refusal))
+    if refusal is not None:     # B-3: what is left is what other listeners of the machine may need
+        raise Fault("a watch was refused (%s): no more is asked for, and what was not run yet is NOT measured" % (
+            refusal))
 
 
 def unseen(script):
@@ -1167,9 +1192,10 @@ def watches_most(asked, marks):
 
 
 def met():
-    """A-2: a hang-up, an interrupt and the asking to end, met alike: the script ends by its own road, which removes its
-    folder and says so; a second one cuts nothing of it short. One the person set aside (nohup) stays set aside. A
-    process of the script's own that would hear it here ends at once, and removes nothing."""
+    """A-2, B-2: a hang-up, an interrupt, the terminal's quit, the asking to end and every other signal that a program
+    can meet, met alike: the script ends by its own road, which removes its folder and says so; a second one cuts
+    nothing of it short. One the person set aside (nohup) stays set aside. A process of the script's own that would hear
+    it here ends at once, and removes nothing."""
     mine = os.getpid()
 
     def stop(number, _frame):
@@ -1197,31 +1223,34 @@ def main(words=None):
     if os.geteuid() != 0:
         print("the interface answers root alone: nothing is run", file=sys.stderr)
         return 2
-    met()
+    script, held = None, signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)     # none is heard before the folder's making
+    met()                                                                   # is on the road that removes it
     machine()
     settings_said()
     say("the measure asked: %s; the bounds: %s" % (chosen.measure, ", ".join(
         "--%s %s" % each for each in sorted(vars(chosen).items()) if each[0] != "measure")))
-    script, held = None, signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)     # none is heard between the folder's making
-    try:                                                                    # and the road that removes it
-        script = Script(chosen)
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
-        first(script)           # always, and alone the smallest: nothing else is run where it does not hold
-        for name, measure in MEASURES.items():
-            if chosen.measure in ("all", name):
-                measure(script)
-    except (Fault, Refused, OSError) as failed:
-        say("STOPPED: %s" % said_of(failed))
-        return 1
-    except SystemExit as ended:
-        say("STOPPED: by the signal %d" % (ended.code - 128))
-        raise
+    try:
+        try:
+            try:
+                script = Script(chosen)
+                signal.pthread_sigmask(signal.SIG_SETMASK, held)
+                first(script)           # always, and alone the smallest: nothing else is run where it does not hold
+                for name, measure in MEASURES.items():
+                    if chosen.measure in ("all", name):
+                        measure(script)
+                code = 0
+            except (Fault, Refused, OSError) as failed:
+                say("STOPPED: %s" % said_of(failed))
+                code = 1
+            finally:            # B-2: met() raises once at most, and sets every signal aside as it does: raised at
+                set_aside()     # any step up to here, it is met below; past here none is heard, nor cuts the end short
+        except SystemExit as ended:
+            say("STOPPED: by the signal %d" % (ended.code - 128))
+            raise
     finally:
-        with contextlib.suppress(SystemExit):       # met() raises once at most: from here on nothing cuts the end short
-            set_aside()
         if script is not None:
             script.close()
-    return 0
+    return code
 
 
 def said_of(failed):

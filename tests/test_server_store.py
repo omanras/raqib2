@@ -1215,6 +1215,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "statistics",   # ADR-0020 A-11: the database asked to read its statistics
           "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
 MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
+MODULE |= {"directory_record"}   # ADR-0024 F-4: the installation's record, read at the machine
 MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores", "directory_stores_marked", "move_directory",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
            "split_leftover_dropped", "stores_folder",

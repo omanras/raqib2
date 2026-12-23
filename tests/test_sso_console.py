@@ -440,7 +440,8 @@ def test_two_organisations_b_holds_nothing_of_a_and_a_s_silent_provider_delays_n
                                                                                             lifted, monkeypatch,
                                                                                             caplog):
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(sso, "CALL_SECONDS", fx.HUNG)   # S-1: A's call lasts until the test lets its provider go
+    monkeypatch.setattr(sso, "CALL_SECONDS", 600)   # ADR-0023 T-1: the calls' bound, and every wait for a place among
+    calls = fx.own_waits(monkeypatch, fx.OwnClock(), sso, output)   # them, are time of the test's own clock
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     pa, pb = stand.Provider(tmp_path / "a"), stand.Provider(tmp_path / "b")
@@ -457,17 +458,21 @@ def test_two_organisations_b_holds_nothing_of_a_and_a_s_silent_provider_delays_n
         sso_on(b_admin, clock, b_key, pb)
         person(s, got["tenant"])
         person(s, beta, provider_name="person@sign-in.example")
-        pa.release = fx.Gate()
+        pa.release = fx.Gate(times=3)
         pa.silent.add("/realm/token")
         a_road, a_query = started(application, "person@alpha-organisation")
-        waited = threading.Thread(target=back, args=(a_road, pa.give(a_query)), daemon=True)
-        waited.start()
-        fx.until(lambda: pa.count("/realm/token") == 1, "A's call to its silent provider")
-        _b, done = signed(application, pb, "person@beta-organisation")
-        assert done.status_code == 200 and waited.is_alive()   # A's provider holds nothing of B's: it is silent still
-        pa.release.set()
-        waited.join(fx.HUNG)
-        assert not waited.is_alive()
+        done = []
+
+        def beside():   # B's whole sign-in while A's call is held: it took no time of that clock
+            if pa.count("/realm/token") == 1 and not done:
+                done.append(signed(application, pb, "person@beta-organisation")[1])
+                assert calls.at == 0, calls.at
+            return done
+        kind, a_got = fx.at_its_bound(calls, 600, lambda: back(a_road, pa.give(a_query)), beside,
+                                      "A's call to its silent provider")
+        assert kind == "answer" and a_got.status_code == 403   # A's own, at its bound, its provider silent still
+        (done,) = done
+        assert done.status_code == 200
         b_pages = done.text + b_admin.get("/settings").text + b_admin.get("/record").text + b_admin.get(
             "/findings").text
         a_marks = [pa.issuer, "127.0.0.1:%d" % pa.port, "Alpha organisation"]

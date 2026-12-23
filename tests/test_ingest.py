@@ -636,12 +636,21 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     with open(os.path.join(ROOT, "raqib2", "server", "api.py"), encoding="ascii") as handle:
         tree = ast.parse(handle.read())
     methods = {n for n, v in vars(store.Store).items() if callable(v) and not n.startswith("_")}
+    alone = {n for n, v in vars(store.Stores).items() if callable(v) and not n.startswith("_")} - methods
+    ours = []   # ADR-0024 F-9 (T-6): the calls of what the installation's own class alone has
     found = []
     for function in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
         for node in ast.walk(function):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in methods:
                 found.append((function.name, ast.unparse(node.func.value), node.func.attr,
                               ast.unparse(node.args[0]) if node.args else None))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in alone and (
+                    ast.unparse(node.func.value) == "self.store"):
+                ours.append((function.name, node.func.attr))
+    assert set(ours) == {("stores_tick", m) for m in ("sweep", "removed_let_go", "recheck", "owed_write",
+                                                      "codes_stood")} | {   # E-1: the timer's look at open codes
+        ("passed_said", "customer"), ("passed_said", "finding"), ("passed_said", "finding_ended"),
+        ("unpassed_held", "installation_findings")}, ours
     assert found and {owner for _f, owner, _m, _a in found} == {"self.store"}
     for function, _owner, method, first in found:
         if method in store.INSTALLATION:

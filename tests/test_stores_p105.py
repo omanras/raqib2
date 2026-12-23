@@ -493,20 +493,22 @@ def test_the_main_file_is_known_as_removed_at_its_unlink_whatever_fails_after_it
 def test_the_whole_bound_cuts_every_read_not_begun_and_every_read_not_ended_and_says_each_never_left_out(monkeypatch):
     """K-8 q-1: none begun once the whole bound fell (CUT), none waited for past it (CUT_BEGUN, its own deadline
     shortened to it), a read whose own deadline fell first still LATE - every tenant given in the answer. ADR-0023 S-1:
-    on the test's own clock, moved by each read as it begins; none of them ends before the answer is given."""
+    on the test's own clock, moved by each read as it begins; none of them ends before the answer is given. T-1: each
+    is waited for still a second before its bound - the first's own, six; the second's, three left of the whole ten."""
     clock_ = fx.own_clock(monkeypatch)
     reads, release, begun = apart.Apart(), fx.Gate(), []
 
     def held(tenant):
         begun.append(tenant)
-        clock_.moved({"t1": 0.7, "t2": 0.4}[tenant])
+        bound, late = {"t1": (6, []), "t2": (3, ["t1"])}[tenant]
+        fx.past(clock_, bound, lambda: reads.running_late() == late)
         return release.wait() and tenant
     try:
-        got = reads.each("page", ["t1", "t2", "t3", "t4"], held, 0.6, at_once=1, whole=1.0)
+        got = reads.each("page", ["t1", "t2", "t3", "t4"], held, 6, at_once=1, whole=10)
         assert got == {"t1": (apart.LATE, None), "t2": (apart.CUT_BEGUN, None), "t3": (apart.CUT, None),
                        "t4": (apart.CUT, None)}
-        assert begun == ["t1", "t2"] and not release.is_set()   # answered while both ran: neither was waited for
-        assert reads.running_late() == ["t1", "t2"]
+        assert begun == ["t1", "t2"] and clock_.at == 11 and clock_.kept == [6, 3]
+        assert reads.running_late() == ["t1", "t2"]   # answered while both ran: neither was waited for
         assert reads.each("page", ["t5"], lambda t: t, 1, whole=1.0) == {"t5": (apart.DONE, "t5")}
     finally:
         release.set()
@@ -524,17 +526,20 @@ def test_the_master_page_and_the_report_give_the_whole_bound_and_say_each_custom
     s, op = got["store"], got["op"]
     try:
         alpha = s.tenant_named("Alpha organisation")
-        gate, came = fx.held_at(monkeypatch, "alarms", alpha, lambda: reads.moved(61))
+        gate, came = fx.held_at(monkeypatch, "alarms", alpha, lambda: fx.past(   # T-1: waited for until that bound,
+            reads, 60, lambda: apart.SHARED.running_late("page") == []))          # and its read not past it
         page = op.get("/provider")
-        assert page.status_code == 200 and came and not gate.is_set()   # its read was not waited for
+        assert page.status_code == 200 and came and not fx.ended_of(apart.SHARED, "page", alpha) and reads.kept == [60]
         assert escaped(words.customer_cut(60, True)) in page.text
         gate.set()
-        gate, came = fx.held_at(monkeypatch, "report_measure", alpha, lambda: reads.moved(61))
+        own = apart.Apart()
+        gate, came = fx.held_at(monkeypatch, "report_measure", alpha, lambda: fx.past(
+            reads, 60, lambda: own.running_late("report") == []))
         now = store.millis("2026-12-16T12:00:00.000Z")
         span = report.span_of("period", "2026-12-15", "2026-12-16", "UTC", 0, now)
-        made = report.provider_made(s, span, now, "op-one", AT, reads=apart.Apart())
+        made = report.provider_made(s, span, now, "op-one", AT, reads=own)
         rows = made["tables"][0]["rows"]
-        assert came and not gate.is_set()
+        assert came and not fx.ended_of(own, "report", alpha) and reads.kept == [60, 60]
         assert alpha not in made["read"] and words.customer_cut(60, True, "report") in [r[-1] for r in rows]
         gate.set()
     finally:

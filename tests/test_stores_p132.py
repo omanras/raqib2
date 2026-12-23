@@ -15,6 +15,7 @@ from test_stores_p103 import keys, own_record, said  # noqa: F401
 from test_stores_p103e import _destroy_setup, quiet
 from test_stores_p124 import DONE, acting
 
+SHOWN = "raqib2 server installation-record, at the machine, shows it"   # ADR-0024 F-4: these have no provider
 NOT_SO = ("is not written destroyed", "could not be written", "it is not in the installation's record")
 
 
@@ -76,7 +77,8 @@ def test_a_destroy_whose_row_s_commit_is_not_answered_is_said_as_not_known_and_a
         os.unlink(os.path.join(keys, key))   # as it says; and then nothing more is said of it
         third = said()
         assert removal.destroy(url, "alpha-organisation", True, third, keys=keys) == removal.REFUSED
-        assert len(third.lines) == 1 and key not in third.lines[0], third.lines
+        assert not any(key in line or "key folder" in line for line in third.lines), third.lines   # F-5: of the rest
+        #                                                                 it speaks still (tests/test_stores_p133.py)
     else:
         assert ended == removal.DONE and not os.path.exists(os.path.join(keys, key)), again.lines
 
@@ -117,7 +119,7 @@ def test_a_destroy_whose_closing_line_s_commit_is_not_answered_says_that_it_is_n
         assert lost
     last = out.lines[-1]
     assert "it is not known whether its closing line is in the installation's record" in last, last
-    assert "the provider's record on the console shows it" in last and not any(n in last for n in NOT_SO), last
+    assert SHOWN in last and not any(n in last for n in NOT_SO), last
     assert "its row's name, suffix and store" in last and "its key's file" in last
     assert any(" destroyed by " in w for w in installation_said(url)) is done
     assert state_of(url, a) == store.DESTROYED and not os.path.exists(os.path.join(keys, a + web.KEY_SUFFIX))
@@ -140,7 +142,7 @@ def test_the_closing_line_of_a_failed_destroy_and_of_a_detach_not_answered_is_sa
         assert removal.destroy(url, "alpha-organisation", True, out2, keys=keys, console_stopped=True) == removal.FAILED
     for lines, state in ((out.lines, "done"), (out2.lines, "failed")):
         (one,) = [line for line in lines if "it is not known whether its closing line '%s'" % state in line]
-        assert "the provider's record on the console shows it" in one and "Changed: " in one, one
+        assert SHOWN in one and "Changed: " in one, one
         assert not any(n in one for n in ("could not be written", "it is not in the installation's record")), one
     held = installation_said(url)
     assert any("detach done" in w for w in held) is done and any("destroy failed" in w for w in held) is done

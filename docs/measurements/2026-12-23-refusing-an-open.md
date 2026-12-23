@@ -6,7 +6,15 @@ Nothing of the product was changed and nothing of the product refuses anything (
 
 This paper is written from one run (Amendment A-6). What the script printed is kept beside it, as it was printed:
 `docs/measurements/2026-12-23-refusing-an-open.txt`. Every number here is in that file; where a line says "read by
-hand" it holds a word and no number. The first writing of this paper (P13.1) rested on two earlier runs, of the script
+hand" it holds a word and no number, and the file does not hold it.
+
+The script that printed it is the one P13.2's commit holds, unchanged between that run and that commit. P13.3 changed
+the script's ends and its words since (Amendment B) - more signals met as a hang-up is, two narrow moments of its end
+closed, and what it says and does where a watch is refused - and no measure: none was run again, and the kept run stands
+(B-4). The script of today would print the same lines of the same run, but that a watch refused, which this run did not
+meet, is said in other words and ends the run.
+
+The first writing of this paper (P13.1) rested on two earlier runs, of the script
 as it was then: their numbers, some of which ADR-0026's Amendment A quotes, stand in that task's commit and not here.
 
 ## The machine and the run
@@ -22,7 +30,8 @@ as it was then: their numbers, some of which ADR-0026's Amendment A quotes, stan
       python3 tests/measure_refusal.py all
 
   The bounds were the script's defaults, printed at the head of each: 20000 opens for each cost, five times each case,
-  20 seconds at most for a listening, one second for a listener stuck on purpose. Each ended 0.
+  20 seconds at most for a listening, one second for a listener stuck on purpose. Read by hand: each run ended as one
+  that was not stopped does (the script does not print how it ended, but where it was stopped).
 - The system's own settings of a listener, read and not measured (A-4): 16384 events for a queue, 128 listeners and
   68109 watches for a user.
 - The rails, as printed by the whole: 77 listenings, 65 ended by themselves and 12 by the guard (the cases meant to be
@@ -108,7 +117,9 @@ On opening alone, but for the filling of the queue, which was of the closing of 
   about it, 0 of 5. The one trace is the word that the queue overflowed, which names no file and no count. The queue
   read empty, the next opens were asked about again, 5 of 5.
 - Watches: 1000 folders asked for by one listener, 1000 held, none refused. The bound of the watches, and that of the
-  listeners, is read above and never reached: that would take what other listeners of the machine may need (A-4).
+  listeners, is read above and was not reached in this run: that would take what other listeners of the machine may need
+  (A-4). Where others hold nearly all of it a tenth asked for may reach it: a watch is then refused, and the script asks
+  for no more (B-3).
 
 ## (g) The event on reading, beside the one on opening
 
