@@ -708,6 +708,7 @@ class Console:
         if keys is not None:
             s.counting(base64.urlsafe_b64decode(key_in(keys, COUNTS_KEY)))
         self.unopened = False   # C-1: the server's key opens none of the keys the store holds (read at the start)
+        self.no_key, self.no_key_lock = False, threading.Lock()   # ADR-0024 D-4: said that it holds no key, once
         self.apart = apart.SHARED   # ADR-0023 decision 6: each customer read apart, by a deadline of its own
         self.cert, self.listen, self.bundles = cert, listen, bundles   # ADR-0007 decisions 4 and 5
         # A-1, A-7: the certificate it serves and the endpoint's bundle it holds, read once, at its start (and again
@@ -1397,7 +1398,8 @@ class Console:
         """The installation's first run (ADR-0003 decision 3), and ADR-0008's: the page takes any open one-time
         code - the installation's own, a customer's first administrator's (seven days, A-6), the provider's first
         operator's, a new operator's (A-2) - and makes the account it is for. It answers the same in every
-        installation, whether a code is open or not, and a code not good gets the one answer (A-6)."""
+        installation, whether a code is open or not, and a code not good gets the one answer (A-6). ADR-0024 D-1: a
+        making whose write was not answered is not that: it is said as not known, and that signing in shows it."""
         if request.method == "GET":
             return self.door(request, "first_run.html", "first-run")
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
@@ -1428,22 +1430,21 @@ class Console:
         salt = secrets.token_hex(SALT_BYTES)
         digest = password_digest(password, salt)
         try:
-            if kind == "first operator":
-                self.store.provider_take(digest_, admin, kdf(), salt, digest, at)
-                self.store.installation_record_add(words.operator_who(admin), words.record_first_operator(admin), at)
+            if kind == "first operator":   # D-1: each making, its code's closing and its line are one write
+                self.store.provider_take(digest_, admin, kdf(), salt, digest, at,
+                                         line=(words.operator_who(admin), words.record_first_operator(admin)))
                 signs = words.operator_who(admin)
             elif kind == "operator":
-                maker = self.store.operator_code_take(digest_, admin, kdf(), salt, digest, at)
-                self.store.installation_record_add(words.operator_who(admin), words.record_operator_made(admin, maker),
-                                                   at)
+                self.store.operator_code_take(digest_, admin, kdf(), salt, digest, at, line=(
+                    words.operator_who(admin), lambda maker: words.record_operator_made(admin, maker)))
                 signs = words.operator_who(admin)
             else:
                 made = self.store.first_run_take(store.digest_of(secret), admin, kdf(), salt, digest, at,
                                                  (admin, words.RECORD_FIRST_RUN), tenant=tenant)
                 signs = admin if self.plain() else "%s@%s" % (admin, made["suffix"])
-        except store.StoreError:
-            return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
-                             tone="alarm")
+        except store.StoreError as exc:
+            return self.door(request, "first_run.html", "first-run", 500 if exc.unsure else 403, tone="alarm",
+                             message=not_known(exc, words.FIRST_RUN_REFUSED, words.FIRST_RUN_NOT_KNOWN))
         self.store.attempt_passed(self.source(request), FIRST_RUN_ORGANISATION, admin)
         return self.door(request, "sign_in.html", "sign-in", message=words.first_run_done(signs))
 
@@ -1535,36 +1536,36 @@ class Console:
             self.end(earlier, at)
         pending = account["factor_key"] is not None or (on and not operator)   # A-2: never whole before the code
         secret, value = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(FORM_BYTES)
+        # ADR-0024 D-6: the answer is made before the write it answers, as C-2 rules
+        response = redirect("/sign-in/code" if pending else "/provider" if operator else "/fleet")
+        self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (
+            store.PROVIDER_SUFFIX if operator else tenant, secret))
+        self.end_cookie(request, response, FORM_COOKIE)
+        # D-6: the sign-in's line (once its code is given, where one is asked), and a break-glass sign-in's line and
+        # alarm while single sign-on is on (ADR-0022 decision 11), are of the session's own write
         if operator:
             try:   # ADR-0024 B-2: an operator's as an account's - the digest it checked read again in the write
                 self.store.operator_session_add(store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                                                written(t - SESSION_MOST), pending=pending, checked=account["digest"])
+                                                written(t - SESSION_MOST), pending=pending, checked=account["digest"],
+                                                line=None if pending else (words.operator_who(name),
+                                                                           words.RECORD_SIGNED_IN))
             except store.Unknown:   # removed (and made again), or its second factor turned on, since the check
                 return self.door(request, "sign_in_local.html", "sign-in-local", 403,
                                  message=words.SIGN_IN_REFUSED, tone="alarm", typed=typed)
-            if not pending:
-                self.store.installation_record_add(words.operator_who(name), words.RECORD_SIGNED_IN, at)
-            tenant = store.PROVIDER_SUFFIX
         else:
             try:   # ADR-0024 A-6, B-3: made only where the digest checked is still the one held, and its way of signing
-                seated = self.store.session_add(   # in still allowed to it, read under the lock
+                self.store.session_add(   # in still allowed to it, read under the lock
                     tenant, store.digest_of(secret), name, value, at, written(t - SESSION_IDLE),
-                    written(t - SESSION_MOST), pending=pending, checked=account["digest"])
+                    written(t - SESSION_MOST), pending=pending, checked=account["digest"],
+                    line=None if pending else (name, words.RECORD_SIGNED_IN), glass=words.sso_local_alarm(name))
             except store.Unknown:   # the password changed, or the account removed (and made again), since the check:
                 return self.door(request, "sign_in_local.html", "sign-in-local", 403,   # the one answer; nothing
                                  message=words.SIGN_IN_REFUSED, tone="alarm", typed=typed)   # passed, nothing said
-            if seated["sso"]:   # decision 11: a break-glass sign-in while it is on, as the making read it - a line and
-                #                 an alarm (A-6: once it is seated)
-                said = words.sso_local_alarm(name)
-                self.store.record_add(tenant, name, said, at)
-                self.store.console_finding(tenant, said, at, kind=store.SSO_LOCAL)
-            if not pending:
-                self.store.record_add(tenant, name, words.RECORD_SIGNED_IN, at)
-        self.store.attempt_passed(self.source(request), side, name)   # A-6: passed once its session is made
-        self.continue_passed(request)
-        response = redirect("/sign-in/code" if pending else "/provider" if operator else "/fleet")
-        self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (tenant, secret))
-        self.end_cookie(request, response, FORM_COOKIE)
+        try:   # A-6: passed once its session is made; D-6: a count that cannot be passed refuses nothing, and is said
+            self.store.attempt_passed(self.source(request), side, name)
+            self.continue_passed(request)
+        except Exception as exc:
+            LOG.error(words.LOG_SIGN_IN_COUNTS_NOT_PASSED, type(exc).__name__)
         return response
 
     DAY = 24 * 3600   # ADR-0022 decision 4: the provider's discovery fetched again once a day
@@ -1795,12 +1796,21 @@ class Console:
         except sso.Refused as exc:
             return self.oidc_refuse(request, tenant, exc.kind)
         if pending["purpose"] == "fresh":
-            return self.oidc_fresh(request, tenant, setting, pending, claims, at)
+            try:
+                return self.oidc_fresh(request, tenant, setting, pending, claims, at)
+            except store.Unknown:   # what it rests on no longer stands: the road's one answer
+                raise
+            except store.StoreError as exc:   # ADR-0024 D-8: said as the store's failure, in the journal by its kind
+                LOG.error(words.LOG_FRESH_FAILED, type(exc).__name__)
+                return self.oidc_refused(request, not_known(exc, words.SSO_STORE_FAILED, words.SSO_STORE_NOT_KNOWN),
+                                         503)
         return self.oidc_signed(request, tenant, setting, claims, at, pending)
 
     def oidc_fresh(self, request, tenant, setting, pending, claims, at):
         """Decision 15: a fresh sign-in - its token of the session's own subject, and an auth_time no earlier than
-        the start, less the skew - marks the session for its act, five minutes, once; else the act is refused."""
+        the start, less the skew - marks the session for its act, five minutes, once; else the act is refused. ADR-0024
+        D-8: a store that fails on this road is raised to oidc_returned, which says it as that; "no role" is said, and
+        chained, of claims that give none and of the break-glass rule alone."""
         session = self.store.session(tenant, pending["session"])
         way = self.store.account_way(tenant, session["account"]) if session is not None else None
         if way is None or way["way"] != "provider" or (way["iss"], way["sub"]) != (claims["iss"], claims["sub"]):
@@ -1821,14 +1831,17 @@ class Console:
                     subject=(claims["iss"], claims["sub"]))
             except store.Unknown:
                 return self.oidc_refused(request)
-            except store.StoreError:
+            except store.BreakGlass:   # ADR-0022 decision 11, as on the sign-in's road
                 return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
         self.store.sso_fresh_add(tenant, pending["session"], pending["act"], at,
                                  (session["account"], words.record_fresh(pending["act"])))
-        source = self.source(request)   # A-6: what its start and its return counted, passed
-        self.store.attempt_passed(source, pending["counted_org"], pending["counted_name"])
-        self.store.attempt_passed(source, tenant, pending["returned"])
-        self.continue_passed(request)
+        try:   # A-6: what its start and its return counted, passed; D-8: the mark is made, and a count that fails
+            source = self.source(request)   # refuses nothing of it
+            self.store.attempt_passed(source, pending["counted_org"], pending["counted_name"])
+            self.store.attempt_passed(source, tenant, pending["returned"])
+            self.continue_passed(request)
+        except Exception as exc:
+            LOG.error(words.LOG_COUNTS_NOT_PASSED, type(exc).__name__)
         response = self.door(request, "sign_in_back.html", "sign-in-back", message=words.SSO_FRESH_DONE,
                              next=FRESH_ACTS[pending["act"]])
         self.binding_end(response)
@@ -1905,6 +1918,10 @@ class Console:
             return self.oidc_refuse(request, tenant, "bound at once", detail=name, alarm=words.sso_bound_at_once(name))
         except store.BreakGlass:   # ADR-0022 decision 11: a role that would leave no break-glass administrator
             return self.oidc_refuse(request, tenant, "no role", said=words.SSO_NO_ROLE)
+        except store.StoreError as exc:   # the road's one answer (oidc_back); D-5: a commit not answered is said in the
+            if exc.unsure:                # journal by its kind - the binding, the line and a session may stand
+                LOG.error(words.LOG_SIGN_IN_NOT_KNOWN, type(exc).__name__)
+            raise
         # C-2: neither step below can fail the sign-in, whose session is made and whose account is bound: one that
         # fails is a line of the journal by the kind of its failure, naming no customer
         try:   # a strict cookie may not be sent on this navigation: where it is, its session is ended - unless it is
@@ -1969,29 +1986,31 @@ class Console:
         if not taken and not self.code_judged(seat, me):   # B-2, C-4: its account, or its operator, removed since
             return self.pending_ended(request)
         if not taken:
-            if seat.operator is not None:
+            judged = self.code_by_key(field(form, "code", 64))   # D-4: no line of a wrong code for one not judged
+            if judged and seat.operator is not None:
                 self.store.installation_record_add(seat.account, words.RECORD_CODE_WRONG, at)
-            else:
+            elif judged:
                 self.store.record_add(seat.tenant, seat.account, words.RECORD_CODE_WRONG, at)
             said = words.FACTOR_NO_KEY if self.sealer is None else words.FACTOR_CODE_REFUSED
             return self.door(request, "sign_in_code.html", "sign-in-code", 403, message=said, tone="alarm")
         secret = secrets.token_urlsafe(SESSION_BYTES)
-        try:   # ADR-0024 B-2, B-3: whole only where it still stands and its way is still allowed, read in the write
-            if seat.operator is not None:
-                self.store.operator_session_used(seat.digest, at, confirm=True, anew=store.digest_of(secret))
-            else:
-                self.store.session_used(seat.tenant, seat.digest, at, confirm=True, anew=store.digest_of(secret))
-        except store.Unknown:
-            return self.pending_ended(request)
-        self.store.attempt_passed(self.source(request), side, name)   # A-6: passed once its session is made
-        if seat.operator is not None:
-            self.store.installation_record_add(seat.account, words.RECORD_SIGNED_IN, at)
-        else:
-            self.store.record_add(seat.tenant, seat.account, words.RECORD_SIGNED_IN, at)
         response = redirect("/provider" if seat.operator is not None else "/fleet")
         self.set_cookie(request, response, SESSION_COOKIE, "%s.%s" % (
             store.PROVIDER_SUFFIX if seat.operator is not None else seat.tenant, secret))
         self.end_cookie(request, response, FORM_COOKIE)
+        line = (seat.account, words.RECORD_SIGNED_IN)   # D-6: of the write that makes the session whole
+        try:   # ADR-0024 B-2, B-3: whole only where it still stands and its way is still allowed, read in the write
+            if seat.operator is not None:
+                self.store.operator_session_used(seat.digest, at, confirm=True, anew=store.digest_of(secret), line=line)
+            else:
+                self.store.session_used(seat.tenant, seat.digest, at, confirm=True, anew=store.digest_of(secret),
+                                        line=line)
+        except store.Unknown:
+            return self.pending_ended(request)
+        try:   # A-6: passed once its session is made; D-6: a count that cannot be passed refuses nothing, and is said
+            self.store.attempt_passed(self.source(request), side, name)
+        except Exception as exc:
+            LOG.error(words.LOG_SIGN_IN_COUNTS_NOT_PASSED, type(exc).__name__)
         return response
 
     def sign_out(self, request, form):
@@ -2060,7 +2079,11 @@ class Console:
 
     def code_taken(self, seat, me, code):
         """A code of the seat's key (unsealed, A-5) within WINDOW steps of now and after the last taken, or a spare
-        code, once: compared in constant time, taken by the store in one write."""
+        code, once: compared in constant time, taken by the store in one write. ADR-0024 D-4: a console that holds no
+        key judges none but a spare code, and says so in the journal once."""
+        if not self.code_by_key(code):
+            self.no_key_said()
+            return False
         code = code.strip().replace(" ", "").lower()
         if CODE.match(code):
             key = self.unseal(seat, me["factor_key"])
@@ -2073,6 +2096,19 @@ class Console:
         if SPARE.match(code):
             return self.use_factor(seat, spare=store.digest_of(code))
         return False
+
+    def code_by_key(self, code):
+        """ADR-0024 D-4: whether this console can judge that code: it holds the server's key that opens the second
+        factors' own, or the code is of a spare code's form, which needs none (its digest is the store's)."""
+        return self.sealer is not None or SPARE.match(code.strip().replace(" ", "").lower()) is not None
+
+    def no_key_said(self):
+        """ADR-0024 D-4: that this console holds no key for the second factor, said in the journal once for its life -
+        at the first code it could not judge - naming no one."""
+        with self.no_key_lock:
+            said, self.no_key = self.no_key, True
+        if not said:
+            LOG.error(words.LOG_NO_FACTOR_KEY)
 
     def code_judged(self, seat, me):
         """ADR-0024 C-4: whether a code that was not taken was judged by the seat's own second factor - me, its row as
@@ -2141,14 +2177,15 @@ class Console:
                     if step is None:
                         raise store.StoreError("not confirmed")
                     digests = [store.digest_of(c) for c in spare]
-                    if seat.operator is not None:
-                        self.store.operator_factor_confirm(seat.operator, step, digests, at)
-                        self.store.installation_record_add(seat.account, words.RECORD_FACTOR_ON, at)
+                    if seat.operator is not None:   # ADR-0024 D-9: its line in the same write, as an account's is
+                        self.store.operator_factor_confirm(seat.operator, step, digests, at,
+                                                           (seat.account, words.RECORD_FACTOR_ON))
                     else:
                         self.store.factor_confirm(seat.tenant, seat.account, step, digests, at,
                                                   (seat.account, words.RECORD_FACTOR_ON))
                 except store.StoreError as exc:
-                    message, tone, status, spare = not_known(exc, words.FACTOR_NOT_CONFIRMED), "alarm", 400, None
+                    message = not_known(exc, words.FACTOR_NOT_CONFIRMED, words.FACTOR_CONFIRM_NOT_KNOWN)   # D-9
+                    tone, status, spare = "alarm", 400, None
                 else:
                     message = words.FACTOR_CONFIRMED
             me = self.own(seat)
@@ -4625,8 +4662,10 @@ class Console:
                             confirm = getattr(exc, "confirm", None)
                         except OSError as exc:
                             message, tone, status = words.installation_fault(type(exc).__name__), "alarm", 500
-                        except store.StoreError as exc:   # done, and its line in the record not written: said as such
-                            message, tone, status = not_known(exc, words.INSTALLATION_UNRECORDED), "alarm", 500
+                        except store.StoreError as exc:   # each act but the restart is done first and its line written
+                            # after: that line was not written, or (ADR-0024 D-2) is not known to be - said as which
+                            message, tone, status = not_known(exc, words.INSTALLATION_UNRECORDED,
+                                                              words.INSTALLATION_LINE_NOT_KNOWN), "alarm", 500
         return self.page("installation.html", seat, "installation", status, message=message, tone=tone,
                          confirm=confirm, **self.installation_shown(whose, may, memo))
 
@@ -5304,10 +5343,11 @@ def span_of(params, offered, days):
     return written(seconds(until) - hours * 3600), until, hours, None
 
 
-def not_known(exc, said):
+def not_known(exc, said, unknown=words.STORE_ACT_NOT_KNOWN):
     """ADR-0024 C-5: the words of an act the store refused (said, which say that nothing was changed) - or, where the
-    store failed at the commit itself (exc.unsure), the words that it is not known whether the act was done."""
-    return words.STORE_ACT_NOT_KNOWN if exc.unsure else said
+    store failed at the commit itself (exc.unsure), the words that it is not known whether the act was done (unknown:
+    Amendment D's own, where the page's are other than most pages')."""
+    return unknown if exc.unsure else said
 
 
 def span_typed(params, hours, problem):

@@ -487,7 +487,13 @@ def test_a_page_whose_act_s_commit_is_lost_does_not_say_that_nothing_was_changed
 
 def test_no_page_answers_a_store_s_failure_with_words_that_nothing_was_changed_unjudged():
     """C-5, walked: where web.py answers any error of the store's in words that say nothing was changed, the words go
-    through not_known(), which says so only where it is known."""
+    through not_known(), which says so only where it is known.
+    What this walk cannot see (ADR-0024 D-11): words made by a function of words.py (it reads the constants alone);
+    words that say it in none of the phrases it looks for (the first run's "not the one-time code of this
+    installation"); words given outside the handler of the failure, or that a handler of another kind gives; whether
+    the words of not_known()'s third argument are true of their page; and every file but web.py - the store's own
+    words, removal.py's lines, the commands'. Those of Amendment D are held each by a test of its own
+    (tests/test_accounts_p124.py, tests/test_stores_p124.py)."""
     with open(os.path.join(ROOT, "raqib2", "server", "web.py"), encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     wide = ("StoreError", "Conflict")

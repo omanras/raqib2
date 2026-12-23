@@ -217,6 +217,10 @@ def _row(s, suffix, states):
     return row
 
 
+ROW_NOT_KNOWN = ("it is not known whether its row was %s: raqib2 server stores says whether the customer is detached "
+                 "now, and since when")   # ADR-0024 D-3: where the commit of the row's write was not answered
+
+
 class Lines:
     """F-4: an act's lines - "begun" in both records before anything changes, then a closing line in both (after a
     destroy, in the installation's alone). H-3 (S-5): begun once its begun lines are asked for - an act that fails
@@ -329,9 +333,12 @@ def detach(url, suffix, say=print, keys=None):
                          for role in ("auditor", "administrator")}
                 if s.operator_leave(bound["digest"], web.now(), words.operator_who(bound["operator"]), whats):
                     left += 1
-        except store.StoreError as exc:
+        except store.StoreError as exc:   # ADR-0024 D-3: a commit not answered is never said as nothing changed
             said = "at %s (%s); changed: %s" % (step, exc, (
-                "its row detached; %d operators entered in it left, any other still entered" % left) if detached else
+                "its row detached; %d operators entered in it left%s, any other still entered" % (left, (
+                    "; it is not known whether one more left (the line of its leaving, in the customer's record or "
+                    "owed to it, says so)") if exc.unsure else "")) if detached else
+                ROW_NOT_KNOWN % "detached" + "; no operator entered in it left by this run" if exc.unsure else
                 "nothing - its row is as it was")
             lines.closing("failed", said, said)
             say("%s: FAILED %s" % (me, said))
@@ -401,8 +408,10 @@ def attach(url, suffix, say=print, keys=None):
             if not s.attach(tenant):
                 raise store.StoreError("its state changed while the act ran")
         except store.StoreError as exc:
-            lines.closing("failed", "at its directory's row (%s); nothing else was changed" % exc, "nothing")
-            say("%s: FAILED at its directory's row (%s); its row is as it was" % (me, exc))
+            known = ROW_NOT_KNOWN % "written as served again" if exc.unsure else None   # ADR-0024 D-3
+            lines.closing("failed", "at its directory's row (%s); %s" % (exc, known or "nothing else was changed"),
+                          known or "nothing")
+            say("%s: FAILED at its directory's row (%s); %s" % (me, exc, known or "its row is as it was"))
             return FAILED
         if not lines.closing("done", "served again", "its row served again"):
             return FAILED
@@ -968,20 +977,25 @@ def _store_file_removed(where, tenant, removed, left):
 
 def _told_real(main, absent=False):
     """O-2, P-2: what lies at a store's path told a real file by the system's own word of it, a link never followed;
-    StoreError, named, where it is anything else or not there. absent (Q-2): nothing there is left to what would open
-    it, which makes no file and says so in its own words."""
+    StoreError, named, where it is anything else or not there - or (R-1) where the look itself failed otherwise, which
+    says nothing of what is there. absent (Q-2): nothing there is left to what would open it, which makes no file and
+    says so in its own words."""
     try:
         st = os.lstat(main)
     except FileNotFoundError:
         if absent:
             return
         raise store.StoreError("its store's file was not there when it was to be removed") from None
+    except OSError as exc:
+        raise store.StoreError(NOT_LOOKED % type(exc).__name__) from None
     if not stat.S_ISREG(st.st_mode):
         raise store.StoreError("what lies at its store's path is not a real file (%s): not removed, never "
                                "followed" % ("a link" if stat.S_ISLNK(st.st_mode) else "a folder" if
                                              stat.S_ISDIR(st.st_mode) else "neither a file nor a folder"))
 
 
+NOT_LOOKED = ("what lies at its store's path could not be looked at (%s): it is not known whether a store is there - "
+              "not opened, not removed")   # R-1
 BARE_SAID = STORE_FILE_SAID + ", which held no table"   # M-1: said at the unlink of a file at its store's path
 
 
@@ -1010,8 +1024,12 @@ def _store_gone_main(where, tenant, removed):
     a file of no table that cannot be removed - fails the run here, before its row, named (StoreError): no run ends
     done with a file at its store's path."""
     main = os.path.abspath(store._url(where).database)
-    if not os.path.lexists(main):
+    try:   # R-1: a look that fails otherwise than "not there" is never read as nothing there
+        os.lstat(main)
+    except FileNotFoundError:
         return False
+    except OSError as exc:
+        raise store.StoreError(NOT_LOOKED % type(exc).__name__) from None
     if os.path.islink(main) or not os.path.isfile(main):
         raise store.StoreError("%s is at its store's path and is not a file the product wrote: not removed" % main)
     try:

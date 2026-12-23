@@ -511,6 +511,30 @@ to look, never that nothing was changed (C-5); a write refused before its commit
 sign-in refused writes on no account but the person's own, and on that only after its tie is read: claims that give no
 role end that person's own sessions (C-6).
 
+Where a write's answer is lost or a later write fails (ADR-0024 Amendment D, P12.4). By a password as through the
+provider, the sign-in's line, and a break-glass sign-in's line and alarm, are written in the session's own write -
+with a second factor, the line in the write that makes the session whole once its code is given - so that no session
+stands without its line and no alarm is lost by a later write; a count that cannot be passed after it refuses nothing,
+and is said in the journal (D-6). The alarm of an administrator's first binding is raised too where the claims of that
+same sign-in make the account an administrator (D-7). Where the one write of a sign-in through the provider is not
+answered, the person is refused in the one words and the journal says so by the kind of the failure, naming no
+customer: an account bound, its alarm and a line of a sign-in for which the browser was given no session may then
+stand, and the next sign-in finds it (D-5). On a fresh sign-in's road a store that fails is said as the store's
+failure, or as not known where the commit was not answered, and in the journal by its kind - never as "no role", which
+is said, and chained, of claims that give none and of the break-glass rule alone (D-8). The first administrator's
+making and the closing of its one-time code go together, though they are of two stores: where the making is not
+answered the page says that it is not known and that signing in shows it, and wherever the customer's store is found
+to hold an account the code is closed; a code left open because the store could not be read then is closed when it is
+given again. An operator's making, its code's closing and its line are one write (D-1). An act of the Installation
+page is done before its line is written: where that line's write is not known to be taken, the page says that the act
+may have been done, that it shows what is in force now, and that the record may hold no line of it (D-2). At the
+machine, a detach or an attach whose row's write was not answered says, in both records and on the terminal, that it
+is not known whether the row changed; `raqib2 server stores` shows it (D-3). A console that holds no key for the
+second factor judges no code but a spare one, which needs none: no line of a wrong code is written for the others, and
+the journal says it once for the life of the console (D-4). A second factor whose confirming was not answered may be
+on, its spare codes not shown: it is turned off and on again, or an administrator resets it (D-9). Left as it is: a
+code refused once to its rightful person where the second factor changed between its judging and its taking (D-10).
+
 Not built, named for the commander (ADR-0024 decision 9): an administrator that sets another account's password (the
 way is to remove the account and make it again, each recorded); a password that must be changed at the first sign-in
 (it needs a column); a history of old passwords; an account switched off and kept (it needs a column). Not measured:
@@ -1204,13 +1228,15 @@ asks for a key folder that ties.
   link, a folder or anything else there is refused before anything is begun, named and never followed; at the act it
   is told so again before anything opens it (P-2) - each thing of the run that opens it has a look of its own, the
   reading of what it holds, its lock's first try, the run's begun line in its own record and the reading of its
-  accounts' names too (Q-2) - and at the removal itself only a real file is unlinked and said
-  as its store's file, so no destroy says a store's file was removed where what it removed was a link.
-  The file is looked at twice, at the run's first check and at the act,
-  and nothing holds it between: two acts at once on one customer at the machine are the administrator's to keep
-  (K-7, N-10). The side files found in its folder are removed and said, and so is a folder of the policy's judging
-  left there (L-1, M-12); one of these that cannot be removed fails the run before its row, named. The customer's
-  folder is then left as it is, and said so (it may be a mount point), or said as not there where it is not. In
+  accounts' names too (Q-2) - and at the removal itself only a real file is unlinked and said as its store's file, so
+  no destroy says a store's file was removed where what it removed was a link; nothing holds the file between a look
+  and what follows it, so two acts at once on one customer at the machine are the administrator's to keep (K-7, N-10);
+  and a look that fails otherwise than "not there" - a folder no longer entered, a part of the path that is no folder
+  - is a refusal of the run in words, never read as nothing there: nothing is removed, and where the run's begun line
+  was written its closing line is (R-1). The side files found in its folder are removed and said, and so is a folder
+  of the policy's judging left there (L-1, M-12); one of these that cannot be removed fails the run before its row,
+  named. The customer's folder is then left as it is, and said so (it may be a mount point), or said as not there
+  where it is not. In
   every run each thing is said as removed only where this run removed it, at its own removal - the store's main
   file as soon as it is unlinked, a side file that could not be unlinked named apart.
   Under `--store-gone` a side file found in its folder (a journal, a WAL) is removed as the store's own, said at its

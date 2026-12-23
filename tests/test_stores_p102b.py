@@ -37,12 +37,14 @@ def let_go(own):
 
 # --- C-1: the provider's report through its own page, one customer not served, one busy, one slow ------------------
 
+@pytest.mark.parametrize("slow_name", ["Slow organisation", "A slow organisation"], ids=["named last", "named first"])
 def test_the_report_s_page_writes_its_day_line_only_where_read_and_no_customer_withholds_it(
-        url, clock, capsys, monkeypatch):
+        url, clock, capsys, monkeypatch, slow_name):
     """ADR-0023 Q-1: the reads' deadline is of the test's own clock, which stands still but where the slow customer's
     read moves it - once every other customer's read has ended - and that read ends when the test opens its gate:
     whatever the machine's load, the others are in time and the slow one late. The page answers while it still runs:
-    never waited for."""
+    never waited for. R-2: the directory gives the customers by name, and the test does not rest on it: a read is told
+    as ended only where it was seen begun, and the slow customer is read last, and first."""
     from test_server_provider import provider_installation
     monkeypatch.setattr(apart, "REPORT_SECONDS", 3)   # of the test's clock
     p = provider_installation(url, clock, capsys)
@@ -50,16 +52,18 @@ def test_the_report_s_page_writes_its_day_line_only_where_read_and_no_customer_w
     gate, waited, real = threading.Event(), [], store.Store.report_measure
     try:
         alpha = s.tenant_named("Alpha organisation")
-        down, busy, slow = (tenant_of(s, n) for n in ("Down organisation", "Busy organisation", "Slow organisation"))
+        down, busy, slow = (tenant_of(s, n) for n in ("Down organisation", "Busy organisation", slow_name))
         others = [t for t in s.provider_tenants() if t != slow]
         s._not_serve(down, "older")
         own, reads = held_busy(s, busy), fx.own_clock(monkeypatch)
+        begun = fx.begun_of(monkeypatch, apart.SHARED)
 
         def measure(self, tenant, *args, **kwargs):
             if tenant == slow and not waited:
                 waited.append(True)
-                for n, t in enumerate(others, 1):   # each one's read ended, the last with the clock's moving
-                    fx.until(lambda t=t: fx.ended_of(apart.SHARED, "report", t), "the end of another customer's read")
+                for t in others:   # each one's read begun and ended, then the clock moved
+                    fx.until(lambda t=t: ("report", t) in begun and fx.ended_of(apart.SHARED, "report", t),
+                             "the end of another customer's read")
                 reads.moved(3.5)
                 assert gate.wait(fx.HUNG)
             return real(self, tenant, *args, **kwargs)

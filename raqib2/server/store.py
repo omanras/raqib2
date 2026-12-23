@@ -3561,9 +3561,10 @@ class Store:
             c.execute(insert(PROVIDER).values(one=1, digest=code, made=at, used=None))
 
     @_written
-    def provider_take(self, code, name, kdf, salt, digest, at):
+    def provider_take(self, code, name, kdf, salt, digest, at, line=None):
         """Decision 3, once: where the provider's code is not taken and its digest is code, make the first operator
-        and void the code. Any other case is one refusal, which says nothing of why."""
+        and void the code - and (ADR-0024 D-1) add line, (who, what), to the installation's record: one write. Any other
+        case is one refusal, which says nothing of why."""
         _hex(code, "code"), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
         refused = StoreError("no first run is open with that code; nothing was changed")
         with self._write() as c:
@@ -3573,6 +3574,8 @@ class Store:
                 raise refused
             c.execute(update(PROVIDER).values(used=at))
             self._operator_put(c, name, kdf, salt, digest, at, name)
+            if line is not None:
+                self._installation_entry(c, *_entry(line), at)
 
     @staticmethod
     def _operator_put(c, name, kdf, salt, digest, at, maker):
@@ -3611,12 +3614,14 @@ class Store:
                     for r in rows]
 
     @_written
-    def operator_session_add(self, digest, operator, form, at, used_since, made_since, pending=False, checked=None):
+    def operator_session_add(self, digest, operator, form, at, used_since, made_since, pending=False, checked=None,
+                             line=None):
         """An operator's session, as session_add makes an account's (ADR-0003 B-10), bound to no customer. The
         sweep and the cap end sessions bound to no customer alone (A-1): an entered one ends by its leaving. ADR-0024
         B-2, B-3: checked, the digest its sign-in's password was checked against, is read again here, in the session's
         own write: an operator removed, or removed and its name made again, or whose second factor was turned on since
-        (its session would be whole without its code) - Unknown, and nothing is written."""
+        (its session would be whole without its code) - Unknown, and nothing is written. D-6: line, the sign-in's entry
+        of the installation's record, is of this same write."""
         _hex(digest, "digest"), _text(operator, NAME, "operator"), _text(form, WORD, "form"), _time(at, "at")
         _time(used_since, "used_since"), _time(made_since, "made_since")
         if checked is not None:
@@ -3641,6 +3646,8 @@ class Store:
                 OPERATOR_SESSIONS.c.made.desc(), OPERATOR_SESSIONS.c.digest)).scalars())
             for old in kept[SESSIONS_MOST:]:
                 c.execute(delete(OPERATOR_SESSIONS).where(OPERATOR_SESSIONS.c.digest == old, free))
+            if line is not None:
+                self._installation_entry(c, *_entry(line), at)
 
     @_guarded
     def operator_session(self, digest):
@@ -3660,10 +3667,13 @@ class Store:
         return out
 
     @_written
-    def operator_session_used(self, digest, at, confirm=False, anew=None):
+    def operator_session_used(self, digest, at, confirm=False, anew=None, line=None):
         """Mark the operator's session used at at. confirm: its code was given - it is pending no more, and it is
-        named anew by the digest anew (A-3), only where it was pending."""
+        named anew by the digest anew (A-3), only where it was pending. ADR-0024 D-6: line, the entry of the sign-in its
+        code ends, is of this same write."""
         _hex(digest, "digest"), _time(at, "at")
+        if line is not None and not confirm:
+            raise StoreError("line: a sign-in's, of the write that makes its session whole")
         where = [OPERATOR_SESSIONS.c.digest == digest]
         values = {"used": at}
         if confirm:
@@ -3674,6 +3684,8 @@ class Store:
             done = c.execute(update(OPERATOR_SESSIONS).where(*where).values(**values))
             if done.rowcount != 1:
                 raise Unknown("no such session")
+            if line is not None:
+                self._installation_entry(c, *_entry(line), at)
 
     @_written
     def operator_session_end(self, digest):
@@ -3867,9 +3879,10 @@ class Store:
                 ).first() is not None
 
     @_written
-    def operator_code_take(self, code, name, kdf, salt, digest, at):
-        """A-2, once: the operator a code makes, of the name and the password its taker chose; the code void.
-        Returns the name of the operator who made the code. Any other case is one refusal."""
+    def operator_code_take(self, code, name, kdf, salt, digest, at, line=None):
+        """A-2, once: the operator a code makes, of the name and the password its taker chose; the code void - and
+        (ADR-0024 D-1) line, (who, what(the name of the operator who made the code)), in the installation's record: one
+        write. Returns the name of the operator who made the code. Any other case is one refusal."""
         _hex(code, "code"), _text(name, NAME, "name"), _secret(kdf, salt, digest), _time(at, "at")
         with self._write() as c:
             self._lock_installation(c)
@@ -3879,6 +3892,8 @@ class Store:
                 raise StoreError("no first run is open with that code; nothing was changed")
             self._operator_put(c, name, kdf, salt, digest, at, row.maker)
             c.execute(update(OPERATOR_CODES).where(OPERATOR_CODES.c.digest == code).values(used=at, taker=name))
+            if line is not None:
+                self._installation_entry(c, *_entry((line[0], line[1](row.maker))), at)
         return row.maker
 
     @_guarded
@@ -4022,13 +4037,16 @@ class Store:
             _factor_begin(c, OPERATORS, OPERATORS.c.key == name_key(name), key, at)
 
     @_written
-    def operator_factor_confirm(self, name, step, spare, at):
+    def operator_factor_confirm(self, name, step, spare, at, entry=None):
         """Decision 6: the waiting key confirmed by a code of step, within ten minutes of its making (A-5): it
-        counts from now, with the spare codes' digests."""
+        counts from now, with the spare codes' digests - and (ADR-0024 D-9) entry in the installation's record, in the
+        same write."""
         _text(name, NAME, "name")
         with self._write() as c:
             self._lock_installation(c)
             _factor_confirm(c, OPERATORS, OPERATORS.c.key == name_key(name), step, spare, at)
+            if entry is not None:
+                self._installation_entry(c, *_entry(entry), at)
 
     @_written
     def operator_factor_use(self, name, step=None, spare=None):
@@ -7847,7 +7865,7 @@ class Store:
 
     @_written
     def session_add(self, tenant, digest, account, form, at, used_since, made_since, pending=False, checked=None,
-                    subject=None, bind=None, role=None, line=None):
+                    subject=None, bind=None, role=None, line=None, glass=None):
         """A session of the tenant's account, named by the digest of its cookie's value (never the value), with
         the value every request of it that changes anything carries (form); made and used at the time given. In
         the same step the account's ended sessions - used before used_since or made before made_since - are swept,
@@ -7863,9 +7881,11 @@ class Store:
         it does not; then the tie made now, NotBound where it is bound already or the subject is another's. role, (the
         role of its claims, (who, what(the role before))): its role set with that entry where it changes, BreakGlass
         as ADR-0022 decision 11 rules. Amendment C-2: the alarm of a first binding of an account that was an
-        administrator's, and line, the entry of the sign-in itself, are of this same write, so that a sign-in stands
-        whole or is not there. Returns, with checked or subject, {sso: whether single sign-on is on, role: the
-        account's role before}."""
+        administrator's - D-7: or is one now, by the role of that same write - and line, the entry of the sign-in
+        itself, are of this same write, so that a sign-in stands whole or is not there; D-6: by a password too, and
+        glass, the words of a break-glass sign-in, are its entry and its alarm (SSO_LOCAL), written here where this
+        write reads single sign-on as on. Returns, with checked or subject, {sso: whether single sign-on is on, role:
+        the account's role before}."""
         _tenant(tenant), _hex(digest, "digest"), _text(account, NAME, "account"), _text(form, WORD, "form")
         _time(at, "at"), _time(used_since, "used_since"), _time(made_since, "made_since")
         if checked is not None:
@@ -7873,8 +7893,14 @@ class Store:
         if subject is not None:
             iss, sub = subject
             _text(iss, REASON, "iss"), _text(sub, SUB_MOST, "sub")
-        elif bind is not None or role is not None or line is not None:
-            raise StoreError("bind, role, line: a sign-in's through the provider, of its subject alone")
+        elif bind is not None or role is not None:
+            raise StoreError("bind, role: a sign-in's through the provider, of its subject alone")
+        if line is not None and checked is None and subject is None:
+            raise StoreError("line: a sign-in's, of what it checked")
+        if glass is not None:
+            if checked is None:
+                raise StoreError("glass: a sign-in's by a password alone")
+            _text(glass, REASON, "glass")
         if bind is not None:
             bound, named, alarm = bind
             _text(named, NAME, "named"), _text(alarm, REASON, "alarm")
@@ -7904,8 +7930,11 @@ class Store:
                 self._role_put(c, tenant, akey, role[0])
                 self._break_glass_held(c, tenant)
                 self._record_entry(c, tenant, *_entry((role[1][0], role[1][1](held.role))), at)
-            if bind is not None and held.role == "administrator":   # ADR-0022 A-8: an administrator's first binding
-                self._finding(c, tenant, SSO_BOUND, None, at, detail=alarm, alarm=1)
+            if bind is not None and "administrator" in (held.role, role[0] if role is not None else None):
+                self._finding(c, tenant, SSO_BOUND, None, at, detail=alarm, alarm=1)   # ADR-0022 A-8, ADR-0024 D-7
+            if glass is not None and got["sso"]:   # ADR-0022 decision 11, ADR-0024 D-6
+                self._record_entry(c, tenant, *_entry((account, glass)), at)
+                self._finding(c, tenant, SSO_LOCAL, None, at, detail=glass, alarm=1)
             if line is not None:
                 self._record_entry(c, tenant, *_entry(line), at)
             c.execute(delete(SESSIONS).where(mine, or_(SESSIONS.c.used < used_since, SESSIONS.c.made < made_since)))
@@ -7981,12 +8010,14 @@ class Store:
         return out
 
     @_written
-    def session_used(self, tenant, digest, at, confirm=False, anew=None):
+    def session_used(self, tenant, digest, at, confirm=False, anew=None, line=None):
         """Mark the tenant's session of that digest used at the time given. confirm: its code was given - it is
         pending no more, and named anew by the digest anew (A-3), only where it was pending, and only where its way of
-        signing in is still allowed to its account, read again in this write (ADR-0024 B-3). Unknown where there is
-        none, or that no longer stands."""
+        signing in is still allowed to its account, read again in this write (ADR-0024 B-3); line (D-6), the entry of
+        the sign-in its code ends, is of this same write. Unknown where there is none, or that no longer stands."""
         _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
+        if line is not None and not confirm:
+            raise StoreError("line: a sign-in's, of the write that makes its session whole")
         where = [SESSIONS.c.tenant == tenant, SESSIONS.c.digest == digest]
         values = {"used": at}
         if confirm:
@@ -8005,6 +8036,8 @@ class Store:
             done = c.execute(update(SESSIONS).where(*where).values(**values))
             if done.rowcount != 1:
                 raise Unknown("no such session in this tenant")
+            if line is not None:
+                self._record_entry(c, tenant, *_entry(line), at)
 
     @_written
     def session_end(self, tenant, digest):
@@ -10835,9 +10868,13 @@ class Stores:
         return self._customer_add(tenant, name, at, suffix, code, ends, False, where)
 
     def first_run_take(self, code, admin, kdf, salt, digest, at, entry, tenant=None):
-        """Decision 5, a first administrator by code (TENANT.CODE): the code voided in the directory first; then the
-        account and its line in the customer's store. A failure between leaves no account and a void code. Returns
-        {tenant, name, suffix}; any other case is one refusal."""
+        """Decision 5, a first administrator by code (TENANT.CODE), as C-10 rules: the account and its line in the
+        customer's store, in one write; then the code voided in the directory. Returns {tenant, name, suffix}; any other
+        case is one refusal - but a making whose commit was not answered, which is raised as that (unsure), never as a
+        code not open (ADR-0024 D-1). The two are of two stores, which no transaction spans (decision 5): so that the
+        administrator's making and its code's closing still go together, wherever the making is not taken as done the
+        customer's store is looked at, and where it holds an account - made by a write whose answer was lost, or by an
+        earlier giving of this code whose closing failed - the code is voided then (_code_spent)."""
         self._writable()
         _hex(code, "code"), _text(admin, NAME, "admin"), _secret(kdf, salt, digest), _time(at, "at")
         who, what = _entry(entry)
@@ -10853,13 +10890,26 @@ class Stores:
                 raise StoreError("no first run is open with that code; nothing was changed")
             try:   # C-10: made only where it holds none, judged in the same transaction as its making
                 own.account_add(tenant, admin, ROLES[0], kdf, salt, digest, at, (who, what), alone=True)
-            except StoreError:
+            except StoreError as exc:
+                self._code_spent(own, tenant, code, at)
+                if exc.unsure:
+                    raise
                 raise StoreError("no first run is open with that code; nothing was changed") from None
         try:   # C-10: then every open code of that customer voided (a code withdrawn between: the account stands)
             got = self._directory.code_take(tenant, code, at)
         except StoreError:
             got = self._directory.customer_row(tenant)
         return {"tenant": tenant, "name": got["name"], "suffix": got["suffix"]}
+
+    def _code_spent(self, own, tenant, code, at):
+        """ADR-0024 D-1: the open code of a customer whose own store holds an account voided - it makes no other (C-10),
+        and left open it would lead every sign-in of an installation's first organisation back to its first run. Where
+        the store cannot be read, or the code not voided now, it waits for the code's next giving."""
+        try:
+            if own.accounts(tenant, limit=1):
+                self._directory.code_take(tenant, code, at)
+        except StoreError:
+            pass
 
     def _pay(self, n):
         """Decision 5: an owed line written in its customer's record, then taken away; False where it could not be

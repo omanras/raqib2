@@ -444,8 +444,23 @@ def until(event, said):
         threading.Event().wait(0.005)
 
 
+def begun_of(monkeypatch, reads):
+    """ADR-0023 R-2: every read begun of those of each customer apart, as (kind, tenant), from now on - so that one not
+    yet begun is told from one that ended."""
+    begun = set()
+
+    class Marked(set):
+        def add(self, read):
+            begun.add(read)
+            super().add(read)
+    with reads._lock:
+        monkeypatch.setattr(reads, "_running", Marked(reads._running))
+    return begun
+
+
 def ended_of(reads, kind, tenant, then=None):
-    """Whether no read of that kind of that customer runs - and then(), done while none can begin or end."""
+    """Whether no read of that kind of that customer runs - one not yet begun is not told from one that ended
+    (begun_of) - and then(), done while none can begin or end."""
     with reads._lock:
         if (kind, tenant) in reads._running:
             return False

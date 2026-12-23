@@ -168,10 +168,21 @@ class Heard:
         self.given, self.wrong = 0, []
 
 
+def hearing(heard, name, made):
+    """ADR-0025 C-2: the making of an object of that class of the showing way heard, and done as before."""
+    def new(cls, *args):
+        heard.wrong.append((name, "made", "", made.__name__))
+        return str.__new__(cls, *args)
+    return new
+
+
 @contextlib.contextmanager
 def road(monkeypatch, name):
     """While a road that leaves runs: each thing given to JSON's writer and to CSV's, and each cell given to a report's
-    file, judged by its very type; and each object of the showing way made there (Told, Kept) told as wrong."""
+    file, judged by its very type; and each object of the showing way made there told as wrong, at its own making
+    (ADR-0025 C-2) - Told, Kept and the markup of a time (Html), whether the filters of shown.py made it or it was made
+    directly, wherever its class was imported. What it does not hear: an object made before the road ran and only
+    carried through it, unless it reaches one of those makers; and words of the showing way already turned into text."""
     heard = Heard()
 
     def judge(what, value):
@@ -213,6 +224,8 @@ def road(monkeypatch, name):
         m.setattr(report, "cleaned", cell)
         m.setattr(csv, "writer", writing)
         m.setattr(shown.Told, "__init__", told)
+        for made in (shown.Kept, shown.Html):   # C-2: a text's own kind is made by its class's __new__, and no function
+            m.setattr(made, "__new__", hearing(heard, name, made), raising=False)
         for where in (shown, web, report, installation):
             if hasattr(where, "kept"):
                 m.setattr(where, "kept", kept)
@@ -225,6 +238,23 @@ def test_the_judge_of_what_leaves_tells_an_object_of_the_showing_way_from_text()
     for wrong in (web.Kept(when(1)), web.Told(words.silent_since, web.Kept(when(1))), web.time_markup(when(1))):
         assert not_text({"a": [1, "b", {"c": wrong}]}) == [(".a[2].c", type(wrong).__name__)]
     assert not_text({"a": [1, 2.5, True, None, "b", ("c", b"d")]}) == []
+
+
+MAKINGS = {"told in words": lambda: web.Told(words.silent_since, "a time"), "a time given to words": lambda: web.Kept(
+    when(1)), "a time given by shown.py's own name": lambda: shown.Kept(when(1)), "by the filter": lambda: web.kept(
+    when(1)), "the markup of a time": lambda: web.time_markup(when(1)), "markup itself": lambda: shown.Html("made")}
+
+
+@pytest.mark.parametrize("how", sorted(MAKINGS))
+def test_the_guard_of_a_road_that_leaves_hears_every_making_of_an_object_of_the_showing_way(monkeypatch, how):
+    """ADR-0025 C-2 (T-1): each making, the one made directly too, though nothing of it is given to a maker of what
+    leaves; and once the road has ended the classes make as before."""
+    with road(monkeypatch, "a made-up road") as heard:
+        json.dumps({"a": 1})
+        assert heard.wrong == []
+        MAKINGS[how]()
+    assert heard.wrong and all(w[:2] == ("a made-up road", "made") for w in heard.wrong)
+    assert str(shown.Kept(when(1))) == when(1) and str(MAKINGS[how]()) and len(heard.wrong) <= 2
 
 
 def test_every_road_that_leaves_an_organisation_is_made_of_text_alone(url, tmp_path, clock, monkeypatch):

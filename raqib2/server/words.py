@@ -356,6 +356,9 @@ FIRST_RUN_SAYS = "Give the one-time code you were given, and make the account it
 CODE = "One-time code"
 FIRST_RUN_MAKE = "Make the first administrator"
 FIRST_RUN_REFUSED = "That is not the one-time code of this installation, or it was used."
+FIRST_RUN_NOT_KNOWN = ("The store failed as the account was made, and it is not known whether it was made. Signing in "
+                       "with that name and that password shows it. Where the sign-in is refused, or leads back to "
+                       "this page, give the code again.")   # ADR-0024 D-1
 
 # --- errors (decision 7): a number and no detail of the fault -----------------------------------------------------
 ERRORS = {400: "The request was not understood.", 403: "Refused.", 404: "Not found.",
@@ -633,6 +636,10 @@ FACTOR_CONFIRM = "Confirm with a code"
 FACTOR_CONFIRMED = ("Your second factor is on. Your ten spare codes, each good once, for a lost device - shown this "
                     "once and kept only as digests; keep them apart from the device:")
 FACTOR_NOT_CONFIRMED = "That code does not match the key made; the second factor is not on."
+FACTOR_CONFIRM_NOT_KNOWN = ("The store failed as your second factor was turned on, and it is not known whether it "
+                            "was: it may be on, and its spare codes were not shown. Where this page says that it is "
+                            "on, turn it off and on again to be given spare codes, by a code of the key you have, or "
+                            "an administrator resets it (an operator's: another operator).")   # ADR-0024 D-9
 FACTOR_ALREADY = "Your second factor is on already; nothing was changed."
 RECORD_FACTOR_ON = "second factor turned on"
 SIGN_IN_AS = "Its people sign in as name@"
@@ -1945,6 +1952,9 @@ def address_held(count):
 LOG_START_UNSAID = "ALARM: what the start fell back from could not be written in the store (%s): the log above says it"
 INSTALLATION_UNRECORDED = ("The act may have been done, and its line in the record could not be written: the database "
                            "did not take it. This page says what is in force now.")
+INSTALLATION_LINE_NOT_KNOWN = ("The act may have been done: this page says what is in force now. The store failed as "
+                               "the act's line in the record was written, and it is not known whether that was "
+                               "taken: the record may hold no line of it.")   # ADR-0024 D-2
 
 
 # --- ADR-0013 Amendment A -------------------------------------------------------------------------------------------
@@ -3677,6 +3687,11 @@ SIGN_IN_BY_PASSWORD = "Sign in by password instead (break-glass administrators)"
 SSO_ROAD_REFUSED = "That sign-in could not be completed. Begin again from the sign-in page."
 SSO_NO_ROLE = ("Your organisation's sign-in vouched for you; this console gives you no role here; ask its "
                "administrator.")
+SSO_STORE_FAILED = ("Your organisation's sign-in vouched for you, but this console's store failed before the act could "
+                    "be let through. Try the act again; where it fails again, tell your administrator.")
+SSO_STORE_NOT_KNOWN = ("Your organisation's sign-in vouched for you, but this console's store failed as it was "
+                       "written, and it is not known what of it was taken: your role here may have changed. Your page "
+                       "and the record show it. Try the act again.")   # both: ADR-0024 D-8
 SSO_NO_ACCOUNT = ("Your organisation's sign-in vouched for you; this console holds no account for you; ask its "
                   "administrator.")
 SSO_KEYS_WAIT = ("Your organisation's sign-in sent a token signed by a key the console does not hold yet, and it "
@@ -4081,6 +4096,17 @@ LOG_EARLIER_NOT_ENDED = ("a sign-in through the provider stands, but the browser
                          "(%s): the browser holds it no more, and it ends by its own time (ADR-0024 C-2)")
 LOG_COUNTS_NOT_PASSED = ("a sign-in through the provider stands, but what its start and its return counted could not "
                          "be taken back (%s): each count ends by itself (ADR-0024 C-2)")
+LOG_SIGN_IN_COUNTS_NOT_PASSED = ("a sign-in on the console's own pages stands, but what it counted could not be taken "
+                                 "back (%s): each count ends by itself (ADR-0024 D-6)")
+LOG_SIGN_IN_NOT_KNOWN = ("a sign-in through the provider was refused: the organisation's store failed at the commit "
+                         "of its one write (%s), and it is not known whether that was taken - the account may be bound "
+                         "and the record hold the sign-in's line, though the browser was given no session; the next "
+                         "sign-in finds it (ADR-0024 D-5)")
+LOG_FRESH_FAILED = ("a fresh sign-in through the provider was not completed: the organisation's store failed (%s); it "
+                    "was answered as the store's failure (ADR-0024 D-8)")
+LOG_NO_FACTOR_KEY = ("a code of a second factor could not be judged: this console was started without the server's "
+                     "key that seals second factors (raqib2 server run --factor-key FILE); until it is given no such "
+                     "code is taken here, but a spare code. Said once for the life of this console (ADR-0024 D-4)")
 
 
 def record_role_set(name, before, role, ended):
