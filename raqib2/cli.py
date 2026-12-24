@@ -243,9 +243,10 @@ def parser():
         "installation-record", help="print the last lines of the installation's own record, each as it is kept",
         description="ADR-0024 F-4: the last lines of the installation's own record, the oldest of them first, each "
                     "printed as it is kept (what the provider's record shows on the console, and the one way to see it "
-                    "where the installation has no provider). Run as the directory's owner (on a database server the "
-                    "owner of --keys). It reads the directory alone, writes nothing and opens no customer's store. It "
-                    "ends 0 done, 2 refused.")
+                    "where the installation has no provider). It does NOT check the record's chain: that each line "
+                    "names the digest of the one before is not looked at. Run as the directory's owner (on a database "
+                    "server the owner of --keys). It reads the directory alone, writes nothing and opens no customer's "
+                    "store. It ends 0 done, 2 refused.")
     record.add_argument("--db", metavar="URL", help="the installation's directory (default: the variable %s)" % (
         DB_VARIABLE))
     record.add_argument("--db-file", metavar="FILE", help="a file whose first line is the database's URL")
@@ -1282,7 +1283,7 @@ def server_stores(args):
 def server_installation_record(args):
     """ADR-0024 F-4: the last lines of the installation's record, printed as they are kept - for whoever holds the
     directory, by the judgement of the acts at the machine (removal.owner_problem). The lines alone on the output; what
-    the command says of them, on the other stream."""
+    the command says of them, on the other stream. Their chain is not checked here: its help says so (G-2)."""
     me = "raqib2 server installation-record"
     modules = _server_modules("server installation-record")
     if modules is None:

@@ -1327,6 +1327,8 @@ class Asked(FakeKernel):
         self.each = 0.0          # seconds each look at the monotonic clock takes
         self.limit = (8, 4096)
         self.programs = {}
+        self.parents = {}        # P13.5 (A-6): pid -> its parent's number, where the system gives it
+        self.looked_at = []
 
     def init(self, flags, event_flags):
         self.event_flags = event_flags
@@ -1360,6 +1362,12 @@ class Asked(FakeKernel):
 
     def start(self, pid):
         return self.procs[pid][0]
+
+    def stands(self, pid):
+        self.looked_at.append(pid)
+        if pid not in self.parents:
+            raise OSError(errno.ENOENT, "no such process")
+        return self.parents[pid], self.procs[pid][0]
 
     def program(self, pid):
         return self.programs.get(pid, "/usr/bin/python3")
@@ -1769,10 +1777,10 @@ def test_p134_the_guard_ends_a_listener_that_stopped_answering_and_what_it_refus
 def test_p134_a_listener_that_ends_by_itself_never_begins_or_is_refused_by_the_kernel_is_said():
     r, proc, _ = refuser()
     heard(r, {"ready": None})
-    proc.code = -14
+    proc.code = -9
     r._lines.put(None)
     r.look(0)
-    assert r.fell == pr.LISTENER_ENDED % pr.BY_TIMER
+    assert r.fell == pr.GUARD_ENDED % "signal 9"   # P13.5 (A-3): what the helper started is the guard
     r, proc, _ = refuser()
     heard(r, {"ready": pr.NOT_ASKED % "EPERM"})
     assert r.fell == pr.NOT_ASKED % "EPERM" and proc.killed
@@ -1847,6 +1855,12 @@ class Beside:
 
     def unmark(self, label, entry, by_path):
         self.did.append(("unmark" if by_path else "out", label, entry["path"]))
+
+    def removed(self, label, entry):
+        self.did.append(("removed", label, entry["path"]))
+
+    def let_go(self, ino):
+        self.did.append(("let go", ino))
 
     def forget(self, label):
         self.did.append(("forget", label))
@@ -1991,6 +2005,10 @@ def test_p134_the_places_file_cannot_turn_it_on():
 
 # --- the watch's record, as the listener is given it ---
 
+# P13.5 (A-1): what the watch holds of a tree whose root the catalog knows by its program's name
+MARKED = {"image": "claude", "exe": "/usr/local/bin/claude", "class": "candidate", "named": True, "benign": False,
+          "named_by": "image claude is the catalog's claude", "claude_code": True}
+
 def test_p134_what_is_held_is_what_the_watch_s_own_placing_calls_an_agent_s_with_a_start_known():
     key = (87, "agent", "boot+100")
     members = {87: [(key, "boot+100", 0, "agent")], 95: [(key, "boot+200", 1, "helper")],
@@ -1999,7 +2017,7 @@ def test_p134_what_is_held_is_what_the_watch_s_own_placing_calls_an_agent_s_with
     records = {300: [rec], 301: [dict(rec, ppid=300, ticks=None)], 302: [dict(rec, ppid=1)],
                303: [dict(rec, ppid=4040)], 304: [dict(rec, began=None)]}
     sampled = {87: "boot+100", 97: "boot+999", 555: "boot+10"}
-    held, unsure = pr.held_now(members, records, sampled, own={87})
+    held, unsure = pr.held_now(members, records, sampled, own={87}, trees={key: MARKED})
     assert held == {95: (200, {"tree": [87, "agent", "boot+100"], "image": "helper", "depth": 1}),
                     300: (400, {"tree": [87, "agent", "boot+100"], "image": "cat", "depth": 2})}
     assert unsure == 1   # 301: in the tree by its parents, its own start not read: not believed for a number alone
@@ -2019,7 +2037,7 @@ def test_p134_the_record_s_line_is_bounded_and_the_nearest_to_the_tree_s_root_co
 
 # --- the watch's side: the switch ---
 
-RECORD = ({4300: [((87, "agent", "boot+100"), "boot+700", 2, "cat")]}, {}, {})
+RECORD = ({4300: [((87, "agent", "boot+100"), "boot+700", 2, "cat")]}, {}, {}, {(87, "agent", "boot+100"): MARKED})
 
 
 class Handed(Stand):
@@ -2105,7 +2123,8 @@ def test_p134_the_lines_of_want_of_time_overflow_and_a_listener_ended_are_each_s
     assert "nothing was refused" in holes[1][2] and "not known" in holes[1][2]
     assert f.round()["holes"] == []
     ((label, kind, text),) = f.round()["holes"]
-    assert (label, kind) == ("contracts", "not refused") and pr.STOPPED_ANSWERING in text and "watched" in text
+    assert label == "contracts" and kind == "not refused: " + pr.STOPPED_ANSWERING
+    assert pr.STOPPED_ANSWERING in text and "watched" in text
     assert f.round()["holes"] == [] and f.fell == ended
     # until the watch is started again: a helper started for new places is told of none refused
     path.write_text(json.dumps({"v": 1, "places": [{"label": "contracts", "path": "/srv/other"}]}), encoding="utf-8")
@@ -2129,7 +2148,8 @@ def test_p134_a_place_that_cannot_be_refused_stays_watched_and_is_said_by_its_la
     got = f.round()
     assert got["holes"] == [] and any("not yet" in x for x in got["said"])
     got = f.round()
-    assert [h[:2] for h in got["holes"]] == [("contracts", "not refused")] and "(EPERM)" not in "".join(got["said"])
+    assert [h[:2] for h in got["holes"]] == [("contracts", "not refused: " + why)]
+    assert "(EPERM)" not in "".join(got["said"])
     assert got["places"][0]["state"] == "watched"
     assert any("is refused to agents" in x for x in f.round()["said"])
 
@@ -2164,3 +2184,559 @@ def test_p134_the_client_hands_the_record_only_where_the_helper_waits_for_a_line
     assert not c.hand("held x\n")   # an ask not answered yet: the pipe is not known empty
     c.outstanding = None
     assert c.hand("held x\n") and proc.data == b"places []\nheld x\n"
+
+
+# --- P13.5 (ADR-0027 Amendment A): the review's musts, by stand-ins ---------------------------------------------------
+
+def tree(image, exe=None, **more):
+    """What the watch holds of a tree (raqib/host.py HostWatch.trees), as far as whose it is is read from it."""
+    return dict({"image": image, "exe": exe or "/usr/bin/" + image, "class": "candidate", "named": False,
+                 "named_by": None, "benign": False, "claude_code": False}, **more)
+
+
+def by_name(image, exe=None, **more):
+    known = {"named": True, "named_by": "image %s is the catalog's %s" % (image, image)}
+    return tree(image, exe, **dict(known, **more))
+
+
+ENDPOINT = {"named": True, "named_by": "talks to the catalog's anthropic endpoint 192.0.2.0/24"}
+
+
+def test_p135_a1_each_class_of_the_engine_s_trees_is_named_and_only_one_known_by_its_mark_is_refused():
+    known = [by_name("claude", claude_code=True), by_name("codex"), by_name("gemini"), by_name("aider"),
+             by_name("kimi", **{"class": "act-root"}), tree("node", claude_code=True),
+             by_name("codex", "/usr/local/bin/codex (deleted)")]
+    others = {
+        pr.TREE_BENIGN: [tree("code", "/usr/share/code/code", benign=True), by_name("claude", benign=True)],
+        pr.TREE_EDITOR: [by_name("cursor", "/opt/cursor/cursor")],
+        pr.TREE_DESKTOP: [by_name("claude", "/usr/lib/claude-desktop/claude")],
+        pr.TREE_NAME_ALIKE: [tree("gemini-viewer", named=True,
+                                  named_by="image gemini-viewer is the catalog's gemini")],
+        pr.TREE_ENDPOINT: [tree("chrome", "/opt/google/chrome/chrome", **ENDPOINT)],
+        pr.TREE_RHYTHM: [tree("idea", rhythm_rounds=[4, 9], rhythm="knocked")],
+        pr.TREE_ACT_ROOT: [tree("tool", **{"class": "act-root"})],
+        pr.TREE_INVENTORY: [tree("jetbrains-toolbox"), tree("ssh")],
+        pr.TREE_NOT_KNOWN: [None, {}, {k: v for k, v in tree("claude").items() if k != "benign"}]}
+    assert [pr.tree_class(entry) for entry in known] == [pr.TREE_KNOWN] * len(known)
+    for name, entries in others.items():
+        assert [pr.tree_class(entry) for entry in entries] == [name] * len(entries)
+    assert pr.TREES_REFUSED == (pr.TREE_KNOWN,)
+    from raqib import discover
+    agents = {f["agent"] for f in discover.load_catalog(discover.CATALOG)["footprints"]}
+    assert agents == set(pr.AGENTS_BY_NAME) | set(pr.EDITORS_BY_NAME)   # a name the catalog gains is placed here first
+
+
+def test_p135_a1_a_person_s_browser_editor_and_the_shell_in_its_terminal_are_never_held_and_the_agent_there_is():
+    claude, code, chrome, idea = ((n, name, "boot+%d" % n) for n, name in (
+        (400, "claude"), (100, "code"), (200, "chrome"), (300, "idea")))
+    trees = {claude: MARKED, code: tree("code", benign=True), chrome: tree("chrome", **ENDPOINT),
+             idea: tree("idea", rhythm_rounds=[3])}
+    members = {100: [(code, "boot+100", 0, "code")], 110: [(code, "boot+110", 1, "bash")],
+               200: [(chrome, "boot+200", 0, "chrome")], 210: [(chrome, "boot+210", 1, "chrome")],
+               300: [(idea, "boot+300", 0, "idea")], 310: [(idea, "boot+310", 1, "bash")],
+               400: [(code, "boot+400", 2, "claude"), (claude, "boot+400", 0, "claude")],   # begun in that terminal
+               410: [(claude, "boot+410", 1, "bash")]}
+    records = {120: [{"ppid": 110, "ticks": 500, "began": 5.0, "image": "cat"}],
+               420: [{"ppid": 410, "ticks": 500, "began": 5.0, "image": "cat"}]}
+    held, unsure = pr.held_now(members, records, {}, trees=trees)
+    assert set(held) == {400, 410, 420} and unsure == 0
+    assert held[420] == (500, {"tree": [400, "claude", "boot+400"], "image": "cat", "depth": 2})
+    assert held[400][1]["tree"] == [400, "claude", "boot+400"]
+    assert pr.held_now(members, records, {})[0] == {}   # whose the trees are is not said: nobody is held
+    # a browser that an agent opened is a person's to sit at: neither it nor what it starts is held
+    browser = (450, "firefox", "boot+450")
+    members.update({450: [(browser, "boot+450", 0, "firefox"), (claude, "boot+450", 1, "firefox")],
+                    460: [(browser, "boot+460", 1, "firefox")], 470: [(claude, "boot+470", 1, "server")]})
+    helper = (470, "server", "boot+470")   # a tree the inventory alone makes, begun by the agent: the agent's
+    members[470].append((helper, "boot+470", 0, "server"))
+    members[480] = [(helper, "boot+480", 1, "sh")]
+    trees.update({browser: tree("firefox", benign=True), helper: tree("server")})
+    held, _ = pr.held_now(members, records, {}, trees=trees)
+    assert set(held) == {400, 410, 420, 470, 480} and held[480][1] == {
+        "tree": [400, "claude", "boot+400"], "image": "sh", "depth": 2}
+    assert pr.aside_now(members, trees) == {100: 100, 450: 450}
+
+
+def test_p135_a2_an_ancestor_that_began_after_its_child_is_another_process_and_is_not_believed():
+    agent = (87, "claude", "boot+900")
+    trees = {agent: MARKED}
+    child = {"ppid": 87, "ticks": 400, "began": 5.0, "image": "cat"}   # its parent ended; 87 was given to an agent
+    where = {"a member": ({87: [(agent, "boot+900", 0, "claude")]}, {300: [child]}, {}),
+             "a member below the root": ({88: [(agent, "boot+950", 1, "sh")]}, {300: [dict(child, ppid=88)]}, {}),
+             "a record": ({87: [(agent, "boot+900", 0, "claude")]},
+                          {300: [dict(child, ppid=95)], 95: [dict(child, ticks=950)]}, {}),
+             "the sample": ({87: [(agent, None, 0, "claude")]}, {300: [child]}, {87: "boot+900"})}
+    for name, (members, records, sampled) in where.items():
+        assert 300 not in pr.held_now(members, records, sampled, trees=trees)[0], name
+        assert pr.place(300, None, 50.0, 100, members, records, sampled)[0] != pr.AGENT, name   # nor a reach's line
+    # begun before it, the same walk holds it; in one tick, or with a start not known, it cannot be shown
+    old = (87, "claude", "boot+100")
+    for start, ticks, is_held in ((100, 400, True), (100, 100, False), (100, None, False)):
+        key = (87, "claude", "boot+%d" % start)
+        got = pr.held_now({87: [(key, key[2], 0, "claude")]}, {300: [dict(child, ticks=ticks)]}, {},
+                          trees={old: MARKED})[0]
+        assert (300 in got) is is_held and 87 in got, (start, ticks)
+    # a member that began before the root of its own tree is no child of it
+    assert set(pr.held_now({87: [(old, "boot+100", 0, "claude")], 90: [(old, "boot+50", 1, "sh")]}, {}, {},
+                           trees={old: MARKED})[0]) == {87}
+
+
+def opens(a, k, pid, path="/srv/contracts/notes.txt"):
+    """The answer the listener gives to an opening by `pid`."""
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd(path), pid))
+    return words_given(k)[-1]
+
+
+def family(*rows, **kw):
+    """A listener that holds 4300 as an agent's, begun at tick 700, and the processes given: (pid, parent, start)."""
+    a, k = answerer(**kw)
+    for pid, parent, start in rows:
+        k.parents[pid], k.procs[pid] = parent, [start, False]
+    return a, k
+
+
+def test_p135_a6_an_opener_the_record_does_not_hold_is_refused_by_its_parents_read_at_the_event():
+    a, k = family((5000, 4300, 710), (5001, 5000, 720), (1, 0, 0), (60, 1, 10), (61, 60, 730))
+    k.programs[5001] = "/usr/bin/grep"
+    assert opens(a, k, 5001) == pr.FAN_DENY and k.looked_at == [5001, 5000]   # met: no step more
+    (told,) = said(k, "refused")
+    assert told["pid"] == 5001 and told["by"] == dict(BY, image="grep", depth=BY["depth"] + 2) and pr.by_ok(told["by"])
+    assert opens(a, k, 5000) == pr.FAN_DENY and opens(a, k, 61) == pr.FAN_ALLOW   # its parents lead to the first
+    assert a.counts["read"] == 3 and a.counts["refused"] == 2 and a.counts["unshown"] == 0
+    assert opens(a, k, 4300) == pr.FAN_DENY and a.counts["read"] == 3   # one held is not read
+    k.program = lambda pid: (_ for _ in ()).throw(OSError(errno.ENOENT, "gone"))   # its name is not whose it is
+    assert opens(a, k, 5001) == pr.FAN_DENY and said(k, "refused")[-1]["by"]["image"] is None
+
+
+def test_p135_a6_what_the_reading_cannot_show_is_let_go():
+    a, k = family((5000, 77, 710), (5100, 4300, 690), (5200, 5201, 720), (5201, 4300, 730))
+    assert opens(a, k, 5000) == pr.FAN_ALLOW   # its parent is gone
+    assert opens(a, k, 5100) == pr.FAN_ALLOW   # A-2: the process held began after it: another had that number
+    assert opens(a, k, 5200) == pr.FAN_ALLOW   # the same, between
+    assert opens(a, k, 5999) == pr.FAN_ALLOW   # not to be read at all
+    assert a.counts["unshown"] == 4 and a.counts["refused"] == 0
+    a, k = family((5000, 4300, 710))
+    k.procs[4300][1] = True   # ended: whoever has its number is a stranger
+    assert opens(a, k, 5000) == pr.FAN_ALLOW and a.held == {}
+    chain = [(6000 + i, 6001 + i, 800) for i in range(pr.WALK_MOST + 1)]
+    a, k = family(*chain, (6000 + len(chain), 4300, 790))
+    assert opens(a, k, 6000) == pr.FAN_ALLOW and a.counts["deep"] == 1   # the bound
+    assert opens(a, k, 6000 + len(chain)) == pr.FAN_DENY
+
+
+def test_p135_a6_two_that_began_in_one_tick_are_told_apart_by_reading_the_child_again():
+    a, k = family((5000, 4300, 700))
+    assert opens(a, k, 5000) == pr.FAN_DENY and k.looked_at == [5000, 5000]
+    real, reads = k.stands, []
+
+    def moved(pid):   # between the two readings its parent ended, and the first process took it
+        reads.append(pid)
+        return (1 if len(reads) > 1 else 4300), 700
+    k.stands = moved
+    assert opens(a, k, 5000) == pr.FAN_ALLOW and a.counts["unshown"] == 1
+    k.stands = real
+
+
+def test_p135_a6_a_person_s_program_or_the_product_s_own_between_ends_the_reading_and_the_opening_is_let_go():
+    a, k = family((5000, 4300, 710), (5001, 5000, 720))
+    a.command(["aside", [[5000, 710]]])
+    assert opens(a, k, 5001) == pr.FAN_ALLOW and opens(a, k, 5000) == pr.FAN_ALLOW
+    a.command(["aside", [[5000, 555]]])   # another process had that number then
+    assert opens(a, k, 5001) == pr.FAN_DENY
+    a.command(["aside", [[5000, None]]])   # its start not known: by its number, the careful way
+    assert opens(a, k, 5001) == pr.FAN_ALLOW
+    a.command(["aside", []])
+    a.command(["own", [5000]])
+    assert opens(a, k, 5001) == pr.FAN_ALLOW and opens(a, k, 5000) == pr.FAN_ALLOW
+
+
+def test_p135_a6_every_reading_is_inside_the_answer_s_bound():
+    chain = [(6000 + i, 6001 + i, 800) for i in range(8)]
+    a, k = family(*chain, (6008, 4300, 790))
+    assert opens(a, k, 6000) == pr.FAN_DENY
+    real = k.stands
+
+    def slow(pid):
+        k.mono_t += pr.ANSWER_SECONDS / 3
+        return real(pid)
+    k.stands, k.looked_at = slow, []
+    assert opens(a, k, 6000) == pr.FAN_ALLOW and a.counts["late"] == 1 and len(k.looked_at) <= 5
+
+
+# --- A-3: the guard, a process of its own ---
+
+def guard(**kw):
+    """The guard's own core around a stand-in listener: (it, the listener, what it wrote to the helper)."""
+    proc, wrote = Lines(), []
+
+    def write(_fd, data):
+        if kw.get("full"):
+            raise BlockingIOError()
+        wrote.append(bytes(data))
+        return len(data)
+    g = pr.Guard(popen=lambda argv, **k: proc, argv=["x"], thread=NoThread, clock=lambda: 0.0, write=write)
+    assert g.start() is None
+    return g, proc, wrote
+
+
+def told_by(wrote):
+    return [json.loads(x) for x in b"".join(wrote).splitlines()]
+
+
+def test_p135_a3_the_guard_is_a_program_of_its_own_and_the_helper_starts_it_and_not_the_listener():
+    r = pr.Refuser(popen=lambda argv, **k: Lines(), thread=NoThread)
+    assert r.argv[r.argv.index("-c") + 1] == pr.GUARD_PROGRAM and "--guard" in pr.GUARD_PROGRAM
+    g = pr.Guard(popen=lambda argv, **k: Lines(), thread=NoThread)
+    assert g.argv[g.argv.index("-c") + 1] == pr.ANSWER_PROGRAM
+    did = []
+    pr.keep(setsid=lambda: did.append("a session of its own"), made=lambda: type("G", (), {
+        "run": lambda self: did.append("begun") or 0})())
+    assert did == ["a session of its own", "begun"]   # before the listener is started: it has the session too
+
+
+def test_p135_a3_the_guard_hears_the_listener_itself_passes_its_lines_on_and_ends_it_at_the_bound():
+    g, proc, wrote = guard()
+    heard(g, {"ready": None}, {"beat": {"refused": 3}})
+    for _ in range(pr.GUARD_LOOKS - 1):
+        g.look(0)
+    assert g.fell is None and not proc.killed
+    heard(g, {"beat": {"refused": 5}})   # heard in time (its own look), then nothing more
+    for _ in range(pr.GUARD_LOOKS):
+        g.look(0)
+    assert proc.killed == 1 and g.fell == pr.STOPPED_ANSWERING
+    g.last_word()
+    got = told_by(wrote)
+    assert [sorted(set(x) - {"v"})[0] for x in got] == ["ready", "beat", "beat", "fell"]
+    assert got[-1]["fell"] == {"why": pr.STOPPED_ANSWERING, "refused": 5}
+    g, proc, wrote = guard()
+    heard(g, {"ready": None})
+    proc.code = -14
+    g._lines.put(None)
+    g.look(0)
+    assert g.fell == pr.LISTENER_ENDED % pr.BY_TIMER
+
+
+def test_p135_a3_the_helper_s_end_ends_the_listener_at_once_and_a_helper_that_does_not_read_is_never_waited_on():
+    g, proc, _ = guard()
+    reads = [b'["let", [7]]\n', b""]
+    g._read = lambda fd, n: reads.pop(0)
+    g.feed()
+    assert proc.data == b'["let", [7]]\n' and proc.killed == 1 and g._stop.is_set()
+    g, proc, wrote = guard(full=True)
+    g.outbox_most = 200
+    heard(g, {"ready": None}, {"beat": {"refused": 1}}, {"refused": {"pid": 1}}, *[{"refused": {"pid": n}}
+                                                                                 for n in range(20)])
+    assert g.fell is None and len(g.outbox) <= 200 and g.lost > 0 and wrote == []
+    assert b'"beat"' not in g.outbox   # its beats say what is now: one that cannot be passed on is not kept
+    before = g.lost
+    g._lines.put(procevents.TOO_LONG)   # a line past the bound of one is no line: counted, and it goes on
+    g.look(0)
+    assert g.lost == before + 1 and g.fell is None
+
+
+def test_p135_a3_the_helper_falls_back_by_the_guard_s_word_and_says_what_was_told_to_nobody():
+    r, proc, _ = refuser()
+    k = FakeKernel(TREE)
+    one = refusal(k)
+    heard(r, {"ready": None}, {"beat": {"refused": 1, "pid": 4401}}, {"refused": one})
+    assert r.public()["untold_end"] == 0 and r.public()["listener"] == 4401 and r.public()["guard"] == 4400
+    heard(r, {"fell": {"why": pr.STOPPED_ANSWERING, "refused": 4}})
+    assert r.fell == pr.STOPPED_ANSWERING and proc.killed == 1 and r.public()["untold_end"] == 3
+    assert [x["pid"] for x in r.take()] == [4300]
+
+
+def test_p135_a7_the_words_of_an_end_say_only_what_was_seen():
+    r, proc, _ = refuser()
+    heard(r, {"ready": None})
+    proc.wait = lambda timeout=None: (_ for _ in ()).throw(subprocess.TimeoutExpired("x", timeout))
+    for _ in range(pr.GUARD_LOOKS):
+        r.look(0)
+    assert r.fell is not None and pr.LET_GO not in r.fell and pr.END_NOT_SEEN in r.fell and proc.killed >= 1
+    assert pr.LET_GO in pr.STOPPED_ANSWERING and pr.LET_GO in pr.LISTENER_ENDED
+
+
+# --- A-4: removed is not moved out ---
+
+def test_p135_a4_a_folder_removed_is_told_as_removed_and_one_moved_out_and_removed_later_is_forgotten_then():
+    w, k, b = refusing_watcher()
+    top = k.nodes["/srv/contracts"][2]
+    k.add("/srv/contracts/new", "dir")
+    names(w, k, event(pr.FAN_CREATE | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID_NAME, top, b"new")))
+    del k.nodes["/srv/contracts/new"]
+    names(w, k, event(pr.FAN_DELETE | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID_NAME, top, b"new")))
+    assert b.did[-1] == ("removed", "contracts", "/srv/contracts/new") and w.away == {}
+    ino = k.nodes["/srv/contracts/2026"][2]
+    names(w, k, event(pr.FAN_MOVED_FROM | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID_NAME, top, b"2026")))
+    assert b.did[-1] == ("out", "contracts", "/srv/contracts/2026") and list(w.away.values()) == [(DEV, ino)]
+    names(w, k, event(pr.FAN_DELETE_SELF | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID, ino)))   # away, then removed
+    assert b.did[-1] == ("let go", (DEV, ino)) and w.away == {}
+
+
+def test_p135_a4_a_file_made_under_a_number_given_again_is_refused_as_any_of_the_place():
+    a, k = answerer()
+    dev, ino = k.nodes["/srv/contracts/2026"][1:]
+    a.command(["gone", dev, ino])
+    assert a.out == set() and (dev, ino) not in a.marked
+    k.nodes.pop("/srv/contracts/2026/offer.pdf"), k.nodes.pop("/srv/contracts/2026")
+    k.nodes["/srv/contracts/later.txt"] = ("file", dev, ino)
+    assert opens(a, k, 4300, "/srv/contracts/later.txt") == pr.FAN_DENY
+    a.command(["out", dev, ino])   # moved out, removed out of sight, its number given to a file of the place
+    assert opens(a, k, 4300, "/srv/contracts/later.txt") == pr.FAN_DENY and a.out == {(dev, ino)}
+    a.command(["gone", dev, ino])
+    assert a.out == set()
+
+
+def test_p135_a4_where_what_is_held_as_out_meets_its_bound_the_place_falls_back_and_the_listener_goes_on(monkeypatch):
+    monkeypatch.setattr(pr, "OUT_FOLDERS_MAX", 2)
+    a, k = answerer()
+    for n in (900, 901):
+        a.command(["out", DEV, n, "contracts"])
+    assert not a.full and said_now(a, k, "full") == []
+    dev, ino = k.nodes["/srv/contracts/2026"][1:]
+    a.command(["out", dev, ino, "contracts"])
+    assert a.full and said_now(a, k, "full") == ["contracts"] and a.group is not None and len(a.out) == 2
+    # from here on only what is shown to lie in a folder marked now is refused: what it could not hold is let go
+    assert opens(a, k, 4300, "/srv/contracts/2026/offer.pdf") == pr.FAN_ALLOW
+    assert opens(a, k, 4300, "/srv/contracts/notes.txt") == pr.FAN_DENY
+
+    r, proc, clock = refuser()
+    heard(r, {"ready": None})
+    r.mark("contracts", ENTRY)
+    r.mark("a key", {"path": "/srv/keys/deploy.key", "ino": (DEV, 103), "folder": False})
+    heard(r, {"marked": {"n": 1, "why": None}}, {"marked": {"n": 2, "why": None}})
+    assert r.state("contracts") is True and r.state("a key") is True
+    heard(r, {"full": "contracts"})
+    assert r.state("contracts") == pr.OUT_BOUND % 2 and r.state("a key") is True and r.fell is None
+    r.look(0)
+    assert ["unmark", "/srv/contracts", DEV, 101, False] in [json.loads(x) for x in proc.data.splitlines()]
+    heard(r, {"beat": {"out": 2}})
+    clock[0] = pr.RETRY_SECONDS + 1
+    assert not r.retry("contracts", 0)   # no room yet
+    heard(r, {"beat": {"out": 1}})
+    clock[0] = 2 * pr.RETRY_SECONDS + 2
+    assert r.retry("contracts", 0) and r.state("contracts") == pr.NOT_YET
+    heard(r, {"full": None})   # which place is not known: every one
+    assert r.state("a key") == pr.OUT_BOUND % 2
+
+
+def test_p135_a4_the_helper_s_hand_tells_the_listener_which_it_was():
+    r, proc, _ = refuser()
+    heard(r, {"ready": None})
+    for n, path in ((101, "/srv/contracts"), (102, "/srv/contracts/a"), (103, "/srv/contracts/b")):
+        r.mark("contracts", {"path": path, "ino": (DEV, n), "folder": True})
+    r.unmark("contracts", {"path": "/srv/contracts/a", "ino": (DEV, 102), "folder": True}, by_path=False)
+    r.removed("contracts", {"path": "/srv/contracts/b", "ino": (DEV, 103), "folder": True})
+    r.let_go((DEV, 102))
+    r.look(0)
+    assert [json.loads(x) for x in proc.data.splitlines()][3:] == [
+        ["out", DEV, 102, "contracts", False], ["gone", DEV, 103], ["gone", DEV, 102]]
+    assert set(r.labels["contracts"]["entries"]) == {(DEV, 101)}
+
+
+# --- A-5: the last word said of a place is its true state ---
+
+def last_said(got, label="contracts"):
+    return [x for x in got["said"] if 'place "%s"' % label in x][-1]
+
+
+def test_p135_a5_each_change_of_a_place_is_a_line_each_reason_a_kind_and_the_last_word_its_true_state(tmp_path):
+    refused, full = pr.MARK_REFUSED % ("the asking mark", "ENOSPC"), pr.OUT_BOUND % 9
+    turns = [True, refused, True, refused, True, full, pr.STOPPED_ANSWERING, pr.STOPPED_ANSWERING]
+    f, _, _ = switched(tmp_path, [[told(refusing=now, counts={"ended": now if now == pr.STOPPED_ANSWERING else None})
+                                   for now in turns]])
+    kinds = []
+    for i, now in enumerate(turns[:-1]):
+        got = f.round()
+        assert ("is refused to agents" in last_said(got)) == (now is True), (i, got["said"])
+        assert ("NOT refused" in last_said(got)) == (now is not True), (i, got["said"])
+        kinds += [kind for _, kind, _ in got["holes"]]
+        if i == 3:   # the same reason again: the watch folds its hole, so the line itself says why
+            assert "ENOSPC" in last_said(got)
+    assert kinds == ["not refused: " + why for why in (refused, refused, full, pr.STOPPED_ANSWERING)]
+    got = f.round()
+    assert got["holes"] == [] and got["said"] == []   # no change, no line
+
+
+def test_p135_a5_a_place_not_watched_or_no_longer_set_is_said_to_be_refused_no_more(tmp_path):
+    gone = answer(places=(("contracts", "not protected", "not there (ENOENT)"), ("keys", "watched", None)))
+    f, made, _ = switched(tmp_path, [[told(), gone, told(), (None, procevents.ENDED)], [told(), told()], [answer()]])
+    assert "is refused to agents" in last_said(f.round())
+    assert "not refused" in last_said(f.round())
+    assert "is refused to agents" in last_said(f.round())
+    got = f.round()   # its helper ended: what its listener refused since cannot be known, and that is said
+    assert "not refused" in last_said(got)
+    (text,) = [x for _, kind, x in got["holes"] if kind == "refusing helper ended"]
+    assert "told to nobody" in text and "not known" in text and '"contracts"' in text
+    assert "is refused to agents" in last_said(f.round())
+    f.refusing((), None)
+    assert "no longer set to be refused" in last_said(f.round()) and made[2].line.startswith("places ")
+    assert "said" not in f.round()
+
+
+def test_p135_a5_the_counts_are_kept_in_the_state_over_every_helper_and_the_untold_are_said_with_the_ending(tmp_path):
+    reach = {"at": pr.stamp(1795000000.0), "boot": 1.0, "pid": 4300, "label": "contracts", "path": "/srv/contracts/a",
+             "kind": "file", "done": [pr.OPENING_REFUSED], "program": pr.PROGRAM_OUTSIDE, "refused": BY}
+    ended = pr.STOPPED_ANSWERING
+    f, made, path = switched(tmp_path, [
+        [told(counts={"late": 2, "refused": 1}), told(counts={"late": 5, "overflow": 1, "refused": 4}, reaches=[reach]),
+         told(reaches=[reach, reach])],
+        [told(counts={"late": 1}), told(refusing=ended, counts={"late": 1, "ended": ended, "untold_end": 3})]])
+    kept = f.round()["counts"]["refusing"]
+    assert "refusing" in f.COUNT_KEYS and kept["late"] == 2
+    f.round()
+    assert (kept["late"], kept["overflow"], kept["refused"], kept["ended"]) == (5, 1, 4, 0)   # what the state holds
+    path.write_text(json.dumps({"v": 1, "places": [{"label": "contracts", "path": "/srv/other"}]}), encoding="utf-8")
+    got = f.round()   # replaced: asked once more, and what it had refused since is said as a count
+    (text,) = [x for _, kind, x in got["holes"] if kind == "refusing helper replaced"]
+    assert "2 opening(s)" in text and "told to nobody" in text and made[0].script == []
+    assert kept["late"] == 6 and kept["untold_end"] == 2
+    got = f.round()
+    (text,) = [x for label, kind, x in got["holes"] if label == "contracts"]
+    assert ended in text and "told to nobody" in text and ": 3 (" in text
+    assert kept["ended"] == 1 and kept["untold_end"] == 5
+    json.dumps(kept)
+    words = f.counts_words({"folders": 3, "own": 1, "outside": 0, "marks_left": 0, "refusing": kept})
+    assert "late 6" in words and "folders marked 3" in words
+    assert "refusing" not in pr.Feed(str(path), None).__dict__.get("COUNT_KEYS", ())   # the switch off: as before
+
+
+# --- A-7: every event is answered ---
+
+def test_p135_a7_the_events_that_were_counted_and_not_answered_are_let_go():
+    a, k = answerer()
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    asks(a, k, event(pr.FAN_OPEN, fd, 4300))   # not asked for: its handle is answered for all the same
+    assert words_given(k) == [pr.FAN_ALLOW] and a.unread == {"an event not asked for": 1} and fd not in k.fds
+    a, k = answerer()
+    asks(a, k, event(pr.FAN_OPEN_PERM, a.group, 4300))   # one that names a descriptor of its own: never closed
+    assert words_given(k) == [pr.FAN_ALLOW] and a.group in k.fds and sum(a.unread.values()) == 1
+    a, k = answerer()
+    real, faults = k.answer, [errno.EINVAL]
+
+    def answered(group, fd_, word):
+        if faults:
+            raise OSError(faults.pop(), "not taken")
+        return real(group, fd_, word)
+    k.answer = answered
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300))
+    assert words_given(k) == [pr.FAN_ALLOW] and not said(k, "refused") and a.counts["refused"] == 0
+    k.refuse_answer, k.answer = errno.EINVAL, real   # nor is that one: its group is closed, and the kernel answers
+    k.queue[a.group] = [event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300)]
+    assert "did not take" in a.run() and a.group is None
+
+
+def test_p135_a7_a_handle_s_fault_that_reads_as_an_empty_queue_is_said_as_a_fault():
+    a, k = answerer()
+    real, faults = k.read, [BlockingIOError(errno.EAGAIN, "would block")]
+
+    def read(group, n):
+        if group == a.group and faults:
+            raise faults.pop()
+        return real(group, n)
+    k.read = read
+    k.queue[a.group] = [event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300)]
+    a.once(0)
+    assert a.unread == {pr.NO_HANDLE % pr.MAYBE_EMPTY: 1} and words_given(k) == []
+    a.once(0)
+    assert words_given(k) == [pr.FAN_DENY]
+
+
+# --- A-8: a refusal's line is of the tree it was refused by ---
+
+def test_p135_a8_a_refusal_is_placed_by_the_tree_it_carries_and_never_again(tmp_path):
+    f, _, _ = switched(tmp_path, [[told(reaches=[{
+        "at": pr.stamp(1795000000.0), "boot": 1.0, "pid": 4300, "label": "contracts", "path": "/srv/contracts/a",
+        "kind": "file", "done": [pr.OPENING_REFUSED], "program": pr.PROGRAM_OUTSIDE, "refused": BY}])]])
+    (reach,) = f.round()["reaches"]
+    assert reach["pid"] == 4300 and json.loads(json.dumps(reach))["pid"] == 4300 and "%d" % reach["pid"] == "4300"
+    key = tuple(BY["tree"])
+    members = {87: [(key, "boot+100", 0, "agent")]}
+    assert pr.place(reach["pid"], None, 1.0, 100, members, {}, {}) == (pr.AGENT, key, BY["depth"], BY["image"])
+    assert pr.place(4300, None, 1.0, 100, members, {}, {4300: "boot+5"})[0] == pr.NOBODY   # any other reach of it
+    assert pr.place(reach["pid"], None, 1.0, 100, members, {}, {4300: "boot+5"})[0] == pr.AGENT
+    assert pr.place(reach["pid"], None, 1.0, 100, {}, {}, {}) == (pr.UNKNOWN, pr.REFUSED_TREE_GONE)   # a line, kept
+
+
+# --- A-9: the product's own, and a record that grew old ---
+
+def test_p135_a9_a_record_older_than_its_bound_refuses_nobody_is_said_and_a_new_one_refuses_again():
+    a, k = answerer()
+    a.command(["record", 30.0])
+    assert opens(a, k, 4300) == pr.FAN_DENY
+    k.mono_t += 30.5
+    a.looked = k.mono_t
+    assert opens(a, k, 4300) == pr.FAN_ALLOW and a.counts["old"] == 1 and a.counts["aged"] == 1
+    k.mono_t += pr.BEAT_SECONDS
+    a.once(0)
+    assert said(k, "beat")[-1]["stale"] is True
+    r, _, _ = refuser()
+    heard(r, {"ready": None})
+    r.mark("contracts", ENTRY)
+    heard(r, {"marked": {"n": 1, "why": None}}, {"beat": {"stale": False}})
+    assert r.state("contracts") is True
+    heard(r, {"beat": {"stale": True}})
+    assert r.state("contracts") == pr.RECORD_OLD and r.fell is None
+    heard(r, {"beat": {"stale": False}})
+    assert r.state("contracts") is True
+    a.command(["record", 30.0])
+    a.looked = k.mono_t
+    assert opens(a, k, 4300) == pr.FAN_DENY and a.counts["aged"] == 1
+    k.mono_t += 31
+    a.once(0)
+    assert a.counts["aged"] == 2   # known though nobody opens
+
+
+def test_p135_a9_a12_the_hand_over_names_the_product_s_own_and_leaves_them_out_and_says_how_long_it_holds(tmp_path):
+    f, made, _ = switched(tmp_path, [[told()] * 4], on=None)
+    key = (87, "agent", "boot+100")
+    mine, helper, service = os.getpid(), Lines.pid, 4242
+    members = {pid: [(key, "boot+%d" % (100 + n), n, "x")] for n, pid in enumerate((87, mine, helper, service, 4300))}
+    clock = [50.0]
+    f.clock = lambda: clock[0]
+    f.set_every(10)
+    f.refusing(["contracts"], lambda: (members, {}, {}, {key: MARKED}), own=[service])
+    f.round()
+    assert set(pr.read_held(made[0].handed[0])[0]) == {87, 4300}
+    own, aside, left = pr.read_beside(made[0].handed[0])
+    assert set(own) == {mine, helper, service} and aside == {} and left == 10 * pr.RECORD_ROUNDS
+    clock[0] += 25   # the watch goes round and makes no new record: the same one holds for less
+    f.round()
+    assert pr.read_beside(made[0].handed[1])[2] == 5
+    f.record = lambda: (dict(members), {}, {}, {key: MARKED})
+    f.round()
+    assert pr.read_beside(made[0].handed[2])[2] == 30
+
+
+def test_p135_a9_the_helper_passes_the_own_the_ones_set_aside_and_the_record_s_time_to_the_listener():
+    line = pr.held_line({4300: (700, BY)}, own={5, 7}, aside={100: 100, 200: None}, left=30.0)
+    assert pr.read_held(line) == ({4300: (700, BY)}, 0) and pr.read_beside(line) == ([5, 7], {100: 100, 200: None}, 30)
+    assert pr.read_beside(pr.held_line({4300: (700, BY)})) is None
+    for bad in ('"own": [-1]', '"own": 5', '"aside": [[1]]', '"left": "x"'):
+        key = bad.partition(":")[0]
+        doc = json.loads(line[len("held "):])
+        doc[json.loads(key)] = json.loads("{%s}" % bad)[json.loads(key)]
+        assert pr.read_held("held %s\n" % json.dumps(doc)) is None, bad
+    r, proc, _ = refuser()
+    heard(r, {"ready": None})
+    r.hand({4300: (700, BY)}, pr.read_beside(line))
+    r.look(0)
+    lines = [json.loads(x) for x in proc.data.splitlines()]
+    assert [x[0] for x in lines] == ["own", "aside", "hold", "record"]   # who is never refused is known first
+    assert lines[0][1] == sorted({5, 7, os.getpid()}) and lines[1][1] == [[100, 100], [200, None]]
+    proc.data = b""
+    r.hand({4300: (700, BY)}, pr.read_beside(line))
+    r.look(0)
+    assert [json.loads(x)[0] for x in proc.data.splitlines()] == ["record"]   # what did not change is not said again
+
+
+def test_p135_a10_readme_and_the_module_say_what_a_refusal_does_not_cover():
+    readme = " ".join((ROOT.parent / "README.md").read_text(encoding="utf-8").split())
+    part = readme[readme.index("## Refusing an agent's opening"):]
+    part = part[:part.index(" ## ")]
+    for words in ("can still be listed", "begun since the record was last handed over", "a second name", "a mapping",
+                  "cannot make a handle for the listener", "running a program that lies in", "its switch OFF",
+                  "NOT merged as working", "whose parent ended before", "does not know by its name"):
+        assert words in part, words
+    module = " ".join(pr.__doc__.split())
+    assert "a process apart from the helper, in a session of its own" in module
+    assert "opens no file by a name" not in module

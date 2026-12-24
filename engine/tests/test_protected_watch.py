@@ -507,9 +507,12 @@ def test_i10_g1_no_name_from_inside_a_place_leaves_by_anything_the_host_s_watch_
 
 # --- P13.4 (ADR-0027): a refusal through the watch as it is -----------------------------------------------------------
 
-def refused_reach(pid, tree=87, **kw):
+AGENT_TREE = (95, "claude", STARTED)   # P13.5 (A-1): in the same fixture, a tree known by its program's own name
+
+
+def refused_reach(pid, tree=AGENT_TREE, **kw):
     return dict(reach(pid, done=(protected.OPENING_REFUSED,), **kw),
-                refused={"tree": [tree, "environment-manager", STARTED], "image": "claude", "depth": 1})
+                refused={"tree": list(tree), "image": "claude", "depth": 0})
 
 
 class Handed(Stand):
@@ -532,17 +535,103 @@ def test_p134_the_watch_s_own_record_reaches_the_helper_and_a_refusal_is_a_line_
     make_client = w.protected.make
     w.protected.make = lambda line: Handed(line, make_client(line).script, made)
     st = w.protected_state
-    w.protected.refusing(["contracts"], lambda: (st["members"], st["procs"], st["sampled"]))   # the switch, in a test
+    record = lambda: (st["members"], st["procs"], st["sampled"], w.trees)   # noqa: E731
+    w.protected.refusing(["contracts"], record, own=[4242])   # the switch, in a test
     run(w, clock, 3)
     held, past = protected.read_held(made[-1].handed[-1])
-    assert held[95][1] == {"tree": [87, "environment-manager", STARTED], "image": "claude",
-                           "depth": held[95][1]["depth"]} and held[95][0] == 100 and past == 0 and 87 in held
-    pre, post = records(st["feeds"][TREE].path)
+    assert held[95] == (100, {"tree": [95, "claude", STARTED], "image": "claude", "depth": 0}) and past == 0
+    # P13.5 (A-1): the tree above it is one that the address it talks to alone names, as a person's browser's may be
+    assert protected.tree_class(w.trees[TREE]) == protected.TREE_ENDPOINT and 87 not in held
+    assert set(protected.read_beside(made[-1].handed[-1])[0]) == {os.getpid(), 4242}   # A-9: the product's own
+    pre, post = records(st["feeds"][AGENT_TREE].path)
     assert pre["input_meta"]["done"] == "opening refused" and pre["input_meta"]["pid"] == 95
-    assert pre["input_meta"]["refused_tree"] == "environment-manager (pid 87)" and post["ok"] is False
-    assert any("opening(s) refused" in x and "environment-manager (pid 87)" in x for x in st["said"])
+    assert pre["input_meta"]["refused_tree"] == "claude (pid 95)" and post["ok"] is False
+    assert any("opening(s) refused" in x and "claude (pid 95)" in x for x in st["said"])
     holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
     assert len(holes) == 2 and "let go for want of time" in holes[0] and ended in holes[1]
     text, _ = w.finish()
     assert '"contracts": watched' in text and "/srv/" not in json.dumps([st["said"], holes])
     assert "a listener of its that refuses an agent's opening" in text and "it refuses nothing" not in text
+    # P13.5 (A-5): what the refusing counted is in the watch's state and its report, whole
+    kept = json.loads(json.dumps(w.protected_word()))["counts"]["refusing"]
+    assert (kept["late"], kept["ended"]) == (2, 1) and "the refusing, since the watch began" in text
+
+
+# --- P13.5 (ADR-0027 Amendment A): the same through the watch as it is ------------------------------------------------
+
+def switched_on(tmp_path, rounds, answers):
+    w, clock, made = make(tmp_path, rounds, [answers])
+    make_client = w.protected.make
+    w.protected.make = lambda line: Handed(line, make_client(line).script, made)
+    st = w.protected_state
+    w.protected.refusing(["contracts"], lambda: (st["members"], st["procs"], st["sampled"], w.trees))
+    return w, clock, made, st
+
+
+def refusing_answer(now=True, reaches=(), **counts):
+    got, why = answer(reaches)
+    got["places"][0]["refusing"] = now
+    got["counts"]["refusing"] = dict({"ended": None}, **counts)
+    return got, why
+
+
+def test_p135_a1_of_a_person_s_desktop_nobody_is_held_neither_browser_editor_nor_the_shell_in_its_terminal(tmp_path):
+    """The engine's own fixture of a desktop, by the watch's own record: the browser and one editor are marked benign,
+    the other editor is a tree the inventory alone makes, and the shell in its terminal is that tree's."""
+    inv = host_fixtures.inventory("benign/linux-desktop", CATALOG)
+    for n, c in enumerate(inv["candidates"]):
+        c["started"] = "boot+%d" % (100 + n)
+        for a in c.get("acts") or ():
+            a["started"] = "boot+%d" % (200 + a["pid"])
+    inv["processes"] = [{"pid": a["pid"], "image": a.get("image"), "started": a["started"]}
+                        for c in inv["candidates"] for a in [c] + list(c.get("acts") or ())]
+    w, clock, made, st = switched_on(tmp_path, [inv] * 3, [refusing_answer()] * 3)
+    run(w, clock, 3)
+    seen = {key[1]: protected.tree_class(entry) for key, entry in w.trees.items()}
+    assert seen == {"firefox": protected.TREE_BENIGN, "code": protected.TREE_BENIGN,
+                    "jetbrains-toolbox": protected.TREE_INVENTORY}
+    shell = next(pid for pid, rows in st["members"].items() if any(row[3] == "bash" for row in rows))
+    # what the watch's placing calls an agent's - as its lines still say - is more than what may be refused
+    assert protected.place(shell, None, None, None, st["members"], {}, st["sampled"])[0] == protected.AGENT
+    assert protected.read_held(made[-1].handed[-1]) == ({}, 0)
+    assert set(protected.read_beside(made[-1].handed[-1])[1]) == {key[0] for key in w.trees if key[1] in (
+        "firefox", "code")}   # and what is below those is let go whoever began them
+    w.finish()
+
+
+def test_p135_a5_each_change_of_a_place_is_a_line_of_the_watch_and_the_last_is_what_is_true(tmp_path):
+    why = protected.MARK_REFUSED % ("the asking mark", "ENOSPC")
+    turns = [True, why, True, why, protected.STOPPED_ANSWERING]
+    w, clock, _, st = switched_on(tmp_path, [inventory()] * 5, [
+        refusing_answer(now, ended=now if now == protected.STOPPED_ANSWERING else None, late=5 * i, untold_end=i // 4)
+        for i, now in enumerate(turns)])
+    said = []
+    for _ in turns:
+        run(w, clock, 1)
+        said.append([x for x in st["said"] if '"contracts"' in x and "refused" in x][-1])
+    assert ["round %d:" % (i + 1) in x for i, x in enumerate(said)] == [True] * 5   # a line of its own, each time
+    assert ["is refused to agents" in x for x in said] == [True, False, True, False, False]
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE and "NOT refused" in h["detail"]]
+    assert len(holes) == 2 and "ENOSPC" in holes[0] and protected.STOPPED_ANSWERING in holes[1]   # a kind each
+    assert "told to nobody, by its last word: 1" in holes[1]
+    word = w.protected_word()["counts"]["refusing"]
+    assert (word["late"], word["ended"], word["untold_end"]) == (20, 1, 1)   # each hole after the first is folded
+    w.finish()
+
+
+def test_p135_a8_a_refusal_is_a_line_of_the_tree_it_was_refused_by_whatever_the_record_says_of_it_now(tmp_path):
+    w, clock, _, st = switched_on(tmp_path, [inventory(sampled=(555,))] * 4, [
+        refusing_answer(), refusing_answer(reaches=[refused_reach(555), refused_reach(4999),
+                                                   refused_reach(556, tree=(77, "codex", "boot+7"))]),
+        refusing_answer(), refusing_answer()])
+    run(w, clock, 4)
+    lines = [x for x in records(st["feeds"][AGENT_TREE].path) if x["phase"] == "pre"]
+    # one the sample shows outside every tree now, one no record holds: both of the tree they were refused by
+    assert [x["input_meta"]["pid"] for x in lines] == [555, 4999] and st["nobody"] == 0
+    assert all(x["input_meta"]["refused_tree"] == "claude (pid 95)" for x in lines)
+    # of a tree the watch holds no more: a line all the same, of the record, with the tree it was refused by
+    kept = [x for x in records(w.rounds_path) if isinstance(x, dict) for x in x.get("lines") or ()
+            if x.get("phase") == "pre" and (x.get("input_meta") or {}).get("refused_tree") == "codex (pid 77)"]
+    assert [x["input_meta"]["pid"] for x in kept] == [556]
+    assert kept[0]["input_meta"]["unplaced"] == protected.REFUSED_TREE_GONE
+    w.finish()

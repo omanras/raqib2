@@ -76,28 +76,53 @@ a rename of the place itself and the place left as it was found; what P4.2d chan
 nobody, the hold at a setting and a taking back alone) is read by the rig's fifth part there again, and until that
 run is read it is not measured.
 
-## Refusing an agent's opening of a protected place, on Linux: built, its switch OFF (ADR-0027, P13.4)
+## Refusing an agent's opening of a protected place, on Linux: built, its switch OFF (ADR-0027, P13.4, P13.5)
 
 This is NOT merged as working and NOT measured on any machine but the rig: neither the field's Linux machine, nor a
 distribution's own kernel, nor a real agent. Its switch is off, nothing in the tree turns it on outside a test, and no
 file, policy or console page can: every place is watched, as above, and nothing is refused. The rules of its own, the
-alarm, the notice (P13.5) and the console's setting (P13.6) are not built.
+alarm, the notice (P13.6) and the console's setting (P13.7) are not built, and until this is reviewed again nothing may
+offer the switch.
 
 What is built (engine/raqib/protected.py): for a place set to "refused" the watch's helper starts a second listener, a
 process apart from the one that watches. It asks the kernel's permission events on the opening of files - never on
-reading, never for a mount or a file system - marked folder by folder. An opening by a process that the watch's own
-record holds, at that instant, in an agent's tree is refused; every other is let go at once: a process not placed,
-nobody's agent, the product's own. The record is handed to the listener each round and is its own copy: it asks
-nobody before it answers. What it cannot answer within 50 ms is let go. A guard in another process ends a listener not
-heard for half a second, and a timer of the kernel's own were the guard gone: the kernel then lets every waiting
-opening go, and the place is watched alone until the watch is started again. Each refusal is a line of the feed (what
-was refused, the process, its program, the agent's tree); an opening let go for want of time, a listener ended, a
-queue that overflowed and a place that cannot be refused are each said. Nothing else is stopped: no process is ended
-but the listener itself, nothing is removed, and the empty file that a refused making leaves stays.
+reading, never for a mount or a file system - marked folder by folder. An opening by a process that is, at that
+instant, in an agent's tree is refused; every other is let go at once.
 
-What it does not refuse, seen on the rig: the opening by a process an agent started since the record was last handed -
-a short `cat` or `grep` of an agent's is such a process; a folder's listing; a pipe's opening; what a handle opened
-before reads; what was moved out of the place; a file in a folder made inside, until its mark is set.
+Whose tree is an agent's for this (Amendment A-1): only the tree of an agent that the catalog knows by its program's own
+name (aider, claude, codex, gemini, kimi; Claude Code also where node runs it). Never refused by what the watch holds
+otherwise: a tree it marks benign, an editor (Cursor, which the catalog lists, too), a desktop program of an agent's
+name, a program known only by the address it talks to - a person's browser may talk to the same -, a root of acts, a
+process that merely has a connection outward and a child, and a tree found by its rhythm alone, which the rule itself
+calls a finding and no verdict. So a person's browser, editor and the shell in its terminal are let go, and an agent
+begun in that shell is refused; and an agent that the catalog does not know by its name is NOT refused.
+
+How it is known who opens: by the watch's record, handed to the listener each round and its own copy; and for a process
+the record does not hold, its parents are read from the system while it waits, sixteen at most, each shown to have
+begun before its child, until one the record holds is met. That reading costs the opener: measured on the rig (ADR-0026)
+an opening took 98.4 microseconds at the median where the opener is so read, against 34.2 where it is not. What is not
+answered within 50 ms is let go. A record that the watch has not made anew for three rounds refuses nobody.
+
+A guard, a process in a session of its own, ends a listener not heard for half a second, one stopped by a signal as one
+that is stuck, and a timer of the kernel's own ends one that is stuck were the guard gone: the kernel then lets every
+waiting opening go, and the place is watched alone until the watch is started again. What an opening waited before the
+listener was given the processor is not known to it: that half second is the whole bound. Whoever holds root's rights
+can stop the helper, the guard and the listener together; there an opening waits until one of them is continued or
+ended.
+
+Each refusal is a line of the feed (what was refused, the process, its program, the agent's tree it was refused by); an
+opening let go for want of time, a listener ended, a queue that overflowed and a place that cannot be refused are each
+said, each change of a place's state is a line, the counts are kept in the watch's state, and refusals made and told to
+nobody are said as a count - where the helper itself was ended, that they are not known. Nothing else is stopped: no
+process is ended but the listener itself and its guard, nothing is removed, and the empty file that a refused making
+leaves stays.
+
+What a refusal does not cover: the names in the place can still be listed; an agent begun since the record was last
+handed over, some ten seconds, is not refused, nor what it starts; nor is a process whose parent ended before it opened;
+content reached by a handle opened before, by a second name of the file outside the place, by a mapping after its
+opening, or after the file was moved out; a file in a folder made inside, until its mark is set; a pipe's opening. The
+kernel may itself refuse anybody's opening, a person's too, where it cannot make a handle for the listener (read in its
+source, NOT measured). To be measured before any switch is offered: running a program that lies in a refused place.
 
 ## The policy's protected places, and the names kept on the machine (ADR-0014 Amendments E and G, P4.3, P4.3b)
 
@@ -587,7 +612,8 @@ became of the code (F-3). A code the console closed is a line of the customer's 
 it, in the installation's record: that the account that stood was made by that code (F-7). Where more codes are open
 than one pass of the timer looks at (five hundred), the journal says so (F-8). A directory that fails before a code was
 judged is answered in words that say nothing of the code (F-9). At the machine `raqib2 server installation-record`
-prints the last lines of the installation's record, each as it is kept - the one way to see them where no provider is;
+prints the last lines of the installation's record, each as it is kept, and does not check the record's chain (its help
+says so: ADR-0024 G-2) - the one way to see them where no provider is;
 the words that send a person to such a line name the provider's page or that command, whichever is there (F-4). And
 where a destroy's row may have been taken with its answer lost, the terminal names all that may be left and how each is
 seen - the key's file, the sign-in counts under the freed suffix, on a database server the database still to be dropped

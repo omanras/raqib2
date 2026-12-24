@@ -896,7 +896,13 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         for t in threads:
             t.join(120)
         assert got.count(tenant) == 1 and len(got) == 6
-        assert len(s.accounts(tenant)) == 1 and len(s.record(tenant)) == 1
+        assert len(s.accounts(tenant)) == 1
+        # ADR-0024 G-1: a taker that loses may find the account made and close the code before the winner takes it: that
+        # closing is a line of the customer's own record too (F-6), beside the one making's. Both are true
+        closing = (s.CODE_STOOD[0], s.CODE_STOOD[2])
+        lines = [(r["who"], r["what"]) for r in s.record(tenant)]
+        assert [what for who, what in lines if (who, what) != closing] == ["the first run"], lines
+        assert lines.count(closing) <= 1, lines
 
 
 def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_it(url):

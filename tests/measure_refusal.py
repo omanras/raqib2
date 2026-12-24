@@ -81,6 +81,7 @@ ENDS = TO_ALL + tuple(getattr(signal, name) for name in (       # B-2: each othe
 SETTINGS = ("max_queued_events", "max_user_groups", "max_user_marks")     # A-4: under the kernel's own /proc/sys
 WATCHES_SHARE, WATCHES_UNREAD = 10, 100     # A-4: a tenth of the watches a user may have; where that is not read, few
 STARTED = set()     # the processes the script started and has not taken the end of yet
+WOKEN = []       # C-1: the two ends of a line that the system's own handler of a signal writes to, the moment one comes
 TAKEN = {}          # B-2: the end of each it has taken, until its number is another's
 OURS = []       # the script's ends of its children's lines: each child closes them, so that a line's end is seen
 
@@ -212,7 +213,7 @@ def taken(pid):
     process that is gone; the wait itself is cut short by any."""
     if pid in TAKEN and pid not in STARTED:
         return TAKEN[pid]
-    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+    ended(pid)
     held = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
     try:
         TAKEN[pid] = os.waitpid(pid, 0)[1]
@@ -220,6 +221,35 @@ def taken(pid):
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, held)
     return TAKEN[pid]
+
+
+def awaited(source, seconds=None):
+    """Amendment C-1: waits until `source` can be read (None: nothing is waited for), `seconds` at most: whether it can.
+    A signal that comes just before a wait begins would be met only when that wait ends: the system's own handler of it
+    writes to WOKEN the moment it comes, and every wait of the script waits for that too, so it ends at once and the
+    signal is met."""
+    until = None if seconds is None else time.monotonic() + seconds
+    while True:
+        left = None if until is None else max(0.0, until - time.monotonic())
+        ready = select.select([each for each in (source, *WOKEN[:1]) if each is not None], [], [], left)[0]
+        if source is not None and source in ready:
+            return True
+        if ready:           # a signal, met by now where it ends the script: this one did not
+            with contextlib.suppress(BlockingIOError):
+                os.read(WOKEN[0], 4096)
+        elif left is not None and until <= time.monotonic():
+            return False
+
+
+def ended(pid):
+    """Waits for the end of a process of the script's own, which is not taken by it: a signal that ends the script cuts
+    this short, one that came just before it too (C-1)."""
+    handle = os.pidfd_open(pid)
+    try:
+        awaited(handle)
+    finally:
+        os.close(handle)
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
 
 
 def _fork():
@@ -243,6 +273,7 @@ def _forked(work, line):
         return pid
     code = 1
     try:
+        signal.set_wakeup_fd(-1)        # C-1: what comes to it wakes no wait of the script's
         for number in ENDS:     # what is given to the whole group the script itself meets, and its children end with
             signal.signal(number, signal.SIG_IGN if number in TO_ALL else signal.SIG_DFL)               # their lines
         for ours in OURS:
@@ -317,6 +348,7 @@ def guarded(work, seconds):
     os.close(process)
     os.close(armed)
     held = Held(pid, guard, ours)
+    awaited(seen)
     is_armed = os.read(seen, 1) == b"a"
     os.close(seen)
     if not is_armed:
@@ -544,6 +576,8 @@ class Listening:
 
     def hear(self):
         self.held.line.settimeout(LISTEN_MOST + 10)
+        if not awaited(self.held.line, LISTEN_MOST + 10):
+            raise TimeoutError("the listening said nothing in time")
         said = self.held.line.recv(65536)
         if not said:
             self.counting = False
@@ -694,6 +728,8 @@ class Child:
 
     def heard(self, seconds=LISTEN_MOST + 10):
         self.line.settimeout(seconds)
+        if not awaited(self.line, seconds):
+            raise TimeoutError("a child said nothing in time")
         return json.loads(self.line.recv(65536))
 
     def do(self, name, *arguments):
@@ -718,7 +754,7 @@ class Child:
             if self in self.script.children:
                 self.script.children.remove(self)
         else:
-            os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOWAIT)
+            ended(self.pid)
 
 
 # --- the words -------------------------------------------------------------------------------------------------------
@@ -874,6 +910,7 @@ def carries(script):
                 script.children.remove(one)
                 gone = look(one.pid)
                 listening.held.line.send(json.dumps({"do": "gone"}).encode("ascii"))
+                awaited(listening.held.line, LISTEN_MOST + 10)
                 said, handles, _flags, _from = socket.recv_fds(listening.held.line, 65536, 1)
                 tally.update({"ended program": bool(ended["program"]), "ended name": bool(ended["name"]),
                               "ended start": ended["start"] == start, "gone program": bool(gone["program"]),
@@ -1203,6 +1240,11 @@ def met():
             os._exit(128 + number)
         set_aside()
         raise SystemExit(128 + number)
+    if not WOKEN:       # C-1: before any signal is met
+        WOKEN.extend(os.pipe())
+        for end in WOKEN:
+            os.set_blocking(end, False)
+    signal.set_wakeup_fd(WOKEN[1], warn_on_full_buffer=False)
     for number in ENDS:
         if signal.getsignal(number) is not signal.SIG_IGN:
             signal.signal(number, stop)
@@ -1211,6 +1253,7 @@ def met():
 def set_aside():
     for number in ENDS:
         signal.signal(number, signal.SIG_IGN)
+    signal.set_wakeup_fd(-1)
 
 
 def main(words=None):

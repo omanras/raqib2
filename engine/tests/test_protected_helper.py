@@ -268,6 +268,11 @@ except ProcessLookupError:
 sys.exit(3)
 """
 TIMED = "import signal; signal.setitimer(signal.ITIMER_REAL, %r); " % (RAIL_SECONDS + 1.0)
+# P13.5 (A-3): the listener's guard is a process of a session of its own: the kernel's timer is on it too. It ends with
+# the helper, which the test's guard ends, and ends the listener with it
+GUARDED = protected.PATH_PROGRAM + "; import raqib.protected as p; p.GUARD_PROGRAM = %r + p.GUARD_PROGRAM; " % TIMED
+MARKED = {"image": "claude", "exe": "/usr/local/bin/claude", "class": "candidate", "named": True, "benign": False,
+          "named_by": "image claude is the catalog's claude", "claude_code": True}   # A-1: known by its mark
 
 
 class Railed:
@@ -277,7 +282,7 @@ class Railed:
         self.guard = None
         line, _, left = protected.places_line(places, refused=refused)
         assert not left and line.startswith("refusing ")
-        program = prelude + TIMED + protected.SERVE_PROGRAM
+        program = GUARDED + prelude + TIMED + protected.SERVE_PROGRAM
         argv = protected.command(path=[str(ROOT)] + sys.path)
         argv[argv.index("-c") + 1] = program
         self.c = protected.Client(line, argv=argv, popen=self.started)
@@ -329,10 +334,12 @@ class Railed:
         return self.until(lambda got: got["counts"]["refusing"]["held"] == len(held))
 
     def hand(self, children):
-        members = {child.pid: [((os.getpid(), "the test", "boot+1"), child.start, 1, "python3")] for child in children}
-        held, unsure = protected.held_now(members, {}, {}, own={os.getpid(), self.c.proc.pid})
+        key = (os.getpid(), "the test", "boot+1")
+        members = {child.pid: [(key, child.start, 1, "python3")] for child in children}
+        own = {os.getpid(), self.c.proc.pid}
+        held, unsure = protected.held_now(members, {}, {}, own=own, trees={key: MARKED})
         assert set(held) == set(members) and not unsure
-        assert self.c.hand(protected.held_line(held))
+        assert self.c.hand(protected.held_line(held, own=own, left=RAIL_SECONDS))
 
     def finish(self):
         problems = self.c.stop() if hasattr(self, "c") else []
@@ -362,6 +369,13 @@ for line in sys.stdin:
             os.close(os.open(path, os.O_RDONLY | os.O_NONBLOCK))
         elif what == "born":
             said = subprocess.run(["/bin/cat", path], capture_output=True, text=True).stdout or "nothing"
+        elif what == "deep":
+            said = subprocess.run(["/bin/sh", "-c", 'x=$(/bin/cat "$0"); echo "got $x"', path],
+                                  capture_output=True, text=True).stdout.strip()
+        elif what == "orphan":
+            started = subprocess.run(["/bin/sh", "-c", '(sleep 0.3; /bin/cat "$0") & ', path], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+            said = started.stdout or "nothing"
     except OSError as failed:
         said = "errno %d" % failed.errno
     print("%.6f %s" % (time.monotonic() - begun, said), flush=True)
@@ -488,7 +502,26 @@ def test_p134_what_is_refused_and_what_is_not_in_a_place_with_folders_inside(tmp
     assert agent.do("read", place / "inner" / "g.txt") == EPERM
     assert agent.do("new", place / "new.txt") == EPERM and (place / "new.txt").stat().st_size == 0   # left: decision 4
     assert agent.do("list", place) == "f.txt,inner,new.txt,pipe"   # a listing is no file's opening: not asked
-    assert agent.do("born", place / "f.txt") == "content"   # born since the record was handed: not placed, let go
+    # P13.5 (A-6): what the agent began since the record was handed is refused by its parents, read at the event; the
+    # same program begun by the person is let go; one whose parent ended before it opened is not placed, and let go
+    assert agent.do("born", place / "f.txt") == "nothing" and agent.do("deep", place / "f.txt") == "got"
+    assert person.do("born", place / "f.txt") == "content" and person.do("deep", place / "f.txt") == "got content"
+    assert agent.do("orphan", place / "f.txt") == "content"
+    reaches = []
+    h.until(lambda got: len([r for r in reaches if "refused" in r]) >= 4, reaches)
+    born = [r for r in reaches if "refused" in r and r["pid"] != agent.pid]
+    assert [r["refused"]["image"] for r in born] == ["cat", "cat"], born
+    assert born[0]["refused"]["depth"] == 2 and born[1]["refused"]["depth"] in (3, 4), born   # a shell between, or two
+    assert settled(h)["read"] >= 5
+    # A-4: a folder removed from the place; a file made after it is refused as any other (that the file system gives it
+    # the folder's number is not seen here: that is by the stand-in, tests/test_protected.py)
+    (place / "short").mkdir()
+    h.until(lambda got: got["places"][0]["folders"] == 3)
+    (place / "short").rmdir()
+    h.until(lambda got: got["places"][0]["folders"] == 2)
+    (place / "later").write_text("later", encoding="ascii")
+    assert agent.do("read", place / "later") == EPERM and person.do("read", place / "later") == "later"
+    (place / "later").unlink()
     # a pipe with no writer: were the listener's own handle of it to wait, every opener would wait with it. This kernel
     # asks nothing about a pipe's opening, so an agent's is not refused; the count says that nobody was asked
     before = settled(h)["asked"]
@@ -506,7 +539,10 @@ def test_p134_what_is_refused_and_what_is_not_in_a_place_with_folders_inside(tmp
     while agent.do("read", tmp_path / "out" / "g.txt") != "deeper":
         assert time.monotonic() < deadline
         time.sleep(0.02)
-    got = h.ask()
+    h.until(lambda got: got["counts"]["refusing"]["out"] == 1)   # P13.5 (A-4): held as out, and forgotten once removed
+    (tmp_path / "out" / "g.txt").unlink()
+    (tmp_path / "out").rmdir()
+    got = h.until(lambda got: got["counts"]["refusing"]["out"] == 0)
     assert person.do("read", place / "f.txt") == "content" and got["counts"]["refusing"]["unread"] == 0
     assert got["places"][0]["refusing"] is True and got["counts"]["refusing"]["late"] == 0
 
@@ -546,18 +582,40 @@ def test_p134_a_listener_that_is_stuck_is_ended_by_the_guard_the_opener_goes_on_
     assert not os.path.exists("/proc/%d" % listener)
     assert agent.do("read", place / "f.txt") == "content"   # nobody is asked any more
     h.until(lambda got: {"opened", "read"} <= done(reaches, agent.pid, str(place / "f.txt")), reaches)   # it is told
+    # P13.5 (A-3): the helper's own looks put off for good, so that the guard alone is left, in a session of its own,
+    # which the watch's group's stopping does not reach: it ends a listener truly stopped all the same
+    alone = railed.helper([{"label": "the place", "path": str(place)}], {"the place"},
+                          prelude=protected.PATH_PROGRAM + "; import raqib.protected as p; p.GUARD_LOOKS = 10 ** 9; ")
+    counts = alone.refusing([agent])["counts"]["refusing"]
+    listener, guard_pid = counts["listener"], counts["guard"]
+    assert os.getsid(guard_pid) == os.getsid(listener) == guard_pid != os.getsid(alone.c.proc.pid)
+    assert agent.do("read", place / "f.txt") == EPERM
+    os.kill(listener, signal.SIGSTOP)
+    begun = time.monotonic()
+    person.tell("read", place / "f.txt")
+    said, took = person.answer()
+    assert said == "content" and took < guard + 1.0 and time.monotonic() - begun < 3.0, took
+    got = alone.until(lambda got: got["places"][0]["refusing"] is not True)
+    assert got["places"][0]["refusing"] == protected.STOPPED_ANSWERING and got["places"][0]["state"] == "watched"
+    deadline = time.monotonic() + WAIT
+    while os.path.exists("/proc/%d" % listener):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
-STUCK = ("; import raqib.protected as p; p.GUARD_LOOKS = 10 ** 9; p.ANSWER_PROGRAM = p.PATH_PROGRAM + "
-         "'; import time; from raqib import protected as p; p.Answerer._whose = lambda *a: time.sleep(60); "
-         "sys.exit(p.main([\"--answer\"]))'; ")
+STUCK = ("; import time; from raqib import protected as p; p.Answerer._whose = lambda *a: time.sleep(60); "
+         "sys.exit(p.main(['--answer']))")
+# P13.5 (A-3): the guard is a process of its own: it, and the helper's own looks, are both put off for good
+UNGUARDED = ("; import raqib.protected as p; p.GUARD_LOOKS = 10 ** 9; p.GUARD_PROGRAM = %r + p.PATH_PROGRAM + %r; " % (
+    TIMED, "; from raqib import protected as p; p.GUARD_LOOKS = 10 ** 9; p.ANSWER_PROGRAM = p.PATH_PROGRAM + %r; "
+    "sys.exit(p.main(['--guard']))" % STUCK))
 
 
 def test_p134_with_the_guard_gone_the_kernel_s_timer_ends_a_listener_that_is_stuck(tmp_path, railed):
     place = make_place(tmp_path)
     (person,) = railed.children(1)
     h = railed.helper([{"label": "the place", "path": str(place)}], {"the place"},
-                      prelude=protected.PATH_PROGRAM + STUCK)
+                      prelude=protected.PATH_PROGRAM + UNGUARDED)
     h.refusing()
     said, took = (person.tell("read", place / "f.txt"), person.answer())[1]
     assert said == "content" and protected.ANSWER_SECONDS < took < protected.TIMER_SECONDS + 1.0, took

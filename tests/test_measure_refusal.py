@@ -8,7 +8,9 @@ is ended never ends by itself, and HUNG alone is a number of seconds that fails 
 import contextlib
 import json
 import os
+import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -510,10 +512,23 @@ def standing(script, *given):
     script.own.file(script.own.folder("inside"), "one")
     os.write(2, b"ready")
     while True:
-        mr.time.sleep(600)
+        mr.awaited(None, 600)
 mr.first = standing
 sys.exit(mr.main(["first"]))
 """
+
+
+def read_whole(handle, seconds=HUNG, most=None):
+    """Amendment C-1: what comes of a script's output until its end, or `most` bytes, within a bound of its own."""
+    said, until = b"", time.monotonic() + seconds
+    while most is None or len(said) < most:
+        if not select.select([handle], [], [], max(0.0, until - time.monotonic()))[0]:
+            pytest.fail("the script's output did not end within %d s; read: %r" % (seconds, said[-2000:]))
+        part = os.read(handle.fileno(), 65536 if most is None else most - len(said))
+        if not part:
+            break
+        said += part
+    return said
 
 
 @pytest.mark.parametrize("heard", [True, False], ids=["its output heard", "its output gone"])
@@ -529,13 +544,13 @@ def test_a_signal_that_ends_it_leaves_nothing_behind_and_what_was_removed_is_sai
                            stderr=subprocess.PIPE, env=dict(os.environ, TMPDIR=str(tmp_path)),
                            start_new_session=True)
     try:
-        assert run.stderr.read(5) == b"ready"
+        assert read_whole(run.stderr, most=5) == b"ready"
         assert [each for each in os.listdir(str(tmp_path)) if each.startswith(mr.PREFIX)] != []
         if not heard:
             run.stdout.close()
         os.killpg(run.pid, number)
         os.killpg(run.pid, number)                          # and again, while it removes
-        said = run.stdout.read().decode("ascii") if heard else None
+        said = read_whole(run.stdout).decode("ascii") if heard else None
         code = run.wait(HUNG)
         left = os.listdir(str(tmp_path))
     finally:
@@ -549,6 +564,48 @@ def test_a_signal_that_ends_it_leaves_nothing_behind_and_what_was_removed_is_sai
         assert "removed: the script's own folder, 1 folders and 1 files in it; still there: no" in said, said
         assert "STOPPED: by the signal %d" % number in said and code == 128 + number
         assert str(tmp_path) not in said
+
+
+def test_c1_a_signal_that_came_just_before_a_wait_ends_that_wait_at_once(monkeypatch):
+    """Amendment C-1 (S-9): what the system's own handler writes the moment a signal comes is there before the wait
+    begins, and each of the script's waits waits for it too: for a child's word, a listening's word, a process's end, a
+    guard's arming, and for nothing at all."""
+    if not LINUX:
+        return test_elsewhere_than_on_linux_it_runs_nothing()
+    before = {number: signal.getsignal(number) for number in mr.ENDS}
+    waits, real = [], select.select
+
+    def selecting(reads, writes, others, left=None):
+        got = real(reads, writes, others, 0 if mr.WOKEN[0] in reads else left)   # what is there as the wait begins
+        waits.append((list(reads), got[0]))
+        if got[0] == [mr.WOKEN[0]]:
+            raise InterruptedError("the wait ended at once")
+        return got
+    ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    child = types.SimpleNamespace(line=ours)
+    process = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    try:
+        mr.met()
+        signal.signal(signal.SIGUSR1, lambda *_given: None)     # met, and it ends nothing: what it wrote is left
+        os.kill(os.getpid(), signal.SIGUSR1)
+        monkeypatch.setattr(mr.select, "select", selecting)
+        for wait in (lambda: mr.awaited(None, HUNG), lambda: mr.Child.heard(child), lambda: mr.ended(process.pid),
+                     lambda: mr.Listening.hear(types.SimpleNamespace(held=child)), lambda: mr.awaited(ours)):
+            with pytest.raises(InterruptedError):
+                wait()
+        assert len(waits) == 5 and all(mr.WOKEN[0] in reads for reads, _ready in waits)
+        monkeypatch.setattr(mr.select, "select", real)
+        begun = time.monotonic()
+        assert mr.awaited(None, 0.05) is False and time.monotonic() - begun < HUNG   # it is taken, and the wait goes on
+        theirs.send(b"word")
+        assert mr.awaited(ours, HUNG) is True
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        signal.set_wakeup_fd(-1)
+        ours.close(), theirs.close()
+        process.stdin.close()
+        process.wait(HUNG)
 
 
 def test_a_hang_up_a_person_set_aside_stays_set_aside_and_a_second_signal_cuts_nothing_short():
