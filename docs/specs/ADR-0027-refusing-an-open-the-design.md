@@ -80,3 +80,73 @@ Measured, on the rig alone: ADR-0026's paper and its kept output. NOT measured: 
 distribution's own kernel; a container or another mount namespace; a network or a layered file system; many
 openers at once; what the listener costs a real day's work in a protected place; a real agent refused; what an
 agent does when it is refused.
+
+## Amendment A (the Table, 2026-12-24) - P13.4 reviewed REDO: five musts, and the design changed; fixes P13.5
+
+P13.4 landed as one commit behind the gate green both ways on its third run of each (2332 tests on SQLite, 3113
+with PostgreSQL, the engine's 4913; the red runs were of two tests outside the task, said below) and was read by
+a fresh reviewer with P13.3 (docs/review/2026-12-24-P13.4.md): five musts. Its switch is off and nothing in the
+tree turns it on. On the rig its real tests showed an agent's own process refused and told, another's let go, a
+listener that stopped answering ended by its guard, and an open costing some ten microseconds. Two of the musts
+are the design's own, and the builder's first question showed that the design as ruled refuses little: the
+watch's record reaches the listener once a round, so a process some ten to twenty seconds old is all it can
+refuse, and the short command an agent runs to read a file is let go every time. Ruled under D-17, the
+commander's to overrule; A-1 and A-6 named as his first:
+
+- A-1 (M-1, must; decisions 1 and 2 made exact). Which trees are an agent's for a refusal. Only a tree that the
+  watch holds as an agent's by a judgement that says so - an agent known by its mark, or a tree a rule of the
+  catalog judged an agent by what it did - and that the watch does not hold as benign. Never refused by what the
+  inventory alone holds: a process that merely has a connection outward and a child, a root of acts, a tree
+  marked benign. The builder reads the engine's classes, names each in the questions file with which side it
+  fell on, and where a class is in doubt it is not refused. A person's browser, editor and shell are held by a
+  test as never refused.
+- A-2 (M-2, must). An ancestor is believed only where it is shown to be itself: at each step up, the parent
+  began before its child. A number that another process took later is not believed, in a member, a record or the
+  sample alike. Where it cannot be shown the opener is not placed, and is let go.
+- A-3 (M-3, must; decision 3 made exact). The guard is a process in a session of its own, as the measure's is,
+  so that what stops the watch's group does not stop it, and it ends a listener by the one signal a stopped
+  process takes. A listener stopped by a signal is ended as one that is stuck. Tested under the rails with a
+  listener truly stopped. What is left - whoever holds root's rights stopping the guard and the listener both -
+  is said among what a refusal does not cover; there the openers wait until one of the two is continued or
+  ended.
+- A-4 (M-4, must). A folder removed from a place is told as removed, and its identity is forgotten, so that a
+  file made later under a number given again is refused as any file of the place. Only a folder moved out is
+  held as out, and where what is held meets its bound the place falls back to watched and it is said: the
+  listener is not ended for the watch's life by ordinary work.
+- A-5 (M-5, S-2, S-3, must; decision 6 made exact). The last word said of a place is its true state. Each reason
+  a place stops being refused has a kind of its own, and each change of a place's state - refused, fallen back,
+  refused again - is a line, however many times. The counts of late answers, overflows and endings are kept in
+  the watch's state. Refusals that were made and told to nobody - in the listener's outbox when it was ended, or
+  since the last answer when the helper was ended or replaced - are said as a count with the ending.
+- A-6 (the builder's q-1; decision 1 changed). Where the opener is not in the record the listener holds, it
+  reads the opener's parents from the system, at the event, up to a bound of steps, each shown to be itself
+  (A-2), until it meets a process in a tree that is an agent's (A-1) - then the open is refused - or the bound,
+  or a parent that is gone - then it is let go, as not placed. The sentence "the system is not asked who the
+  opener is" is withdrawn for such an opener. Measured on the rig: 98.4 against 34.2 microseconds at the median
+  for an open whose opener is so read; said in decision 4's words. Still not refused, and said: an agent begun
+  since the record was last handed over; a child whose parent ended before the open.
+- A-7 (S-1, S-5, S-6, S-7). Every event is answered: the three kinds counted and not answered are let go. What
+  an opening waited before the listener was given the processor cannot be known to it, and is said so; the
+  guard's bound is the whole bound. A handle's fault read as an empty queue is said as a fault. The words of a
+  falling back say only what was seen.
+- A-8 (S-4, q-17, q-4). A refusal's line is written from the tree the refusal carried, not placed again by the
+  watch, and is kept. When refusals have their own rule (P13.6), the watching's rule does not fire on them too.
+- A-9 (q-8, Q-3, q-18, Q-2). The product's own, never refused: the listener, the helper, the watch and the
+  agent's service, by their own process numbers. A process of the product that an agent itself starts is the
+  agent's. The watching listener's one open of a file-place by its name comes back to the helper's own number
+  and is let go: decision 7 names it. A record older than a bound of rounds is not refused by: the place falls
+  back, said.
+- A-10 (q-10, q-5, W-1 to W-4). Decision 4's words gain: the names in a refused place can still be listed; an
+  agent begun since the last hand-over is not refused; the kernel may itself refuse anybody's open where it
+  cannot make a handle for the listener (read, NOT measured). To be measured before any switch is offered:
+  running a program that lies in a refused place. README and the module's own words are made true.
+- A-11 (q-2; the gate). Six real tests of the refusal need root. The Table raises the gate's bound of the
+  engine's skipped tests for a user that is not root from 115 to 121 with this amendment; root's stays 112
+  (ADR-0006 E-2 is read so).
+- A-12 (T-3, T-5). Tested: A-1 to A-6 each, a benign tree and an inventory-only tree among them; that the hand-
+  over leaves out the product's own numbers. The six real tests rest on events where they can, and the bound
+  that ends a healthy listener on a starved machine is named in the questions file with what it was seen to do
+  under load.
+- A-13 (the tasks renumbered). P13.5 builds A-1 to A-10 and A-12, with ADR-0024 Amendment G and ADR-0026
+  Amendment C, the switch still off. The rules, the alarm and the notice are then P13.6, and the console's
+  setting P13.7. Until P13.5 is built and read, nothing may offer the switch.

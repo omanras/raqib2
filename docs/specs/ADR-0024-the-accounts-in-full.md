@@ -325,3 +325,19 @@ gate green both ways on its committed tree, 2332 tests on SQLite and 3113 with P
 run was red for a new function not yet named in a list, mended and said. No measure was run and the kept output
 is untouched. It is not reviewed: its review is read with P13.4 (ADR-0027), and its builder's questions
 (docs/review/2026-12-23-P13.3-questions.md) are ruled then.
+
+## Amendment G (the Table, 2026-12-24) - P13.3 reviewed, no must; its leavings are in P13.5
+
+P13.3 was read by a fresh reviewer with P13.4 (docs/review/2026-12-24-P13.4.md): F-1 to F-9 built whole; a first
+run is not taken twice nor without its code; no rightful sign-in found newly refused. Ruled under D-17:
+
+- G-1 (T-9; the builder of P13.4's q-19). The older test of two takers of the first run at once failed on two
+  gates, under load 9 of 74 times. Read by the reviewer as the test's fault and not the product's: the taker
+  that loses may close the code before the winner takes it, and F-6 rightly writes that line in the customer's
+  own record; one administrator, one making, both lines true. The test is made to allow that line. This reading
+  is by the code, not by a run.
+- G-2 (S-8). The command that prints the installation's record says that it does not check the record's chain.
+- G-3 (T-6, T-7). The two stand-in waits that are asked the exact bound, and the 0.2 real seconds of
+  at_its_bound, are named as they are; none has failed.
+- G-4 (named, not built). A line in the customer's own record that joins a withdrawal by an operator to a making
+  it fell between: his to ask for.

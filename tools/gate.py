@@ -159,9 +159,10 @@ BASE_DIGEST = "eaaba7e27958b4735beb44fae7c9d3daa95cb28dd712635adc4c0aaddad16a8b"
 FIXED = (ALLOWANCE_DIGEST, ALLOWANCE_LINES, BASE_DIGEST)
 # B-3: the engine's own skips, measured on Linux; more fails the run. 110 on 2026-11-30; 112 on 2026-12-02 as
 # root (ADR-0014: two more files of the catalog, each a skip of the test that needs PyYAML), and three more
-# where the run is not root's (the tests of the real path helper): ADR-0006 Amendment E-2.
+# where the run is not root's (the tests of the real path helper): ADR-0006 Amendment E-2. Six more where
+# the run is not root's on 2026-12-24 (the real tests of the refusing listener): ADR-0027 Amendment A-11.
 ENGINE_SKIPS_ROOT = 112
-ENGINE_SKIPS_MOST = 115
+ENGINE_SKIPS_MOST = 121
 
 
 def engine_skips_most(euid=None):

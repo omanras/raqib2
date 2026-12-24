@@ -121,3 +121,15 @@ Ruled under D-17, the commander's to overrule:
   stands, and the paper says which state of the script printed it.
 - B-5 (the field's run, as told to the commander). As root, on his Linux test machine alone: the first check;
   then all with lowered counts; then the defaults. Its output is the field's word of this phase.
+
+## Amendment C (the Table, 2026-12-24) - the measure's script and two signals at once
+
+The test of the script's ends hung in 2 of 280 cases on P13.4's gates. Read by the reviewer, not run: no watch
+is left by it - the guard and the kernel's timer are other processes - and the likely cause is the test's own
+stand-in, whose wait is not ended by a signal that falls just before it begins. Ruled under D-17:
+
+- C-1 (S-9, T-8). A signal that falls just before the script begins a wait is met at once. The test reads the
+  script's output with a bound of its own.
+- C-2 (for the commander's run). To end the script: one interrupt, and wait - the listening ends within its
+  bound of sixty seconds at most. It is not ended by the signal no program can meet, and its folder is not
+  removed while it runs. Where it does not end, the same interrupt is given once more.
