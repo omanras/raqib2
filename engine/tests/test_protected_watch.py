@@ -503,3 +503,46 @@ def test_i10_g1_no_name_from_inside_a_place_leaves_by_anything_the_host_s_watch_
     for part in (SECRET_ERROR, "offer-of-host", "inside-name"):
         assert part not in written, part
     assert "inside-name" in Path(watches[1].dir, host.PROTECTED_KEPT_NAME).read_text(encoding="ascii")
+
+
+# --- P13.4 (ADR-0027): a refusal through the watch as it is -----------------------------------------------------------
+
+def refused_reach(pid, tree=87, **kw):
+    return dict(reach(pid, done=(protected.OPENING_REFUSED,), **kw),
+                refused={"tree": [tree, "environment-manager", STARTED], "image": "claude", "depth": 1})
+
+
+class Handed(Stand):
+    """The stand-in client, handed the watch's record too."""
+    ready, proc = True, None
+
+    def hand(self, line):
+        self.__dict__.setdefault("handed", []).append(line)
+        return True
+
+
+def test_p134_the_watch_s_own_record_reaches_the_helper_and_a_refusal_is_a_line_of_the_agent_s_tree(tmp_path):
+    ended = protected.STOPPED_ANSWERING
+    answers = [answer(), answer([refused_reach(95)]), answer()]
+    for i, (got, _) in enumerate(answers):
+        got["places"][0]["refusing"] = ended if i == 2 else True
+        got["counts"]["refusing"] = {"late": 2 if i else 0, "late_held": 0, "overflow": 0,
+                                     "ended": ended if i == 2 else None}
+    w, clock, made = make(tmp_path, [inventory()] * 3, [answers])
+    make_client = w.protected.make
+    w.protected.make = lambda line: Handed(line, make_client(line).script, made)
+    st = w.protected_state
+    w.protected.refusing(["contracts"], lambda: (st["members"], st["procs"], st["sampled"]))   # the switch, in a test
+    run(w, clock, 3)
+    held, past = protected.read_held(made[-1].handed[-1])
+    assert held[95][1] == {"tree": [87, "environment-manager", STARTED], "image": "claude",
+                           "depth": held[95][1]["depth"]} and held[95][0] == 100 and past == 0 and 87 in held
+    pre, post = records(st["feeds"][TREE].path)
+    assert pre["input_meta"]["done"] == "opening refused" and pre["input_meta"]["pid"] == 95
+    assert pre["input_meta"]["refused_tree"] == "environment-manager (pid 87)" and post["ok"] is False
+    assert any("opening(s) refused" in x and "environment-manager (pid 87)" in x for x in st["said"])
+    holes = [h["detail"] for h in w.holes if h["kind"] == host.PROTECTED_HOLE]
+    assert len(holes) == 2 and "let go for want of time" in holes[0] and ended in holes[1]
+    text, _ = w.finish()
+    assert '"contracts": watched' in text and "/srv/" not in json.dumps([st["said"], holes])
+    assert "a listener of its that refuses an agent's opening" in text and "it refuses nothing" not in text

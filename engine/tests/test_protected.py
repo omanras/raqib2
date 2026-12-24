@@ -1311,3 +1311,856 @@ def test_p45b_a_label_refuses_every_character_that_shows_nothing_by_itself():
         assert pr.label_problem("keys" + chr(code)) is not None, hex(code)
         assert pr.label_problem("ke" + chr(code) + "ys") is not None, hex(code)
     assert pr.label_problem("keys") is None and pr.label_problem("\u0639\u064e\u0642\u062f") is None
+
+
+# --- P13.4 (ADR-0027 decisions 1, 2, 3, 5, 7 and the lines of 6): refusing an agent's opening, by stand-ins ---------
+# No permission event of the kernel is asked here (tests/test_protected_helper.py asks them, as root, under its rails).
+
+class Asked(FakeKernel):
+    """The system as the asking listener meets it: its answers, the processes it may hold, its timer and its lines."""
+
+    def __init__(self, tree=(), **kw):
+        super().__init__(tree, **kw)
+        self.answers, self.timers, self.wrote, self.event_flags = [], [], b"", None
+        self.procs = {}          # pid -> [its start in ticks, whether it ended]
+        self.refuse_answer = self.full = None
+        self.each = 0.0          # seconds each look at the monotonic clock takes
+        self.limit = (8, 4096)
+        self.programs = {}
+
+    def init(self, flags, event_flags):
+        self.event_flags = event_flags
+        return super().init(flags, event_flags)
+
+    def mark(self, group, flags, mask, fd, path=None):
+        where = self.fds[fd] if path is None else self.fds[fd].rstrip("/") + "/" + os.fsdecode(path)
+        if (where, flags & pr.FAN_MARK_REMOVE) in self.refuse:
+            raise OSError(self.refuse[(where, flags & pr.FAN_MARK_REMOVE)], "refused")
+        self.marks.append((group, flags, mask, where))
+
+    def answer(self, group, fd, word):
+        assert self.fds[group] == "<group 1>" and fd in self.fds, "an answer is given before its handle is closed"
+        if self.refuse_answer:
+            raise OSError(self.refuse_answer, "not taken")
+        self.answers.append((self.fds[fd], word))
+
+    def lstat_at(self, name, dir_fd):
+        path = self.fds[dir_fd].rstrip("/") + "/" + name
+        if path not in self.nodes:
+            raise OSError(errno.ENOENT, "no such")
+        return self.lstat(path)
+
+    def process(self, pid):
+        if pid not in self.procs:
+            raise OSError(errno.ESRCH, "no such process")
+        return self._fd("<process %d>" % pid)
+
+    def ended(self, handle):
+        return self.procs[int(self.fds[handle][9:-1])][1]
+
+    def start(self, pid):
+        return self.procs[pid][0]
+
+    def program(self, pid):
+        return self.programs.get(pid, "/usr/bin/python3")
+
+    def timer(self, seconds):
+        self.timers.append(seconds)
+
+    def write(self, fd, data):
+        if self.full:
+            raise BlockingIOError()
+        self.wrote += data
+        return len(data)
+
+    def mono(self):
+        self.mono_t += self.each
+        return self.mono_t
+
+    def descriptors(self):
+        return self.limit
+
+
+BY = {"tree": [87, "agent", "boot+100"], "image": "cat", "depth": 2}
+
+
+def answerer(held=((4300, 700),), places=("/srv/contracts", "/srv/contracts/2026"), tree=TREE):
+    k = Asked(tree)
+    k.procs = {4300: [700, False], 999: [1, False]}
+    a = pr.Answerer(kernel=k)
+    assert a.start() is None
+    for n, path in enumerate(places):
+        a.command(["mark", n, path] + list(k.nodes[path][1:]) + [k.nodes[path][0] == "file"])
+    a.command(["hold", [[pid, ticks, BY] for pid, ticks in held]])
+    a._flush()
+    return a, k
+
+
+def asks(a, k, *events):
+    k.queue.setdefault(a.group, []).append(b"".join(events))
+    a.once(0)
+
+
+def said(k, word):
+    return [x[word] for x in map(json.loads, k.wrote.decode("ascii").splitlines()) if word in x]
+
+
+def words_given(k):
+    return [word for _, word in k.answers]
+
+
+def test_p134_the_seam_that_asks_takes_the_openings_events_alone_by_folder_or_file_and_the_other_seam_still_none():
+    seam = object.__new__(pr.AskingKernel)   # no C call is reached: each refusal comes first
+    good = pr.FAN_MARK_ADD | pr.FAN_MARK_ONLYDIR
+    for flags in (0x10, 0x100, good | 0x10, good | 0x100, good | 0x80):   # a mount, a file system, all marks at once
+        with pytest.raises(ValueError):
+            seam.mark(3, flags, pr.ASK_FOLDER, 4)
+    for mask in (0x20000, 0x40000, pr.ASK_FOLDER | 0x20000, pr.ASK_FOLDER | 0x40000, pr.FAN_OPEN, pr.READS_FOLDER,
+                 pr.ASK_FOLDER | pr.FAN_ONDIR):   # reading is never asked, nor a program's running, nor a listing
+        with pytest.raises(ValueError):
+            seam.mark(3, good, mask, 4)
+    for flags in (0x08, 0x0C, pr.READS_INIT, pr.NAMES_INIT, pr.ASK_INIT | 0x10, pr.ASK_INIT | 0x20):   # no bound lifted
+        with pytest.raises(ValueError):
+            seam.init(flags, 0)
+    assert pr.ASK_FOLDER == 0x10000 | pr.FAN_EVENT_ON_CHILD and pr.ASK_FILE == 0x10000   # opening alone (decision 5)
+    with pytest.raises(ValueError):   # the listener that watches asks none, as before
+        pr.Kernel.mark(object.__new__(pr.Kernel), 3, good, pr.ASK_FOLDER, 4)
+
+
+def test_p134_an_opening_by_a_process_held_as_an_agent_s_is_refused_and_every_other_is_let_go_at_once():
+    a, k = answerer()
+    assert k.inits == [pr.ASK_INIT] and k.event_flags & getattr(os, "O_NONBLOCK", 0) == getattr(os, "O_NONBLOCK", 0)
+    assert {(m[1], m[2], m[3]) for m in k.marks} == {
+        (pr.FAN_MARK_ADD | pr.FAN_MARK_ONLYDIR, pr.ASK_FOLDER, p) for p in ("/srv/contracts", "/srv/contracts/2026")}
+    k.programs[4300] = "/srv/contracts/tool"
+    path = "/srv/contracts/2026/offer.pdf"
+    fds = [k.event_fd(path) for _ in range(4)]
+    asks(a, k, *[event(pr.FAN_OPEN_PERM, fd, pid) for fd, pid in zip(fds, (4300, 4301, 0, 999))])
+    assert words_given(k) == [pr.FAN_DENY, pr.FAN_ALLOW, pr.FAN_ALLOW, pr.FAN_ALLOW]   # not placed, not seen, its own
+    assert not set(fds) & set(k.fds)   # every handle an event brought is closed
+    (told,) = said(k, "refused")
+    assert told["pid"] == 4300 and told["path"] == path and told["by"] == BY
+    assert told["program"] == "/srv/contracts/tool" and told["at"] == pr.stamp(k.wall_t) and told["boot"] == k.boot_t
+    assert told["ino"] == list(k.nodes[path][1:]) and told["parent"] == list(k.nodes["/srv/contracts/2026"][1:])
+    assert (a.counts["asked"], a.counts["refused"]) == (4, 1)
+
+
+def test_p134_the_product_s_own_processes_are_let_go_though_the_record_should_name_them():
+    a, k = answerer(held=((4300, 700), (999, 1)))
+    a.own_pids = {999, 4300}
+    fds = [k.event_fd("/srv/contracts/notes.txt") for _ in range(2)]
+    asks(a, k, event(pr.FAN_OPEN_PERM, fds[0], 999), event(pr.FAN_OPEN_PERM, fds[1], 4300))
+    assert words_given(k) == [pr.FAN_ALLOW, pr.FAN_ALLOW] and a.counts["refused"] == 0
+
+
+def test_p134_a_number_is_held_only_with_its_start_and_is_let_go_once_its_process_ended():
+    a, k = answerer(held=((4300, 701), (5000, 1)))   # another start than the record's; a number of no process
+    assert a.held == {} and not [p for p in k.fds.values() if p.startswith("<process")]
+    a.command(["hold", [[4300, 700, BY]]])
+    assert set(a.held) == {4300}
+    k.procs[4300][1] = True   # ended: the number may be a stranger's from now on
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    asks(a, k, event(pr.FAN_OPEN_PERM, fd, 4300))
+    assert words_given(k) == [pr.FAN_ALLOW] and a.held == {}
+    k.procs[4300][1] = False
+    a.command(["hold", [[4300, 700, BY]]])
+    a.command(["let", [4300, 7777]])   # the watch holds it no more
+    assert a.held == {} and not [p for p in k.fds.values() if p.startswith("<process")]
+
+
+def test_p134_what_is_not_answered_within_the_bound_is_let_go_and_counted():
+    a, k = answerer()
+    fds = [k.event_fd("/srv/contracts/notes.txt") for _ in range(3)]
+    k.each = pr.ANSWER_SECONDS / 4   # the second and the third wait for those before them, past the bound
+    asks(a, k, *[event(pr.FAN_OPEN_PERM, fd, pid) for fd, pid in zip(fds, (4300, 4301, 4300))])
+    assert words_given(k)[1:] == [pr.FAN_ALLOW, pr.FAN_ALLOW]
+    assert a.counts["late"] >= 1 and a.counts["late_held"] >= 1 and not set(fds) & set(k.fds)
+
+    a, k = answerer()
+    slow = a._whose
+
+    def placing(pid, fd):   # the answer found, and not in time: let go, though it would refuse
+        k.mono_t += pr.ANSWER_SECONDS * 2
+        return slow(pid, fd)
+    a._whose = placing
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300))
+    assert words_given(k) == [pr.FAN_ALLOW] and (a.counts["late"], a.counts["late_held"]) == (1, 1)
+    assert not said(k, "refused")
+
+
+def test_p134_the_time_an_opening_waited_while_the_listener_was_at_other_work_counts():
+    a, k = answerer()
+    a.once(0)   # the queue known empty now
+    slow = a.command
+
+    def marking(word):
+        k.mono_t += pr.ANSWER_SECONDS * 3   # a folder slow to open: who opens meanwhile waits
+        return slow(word)
+    a.command = marking
+    k.queue[0] = [b'["let", []]\n']
+    a.once(0)
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300))
+    assert words_given(k) == [pr.FAN_ALLOW] and a.counts["late"] == 1
+
+
+def test_p134_the_time_the_listener_stood_idle_is_nobody_s_waiting():
+    """An opening that comes right after an idle wait ended - by the helper's line, or by its own bound - did not wait
+    for as long as the listener stood idle: it is judged, not let go for want of time."""
+    a, k = answerer()
+    real = k.ready
+
+    def idle(fds, timeout):
+        if timeout:
+            k.mono_t += pr.ANSWER_SECONDS * 2
+        return real(fds, timeout)
+    k.ready = idle
+    a.once(pr.BEAT_SECONDS)
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300))
+    assert words_given(k) == [pr.FAN_DENY] and a.counts["late"] == 0
+
+
+def test_p134_an_opening_the_kernel_makes_no_handle_for_is_counted_and_does_not_end_the_listener():
+    """The kernel refuses such an opening itself and gives the listener the fault of its handle in place of an event."""
+    a, k = answerer()
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    k.queue[a.group] = [b"", event(pr.FAN_OPEN_PERM, fd, 4300)]
+    real, faults = k.read, [errno.ENXIO]
+
+    def read(group, n):
+        if group == a.group and faults:
+            k.queue[group].pop(0)
+            raise OSError(faults.pop(), "no such device")
+        return real(group, n)
+    k.read = read
+    a.once(0)
+    a.once(0)
+    assert a.unread == {pr.NO_HANDLE % "ENXIO": 1} and words_given(k) == [pr.FAN_DENY]
+    faults.append(errno.EBADF)   # its group is gone: that is no event's fault
+    k.queue[a.group] = [b""]
+    assert a.run() == "a fault of its own (OSError: EBADF)" and a.group is None
+
+
+def test_p134_a_fault_of_the_judging_lets_the_opening_go_and_an_answer_not_taken_is_no_refusal():
+    a, k = answerer()
+    a._whose = lambda pid, fd: 1 / 0
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300))
+    assert words_given(k) == [pr.FAN_ALLOW] and a.unread == {"not judged: ZeroDivisionError": 1}
+    a, k = answerer()
+    k.refuse_answer = errno.ENOENT
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    asks(a, k, event(pr.FAN_OPEN_PERM, fd, 4300))
+    assert not said(k, "refused") and a.counts["refused"] == 0 and fd not in k.fds
+    assert a.unread == {"an answer the kernel did not take (ENOENT)": 1}
+
+
+def test_p134_an_event_that_waits_and_cannot_be_read_is_let_go_and_one_with_no_handle_is_said():
+    a, k = answerer()
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    bad = struct.pack("=BBH", 2, 0, 40)
+    asks(a, k, event(pr.FAN_OPEN_PERM, fd, 4300, bad), event(pr.FAN_OPEN_PERM, -1, 4300))
+    assert words_given(k) == [pr.FAN_ALLOW] and fd not in k.fds and sum(a.unread.values()) == 2
+
+
+def test_p134_a_header_not_believed_ends_the_listener_so_that_the_kernel_lets_every_waiting_opening_go():
+    a, k = answerer()
+    fd = k.event_fd("/srv/contracts/notes.txt")
+    group = a.group
+    k.queue[group] = [event(pr.FAN_OPEN_PERM, fd, 4301) + struct.pack("=IBBHQii", 24, 9, 0, 24, 1, 33, 6)]
+    assert a.run() == pr.ANSWER_HEADER % "an event whose header is not of version 3 or whose length is not in its read"
+    assert words_given(k) == [pr.FAN_ALLOW] and a.group is None and group not in k.fds   # closed
+
+
+def test_p134_an_overflow_is_counted_and_told_with_the_next_beat():
+    a, k = answerer()
+    asks(a, k, event(pr.FAN_Q_OVERFLOW, -1, 0))
+    k.mono_t += pr.BEAT_SECONDS
+    a.once(0)
+    assert said(k, "beat")[-1]["overflow"] == 1 and k.answers == []
+
+
+def test_p134_the_listener_beats_at_each_turn_of_its_answering_and_arms_the_kernel_s_timer_with_it():
+    a, k = answerer()
+    for _ in range(5):
+        a.once(0)
+        k.mono_t += pr.BEAT_SECONDS
+    assert len(said(k, "beat")) == 5 and k.timers == [pr.TIMER_SECONDS] * 5
+    assert pr.ANSWER_SECONDS < pr.BEAT_SECONDS < pr.GUARD_LOOKS * pr.LOOK_SECONDS < pr.TIMER_SECONDS < 1.0
+    a.once(0)
+    a.once(0)
+    assert len(said(k, "beat")) == 6   # by time, not by turn
+
+
+def test_p134_the_listener_never_waits_on_a_helper_that_does_not_read_it_and_counts_what_it_could_not_tell():
+    a, k = answerer()
+    a.outbox_most = 600
+    k.full = True
+    for _ in range(4):
+        asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 4300))
+    assert words_given(k) == [pr.FAN_DENY] * 4 and 1 <= a.counts["untold"] < 4   # refused all the same, counted
+    k.full = False
+    k.mono_t += 1.0
+    a.once(0)
+    a.once(0)
+    assert len(said(k, "refused")) == 4 - a.counts["untold"]
+
+
+def test_p134_the_listener_ends_with_the_helper_s_line_and_closes_all_it_holds():
+    a, k = answerer()
+    k.queue[0] = [b""]   # its input's end: the helper is gone
+    assert a.run() is None
+    assert k.fds == {} and k.marks
+
+
+def test_p134_a_folder_is_marked_only_where_it_is_the_one_told_by_its_identity_and_opened_as_a_folder():
+    a, k = answerer(places=())
+    dev, ino = k.nodes["/srv/contracts"][1:]
+    a.command(["mark", 1, "/srv/contracts", dev, ino + 1, False])   # another folder stands at the path
+    a.command(["mark", 2, "/srv/none", dev, 5, False])
+    a.command(["mark", 3, "/srv/link", dev, 5, False])
+    assert k.marks == [] and [m["why"] for m in said_now(a, k, "marked")] == [pr.GONE] * 3
+    k.refuse[("/srv/contracts", 0)] = errno.ENOSPC
+    a.command(["mark", 4, "/srv/contracts", dev, ino, False])
+    assert said_now(a, k, "marked")[-1] == {"n": 4, "why": pr.MARK_REFUSED % ("the asking mark", "ENOSPC")}
+    del k.refuse[("/srv/contracts", 0)]
+    a.command(["mark", 5, "/srv/contracts", dev, ino, False])
+    assert said_now(a, k, "marked")[-1] == {"n": 5, "why": None} and len(k.marks) == 1
+
+
+def said_now(a, k, word):
+    a._flush()
+    return said(k, word)
+
+
+def test_p134_d7_no_file_is_opened_by_its_name_a_place_that_is_a_file_is_marked_through_its_folder():
+    a, k = answerer(places=())
+    opened, real = [], k.open
+
+    def opening(name, flags, dir_fd=None):
+        opened.append((name, flags))
+        return real(name, flags, dir_fd=dir_fd)
+    k.open = opening
+    path = "/srv/keys/deploy.key"
+    a.command(["mark", 1, path] + list(k.nodes[path][1:]) + [True])
+    assert [m[1:] for m in k.marks] == [(pr.FAN_MARK_ADD | pr.FAN_MARK_DONT_FOLLOW, pr.ASK_FILE, path)]
+    a.command(["unmark", path] + list(k.nodes[path][1:]) + [True])
+    assert [m[1:] for m in k.marks][1:] == [(pr.FAN_MARK_REMOVE | pr.FAN_MARK_DONT_FOLLOW, pr.ASK_FILE, path)]
+    assert [name for name, _ in opened] == ["/", "srv", "keys"] * 2   # never "deploy.key"
+    assert all(flags & getattr(os, "O_DIRECTORY", 0) == getattr(os, "O_DIRECTORY", 0) for _, flags in opened)
+
+
+def test_p134_what_was_moved_out_of_the_place_is_not_refused_though_its_mark_stays_with_the_kernel():
+    a, k = answerer()
+    dev, ino = k.nodes["/srv/contracts/2026"][1:]
+    a.command(["out", dev, ino])   # renamed out: its mark cannot be reached by a path any more
+    for path in ("/srv/contracts/2026", "/srv/contracts/2026/offer.pdf"):
+        k.nodes[path.replace("/srv/contracts/2026", "/srv/away")] = k.nodes.pop(path)
+    fds = [k.event_fd("/srv/away/offer.pdf"), k.event_fd("/srv/contracts/notes.txt")]
+    asks(a, k, *[event(pr.FAN_OPEN_PERM, fd, 4300) for fd in fds])
+    assert words_given(k) == [pr.FAN_ALLOW, pr.FAN_DENY]
+    k.nodes["/srv/contracts/2026"] = k.nodes.pop("/srv/away")   # renamed in again: marked again, refused again
+    a.command(["mark", 9, "/srv/contracts/2026", dev, ino, False])
+    assert a.out == set()
+    a.command(["unmark", "/srv/none", dev, 77, False])   # a mark that cannot be taken off by its path
+    assert a.out == {(dev, 77)}
+
+
+def test_p134_the_listener_holds_no_more_processes_than_its_descriptors_leave_and_reads_no_more_than_it_can_hold():
+    """The kernel refuses an opening - anybody's - whose event the listener has no descriptor left for: the listener
+    keeps what one read may bring free, whatever it holds."""
+    k = Asked(TREE)
+    k.limit = (8, 8 + pr.RESERVE + pr.READ_EVENTS + 2)
+    k.procs = {pid: [1, False] for pid in (1, 2, 3, 4, 5, 999)}
+    a = pr.Answerer(kernel=k)
+    assert a.start() is None and a.held_most == 2
+    a.command(["hold", [[pid, 1, BY] for pid in range(1, 6)]])
+    assert len(a.held) == 2 and a.counts["past"] == 3
+    asked = []
+    real = k.read
+    k.read = lambda fd, n: (asked.append(n), real(fd, n))[1]
+    asks(a, k, event(pr.FAN_OPEN_PERM, k.event_fd("/srv/contracts/notes.txt"), 1))
+    assert asked == [pr.READ_EVENTS * pr.METADATA.size]
+
+
+def test_p134_a_kernel_that_refuses_the_events_or_a_process_s_handle_is_said_and_nothing_is_left_open():
+    for errno_, words in ((errno.EPERM, "(EPERM)"), (errno.EINVAL, "(EINVAL)")):
+        k = Asked(TREE)
+        k.procs = {999: [1, False]}
+        k.refuse_init = errno_
+        why = pr.Answerer(kernel=k).start()
+        assert why == pr.NOT_ASKED % ("fanotify_init was refused %s" % words) and not k.fds
+    k = Asked(TREE)   # no process of its own number: the system gives no handle of a process
+    why = pr.Answerer(kernel=k).start()
+    assert "no handle of a process" in why and not k.fds
+
+
+# --- the helper's side: its hand on the listener, and the guard ---
+
+class Lines:
+    """The listener's process as a stand-in: what the helper wrote to it, whether it was ended."""
+    pid = 4400
+
+    def __init__(self):
+        self.stdin, self.stdout, self.killed, self.code = self, io.BytesIO(), 0, None
+        self.data, self.closed = b"", False
+
+    def write(self, data):
+        self.data += data
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+    def kill(self):
+        self.killed += 1
+        self.code = -9 if self.code is None else self.code
+
+    terminate = kill
+
+    def wait(self, timeout=None):
+        return self.code
+
+    def poll(self):
+        return self.code
+
+
+def refuser(**kw):
+    proc = Lines()
+    clock = [0.0]
+    r = pr.Refuser(popen=lambda argv, **k: proc, argv=["x"], thread=NoThread, clock=lambda: clock[0], **kw)
+    r.begin()
+    return r, proc, clock
+
+
+def heard(r, *values):
+    """What the listener's output says, taken by the guard's look, one line a look."""
+    for value in values:
+        r._lines.put((json.dumps(dict(value, v=1)) + "\n").encode("ascii"))
+        r.look(0)
+
+
+ENTRY = {"path": "/srv/contracts", "ino": (DEV, 101), "folder": True}
+
+
+def test_p134_the_guard_ends_a_listener_that_stopped_answering_and_what_it_refused_falls_back_said():
+    r, proc, _ = refuser()
+    heard(r, {"ready": None}, {"beat": {"asked": 1}})
+    r.mark("contracts", ENTRY)
+    r.look(0)
+    assert json.loads(proc.data.splitlines()[-1]) == ["mark", 1, "/srv/contracts", DEV, 101, False]
+    assert r.state("contracts") == pr.NOT_YET
+    heard(r, {"marked": {"n": 1, "why": None}})
+    assert r.state("contracts") is True
+    for _ in range(pr.GUARD_LOOKS - 2):   # looks with nothing heard since the last (heard's own put none)
+        r.look(0)
+    heard(r, {"beat": {"asked": 2}})   # heard again in time: it goes on
+    for _ in range(pr.GUARD_LOOKS - 1):
+        r.look(0)
+    assert r.fell is None and not proc.killed and r.state("contracts") is True
+    r.look(0)
+    assert proc.killed == 1 and r.fell == pr.STOPPED_ANSWERING and r.state("contracts") == pr.STOPPED_ANSWERING
+    r.mark("contracts", ENTRY)   # nothing more is asked of it, and it is not started again
+    r.guard()
+    assert proc.killed == 1 and r.public()["ended"] == pr.STOPPED_ANSWERING
+
+
+def test_p134_a_listener_that_ends_by_itself_never_begins_or_is_refused_by_the_kernel_is_said():
+    r, proc, _ = refuser()
+    heard(r, {"ready": None})
+    proc.code = -14
+    r._lines.put(None)
+    r.look(0)
+    assert r.fell == pr.LISTENER_ENDED % pr.BY_TIMER
+    r, proc, _ = refuser()
+    heard(r, {"ready": pr.NOT_ASKED % "EPERM"})
+    assert r.fell == pr.NOT_ASKED % "EPERM" and proc.killed
+    r, proc, clock = refuser()
+    r.look(0)
+    assert r.fell is None and r.state("contracts") == pr.NOT_YET
+    clock[0] = pr.BEGIN_SECONDS + 1
+    r.look(0)
+    assert r.fell == pr.NOT_BEGUN and proc.killed
+    r = pr.Refuser(popen=lambda argv, **k: 1 / 0, argv=["x"], thread=NoThread)
+    r.begin()
+    assert r.fell.startswith("its listener could not be started") and "ZeroDivisionError" in r.fell
+    assert r.stop() == []
+
+
+def test_p134_nothing_is_asked_of_the_listener_before_it_is_ready_and_a_mark_refused_leaves_the_place_watched():
+    r, proc, _ = refuser()
+    r.mark("contracts", ENTRY)
+    r.mark("contracts", dict(ENTRY, path="/srv/contracts/2026", ino=(DEV, 102)))
+    r.mark("a key", {"path": "/srv/keys/deploy.key", "ino": (DEV, 103), "folder": False})
+    r.look(0)
+    assert proc.data == b""
+    heard(r, {"ready": None}, {"marked": {"n": 1, "why": None}}, {"marked": {"n": 2, "why": "a mark was refused (x)"}},
+          {"marked": {"n": 3, "why": None}})
+    assert [json.loads(x)[0] for x in proc.data.splitlines()][:3] == ["mark"] * 3
+    assert r.state("contracts") == "a mark was refused (x)" and r.state("a key") is True
+    r.look(0)
+    taken_off = [json.loads(x) for x in proc.data.splitlines()][3:]
+    assert ["unmark", "/srv/contracts", DEV, 101, False] in taken_off   # a place is refused whole, or watched alone
+    r.mark("a key", {"path": "/srv/keys/deploy.key", "ino": (DEV, 103), "folder": False})
+    heard(r, {"marked": {"n": 4, "why": pr.GONE}})   # gone before its mark: nothing of the place is there
+    assert r.state("a key") is True
+
+
+def test_p134_the_record_is_handed_in_small_lines_and_only_what_changed():
+    r, proc, _ = refuser()
+    heard(r, {"ready": None})
+    held = {pid: (pid * 10, BY) for pid in range(1, 40)}
+    r.hand(held)
+    r.look(0)
+    lines = [json.loads(x) for x in proc.data.splitlines()]
+    assert [x[0] for x in lines] == ["hold"] * 3 and max(len(x[1]) for x in lines) == pr.HOLD_AT_ONCE
+    assert sorted(e[0] for x in lines for e in x[1]) == list(range(1, 40)) and lines[0][1][0] == [1, 10, BY]
+    proc.data = b""
+    r.hand({pid: (81, BY) if pid == 8 else v for pid, v in held.items() if pid != 7})
+    r.look(0)
+    assert [json.loads(x) for x in proc.data.splitlines()] == [["let", [7]], ["hold", [[8, 81, BY]]]]
+
+
+def test_p134_what_the_listener_says_that_is_not_its_line_is_counted_and_never_believed():
+    r, proc, _ = refuser()
+    heard(r, {"ready": None}, {"refused": {"pid": "x"}}, {"else": 1}, {"beat": []}, {"marked": {"n": 99, "why": None}})
+    r._lines.put(b"not json\n")
+    r.look(0)
+    assert r.fell is None and r.take() == [] and r.public()["unread"] == 4
+
+
+# --- the watcher with a listener beside it ---
+
+class Beside:
+    """The helper's hand on the listener, as the watcher uses it."""
+
+    def __init__(self):
+        self.did, self.told, self.states, self.handed, self.began, self.stopped = [], [], {}, None, 0, 0
+        self.fell = None
+
+    def begin(self):
+        self.began += 1
+
+    def mark(self, label, entry):
+        self.did.append(("mark", label, entry["path"]))
+
+    def unmark(self, label, entry, by_path):
+        self.did.append(("unmark" if by_path else "out", label, entry["path"]))
+
+    def forget(self, label):
+        self.did.append(("forget", label))
+
+    def state(self, label):
+        return self.states.get(label, True)
+
+    def retry(self, label, now):
+        return False
+
+    def hand(self, held):
+        self.handed = held
+
+    def take(self):
+        told, self.told = self.told, []
+        return told
+
+    def public(self):
+        return {"asked": 0, "ended": self.fell}
+
+    def stop(self):
+        self.stopped += 1
+        return []
+
+
+def refusing_watcher(refused=("contracts",), places=(("contracts", "/srv/contracts"), ("keys", "/srv/keys"))):
+    k = FakeKernel(TREE)
+    b = Beside()
+    w = pr.Watcher(kernel=k, thread=NoThread, refuser=b)
+    assert w.start() is None
+    w.set_places([dict({"label": label, "path": path}, **({"refused": True} if label in refused else {}))
+                  for label, path in places])
+    return w, k, b
+
+
+def test_p134_the_folders_of_a_place_set_to_refused_alone_are_given_to_the_listener_as_they_are_marked():
+    w, k, b = refusing_watcher()
+    assert [d for d in b.did if d[0] == "mark"] == [("mark", "contracts", "/srv/contracts"),
+                                                    ("mark", "contracts", "/srv/contracts/2026")]
+    assert k.inits == [pr.READS_INIT, pr.NAMES_INIT] and not any(m[2] & pr.PERMISSION for m in k.marks)   # apart
+    k.add("/srv/contracts/new", "dir")
+    top = k.nodes["/srv/contracts"][2]
+    names(w, k, event(pr.FAN_CREATE | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID_NAME, top, b"new")))
+    assert b.did[-1] == ("mark", "contracts", "/srv/contracts/new")
+    k.nodes["/srv/away"] = k.nodes.pop("/srv/contracts/new")
+    names(w, k, event(pr.FAN_MOVED_FROM | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID_NAME, top, b"new")))
+    assert b.did[-1] == ("out", "contracts", "/srv/contracts/new")   # no path leads to its mark: told as moved out
+    places = {p["label"]: p for p in w.public_places()}
+    assert places["contracts"]["refusing"] is True and "refusing" not in places["keys"]
+    names(w, k, event(pr.FAN_MOVE_SELF | pr.FAN_ONDIR, -1, 5, info(pr.INFO_DFID, top)))
+    assert ("forget", "contracts") in b.did and ("unmark", "contracts", "/srv/contracts") in b.did
+
+
+def test_p134_with_no_place_refused_the_helper_says_and_does_what_it_did_before():
+    w, k = watcher()
+    assert set(w.public_places()[0]) == {"label", "state", "why", "since", "folders", "file"}
+    assert "refusing" not in w.public_counts() and w.refuser is None
+
+
+def refusal(k, path="/srv/contracts/2026/offer.pdf", pid=4300, parent=None, program="/usr/bin/cat"):
+    return {"pid": pid, "path": path, "by": BY, "program": program, "at": pr.stamp(k.wall_t), "boot": 5.0,
+            "ino": list(k.nodes[path][1:]), "parent": parent or list(k.nodes[path.rsplit("/", 1)[0]][1:])}
+
+
+def test_p134_a_refusal_is_a_line_with_its_place_the_process_its_program_and_the_agent_s_tree():
+    w, k, b = refusing_watcher()
+    b.told = [refusal(k), refusal(k, program="/srv/contracts/2026/tool"), refusal(k, parent=[SHARE, 5])]
+    got, _, counts = w.take_all()
+    assert [(r["label"], r["path"], r["kind"], r["done"], r["pid"], r["program"]) for r in got] == [
+        ("contracts", "/srv/contracts/2026/offer.pdf", "file", [pr.OPENING_REFUSED], 4300, pr.PROGRAM_OUTSIDE),
+        ("contracts", "/srv/contracts/2026/offer.pdf", "file", [pr.OPENING_REFUSED], 4300, pr.PROGRAM_INSIDE)]
+    assert got[0]["refused"] == BY and all(pr.reach_ok(r) for r in got)
+    assert counts["refusing"]["no_place"] == 1   # refused, and by no folder of a place the helper holds: said
+    pre, post = pr.line_pair("paths-87", 1, dict(got[0], leave=True), True, image="cat", depth=2)
+    assert pre["input_meta"]["done"] == "opening refused" and pre["input_meta"]["refused_tree"] == "agent (pid 87)"
+    assert post["ok"] is False and pre["input_meta"]["path"] == "/srv/contracts/2026/offer.pdf"
+    kept = pr.line_pair("paths-87", 1, dict(got[1], leave=False), True, image="tool", depth=2)
+    assert "/srv/" not in json.dumps(kept) and "tool" not in json.dumps(kept).replace('"tool": "file"', "")
+
+
+def test_p134_a_reach_that_says_refused_is_of_its_whole_shape_or_none():
+    w, k, b = refusing_watcher()
+    b.told = [refusal(k)]
+    (good,) = w.take_all()[0]
+    assert pr.reach_ok(good)
+    for bad in (dict(good, done=[pr.OPENING_REFUSED, "opened"]), dict(good, done=["opened"]),
+                dict(good, refused={}), dict(good, refused=dict(BY, tree=[87])),
+                dict(good, refused=dict(BY, depth="2")),
+                {key: v for key, v in good.items() if key != "refused"}):
+        assert not pr.reach_ok(bad), bad
+
+
+def test_p134_d7_the_helper_holds_a_refused_place_that_is_a_file_without_opening_it():
+    w, k, b = refusing_watcher(refused=("a key",), places=(("a key", "/srv/keys/deploy.key"),))
+    opened, real = [], k.open
+
+    def opening(name, flags, dir_fd=None):
+        opened.append((name, flags))
+        return real(name, flags, dir_fd=dir_fd)
+    k.open = opening
+    w.retry()
+    path_only = getattr(os, "O_PATH", 0)
+    assert opened[-1][0] == "deploy.key" and opened[-1][1] & path_only == path_only
+    assert states(w)["a key"][0] == "watched"
+
+
+# --- the helper's lines ---
+
+def test_p134_the_helper_told_of_a_place_refused_starts_its_listener_first_and_takes_the_record_from_its_input():
+    k, b = FakeKernel(TREE), Beside()
+    w = pr.Watcher(kernel=k, thread=NoThread)
+    line, kept, left = pr.places_line([{"label": "contracts", "path": "/srv/contracts"},
+                                       {"label": "keys", "path": "/srv/keys"}], refused={"contracts"})
+    assert line.startswith("refusing ") and not left and kept[0] == {
+        "label": "contracts", "path": "/srv/contracts", "refused": True} and "refused" not in kept[1]
+    held = pr.held_line({4300: (700, BY)})
+    out = io.StringIO()
+    assert pr.serve(io.StringIO(line + held + "held 5\nread 1\n"), out, w, refuser=lambda: b) == 0
+    lines = [json.loads(x) for x in out.getvalue().splitlines()]
+    assert lines[0] == {"ready": None, "v": 1} and lines[1]["ask"] == 1 and len(lines) == 2   # the record: no answer
+    assert b.began == 1 and b.stopped == 1 and b.handed == {4300: (700, BY)}
+    assert {p["label"]: p.get("refusing") for p in lines[1]["places"]} == {"contracts": True, "keys": None}
+    assert lines[1]["counts"]["refusing"]["held_unread"] == 1   # a record not of its form: nothing of it is used
+
+    made = []
+    line, _, _ = pr.places_line([{"label": "contracts", "path": "/srv/contracts"}])
+    assert line.startswith("places ")
+    out = io.StringIO()
+    pr.serve(io.StringIO(line + held + "read 1\n"), out, pr.Watcher(kernel=FakeKernel(TREE), thread=NoThread),
+             refuser=lambda: made.append(1))
+    assert not made and json.loads(out.getvalue().splitlines()[1]) == {"error": pr.NOT_A_COMMAND, "v": 1}
+    out = io.StringIO()
+    pr.serve(io.StringIO('refusing [{"label": "x", "path": "/a", "refused": 1}]\n'), out,
+             pr.Watcher(kernel=FakeKernel(TREE)), refuser=lambda: made.append(1))
+    assert "not of their form" in json.loads(out.getvalue())["ready"] and not made
+
+
+def test_p134_the_places_file_cannot_turn_it_on():
+    for word in ("refused", "refuse", "state"):
+        assert pr.judge_places({"v": 1, "places": [{"label": "x", "path": "/a", word: True}]})[0] is None
+
+
+# --- the watch's record, as the listener is given it ---
+
+def test_p134_what_is_held_is_what_the_watch_s_own_placing_calls_an_agent_s_with_a_start_known():
+    key = (87, "agent", "boot+100")
+    members = {87: [(key, "boot+100", 0, "agent")], 95: [(key, "boot+200", 1, "helper")],
+               96: [(key, None, 1, "no start")], 97: [(key, "boot+300", 1, "taken")]}
+    rec = {"ppid": 95, "ticks": 400, "began": 5.0, "image": "cat"}
+    records = {300: [rec], 301: [dict(rec, ppid=300, ticks=None)], 302: [dict(rec, ppid=1)],
+               303: [dict(rec, ppid=4040)], 304: [dict(rec, began=None)]}
+    sampled = {87: "boot+100", 97: "boot+999", 555: "boot+10"}
+    held, unsure = pr.held_now(members, records, sampled, own={87})
+    assert held == {95: (200, {"tree": [87, "agent", "boot+100"], "image": "helper", "depth": 1}),
+                    300: (400, {"tree": [87, "agent", "boot+100"], "image": "cat", "depth": 2})}
+    assert unsure == 1   # 301: in the tree by its parents, its own start not read: not believed for a number alone
+
+
+def test_p134_the_record_s_line_is_bounded_and_the_nearest_to_the_tree_s_root_come_first():
+    held = {pid: (pid, dict(BY, image="i" * 60, depth=9 if pid < 1000 else 1)) for pid in range(1, 3000)}
+    line = pr.held_line(held)
+    assert len(line) <= pr.PLACES_BYTES_MAX and line.endswith("\n") and line.isascii()
+    got, past = pr.read_held(line)
+    assert past == len(held) - len(got) > 0 and set(range(1000, 1400)) <= set(got)
+    assert all(got[pid] == held[pid] for pid in got)
+    for bad in ("held 5\n", "held {}\n", "held {\n", 'held {"trees": [], "held": [[1, 2, 0, 1, null]], "past": 0}\n',
+                'held {"trees": [[1, "a", null]], "held": [[1, "2", 0, 1, null]], "past": 0}\n'):
+        assert pr.read_held(bad) is None, bad
+
+
+# --- the watch's side: the switch ---
+
+RECORD = ({4300: [((87, "agent", "boot+100"), "boot+700", 2, "cat")]}, {}, {})
+
+
+class Handed(Stand):
+    """A stand-in client that is also handed the record."""
+    ready, proc = True, Lines()
+
+    def __init__(self, line, script):
+        super().__init__(line, script)
+        self.handed, self.free = [], True
+
+    def hand(self, line):
+        if self.free:
+            self.handed.append(line)
+        return self.free
+
+
+def switched(tmp_path, scripts, places=(("contracts", "/srv/contracts"), ("keys", "/srv/keys")), on=("contracts",)):
+    f, made, path = feed_with(tmp_path, scripts, places=places)
+    make = f.make
+
+    def handed(line):
+        stand = make(line)
+        made[-1] = Handed(line, stand.script)
+        return made[-1]
+    f.make = handed
+    if on:
+        f.refusing(on, lambda: RECORD)
+    return f, made, path
+
+
+def told(refusing=True, counts=None, reaches=(), **more):
+    got, why = answer(reaches, places=(("contracts", "watched", None), ("keys", "watched", None)))
+    got["places"][0]["refusing"] = refusing
+    got["counts"]["refusing"] = dict({"asked": 0, "refused": 0, "late": 0, "late_held": 0, "overflow": 0, "past": 0,
+                                      "untold": 0, "no_place": 0, "unread": 0, "held_unread": 0, "held": 1,
+                                      "ended": None}, **(counts or {}))
+    got["counts"].update(more)
+    return got, why
+
+
+def test_p134_the_switch_is_off_and_nothing_in_the_tree_turns_it_on(tmp_path):
+    f, made, _ = feed_with(tmp_path, [[answer()]])
+    got = f.round()
+    assert f.refused == frozenset() and made[0].line.startswith("places ") and not {"holes", "said"} & set(got)
+    calls = []
+    for folder in (ROOT / "raqib", ROOT.parent / "raqib2"):
+        for path in sorted(folder.rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Attribute) and node.attr == "refusing":
+                    calls.append((path.name, "refusing"))
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == \
+                        "places_line" and len(node.args) + len(node.keywords) > 1:
+                    calls.append((path.name, "places_line"))
+    assert calls == [("protected.py", "places_line")]   # the feed's own, of what its switch holds: none
+
+
+def test_p134_the_switch_starts_a_helper_told_of_it_and_hands_it_the_watch_s_own_record_each_round(tmp_path):
+    f, made, _ = switched(tmp_path, [[answer()], [told(), told(), told()], [answer()]], on=None)
+    f.round()
+    f.refusing(["contracts"], lambda: RECORD)
+    got = f.round()
+    assert len(made) == 2 and made[0].stopped and made[1].line.startswith("refusing ") and got["changed"]
+    assert pr.read_held(made[1].handed[0]) == ({4300: (700, BY)}, 0)
+    assert any('"contracts" is refused to agents' in x for x in got["said"]) and got["holes"] == []
+    made[1].free = False   # not at once: the helper still at the ask before
+    assert f.round()["holes"] == [] and len(made[1].handed) == 1
+    f.refusing((), None)   # taken back: a helper of places watched alone
+    f.round()
+    assert len(made) == 3 and made[2].line.startswith("places ")
+
+
+def test_p134_the_lines_of_want_of_time_overflow_and_a_listener_ended_are_each_said_and_not_again(tmp_path):
+    ended = pr.STOPPED_ANSWERING
+    f, made, path = switched(tmp_path, [[
+        told(), told(counts={"late": 3, "late_held": 1, "overflow": 2}), told(counts={"late": 3, "late_held": 1,
+                                                                                      "overflow": 2}),
+        told(refusing=ended, counts={"ended": ended}), told(refusing=ended, counts={"ended": ended})], [told()]])
+    assert f.round()["holes"] == []
+    holes = f.round()["holes"]
+    assert [(label, kind) for label, kind, _ in holes] == [(None, "refusing late"), (None, "refusing overflow")]
+    assert "3 opening(s)" in holes[0][2] and "want of time" in holes[0][2] and "1 of them by a process" in holes[0][2]
+    assert '"contracts"' in holes[0][2] and '"keys"' not in holes[0][2]
+    assert "nothing was refused" in holes[1][2] and "not known" in holes[1][2]
+    assert f.round()["holes"] == []
+    ((label, kind, text),) = f.round()["holes"]
+    assert (label, kind) == ("contracts", "not refused") and pr.STOPPED_ANSWERING in text and "watched" in text
+    assert f.round()["holes"] == [] and f.fell == ended
+    # until the watch is started again: a helper started for new places is told of none refused
+    path.write_text(json.dumps({"v": 1, "places": [{"label": "contracts", "path": "/srv/other"}]}), encoding="utf-8")
+    got = f.round()
+    assert made[1].line.startswith("places ") and "refused" not in made[1].line
+    assert [h[0] for h in got["holes"]] == ["contracts"] and pr.STOPPED_ANSWERING in got["holes"][0][2]
+
+
+def test_p134_a_helper_started_again_after_its_listener_was_ended_is_told_of_no_place_refused(tmp_path):
+    ended = pr.STOPPED_ANSWERING
+    f, made, _ = switched(tmp_path, [[told(refusing=ended, counts={"ended": ended}), (None, procevents.ENDED)],
+                                     [answer()]])
+    f.round()
+    f.round()
+    assert [m.line.split(" ", 1)[0] for m in made] == ["refusing", "places"]   # until the watch is started again
+
+
+def test_p134_a_place_that_cannot_be_refused_stays_watched_and_is_said_by_its_label(tmp_path):
+    why = pr.NOT_ASKED % "fanotify_init was refused (EPERM)"
+    f, made, _ = switched(tmp_path, [[told(refusing=pr.NOT_YET), told(refusing=why), told()]])
+    got = f.round()
+    assert got["holes"] == [] and any("not yet" in x for x in got["said"])
+    got = f.round()
+    assert [h[:2] for h in got["holes"]] == [("contracts", "not refused")] and "(EPERM)" not in "".join(got["said"])
+    assert got["places"][0]["state"] == "watched"
+    assert any("is refused to agents" in x for x in f.round()["said"])
+
+
+def test_p134_each_refusal_is_a_reach_of_the_round_and_is_said_with_its_tree_whatever_places_it_after(tmp_path):
+    reach = {"at": pr.stamp(1795000000.0), "boot": 1.0, "pid": 4300, "label": "contracts", "path": "/srv/contracts/a",
+             "kind": "file", "done": [pr.OPENING_REFUSED], "program": pr.PROGRAM_OUTSIDE, "refused": BY}
+    f, _, _ = switched(tmp_path, [[told(reaches=[reach, dict(reach, program=pr.PROGRAM_INSIDE)])]])
+    got = f.round()
+    assert [r["done"] for r in got["reaches"]] == [[pr.OPENING_REFUSED]] * 2 and got["dropped"] == {}
+    lines = [x for x in got["said"] if "opening(s) refused" in x]
+    assert len(lines) == 2 and all('"contracts"' in x and "agent (pid 87)" in x and "4300" in x for x in lines)
+    assert "cat" in lines[0] and "cat" not in lines[1] and "/srv/" not in "".join(lines)   # a name inside is kept
+
+
+def test_p134_a_record_that_cannot_be_read_is_said_and_what_it_could_not_hold_is_counted(tmp_path):
+    f, made, _ = switched(tmp_path, [[told(), told(counts={"past": 4, "untold": 2, "no_place": 1})]], on=None)
+    f.refusing(["contracts"], lambda: 1 / 0)
+    ((label, kind, text),) = f.round()["holes"]
+    assert (label, kind) == (None, "refusing record") and "ZeroDivisionError" in text and made[0].handed == []
+    kinds = {h[1]: h[2] for h in f.round()["holes"]}
+    assert {"refusing past", "refusing untold", "refusing no place"} <= set(kinds)
+    assert "4 process(es)" in kinds["refusing past"] and "let go" in kinds["refusing past"]
+
+
+def test_p134_the_client_hands_the_record_only_where_the_helper_waits_for_a_line():
+    proc = Lines()
+    c = pr.Client("places []\n", popen=lambda argv, **kw: proc, thread=NoThread)
+    assert c.start() is None and not c.hand("held x\n")   # not ready
+    c.ready = True
+    c.outstanding = 1
+    assert not c.hand("held x\n")   # an ask not answered yet: the pipe is not known empty
+    c.outstanding = None
+    assert c.hand("held x\n") and proc.data == b"places []\nheld x\n"

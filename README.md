@@ -76,6 +76,29 @@ a rename of the place itself and the place left as it was found; what P4.2d chan
 nobody, the hold at a setting and a taking back alone) is read by the rig's fifth part there again, and until that
 run is read it is not measured.
 
+## Refusing an agent's opening of a protected place, on Linux: built, its switch OFF (ADR-0027, P13.4)
+
+This is NOT merged as working and NOT measured on any machine but the rig: neither the field's Linux machine, nor a
+distribution's own kernel, nor a real agent. Its switch is off, nothing in the tree turns it on outside a test, and no
+file, policy or console page can: every place is watched, as above, and nothing is refused. The rules of its own, the
+alarm, the notice (P13.5) and the console's setting (P13.6) are not built.
+
+What is built (engine/raqib/protected.py): for a place set to "refused" the watch's helper starts a second listener, a
+process apart from the one that watches. It asks the kernel's permission events on the opening of files - never on
+reading, never for a mount or a file system - marked folder by folder. An opening by a process that the watch's own
+record holds, at that instant, in an agent's tree is refused; every other is let go at once: a process not placed,
+nobody's agent, the product's own. The record is handed to the listener each round and is its own copy: it asks
+nobody before it answers. What it cannot answer within 50 ms is let go. A guard in another process ends a listener not
+heard for half a second, and a timer of the kernel's own were the guard gone: the kernel then lets every waiting
+opening go, and the place is watched alone until the watch is started again. Each refusal is a line of the feed (what
+was refused, the process, its program, the agent's tree); an opening let go for want of time, a listener ended, a
+queue that overflowed and a place that cannot be refused are each said. Nothing else is stopped: no process is ended
+but the listener itself, nothing is removed, and the empty file that a refused making leaves stays.
+
+What it does not refuse, seen on the rig: the opening by a process an agent started since the record was last handed -
+a short `cat` or `grep` of an agent's is such a process; a folder's listing; a pipe's opening; what a handle opened
+before reads; what was moved out of the place; a file in a folder made inside, until its mark is set.
+
 ## The policy's protected places, and the names kept on the machine (ADR-0014 Amendments E and G, P4.3, P4.3b)
 
 A group's policy may name protected places beside its rules: `"places": [{"label": "contracts", "system": "linux",

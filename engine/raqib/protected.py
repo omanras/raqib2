@@ -9,8 +9,10 @@ program SERVE_PROGRAM, or `python -m raqib.protected --serve`) holds the
 kernel's fanotify marks on those places and tells, in lines, each reach of
 them: what was done, the place's label, the path, the process's number. It
 tells; it never answers, delays or refuses an open: the permission events of
-fanotify are not asked for, and no mask here holds one (CLAUDE.md rule 6,
-D-1). The watch places each reach in an agent's tree by its own record of
+fanotify are not asked for by it, and no mask of its holds one (CLAUDE.md rule 6,
+D-1). A second listener, apart from it, asks them for a place set to
+"refused" - which nothing in the tree sets (P13.4, below).
+The watch places each reach in an agent's tree by its own record of
 processes (place(): the trees it holds, the children it kept, the process
 events' records), writes it as a line of source os, tool file (line()), and
 the catalog's PROTECTED-PATH and PROTECTED-PATH-UNPLACED judge it.
@@ -125,9 +127,30 @@ is kept by the watch in a record of its own on the machine (raqib/host.py PROTEC
 
 P4.4 (ADR-0014 C-9, H-0): one vocabulary of what was done for both systems (VOCABULARY: each word one meaning, a
 system's feed saying the words it tells and what it cannot tell apart as that - DONE is Linux's, raqib/winprotected.py
-WIN_DONE Windows'); a label may hold a mark that joins a letter, directly after a letter (label_problem)."""
+WIN_DONE Windows'); a label may hold a mark that joins a letter, directly after a letter (label_problem).
+
+P13.4 (ADR-0027 decisions 1, 2, 3, 5 and 7, and the lines of decision 6): refusing an agent's opening, behind a switch
+that is off (Feed.refusing: nothing outside a test calls it, and the places file cannot say it). For a place set to
+"refused" the helper starts a second listener, a process of its own (Answerer, started by Refuser with the fixed
+program ANSWER_PROGRAM), which alone holds a group of the kernel's permission events on OPENING (FAN_OPEN_PERM; never
+on reading, never a mount, never a file system: AskingKernel refuses each by number), marked on the folders the
+watching listener marks, one by one. An opening is refused where the opener's number is, at that instant, of a process
+the watch's own record holds in an agent's tree (held_now(), by place(), handed each round: Client.hand) - the listener
+has its own copy, so it waits on nobody - and that process, held by a handle of the kernel's since its start was found
+to be the record's, has not ended. Every other opening is let go at once: a process not placed, one that is nobody's
+agent, the product's own. The system is not asked who the opener is before the answer. What is not answered within
+ANSWER_SECONDS is let go and counted; a guard - the helper, another process - ends a listener not heard for GUARD_LOOKS
+looks, and a timer of the kernel's own ends it a moment later were the guard gone: the kernel then lets every waiting
+opening go, and the place is watched alone until the watch is started again. It opens no file by a name, and only
+folders, whose opening is not asked about; of a file it reads the handle an event brings, and closes it. Measured
+(ADR-0026's paper, and tests/test_protected_helper.py, on one machine alone): a listing of a folder is not asked about,
+nor is a pipe's opening; a handle that names a file and does not open it brings no event. Read in the kernel's source,
+not measured: an event whose handle the kernel cannot make, for want of a descriptor or another cause, is refused by the
+kernel itself, whoever opens - so the listener keeps free what one read may bring (READ_EVENTS), and says what was so
+refused; and a kernel that asks about a pipe would have the listener wait for its writer, so its handles never wait."""
 from __future__ import annotations
 
+import collections
 import datetime
 import errno
 import json
@@ -151,6 +174,7 @@ FAN_MOVED_FROM, FAN_MOVED_TO, FAN_CREATE, FAN_DELETE = 0x40, 0x80, 0x100, 0x200
 FAN_DELETE_SELF, FAN_MOVE_SELF, FAN_Q_OVERFLOW = 0x400, 0x800, 0x4000
 FAN_EVENT_ON_CHILD, FAN_ONDIR = 0x08000000, 0x40000000
 PERMISSION = 0x00010000 | 0x00020000 | 0x00040000   # FAN_OPEN_PERM, FAN_ACCESS_PERM, FAN_OPEN_EXEC_PERM: never asked
+#                                                     by the listener that watches (Kernel)
 FAN_MARK_ADD, FAN_MARK_REMOVE, FAN_MARK_DONT_FOLLOW, FAN_MARK_ONLYDIR = 0x1, 0x2, 0x4, 0x8
 # A-11: what the seam refuses by number - a mark of a mount (0x10) or of a whole file system (0x100), and any class but
 # telling (the class bits, 0x0c: content and pre-content, which wait for an answer)
@@ -171,6 +195,14 @@ READS_FILE = FAN_OPEN | FAN_ACCESS | FAN_MODIFY | FAN_CLOSE_WRITE
 NAMES_FOLDER = FAN_CREATE | FAN_DELETE | FAN_MOVED_FROM | FAN_MOVED_TO | FAN_DELETE_SELF | FAN_MOVE_SELF | FAN_ONDIR
 NAMES_FILE = FAN_DELETE_SELF | FAN_MOVE_SELF
 assert not (READS_FOLDER | READS_FILE | NAMES_FOLDER | NAMES_FILE) & PERMISSION   # D-1: nothing here answers an open
+# P13.4 (ADR-0027): the asking listener's own (AskingKernel): opening alone (decision 5), of a folder's entries or of a
+# file; the class whose events wait for an answer; a handle that never waits (a pipe with no writer would hold it)
+FAN_CLASS_CONTENT, FAN_OPEN_PERM, FAN_ALLOW, FAN_DENY = 0x4, 0x00010000, 0x1, 0x2
+RESPONSE = struct.Struct("=iI")        # the event's descriptor, the answer
+ASK_INIT = FAN_CLASS_CONTENT | FAN_CLOEXEC | FAN_NONBLOCK
+ASK_FLAGS = EVENT_FLAGS | getattr(os, "O_NONBLOCK", 0)
+ASK_FOLDER, ASK_FILE = FAN_OPEN_PERM | FAN_EVENT_ON_CHILD, FAN_OPEN_PERM
+ASK_MARKS = FAN_MARK_ADD | FAN_MARK_REMOVE | FAN_MARK_DONT_FOLLOW | FAN_MARK_ONLYDIR   # the flags of its marks, all
 # P4.4 (ADR-0014 C-9): one vocabulary of what was done, for both systems' feeds. Each word means one thing on each
 # system; a feed says the words it can tell, and what its system cannot tell apart it says as that, in one word of
 # its own ("removed or renamed away"). Of the thing the line names: opened; read (of a folder: its listing); written
@@ -196,6 +228,7 @@ DONE = ((FAN_OPEN, OPENED), (FAN_ACCESS, READ), (FAN_MODIFY, WRITTEN), (FAN_CLOS
         (FAN_MOVE_SELF, RENAMED_AWAY), (FAN_DELETE_SELF, REMOVED))
 DONE_WORDS = tuple(sorted({w for _, w in DONE}))   # the words Linux's helper says: a reach of another is not its
 assert set(DONE_WORDS) <= set(VOCABULARY)
+OPENING_REFUSED = "opening refused"   # P13.4 (ADR-0027 decision 6): a refusal's own word, alone on its line; no reach's
 
 # --- the bounds ------------------------------------------------------------------------------------------------
 PLACES_NAME = "protected.json"   # in the watch's home (raqib/host.py host_dir), written by the agent of Raqib 2
@@ -217,6 +250,20 @@ MOUNTINFO_MAX = 1 << 22
 UNREAD_MAX = 64            # kinds of what was not read, kept at most (each is a fixed word); the rest one count
 RETRY_SECONDS = 120.0      # A-7: a place whose walk failed (a bound, a refused mark) is tried again at most this often
 RESERVE = DEPTH_MAX + 32   # A-5: descriptors kept free of a read, for the helper's own walks and its interpreter
+# P13.4 (ADR-0027 decision 3): the asking listener's bounds, each the builder's (docs/review/ of the task, q-2, q-3)
+ANSWER_SECONDS = 0.050     # an opening not answered within this is let go, and counted
+BEAT_SECONDS = 0.1         # the listener is heard at each turn of its answering, at least this often
+LOOK_SECONDS = 0.1         # one look of its guard: GUARD_LOOKS running with nothing heard, and it is ended
+GUARD_LOOKS = 5
+TIMER_SECONDS = 0.75       # the kernel's own timer, put off at each beat: it ends the listener were the guard gone
+BEGIN_SECONDS = 5.0        # the listener says it is ready within this, or it is ended
+END_SECONDS = 1.0          # how long the end of a listener that was ended is waited for
+READ_EVENTS = 64           # events of one read of it: descriptors it keeps free for them
+HELD_MAX = 4096            # processes held as agents' at most
+HOLD_AT_ONCE = 16          # processes handed to it in one line: its answering waits for no more
+OUT_LINES_MAX = 1 << 18    # bytes of what it tells kept while the helper does not read; past it counted (`untold`)
+OUT_FOLDERS_MAX = 1 << 16  # folders moved out of a place whose marks stay with the kernel, known at most
+SAID_REFUSED_MAX = 16      # lines of refusals said in words of one round; the rest one count
 PREFIX = "the protected places are not watched: "
 DELETED = " (deleted)"
 # file systems a place is NOT protected on (not measured: the spec's "a path on a share", and the kernel's own)
@@ -249,6 +296,21 @@ NOT_IN_FILE = "past the places file's bound of %d places (PLACES_MAX)" % PLACES_
 PAST_BYTES = "past the bound of %d bytes of the places handed to the helper (PLACES_BYTES_MAX)" % PLACES_BYTES_MAX
 MOUNT_INSIDE = "a file system of type %s is mounted inside it, which gives no events here"
 OVERLAP = "it lies inside the place \"%s\", or holds it: one folder is one place's"
+
+# P13.4 (ADR-0027): the words of why a place set to "refused" is watched and not refused
+NOT_ASKED = "the kernel's permission events are not to be had here (%s)"
+NOT_YET = "not yet: its listener is starting, or its folders are being marked"
+NOT_BEGUN = "its listener did not say it was ready within %g s: it was ended" % BEGIN_SECONDS
+NOT_STARTED = "its listener could not be started: %s"
+STOPPED_ANSWERING = ("its listener stopped answering and was ended by its guard (not heard for %g s): the kernel let"
+                     " every opening that waited go" % (GUARD_LOOKS * LOOK_SECONDS))
+LISTENER_ENDED = "its listener ended (%s): the kernel let every opening that waited go"
+BY_TIMER = "by the kernel's timer, which it had stopped putting off"
+ANSWER_HEADER = "a header of the kernel it does not believe: %s"
+OUT_BOUND = "more than %d folders moved out of the places (OUT_FOLDERS_MAX)" % OUT_FOLDERS_MAX
+NO_HANDLE = "an opening the kernel made no handle for, and refused by itself (%s)"
+GONE = "gone"              # a folder that is not there, or is another, when it is to be marked: nothing of the place
+NOT_WATCHED = "it is not watched either"
 
 
 def _flat(exc):
@@ -552,19 +614,46 @@ def at_home_resolved(path, home, windows=False, resolve=None):
         return False
 
 
-def places_line(places):
+PLACES_WORD, REFUSING_WORD, HELD_WORD = "places ", "refusing ", "held "   # the first word of a line to the helper
+
+
+def places_line(places, refused=()):
     """(the line handed to the helper, the places it holds, [(label, why) of those left out]): `places ` and the
-    JSON list, at most PLACES_BYTES_MAX bytes; a place that would pass it is left out, said by its label."""
+    JSON list, at most PLACES_BYTES_MAX bytes; a place that would pass it is left out, said by its label. P13.4: where
+    a place's label is among `refused` (the switch: Feed.refusing) the word is `refusing ` and that place says so."""
     kept, left = [], []
-    size = len(b"places []\n")
-    for p in ({"label": p["label"], "path": p["path"]} for p in places):   # P4.3: the helper is given no more
+    word = REFUSING_WORD if any(p["label"] in refused for p in places) else PLACES_WORD
+    size = len(word) + len(b"[]\n")
+    for p in (dict({"label": p["label"], "path": p["path"]}, **({"refused": True} if p["label"] in refused else {}))
+              for p in places):   # P4.3: the helper is given no more
         cost = len(json.dumps(p, ensure_ascii=True, sort_keys=True)) + 2
         if size + cost > PLACES_BYTES_MAX:
             left.append((p["label"], PAST_BYTES))
             continue
         kept.append(p)
         size += cost
-    return "places %s\n" % json.dumps(kept, ensure_ascii=True, sort_keys=True), kept, left
+    return "%s%s\n" % (word, json.dumps(kept, ensure_ascii=True, sort_keys=True)), kept, left
+
+
+def read_places_line(first):
+    """(the places of the helper's first line, None), one set to be refused with "refused": True; or (None, why)."""
+    word = next((w for w in (PLACES_WORD, REFUSING_WORD) if first.startswith(w)), None)
+    if word is None or len(first) > PLACES_BYTES_MAX or not first.endswith("\n"):
+        return None, PREFIX + "the helper's first line was not its places"
+    try:
+        places = json.loads(first[len(word):])
+    except (ValueError, RecursionError):
+        places = None
+    refused = set()
+    if word == REFUSING_WORD and isinstance(places, list):   # P13.4: the switch's word, never the places file's
+        for i, p in enumerate(places):
+            if isinstance(p, dict) and p.get("refused") is True:
+                refused.add(i)
+                places[i] = {k: v for k, v in p.items() if k != "refused"}
+    got, bad = judge_places({"v": PLACES_VERSION, "places": places})
+    if bad:
+        return None, PREFIX + "the helper's places are not of their form (%s)" % bad
+    return [dict(p, refused=True) if i in refused else p for i, p in enumerate(got)], None
 
 
 # --- the file systems: /proc/self/mountinfo (read, not measured beyond this machine) --------------------------------
@@ -819,6 +908,8 @@ class Kernel:
 DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | \
     getattr(os, "O_NONBLOCK", 0)
 ANY_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+# P13.4 (ADR-0027 decision 7): a handle that names a file and does not open it: no event comes of it (measured)
+LOOK_FLAGS = getattr(os, "O_PATH", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 
 
 class NotPlace(Exception):
@@ -830,16 +921,17 @@ class NotPlace(Exception):
         self.soft = soft
 
 
-def opened(kernel, path):
+def opened(kernel, path, last_flags=ANY_FLAGS):
     """A descriptor of the folder or regular file at `path`, opened from / one part at a time with no link
-    followed (O_NOFOLLOW at each part, the parts folders); raises NotPlace with why. The caller closes it."""
+    followed (O_NOFOLLOW at each part, the parts folders); raises NotPlace with why. The caller closes it. P13.4:
+    last_flags: how the last part is opened (DIR_FLAGS: a folder or nothing; LOOK_FLAGS: named, not opened)."""
     parts = [p for p in path.split("/") if p]
     fd = kernel.open("/", DIR_FLAGS)
     try:
         for i, part in enumerate(parts):
             last = i == len(parts) - 1
             try:
-                nxt = kernel.open(part, ANY_FLAGS if last else DIR_FLAGS, dir_fd=fd)
+                nxt = kernel.open(part, last_flags if last else DIR_FLAGS, dir_fd=fd)
             except OSError as exc:
                 if exc.errno == errno.ENOENT:
                     raise NotPlace(NOT_THERE % _why(exc), soft=True)
@@ -867,8 +959,10 @@ class Watcher:
     place's folders holds it only to put each folder in the tables (A-7: a place past a bound, tried again at a
     bounded rate, never costs the reading the lock for the whole of its walk)."""
 
-    def __init__(self, kernel=None, thread=None, folders_max=FOLDERS_MAX, reaches_max=REACHES_MAX):
+    def __init__(self, kernel=None, thread=None, folders_max=FOLDERS_MAX, reaches_max=REACHES_MAX, refuser=None):
         self.kernel = kernel
+        self.refuser = refuser      # P13.4: the hand on the asking listener (Refuser); None: no place is refused
+        self.no_place = self.held_unread = self.held_past = 0
         self._thread_class = thread or threading.Thread
         self.folders_max, self.reaches_max = folders_max, reaches_max
         self.lock = threading.RLock()
@@ -924,7 +1018,8 @@ class Watcher:
         with self.lock:
             now = stamp(self.kernel.wall())
             self.places = [{"label": p["label"], "path": p["path"], "state": NOT_PROTECTED, "why": "not marked yet",
-                            "since": now, "file": False, "folders": 0, "retry_at": None} for p in places]
+                            "since": now, "file": False, "folders": 0, "retry_at": None,
+                            "refused": self.refuser is not None and p.get("refused") is True} for p in places]
         for place in list(self.places):
             self._mark_place(place)
 
@@ -937,6 +1032,11 @@ class Watcher:
         for place in list(self.places):
             if place["state"] == WATCHED:
                 self._hold(place)
+                if place["refused"] and self.refuser.retry(place["label"], now):   # P13.4: a mark of its was refused
+                    for key in self._entries(place):
+                        entry = self.by_ino.get(key)
+                        if entry is not None:
+                            self.refuser.mark(place["label"], entry)
             elif place.get("retry_at") is None or now >= place["retry_at"]:
                 self._mark_place(place)
 
@@ -947,8 +1047,8 @@ class Watcher:
     def _hold(self, place):
         """A-3: the place's path, opened again with no link followed, held to the folder or file marked for it."""
         top = self._top(place)
-        try:
-            fd = opened(self.kernel, place["path"])
+        try:   # P13.4 (decision 7): a refused place is held by a handle that opens nothing: no event of the helper's
+            fd = opened(self.kernel, place["path"], LOOK_FLAGS if place["refused"] else ANY_FLAGS)
         except NotPlace as exc:
             self._unmark(place, "%s; %s" % (MOVED, exc) if exc.soft else str(exc))
             return
@@ -988,6 +1088,8 @@ class Watcher:
                 self.by_handle.pop(entry["handle"], None)
                 if entry["folder"]:
                     entry["place"]["folders"] -= 1
+        if entry["place"]["refused"]:
+            self.refuser.unmark(entry["place"]["label"], entry, by_path=remove)
         if not remove:
             return
         try:
@@ -1028,6 +1130,8 @@ class Watcher:
             entry = self.by_ino.get(key)
             if entry is not None:
                 self._drop(entry, remove=True, left=left)
+        if place["refused"]:
+            self.refuser.forget(place["label"])
         with self.lock:
             place["folders"] = 0
 
@@ -1048,6 +1152,8 @@ class Watcher:
             entry = self.by_ino.get(key)
             if entry is not None:
                 self._drop(entry, remove=True)
+        if place["refused"]:
+            self.refuser.forget(place["label"])
         with self.lock:
             place["folders"] = 0
         other = self._inside(place)
@@ -1108,6 +1214,8 @@ class Watcher:
                 self.kernel.mark(group, FAN_MARK_ADD | (FAN_MARK_ONLYDIR if folder else 0), mask, fd, None)
             except OSError as exc:
                 raise NotPlace(MARK_REFUSED % (word, _why(exc)))
+        if place["refused"]:   # P13.4 (ADR-0027 decision 1): the asking listener's own mark of it, set by that listener
+            self.refuser.mark(place["label"], entry)
         return folder
 
     def _mark_tree(self, place, fd, path, types, depth, top=False):
@@ -1314,6 +1422,10 @@ class Watcher:
             exe = reader(pid) if reader is not None else None
         except (OSError, ValueError):
             exe = None
+        return self._where(exe, place)
+
+    @staticmethod
+    def _where(exe, place):
         if not isinstance(exe, str) or not exe.startswith("/"):
             return PROGRAM_UNKNOWN
         if exe.endswith(DELETED):
@@ -1331,6 +1443,23 @@ class Watcher:
             return
         self.reaches.append({"at": stamp(wall), "boot": round(boot, 3), "pid": pid, "label": label,
                              "path": path, "kind": kind, "done": done, "program": self._program(pid, entry["place"])})
+
+    def _refused(self, told):
+        """P13.4 (ADR-0027 decision 6): a refusal the asking listener told, a line as a reach is, held to its place by
+        the file's own identity or its folder's; where neither is of a place, counted (`no_place`) and said."""
+        entry = self.by_ino.get(tuple(told["ino"] or ()))
+        if entry is None or not entry["top"]:
+            entry = self.by_ino.get(tuple(told["parent"] or ()))
+        if entry is None or told["path"] is None:
+            self.no_place += 1
+            return
+        label = entry["place"]["label"]
+        if len(self.reaches) >= self.reaches_max:
+            self.beyond[label] = self.beyond.get(label, 0) + 1
+            return
+        self.reaches.append({"at": told["at"], "boot": told["boot"], "pid": told["pid"], "label": label,
+                             "path": told["path"], "kind": "file", "done": [OPENING_REFUSED],
+                             "program": self._where(told["program"], entry["place"]), "refused": told["by"]})
 
     def _may_be_of(self, dev):
         """A-8: the labels of the watched places with a folder on device `dev`: what a reach the helper cannot hold
@@ -1414,12 +1543,17 @@ class Watcher:
             live = set(self.by_ino)
             self.counts["marks_left"] += 2 * sum(1 for ino in self.moved_out.values() if ino not in live)
             self.moved_out = {}
+            for told in self.refuser.take() if self.refuser is not None else ():
+                self._refused(told)
             reaches, self.reaches = self.reaches, []
             return reaches, self.public_places(), self.public_counts()
 
     def public_places(self):
-        return [{"label": p["label"], "state": p["state"], "why": p["why"], "since": p["since"],
-                 "folders": p["folders"], "file": p["file"]} for p in self.places]
+        """Each place as it is; P13.4: one set to be refused says too whether it is ("refusing": True, or why not)."""
+        return [dict({"label": p["label"], "state": p["state"], "why": p["why"], "since": p["since"],
+                      "folders": p["folders"], "file": p["file"]},
+                     **({"refusing": self.refuser.state(p["label"]) if p["state"] == WATCHED else NOT_WATCHED}
+                        if p.get("refused") else {})) for p in self.places]
 
     def public_counts(self):
         lost = None
@@ -1429,7 +1563,12 @@ class Watcher:
         unread = dict(self.unread)
         if self.unread_other:
             unread[UNREAD_OTHER] = self.unread_other
-        return {"since": self.since, "last": self.last, "events": dict(self.counts["events"]),
+        more = {}
+        if self.refuser is not None:
+            asking = self.refuser.public()
+            more["refusing"] = dict(asking, no_place=self.no_place, held_unread=self.held_unread,
+                                    past=asking.get("past", 0) + self.held_past)
+        return {**more, "since": self.since, "last": self.last, "events": dict(self.counts["events"]),
                 "own": self.counts["own"], "outside": self.counts["outside"], "closed": self.counts["closed"],
                 "marks_left": self.counts["marks_left"], "folders": self._folders(),
                 "held_back": self.counts["held_back"], "not_seen": dict(self.not_seen),
@@ -1438,12 +1577,694 @@ class Watcher:
 
     def stop(self):
         self._stopping = True
-        problems = []
+        problems = [] if self.refuser is None else self.refuser.stop()   # first: nobody waits on it from here on
         if self._thread is not None:
             self._thread.join(procevents.JOIN_SECONDS)
             if self._thread.is_alive():
                 problems.append("the helper's thread did not end within %g s" % procevents.JOIN_SECONDS)
         self._close_groups()
+        return problems
+
+
+# --- P13.4 (ADR-0027 decisions 1, 2, 3, 5 and 7): the listener that is asked, a process of its own -----------------
+class AskingKernel(Kernel):
+    """The system as the asking listener meets it. By number, and nothing else: a group whose events wait for an
+    answer (ASK_INIT), and marks of opening alone on a folder's entries or a file (ASK_FOLDER, ASK_FILE) - never of
+    reading, never of a mount, of a file system or of every mark at once."""
+
+    def init(self, flags, event_flags):
+        if flags != ASK_INIT:
+            raise ValueError("the asking listener has one class of group and no other flag: flags 0x%x" % flags)
+        fd = self._init(flags, event_flags)
+        if fd < 0:
+            self._fail()
+        return fd
+
+    def mark(self, group, flags, mask, fd, path=None):
+        if mask not in (ASK_FOLDER, ASK_FILE):
+            raise ValueError("opening alone is asked for (ADR-0027 decision 5): mask 0x%x" % mask)
+        if flags & ~ASK_MARKS:
+            raise ValueError("a mark of a folder or of a file alone is set (ADR-0027 decision 1): 0x%x" % flags)
+        if self._mark(group, flags, mask, fd, path) != 0:
+            self._fail()
+
+    @staticmethod
+    def answer(group, fd, word):
+        os.write(group, RESPONSE.pack(fd, word))
+
+    @staticmethod
+    def lstat_at(name, dir_fd):
+        return os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+
+    @staticmethod
+    def process(pid):
+        """A handle of the process of this number now: it is that process's for good, whoever has the number later."""
+        return os.pidfd_open(pid)
+
+    @staticmethod
+    def ended(handle):
+        asked = select.poll()
+        asked.register(handle, select.POLLIN)
+        return bool(asked.poll(0))
+
+    @staticmethod
+    def start(pid):
+        """The start of the process of this number now, in ticks since boot, as the watch's record reads it: the 22nd
+        field of its stat, the 20th after its name, which may hold anything but ends at the last bracket."""
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return int(f.read().rpartition(b")")[2].split()[19])
+
+    @staticmethod
+    def timer(seconds):
+        """The kernel's own timer: it ends this process after `seconds`, unless it is put off again (0: no more)."""
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+
+    @staticmethod
+    def write(fd, data):
+        return os.write(fd, data)
+
+
+class Ended(Exception):
+    """Why the asking listener ends itself: its words."""
+
+
+class Answerer:
+    """The asking listener's core, one thread and nothing beside it: the group of the permission events, the processes
+    held as agents' (its own copy of the watch's record: it waits on nobody for it), the folders moved out. once() is
+    one turn: it beats, answers what one read brings, then takes one line of the helper's, then writes what it has to
+    tell without waiting. run() turns until its input ends, or until a fault, and closes its group first: the kernel
+    then lets every opening that waits go. It opens no file by a name and imports nothing once a mark is set: its own
+    opening of a marked file would wait for itself."""
+
+    def __init__(self, kernel=None, own=(), commands=0, lines=1):
+        self.kernel, self.commands, self.lines = kernel, commands, lines
+        self.own_pids = set(own)
+        self.group = None
+        self.held = {}              # pid -> (the kernel's handle of that process, its start, whose it is)
+        self.held_most = 0
+        self.out = set()            # (device, inode) of what left the place with its mark
+        self.counts = {"asked": 0, "refused": 0, "late": 0, "late_held": 0, "overflow": 0, "past": 0, "untold": 0}
+        self.unread = {}
+        self.buffer, self.outbox, self.outbox_most = b"", b"", OUT_LINES_MAX
+        self.looked = self.beaten = None   # when the queue was last known empty; when it last beat
+        self.ending = False
+
+    def start(self):
+        """None, or why the system gives no permission events here (NOT_ASKED); nothing is left open then."""
+        step = "the C library's calls"
+        try:
+            self.kernel = self.kernel or AskingKernel()
+            self.kernel.raise_limit()
+            me = self.kernel.pid()
+            self.own_pids.add(me)
+            step = "no handle of a process"
+            self.kernel.close(self.kernel.process(me))
+            step = "fanotify_init was refused"
+            self.group = self.kernel.init(ASK_INIT, ASK_FLAGS)
+            step = "its descriptors are not known"
+            held, most = self.kernel.descriptors()
+        except Exception as exc:
+            self._close()
+            return NOT_ASKED % ("%s (%s)" % (step, _why(exc) if isinstance(exc, OSError) else _flat(exc)))
+        # what one read may bring is kept free of what is held: the kernel itself refuses an opening - anybody's - whose
+        # event it can make no handle for (read in its source, not measured)
+        self.held_most = max(0, min(HELD_MAX, most - held - RESERVE - READ_EVENTS))
+        self.looked = self.kernel.mono()
+        stamp(self.kernel.wall())   # what it will need is loaded before a mark is set
+        return None
+
+    def _close(self):
+        group, self.group = self.group, None
+        for fd in [group] + [got[0] for got in self.held.values()]:
+            if fd is not None:
+                try:
+                    self.kernel.close(fd)
+                except OSError:
+                    pass
+        self.held = {}
+
+    def run(self):
+        """Turns until its input ends: None; or why it ended itself, told to the helper after its group is closed."""
+        why = None
+        try:
+            while not self.ending:
+                self.once(BEAT_SECONDS)
+        except Ended as exc:
+            why = str(exc)
+        except BaseException as exc:
+            why = "a fault of its own (%s)" % _flat(exc)
+        self._close()
+        try:
+            self.kernel.timer(0)
+            if why is not None:
+                self._line({"ended": why})
+            self._flush()
+        except (OSError, Ended):
+            pass
+        return why
+
+    def once(self, timeout):
+        self._beat()
+        pending = b"\n" in self.buffer
+        fds = [self.group] + ([] if pending else [self.commands])
+        at = self.kernel.mono()
+        ready = self.kernel.ready(fds, 0)
+        if self.group not in ready:
+            self.looked = at
+            if not ready and not pending:   # it stands idle: whoever opens is not kept by other work of its
+                ready = self.kernel.ready(fds, timeout)
+                self.looked = self.kernel.mono()
+        if self.group in ready:
+            self._answer_all()
+        if self.commands in ready:
+            data = self.kernel.read(self.commands, READ_BYTES)
+            if not data:
+                self.ending = True   # the helper closed it, or is gone
+                return
+            self.buffer += data
+        line, sep, rest = self.buffer.partition(b"\n")
+        if sep:
+            self.buffer = rest
+            try:
+                word = json.loads(line)
+            except (ValueError, RecursionError):
+                word = None
+            self.command(word)
+        self._flush()
+
+    def _beat(self):
+        now = self.kernel.mono()
+        if self.beaten is not None and now - self.beaten < BEAT_SECONDS / 2:
+            return
+        self.beaten = now
+        self.kernel.timer(TIMER_SECONDS)
+        if not self.outbox:   # what waits there says as well that it lives, once it is read
+            self._line({"beat": dict(self.counts, held=len(self.held), unread=dict(self.unread))})
+
+    # the answers -----------------------------------------------------------------------------------------------
+    def _answer_all(self):
+        """One read of the group, each event of it answered in turn, then every handle it brought closed. What an
+        opening waited is counted from when the queue was last known empty: an event says no time of its own."""
+        since, at = self.looked, self.kernel.mono()
+        size = READ_EVENTS * METADATA.size
+        try:
+            data = self.kernel.read(self.group, size)
+        except (BlockingIOError, InterruptedError):
+            data = b""
+        except OSError as exc:
+            if exc.errno in (errno.EBADF, errno.EINVAL):   # the group itself, not one event
+                raise
+            self._count_unread(NO_HANDLE % _why(exc))
+            return
+        refused, handles, bad = [], [], None
+        try:
+            for item in parse(data, {0, 1, 2, self.group}):
+                if item[0] == "bad":
+                    bad = item[1]
+                    continue
+                fd = item[2] if item[2] is not None and item[2] >= 0 else None
+                if fd is not None:
+                    handles.append(fd)
+                if item[0] == "unread":   # whoever waits on it is let go
+                    self._count_unread(item[1])
+                    if fd is not None:
+                        self._say(fd, FAN_ALLOW)
+                    continue
+                mask, pid = item[1], item[3]
+                if mask & FAN_Q_OVERFLOW:
+                    self.counts["overflow"] += 1
+                elif fd is None:   # the kernel made no handle, and answers for itself
+                    self._count_unread(NO_HANDLE % "none")
+                elif not mask & FAN_OPEN_PERM:
+                    self._count_unread("an event not asked for")
+                else:
+                    self.counts["asked"] += 1
+                    by = self._judge(pid, fd, since)
+                    if self._say(fd, FAN_ALLOW if by is None else FAN_DENY) and by is not None:
+                        self.counts["refused"] += 1
+                        refused.append((fd, pid, by))
+            if refused:   # after every answer: nobody waits for the telling
+                wall, boot = self.kernel.wall(), self.kernel.boot()
+                for fd, pid, by in refused:
+                    self._tell(fd, pid, by, wall, boot)
+        finally:
+            for fd in handles:
+                try:
+                    self.kernel.close(fd)
+                except OSError:
+                    self._count_unread("a descriptor that could not be closed")
+        if bad is not None:
+            raise Ended(ANSWER_HEADER % bad)
+        if len(data) < size:   # it was read empty: who comes after waits from here
+            self.looked = at
+
+    def _judge(self, pid, fd, since):
+        """Whose the opener is where it is an agent's, held at this instant and in time; None: let go."""
+        if self.kernel.mono() - since > ANSWER_SECONDS:
+            return self._late(pid)
+        try:
+            by = self._whose(pid, fd)
+        except Exception as exc:
+            self._count_unread("not judged: %s" % type(exc).__name__)
+            return None
+        if by is not None and self.kernel.mono() - since > ANSWER_SECONDS:
+            return self._late(pid)
+        return by
+
+    def _late(self, pid):
+        self.counts["late"] += 1
+        self.counts["late_held"] += 1 if pid in self.held and pid not in self.own_pids else 0
+        return None
+
+    def _whose(self, pid, fd):
+        """By what the listener holds alone (ADR-0027 decisions 1 and 2). The one call made is on its own handle of the
+        process held: whether that has ended, and the number may be another's."""
+        got = None if pid in self.own_pids else self.held.get(pid)
+        if got is None:
+            return None
+        if self.kernel.ended(got[0]):
+            self._let(pid)
+            return None
+        if self.out and self._is_out(fd):
+            return None
+        return got[2]
+
+    def _is_out(self, fd):
+        """Whether the file is, or lies in, what left the place with its mark: no more of the place, not refused."""
+        st = self.kernel.fstat(fd)
+        return (st.st_dev, st.st_ino) in self.out or self._parent(self.kernel.readlink_fd(fd)) in self.out
+
+    def _parent(self, path):
+        try:
+            st = self.kernel.lstat(os.path.dirname(path) or "/")
+        except OSError:
+            return None
+        return st.st_dev, st.st_ino
+
+    def _say(self, fd, word):
+        try:
+            self.kernel.answer(self.group, fd, word)
+            return True
+        except OSError as exc:
+            self._count_unread("an answer the kernel did not take (%s)" % _why(exc))
+            return False
+
+    def _tell(self, fd, pid, by, wall, boot):
+        """A refusal, told by the event's own handle: its file, its folder's identity, the opener's program."""
+        told = {"pid": pid, "by": by, "at": stamp(wall), "boot": round(boot, 3), "path": None, "ino": None,
+                "parent": None, "program": None}
+        try:
+            st = self.kernel.fstat(fd)
+            path = self.kernel.readlink_fd(fd)
+            if st.st_nlink == 0 and path.endswith(DELETED):
+                path = path[:-len(DELETED)]
+            told.update(ino=[st.st_dev, st.st_ino], path=path, parent=self._parent(path))
+        except OSError as exc:
+            self._count_unread("a refusal's file (%s)" % _why(exc))
+        try:
+            told["program"] = self.kernel.program(pid)
+        except (OSError, ValueError):
+            pass
+        self._line({"refused": told})
+
+    def _count_unread(self, why):
+        if why in self.unread or len(self.unread) < UNREAD_MAX:
+            self.unread[why] = self.unread.get(why, 0) + 1
+        else:
+            self.unread[UNREAD_OTHER] = self.unread.get(UNREAD_OTHER, 0) + 1
+
+    # what it tells -------------------------------------------------------------------------------------------------
+    def _line(self, value):
+        line = _line(value).encode("ascii")
+        if len(self.outbox) + len(line) > self.outbox_most:
+            self.counts["untold"] += 1
+        else:
+            self.outbox += line
+
+    def _flush(self):
+        try:
+            while self.outbox:
+                self.outbox = self.outbox[self.kernel.write(self.lines, self.outbox[:READ_BYTES]):]
+        except BlockingIOError:
+            pass   # the helper does not read now: kept, bounded, and nobody waits for it
+        except BrokenPipeError:
+            self.ending = True
+
+    # what the helper asks of it ----------------------------------------------------------------------------------
+    def command(self, word):
+        """One line of the helper's: ["mark", n, path, device, inode, is a file], ["unmark", path, device, inode, is a
+        file], ["out", device, inode], ["hold", [[pid, start, whose], ...]], ["let", [pid, ...]]."""
+        try:
+            what = word[0]
+            if what == "mark":
+                self._line({"marked": {"n": word[1], "why": self._mark(FAN_MARK_ADD, *word[2:])}})
+            elif what == "unmark":
+                if self._mark(FAN_MARK_REMOVE, *word[1:]) is not None:
+                    self._moved_out((word[2], word[3]))
+            elif what == "out":
+                self._moved_out((word[1], word[2]))
+            elif what == "hold":
+                for pid, start, by in word[1]:
+                    self._hold(pid, start, by)
+            elif what == "let":
+                for pid in word[1]:
+                    self._let(pid)
+            else:
+                self._count_unread("a line of the helper's not known")
+        except (TypeError, ValueError, IndexError, KeyError):
+            self._count_unread("a line of the helper's not of its form")
+
+    def _moved_out(self, ident):
+        if len(self.out) >= OUT_FOLDERS_MAX:
+            raise Ended(OUT_BOUND)
+        self.out.add(ident)
+
+    def _mark(self, act, path, dev, ino, is_file):
+        """The mark set or taken off, on the folder or the file of that identity alone: None, GONE or why not. A file is
+        marked through its folder's descriptor and its name, never opened (decision 7)."""
+        folder, name = os.path.split(path) if is_file else (path, None)
+        try:
+            fd = opened(self.kernel, folder, DIR_FLAGS)
+        except NotPlace as exc:
+            return GONE if exc.soft else str(exc)
+        try:
+            if is_file:
+                if self._ident_at(name, fd) != (dev, ino):
+                    return GONE
+                self.kernel.mark(self.group, act | FAN_MARK_DONT_FOLLOW, ASK_FILE, fd, os.fsencode(name))
+                if self._ident_at(name, fd) != (dev, ino):   # another file came to the name between
+                    return GONE
+            else:
+                st = self.kernel.fstat(fd)
+                if (st.st_dev, st.st_ino) != (dev, ino):
+                    return GONE
+                self.kernel.mark(self.group, act | FAN_MARK_ONLYDIR, ASK_FOLDER, fd, None)
+        except OSError as exc:
+            if act == FAN_MARK_REMOVE and exc.errno == errno.ENOENT:
+                return None   # it had none
+            return MARK_REFUSED % ("the asking mark", _why(exc))
+        finally:
+            self.kernel.close(fd)
+        if act == FAN_MARK_ADD:
+            self.out.discard((dev, ino))
+        return None
+
+    def _ident_at(self, name, fd):
+        try:
+            st = self.kernel.lstat_at(name, fd)
+        except OSError:
+            return None
+        return (st.st_dev, st.st_ino) if stat.S_ISREG(st.st_mode) else None
+
+    def _hold(self, pid, start, by):
+        """A process of the watch's record held by the kernel's handle, once its start is found to be the record's; a
+        number whose process ended, or is another's now, is not held."""
+        old = self.held.get(pid)
+        if old is not None and old[1] == start:
+            self.held[pid] = (old[0], start, by)
+            return
+        self._let(pid)
+        if len(self.held) >= self.held_most:
+            for other in [p for p, got in self.held.items() if self.kernel.ended(got[0])]:
+                self._let(other)
+            if len(self.held) >= self.held_most:
+                self.counts["past"] += 1
+                return
+        try:
+            handle = self.kernel.process(pid)
+        except OSError as exc:
+            if exc.errno != errno.ESRCH:
+                self._count_unread("a process not held (%s)" % _why(exc))
+            return
+        try:   # the start read while the handle's process lives is that process's
+            same = self.kernel.start(pid) == start and not self.kernel.ended(handle)
+        except (OSError, ValueError, IndexError):
+            same = False
+        if same:
+            self.held[pid] = (handle, start, by)
+        else:
+            self.kernel.close(handle)
+
+    def _let(self, pid):
+        got = self.held.pop(pid, None)
+        if got is not None:
+            self.kernel.close(got[0])
+
+
+def answer(kernel=None):
+    """The asking listener's own program: it says {"ready": null} (or why not, and returns), then turns until its input
+    ends. The helper that started it is the product's own: let go."""
+    asking = Answerer(kernel=kernel, own={os.getppid()} if hasattr(os, "getppid") else ())
+    if hasattr(signal, "SIGALRM"):   # the kernel's timer ends it by the signal's own act, whatever it was given
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+    os.set_blocking(asking.lines, False)
+    why = asking.start()
+    asking._line({"ready": why})
+    asking._flush()
+    if why is None:
+        asking.run()
+    return 0
+
+
+def _told_ok(told):
+    """A refusal of the listener's in its shape."""
+    def ident(x):
+        return x is None or isinstance(x, list) and len(x) == 2 and all(_num(n) for n in x)
+    return (isinstance(told, dict) and set(told) == {"pid", "by", "at", "boot", "path", "ino", "parent", "program"}
+            and _num(told["pid"]) and by_ok(told["by"]) and isinstance(told["at"], str)
+            and isinstance(told["boot"], (int, float)) and not isinstance(told["boot"], bool)
+            and all(told[k] is None or isinstance(told[k], str) for k in ("path", "program"))
+            and ident(told["ino"]) and ident(told["parent"]))
+
+
+class Refuser(procevents.Helper):
+    """The helper's hand on the asking listener, and its guard (ADR-0027 decision 3): begin() starts the listener as
+    procevents.Helper starts a program and a thread that looks at what it says (look()); mark(), unmark(), forget() and
+    hand() are queued and written by that thread, a pipe that is full never waited on. A listener not heard for
+    GUARD_LOOKS looks is ended at once, whatever it is at. Once it has ended, by the guard, the kernel's timer or
+    itself, it is not started again: `fell` says why."""
+
+    def __init__(self, popen=None, argv=None, thread=None, clock=None):
+        argv = command(program=ANSWER_PROGRAM) if argv is None else argv
+        super().__init__(popen=popen, argv=argv or ["-"], thread=thread, clock=clock)
+        self.tables = threading.RLock()
+        self.to_send, self.part = collections.deque(), b""
+        self.labels = {}      # label -> {"entries": {(device, inode): entry}, "waiting", "marked", "whole", "why", ...}
+        self.numbers, self.number = {}, 0       # the marks not answered yet: number -> (label, the entry's identity)
+        self.handed, self.past = {}, 0
+        self.told, self.beyond, self.unread = [], 0, 0
+        self.beat = {}
+        self.quiet = 0
+        self.fell = None
+        self._guard = None
+
+    def begin(self):
+        why = self.start()
+        if why is not None:
+            self.fell = NOT_STARTED % why
+            return
+        self._guard = self._thread_class(target=self.guard, name="raqib-protected-guard", daemon=True)
+        self._guard.start()
+
+    # the guard ---------------------------------------------------------------------------------------------------
+    def guard(self):
+        while self.fell is None and not self._stop.is_set():
+            try:
+                self.look(LOOK_SECONDS)
+            except Exception as exc:   # a guard that failed guards nothing: the listener goes with it
+                self._fall("its guard failed (%s)" % _flat(exc))
+
+    def look(self, timeout):
+        self._send()
+        raw = self._next(self._clock() + timeout)
+        if raw is procevents.LATE:
+            if self.ready:
+                self.quiet += 1
+                if self.quiet >= GUARD_LOOKS:
+                    self._fall(STOPPED_ANSWERING)
+            elif self._clock() - self.began > BEGIN_SECONDS:
+                self._fall(NOT_BEGUN)
+            return
+        if raw is None:
+            if not self._stop.is_set():
+                self._fall(None)
+            return
+        self.quiet = 0
+        self._take(raw)
+
+    def _fall(self, why):
+        """The listener ended, now, before anything else is done; why None: it ended by itself, its own end says how."""
+        code = None
+        try:
+            if why is not None:
+                self.proc.kill()
+            code = self.proc.wait(END_SECONDS)
+        except Exception:
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+        if why is None:
+            timer = -signal.SIGALRM if hasattr(signal, "SIGALRM") else None
+            why = LISTENER_ENDED % (BY_TIMER if code is not None and code == timer else "signal %d" % -code
+                                    if code is not None and code < 0 else "by itself, exit %s" % code)
+        with self.tables:
+            self.fell = why
+            self.to_send.clear()
+
+    def _send(self):
+        if not self.ready or self.fell is not None:
+            return
+        while True:
+            if not self.part:
+                with self.tables:
+                    if not self.to_send:
+                        return
+                    self.part = self.to_send.popleft()
+            try:
+                if getattr(self, "_fd", None) is None:
+                    self.proc.stdin.write(self.part)
+                    self.proc.stdin.flush()
+                    self.part = b""
+                else:
+                    self.part = self.part[os.write(self._fd, self.part):]
+            except (OSError, ValueError):   # full: the next look; gone: its output's end says so
+                return
+
+    def _take(self, raw):
+        got = self._parse(raw)
+        got = got if got is not None and len(got) == 2 else {}
+        if not self.ready and "ready" in got and (got["ready"] is None or isinstance(got["ready"], str)):
+            if got["ready"] is None:
+                self.ready = True
+            else:
+                self._fall(words(got["ready"]))
+        elif isinstance(got.get("beat"), dict):
+            self.beat = got["beat"]
+        elif isinstance(got.get("marked"), dict) and isinstance(got["marked"].get("why", ""), (str, type(None))):
+            self._marked(got["marked"].get("n"), got["marked"]["why"])
+        elif _told_ok(got.get("refused")):
+            with self.tables:
+                if len(self.told) < REACHES_MAX:
+                    self.told.append(got["refused"])
+                else:
+                    self.beyond += 1
+        elif isinstance(got.get("ended"), str):
+            self._fall(LISTENER_ENDED % words(got["ended"]))
+        else:
+            self.unread += 1
+
+    # the marks ---------------------------------------------------------------------------------------------------
+    def _queue(self, *word):
+        if self.fell is None:
+            self.to_send.append((json.dumps(word, ensure_ascii=True) + "\n").encode("ascii"))
+
+    def _of(self, label):
+        return self.labels.setdefault(label, {"entries": {}, "waiting": set(), "marked": 0, "whole": False,
+                                              "why": None, "retry_at": None})
+
+    def mark(self, label, entry):
+        with self.tables:
+            of = self._of(label)
+            if self.fell is not None or of["why"] is not None:
+                return
+            self.number += 1
+            of["entries"][entry["ino"]] = entry
+            of["waiting"].add(self.number)
+            self.numbers[self.number] = (label, entry["ino"])
+            self._queue("mark", self.number, entry["path"], entry["ino"][0], entry["ino"][1], not entry["folder"])
+
+    def _unmark(self, entry):
+        self._queue("unmark", entry["path"], entry["ino"][0], entry["ino"][1], not entry["folder"])
+
+    def unmark(self, label, entry, by_path):
+        with self.tables:
+            if self._of(label)["entries"].pop(entry["ino"], None) is None:
+                return
+            if by_path:
+                self._unmark(entry)
+            else:   # moved out: no path leads to its mark
+                self._queue("out", *entry["ino"])
+
+    def forget(self, label):
+        with self.tables:
+            for entry in self.labels.pop(label, {"entries": {}})["entries"].values():
+                self._unmark(entry)
+            self.numbers = {n: v for n, v in self.numbers.items() if v[0] != label}
+
+    def _marked(self, number, why):
+        with self.tables:
+            label, ident = self.numbers.pop(number, (None, None))
+            of = self.labels.get(label)
+            if of is None:
+                return
+            of["waiting"].discard(number)
+            if why is None:
+                of["marked"] += 1
+            elif why == GONE:
+                of["entries"].pop(ident, None)
+            else:   # a place is refused whole, or watched alone: what was marked of it is let go
+                of.update(why=words(why), whole=False, retry_at=self._clock() + RETRY_SECONDS)
+                entries, of["entries"] = of["entries"], {}
+                for entry in entries.values():
+                    self._unmark(entry)
+
+    def retry(self, label, now):
+        """Whether the marks of a place are to be asked again: one was refused, RETRY_SECONDS ago."""
+        with self.tables:
+            of = self._of(label)
+            if self.fell is not None or of["why"] is None or self._clock() < of["retry_at"]:
+                return False
+            del self.labels[label]
+            return True
+
+    def state(self, label):
+        """True where the place, watched and walked whole, is refused; NOT_YET; or why it is not."""
+        with self.tables:
+            of = self._of(label)
+            if self.fell is not None or of["why"] is not None:
+                return self.fell or of["why"]
+            if not of["whole"] and self.ready and of["marked"] and not of["waiting"]:
+                of["whole"] = True   # a folder made inside later is marked when it is told: the place stays refused
+            return True if of["whole"] else NOT_YET
+
+    # the record --------------------------------------------------------------------------------------------------
+    def hand(self, held):
+        """The processes the watch holds as agents' now, {pid: (start, whose)}: what changed is sent, in small lines."""
+        with self.tables:
+            past = self.beat.get("past") if _num(self.beat.get("past")) else 0
+            if past != self.past:   # some had no room: asked again, room may have come
+                self.handed, self.past = {k: v for k, v in self.handed.items() if k not in held}, past
+            gone = sorted(pid for pid in self.handed if pid not in held)
+            new = [[pid, held[pid][0], held[pid][1]] for pid in sorted(held) if self.handed.get(pid) != held[pid]]
+            for i in range(0, len(gone), HOLD_AT_ONCE):
+                self._queue("let", gone[i:i + HOLD_AT_ONCE])
+            for i in range(0, len(new), HOLD_AT_ONCE):
+                self._queue("hold", new[i:i + HOLD_AT_ONCE])
+            self.handed = dict(held)
+
+    def take(self):
+        with self.tables:
+            told, self.told = self.told, []
+            return told
+
+    def public(self):
+        """The listener's counts as its last beat said them, and what the guard knows of it."""
+        with self.tables:
+            said = {k: self.beat[k] if _num(self.beat.get(k)) else 0 for k in (
+                "asked", "refused", "late", "late_held", "overflow", "past", "untold", "held")}
+            kinds = self.beat.get("unread") if isinstance(self.beat.get("unread"), dict) else {}
+            kinds = {words(k): n for k, n in kinds.items() if _num(n)}
+            return dict(said, listener=getattr(self.proc, "pid", None), ended=self.fell, unread_kinds=kinds,
+                        untold=said["untold"] + self.beyond, unread=self.unread + sum(kinds.values()))
+
+    def stop(self, within=None):
+        """The listener ended at once: whoever waits on it is let go by the kernel; then its guard."""
+        self._stop.set()
+        problems = super().stop(END_SECONDS if within is None else within)
+        if self._guard is not None:
+            self._guard.join(procevents.JOIN_SECONDS)
         return problems
 
 
@@ -1453,6 +2274,7 @@ ANSWER_KEYS = ("v", "ask", "reaches", "places", "more", "counts")
 NOT_A_COMMAND = "not a command: the helper answers `read`, `read N` and `stop`, after its one `places` line"
 PATH_PROGRAM = procevents.PATH_PROGRAM
 SERVE_PROGRAM = PATH_PROGRAM + "; from raqib import protected; sys.exit(protected.main(['--serve']))"
+ANSWER_PROGRAM = PATH_PROGRAM + "; from raqib import protected; sys.exit(protected.main(['--answer']))"   # P13.4
 
 
 def _line(value):
@@ -1474,12 +2296,14 @@ def pack(held, places, counts, ask, bound=SERVE_MAX, line_max=LINE_MAX):
     return out
 
 
-def serve(stdin=None, stdout=None, watcher=None, bound=SERVE_MAX, line_max=LINE_MAX):
+def serve(stdin=None, stdout=None, watcher=None, bound=SERVE_MAX, line_max=LINE_MAX, refuser=None):
     """The helper's loop. Its first line of input is `places` and the JSON list of the places ({"label", "path"});
     it starts the two groups, marks the places, says {"ready": null, "v": 1} (or why not, and returns 0), then
     answers each line: `read` or `read N` -> {"v", "ask", "reaches", "places", "more", "counts"} (the places NOT
     protected tried again first); `stop` or the end of its input -> 0; anything else -> {"error": NOT_A_COMMAND}
-    (the line not echoed). 1 where the output cannot be written."""
+    (the line not echoed). 1 where the output cannot be written. P13.4: where the first line sets a place to be refused
+    (its word `refusing`) the asking listener is started before a mark is set (refuser: its maker, Refuser), and a line
+    `held` and the watch's record (held_line) is taken with no answer; nowhere else is it a command."""
     stdin = sys.stdin if stdin is None else stdin
     stdout = sys.stdout if stdout is None else stdout
     watcher = Watcher() if watcher is None else watcher
@@ -1490,21 +2314,13 @@ def serve(stdin=None, stdout=None, watcher=None, bound=SERVE_MAX, line_max=LINE_
 
     held = []
     try:
-        first = stdin.readline(PLACES_BYTES_MAX + 1)
-        places, why = None, None
-        if not first.startswith("places ") or len(first) > PLACES_BYTES_MAX or not first.endswith("\n"):
-            why = PREFIX + "the helper's first line was not its places"
-        else:
-            try:
-                places = json.loads(first[len("places "):])
-            except (ValueError, RecursionError):
-                places = None
-            got, bad = judge_places({"v": PLACES_VERSION, "places": places})
-            why = PREFIX + "the helper's places are not of their form (%s)" % bad if bad else None
-            places = got
+        places, why = read_places_line(stdin.readline(PLACES_BYTES_MAX + 1))
         if why is None:
             why = watcher.start()
         if why is None:
+            if any(p.get("refused") for p in places):
+                watcher.refuser = (Refuser if refuser is None else refuser)()
+                watcher.refuser.begin()
             watcher.set_places(places)
             watcher.run_thread()
         try:
@@ -1517,6 +2333,14 @@ def serve(stdin=None, stdout=None, watcher=None, bound=SERVE_MAX, line_max=LINE_
             parts = raw.split()
             if parts == ["stop"]:
                 return 0
+            if watcher.refuser is not None and raw.startswith(HELD_WORD):   # P13.4: the watch's record; no answer
+                got = read_held(raw)
+                if got is None:   # nothing of it is used: who opens is judged by the record handed before
+                    watcher.held_unread += 1
+                else:
+                    watcher.held_past = got[1]
+                    watcher.refuser.hand(got[0])
+                continue
             number, ok = None, bool(parts) and parts[0] == "read" and len(parts) <= 2
             if ok and len(parts) == 2:
                 try:
@@ -1547,28 +2371,31 @@ def serve(stdin=None, stdout=None, watcher=None, bound=SERVE_MAX, line_max=LINE_
 
 def main(argv=None):
     """`python -m raqib.protected --serve`, the helper's own program (SERVE_PROGRAM). A Ctrl-C at the terminal does not
-    end it: the end of its input does, so a watch that dies leaves none behind."""
+    end it: the end of its input does, so a watch that dies leaves none behind. P13.4: --answer, the asking listener's
+    own program (ANSWER_PROGRAM), which the helper alone starts."""
     argv = sys.argv[1:] if argv is None else argv
-    if argv != ["--serve"]:
+    if argv not in (["--serve"], ["--answer"]):
         sys.stderr.write("usage: python -m raqib.protected --serve\n")
         return 2
     if hasattr(signal, "SIGINT"):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-    return serve()
+    return serve() if argv == ["--serve"] else answer()
 
 
 FROZEN = PREFIX + ("a packed Raqib carries no protected places' helper (on Linux the engine runs from its wheel, with"
                    " an interpreter)")
 
 
-def command(executable=None, path=None, frozen=None):
+def command(executable=None, path=None, frozen=None, program=None):
     """The helper's command, as procevents.command makes its own: this interpreter, -I, -c SERVE_PROGRAM (a constant),
-    and this process's absolute import path as JSON; None for a packed program (FROZEN)."""
+    and this process's absolute import path as JSON; None for a packed program (FROZEN). program: ANSWER_PROGRAM, the
+    asking listener's (P13.4)."""
     if bool(getattr(sys, "frozen", False)) if frozen is None else frozen:
         return None
     executable = sys.executable if executable is None else executable
     path = [p for p in (sys.path if path is None else path) if isinstance(p, str) and os.path.isabs(p)]
-    return [executable, "-I", "-B", "-c", SERVE_PROGRAM, json.dumps(path)]   # Raqib 2, P4.5b (A-10): no bytecode
+    program = SERVE_PROGRAM if program is None else program
+    return [executable, "-I", "-B", "-c", program, json.dumps(path)]   # Raqib 2, P4.5b (A-10): no bytecode
 
 
 class Client(procevents.Helper):
@@ -1598,6 +2425,26 @@ class Client(procevents.Helper):
             return "the places could not be handed to the helper (%s)" % _flat(exc)
         return None
 
+    def hand(self, line):
+        """P13.4: the watch's record (held_line) written to the helper; False where not now. Only where the helper is
+        ready and no ask is unanswered - it has read all that was written, so the line fits the pipe, which never
+        blocks the watch; a part written is the helper's end, as an ask's (BY-6)."""
+        if not self.ready or self.ended or self.proc is None or self.outstanding is not None:
+            return False
+        data = line.encode("ascii")
+        try:
+            if getattr(self, "_fd", None) is None:
+                self.proc.stdin.write(data)
+                self.proc.stdin.flush()
+            elif getattr(self.proc.stdin, "raw", self.proc.stdin).write(data) != len(data):
+                raise BlockingIOError("a part of the record was written")
+        except (OSError, ValueError) as exc:
+            if isinstance(exc, BlockingIOError):
+                self.ended_why = "its input was full: the watch's record could not be written without waiting"
+            self.ended = True
+            return False
+        return True
+
     @staticmethod
     def _answer(got, number):
         return (got is not None and set(got) == set(ANSWER_KEYS) and got["ask"] == number
@@ -1617,6 +2464,9 @@ EPISODE_ENDED = "ended: the helper of the protected places ended (%s); it is sta
 EPISODE_FINAL = ("ended for good: the helper of the protected places ended again (%s): no place is watched for the rest"
                  " of the watch")
 LATE_WHY = "late %d rounds running (%g s each): ended by the watch"
+# P13.4: how the watch's report says the places are watched while the switch is on
+HOW_REFUSING = ("a helper process of the watch's own (fanotify, folder by folder), and a listener of its that refuses"
+                " an agent's opening of a file in the places set to be refused (ADR-0027), in every other nothing")
 UNLABELLED = "(no label it names)"   # A-4: the count of reaches not of their shape that name no place
 
 
@@ -1624,10 +2474,23 @@ def _num(x):
     return isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 1 << 63
 
 
+def by_ok(by):
+    """P13.4: whose the opener was where it was refused, by the record it was refused by: {"tree": [its root's number,
+    image, start], "image": its program, "depth"}."""
+    return (isinstance(by, dict) and set(by) == {"tree", "image", "depth"} and isinstance(by["tree"], list)
+            and len(by["tree"]) == 3 and _num(by["tree"][0]) and _num(by["depth"])
+            and all(x is None or isinstance(x, str) for x in by["tree"][1:] + [by["image"]]))
+
+
 def reach_ok(r):
     """A reach of an answer in its shape: {"at", "boot", "pid", "label", "path", "kind", "done"} and (P4.3b, G-3)
-    "program", one of PROGRAMS, where the helper read it."""
+    "program", one of PROGRAMS, where the helper read it. P13.4: a refusal says OPENING_REFUSED alone and whose the
+    opener was ("refused": by_ok); a reach says neither."""
     keys = {"at", "boot", "pid", "label", "path", "kind", "done"}
+    if isinstance(r, dict) and ("refused" in r or r.get("done") == [OPENING_REFUSED]):
+        if not by_ok(r.get("refused")) or r.get("done") != [OPENING_REFUSED]:
+            return False
+        r = dict({k: v for k, v in r.items() if k != "refused"}, done=[OPENED])   # the rest as any reach's
     return (isinstance(r, dict) and (set(r) == keys or set(r) == keys | {"program"} and r["program"] in PROGRAMS)
             and isinstance(r["at"], str) and isinstance(r["boot"], (int, float)) and not isinstance(r["boot"], bool)
             and isinstance(r["pid"], int) and not isinstance(r["pid"], bool) and isinstance(r["label"], str)
@@ -1653,7 +2516,9 @@ class Feed:
     timeout: the longest an ask waits (at most a quarter of the watch's interval: set_every). round() returns
     {"file": None | why the file is not used, "places": [{"label", "state", "why"}], "reaches": [...], "episode":
     None | the helper's hole, "counts": the helper's counts or None, "left": [(label, why)] of places past the
-    line's bound, "changed": whether the places changed}; it raises nothing."""
+    line's bound, "changed": whether the places changed}; it raises nothing. P13.4: refusing() is the switch of
+    ADR-0027, off and called by nothing in the tree; where it is on, a round gives too "holes" [(label or None, kind,
+    text)] and "said" [text], which the watch says as it says any feed's."""
 
     def __init__(self, path, make, timeout=None, reader=None):
         self.path, self.make = path, make
@@ -1668,6 +2533,22 @@ class Feed:
         self.problems = []
         self.read_once = False
         self.gone = []            # A-6: the labels of a file that is gone after it named them, said once
+        # P13.4: the labels set to be refused, what gives the watch's record, whether they changed, and why the asking
+        # listener ended - then nothing is refused until the watch is started again (ADR-0027 decision 3)
+        self.refused, self.record, self.switched, self.fell = frozenset(), None, False, None
+        self.refusing_was, self.refusing_base = {}, {}
+
+    def refusing(self, labels, record):
+        """THE SWITCH (ADR-0027 decision 8's place, off here: nothing in the tree calls this outside a test). From the
+        next round the places of these labels are refused to agents; record() gives the watch's own record of processes
+        as place() takes it: (members, records, sampled). No label: none is refused, and the helper is one that
+        watches alone."""
+        with self.lock:
+            self.refused, self.record, self.switched = frozenset(labels), record, True
+            if self.refused:
+                self.HOW = HOW_REFUSING   # the watch's report says how the places are watched (raqib/host.py)
+            elif hasattr(self, "HOW"):
+                del self.HOW
 
     def set_every(self, every):
         if isinstance(every, (int, float)) and every > 0:
@@ -1685,6 +2566,9 @@ class Feed:
         self.starts += 1
         self.late_run = 0
         self.states = []   # A-4: a helper started (again) has marked nothing until its first answer
+        self.refusing_was, self.refusing_base = {}, {}
+        if self.fell is not None:   # P13.4: its listener was ended once: this helper watches alone (decision 3)
+            self._line_of()
         try:
             client = self.make(self.line)
             why = client.start()
@@ -1726,14 +2610,18 @@ class Feed:
             self.gone = [label for label, _ in before]
         self.problem = problem
         self.places = places if problem is None else []
+        self._line_of()
+        return before != [(p["label"], p["path"]) for p in self.places]
+
+    def _line_of(self):
+        """The helper's line of the places read, and those left out of it."""
         home = [p for p in self.places if self.home and at_home_resolved(p["path"], self.home)]   # G-7, I-10
         handed = [p for p in self.places if p not in home]
         if handed:
-            self.line, kept, self.left = places_line(handed)
+            self.line, kept, self.left = places_line(handed, self.refused if self.fell is None else ())
         else:
             self.line, self.left = None, []
         self.left = self.left + [(p["label"], WATCH_HOME) for p in home]
-        return before != [(p["label"], p["path"]) for p in self.places]
 
     def round(self):
         with self.lock:
@@ -1746,6 +2634,12 @@ class Feed:
                 changed = self._file()
             except Exception as exc:
                 self.problem, self.places, self.line, changed = "it cannot be read (%s)" % _flat(exc), [], None, True
+            if self.switched:   # P13.4: the switch turned: the helper is started again, told of it
+                self.switched = False
+                self._line_of()
+                changed = True
+            if self.refused:
+                out.update(holes=[], said=[])
             out.update(file=self.problem, changed=changed, left=list(self.left), gone=self.gone)
             self.gone = []
             if changed:   # the places changed: the helper of the old ones is ended, one of the new ones started
@@ -1758,6 +2652,7 @@ class Feed:
             if self.final is not None:
                 out.update(episode=self.final, places=self._not_protected(self.final))
                 return out
+            handed = self._hand(out)
             try:
                 answer, why = self.client.ask(self.timeout)
             except Exception as exc:
@@ -1805,11 +2700,107 @@ class Feed:
             out.update(places=list(self.states), reaches=leaving(
                 [r for r in reaches if reach_ok(r) and r["label"] in known], self.places),
                 counts=counts, more=answer.get("more"), dropped=dropped)
+            if self.refused:
+                self._refusing_word(out, places, counts)
+                if not handed:   # the helper was not ready before this ask: now it waits for a line
+                    self._hand(out)
             ended = counts.get("ended")
             if isinstance(ended, str) and ended:   # A-4: its marks go with it: every place NOT protected
                 episode = self._ended("its reading ended: %s" % words(ended))
                 out.update(episode=episode, places=self._not_protected(episode))
             return out
+
+    # P13.4 (ADR-0027): what the switch asks of a round
+    def _hand(self, out):
+        """The watch's record handed to the helper, where a place is refused and the helper waits for a line now."""
+        if not self.refused or self.fell is not None or self.client is None or not getattr(self.client, "ready", True):
+            return False
+        try:
+            own = {os.getpid(), getattr(getattr(self.client, "proc", None), "pid", None)}
+            held, _unsure = held_now(*self.record(), own=own)
+            return self.client.hand(held_line(held))
+        except Exception as exc:
+            out["holes"].append((None, "refusing record", "the watch's record of processes could not be handed to the"
+                                 " asking listener (%s): who opens a file of %s is judged by the record handed before,"
+                                 " or by none" % (_flat(exc), self._refused_labels())))
+            return True
+
+    def _refused_labels(self):
+        return ", ".join('"%s"' % p["label"] for p in self.places if p["label"] in self.refused) or "no place"
+
+    def _refusing_word(self, out, places, counts):
+        """Each place set to be refused, said where whether it is changed; what the asking listener counted since the
+        answer before (ADR-0027 decision 6): each a line of its own; and each refusal in words, with its tree."""
+        got = counts.get("refusing") if isinstance(counts.get("refusing"), dict) else {}
+        if isinstance(got.get("ended"), str) and got["ended"] and self.fell is None:
+            self.fell = words(got["ended"])
+        for p in places:
+            label = p["label"]
+            if label not in self.refused or p["state"] != WATCHED:   # one not watched is said as NOT protected
+                self.refusing_was.pop(label, None)
+                continue
+            now = self.fell or p.get("refusing", NOT_YET)
+            now = now if now is True or isinstance(now, str) else NOT_YET
+            if self.refusing_was.get(label) == now:
+                continue
+            self.refusing_was[label] = now
+            if now is True:
+                out["said"].append('the protected place "%s" is refused to agents: the opening of a file of it by a'
+                                   " process the watch holds in an agent's tree is refused, every other let go" % label)
+            elif now == NOT_YET:
+                out["said"].append('the protected place "%s" is set to be refused and is not yet: watched' % label)
+            else:
+                out["holes"].append((label, "not refused", 'the protected place "%s" is set to be refused and is NOT'
+                                     " refused, it is watched: %s" % (label, words(now))))
+        self._refusing_counts(out, got)
+        self._refusals_said(out)
+
+    def _refusing_counts(self, out, got):
+        base, labels = self.refusing_base, self._refused_labels()
+
+        def more(key):
+            now = got.get(key) if _num(got.get(key)) else 0
+            before, base[key] = base.get(key, 0), now
+            return now - before
+        late_held, kinds = more("late_held"), got.get("unread_kinds")
+        kinds = words(", ".join(sorted(kinds))) if isinstance(kinds, dict) and kinds else "not a line of its form"
+        for kind, text in (
+                ("late", "{n} opening(s) in the place(s) {labels} were let go for want of time (no answer within {ms:g}"
+                 " ms), {held} of them by a process of an agent's tree: not refused"),
+                ("overflow", "the kernel's queue of the openings asked about overflowed {n} time(s): for that time"
+                 " nothing was refused in {labels}, and what was opened is not known"),
+                ("past", "{n} process(es) of agents' trees passed the bound of what the asking listener holds ({most},"
+                 " or its descriptors, or a line of the record): their openings in {labels} are let go"),
+                ("untold", "{n} line(s) of the asking listener's were not told (its bound): an opening may have been"
+                 " refused in {labels} with no line of its own"),
+                ("no_place", "{n} opening(s) refused could not be held to a place by the file or its folder (moved"
+                 " since, or seen through another view of the file system): of {labels}, with no line of their own"),
+                ("unread", "{n} message(s) between the kernel, the asking listener and the helper were not read"
+                 " ({kinds}): an opening in {labels} may have been let go, or refused by the kernel itself"),
+                ("held_unread", "{n} record(s) of processes handed to the helper were not of their form: who opens a"
+                 " file of {labels} is judged by the record handed before")):
+            n = more(kind)
+            if n > 0:
+                out["holes"].append((None, "refusing " + kind.replace("_", " "), text.format(
+                    n=n, labels=labels, ms=ANSWER_SECONDS * 1000, held=late_held, most=HELD_MAX, kinds=kinds)))
+
+    def _refusals_said(self, out):
+        """Each refusal in words too, by its place, its process and the tree it was refused by: whatever the watch's
+        placing of its line says a round later, no refusal is silent. Never a path; a program's name as a line
+        holds it."""
+        many = collections.OrderedDict()
+        for r in out["reaches"]:
+            if by_ok(r.get("refused")):
+                image = r["refused"]["image"] if names_leave(r) or r.get("program") == PROGRAM_OUTSIDE else None
+                key = (r["label"], r["pid"], words(image, 80) if image else "its name kept, or not known",
+                       tree_words(r["refused"]))
+                many[key] = many.get(key, 0) + 1
+        for i, ((label, pid, image, tree), n) in enumerate(many.items()):
+            if i == SAID_REFUSED_MAX:
+                out["said"].append("and the opening(s) refused of %d more process(es) this round" % (len(many) - i))
+                break
+            out["said"].append('%d opening(s) refused in the protected place "%s": pid %d (%s) of the agent\'s tree'
+                               " %s" % (n, label, pid, image, tree))
 
     def close(self, why="the watch stopped (Stop)"):
         with self.lock:
@@ -1950,6 +2941,74 @@ def place(pid, at, boot, hz, members, records, sampled, depth_most=DEPTH_MOST):
             return (UNKNOWN, NO_START_WORDS) if unsure else (NOBODY, FIRST_WORDS)
 
 
+# --- P13.4 (ADR-0027 decision 1): the watch's record, as the asking listener is given it ---------------------------
+def held_now(members, records, sampled, own=()):
+    """({pid: (its start in ticks, whose it is)}, how many were left out for a start not known): every process that
+    place(), the watch's own placing of a reach (ADR-0014 decision 5), calls an agent's now - so who is refused is who
+    a reach would be written of. One whose start the record does not hold is not believed for its number alone (C-10),
+    and is let go. own: numbers never held, the watch's and its helper's."""
+    held, unsure = {}, 0
+    for pid in set(members) | set(records):
+        if not _num(pid) or pid <= 1 or pid in own:
+            continue
+        got = place(pid, None, None, None, members, records, sampled)
+        if got[0] != AGENT:
+            continue
+        newest = (records.get(pid) or [{}])[-1].get("ticks")
+        starts = [newest if _num(newest) else None, _ticks(sampled.get(pid))]
+        starts += [_ticks(start) for key, start, _depth, _image in members.get(pid) or () if key == got[1]]
+        start = next((s for s in starts if s is not None), None)
+        if start is None:
+            unsure += 1
+            continue
+        held[pid] = (start, {"tree": list(got[1][:3]), "image": got[3], "depth": got[2]})
+    return held, unsure
+
+
+def held_line(held):
+    """`held ` and the record as JSON: {"trees": [whose root], "held": [[pid, start, its tree, depth, image], ...],
+    "past": how many are left out}, at most PLACES_BYTES_MAX bytes, the nearest to their tree's root first."""
+    trees, rows, size = [], [], len(HELD_WORD) + 64
+    ordered = sorted(held.items(), key=lambda x: (x[1][1]["depth"], x[0]))
+    for pid, (start, by) in ordered:
+        row = [pid, start, trees.index(by["tree"]) if by["tree"] in trees else len(trees), by["depth"], by["image"]]
+        cost = len(json.dumps(row, ensure_ascii=True)) + 2
+        cost += len(json.dumps(by["tree"], ensure_ascii=True)) + 2 if row[2] == len(trees) else 0
+        if size + cost > PLACES_BYTES_MAX or len(rows) >= HELD_MAX:
+            break
+        size += cost
+        trees += [by["tree"]] if row[2] == len(trees) else []
+        rows.append(row)
+    return "%s%s\n" % (HELD_WORD, json.dumps({"trees": trees, "held": rows, "past": len(ordered) - len(rows)},
+                                             ensure_ascii=True, sort_keys=True))
+
+
+def read_held(line):
+    """({pid: (start, whose)}, how many were left out) of held_line's line, or None where it is not of its form."""
+    try:
+        doc = json.loads(line[len(HELD_WORD):])
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(doc, dict) or set(doc) != {"trees", "held", "past"} or not _num(doc["past"]) or not all(
+            isinstance(doc[k], list) for k in ("trees", "held")):
+        return None
+    out = {}
+    for row in doc["held"]:
+        if not (isinstance(row, list) and len(row) == 5 and all(_num(x) for x in row[:4])
+                and row[2] < len(doc["trees"])):
+            return None
+        by = {"tree": doc["trees"][row[2]], "image": row[4], "depth": row[3]}
+        if not by_ok(by):
+            return None
+        out[row[0]] = (row[1], by)
+    return out, doc["past"]
+
+
+def tree_words(by):
+    """An agent's tree in words, by its root: its program and its number."""
+    return "%s (pid %d)" % (words(by["tree"][1] or "a program not known", 80), by["tree"][0])
+
+
 # --- the line (decision 2) ------------------------------------------------------------------------------------------
 TOOL = "file"
 SOURCE = "os"
@@ -1994,7 +3053,8 @@ def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, ex
     made from it - no digest, no length, no last part: input_meta.names says NAMES_KEPT; P4.3b (G-2) input_sha256 is
     the digest of the line's own place in its tree's record (its session and its seq) and its label, so that one
     reach is one act; (G-3) the program's name is held back (IMAGE_KEPT) where the program lies inside the place, or
-    where that is not known. The whole reach is kept in the watch's own record (raqib/host.py)."""
+    where that is not known. The whole reach is kept in the watch's own record (raqib/host.py). P13.4: a refusal's line
+    says the agent's tree it was refused by (input_meta.refused_tree), and its post that it was not done (ok false)."""
     from raqib.hooks import common
     at = reach_time(reach)
     leave = names_leave(reach)
@@ -2012,6 +3072,9 @@ def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, ex
         meta["depth"] = depth
     else:
         meta["unplaced"] = unplaced
+    refused = by_ok(reach.get("refused"))   # P13.4 (ADR-0027 decision 6): the tree it was refused by, and not done
+    if refused:
+        meta["refused_tree"] = tree_words(reach["refused"])
     if extra:
         meta.update(extra)
     # P4.3b (G-2): where names are kept, one reach is one act by what its line holds of itself - its place in its
@@ -2021,7 +3084,7 @@ def line_pair(sid, seq, reach, placed, image=None, depth=None, unplaced=None, ex
     base = {"ts": iso_ms(at) if at is not None else reach["at"], "seq": seq, "session_id": sid, "cwd": CWD,
             "source": SOURCE, "tool": TOOL, "input_sha256": digest}
     return [dict(base, phase="pre", input_meta=dict(meta)),
-            dict(base, phase="post", input_meta=dict(meta), output_meta={}, ok=True)]
+            dict(base, phase="post", input_meta=dict(meta), output_meta={}, ok=not refused)]
 
 
 if __name__ == "__main__":
