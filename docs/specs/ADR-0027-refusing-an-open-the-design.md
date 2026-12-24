@@ -150,3 +150,45 @@ commander's to overrule; A-1 and A-6 named as his first:
 - A-13 (the tasks renumbered). P13.5 builds A-1 to A-10 and A-12, with ADR-0024 Amendment G and ADR-0026
   Amendment C, the switch still off. The rules, the alarm and the notice are then P13.6, and the console's
   setting P13.7. Until P13.5 is built and read, nothing may offer the switch.
+
+## Amendment B (the Table, 2026-12-25) - P13.5 reviewed REDO: three musts; the phase is held for the commander
+
+P13.5 landed as one commit behind the gate green both ways (2334 tests on SQLite, 3115 with PostgreSQL, the
+engine's 4943) and was read by a fresh reviewer (docs/review/2026-12-25-P13.5.md): of the five musts before,
+four closed and one in part; three new musts. No road was found by which an opener waits for good unless
+somebody with root's rights stops the product's processes; nothing but the product's own listener is ended; the
+switch is off and nothing outside a test turns it on. On the rig its real tests showed what the design's change
+was for: an agent's own process refused, and the short command it runs, and that command behind a shell; the
+same from a person's process let go. Two tasks and two verdicts of REDO have shown that the open questions are
+no longer of building but of what the refusal is to be. The Table rules what needs no word and holds the rest:
+
+- B-1 (held for the commander: what an agent begins). The first new must: a browser or an editor that an agent
+  opened is refused, and so is all a person then does inside it, and a person's own command typed in an agent's
+  terminal - for as long as the agent's tree is held. A-1 said a tree marked benign is never refused; the mark
+  is on a tree of the watch, not on a program, and a program an agent began is the agent's child. Decision 2's
+  two sentences meet here - "only a process in an agent's tree" and "a person at the keyboard is never refused"
+  - and they cannot both hold. Either what an agent begins is the agent's, and a person who works through it is
+  refused with it; or programs a person sits at are let go whoever began them, and an agent that opens one
+  reaches the place through it. This is not the Table's to take by itself: it is what the refusal is.
+- B-2 (held for the commander: an agent not known by its name). As built, refused is a tree known by its
+  program's name - five agents' names and one the engine judges by more - and no other. A tree found by its
+  rhythm is not refused: the rule that finds it calls itself a finding and not a verdict, and an editor has the
+  same rhythm. The builder took that side and the reviewer agreed. What is lost is the commander's own first
+  reason for the product: an agent nobody has named, or one built in private, is watched and never refused. The
+  other side refuses on a finding that may be an editor.
+- B-3 (held for the field). Nothing of this is measured on any machine but the rig. The measure's script waits
+  for the commander's run on his Linux machine (ADR-0026 decision 7, Amendment C-2 for how it is ended).
+- B-4 (ruled; built when the phase goes on). The second and third musts and the shoulds need no word and are the
+  next task's: what was refused is told by the place it was refused in, also where the helper is replaced or the
+  switch taken back, and the totals stay in the watch's state; the finding of late answers says how many were an
+  agent's only where it was read, and otherwise that it is not known; the helper says a listener's end was seen
+  only where it held its handle; a listener never outlives the product - the service's look knows the guard and
+  the listener, or says that it cannot see them; a program known by a name it wrote itself is in doubt and not
+  refused; a bare name is not a mark where the program lies outside the places an agent is installed to; a
+  stand-in test never reaches a process of the machine; README's sentences on waiting, on a parent that ended,
+  and on the cost (the walk's own numbers, not the measure's) are made true; the command that prints the
+  installation's record prints beside the lines that the chain is not checked.
+- B-5 (where P13 stands). Built, switch off, not merged as working: the helper's second listener, its guard in a
+  session of its own, the answer from the watch's record and from the opener's parents read at the event, the
+  lines of what was refused and of every way the refusal stops holding. Not built: the rules, the alarm and the
+  notice of a refusal; the console's setting; the policy's road. Nothing may offer the switch.
