@@ -1,28 +1,29 @@
-# HANDOFF - P14.1  (the field's first word after 0.22.0: ADR-0028; 2026-12-25)
+# HANDOFF - P14.2  (the gate and a skip; the split's mark; GitHub's Windows: ADR-0028 Amendment A; 2026-12-25)
 
-Task: build ADR-0028 decisions 1 to 6, so that the stack's tip is green on GitHub's Linux and Windows and
-a store's move that fails says why.
+Task: build ADR-0028 Amendment A, so that the stack's tip is green on GitHub's Linux and Windows.
 
-Read first: docs/specs/ADR-0028-the-fields-first-word-after-0.22.0.md (whole). GitHub's own output of the
-two runs (read with `gh api repos/omanras/raqib2/actions/jobs/ID/logs`): the stack's tip - Linux job
-159758782477, Windows job 159758782211; the first branch - Linux job 159758773561.
+Read first: docs/specs/ADR-0028-the-fields-first-word-after-0.22.0.md (Amendment A, whole);
+docs/review/2026-12-25-P14.1-questions.md; GitHub's output of the run on P14.1's commit, both jobs
+(`gh api "repos/omanras/raqib2/actions/runs?branch=claude/P14.1&per_page=3"`, then its jobs and their logs).
 
-Scope: raqib2/  packaging/linux/  tests/  README.md  docs/review/2026-12-25-P14.1-questions.md
-       .github/workflows/gate.yml - its two time limits alone, each to 45 (decision 7), with their test
+Scope: tools/gate.py  tests/  .github/workflows/gate.yml  raqib2/server/  packaging/linux/install-server.sh
+       docs/review/2026-12-25-P14.2-questions.md
 
 In order:
-1. Decision 1: tests/test_stores.py, the test that changes a file's owner; then every other test that
-   needs root and does not say so (the rig runs all as root: run the tests once as another user to find them).
-2. Decisions 2, 3: the five test files Windows did not load; the notice's test run as root.
-3. Decisions 4, 5: the move and the split say the database's own words on the terminal; a move run again
-   takes up what a failed step left. Decision 6: the install's words.
-4. The older test of two takers of the first run allows the closing's true line (ADR-0024 G-1; the same
-   change stands on claude/P13.4, commit 0edebad, in tests/test_server_store.py: take it as it is).
+1. A-1: the gate takes a skip only by a fixed reason of tests/needs.py that its own look confirms on this
+   machine, and says the count by reason; any other skip stays red. The three files of tests that hold the
+   gate's check (f) are changed with it, each change named.
+2. A-8: GitHub's Windows was ended at 45 minutes, the gate silent (A-3). What can be read is read; what
+   the next run says is for the task after. Nothing is guessed at.
+3. A-4: the split's mark written first; a split failed at each statement that writes is run again and begins
+   again (P14.1's own test of twelve failures turned from refusals to a split that ends).
+4. A-3: Windows one hundred minutes, with the workflow's words and their test. A-7: a unit that is starting.
 
-Rules: nothing kept, chained, sent or exported changes by a byte. The database's words go to the terminal
-alone. No table, no column, no change of any store's form. No dependency added. No existing test weakened
-or removed: a test skipped where it has no rights still holds all it held with them. No design answered
-locally. No real name, host or address; no path of this machine. Stop only programs you started. Not pushed.
+Rules: nothing kept, chained, sent or exported changes by a byte. No table, no column, no change of any
+store's form. No dependency added. No existing test weakened or removed. On a machine that holds zones and
+owners no skip is taken: the rig's gate must say none. No design answered locally. No real name, host or
+address; no path of this machine; a runner's names and a machine's SID are never copied. Stop only programs
+you started. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P14.1 ...` or `STOP: P14.1 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P14.2 ...` or `STOP: P14.2 ...`, the tree clean.
