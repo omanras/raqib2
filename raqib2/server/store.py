@@ -1399,18 +1399,33 @@ class StoreError(Exception):
     record, journal or answer that keeps those holds it: told() alone says both, on the terminal of a move or a split."""
     unsure = closed = none = False
     database_words = None
+    database_held = None   # ADR-0028 B-5: the words told() says where the database's own are held back
 
 
 DATABASE_WORDS_MOST = 300   # ADR-0028 decision 4: the most of the database's own words said, in characters
 
 
+# ADR-0028 B-5: the drivers whose own message is said - those of the two databases the gate runs; and the form
+# of a code said without its message, of any other
+WORDS_OF = ("sqlite3", "psycopg")
+CODE_FORM = re.compile(r"-?[0-9]{1,6}|(?=.*[0-9])[0-9A-Z]{5}|[A-Z]{2,4}-[0-9]{1,6}")
+HELD_BACK = ("the database's own words are held back: they are said for SQLite and PostgreSQL alone, the two "
+             "this number is tested on (ADR-0028 B-5)")
+
+
 def _with_words(error, exc):
     """ADR-0028 decision 4: the store's error, given what the database itself said of the failure exc - the
     driver's own message in one printable line, cut at its bound, and its code. Never the statement or what it
-    was given, which the library's own text of a failure holds; of a database server's answer its primary
-    message alone (its detail can hold a row's values). Nothing where the failure is not the database's."""
+    was given, which the library's own text of a failure holds; of PostgreSQL's answer its primary message
+    alone (its detail holds a row's values; the primary can quote one value that did not fit its column). B-5:
+    SQLite's and PostgreSQL's alone - of any other database, written for and not tested, whose message can
+    quote what a row holds, the code alone, and that the words are held back. Nothing where the failure is not
+    the database's."""
     said = exc.orig if isinstance(exc, DBAPIError) else None
-    if said is not None:
+    if said is not None and not any(one.__module__.partition(".")[0] in WORDS_OF for one in type(said).__mro__):
+        code = _code_alone(said)
+        error.database_held = ("its code is %s; " % code if code else "") + HELD_BACK
+    elif said is not None:
         code = getattr(said, "sqlite_errorname", None) or getattr(said, "sqlstate", None)
         said = getattr(getattr(said, "diag", None), "message_primary", None) or str(said)
         said = " ".join("".join(ch if ch.isprintable() else " " for ch in said).split())[:DATABASE_WORDS_MOST]
@@ -1418,11 +1433,26 @@ def _with_words(error, exc):
     return error
 
 
+def _code_alone(said):
+    """B-5: the code of a failure of a database not tested, where its driver gives one apart from its message
+    (its sqlstate or errno, or the first of what it holds), in a code's form alone; else None. NOT tested on a
+    real one."""
+    first = said.args[0] if said.args else None
+    for one in (getattr(said, "sqlstate", None), getattr(said, "errno", None),
+                getattr(first, "full_code", None), first):
+        if isinstance(one, (int, str)) and not isinstance(one, bool) and CODE_FORM.fullmatch(str(one)):
+            return str(one)
+    return None
+
+
 def told(exc):
-    """ADR-0028 decision 4: a store's error in its own words with the database's beside them, for the terminal
-    of the one who runs a move or a split at the machine, and for nothing that is kept or sent."""
-    said = getattr(exc, "database_words", None)
-    return "%s; the database's own words: \"%s\"" % (exc, said) if said else str(exc)
+    """ADR-0028 decision 4: a store's error in its own words with the database's beside them - or, B-5, that
+    they are held back - for the terminal of the one who runs a move or a split at the machine, and for
+    nothing that is kept or sent."""
+    said, held = getattr(exc, "database_words", None), getattr(exc, "database_held", None)
+    if said:
+        return "%s; the database's own words: \"%s\"" % (exc, said)
+    return "%s; %s" % (exc, held) if held else str(exc)
 
 
 class NotOpen(StoreError):
@@ -1629,8 +1659,10 @@ def open(url, made=None):
                 raise Unsplit(UNSPLIT_SAID)
             if held == "customer":
                 raise StoreError("the database holds one customer's store, not an installation's directory")
-            if held == "empty":
-                return _directory_made(engine)
+            if held == "empty":   # ADR-0028 B-4: marked first, its mark taken off last
+                version = _directory_made(engine, mark=MADE_MARK)
+                _directory_unmarked(engine)
+                return version
             return _directory_form(engine)
         version = _guard(work)
     except BaseException:
@@ -1639,9 +1671,10 @@ def open(url, made=None):
     return _stores(Directory(engine, version), url, made)
 
 
-def open_acts(url):
+def open_acts(url, made=None):
     """ADR-0023 F-1: the installation's directory alone, to be written by an act at the machine - no customer's store
-    opened at its opening, none finished or looked at; the act opens its one customer's store itself."""
+    opened at its opening, none finished or looked at; the act opens its one customer's store itself. made: as
+    open's (the adding of a customer, ADR-0028 B-4)."""
     _held_file(url)
     engine = _engine(url)
     try:
@@ -1660,7 +1693,7 @@ def open_acts(url):
         raise
     directory = Directory(engine, version)
     try:
-        return Stores(directory, url, None, walk=False)
+        return Stores(directory, url, made, walk=False)
     except BaseException:
         directory.close()
         raise
@@ -1942,27 +1975,148 @@ def open_empty(url, made=None, mark=MARK):
     except BaseException:
         engine.dispose()
         if mark == SPLIT_MARK and not there:   # ADR-0028 A-4
-            _split_unmade(url)
+            _unmade(url)
         raise
     return _stores(Directory(engine, version, copying=True), url, made)
 
 
-def make(url, made=None):
+def make(url, made=None, whole=True):
     """The installation made anew in a database that holds no table at all (`raqib2 server init`, ADR-0003 decision
     3): its directory, and no customer yet; a database that holds any table is refused, so that an installation is
-    made, and its first-run code kept, once."""
-    engine = _engine(url)
+    made, and its first-run code kept, once. ADR-0028 B-4: its mark ("being made") is the first thing written,
+    and is taken off last; what a making that did not end left is known by it, removed, and begun again here.
+    whole False: the mark is left on for the caller that makes more of it, and is taken off by
+    made_whole()."""
+    there = _there(url)
+    engine = None
     try:
+        _making_removed(url)
+        engine = _engine(url)
+
         def work():
             held = inspect(engine).get_table_names()
             if held:
-                raise StoreError("the target is not empty: it holds %d table(s); nothing was written" % len(held))
-            return _directory_made(engine)
+                raise StoreError("the target is not empty: %s holds %d table(s); nothing was written" % (
+                    named(url), len(held)))
+            version = _directory_made(engine, mark=MADE_MARK)
+            if whole:
+                _directory_unmarked(engine)
+            return version
         version = _guard(work)
     except BaseException:
-        engine.dispose()
+        if engine is not None:
+            engine.dispose()
+        if not there:
+            _unmade(url)
         raise
     return _stores(Directory(engine, version), url, made)
+
+
+def made_whole(s):
+    """ADR-0028 B-4: the end of a making of an installation, written last: its directory's mark taken off, so
+    that it may be opened. s: what make(whole=False) returned."""
+    _guard(lambda: _directory_unmarked(s._directory._engine))
+
+
+def _making_removed(url):
+    """ADR-0028 B-4: what a making of an installation that did not end left at url, removed so that it is
+    begun again - known by its directory's mark alone (MADE_MARK: no console ever opened it), and nothing else
+    is touched. First each customer's store its directory names, then the directory, whose rows say where they
+    are."""
+    try:
+        _held_file(url)
+    except Empty:
+        return
+    engine = _engine(url)
+    try:
+        def work():
+            names = set(inspect(engine).get_table_names())
+            if DIRECTORY.name not in names:
+                return None
+            with engine.connect() as c:
+                if list(c.execute(select(DIRECTORY.c.mark)).scalars()) != [MADE_MARK]:
+                    return None
+                return [] if CUSTOMERS.name not in names else [tuple(row) for row in c.execute(
+                    select(CUSTOMERS.c.tenant, CUSTOMERS.c.store).order_by(CUSTOMERS.c.tenant))]
+        left, sqlite = _guard(work), engine.dialect.name == "sqlite"
+    finally:
+        engine.dispose()
+    if left is None:
+        return
+    folder = os.path.dirname(os.path.abspath(_url(url).database)) if sqlite else None
+    for tenant, place in left:
+        if sqlite:
+            _made_file_removed(os.path.join(folder, *place.split("/")), place, tenant)
+        else:
+            _naming(named(place), lambda url_=place, tenant_=tenant: _made_tables_dropped(url_, tenant_))
+    if sqlite:
+        _file_removed(_url(url).database)
+        return
+    engine = _engine(url)
+    try:
+        def drop():
+            with engine.begin() as c:
+                directory_metadata.drop_all(c)
+        _guard(drop)
+    finally:
+        engine.dispose()
+
+
+def _file_removed(path):
+    """A SQLite file this module made, and its journal, removed."""
+    for name in (path, path + "-journal"):
+        if os.path.lexists(name):
+            os.unlink(name)
+
+
+NOT_A_MAKING = "the store of a customer being made is not of its making's mark: not touched"
+
+
+def _made_file_removed(path, place, tenant=None):
+    """ADR-0023 A-7, ADR-0028 B-4: the SQLite file of a customer's making that did not end removed, with its
+    folder where that is empty then - a file of its making's mark, or one of no byte (its making stopped
+    before its first write was kept); tenant: or one whole that holds this customer's row alone, of an
+    installation that was never whole. A link, and any other file, is not touched: refused, named by its place
+    under the directory's folder."""
+    ours = not os.path.lexists(path)   # none is there: its folder alone, where one was made for it
+    if not ours and not os.path.islink(path):
+        url = "sqlite:///" + path
+        ours = _naming(place, lambda: _mark_of(url)) == MADE_MARK or _no_byte(path) or (
+            tenant is not None and _naming(place, lambda: customer_holds(url, tenant)) is True)
+    if not ours:
+        raise StoreError("%s: %s" % (place, NOT_A_MAKING))
+    _file_removed(path)
+    _folder_removed(path)
+
+
+def _folder_removed(path):
+    """ADR-0028 B-4: the folder made for one customer's SQLite file (path) taken away where nothing is in it."""
+    try:
+        os.rmdir(os.path.dirname(path))
+    except OSError:   # another's file is in it, or no folder is there: it stays
+        pass
+
+
+def _made_tables_dropped(url, tenant):
+    """ADR-0028 B-4, on a database server: the tables of the store of an installation's customer whose making
+    did not end dropped - of its making's mark, or whole and holding this customer's row alone; anything else
+    is refused."""
+    engine = _engine(url, customer=True)
+    try:
+        def work():
+            if _held(engine) == "empty":
+                return
+            with engine.connect() as c:
+                marks = list(c.execute(select(SCHEMA.c.copying)).scalars())
+                ours = marks == [MADE_MARK] or (marks == [None] and list(c.execute(
+                    select(TENANTS.c.tenant).limit(2)).scalars()) == [tenant])
+            if not ours:
+                raise StoreError(NOT_A_MAKING)
+            with engine.begin() as c:
+                metadata.drop_all(c)
+        _guard(work)
+    finally:
+        engine.dispose()
 
 
 def copied(target):
@@ -2070,7 +2224,7 @@ DEADLINE = {"postgresql": "SET LOCAL statement_timeout = %d"}   # C-6: written b
 #                                     deadline of a provider's or a timer's read (apart.remaining_ms); none on SQLite
 HELD = {"sqlite": "BEGIN", "postgresql": "LOCK TABLE %s IN SHARE MODE"}   # A-11: written by hand, by kind - the one
 #                                                    statement that holds the old store's read; NOT tested on the others
-#   ADR-0028 A-4: SQLite's begins, too, the transaction in which the split writes its mark (_split_marked)
+#   ADR-0028 A-4, B-4: SQLite's begins, too, the transaction of a split's or a making's mark (_marked_first)
 
 
 def _by_hand(target, name, kind_, *values):
@@ -9843,6 +9997,11 @@ def _held(engine):
     return "empty"
 
 
+# what is run again where a directory's mark was left on it (ADR-0028 B-4: a making's too)
+AGAIN = {SPLIT_MARK: "run raqib2 server split-store again",
+         MADE_MARK: "run raqib2 server init again: it removes what its mark names and begins again"}
+
+
 def _directory_form(engine, marks=()):
     """The directory's form, read alone: refused where marked (but by a mark in marks), or newer than this code."""
     with engine.connect() as c:
@@ -9852,7 +10011,7 @@ def _directory_form(engine, marks=()):
     version, mark = rows[0]
     if mark is not None and mark not in marks:
         raise StoreError("the directory is marked as %s, and what marked it did not end: refused (%s)" % (
-            mark, "run raqib2 server split-store again" if mark == SPLIT_MARK else "copy again into an empty database"))
+            mark, AGAIN.get(mark, "copy again into an empty database")))
     if version > DIRECTORY_VERSION:
         raise StoreError("the directory is of the form %d, newer than this code knows (%d): refused" % (
             version, DIRECTORY_VERSION))
@@ -9865,11 +10024,15 @@ def _directory_form(engine, marks=()):
     return version
 
 
-def _split_marked(engine, table, row):
-    """ADR-0028 A-4: the split's mark written first, in the first thing it makes - the one table that carries it
-    and its row, both or neither (on SQLite a transaction begun by name, HELD's own statement: its driver begins
-    none before a table is made). What the database fails after it, the next run finds by the mark, and removes
-    it."""
+# ADR-0028 A-4, B-4: the marks written first - a split's; a customer's adding's, and an installation's making's
+MARKED_FIRST = (SPLIT_MARK, MADE_MARK)
+
+
+def _marked_first(engine, table, row):
+    """ADR-0028 A-4, B-4: a split's or a making's mark written first, in the first thing it makes - the one
+    table that carries it and its row, both or neither (on SQLite a transaction begun by name, HELD's own
+    statement: its driver begins none before a table is made). What the database fails after it, the next run
+    finds by the mark, and removes it."""
     with engine.begin() as c:
         if engine.dialect.name == "sqlite":
             _by_hand(c, "HELD", "sqlite")
@@ -9877,29 +10040,57 @@ def _split_marked(engine, table, row):
         c.execute(insert(table).values(**row))
 
 
-def _split_unmade(url):
-    """ADR-0028 A-4: where that first write failed, the SQLite file this run had just made for it holds no byte,
-    and so no mark: taken away by the run that made it (each caller had seen that none was there). A file that
-    holds anything is not touched here; one not taken away is refused by the next run, as no split's."""
+def _no_byte(path):
+    """ADR-0028 B-4: whether a file of no byte is at path - what a run stopped before its first write was kept
+    leaves: not yet made. Never a link, and never a file that holds a byte."""
+    try:
+        return not os.path.islink(path) and os.path.isfile(path) and os.path.getsize(path) == 0
+    except OSError:
+        return False
+
+
+def _unmade(url):
+    """ADR-0028 A-4, B-4: where that first write failed, the SQLite file this run had just made for it holds
+    no byte, and so no mark: taken away by the run that made it (each caller had seen that none was there, or
+    one of no byte). A file that holds anything is not touched here."""
     parsed = _url(url)
     if parsed.get_backend_name() != "sqlite" or parsed.database in (None, "", ":memory:"):
         return
     try:
-        if not os.path.islink(parsed.database) and os.path.getsize(parsed.database) == 0:
+        if _no_byte(parsed.database):
             os.unlink(parsed.database)
     except OSError:
         pass
 
 
+def _naming(place, work):
+    """ADR-0028 B-4: work(), its refusal naming the file it speaks of (place), of the same kind and with what
+    else it carries."""
+    try:
+        return work()
+    except StoreError as exc:
+        exc.args = ("%s: %s" % (place, exc),)
+        raise
+
+
 def _directory_made(engine, mark=None):
     row = {"one": 1, "version": DIRECTORY_VERSION, "mark": mark}
-    if mark == SPLIT_MARK:
-        _split_marked(engine, DIRECTORY, row)
+    if mark in MARKED_FIRST:
+        _marked_first(engine, DIRECTORY, row)
     with engine.begin() as c:
         directory_metadata.create_all(c)   # a table that is there is passed over
-        if mark != SPLIT_MARK:
+        if mark not in MARKED_FIRST:
             c.execute(insert(DIRECTORY).values(**row))
     return DIRECTORY_VERSION
+
+
+def _directory_unmarked(engine):
+    """ADR-0028 B-4: the mark of a making taken off the directory, last."""
+    with engine.begin() as c:
+        done = c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1, DIRECTORY.c.mark == MADE_MARK).values(
+            mark=None))
+        if done.rowcount != 1:
+            raise StoreError("the directory is not marked as being made")
 
 
 def _customer_form(engine, tenant, marks=()):
@@ -9986,11 +10177,11 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
                 raise StoreError("the database given for the customer's store is not empty (a table, a view or a "
                                  "sequence of its default schema): nothing was written")
             form = {"one": 1, "version": VERSION, "copying": mark}
-            if mark == SPLIT_MARK:   # ADR-0028 A-4
-                _split_marked(engine, SCHEMA, form)
+            if mark in MARKED_FIRST:   # ADR-0028 A-4, B-4
+                _marked_first(engine, SCHEMA, form)
             with engine.begin() as c:
                 metadata.create_all(c)
-                if mark != SPLIT_MARK:
+                if mark not in MARKED_FIRST:
                     c.execute(insert(SCHEMA).values(**form))
                 if name is not None:
                     c.execute(insert(TENANTS).values(tenant=tenant, key=name_key(name), name=name, made=at,
@@ -10905,10 +11096,11 @@ class Stores:
                 if not os.path.isdir(made):
                     os.mkdir(made, 0o700)
                     os.chmod(made, 0o700)
-            if os.path.exists(os.path.join(folder, STORE_FILE)):
-                raise StoreError("a store is there already for that id; nothing was written")
             relative = "%s/%s/%s" % (os.path.basename(base), tenant, STORE_FILE)
-            return "sqlite:///" + os.path.join(folder, STORE_FILE), relative
+            path = os.path.join(folder, STORE_FILE)
+            if os.path.lexists(path) and not _no_byte(path):   # ADR-0028 B-4: of no byte, not yet made
+                raise StoreError("a store is there already for that id; nothing was written (%s)" % relative)
+            return "sqlite:///" + path, relative
         made = self._made or TESTS_MADE
         if where is None and made is not None:
             where = made(tenant, suffix)
@@ -10928,14 +11120,17 @@ class Stores:
             return self._added(tenant, name, at, suffix, code, ends, first, where)
 
     def _added(self, tenant, name, at, suffix, code, ends, first, where):
+        """The customer added, or finished (A-7): (its id, its suffix)."""
         _tenant(tenant), _text(name, NAME, "name"), _time(at, "at"), _suffix(suffix)
         if code is not None:
             _hex(code, "code")
         self._writable()
         held = self._directory.customer_named(name) if not self.copying else None
         if held is not None and held["state"] == BEING_MADE:   # A-7: run again - finished, or removed and begun again
+            if code is not None and ends is not None:   # ADR-0028 B-4: where it is finished, this giving's code
+                self._directory.code_put(held["tenant"], code, at, ends)   # opens it: the last was never shown
             if self._made_finished(held):
-                return held["suffix"]
+                return held["tenant"], held["suffix"]
             self._made_removed(held)
         suffix = self._directory.customer_free(tenant, name, suffix)   # judged before anything is made
         url, kept = self._place(tenant, suffix, where)
@@ -10948,10 +11143,19 @@ class Stores:
                 self._unkept_closed(tenant, made)   # O-4: through the one counting road
                 raise
         else:   # A-7: 1 the row, being made; 2 its store made, marked; 3 the mark taken off; 4 the row serving
-            self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first,
-                                         state=BEING_MADE)
-            made = _customer_made(url, tenant, name, suffix, at, MADE_MARK, bound=self._bound,
-                                  refused=self._refused_closed)
+            try:
+                self._directory.customer_put(tenant, name, suffix, kept, at, code=code, ends=ends, first=first,
+                                             state=BEING_MADE)
+            except BaseException:   # ADR-0028 B-4: no row names the folder _place made: none is left
+                if self.kind == "sqlite":
+                    _folder_removed(_url(url).database)
+                raise
+            try:
+                made = _customer_made(url, tenant, name, suffix, at, MADE_MARK, bound=self._bound,
+                                      refused=self._refused_closed)
+            except BaseException:   # ADR-0028 B-4: _place had seen that no file was there, or one of no byte
+                _unmade(url)
+                raise
             try:
                 _unmarked(made)
                 self._directory.customer_state(tenant, SERVING)
@@ -10961,7 +11165,7 @@ class Stores:
         with self._lock:
             self._rows.pop(tenant, None)
         self._kept(tenant, made)
-        return suffix
+        return tenant, suffix
 
     def _made_removed(self, row):
         """A-7: what an adding that did not end marked, removed by its own mark (MADE_MARK), and its row taken away;
@@ -10971,19 +11175,8 @@ class Stores:
 
     def _made_dropped(self, row):
         url = self.where(row)
-        left = None
-        try:
-            _held_file(url)
-            left = _mark_of(url) if self.kind == "sqlite" else None
-        except Empty:
-            left = "no store"
-        if self.kind == "sqlite":
-            if left not in ("no store", MADE_MARK):
-                raise StoreError("the store of a customer being made is not of its making's mark: not touched")
-            path = _url(url).database
-            for name in (path, path + "-journal"):
-                if os.path.lexists(name):
-                    os.unlink(name)
+        if self.kind == "sqlite":   # ADR-0028 B-4: of its mark, or of no byte; anything else refused, and named
+            _made_file_removed(_url(url).database, row["store"])
         else:
             if self._bound is not None and not self._bound.acquire(timeout=POOL_WAIT):   # C-10: counted in the bound
                 raise Busy(BUSY_SAID)
@@ -10999,8 +11192,7 @@ class Stores:
                         return
                     with engine.connect() as c:
                         if c.execute(select(SCHEMA.c.copying)).scalar() != MADE_MARK:
-                            raise StoreError("the store of a customer being made is not of its making's mark: "
-                                             "not touched")
+                            raise StoreError("%s: %s" % (named(url), NOT_A_MAKING))
                     with engine.begin() as c:
                         metadata.drop_all(c)
                 _guard(work)
@@ -11017,14 +11209,20 @@ class Stores:
     def tenant_add(self, tenant, name, at, code=None, suffix=None, where=None):
         """Decision 5, adding a customer: its store made and marked "being made", its tenant row in it; then the
         directory's row (code: the digest of the installation's first-run code beside it); then the mark taken off.
-        where: the URL of a database made beforehand for it (not SQLite)."""
+        where: the URL of a database made beforehand for it (not SQLite). ADR-0028 B-4: the mark is the first
+        thing written in its store."""
         return self._customer_add(tenant, name, at, suffix, code, None, code is not None, where) and None
 
-    def customer_add(self, tenant, name, suffix, at, code, ends, where=None):
+    def customer_add(self, tenant, name, suffix, at, code, ends, where=None, ids=None):
         """ADR-0008 decision 4 and ADR-0023 decision 5: a new customer, as tenant_add, with the digest of its first
-        administrator's code, good until ends. Returns its suffix."""
+        administrator's code, good until ends. Returns its suffix. ADR-0028 B-4: over an adding of that name
+        that did not end and whose store is whole, it is finished under the id that adding gave it, with this
+        code. ids: a list that takes the id of the customer made, or finished."""
         _hex(code, "code"), _time(ends, "ends")
-        return self._customer_add(tenant, name, at, suffix, code, ends, False, where)
+        made, suffix = self._customer_add(tenant, name, at, suffix, code, ends, False, where)
+        if ids is not None:
+            ids.append(made)
+        return suffix
 
     def first_run_take(self, code, admin, kdf, salt, digest, at, entry, tenant=None, stood=None, gave=None):
         """Decision 5, a first administrator by code (TENANT.CODE), as C-10 rules: the account and its line in the
@@ -11284,8 +11482,8 @@ class Stores:
             s = _customer_made(url, tenant, None, None, None, mark, copying=True, bound=self._bound,
                                refused=self._refused_closed)
         except BaseException:
-            if mark == SPLIT_MARK:   # ADR-0028 A-4: _place had seen that no file was there
-                _split_unmade(url)
+            if mark == SPLIT_MARK:   # ADR-0028 A-4: _place had seen that no file was there, or one of no byte
+                _unmade(url)
             raise
         try:
             put = s.copy_put(tenant, "tenants", rows, whole=True) if whole else s.copy_put(tenant, "tenants", rows)
@@ -11324,8 +11522,12 @@ def held_form(url):
                 raise Empty("the database holds no store")
             if held == "directory":
                 with engine.connect() as c:   # A-12: a split that agreed and did not end is known, to be finished
-                    if c.execute(select(DIRECTORY.c.mark)).scalar() == SPLIT_DONE:
-                        return "split agreed", DIRECTORY_VERSION
+                    mark = c.execute(select(DIRECTORY.c.mark)).scalar()
+                if mark == SPLIT_DONE:
+                    return "split agreed", DIRECTORY_VERSION
+                if mark == MADE_MARK:   # ADR-0028 B-4: an installation never whole is none yet
+                    raise Empty("the database holds the making of an installation that did not end, by its "
+                                "mark: %s" % AGAIN[MADE_MARK])
                 return held, _directory_version(engine)
             return held, _form(engine)
         return _guard(work)

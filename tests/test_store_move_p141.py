@@ -254,10 +254,12 @@ class Diag:
 
 
 class Said(Exception):
-    """A driver's own failure, its message as given."""
+    """A driver's own failure, its message as given: SQLite's, by its module (B-5: whose words are said)."""
+    __module__ = "sqlite3"
 
 
 class ServerSaid(Exception):
+    __module__ = "psycopg.errors"
     diag, sqlstate = Diag(), "23505"
 
     def __str__(self):
@@ -417,18 +419,17 @@ def test_a_split_failed_at_each_statement_that_writes_begins_again_at_the_next_r
         assert fx.everything(s, tenant) == before and s.not_served() == {}
 
 
-@pytest.mark.parametrize("what", ["a file of no byte", "another's table", "a directory with no mark"])
+@pytest.mark.parametrize("what", ["another's table", "a directory with no mark"])
 @pytest.mark.parametrize("where", ["directory", "store"])
 def test_a_file_that_holds_no_mark_is_still_not_touched_by_the_split(tmp_path, what, where):
     """Amendment A-4: at the places the split takes on SQLite, a file it did not mark is refused in words, run
-    after run, and left byte for byte as it was - a file of no byte too, which this run did not make."""
+    after run, and left byte for byte as it was. (Amendment B-4: a file of no byte is one not yet made, and is
+    taken up: tests/test_store_making_p143.py.)"""
     at = fx.sqlite_url(tmp_path)
     tenant = filled(at, tmp_path, output=False)
     file_ = store._url(split_stores(at, {}, tenant)[where == "store"]).database
     os.makedirs(os.path.dirname(file_), exist_ok=True)
-    if what == "a file of no byte":
-        open(file_, "wb").close()
-    elif what == "a directory with no mark":
+    if what == "a directory with no mark":
         store.make("sqlite:///" + file_).close()
     else:
         engine = store._engine("sqlite:///" + file_)

@@ -167,8 +167,9 @@ def test_the_engine_s_run_is_kept_as_ours_and_printed_where_it_is_not_green(make
 def test_a_run_past_its_bound_is_ended_by_the_gate_said_and_red(make_tree, green_kwargs, monkeypatch):
     green_kwargs["runner"] = lambda root: (gate.RUN_ENDED, "..\n", "")
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
-    assert code == 1 and check_lines(lines)[5].startswith(
-        "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 60 minutes")
+    assert code == 1 and check_lines(lines)[5] == (
+        "FAIL " + gate.TITLE_F + ": the tests' run was ended by the gate at its bound of 60 minutes: 2 tests "
+        "had ended (of how many is not said); its output names no file")   # ADR-0028 B-2: where it stood
     files = dict(CLEAN, **{"tests/test_sleeps.py": (   # the real run: a test that sleeps, with no bound of its own
         "import time\n\n\ndef test_sleeps():\n    open('it-sleeps', 'w').close()\n    time.sleep(600)\n")})
     root, asked, runs = make_tree(files), [], []
@@ -191,6 +192,61 @@ def test_a_run_past_its_bound_is_ended_by_the_gate_said_and_red(make_tree, green
     code, out, _errors = gate.run_pytest(root)
     assert code == gate.RUN_ENDED and asked == [60 * 60]   # its bound, exactly, asked for once
     assert runs[0].poll() is not None   # and ended there by the gate, not by the test's own end
+    os.remove(os.path.join(str(root), "it-sleeps"))   # ADR-0028 B-1: a run told a part is given forty
+    code, out, _errors = gate.run_pytest(root, ["tests/test_sleeps.py"], gate.PART_MINUTES)
+    assert code == gate.RUN_ENDED and asked == [60 * 60, 40 * 60] and runs[1].poll() is not None
+
+
+HOW_FAR = """============================= test session starts ==============================
+platform made-up -- Python 3.12.0, pytest-9.2.0, pluggy-1.6.0
+rootdir: made-up
+configfile: pyproject.toml
+collected %s
+
+tests%stest_a.py ..s.x.F.                                          [ 40%%]
+...                                                                      [ 60%%]
+tests%stest_b.py %s"""
+
+
+@pytest.mark.parametrize("collected, sep, last, ended", [
+    ("20 items", "/", ".", 12), ("20 items", "\\", "", 11),
+    ("24 items / 4 deselected / 20 selected", "/", "..", 13)],
+    ids=["a test stands", "the first test of a file, on Windows", "some deselected"])
+def test_a_run_the_gate_ended_says_how_many_tests_had_ended_of_how_many_and_the_last_file_named(
+        make_tree, green_kwargs, collected, sep, last, ended):
+    """ADR-0028 B-2: read from pytest's own lines of how far it is, one begun for each file."""
+    out = HOW_FAR % (collected, sep, sep, last)
+    said = "%d tests had ended, of 20 collected; the last file its output names is tests/test_b.py" % ended
+    assert gate.stood(out) == said
+    green_kwargs["runner"] = lambda root: (gate.RUN_ENDED, out, "")
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 1 and check_lines(lines)[5] == (
+        "FAIL %s: the tests' run was ended by the gate at its bound of 60 minutes: %s" % (gate.TITLE_F, said))
+
+
+def test_where_a_run_stood_is_read_from_its_marks_alone_and_a_run_that_said_nothing_is_said_so():
+    out = HOW_FAR % ("12 items", "/", "/", ".\n\n=================== FAILURES ============\nF\n.\n")
+    assert gate.stood(out).startswith("12 tests had ended, of 12 collected; ")   # the report's lines: no marks
+    assert gate.stood("") == "0 tests had ended (of how many is not said); its output names no file"
+    assert gate.stood("collecting ... \ncollected 1 item\n") == (
+        "0 tests had ended, of 1 collected; its output names no file")
+
+
+def test_the_gate_reads_where_a_real_run_stood_when_it_was_ended(make_tree):
+    """ADR-0028 B-2, by pytest's own output: what it had written when it was ended reaches the gate, the name of
+    the file it stands in among it."""
+    root = make_tree(dict(CLEAN, **{
+        "tests/test_a.py": "import pytest\n\n\n"
+                           "@pytest.mark.parametrize('n', range(100))\ndef test_a(n):\n    pass\n",
+        "tests/test_b.py": "import time\n\n\ndef test_first():\n    pass\n\n\n"
+                           "def test_stands():\n    time.sleep(600)\n"}))
+    for minutes in (0.1, 0.5, 2):   # a machine too slow to come so far in it: asked again of a longer one
+        code, out, _errors = gate.run_pytest(root, minutes=minutes)
+        assert code == gate.RUN_ENDED
+        if "test_b.py ." in out:
+            break
+    assert gate.stood(out) == "101 tests had ended, of 102 collected; the last file its output names is " \
+                              "tests/test_b.py", out
 
 
 def test_the_tests_databases_address_is_never_printed(make_tree, green_kwargs, monkeypatch):
@@ -401,6 +457,72 @@ def test_the_program_ends_green_and_exits_zero_on_a_clean_tree(make_tree):
     assert [line[:5] for line in check_lines(out)] == ["ok   "] * 7
 
 
+PARTED = {"tests/test_%s.py" % name: "def test_it():\n    assert True\n" for name in "abcde"}
+
+
+def test_a_part_told_to_the_program_runs_its_share_of_the_files_alone_and_check_f_says_which(make_tree):
+    """ADR-0028 B-1, by the program itself: each part's run is of its own files, said in check (f)'s line -
+    which part of how many, how many files; one part red leaves the others as they are; the parts are the
+    whole."""
+    files = dict(PARTED, **{"tests/test_c.py": "def test_c():\n    assert False\n"})   # and test_one.py: six
+    root, ran = green_tree(make_tree, files), 0
+    names = sorted(files) + ["tests/test_one.py"]
+    assert gate.test_files(root) == names
+    for k in (1, 2, 3, 4):
+        mine = names[k - 1::4]
+        done = subprocess.run([sys.executable, os.path.join(TOOLS, "gate.py"), root, "--part", "%d/4" % k],
+                              capture_output=True, timeout=900)
+        out = done.stdout.decode("ascii").splitlines()
+        red = "tests/test_c.py" in mine
+        said = ": part %d of 4, %d of the 6 test files collected on this system (ADR-0028 B-1): " % (
+            k, len(mine))
+        assert done.returncode == int(red) and said in check_lines(out)[5], out
+        assert check_lines(out)[5].startswith("FAIL " if red else "ok   ")
+        assert out[-1] == ("GATE: RED" if red else "GATE: GREEN")
+        assert ("1 failed" if red else "%d passed" % len(mine)) in check_lines(out)[5]
+        ran += len(mine)
+    assert ran == len(names)
+
+
+def test_a_part_is_given_its_own_files_and_its_own_bound_and_one_of_no_file_is_red_and_runs_nothing(
+        make_tree, green_kwargs):
+    root, asked = green_tree(make_tree, PARTED), []
+
+    def runner(root_, files, minutes):
+        asked.append((files, minutes))
+        return gate.RUN_ENDED, "..\n", ""
+    green_kwargs["runner"] = runner
+    code, lines = gate.gate(root, part=(2, 4), **green_kwargs)
+    assert code == 1 and asked == [(["tests/test_b.py", "tests/test_one.py"], 40)]
+    assert check_lines(lines)[5] == (
+        "FAIL %s: part 2 of 4, 2 of the 6 test files collected on this system (ADR-0028 B-1): the tests' run "
+        "was ended by the gate at its bound of 40 minutes: 2 tests had ended (of how many is not said); its "
+        "output names no file" % gate.TITLE_F)
+    code, lines = gate.gate(root, part=(7, 9), **green_kwargs)
+    assert code == 1 and len(asked) == 1   # pytest given no file would run every one: it is not run
+    assert check_lines(lines)[5].endswith("part 7 of 9, 0 of the 6 test files collected on this system "
+                                          "(ADR-0028 B-1): no test file is of this part")
+
+
+@pytest.mark.parametrize("told", [["0/4"], ["5/4"], ["1"], ["1/0"], ["a/b"], ["1/4 "], ["01/4"], ["1/100"], []])
+def test_a_part_that_is_none_is_red_in_words_and_nothing_is_run(monkeypatch, capsys, told):
+    monkeypatch.setattr(gate, "gate", lambda *a, **k: pytest.fail("a check was run"))
+    assert gate.main(["made-up", "--part"] + told) == 1
+    assert capsys.readouterr().out == (
+        "FAIL the part told is not one (--part K/N: the K-th of N parts, K from 1 to N, N at most 99)\n"
+        "GATE: RED\n")
+
+
+@pytest.mark.parametrize("argv, root, part", [
+    (["there"], "there", None), (["there", "--part", "3/4"], "there", (3, 4)),
+    (["--part", "4/4", "there"], "there", (4, 4)), (["--part", "1/1"], ROOT, (1, 1)), ([], ROOT, None)])
+def test_the_program_takes_its_root_and_its_part_in_either_order_and_neither_is_this_whole_tree(
+        monkeypatch, argv, root, part):
+    asked = []
+    monkeypatch.setattr(gate, "gate", lambda root_, part=None: asked.append((root_, part)) or (0, []))
+    assert gate.main(argv) == 0 and asked == [(root, part)]
+
+
 def test_gate_sh_runs_the_program_with_the_python_it_is_given(make_tree):
     env = dict(os.environ, PYTHON=sys.executable.replace("\\", "/"))
     done = subprocess.run(["sh", "tools/gate.sh", green_tree(make_tree)], cwd=ROOT, capture_output=True, env=env, timeout=900)
@@ -471,8 +593,10 @@ def test_the_line_of_linux_alone_names_each_file_of_its_list_and_the_system_and_
     if system == "linux":
         assert line is None
         return
-    assert line == ("not seen: the tests that need a POSIX shell and its signals, the server's tests of a fact of "
-                    "POSIX (a file's mode) and the agent's judging of its files by their POSIX owner and modes "
+    assert line == ("not seen: the tests that need a POSIX shell and its signals, or a socket of a path (the "
+                    "service's road to the person), the server's tests of a fact of POSIX (a file's mode, the "
+                    "lock of the console's judging folder and that folder's mode) and the agent's judging of "
+                    "its files by their POSIX owner and modes "   # ADR-0028 B-6: what those files hold now
                     "(tests/test_service.py, tests/test_install_linux.py, "
                     "tests/test_bundle.py, tests/test_server_posix.py, tests/test_agent_posix.py, "
                     "tests/test_installation.py) - collected on "

@@ -38,12 +38,15 @@ postgresql+psycopg:///raqib2?host=db.example&user=raqib2&password=PASSWORD; the 
 organisation's own proxy). Run again, it keeps what was configured unless it is given anew, and says each change.
 
 A newer number over an older one: install-server.sh reads the store's form with the new code before it replaces
-anything, and refuses a store the new number cannot take. Where the store is of an older form it stops the service,
-puts the new code in place, and moves the store forward by its own command - raqib2 server upgrade-store, which says
-each step and that the move cannot be undone (the number before will not open the store again: take a backup of the
-database first) - before the unit starts. Where the move fails, it says what the database itself said of it, the code
-before is put back and the unit is left stopped: the installer says so, that the unit was running before, and the one
-command that starts it (systemctl start raqib2-server.service). The console's own run never moves a store: on an older
+anything, and refuses a store the new number cannot take. Where the store is of an older form it stops the
+service - one that runs or is starting; one that is already stopping it waits for, 120 seconds at most; where
+systemd does not say the service's state, or it does not stop, the installer refuses and replaces nothing -
+puts the new code in place, and moves the store forward by its own command - raqib2 server upgrade-store,
+which says each step and that the move cannot be undone (the number before will not open the store again: take
+a backup of the database first) - before the unit starts. Where the move fails, it says what the database
+itself said of it, the code before is put back and the unit is left stopped: the installer says so, that the
+unit was running (or starting) before, and the one command that starts it (systemctl start
+raqib2-server.service). The console's own run never moves a store: on an older
 one it refuses, naming that command.
 
 A console other machines reach (each endpoint on another machine needs one). The better way is a certificate of

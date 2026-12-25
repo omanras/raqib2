@@ -1838,17 +1838,25 @@ def function_of(name):
         return re.search(r"^%s\(\) \{\n.*?^\}\n" % name, handle.read(), re.M | re.S).group(0)
 
 
-@pytest.mark.parametrize("stopped,no_systemd,says", [
-    ("1", "", "raqib2-server.service is stopped now: it was running before, and this run stopped it for the "
-              "store's move; "),
-    ("", "", "raqib2-server.service was not active when this run came to the store's move (an install before this "
-             "one may have stopped it for a move), and this run did not start it; "),
-    ("", "1", None)], ids=["stopped by this run", "not active before", "a root of a test"])
+@pytest.mark.parametrize("stopped,no_systemd,was,says", [
+    ("1", "", "running", "raqib2-server.service is stopped now: it was running before, and this run stopped it "
+                         "for the store's move; "),
+    ("1", "", "starting", "raqib2-server.service is stopped now: it was starting before, and this run stopped "
+                          "it for the store's move; "),
+    ("", "", "not active", "raqib2-server.service was not active when this run came to the store's move (an "
+                           "install before this one may have stopped it for a move), and this run did not "
+                           "start it; "),
+    ("", "", "stopping", "raqib2-server.service was stopping when this run came to the store's move (an "
+                         "install before this one may have stopped it for a move), and this run did not start "
+                         "it; "),
+    ("", "1", "not active", None)], ids=["stopped by this run", "stopped by this run as it was starting",
+                                         "not active before", "stopping before", "a root of a test"])
 def test_an_install_that_ends_at_the_store_s_move_says_what_it_leaves_of_the_service_and_what_starts_it(
-        tmp_path, stopped, no_systemd, says):
-    """ADR-0028 decision 6: a service this run stopped is said to be stopped, to have been running before, and
-    the one command that starts it - never that the unit is left as it was; one that was not active is said so,
-    with the same command. Those words are kept for a root of a test, where systemd is not asked at all. The
+        tmp_path, stopped, no_systemd, was, says):
+    """ADR-0028 decision 6: a service this run stopped is said to be stopped, to have been running before
+    (B-3: or starting, as it was read), and the one command that starts it - never that the unit is left as it
+    was; one that was not active, or was stopping, is said so, with the same command. Those words are kept for
+    a root of a test, where systemd is not asked at all. The
     same function speaks at the move's failure and at an end before the move ended well (ended_back), which puts
     the code before back."""
     venv, old = tmp_path / "server", tmp_path / ".server.old"
@@ -1856,7 +1864,7 @@ def test_an_install_that_ends_at_the_store_s_move_says_what_it_leaves_of_the_ser
     (old / "code-before").write_text("the code before\n")
     script = (function_of("unit_left") + function_of("ended_back") + function_of("ended_stopped") +
               "set -eu\nvenv='%s' old='%s' moving=1 stopped=%s no_systemd=%s restarted='' said_stopped=''\n"
-              "ended_back\nended_stopped\n" % (venv, old, stopped, no_systemd))
+              "unit_was='%s'\nended_back\nended_stopped\n" % (venv, old, stopped, no_systemd, was))
     got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
     assert got.returncode == 0 and len(got.stderr.splitlines()) == 1, got.stderr   # said once
     assert "before the store's move ended well: the code before is put back in %s" % venv in got.stderr
@@ -1867,38 +1875,103 @@ def test_an_install_that_ends_at_the_store_s_move_says_what_it_leaves_of_the_ser
         assert got.stderr.endswith("; " + says + STARTS_IT + "\n") and LEFT not in got.stderr
 
 
-# ADR-0028 A-7: systemd's word of the unit's state and is-active's exit, as systemctl(1) gives them; whether a
-# service is stopped for the store's move
-UNIT_STATES = [("active", 0, True), ("reloading", 0, True), ("activating", 3, True), ("inactive", 3, False),
-               ("failed", 3, False), ("deactivating", 3, False), ("unknown", 4, False), ("", 1, False)]
+# ADR-0028 A-7, B-3: systemd's word of the unit's state and is-active's exit, as systemctl(1) gives them, and
+# what the install does before the store's move: stops the service (the word it is said by), goes on, or
+# refuses
+UNIT_STATES = [("active", 0, "running"), ("reloading", 0, "running"), ("refreshing", 0, "running"),
+               ("activating", 3, "starting"), ("inactive", 3, None), ("failed", 3, None), ("inactive", 4, None),
+               ("maintenance", 3, "refused"), ("unknown", 4, "refused"), ("", 1, "refused")]
+ASKED, STOPS = "systemctl is-active raqib2-server.service", "systemctl stop raqib2-server.service"
+KEPT = "the store is not moved while the service may hold it, and nothing was replaced"
 
 
-@pytest.mark.parametrize("word,code,stops", UNIT_STATES, ids=[one[0] or "no word" for one in UNIT_STATES])
-@pytest.mark.parametrize("form", ["3", "5", "0", "4"])
-def test_a_unit_that_is_starting_is_stopped_for_the_store_s_move_as_one_that_runs(form, word, code, stops):
-    """ADR-0028 A-7: before a move (the forms 3 and 5) a unit that runs or is starting is stopped, in the same
-    words, so that nothing begins to serve the store while it moves; one that does neither is not, and before no
-    move nothing is asked. The script's own lines, run with a system() that answers as systemd does: whether
-    systemd does so is the field's (not measured)."""
+def before_the_move(form, answers, stop=0):
+    """The script's own lines before a move, run with a system() that answers as systemd does - each word and
+    exit of answers in its turn, the last again and again - and a sleep that passes at once: (its exit, what
+    it said, what it asked of systemd and each second it waited, in order, with its refusal's line)."""
     with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
         text = handle.read()
-    begins = text.index('    stopped="" restarted="" said_stopped=""\n')
+    begins = text.index('    stopped="" restarted="" said_stopped=""')
     act = text[begins:text.index('    if [ -e "$venv" ]; then\n', begins)]
-    script = ("set -eu\nsay() { printf 'say %%s\\n' \"$1\"; }\n"
-              "system() { printf '%%s\\n' \"$*\" >&2; [ \"$2\" = stop ] || { echo '%s'; return %d; }; }\n"
-              "%sform=%s no_systemd='' state=kept\n%sunit_left\nprintf '%%s\\n' \"$state\" \"$left\"\n" % (
-                  word, code, function_of("unit_serves") + function_of("unit_left"), form, act))
-    got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
-    assert got.returncode == 0, got.stderr
-    moves = form in ("3", "5")
-    assert got.stderr.splitlines() == (["systemctl is-active raqib2-server.service"] if moves else []) + (
-        ["systemctl stop raqib2-server.service"] if moves and stops else [])
-    *said, state, left = got.stdout.splitlines()
+    answer = "".join("%s) echo '%s'; return %d ;; " % (n if n < len(answers) else "*", word, code)
+                     for n, (word, code) in enumerate(answers, 1))
+    script = ("set -eu\nn=0\nme='raqib2 install-server'\nsay() { printf 'say %%s\\n' \"$*\"; }\n%s\n"
+              "sleep() { echo \"sleep $1\" >&2; n=$((n + 1)); }\n"
+              "system() { printf '%%s\\n' \"$*\" >&2; [ \"$2\" != stop ] || return %d; "
+              "case $((n + 1)) in %s esac; }\n" % (
+                  re.search(r"^refuse\(\) .*$", text, re.M).group(0), stop, answer))
+    script += re.search(r"^UNIT_WAIT=[0-9]+\n", text, re.M).group(0)
+    script += function_of("unit_stilled") + function_of("unit_left")
+    script += "form=%s no_systemd='' state=kept\n%sunit_left\nprintf '%%s\\n' \"$state\" \"$left\"\n" % (
+        form, act)
+    got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=60)
+    return got.returncode, got.stdout.splitlines(), got.stderr.splitlines()
+
+
+@pytest.mark.parametrize("word,code,does", UNIT_STATES, ids=["%s %d" % (one[0] or "no word", one[1])
+                                                             for one in UNIT_STATES])
+@pytest.mark.parametrize("form", ["3", "5", "0", "4"])
+def test_a_unit_that_is_starting_is_stopped_for_the_store_s_move_as_one_that_runs(form, word, code, does):
+    """ADR-0028 A-7: before a move (the forms 3 and 5) a unit that runs or is starting is stopped, said by the
+    word that was read (B-3), so that nothing begins to serve the store while it moves; one that does neither
+    is not, and before no move nothing is asked. B-3: a state that is not read - no word, or one the install
+    does not know - refuses the move, with nothing stopped. The script's own lines, run with a system() that
+    answers as systemd does: whether systemd does so is the field's (not measured)."""
+    ended, said, asked = before_the_move(form, [(word, code)])
+    if form not in ("3", "5"):
+        assert ended == 0 and asked == [] and said[0] == "kept"
+        assert said[1].startswith("raqib2-server.service was not active when this run came")
+        return
+    if does == "refused":
+        assert ended == 2 and said == [] and asked == [ASKED, (
+            "raqib2 install-server: refused: the state of raqib2-server.service could not be read (systemd's "
+            "word for it was '%s'; its other words, if any, are above): %s" % (word, KEPT))]
+        return
+    assert ended == 0 and asked == [ASKED] + ([STOPS] if does else [])
+    *said, state, left = said
     assert state == "kept"   # the script's own word of its folder, not written over
-    assert said == (["say raqib2-server.service is stopped for the store's move: no console holds the store "
-                     "while it moves"] if moves and stops else [])
-    assert left.startswith("raqib2-server.service is stopped now: it was running before, and this run stopped "
-                           if moves and stops else "raqib2-server.service was not active when this run came")
+    assert said == (["say raqib2-server.service was %s and is stopped for the store's move: no console holds "
+                     "the store while it moves" % does] if does else [])
+    assert left.startswith("raqib2-server.service is stopped now: it was %s before, and this run stopped "
+                           % does if does else "raqib2-server.service was not active when this run came")
+
+
+@pytest.mark.parametrize("after,does", [("inactive", None), ("failed", None), ("activating", "starting"),
+                                        ("active", "running"), ("", "refused")])
+def test_a_unit_that_is_stopping_is_waited_for_before_the_store_s_move_and_stopped_where_it_starts_again(after,
+                                                                                                         does):
+    """ADR-0028 B-3 (P14.2's q-5): asked again each second until it has stopped; one that failed passes through
+    this state before it starts again, and is stopped then; a state no longer read refuses."""
+    ended, said, asked = before_the_move("3", [("deactivating", 3), ("deactivating", 3), (after, 3)])
+    waited = [ASKED, "sleep 1", ASKED, "sleep 1", ASKED]
+    first = ("say raqib2-server.service is stopping: its end is waited for before the store's move, at most "
+             "120 seconds")
+    assert said[0] == first and said.count(first) == 1 and asked[:5] == waited
+    if does == "refused":
+        assert ended == 2 and len(said) == 1 and len(asked) == 6 and "could not be read" in asked[5]
+        return
+    assert ended == 0 and asked[5:] == ([STOPS] if does else [])
+    assert said[-1].startswith("raqib2-server.service is stopped now: it was %s before, " % does if does else
+                               "raqib2-server.service was stopping when this run came to the store's move")
+
+
+def test_a_wait_that_ends_with_the_unit_still_stopping_and_a_stop_that_fails_refuse_the_move():
+    """ADR-0028 B-3: at the wait's stated bound the install refuses, having stopped nothing; and so where
+    systemd does not stop a service that runs. Its refusal comes before anything is replaced: the script's own
+    order."""
+    ended, said, asked = before_the_move("5", [("deactivating", 3)])
+    assert ended == 2 and len(said) == 1 and asked[:-1] == [ASKED, "sleep 1"] * 120 + [ASKED]
+    assert asked[-1] == ("raqib2 install-server: refused: raqib2-server.service is still stopping after 120 "
+                         "seconds: %s; run this again once systemd says it has stopped" % KEPT)
+    ended, said, asked = before_the_move("3", [("activating", 3)], stop=1)
+    assert ended == 2 and said == [] and asked[:2] == [ASKED, STOPS] and len(asked) == 3
+    assert asked[2] == ("raqib2 install-server: refused: raqib2-server.service was starting and could not be "
+                        "stopped (systemd's words are above); whether it runs now is not known: %s" % KEPT)
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        text = handle.read()
+    read = text.index('[ -z "$no_systemd" ]; then unit_stilled; fi')
+    assert text.index('store_said "$new" --check || form=$?') < read < text.index('mv -- "$venv" "$old"')
+    assert text.count("unit_stilled; fi") == 1 and read < text.index('mv -- "$new" "$venv"')
 
 
 def test_the_install_says_a_unit_left_as_it_was_in_one_place_alone_and_the_move_s_failure_speaks_by_it():
@@ -1917,16 +1990,18 @@ def test_an_end_with_the_service_stopped_for_the_move_and_not_started_again_says
     with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
         text = handle.read()
     body = re.search(r"^ended_stopped\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
-    for stopped, restarted, said, speaks in (("1", "", "", True), ("1", "1", "", False), ("", "", "", False),
-                                             ("1", "", "1", False)):
-        script = body + "venv=/opt/raqib2/server stopped=%s restarted=%s said_stopped=%s\nended_stopped\n" % (
-            stopped, restarted, said)
+    for stopped, restarted, said, speaks, was in (
+            ("1", "", "", True, "running"), ("1", "", "", True, "starting"),   # ADR-0028 B-3: as it was read
+            ("1", "1", "", False, "running"), ("", "", "", False, "running"), ("1", "", "1", False, "running")):
+        script = body + ("venv=/opt/raqib2/server stopped=%s restarted=%s said_stopped=%s unit_was=%s\n"
+                         "ended_stopped\n" % (stopped, restarted, said, was))
         got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
         assert got.returncode == 0 and ("raqib2-server.service stopped for the store's move and not started again: "
                                         "it is stopped now" in got.stderr) is speaks, (stopped, restarted, said)
-        assert ("it was running before this run" in got.stderr and got.stderr.endswith(STARTS_IT + "\n")) is speaks
+        assert ("it was %s before this run" % was in got.stderr and
+                got.stderr.endswith(STARTS_IT + "\n")) is speaks
     assert "ended_back; ended_stopped;" in text   # the EXIT trap runs it, after the code before is put back
-    stop, moving, ended, restart = (text.index("        stopped=1\n"), text.index('then moving=1; fi'),
+    stop, moving, ended, restart = (text.index("then unit_stilled; fi"), text.index('then moving=1; fi'),
                                     text.index('if [ "$moved" = 0 ]; then moving=""; fi'),
                                     text.index("        restarted=1"))
     assert stop < moving < ended < restart   # both windows lie between the stop and the start again

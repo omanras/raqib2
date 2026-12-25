@@ -15,7 +15,7 @@ Python is one with the `server` and `test` extras of pyproject.toml installed:
     PYTHONPATH=engine python -m raqib2.cli server run --db sqlite:///console.db
     PYTHONPATH=engine python -m raqib2.cli server run --db sqlite:///console.db --listen 0.0.0.0:8443 \
         --cert server.crt --key server.key --bundles dist/raqib2-VERSION-linux-server-cp3XY-MACHINE/endpoint
-    PYTHON=python tools/gate.sh
+    PYTHON=python tools/gate.sh [--part K/N]   # every test, or the K-th of N parts of them (ADR-0028 B-1)
     PYTHON=python tools/build.sh [--python 3.14 --fetch]
     PYTHON=python tools/build.sh --windows (--fetch | --package DIR)   # the Windows endpoint's bundle (ADR-0010)
     PYTHON=python tools/build.sh --windows-bundle dist/raqib2-VERSION-windows-agent-x64.zip   # carried (F-3)
@@ -740,10 +740,13 @@ password), says before it begins that the move cannot be undone and that the num
 again - a backup taken before is the only way back - and says each step as it ends: from which form to which, what it
 made and filled, how long. It refuses a store newer than its number, a store under a copy's mark and a database that
 holds no store; a step that fails leaves nothing of itself, the steps before it are kept, and it ends 1 saying the
-form the store is of and, where the database failed, what the database itself said (ADR-0028 decision 4): its own
-message in one line and its code, never the statement or what it was given. Those words are said on the terminal of the
-one who runs the move or the split, and are kept in no record and no journal; a database server's can name its host and
-the user it refused. `--check` reads the form and changes nothing. `raqib2 server run`, the console's own run, never
+form the store is of and, where the database failed, what the database itself said (ADR-0028 decision 4, B-5):
+of SQLite and PostgreSQL, the two this number is tested on, its own message in one line and its code. The
+statement and what it was given are never said as such, but PostgreSQL's first message can quote one value
+that did not fit its column, and a database server's can name its host and the user it refused; of any other
+database the kind of the failure and its code alone are said, and that its words are held back. Those words
+are said on the terminal alone, of the one who runs the move or the split, and are kept in no record and no
+journal. `--check` reads the form and changes nothing. `raqib2 server run`, the console's own run, never
 changes a store's form: on an older store it refuses, in words that name that command; so do the server's own
 commands and `raqib2 db copy` (a copy's source is moved first). `server init --unless-made` takes an older store as a
 store that is made.
@@ -763,15 +766,20 @@ database, says each step it would make and that nothing was changed, and ends 3.
 
 install-server.sh runs that road. Before it replaces anything it reads the store's form with the new code (`--check`,
 by the service's own user); it refuses a store the new number cannot take, with nothing replaced. Where the store is
-older it stops raqib2-server.service, keeps the code before aside, puts the new code in place, and runs the move
-before the unit starts again; where the move fails it puts the code before back, leaves the unit stopped, and writes
-nothing more: it says that it stopped the service, that it was running before, and the one command that starts it - or,
-where the service was not active when it came to the move, that, and the same command (ADR-0028 decision 6). 0.22.0
+older it reads the unit's state (ADR-0028 A-7, B-3): a service that runs, is starting or is being started
+again is stopped; one that is stopping is waited for, 120 seconds at most; and where systemd gives no word the
+installer knows, the service cannot be stopped or the wait ends first, it refuses, says what it could not
+read, and replaces nothing. Then it keeps the code before aside, puts the new code in place, and runs the move
+before the unit starts again; where the move fails it puts the code before back, leaves the unit stopped, and
+writes nothing more: it says that it stopped the service, that it was running (or starting) before, and the
+one command that starts it - or, where the service was not active, or was stopping, when it came to the move,
+that, and the same command (ADR-0028 decision 6). 0.22.0
 refused a store made by 0.21.0 on both the installer's command and the server's run (ADR-0017 A-0, measured by the
 Table), and by the code's history so did every number that moved the store's form since the server's run first read the
 store as a source. Not measured: the move of a store truly made by an older number's code (the tests make an older
 store by this number's tables with the later steps' tables taken away and its form written back); the move on a large
-tenant; the installer's road at a real root with systemd.
+tenant; the installer's road at a real root with systemd, the unit's states among it (the tests give the
+installer's own lines systemd's words for each).
 
 ## Each customer's store its own (ADR-0023, D-10, P10.1)
 
@@ -914,8 +922,18 @@ that ten connections of each fit in half of it (a log line says it); install-ser
 hold another's back; a line written twice (a death between its writing and its taking away) says too much, never
 too little. Adding a customer writes its directory row `being made` first, then its store marked, then takes the
 mark off and the row serving (A-7): a row `being made` at a start is finished where its store is whole, else a
-finding of the installation; `customer-add` run again for it finishes it or removes what that act marked and
-begins again. A session is bound to a customer only while it is bound to none (A-8). A customer's database
+finding of the installation; `customer-add` run again for it finishes it - under the id it had, opened by the
+code of the run that finished it - or removes what that act marked and begins again. The mark is the first
+thing written in the store (ADR-0028 B-4), so that an adding the database failed at any statement ends when it
+is run again: tested at each, on SQLite and PostgreSQL (before P14.3 most of them left, on SQLite, a file
+every next run refused). So is `server init`, whole: its directory is marked "being made" from its first
+statement to its last, no opening takes it, `upgrade-store --check` says that no store is there yet, and init
+run again removes what its mark names - the one customer's store it had made, then the directory - and begins
+again. On SQLite a file of no byte at a place such an act, or the split, makes is one not yet made; a link, a
+file that holds a byte and no such mark, or one an older number's failed adding left is not touched: refused,
+in words that name the file, until a person takes it away. NOT measured: a process truly killed in the middle
+of a write, two such commands run at once on one database, and the databases not tested. A session is bound to
+a customer only while it is bound to none (A-8). A customer's database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. A customer's database on a database server is made at the machine by its
 administrator: made empty, from a template that puts nothing in the default schema (`TEMPLATE template0` is one
@@ -996,7 +1014,8 @@ in every backup made before, holding every organisation, until the device is san
 as it is (`--stores-file` names the directory's database on a line `directory URL`), the console is given the
 directory's URL, and the old database is dropped at the machine. A failure leaves the old store untouched and
 what was made marked, so that no opening takes it; the console refuses to start on a store held before or a
-directory marked; the command run again removes what it marked, by its mark, and begins again. `raqib2 server
+directory marked; the command run again removes what it marked, by its mark, and begins again (its mark is the
+first thing it writes: ADR-0028 A-4; a file it refuses is named before anything is made: B-4). `raqib2 server
 upgrade-store` moves the directory, then each customer's store, each a move of its own, said by suffix; a store
 that fails or cannot be read is said and the others are moved. It ends 0 where every store is of this form and
 read, 1 where nothing can be used, and 6 - an ending of its own (Amendment A-13) - where stores were moved and

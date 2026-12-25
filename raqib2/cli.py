@@ -606,8 +606,8 @@ def server_init(args):
         args.stores_file is not None) else {}
     if places is None:
         return 2
-    try:
-        s = store.make(args.db, made=_made_by(places) if places else None)
+    try:   # ADR-0028 B-4: marked as being made until all of it is, below; what a run before left is removed
+        s = store.make(args.db, made=_made_by(places) if places else None, whole=False)
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s" % exc, file=sys.stderr)
         return 2
@@ -626,9 +626,10 @@ def server_init(args):
             if args.zone is not None or args.week_start is not None:
                 s.provider_time_set(zone, week, web.now(), words.SERVER_COMMAND, words.record_server_command(
                     words.record_provider_time({"zone": store.ZONE_UTC, "week": store.WEEK_MONDAY}, zone, week)))
+        store.made_whole(s)
     except store.StoreError as exc:
-        print("raqib2 server init: refused: %s (nothing of it can be used: give an empty database again)" % exc,
-              file=sys.stderr)
+        print("raqib2 server init: refused: %s (nothing of it can be used, and its mark says so: run again, "
+              "this command removes what it made and begins again)" % exc, file=sys.stderr)
         return 2
     finally:
         s.close()
@@ -1116,15 +1117,17 @@ def server_customer_add(args):
         return 2
     try:
         store.open_source(args.db).close()
-        s = store.open(args.db, made=_made_by(places) if places else None)
+        s = store.open_acts(args.db, made=_made_by(places) if places else None)   # ADR-0028 B-4: the directory
+        #   alone, so that an adding of this name that did not end is this act's to finish, with its own code
     except store.StoreError as exc:
         print("%s: refused: %s" % (me, exc), file=sys.stderr)
         return 2
     try:
-        code, tenant, at = secrets.token_urlsafe(CODE_BYTES), store.new_tenant_id(), web.now()
+        code, ids, at = secrets.token_urlsafe(CODE_BYTES), [], web.now()
         try:
-            suffix = s.customer_add(tenant, args.organisation, args.suffix, at, store.digest_of(code),
-                                    web.Console.code_ends(at))
+            suffix = s.customer_add(store.new_tenant_id(), args.organisation, args.suffix, at,
+                                    store.digest_of(code), web.Console.code_ends(at), ids=ids)
+            (tenant,) = ids   # ADR-0028 B-4: one that was finished keeps the id it was given
         except store.StoreError as exc:
             print("%s: refused: %s" % (me, exc), file=sys.stderr)
             return 2

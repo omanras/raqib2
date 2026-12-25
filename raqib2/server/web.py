@@ -3678,15 +3678,16 @@ class Console:
                 message = name_problem(name) or (words.SUFFIX_WRONG if suffix is not None and (
                     not store.SUFFIX.match(suffix) or suffix == store.PROVIDER_SUFFIX) else None)
                 if message is None:
-                    code, new = secrets.token_urlsafe(CODE_BYTES), store.new_tenant_id()
+                    code, ids = secrets.token_urlsafe(CODE_BYTES), []   # B-4: one finished keeps its own id
                     try:
-                        suffix = self.store.customer_add(new, name, suffix, at, store.digest_of(code),
-                                                         self.code_ends(at))
+                        suffix = self.store.customer_add(store.new_tenant_id(), name, suffix, at,
+                                                         store.digest_of(code), self.code_ends(at), ids=ids)
                     except store.NeedsDatabase:   # ADR-0023 (ruled, B): made beforehand at the machine
                         message = words.CUSTOMER_AT_THE_MACHINE
                     except store.StoreError as exc:
                         message = not_known(exc, words.CUSTOMER_HELD)
                     else:
+                        (new,) = ids
                         self.store.record_add(new, seat.account, words.record_customer_made(seat.operator), at)
                         self.store.installation_record_add(seat.account, words.record_customer_added(suffix), at)
                         made, message = new + "." + code, words.customer_added(suffix)

@@ -474,7 +474,8 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
         say("%d organisations, each moved into a store of its own: %s" % (len(tenants), ", ".join(
             held[t]["suffix"] for t in tenants) or "none"))
         try:
-            _split_leftovers(path, target_url, [places[held[t]["suffix"]] for t in tenants] if not sqlite else [], say)
+            _split_leftovers(path, target_url, [] if sqlite else [places[held[t]["suffix"]] for t in tenants],
+                             say, tenants)
             target = store.open_empty(target_url, made=(lambda tenant, suffix: places.get(suffix)) if not sqlite
                                       else None, mark=store.SPLIT_MARK)
         except (store.StoreError, OSError) as exc:
@@ -506,6 +507,7 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
     return _split_finish_said(url, path, target_url, say)
 
 
+NOT_YET = "%s holds no byte: a run stopped before its first write was kept, and it is made anew (ADR-0028 B-4)"
 UNFINISHED = 5   # A-12: the split agreed and its finish did not end: run again (with its flag), it is finished
 
 
@@ -525,16 +527,25 @@ def _split_finished(url, path, target_url, say):
     none."""
     if path is not None and store.directory_mark(url) == store.SPLIT_DONE:
         return _split_finish_said(url, path, url, say, renamed=True)
-    if store.directory_mark(target_url) == store.SPLIT_DONE:
+    place = store.named(target_url) if path is None else os.path.basename(path + SPLIT_NEW)
+    if store._naming(place, lambda: store.directory_mark(target_url)) == store.SPLIT_DONE:   # B-4: named
         say("an earlier run agreed and did not end: its last acts are ended now")
         return _split_finish_said(url, path, target_url, say)
     return None
 
 
-def _split_leftovers(path, target_url, store_urls, say):
+def _left_of(url, place):
+    """ADR-0028 B-4: what a split's run left at url (store.split_leftover), a refusal naming the file or the
+    database (place)."""
+    return store._naming(place, lambda: store.split_leftover(url))
+
+
+def _split_leftovers(path, target_url, store_urls, say, tenants=()):
     """What an earlier run of the split left, removed by its own mark (store.SPLIT_MARK) - on SQLite its files and
-    folders, on a database server the tables of its own in each database named; anything else is refused."""
-    removed = 0
+    folders, on a database server the tables of its own in each database named; anything else is refused, and
+    named (ADR-0028 B-4), before anything is made. A file of no byte at a place the split takes is one not yet
+    made - never a link, never a file that holds a byte - and it is said."""
+    removed, untouched = 0, "%s is there and is no split's: not touched"
     if path is not None:
         before = path + BEFORE_SPLIT
         if os.path.lexists(before):
@@ -544,23 +555,39 @@ def _split_leftovers(path, target_url, store_urls, say):
             else:
                 raise store.StoreError("an old store is kept already beside it (%s): a split ended before; end it by "
                                        "--end-before first" % os.path.basename(before))
-        if store.split_leftover(target_url) == "directory":
-            _removed_files(path + SPLIT_NEW)
+        new, made = path + SPLIT_NEW, os.path.basename(path + SPLIT_NEW)
+        if os.path.islink(new):
+            raise store.StoreError(untouched % made)
+        if _left_of(target_url, made) == "directory":
+            _removed_files(new)
             removed += 1
-        elif os.path.lexists(path + SPLIT_NEW):
-            raise store.StoreError("%s is there and is no split's: not touched" % os.path.basename(path + SPLIT_NEW))
+        elif store._no_byte(new):
+            os.unlink(new)
+            say(NOT_YET % made)
+        elif os.path.lexists(new):
+            raise store.StoreError(untouched % made)
         base = store.stores_folder(path)
         for name in sorted(os.listdir(base))[:store.BATCH_MOST] if os.path.isdir(base) else []:
             folder = os.path.join(base, name)
             file_ = os.path.join(folder, store.STORE_FILE)
-            if store.TENANT_ID.match(name) and store.split_leftover("sqlite:///" + file_) == "store":
+            place = "%s/%s/%s" % (os.path.basename(base), name, store.STORE_FILE)
+            if not store.TENANT_ID.match(name):
+                continue
+            if name in tenants and os.path.islink(file_):
+                raise store.StoreError(untouched % place)
+            if _left_of("sqlite:///" + file_, place) == "store":
                 _removed_files(file_)
                 if not os.listdir(folder):
                     os.rmdir(folder)
                 removed += 1
+            elif name in tenants and store._no_byte(file_):
+                os.unlink(file_)
+                say(NOT_YET % place)
+            elif name in tenants and os.path.lexists(file_):
+                raise store.StoreError(untouched % place)
     else:
         for url in [target_url] + store_urls:
-            if store.split_leftover(url) is not None:
+            if _left_of(url, store.named(url)) is not None:
                 store.split_leftover_dropped(url)
                 removed += 1
     if removed:
@@ -742,8 +769,8 @@ def end_before(url, say=print, undone=False):
             raise store.StoreError("the store at the URL is not a directory whose split ended")
         if not os.path.isfile(before) or os.path.islink(before) or store.held_form("sqlite:///" + before)[0] != "single":
             raise store.StoreError("no old store kept by a split is beside it")
-    except store.StoreError as exc:
-        say("REFUSED: %s; nothing was changed" % exc)
+    except store.StoreError as exc:   # ADR-0028 B-6: the database's words, as the rest of the command says them
+        say("REFUSED: %s; nothing was changed" % store.told(exc))
         return REFUSED
     if not undone:
         say("it would delete %s, the old store the split kept; nothing was changed. To end it, give "

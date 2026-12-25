@@ -81,11 +81,13 @@ def test_one_job_per_system_linux_and_windows_and_none_for_macos():
 
 
 def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
-    # a job's own key stands four spaces in; a step's condition eight: the Windows job's two (ADR-0010 B-8) and
-    # the Linux job's two as root: the engine's path helper (ADR-0014 decision 9) and the tests of the gate's
-    # ROOT_ALONE, a whole watch with a place a policy named (ADR-0014 I-1)
+    # a job's own key stands four spaces in; a step's condition eight: the Linux job's three as root: the
+    # engine's path helper (ADR-0014 decision 9) and the tests of the gate's ROOT_ALONE, a whole watch with a
+    # place a policy named (ADR-0014 I-1) and the road to the person (ADR-0015 decision 9); then the Windows
+    # job's two (ADR-0010 B-8), in the first part's job alone (ADR-0028 B-1)
     assert not [line for line in LINES if line.startswith("    if:")]
-    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 5
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == [
+        "if: success() || failure()"] * 3 + ["if: matrix.part == 1 && (success() || failure())"] * 2
     whole = [line.strip() for line in LINES if "tests/test_whole_watch.py" in line]
     assert whole == ['run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider '
                      '-rs tests/test_whole_watch.py']
@@ -104,32 +106,69 @@ def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_j
 @pytest.mark.parametrize("name", SYSTEMS)
 def test_each_job_ends_after_its_minutes(name):
     # ADR-0028 decision 7: forty-five, the tests having grown with thirteen phases (thirteen minutes of the
-    # Linux job's twenty by P13.3, whose job was ended); A-3: one hundred on Windows, whose job was ended at
-    # forty-five with the gate silent. Before: twenty on Linux (ADR-0007 decision 7), thirty on Windows
-    # (ADR-0011 A-8)
-    want = "timeout-minutes: %d" % {"linux": 45, "windows": 100}[name]
+    # Linux job's twenty by P13.3, whose job was ended); B-1: sixty for each of Windows' four parts. Before:
+    # twenty on Linux (ADR-0007 decision 7); on Windows thirty (ADR-0011 A-8), and one hundred for the whole of
+    # the tests in one job (ADR-0028 A-3)
+    want = "timeout-minutes: %d" % {"linux": 45, "windows": 60}[name]
     assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == [want]
 
 
-def test_the_windows_job_outlives_the_gate_s_own_bound_and_the_workflow_s_words_say_the_limits_that_are():
-    # ADR-0028 A-3: a job ended before the gate's own bound of a run (RUN_MINUTES) leaves the gate silent
+def test_each_windows_job_outlives_the_gate_s_own_bound_and_the_workflow_s_words_say_the_limits_that_are():
+    # ADR-0028 A-3, B-1: a job ended before the gate's own bound of a run told a part leaves the gate silent
     import gate
-    assert gate.RUN_MINUTES == 60 and 100 >= gate.RUN_MINUTES + 30   # the build and the rig after it
+    assert gate.RUN_MINUTES == 60 and gate.PART_MINUTES == 40   # the first's build and rig come after it
     head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
     assert "The Linux job has forty-five minutes, and the history it needs to find main" in head
-    assert ("the Windows job has one hundred: longer than the sixty past which the gate itself ends a run of "
-            "the tests and says where it stood") in head
-    for older in ("twenty minutes", "job's twenty", "ended at ten"):
+    assert ("Each has sixty minutes: longer than the forty past which the gate itself ends a run told a part "
+            "and says where it stood") in head
+    for older in ("twenty minutes", "job's twenty", "ended at ten", "one hundred", "timeout-minutes: 100"):
         assert older not in TEXT
 
 
-GATE = "run: python tools/gate.py"
+def test_the_workflow_s_words_no_longer_call_the_repository_private():
+    # ADR-0028 B-6 (D-23): it is public, and what a job prints is read by anyone
+    head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
+    assert "private" not in TEXT and "The repository is public (D-23)" in head
+
+
+GATES = {"linux": "run: python tools/gate.py",   # told no part: every test file
+         "windows": "run: python tools/gate.py --part ${{ matrix.part }}/4"}   # ADR-0028 B-1
+
+
+def test_the_windows_job_s_parts_are_together_every_test_file_and_share_none():
+    """ADR-0028 B-1: what the matrix tells the gate, read from the workflow, is each part of as many as there
+    are jobs; the gate's own shares of this tree's test files, on Windows and on Linux, are together the files a
+    run told no part takes, none twice and none left out - and those are the files of tests/ named as tests, but
+    the ones the gate says it does not collect there. One part's failure ends no other (fail-fast off)."""
+    import gate
+    lines = jobs()["windows"]
+    at = lines.index("strategy:")
+    assert lines[at + 1:at + 4] == ["fail-fast: false", "matrix:", "part: [1, 2, 3, 4]"]
+    assert "strategy:" not in jobs()["linux"] and TEXT.count("matrix:") == 1
+    told = json.loads(lines[at + 3].split(": ")[1])
+    (of,) = {int(line.rpartition("/")[2]) for line in lines if line.startswith("run: python tools/gate.py")}
+    parts = [gate.part_of("%d/%d" % (k, of)) for k in told]
+    assert parts == [(k, of) for k in range(1, of + 1)]
+    named = {"tests/" + name for name in os.listdir(os.path.join(ROOT, "tests"))
+             if name.startswith("test_") and name.endswith(".py")}
+    root_alone, linux_alone = set(gate.ROOT_ALONE), set(gate.LINUX_ALONE)
+    for system, left in (("win32", linux_alone | root_alone), ("linux", root_alone)):
+        whole = gate.test_files(ROOT, system, 1001)
+        shares = [gate.part_files(whole, part) for part in parts]
+        assert sorted(name for share in shares for name in share) == whole == sorted(named - left)
+        assert len(set(whole)) == len(whole) and min(map(len, shares)) >= 1
+        assert max(map(len, shares)) - min(map(len, shares)) <= 1
+    assert gate.test_files(ROOT, "linux", 0) == sorted(named)
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
+        settings = tomllib.load(handle)["tool"]["pytest"]["ini_options"]
+    assert settings["testpaths"] == ["tests"]   # and pytest's own names of a test file, which the gate takes
+    assert not {"python_files", "norecursedirs", "addopts"} & set(settings)
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
 def test_each_job_runs_the_gate_as_it_is_and_the_workflow_injects_nothing(name):
     # ADR-0007 A-8: the engine's run on Linux alone is the gate's own rule (tests/test_gate_engine_run.py)
-    assert GATE in jobs()[name]
+    assert [line for line in jobs()[name] if "gate.py" in line and not line.startswith("#")] == [GATES[name]]
     assert "differs=" not in TEXT and "import gate" not in TEXT and "python -c" not in "".join(
         line for line in jobs()[name] if "gate" in line)
 
@@ -157,7 +196,7 @@ def test_each_job_checks_out_without_line_ending_conversion_then_installs_then_r
     checkout = lines.index("uses: actions/checkout@v4")
     python = lines.index('python-version: "3.12"')
     installs = [i for i, line in enumerate(lines) if "pip" in line and "install" in line]
-    gate_run = lines.index(GATE)
+    gate_run = lines.index(GATES[name])
     assert len(installs) == 1
     assert no_conversion < checkout < python < installs[0] < gate_run
 
@@ -184,7 +223,8 @@ def test_the_linux_job_alone_sees_the_system_s_own_python_has_its_venv_before_th
     if name != "linux":
         assert steps == []
         return
-    assert steps == [lines.index(VENV), lines.index(VENV_SAYS)] and steps[0] < steps[1] < lines.index(GATE)
+    assert steps == [lines.index(VENV), lines.index(VENV_SAYS)]
+    assert steps[0] < steps[1] < lines.index(GATES[name])
     assert lines.index('python-version: "3.12"') < lines.index(VENV)
     head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
     assert "has its venv (the package python3-venv, by apt-get as root)" in head
@@ -225,8 +265,9 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
     if name != "windows":
         assert BUILD_WINDOWS not in lines and RIG not in lines and "windows_rig" not in " ".join(lines)
         return
-    gate_run = lines.index(GATE)
-    always = "if: success() || failure()"   # ADR-0010 B-8: whether the gate's step was green or red
+    gate_run = lines.index(GATES[name])
+    # ADR-0010 B-8: whether the gate's step was green or red; ADR-0028 B-1: once, in the first part's job
+    always = "if: matrix.part == 1 && (success() || failure())"
     assert lines[gate_run + 1:] == [
         "- name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)",
         always, BUILD_WINDOWS,
@@ -235,7 +276,7 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
         "for Windows run against a console on loopback (ADR-0010 A-5, C-6, F-4)",
         always, RIG]
     assert "continue-on-error" not in TEXT   # the job is red where any step is
-    assert lines[gate_run - 1] == "- name: The gate"   # the gate's step as it was
+    assert lines[gate_run - 1] == "- name: The gate, its tests a part of four"
     assert not [line for line in lines if line.startswith("shell:")] and block("defaults") == [
         "  run:", "    shell: bash"]
 
