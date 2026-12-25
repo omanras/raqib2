@@ -160,49 +160,6 @@ def test_attach_is_only_of_a_detached_customer_whose_store_and_key_answer_the_di
 
 # --- 2. store-export ----------------------------------------------------------------------------------------------
 
-def test_the_export_is_the_whole_store_compared_with_its_manifest_and_never_written_over_a_file(url, tmp_path, keys,
-                                                                                               out):
-    with store.open(url) as s:
-        a = fx.fill(s, tmp_path, "alpha")
-        b = fx.fill(s, tmp_path, "beta", minute=1)
-        mark = s.tenant(a["tenant"])["suffix"]
-    to = out / "alpha-export.db"
-    out = said()
-    assert removal.export(url, mark, "sqlite:///" + str(to), out, keys=keys) == removal.DONE
-    assert oct(os.stat(str(to)).st_mode & 0o777) == "0o600"
-    manifest = removal.manifest_of(str(to))
-    assert manifest["sha256"] == removal.file_digest(str(to)) and manifest["version"] == __version__
-    assert manifest["form"] == store.VERSION and manifest["customer"]["tenant"] == a["tenant"]
-    assert manifest["source_sha256"] is None and "SHA-256" in manifest["digest"]   # served: one read, no digest said
-    assert any(manifest["sha256"] in line for line in out.lines)   # said on the terminal
-    assert any('"rows"' in line for line in out.lines)
-    with store.open(url) as s:
-        for table in store.ORDER:   # the record: its closing line written after the file was made (F-4)
-            assert manifest["rows"][table] == s.copy_count(a["tenant"], table) - (table == "record"), table
-        assert manifest["heads"]["record"]["seq"] == len(s.record(a["tenant"], limit=store.BATCH)) - 1
-    copied = store._customer_open("sqlite:///" + str(to), a["tenant"], marks=(store.EXPORT_MARK,))   # its mark read
-    try:
-        assert copied.record_check(a["tenant"]) == [] and copied.copy_heads(a["tenant"])
-        assert any("export begun" in r["what"] for r in copied.record(a["tenant"], limit=store.BATCH))
-    finally:
-        copied.close()
-    held = to.read_bytes()
-    for other in fx.marks(b):   # D-2: nothing of another customer
-        assert other.encode("utf-8") not in held
-    engine = store._engine("sqlite:///" + str(to))   # a reader by SQL alone opens it
-    try:
-        with engine.connect() as c:
-            assert c.exec_driver_sql("SELECT count(*) FROM raqib2_tenants").scalar() == 1
-    finally:
-        engine.dispose()
-    out = said()
-    assert removal.export(url, mark, "sqlite:///" + str(to), out, keys=keys) == removal.REFUSED   # never over a file
-    assert "never written over a file" in out.lines[-1]
-    with store.open(url) as s:
-        lines = [r["what"] for r in s.installation_record()]
-        assert any("export done: file SHA-256 %s" % manifest["sha256"] in w for w in lines)
-
-
 def test_a_detached_sqlite_store_s_digest_is_said_before_and_after_and_a_change_refuses_the_export(tmp_path,
                                                                                                     monkeypatch, out):
     url = fx.sqlite_url(tmp_path)

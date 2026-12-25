@@ -1225,6 +1225,7 @@ MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bou
 MODULE |= {"directory_record"}   # ADR-0024 F-4: the installation's record, read at the machine
 MODULE |= {"told"}   # ADR-0028 decision 4: a failure's words with the database's own, for the terminal
 MODULE |= {"made_whole"}   # ADR-0028 B-4: the end of a first making, its mark taken off its directory
+MODULE |= {"link_refused"}   # ADR-0028 C-5: a link at the place of an installation's directory, refused unread
 MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores", "directory_stores_marked", "move_directory",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
            "split_leftover_dropped", "stores_folder",

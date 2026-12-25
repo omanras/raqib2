@@ -5,13 +5,11 @@ silence, a finding of a kind of its own. On SQLite and on each database RAQIB2_T
 for each customer, made by the tests on its server). None skips."""
 
 import base64
-import json
 import os
 import shutil
 import threading
 
 import pytest
-from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
 import server_fixtures as fx
@@ -81,34 +79,6 @@ def test_a_customer_s_store_refuses_every_call_of_another_tenant_every_public_me
             assert callable(getattr(s, name)), name   # the router answers every one
 
 
-def test_every_call_goes_to_its_customer_s_own_store_and_a_tenant_not_named_finds_nothing(url, tmp_path):
-    with store.open(url) as s:
-        a = fx.fill(s, tmp_path, "alpha")
-        b = fx.fill(s, tmp_path, "beta", minute=1)
-        urls = {t["tenant"]: fx.store_url(s, t["tenant"]) for t in (a, b)}
-        assert len(set(urls.values()) | {url}) == 3   # a store of each one's own, and the directory apart
-        if store.kind(url) == "sqlite":
-            for t in (a, b):
-                assert urls[t["tenant"]] == "sqlite:///" + str(tmp_path / "store.db.stores" / t["tenant"] / "raqib2.db")
-                assert oct(os.stat(str(tmp_path / "store.db.stores" / t["tenant"])).st_mode & 0o777) == "0o700"
-        stranger = store.new_tenant_id()   # named by no directory: answered as before, nothing made for it
-        assert s.account(stranger, "alpha-admin") is None and s.tenant(stranger) is None and s.endpoints(stranger) == []
-        with pytest.raises(store.Unknown):
-            s.record_add(stranger, "who", "nothing", AT)
-        with pytest.raises(store.StoreError):
-            s.record("not a tenant")
-    for mine, other in ((a, b), (b, a)):
-        own = urls[mine["tenant"]]
-        assert held_in(own, "%s act one" % mine["word"]) and not held_in(own, "%s act" % other["word"])
-        assert not held_in(own, other["tenant"])
-        assert set(fx.held_tables(own)) == {t.name for t in store.metadata.sorted_tables}
-    assert not held_in(url, "alpha act") and not held_in(url, "beta act")
-    assert set(fx.held_tables(url)) == set(store.DIRECTORY_TABLES)
-    if store.kind(url) == "sqlite":
-        assert sorted(os.listdir(str(tmp_path / "store.db.stores"))) == sorted([a["tenant"], b["tenant"]])
-        assert store.stores_folder(str(tmp_path / "raqib2.db")) == str(tmp_path / "stores")   # the installer's
-
-
 def test_one_form_init_makes_the_directory_and_the_organisation_s_store_and_its_code_names_its_tenant(tmp_path,
                                                                                                     capsys):
     """Decision 9: every installation is a directory and a store per organisation - a single one too; its first
@@ -136,33 +106,6 @@ def test_one_form_init_makes_the_directory_and_the_organisation_s_store_and_its_
                                          "password": "a-long-made-up-password", "again": "a-long-made-up-password"})
         assert got.status_code == status, given
     application.console.store.close()
-
-
-def test_a_customer_s_fields_are_sealed_by_its_own_key_in_the_installation_s_key_folder(url, tmp_path):
-    """Ruled, A: a key for each customer in the installation's key folder (0600), never in its store; one key opens one
-    customer; A-10: a customer's field is never opened by the installation's key."""
-    keys = tmp_path / "keys"
-    keys.mkdir(mode=0o700)
-    factor = Fernet.generate_key()
-    with store.open(url) as s:
-        a, b = tenant_of(s, "Alpha organisation"), tenant_of(s, "Beta organisation")
-        console = web.app(s, factor_key=factor, keys=str(keys)).console
-        sealed = console.seal_as([a, "alpha-admin"], "alpha secret")
-        assert console.unseal_as([a, "alpha-admin"], sealed) == "alpha secret"
-        assert console.unseal_as([b, "alpha-admin"], sealed) is None
-        with pytest.raises(Exception):
-            Fernet(factor).decrypt(sealed.encode("ascii"))   # the installation's key does not open it
-        held = sorted(os.listdir(str(keys)))
-        assert held == sorted([a + ".key", web.COUNTS_KEY])
-        assert oct(os.stat(str(keys / (a + ".key"))).st_mode & 0o777) == "0o600"
-        mine = Fernet(web.factor_key_read(str(keys / (a + ".key"))))
-        assert json.loads(mine.decrypt(sealed.encode("ascii"))) == [[a, "alpha-admin"], "alpha secret"]
-        before = Fernet(factor).encrypt(json.dumps([[b, "beta-admin"], "beta secret"]).encode("ascii")).decode("ascii")
-        assert console.unseal_as([b, "beta-admin"], before) is None   # A-10: the factor key's road is removed
-        assert console.seal_as([store.PROVIDER_SUFFIX, "op"], "x") and sorted(os.listdir(str(keys))) == held
-        assert s._directory.count_key == base64.urlsafe_b64decode(web.factor_key_read(str(keys / web.COUNTS_KEY)))
-        for t in (a, b):
-            assert not held_in(fx.store_url(s, t), open(str(keys / (a + ".key"))).read().strip())
 
 
 # --- 2. the temporary tables in memory, and the marker test (decision 3) ------------------------------------------
@@ -262,7 +205,8 @@ def test_adding_a_customer_failed_between_each_two_steps_is_finished_or_removed_
         assert [(k, w) for k, _t, _s, w, _f in said] == [("not served", store.BEING_MADE)]
         assert [f["why"] for f in s.installation_findings()] == [store.BEING_MADE]
         assert s.record(rows["Organisation 2"]["tenant"]) == []   # served, its store its own
-        suffix = s.customer_add(store.new_tenant_id(), "Organisation 1", None, AT, "34" * 32, fx.at(0, 59))
+        later = fx.at(0, 3)   # ADR-0028 C-6: one met sooner is refused (tests/test_store_making_p144.py)
+        suffix = s.customer_add(store.new_tenant_id(), "Organisation 1", None, later, "34" * 32, fx.at(0, 59))
         again = s._directory.customer_named("Organisation 1")   # removed by its own mark, and begun again
         assert again["state"] == store.SERVING and again["tenant"] != rows["Organisation 1"]["tenant"]
         assert suffix == "organisation-1" and s.tenant(again["tenant"])["name"] == "Organisation 1"

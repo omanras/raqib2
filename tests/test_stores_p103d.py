@@ -263,45 +263,6 @@ def test_a_store_opened_across_the_detach_and_the_pass_is_not_kept_and_the_mark_
         assert store.let_go_at(s._directory.customer_row(b)["why"]) is not None
 
 
-def test_destroy_on_sqlite_holds_its_store_s_exclusive_lock_to_the_removal_and_is_refused_where_it_cannot_be_had(
-        tmp_path, keys, monkeypatch):
-    url = fx.sqlite_url(tmp_path)
-    with store.open(url) as s:
-        a = tenant_of(s, "Alpha organisation")
-        path = store._url(fx.store_url(s, a)).database
-    detached(url, keys)
-    engine = store._engine("sqlite:///" + path)
-    reader = engine.connect()
-    store._by_hand(reader, "HELD", "sqlite")   # a read held: its shared lock
-    reader.execute(store.select(store.TENANTS.c.tenant)).all()
-    try:
-        got = said()
-        assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True) == removal.REFUSED
-        assert "exclusive lock cannot be had" in got.lines[-1] and os.path.exists(path)
-        with store.open_acts(url) as s:
-            assert not any("destroy begun" in w for w in installation_lines(s))
-    finally:
-        reader.close()
-        engine.dispose()
-    real, locked = os.unlink, []
-
-    def unlinking(one, *args, **kw):
-        if one == path:   # at the removal, no other connection can read it
-            other = store._engine("sqlite:///" + path, wait=0)
-            try:
-                with other.connect() as c:
-                    c.execute(store.select(store.TENANTS.c.tenant)).all()
-                locked.append(False)
-            except Exception:
-                locked.append(True)
-            finally:
-                other.dispose()
-        return real(one, *args, **kw)
-    monkeypatch.setattr(os, "unlink", unlinking)
-    assert removal.destroy(url, "alpha-organisation", True, said(), keys=keys, console_stopped=True) == removal.DONE
-    assert locked == [True] and not os.path.exists(path)
-
-
 # --- H-3 (S-3): the row first; a code, a withdrawal and the page's writes judged by the row ---------------------------------
 
 def test_detach_writes_the_row_first_so_an_entry_made_before_it_is_left_and_none_after_is_bound(url, keys,

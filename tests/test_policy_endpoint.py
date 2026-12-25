@@ -492,6 +492,8 @@ def silent_peer(trickle=False):
                 stop.taken += 1
             except OSError:
                 continue
+            if not trickle:
+                fx.let_go_at_its_end(conn)   # ADR-0028 C-3
             if trickle:
                 for ch in itertools.chain(b"HTTP/1.1 200 ", itertools.repeat(ord("O"))):
                     if stop.is_set():

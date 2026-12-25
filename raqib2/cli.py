@@ -564,6 +564,13 @@ def origin_of(text):
     return parts.scheme + "://" + parts.netloc.lower()
 
 
+def _left_said(command, left):
+    """ADR-0028 C-4: what was begun before at an address other than the one given now, said as left as it is."""
+    for place in left:
+        print("raqib2 %s: what was begun before at %s is left as it is: that address is not the one given now, "
+              "and nothing there was read or removed. It is made at the address given now" % (command, place))
+
+
 def server_init(args):
     modules = _server_modules("server init")
     if modules is None:
@@ -571,6 +578,11 @@ def server_init(args):
     store, web = modules
     args.db = db_of(args, "server init")
     if args.db is None:
+        return 2
+    try:   # ADR-0028 C-5: a link at the directory's place is refused before anything is read through it
+        store.link_refused(args.db)
+    except store.StoreError as exc:
+        print("raqib2 server init: refused: %s; nothing was made" % exc, file=sys.stderr)
         return 2
     if args.unless_made:
         try:
@@ -606,9 +618,13 @@ def server_init(args):
         args.stores_file is not None) else {}
     if places is None:
         return 2
-    try:   # ADR-0028 B-4: marked as being made until all of it is, below; what a run before left is removed
-        s = store.make(args.db, made=_made_by(places) if places else None, whole=False)
+    left = []   # ADR-0028 C-4: the older addresses at which what was begun is left as it is
+    try:   # B-4: marked as being made until all of it is, below; what a run before left is removed
+        s = store.make(args.db, made=_made_by(places) if places else None, whole=False,
+                       address=places.get(args.suffix or store.suffix_of(args.organisation)), left=left)
+        _left_said("server init", left)
     except store.StoreError as exc:
+        _left_said("server init", left)
         print("raqib2 server init: refused: %s" % exc, file=sys.stderr)
         return 2
     code, second = secrets.token_urlsafe(CODE_BYTES), secrets.token_urlsafe(CODE_BYTES)
@@ -628,8 +644,9 @@ def server_init(args):
                     words.record_provider_time({"zone": store.ZONE_UTC, "week": store.WEEK_MONDAY}, zone, week)))
         store.made_whole(s)
     except store.StoreError as exc:
-        print("raqib2 server init: refused: %s (nothing of it can be used, and its mark says so: run again, "
-              "this command removes what it made and begins again)" % exc, file=sys.stderr)
+        print("raqib2 server init: refused: %s (nothing of it can be used, and its mark says so: run again in "
+              "%d seconds or later, this command begins again; what it made is removed then - on a database "
+              "server only at the address given it then)" % (exc, store.MAKING_SECONDS), file=sys.stderr)
         return 2
     finally:
         s.close()
@@ -765,7 +782,15 @@ def _own_command(s, store, web, args, command, at):
     return 0
 
 
+def modes_judged():
+    """ADR-0028 C-1: web.modes_judged, asked before the server's dependencies are looked for."""
+    return os.name != "nt"
+
+
 def server_run(args):
+    if not modes_judged():   # C-1: the first line of all, whatever follows
+        from raqib2.server import words
+        print("raqib2 server run: %s" % words.NOT_MADE_FOR_THIS_SYSTEM, file=sys.stderr, flush=True)
     try:
         address, port = listen_of(args.listen)
         origin = origin_of(args.origin) if args.origin is not None else None
@@ -1123,14 +1148,16 @@ def server_customer_add(args):
         print("%s: refused: %s" % (me, exc), file=sys.stderr)
         return 2
     try:
-        code, ids, at = secrets.token_urlsafe(CODE_BYTES), [], web.now()
+        code, ids, left, at = secrets.token_urlsafe(CODE_BYTES), [], [], web.now()
         try:
             suffix = s.customer_add(store.new_tenant_id(), args.organisation, args.suffix, at,
-                                    store.digest_of(code), web.Console.code_ends(at), ids=ids)
+                                    store.digest_of(code), web.Console.code_ends(at), ids=ids, left=left)
             (tenant,) = ids   # ADR-0028 B-4: one that was finished keeps the id it was given
         except store.StoreError as exc:
+            _left_said("server customer-add", left)   # C-4: said where the making at the new address failed too
             print("%s: refused: %s" % (me, exc), file=sys.stderr)
             return 2
+        _left_said("server customer-add", left)
         line = (words.SERVER_COMMAND, words.record_server_command(words.record_customer_made(words.SERVER_COMMAND)))
         try:
             s.record_add(tenant, line[0], line[1], at)

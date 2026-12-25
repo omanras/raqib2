@@ -106,9 +106,12 @@ def test_every_road_that_gives_or_keeps_a_customer_s_store_does_it_inside_the_co
         f = store.new_tenant_id()
         s.customer_add(f, "Foxtrot organisation", None, AT, store.digest_of("code-f"), ENDS)   # the adding keeps it
         s._directory.customer_state(e, store.BEING_MADE)
+        # ADR-0028 C-4: given the address its row kept; C-6: three minutes after it was begun
+        where = fx.store_url(s, e) if store.kind(url) != "sqlite" else None
         dropped(s, e)
-        assert s.customer_add(store.new_tenant_id(), "Echo organisation", None, AT, store.digest_of("code-e"),
-                              ENDS) == "echo-organisation"   # over a making that did not end: finished, kept
+        assert s.customer_add(store.new_tenant_id(), "Echo organisation", None, AT.replace("T10:00", "T10:03"),
+                              store.digest_of("code-e"), ENDS, where=where) == "echo-organisation"
+        assert s.tenant_named("Echo organisation") == e   # over a making that did not end: finished, kept
         dropped(s, f)
         made = s.first_run_take(store.digest_of("code-f"), "fox-admin", fx.KDF, fx.SALT, fx.SECRET, AT,
                                 ("fox-admin", words.RECORD_FIRST_RUN), tenant=f)

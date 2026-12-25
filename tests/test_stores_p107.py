@@ -237,40 +237,7 @@ def test_the_whole_bound_is_read_before_every_begin_and_a_customer_not_begun_is_
     assert "t3" not in begun and "t4" not in begun
 
 
-# --- M-8: a failure after the unlink ends FAILED in words --------------------------------------------------------------
-
-def test_a_failure_of_the_database_library_at_the_lock_s_close_after_the_unlink_ends_failed_naming_store_gone(
-        tmp_path, keys, monkeypatch):
-    """M-8 (S-6): the database library fails as the store's lock is closed, after its file was unlinked - the run ends
-    FAILED in the product's words, which name --store-gone, never in a trace."""
-    url = fx.sqlite_url(tmp_path)
-    with store.open(url) as s:
-        a = tenant_of(s, "Alpha organisation")
-        path = store._url(fx.store_url(s, a)).database
-    detached(url, keys)
-    real, takes = store.store_locked, []
-
-    def locked(where_, tenant):
-        held = real(where_, tenant)
-        takes.append(tenant)
-        if len(takes) == 2:   # the removal's take
-            connection = held._connection
-
-            class Failing:
-                def close(self):
-                    connection.close()
-                    raise store.SQLAlchemyError("the library failed")
-            held._connection = Failing()
-        return held
-    monkeypatch.setattr(store, "store_locked", locked)
-    got = said()
-    end = removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True)
-    monkeypatch.undo()
-    assert end == removal.FAILED and not os.path.exists(path), text(got)
-    assert "FAILED" in got.lines[-1] and "run it again with --store-gone" in got.lines[-1]
-    with store.open_acts(url) as s:
-        assert s._directory.customer_row(a)["state"] == store.DETACHED
-
+# M-8 (a failure after the unlink ends FAILED in words) is in tests/test_stores_posix.py: ADR-0028 C-2.
 
 # --- M-9: the journal names no customer --------------------------------------------------------------------------------
 

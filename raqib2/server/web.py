@@ -565,6 +565,13 @@ def key_id_of(key):
     return hashlib.sha256(key).hexdigest()[:store.KEY_ID]
 
 
+def modes_judged():
+    """ADR-0028 C-1: whether this system's files have the modes and the owners the console judges its own by.
+    Where they have not, the console serves (for a test and a developer) and says first that it judges
+    none."""
+    return os.name != "nt"
+
+
 def keys_problem(folder, state=None, stores=None):
     """A-9: the installation's key folder judged at the console's start - a folder, the service's user's own, open to
     no other (0700), and neither inside the state nor inside a stores' folder (a customer's partition). The problem in
@@ -3684,6 +3691,10 @@ class Console:
                                                          store.digest_of(code), self.code_ends(at), ids=ids)
                     except store.NeedsDatabase:   # ADR-0023 (ruled, B): made beforehand at the machine
                         message = words.CUSTOMER_AT_THE_MACHINE
+                    except store.AtItsPlace:   # ADR-0028 C-7: what was refused, never "held already"
+                        message = words.CUSTOMER_AT_ITS_PLACE
+                    except store.BeingMade:   # C-6
+                        message = words.CUSTOMER_BEING_MADE
                     except store.StoreError as exc:
                         message = not_known(exc, words.CUSTOMER_HELD)
                     else:
@@ -5712,6 +5723,8 @@ def serve(application, host, port, cert=None, key=None, origin=None, sock=None, 
         raise ValueError("the console listens beyond loopback only under a certificate of its own, and behind an "
                          "origin on loopback alone")
     console_log()
+    if not modes_judged():   # ADR-0028 C-1
+        LOG.warning(words.NOT_MADE_FOR_THIS_SYSTEM)
     console = getattr(application, "console", None)
     if cert is not None and serving is None:
         serving = installation.Serving(installation.context(cert, key))

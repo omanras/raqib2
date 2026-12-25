@@ -550,8 +550,9 @@ def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(pa
     assert first[:3] == ["PATH=/usr/sbin:/usr/bin:/sbin:/bin", "export PATH", "umask 022"]   # A-1: its first acts
     assert first[4] == "cd /" and text.rstrip().endswith('main "$@"; exit "$?"')
     # ADR-0028 decision 6: install-server.sh says the one command that starts the service, in one sentence, word
-    # for word, in three places: words said to a person, taken out here; every other systemctl is held as before
-    told = 3 if path.endswith("install-server.sh") else 0
+    # for word, in three places, and (C-7) in a fourth, where it could not be stopped: words said to a person,
+    # taken out here; every other systemctl is held as before
+    told = 4 if path.endswith("install-server.sh") else 0
     assert text.count("systemctl start") == text.count(STARTS_IT + '"') == told
     for line in text.replace(STARTS_IT + '"', '"').replace("\\\n", " ").splitlines():
         code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
@@ -1966,7 +1967,8 @@ def test_a_wait_that_ends_with_the_unit_still_stopping_and_a_stop_that_fails_ref
     ended, said, asked = before_the_move("3", [("activating", 3)], stop=1)
     assert ended == 2 and said == [] and asked[:2] == [ASKED, STOPS] and len(asked) == 3
     assert asked[2] == ("raqib2 install-server: refused: raqib2-server.service was starting and could not be "
-                        "stopped (systemd's words are above); whether it runs now is not known: %s" % KEPT)
+                        "stopped (systemd's words are above); whether it runs now is not known: %s. Where it "
+                        "does not run, %s" % (KEPT, STARTS_IT))   # C-7: and what starts it
     with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
         text = handle.read()
     read = text.index('[ -z "$no_systemd" ]; then unit_stilled; fi')

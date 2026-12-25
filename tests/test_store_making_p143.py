@@ -28,6 +28,13 @@ def url(request, tmp_path):
     yield from fx.database(request.param, tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def left_long_ago(monkeypatch):
+    """ADR-0028 C-6: each run again here comes past the two minutes in which the one before may still be
+    running (what comes sooner is refused: tests/test_store_making_p144.py)."""
+    monkeypatch.setattr(store, "MAKING_SECONDS", 0)
+
+
 def own_file(url_, tenant):
     """The SQLite file of a customer's store, and its place as the directory keeps it."""
     folder = store.stores_folder(store._url(url_).database)

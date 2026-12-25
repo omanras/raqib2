@@ -735,6 +735,12 @@ CUSTOMER_NOT_SERVED = ("That customer's store is not served now: nothing was don
                        "once its store is (raqib2 server upgrade-store, or its file or database back).")
 ENTER_NOT_WRITTEN = ("The entry's line could not be written in the customer's own record, so it was not entered "
                      "(ADR-0023 decision 5); nothing else was changed.")
+# ADR-0028 C-7: an adding refused at the place of its store, and C-6: one met by another still young
+CUSTOMER_AT_ITS_PLACE = ("Refused: at the place of this customer's store lies something no adding of the "
+                         "console's marked, or that cannot be read. It was not touched, and no customer was "
+                         "added. raqib2 server customer-add, run at the machine under the same name, names it.")
+CUSTOMER_BEING_MADE = ("Refused: an adding of a customer of that name was begun less than two minutes ago and "
+                       "may still be running. Nothing was changed: ask again in two minutes.")
 CUSTOMER_AT_THE_MACHINE = ("On a database server each customer's database is made beforehand at the machine and the "
                            "customer added there: raqib2 server customer-add --stores-file FILE (ADR-0023, ruled B). "
                            "Nothing was made.")
@@ -1403,6 +1409,10 @@ LOG_JUDGING_HELD = ("the installation's judging folder is held by another consol
                     "on one state is not supported (ADR-0023 N-8)")
 LOG_JUDGING_UNLOCKED = ("the installation's judging folder cannot be held by a lock on this system: nothing in it was "
                         "removed at the console's start (ADR-0023 N-8)")
+# ADR-0028 C-1: said first by `raqib2 server run`, and in its log, on a system whose files have no such modes
+NOT_MADE_FOR_THIS_SYSTEM = ("the console is not made for this system: it is built for Linux alone (ADR-0028 "
+                            "C-1). The key folder and its keys, the stores' files, and whose they are, are NOT "
+                            "judged here: who else on this machine can read or change them is not known to it")
 LOG_JUDGING_NOT_HELD = ("the installation's judging folder is not held by this console's lock at a judging - %s: the "
                         "judging goes on in it, and this is said once while the console runs (ADR-0023 O-1)")
 JUDGING_NOT_HELD = {"held": "another console holds it", "unlocked": "the system gives no such lock",

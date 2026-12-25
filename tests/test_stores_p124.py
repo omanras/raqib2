@@ -4,14 +4,15 @@ to see it, never that nothing else was changed (D-3), on SQLite and on each data
 look at the store's path that fails otherwise than "not there" is a refusal of the run in words, its closing line
 written where its begun line was, never a traceback (R-1), on SQLite alone: on a database server no path is looked at.
 The look's failure is a true one - a part of the path that is no folder; a folder no longer entered is NOT measured (the
-tests may run as root, whom no folder refuses)."""
+tests may run as root, whom no folder refuses). R-1's two tests are in tests/test_stores_posix.py: a path
+under a file is "not a directory" on a POSIX system alone (ADR-0028 C-2)."""
 
 import os
 
 import pytest
 
 import server_fixtures as fx
-from raqib2.server import removal, store, web
+from raqib2.server import removal, store
 from test_accounts_p123 import commit_lost
 from test_stores_p102 import tenant_of
 from test_stores_p103 import AT, keys, own_record, said  # noqa: F401
@@ -106,91 +107,6 @@ def test_a_leaving_at_a_detach_not_answered_is_said_as_not_known(url, monkeypatc
     for line in (own[-1], whole[-1], out.lines[-1]):
         assert "its row detached; 0 operators entered in it left" in line, line
         assert "it is not known whether one more left" in line and "any other still entered" in line, line
-
-
-# --- R-1: a look that fails otherwise than "not there" ----------------------------------------------------------------
-
-MOMENTS = {   # just after this call of the run a part of the store's path is made no folder
-    "before what it holds is read": (store, "sessions_on", removal.REFUSED),
-    "before its lock is first tried": (store, "customer_holds", removal.REFUSED),
-    "before its begun line": (removal, "who_at_machine", removal.FAILED),
-    "before its accounts' names are read": (removal, "_counting", removal.FAILED),
-    "before its removal": (store.Stores, "customer", removal.FAILED)}
-
-
-@pytest.mark.parametrize("moment", sorted(MOMENTS))
-def test_a_look_at_the_store_s_path_that_fails_is_said_in_words_and_the_run_is_closed(tmp_path, keys,  # noqa: F811
-                                                                                      monkeypatch, moment):
-    """R-1 (S-5): the customer's folder made a file under the run - the system's own word of the path is then neither a
-    file nor "not there": the run ends in words, removes nothing, and its closing line stands wherever its begun line
-    does; with the folder put back a run again ends done."""
-    where = fx.sqlite_url(tmp_path)
-    with store.open(where) as s:
-        a = tenant_of(s, "Alpha organisation")
-        own = fx.store_url(s, a)
-    assert web.factor_key_make(os.path.join(keys, web.COUNTS_KEY))   # the counts' key: the names are looked for
-    assert removal.detach(where, "alpha-organisation", said(), keys=keys) == removal.DONE
-    folder = os.path.dirname(store._url(own).database)
-    place, name, ends = MOMENTS[moment]
-    real, done = getattr(place, name), []
-
-    def then(*args, **kwargs):
-        got = real(*args, **kwargs)
-        if not done:
-            os.rename(folder, folder + ".aside")
-            with open(folder, "wb"):
-                done.append(True)
-        return got
-    out = said()
-    with monkeypatch.context() as m:
-        m.setattr(place, name, then)
-        ended = removal.destroy(where, "alpha-organisation", True, out, keys=keys, console_stopped=True)
-    assert done and ended == ends, out.lines
-    assert any("could not be looked at (NotADirectoryError)" in line for line in out.lines), out.lines
-    assert os.path.isfile(os.path.join(folder + ".aside", store.STORE_FILE))   # nothing of it removed
-    with store.open_acts(where) as s:
-        acts = [r["what"] for r in s.installation_record(limit=store.BATCH_MOST) if ": destroy " in r["what"]]
-        assert s._directory.customer_row(a)["state"] == store.DETACHED
-    if ends == removal.FAILED:
-        assert len(acts) == 2 and "destroy begun" in acts[0] and "destroy failed: at its store" in acts[1], acts
-        assert "removed by this run: nothing" in acts[1]
-    else:
-        assert acts == [] and "nothing was changed" in out.lines[-1]
-    os.unlink(folder)
-    os.rename(folder + ".aside", folder)
-    out = said()
-    assert removal.destroy(where, "alpha-organisation", True, out, keys=keys, console_stopped=True) == removal.DONE, (
-        out.lines)
-    assert not os.path.lexists(folder)
-
-
-def test_a_look_that_fails_under_store_gone_is_never_read_as_nothing_there(tmp_path, keys, monkeypatch):  # noqa: F811
-    """R-1 under --store-gone: at the act, a path that could not be looked at is not a store that is gone: the run fails
-    before its row, in words, and its row is not written destroyed."""
-    where = fx.sqlite_url(tmp_path)
-    with store.open(where) as s:
-        a = tenant_of(s, "Alpha organisation")
-        path = store._url(fx.store_url(s, a)).database
-    assert removal.detach(where, "alpha-organisation", said(), keys=keys) == removal.DONE
-    os.unlink(path)
-    folder, real, done = os.path.dirname(path), store.Stores.customer, []
-
-    def then(*args, **kwargs):
-        got = real(*args, **kwargs)
-        if not done:
-            os.rename(folder, folder + ".aside")
-            with open(folder, "wb"):
-                done.append(True)
-        return got
-    out = said()
-    with monkeypatch.context() as m:
-        m.setattr(store.Stores, "customer", then)
-        assert removal.destroy(where, "alpha-organisation", True, out, keys=keys, console_stopped=True,
-                               store_gone=True) == removal.FAILED
-    assert done and "could not be looked at (NotADirectoryError)" in out.lines[-1], out.lines
-    with store.open_acts(where) as s:
-        assert s._directory.customer_row(a)["state"] == store.DETACHED
-        assert "destroy failed: at its store" in s.installation_record(limit=store.BATCH_MOST)[-1]["what"]
 
 
 def test_readme_says_the_looks_of_a_destroy_once():

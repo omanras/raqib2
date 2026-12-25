@@ -295,32 +295,3 @@ def test_a_two_factor_account_is_still_asked_its_factor_while_its_key_is_in_trou
         got = fx.signed_in(c, "alpha-admin@alpha-organisation", PASSWORD)
         assert got.status_code == 303 and got.headers["location"] == "/sign-in/code"   # never let in without it
         assert c.get("/fleet").headers["location"] in ("/sign-in", "/second-factor", "/sign-in/code")
-
-
-def test_a_store_really_stopped_under_an_engine_kept_open_is_busy_then_not_served_unreachable(url, tmp_path):
-    """D-6: on PostgreSQL the test's own customer database is closed to connections and its sessions ended, by its
-    name alone (never the server, never another database); on SQLite its file is made one that cannot be opened (D-4).
-    The calls are busy, and two passes make it not served: unreachable, with its finding."""
-    with store.open(url) as s:
-        f = [fx.fill(s, tmp_path, w, minute=i) for i, w in enumerate(("alpha", "beta"))]
-    a = f[0]["tenant"]
-    s = store.open(url)
-    try:
-        timer = api.Timer(s, web.app(s).console)
-        own_url = fx.store_url(s, a)
-        assert fx.store_of(s, a) is fx.store_of(s, a)   # its engine kept open
-        stopped = fx.stopped(own_url, url)
-        fx.store_of(s, a)._engine.dispose()   # its idle connections ended with it (on SQLite, the pool's own); kept open
-        try:
-            with pytest.raises(store.Busy):
-                s.endpoints(a)
-            for _ in range(store.UNREACHABLE_PASSES):
-                timer.tick()
-            assert s.not_served() == {a: "unreachable"}
-            assert {(x["tenant"], x["kind"], x["why"]) for x in s.installation_findings()} == {
-                (a, store.NOT_SERVED_KIND, "unreachable"), (a, store.PASS_KIND, "fault")}   # C-2: its pass failed
-        finally:
-            stopped()
-        assert s.endpoints(f[1]["tenant"])
-    finally:
-        s.close()

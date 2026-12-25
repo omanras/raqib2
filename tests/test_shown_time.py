@@ -109,6 +109,7 @@ def test_two_instants_an_hour_apart_on_the_day_the_clocks_go_back_never_show_as_
     assert one == "2026-10-25 02:30:00 +02:00" and two == "2026-10-25 02:30:00 +01:00" and one != two
 
 
+@needs.zones
 def test_the_shown_form_holds_the_kept_form_beside_it_and_what_is_not_a_kept_time_is_shown_as_today():
     kept = "2026-11-28T10:00:00.000Z"
     assert str(web.time_markup(kept)) == '<time datetime="%s">2026-11-28 10:00:00 +00:00</time>' % kept   # no page

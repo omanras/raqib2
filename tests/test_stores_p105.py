@@ -256,8 +256,10 @@ def test_the_roads_not_exercised_before_each_take_the_store_inside_this_thread_s
         held.close()
         s._directory.customer_state(e, store.BEING_MADE)
         os.unlink(store._url(where).database)   # its making did not end: its store not whole
-        road(lambda: s.customer_add(store.new_tenant_id(), "Echo organisation", None, AT, store.digest_of("code-e"),
-                                    ENDS))   # _made_removed, then the adding
+        later = AT.replace("T10:00", "T10:03")   # ADR-0028 C-6: past the two minutes it may still be running in
+        assert later != AT
+        road(lambda: s.customer_add(store.new_tenant_id(), "Echo organisation", None, later,
+                                    store.digest_of("code-e"), ENDS))   # _made_removed, then the adding
         assert ("dropped", True) in seen
     target = fx.sqlite_url(tmp_path, "copy.db")
     seen.clear()
@@ -456,36 +458,6 @@ def test_under_store_gone_a_side_file_that_cannot_be_removed_fails_the_run_befor
     assert "run it again with --store-gone" in got.lines[-1]
     with store.open_acts(url) as s:
         assert s._directory.customer_row(a)["state"] == store.DETACHED
-
-
-def test_the_main_file_is_known_as_removed_at_its_unlink_whatever_fails_after_it(tmp_path, keys, monkeypatch):
-    """K-4 (S-6): the lock's close fails after the store's file was unlinked - the run still says to run it again with
-    --store-gone, never without it."""
-    url = fx.sqlite_url(tmp_path)
-    with store.open(url) as s:
-        a = tenant_of(s, "Alpha organisation")
-        where = fx.store_url(s, a)
-    detached(url, keys)
-    real, takes = store.store_locked, []
-
-    def locked(where_, tenant):
-        held = real(where_, tenant)
-        takes.append(tenant)
-        if len(takes) == 2:   # the removal's take: its close fails after the unlink
-            real_close = held.close
-
-            def failing():
-                real_close()
-                raise store.StoreError("the lock's close failed")
-            held.close = failing
-        return held
-    monkeypatch.setattr(store, "store_locked", locked)
-    got = said()
-    assert removal.destroy(url, "alpha-organisation", True, got, keys=keys, console_stopped=True) == removal.FAILED
-    monkeypatch.undo()
-    assert not os.path.exists(store._url(where).database)
-    assert "removed by this run: its store's file" in got.lines[-1]
-    assert "run it again with --store-gone" in got.lines[-1]
 
 
 # --- K-8 q-1: the bound on the whole page and on the provider's report ------------------------------------------------

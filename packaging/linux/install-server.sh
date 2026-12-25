@@ -145,7 +145,8 @@ unit_stilled() {
                 if [ "$unit_state" = activating ]; then unit_was=starting; fi
                 system systemctl stop raqib2-server.service \
                     || refuse "raqib2-server.service was $unit_was and could not be stopped (systemd's words" \
-                        "are above); whether it runs now is not known: $unit_kept"
+                        "are above); whether it runs now is not known: $unit_kept. Where it does not run," \
+                        "this starts it, as root: systemctl start raqib2-server.service"
                 stopped=1
                 say "raqib2-server.service was $unit_was and is stopped for the store's move: no console" \
                     "holds the store while it moves"

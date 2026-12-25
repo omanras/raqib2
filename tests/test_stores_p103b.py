@@ -468,37 +468,6 @@ def test_stores_check_says_a_destroyed_customer_s_left_folder_and_a_failure_to_r
 
 # --- F-8: the export is a record, never served ------------------------------------------------------------------------
 
-def test_the_export_carries_no_verifier_credential_or_token_digest_and_is_never_served(url, tmp_path, out, keys):
-    with store.open(url) as s:
-        filled = fx.fill(s, tmp_path, "alpha")
-        a = filled["tenant"]
-        admin(s, a, "alpha-admin")
-        mark = s.tenant(a)["suffix"]
-        held = s.account(a, "alpha-admin")
-        token, _id = __import__("test_reading").made_token(s, a)
-    to = out / "e.db"
-    got = said()
-    assert removal.export(url, mark, "sqlite:///" + str(to), got, keys=keys) == removal.DONE
-    manifest = removal.manifest_of(str(to))
-    assert oct(os.stat(str(to) + removal.MANIFEST_END).st_mode & 0o777) == "0o600"
-    assert manifest["mark"] == store.EXPORT_MARK
-    assert manifest["not_carried"]["verifiers"]["count"] == 1 and manifest["not_carried"]["tokens"]["count"] == 1
-    assert manifest["not_carried"]["credentials"]["count"] == 1 and manifest["not_carried"]["read_tokens"]["count"] == 1
-    bytes_ = to.read_bytes()
-    for secret in (held["digest"], filled["token"], store.digest_of("alpha secret")):
-        assert secret.encode("ascii") not in bytes_
-    with pytest.raises(store.Marked):   # never opened as a store to serve
-        store._customer_open("sqlite:///" + str(to), a)
-    copied = store._customer_open("sqlite:///" + str(to), a, marks=(store.EXPORT_MARK,))
-    try:
-        assert copied.account(a, "alpha-admin")["digest"] == "" and copied.copy_rows(a, "read_tokens")[0]["ended"] is not None
-        assert copied.copy_count(a, "tokens") == 0
-    finally:
-        copied.close()
-    manifest_digest = __import__("hashlib").sha256((to.parent / (to.name + removal.MANIFEST_END)).read_bytes()).hexdigest()
-    assert any(manifest_digest in line for line in got.lines)   # its own SHA-256 said on the terminal
-
-
 def test_the_export_carries_sealed_fields_sealed_and_no_key_s_bytes(url, keys, out):
     factor = Fernet.generate_key()
     with store.open(url) as s:

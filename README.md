@@ -20,6 +20,12 @@ Python is one with the `server` and `test` extras of pyproject.toml installed:
     PYTHON=python tools/build.sh --windows (--fetch | --package DIR)   # the Windows endpoint's bundle (ADR-0010)
     PYTHON=python tools/build.sh --windows-bundle dist/raqib2-VERSION-windows-agent-x64.zip   # carried (F-3)
 
+The systems. The agent runs on Linux and Windows. The console is made for Linux alone: its bundle is built for
+no other system. Run from a checkout on a system whose files have no such modes (Windows), `raqib2 server run`
+says so in its first line, on the terminal and in its log: there it judges neither the mode nor the owner of its
+key folder, of the keys in it or of the stores' files, so that who else on that machine can read them is not
+known to it. It is not refused: the tests and a developer run it (ADR-0028 C-1).
+
 On Windows, from the bundle unpacked, in a shell opened as an administrator (ADR-0010 C-4; its README says each
 step): `install.cmd --server URL --token-file FILE [--ca FILE | --system-store]` or `install.cmd --later`, and
 `uninstall.cmd [--purge]`. Or from the console (ADR-0010 Amendment F): "Add a machine", Windows, gives a script
@@ -923,17 +929,29 @@ hold another's back; a line written twice (a death between its writing and its t
 too little. Adding a customer writes its directory row `being made` first, then its store marked, then takes the
 mark off and the row serving (A-7): a row `being made` at a start is finished where its store is whole, else a
 finding of the installation; `customer-add` run again for it finishes it - under the id it had, opened by the
-code of the run that finished it - or removes what that act marked and begins again. The mark is the first
-thing written in the store (ADR-0028 B-4), so that an adding the database failed at any statement ends when it
-is run again: tested at each, on SQLite and PostgreSQL (before P14.3 most of them left, on SQLite, a file
-every next run refused). So is `server init`, whole: its directory is marked "being made" from its first
-statement to its last, no opening takes it, `upgrade-store --check` says that no store is there yet, and init
-run again removes what its mark names - the one customer's store it had made, then the directory - and begins
-again. On SQLite a file of no byte at a place such an act, or the split, makes is one not yet made; a link, a
-file that holds a byte and no such mark, or one an older number's failed adding left is not touched: refused,
-in words that name the file, until a person takes it away. NOT measured: a process truly killed in the middle
-of a write, two such commands run at once on one database, and the databases not tested. A session is bound to
-a customer only while it is bound to none (A-8). A customer's database
+code of the run that finished it - or removes what that act marked and begins again. The mark is the first thing
+written in the store (ADR-0028 B-4), so that an adding the database failed at any statement ends when it is run
+again: tested at each, on SQLite and PostgreSQL (before P14.3 most of them left, on SQLite, a file every next
+run refused). So is `server init`, whole: its directory is marked "being made" from its first statement to its
+last, no opening takes it, `upgrade-store --check` says that no store is there yet, and init run again removes
+what its mark names - the one customer's store it had made, then the directory - and begins again. On SQLite a
+file of no byte at a place such an act, or the split, makes is one not yet made; a link, a file that holds a
+byte and no such mark, or one an older number's failed adding left is not touched: refused, in words that name
+the file, until a person takes it away. A link at the place of the installation's own directory is refused by
+`server init` before anything is read through it, with `--unless-made` too (C-5). On a database server a making
+run again goes to the address given now (C-4). Where that is the address the one before was given, what was
+begun there is removed by its mark, or finished. Where it is another, nothing at the older address is read or
+removed, whatever is there: the command says that what was begun there is left as it is, naming it, and makes
+the store at the address given now. An address that cannot be reached, or whose database is not empty, is
+refused and named; the line of the stores' file is corrected, and the command run again. A mark is written with
+when it was begun, by the database's own clock (C-6). A run that meets one less than two minutes old removes
+nothing: it says how long ago the making was begun, that it may still be running, and in how many seconds to run
+again - so after a making that failed, too. What can still happen where two run at once on one database: a
+making that takes longer than two minutes is taken as left by another run after that, which removes what it
+made; the first is then refused at its end where it finds another's mark, or its row gone, and shows no code.
+NOT measured: two such commands truly at the same moment, a process truly killed in the middle of a write, and
+the databases not tested. A session is bound to a customer only while it is bound to none (A-8). A customer's
+database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. A customer's database on a database server is made at the machine by its
 administrator: made empty, from a template that puts nothing in the default schema (`TEMPLATE template0` is one

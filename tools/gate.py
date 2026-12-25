@@ -80,10 +80,13 @@ ENGINE_NOT_CHECKED = (
 UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
 # ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; ADR-0001 D-6: so are
 # the server's tests of a fact of POSIX (a file's mode, the lock of the console's judging folder and that
-# folder's mode), the service's of its road (a socket of a path) and the agent's judging of its files by their
-# POSIX owner and modes. Elsewhere the gate says so in a line of its own (tests/conftest.py reads LINUX_ALONE).
+# folder's mode; ADR-0028 C-2: the customers' stores', of a mode, an owner, a file removed while it is held open
+# and its lock, a path under a file), the service's of its road (a socket of a path) and the agent's judging of
+# its files by their POSIX owner and modes. Elsewhere the gate says so in a line of its own (tests/conftest.py
+# reads LINUX_ALONE).
 LINUX_ALONE = ("tests/test_service.py", "tests/test_install_linux.py", "tests/test_bundle.py",
-               "tests/test_server_posix.py", "tests/test_agent_posix.py", "tests/test_installation.py")
+               "tests/test_server_posix.py", "tests/test_stores_posix.py", "tests/test_agent_posix.py",
+               "tests/test_installation.py")
 
 
 def linux_alone_line(system=None):
@@ -93,9 +96,10 @@ def linux_alone_line(system=None):
         return None
     return ("not seen: the tests that need a POSIX shell and its signals, or a socket of a path (the "
             "service's road to the person), the server's tests of a fact of POSIX (a file's mode, the lock of "
-            "the console's judging folder and that folder's mode) and the agent's judging of its files by "
-            "their POSIX owner and modes (%s) - collected on Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run "
-            "on %s"
+            "the console's judging folder and that folder's mode; of the key folder and the customers' stores, "
+            "a mode and an owner judged, a file removed while it is held open and its lock, a path under a "
+            "file) and the agent's judging of its files by their POSIX owner and modes (%s) - collected on "
+            "Linux alone (ADR-0005 A-9, ADR-0001 D-6, ADR-0028 C-2), not run on %s"
             % (", ".join(LINUX_ALONE), system))
 
 # ADR-0014 I-1: a test of this repository that can only run as root (the engine's watch of a protected place holds
