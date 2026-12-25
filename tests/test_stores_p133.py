@@ -10,6 +10,7 @@ import os
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib import event
 from raqib2 import cli
@@ -135,6 +136,7 @@ def test_each_refusal_of_the_command_is_in_words_and_prints_no_line(
     return refused(capsys, run("--db", url, "--last", last), "from 1 to %d" % store.BATCH_MOST)
 
 
+@needs.owners
 def test_the_command_is_refused_to_whoever_does_not_hold_the_directory(url, keys, capsys, monkeypatch):  # noqa: F811
     """F-4: by the judgement of the acts at the machine: on SQLite the directory's file's owner; on a database server
     the owner of the installation's key folder, which is asked for."""

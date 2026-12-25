@@ -4,16 +4,16 @@
 read (decision 3); every kept time a template prints through one filter, walked (decision 4); the zone said once on
 each page (decision 5); a typed time with its own offset (decision 6); the clocks' change (decision 7); and what
 leaves, the same bytes under two zones (decisions 1, 8, 9). On SQLite and on each database RAQIB2_TEST_DATABASES
-names; none skips."""
+names; none skips but where the machine holds no zones (tests/needs.py)."""
 
 import datetime
 import html
 import os
 import re
-import zoneinfo
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib2.server import case, output, store, web, words
 from test_forms import FINDINGS, PLAIN, ROWS
@@ -24,7 +24,7 @@ from test_server_web import add_account, client, clock, escaped, fast_digests, f
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "raqib2", "server", "templates")
 UTC = datetime.timezone.utc
-MUSCAT, BERLIN, HONOLULU = (zoneinfo.ZoneInfo(z) for z in ("Asia/Muscat", "Europe/Berlin", "Pacific/Honolulu"))
+MUSCAT, BERLIN, HONOLULU = (needs.zone(z) for z in ("Asia/Muscat", "Europe/Berlin", "Pacific/Honolulu"))
 KEPT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?Z")
 TIMED = re.compile(r'<time datetime="([^"]*)">([^<]*)</time>')
 TAG = re.compile(r"<[^>]*>")
@@ -90,10 +90,11 @@ def zone_set(s, tenant, zone, at=None):
 
 # --- decision 2: one way of showing; decision 7: the clocks' change ----------------------------------------------
 
+@needs.zones
 def test_one_function_shows_a_kept_time_in_a_zone_to_the_second_and_always_with_its_offset():
     assert web.time_shown("2026-11-28T10:00:00.000Z", MUSCAT) == "2026-11-28 14:00:00 +04:00"
     assert web.time_shown("2026-11-28T10:00:00.999Z", UTC) == "2026-11-28 10:00:00 +00:00"   # cut, never rounded
-    assert web.time_shown("2026-11-28T10:00:00.000Z", zoneinfo.ZoneInfo("America/St_Johns")) == (
+    assert web.time_shown("2026-11-28T10:00:00.000Z", needs.zone("America/St_Johns")) == (
         "2026-11-28 06:30:00 -03:30")
     assert web.time_shown("2026-11-28T22:30:00.000Z", MUSCAT) == "2026-11-29 02:30:00 +04:00"   # the zone's own day
     assert web.time_shown("2026-11-28T10:00:00Z", MUSCAT) == "2026-11-28 14:00:00 +04:00"   # a certificate's form
@@ -102,6 +103,7 @@ def test_one_function_shows_a_kept_time_in_a_zone_to_the_second_and_always_with_
         assert web.time_shown(wrong, MUSCAT) is None, wrong
 
 
+@needs.zones
 def test_two_instants_an_hour_apart_on_the_day_the_clocks_go_back_never_show_as_the_same_text():
     one, two = (web.time_shown(t, BERLIN) for t in ("2026-10-25T00:30:00.000Z", "2026-10-25T01:30:00.000Z"))
     assert one == "2026-10-25 02:30:00 +02:00" and two == "2026-10-25 02:30:00 +01:00" and one != two
@@ -179,6 +181,7 @@ def test_a_walk_of_the_templates_finds_no_kept_time_printed_but_through_the_one_
 
 # --- decisions 3, 5, 9: the zone of a request, said once, on every page ----------------------------------------------
 
+@needs.zones
 def test_each_page_shows_its_times_in_the_organisation_s_zone_and_a_zone_changed_in_settings_shows_next(
         url, tmp_path, clock):
     s, tenant, application, c = console(url, clock)
@@ -207,6 +210,7 @@ def test_each_page_shows_its_times_in_the_organisation_s_zone_and_a_zone_changed
         s.close()
 
 
+@needs.zones
 def test_two_organisations_of_two_zones_each_see_their_own(url, tmp_path, clock):
     s, alpha, application, c = console(url, clock)
     try:
@@ -229,6 +233,7 @@ def test_two_organisations_of_two_zones_each_see_their_own(url, tmp_path, clock)
         s.close()
 
 
+@needs.zones
 def test_the_provider_s_pages_are_in_its_own_time_and_an_operator_entered_sees_the_organisation_s(url, clock,
                                                                                                  capsys):
     p = provider_installation(url, clock, capsys)
@@ -255,6 +260,7 @@ def test_the_provider_s_pages_are_in_its_own_time_and_an_operator_entered_sees_t
         s.close()
 
 
+@needs.zones
 def test_a_page_with_no_seat_is_in_utc_and_holds_no_organisation_s_zone(url, clock):
     s, tenant, application, c = console(url, clock)
     try:
@@ -268,6 +274,7 @@ def test_a_page_with_no_seat_is_in_utc_and_holds_no_organisation_s_zone(url, clo
         s.close()
 
 
+@needs.zones
 def test_a_zone_not_known_here_or_not_read_shows_the_page_in_utc_and_says_so(url, tmp_path, clock, monkeypatch):
     s, tenant, application, c = console(url, clock)
     try:
@@ -293,6 +300,7 @@ def test_a_zone_not_known_here_or_not_read_shows_the_page_in_utc_and_says_so(url
         s.close()
 
 
+@needs.zones
 def test_on_the_day_the_clocks_go_back_a_page_shows_two_instants_an_hour_apart_apart(url, clock):
     s, tenant, application, c = console(url, clock)
     try:
@@ -324,6 +332,7 @@ def test_a_typed_time_is_read_as_utc_or_by_its_own_offset_and_one_with_neither_i
     assert web.time_param("2026-11-28T14:00:00+04:00") is None   # decision 1: the API's own reading, unchanged
 
 
+@needs.zones
 def test_a_span_typed_with_its_own_offset_names_its_instant_and_one_with_no_zone_is_refused(url, tmp_path, clock):
     s, tenant, application, c = console(url, clock)
     try:
@@ -362,6 +371,7 @@ def test_an_output_s_line_in_each_form_is_the_same_bytes_under_two_zones():
     assert made["UTC"] == made["Asia/Muscat"] and len(made["UTC"]) == 6 * (len(ROWS) + len(FINDINGS))
 
 
+@needs.zones
 def test_an_api_answer_a_case_s_export_and_the_record_s_digests_are_the_same_bytes_under_two_zones(url, tmp_path,
                                                                                                   clock):
     s, tenant, application, c = console(url, clock)

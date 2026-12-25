@@ -12,6 +12,7 @@ import pytest
 from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
+import needs
 import server_fixtures as fx
 from raqib2 import agent, cli
 from raqib2.server import api, apart, copy, store, web, words
@@ -247,6 +248,7 @@ def test_the_split_s_sealed_unopened_finding_counts_its_fields_by_kind(url, tmp_
 
 # --- 7. C-13's named tests; D-6: a database really stopped under an engine kept open ------------------------------
 
+@needs.owners
 def test_the_key_folder_of_another_owner_is_refused(tmp_path, capsys, monkeypatch):
     db = fx.sqlite_url(tmp_path, "raqib2.db")
     with store.open(db) as s:

@@ -10,6 +10,7 @@ import threading
 import pytest
 from raqib import event
 
+import needs
 import server_fixtures as fx
 from raqib2 import cli
 from raqib2.server import store
@@ -896,7 +897,13 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         for t in threads:
             t.join(120)
         assert got.count(tenant) == 1 and len(got) == 6
-        assert len(s.accounts(tenant)) == 1 and len(s.record(tenant)) == 1
+        assert len(s.accounts(tenant)) == 1
+        # ADR-0024 G-1: a taker that loses may find the account made and close the code before the winner takes it: that
+        # closing is a line of the customer's own record too (F-6), beside the one making's. Both are true
+        closing = (s.CODE_STOOD[0], s.CODE_STOOD[2])
+        lines = [(r["who"], r["what"]) for r in s.record(tenant)]
+        assert [what for who, what in lines if (who, what) != closing] == ["the first run"], lines
+        assert lines.count(closing) <= 1, lines
 
 
 def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_it(url):
@@ -1216,6 +1223,7 @@ MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_te
           "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
 MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
 MODULE |= {"directory_record"}   # ADR-0024 F-4: the installation's record, read at the machine
+MODULE |= {"told"}   # ADR-0028 decision 4: a failure's words with the database's own, for the terminal
 MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores", "directory_stores_marked", "move_directory",
            "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
            "split_leftover_dropped", "stores_folder",
@@ -1301,7 +1309,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert asked["state"] == store.COLLECT_WAITING and asked["place_from"] == 0 and asked["place_to"] == 1
         assert s.collection_part(first, a["endpoint"], "a9" * 16, 1, dict(PART, lines=[b"alpha collected line"]),
                                  fx.at(47), COLLECT_SAID) == {"ended": False}
-        s.tenant_time_set(first, "Asia/Muscat", 6, fx.at(46), (who, "alpha act time"))   # ADR-0018 decision 11
+        # ADR-0018 decision 11
+        s.tenant_time_set(first, needs.known("Asia/Muscat"), 6, fx.at(46), (who, "alpha act time"))
         s.silences(first, fx.at(47))   # ADR-0018 A-9: the first's absence, by a pass long after its last
         s.silences(first, fx.at(48, 20))
         s.record_add(first, "op@provider", "the provider read alpha", fx.at(46))   # ADR-0018 decision 6
@@ -1700,9 +1709,11 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("record_daily", lambda: s.record_daily(b, "op@provider", "the provider read beta", fx.at(59, 59),
                                                            "the provider read ")) is True
         assert s.record_daily(b, "op@provider", "the provider read beta", fx.at(59, 59), "the provider read ") is False
-        walk("tenant_time_set", lambda: s.tenant_time_set(b, "Europe/London", 6, fx.at(59, 59), ("b", "beta time")))
-        assert s.tenant_time(first)["zone"] == "Asia/Muscat" and s.tenant_time(b)["week"] == 6
-        walk("provider_time_set", lambda: s.provider_time_set("Europe/London", 2, fx.at(59, 59), "op", "time set"))
+        walk("tenant_time_set", lambda: s.tenant_time_set(b, needs.known("Europe/London"), 6, fx.at(59, 59),
+                                                         ("b", "beta time")))
+        assert s.tenant_time(first)["zone"] == needs.known("Asia/Muscat") and s.tenant_time(b)["week"] == 6
+        walk("provider_time_set", lambda: s.provider_time_set(needs.known("Europe/London"), 2, fx.at(59, 59), "op",
+                                                             "time set"))
         assert walk("provider_time", lambda: s.provider_time())["week"] == 2
         assert walk("installation_record_reading", lambda: s.installation_record_reading(
             "op", "beta reading", fx.at(59, 59), ("beta reading",), 1, lambda until: "refused", "refused",

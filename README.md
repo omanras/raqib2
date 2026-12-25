@@ -740,7 +740,10 @@ password), says before it begins that the move cannot be undone and that the num
 again - a backup taken before is the only way back - and says each step as it ends: from which form to which, what it
 made and filled, how long. It refuses a store newer than its number, a store under a copy's mark and a database that
 holds no store; a step that fails leaves nothing of itself, the steps before it are kept, and it ends 1 saying the
-form the store is of. `--check` reads the form and changes nothing. `raqib2 server run`, the console's own run, never
+form the store is of and, where the database failed, what the database itself said (ADR-0028 decision 4): its own
+message in one line and its code, never the statement or what it was given. Those words are said on the terminal of the
+one who runs the move or the split, and are kept in no record and no journal; a database server's can name its host and
+the user it refused. `--check` reads the form and changes nothing. `raqib2 server run`, the console's own run, never
 changes a store's form: on an older store it refuses, in words that name that command; so do the server's own
 commands and `raqib2 db copy` (a copy's source is moved first). `server init --unless-made` takes an older store as a
 store that is made.
@@ -748,8 +751,11 @@ store that is made.
 A step that fails leaves the store at the form before it. Measured (ADR-0018 A-10, G-2): on PostgreSQL the failed step
 is undone whole; on SQLite its driver begins no transaction before a table or an index is made, so the tables and
 indexes it had made may be left - each is made only where it is not there, so running the move again is harmless - and
-the move's words say so. From the new code's placing until the move has ended well, any end of install-server.sh - an
-interrupt among them - puts the code before back and says so (G-1).
+the move's words say so. Each step is tested so (ADR-0028 decision 5): failed at each statement that writes, run
+again, and the store then holds what a step that never failed leaves, a table's own indexes among it (before P14.1 a
+step that failed between a table and its indexes was taken up without them). From the new code's placing until the
+move has ended well, any end of install-server.sh - an interrupt among them - puts the code before back and says so
+(G-1).
 
 ADR-0017 B-3: run by hand, the move asks nothing, and a move that cannot be undone does not rest on words read too late:
 `raqib2 server upgrade-store` moves a store only where it is given `--cannot-be-undone`; without it, it names the
@@ -758,13 +764,14 @@ database, says each step it would make and that nothing was changed, and ends 3.
 install-server.sh runs that road. Before it replaces anything it reads the store's form with the new code (`--check`,
 by the service's own user); it refuses a store the new number cannot take, with nothing replaced. Where the store is
 older it stops raqib2-server.service, keeps the code before aside, puts the new code in place, and runs the move
-before the unit starts again; where the move fails it puts the code before back, leaves the unit stopped (or as it
-was, where it was not running), says which, and writes nothing more. 0.22.0 refused a store made by 0.21.0 on both
-the installer's command and the server's run (ADR-0017 A-0, measured by the Table), and by the code's history so did
-every number that moved the store's form since the server's run first read the store as a source. Not measured: the move of a
-store truly made by an older number's code (the tests make an older store by this number's tables with the later
-steps' tables taken away and its form written back); the move on a large tenant; the installer's road at a real root
-with systemd.
+before the unit starts again; where the move fails it puts the code before back, leaves the unit stopped, and writes
+nothing more: it says that it stopped the service, that it was running before, and the one command that starts it - or,
+where the service was not active when it came to the move, that, and the same command (ADR-0028 decision 6). 0.22.0
+refused a store made by 0.21.0 on both the installer's command and the server's run (ADR-0017 A-0, measured by the
+Table), and by the code's history so did every number that moved the store's form since the server's run first read the
+store as a source. Not measured: the move of a store truly made by an older number's code (the tests make an older
+store by this number's tables with the later steps' tables taken away and its form written back); the move on a large
+tenant; the installer's road at a real root with systemd.
 
 ## Each customer's store its own (ADR-0023, D-10, P10.1)
 

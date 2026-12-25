@@ -412,7 +412,9 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
     marked, so that no opening takes it; run again, it removes what it marked and begins again. Returns AGREE, DIFFER
     or REFUSED. A-10: factor_key (the installation's factor key) and keys (its key folder): each customer's sealed
     fields sealed again under its own key, made there, and compared opened; where fields are sealed and either is not
-    given, it is refused before anything is made."""
+    given, it is refused before anything is made. ADR-0028 decision 4: where the database fails, its own words are
+    said beside the failure's (store.told): say is the terminal of the one who runs it, and what it is given is kept
+    nowhere."""
     places = places or {}
     try:
         kind = store.kind(url)
@@ -438,12 +440,16 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
             return done
         source = store.open_single(url)
     except store.StoreError as exc:
-        say("REFUSED: %s; nothing was changed" % exc)
+        say("REFUSED: %s; nothing was changed" % store.told(exc))
         return REFUSED
     try:
-        tenants = source.provider_tenants()
-        held = {t: source.tenant(t) for t in tenants}
-        sealed, opened, unopened = _sealed_held(source, tenants, batch, factor_key)
+        try:
+            tenants = source.provider_tenants()
+            held = {t: source.tenant(t) for t in tenants}
+            sealed, opened, unopened = _sealed_held(source, tenants, batch, factor_key)
+        except store.StoreError as exc:   # ADR-0028 decision 4: a first read that failed is said, never a trace
+            say("REFUSED: the store held before could not be read: %s; nothing was changed" % store.told(exc))
+            return REFUSED
         if sealed and opened == 0:   # ADR-0023 C-8: a factor key that opens none of them - refused, nothing made
             say("REFUSED: the factor key given opens none of the %d sealed fields the store holds: it is not the key "
                 "they were sealed with (ADR-0023 C-8); nothing was changed" % sealed)
@@ -472,8 +478,8 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
             target = store.open_empty(target_url, made=(lambda tenant, suffix: places.get(suffix)) if not sqlite
                                       else None, mark=store.SPLIT_MARK)
         except (store.StoreError, OSError) as exc:
-            say("REFUSED: %s; the old store is untouched" % (exc if isinstance(exc, store.StoreError) else
-                                                            type(exc).__name__))
+            say("REFUSED: %s; the old store is untouched" % (
+                store.told(exc) if isinstance(exc, store.StoreError) else type(exc).__name__))
             return REFUSED
         try:
             got = _split_walk(source, target, tenants, held, say, batch, sealers, unopened)
@@ -484,7 +490,8 @@ def split(url, say=print, undone=False, places=None, batch=store.BATCH, factor_k
             if got == AGREE:
                 store.split_agreed(target)
         except Exception as exc:
-            words_ = str(exc) if isinstance(exc, store.StoreError) else "a fault of the kind %s" % type(exc).__name__
+            words_ = store.told(exc) if isinstance(exc, store.StoreError) else "a fault of the kind %s" % (
+                type(exc).__name__)
             say("FAILED: %s; the old store is untouched, and what was made stays marked: no opening takes it - run "
                 "again, it is removed by its mark and the split begins again (exit %d)" % (words_, REFUSED))
             return REFUSED
@@ -508,7 +515,8 @@ def _split_finish_said(url, path, target_url, say, renamed=False):
         return _split_finish(url, path, target_url, say, renamed=renamed)
     except (store.StoreError, OSError) as exc:
         say("the split agreed, and its finish did not end (%s): run it again, with its flag, to finish it; the old store "
-            "is kept (exit %d)" % (exc if isinstance(exc, store.StoreError) else type(exc).__name__, UNFINISHED))
+            "is kept (exit %d)" % (store.told(exc) if isinstance(exc, store.StoreError) else type(exc).__name__,
+                                   UNFINISHED))
         return UNFINISHED
 
 

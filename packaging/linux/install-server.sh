@@ -109,6 +109,20 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# unit_left: ADR-0028 decision 6 - what this run leaves of the unit where it ends at the store's move without starting it,
+# put in words in left: the service stopped by this run (it was running before); not active when this run came to the
+# move (an install before this one may have stopped it for a move of its own: this run cannot know); or, under a root of
+# a test alone (--no-systemd), the unit left as it was. Where systemd was asked, the one command that starts it is said
+unit_left() {
+    if [ -n "${stopped-}" ]; then
+        left="raqib2-server.service is stopped now: it was running before, and this run stopped it for the store's move; this starts it, as root: systemctl start raqib2-server.service"
+        said_stopped=1
+    elif [ -z "${no_systemd-}" ]; then
+        left="raqib2-server.service was not active when this run came to the store's move (an install before this one may have stopped it for a move), and this run did not start it; this starts it, as root: systemctl start raqib2-server.service"
+    else
+        left="the unit is left as it was"
+    fi
+}
 # ended_back: ADR-0018 A-10 (G-1), run by the EXIT trap - where the run ends while the store's move has not ended well,
 # the code before is put back in its place (this number's taken away where there was none), and it is said
 ended_back() {
@@ -117,8 +131,8 @@ ended_back() {
     if [ -n "$old" ]; then
         mv -- "$old" "$venv"
         old=""
-        if [ -n "${stopped-}" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; said_stopped=1; else left="the unit is left as it was"; fi
-        printf '%s\n' "install-server.sh: the run ended before the store's move ended well: the code before is put back in $venv and $left, over the store as the move left it (its form is read by raqib2 server upgrade-store --check)" >&2
+        unit_left
+        printf '%s\n' "install-server.sh: the run ended before the store's move ended well: the code before is put back in $venv, over the store as the move left it (its form is read by raqib2 server upgrade-store --check: the code before opens only a store of its own form); $left" >&2
     else
         printf '%s\n' "install-server.sh: the run ended before the store's move ended well: there was no code before to put back, so this number's is taken away from $venv" >&2
     fi
@@ -129,7 +143,7 @@ ended_back() {
 # start), it is said in words, with how to start it; the service is not started from here
 ended_stopped() {
     if [ -z "${stopped-}" ] || [ -n "${restarted-}" ] || [ -n "${said_stopped-}" ]; then return 0; fi
-    printf '%s\n' "install-server.sh: the run ended with raqib2-server.service stopped for the store's move and not started again: it is stopped now - start it by systemd's own command once the code in $venv and the store's form agree (raqib2 server upgrade-store --check reads the form)" >&2
+    printf '%s\n' "install-server.sh: the run ended with raqib2-server.service stopped for the store's move and not started again: it is stopped now, and it was running before this run; once the code in $venv and the store's form agree (raqib2 server upgrade-store --check reads the form) this starts it, as root: systemctl start raqib2-server.service" >&2
     said_stopped=1
 }
 # store_said VENV [--check]: raqib2 server upgrade-store of the code in VENV on the store, by the service's own user at
@@ -614,8 +628,8 @@ main() {
             if [ -n "$old" ]; then
                 mv -- "$old" "$venv"
                 old=""
-                if [ -n "$stopped" ]; then left="raqib2-server.service, stopped for the move, is left stopped"; said_stopped=1; else left="the unit is left as it was"; fi
-                fail "the store's move failed (its words are above): the code before is put back in $venv and $left - start it once the store is mended or restored from the backup taken before; nothing else was written"
+                unit_left
+                fail "the store's move failed (its words are above): the code before is put back in $venv; it opens the store once that is mended, or restored from the backup taken before; nothing else was written; $left"
             fi
             fail "the store's move failed (its words are above): there was no code before to put back, so this number's is taken away from $venv; no unit is written"
         fi

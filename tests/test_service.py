@@ -2096,3 +2096,66 @@ def test_g5_the_failed_roads_followed_are_bounded_and_one_that_did_not_drain_is_
     said = out.getvalue()
     assert said.count("a road that failed did NOT drain") == 2 and "at most 2 are kept while they drain" in said
     s.road_close()
+
+
+# --- ADR-0028 decision 3 (P14.1): the Linux road's own tests, from tests/test_notice.py, whole as they were: a
+#     socket of a path is not in Windows' Python, where the gate does not collect this file and says so --------
+
+def test_p46b_d7_d11_on_linux_a_caller_s_thread_that_cannot_start_closes_the_connection_and_gives_back_its_slot(
+        tmp_path, monkeypatch):
+    """ADR-0015 D-7, D-11: on Linux the connection is closed, the callers' count is nothing again, and the road's
+    failure is said (the service opens it again)."""
+    from test_notice import no_caller_s_thread
+    refused = no_caller_s_thread()
+    folder = str(tmp_path / "run")
+    linux = notice.Road(lambda caller, request: {"v": 1}, folder=folder)
+    assert linux.open() is None
+    monkeypatch.setattr(threading.Thread, "start", refused)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.connect(linux.path())
+        linux.thread.join(HUNG)
+        conn.settimeout(5)
+        assert conn.recv(16) == b""   # closed by the service
+    monkeypatch.undo()
+    assert linux.failed == "the listening end failed (RuntimeError)" and linux.callers == 0
+    assert not linux.draining()
+    linux.close()
+
+
+def test_p46b_d7_on_linux_slow_is_a_caller_that_took_too_long_and_the_service_s_own_fault_is_a_fault(tmp_path,
+                                                                                                 monkeypatch):
+    folder = str(tmp_path / "run")
+
+    def answer(caller, request):
+        if request == ("notices", 7):
+            raise RuntimeError("a fault of the answer")
+        return {"v": 1, "answer": request[0], "service": "runs"}
+    road = notice.Road(answer, folder=folder)
+    assert road.open() is None
+    try:
+        def ask(data):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                conn.connect(road.path())
+                conn.sendall(data)
+                conn.settimeout(HUNG)
+                try:
+                    return conn.recv(4096)
+                except OSError:
+                    return b""
+        ask(b"notices 7\n")   # the service's own answer at fault
+        monkeypatch.setattr(notice, "peer_uid", lambda conn: (_ for _ in ()).throw(OSError("getsockopt")))
+        ask(b"state\n")       # the kernel's word of who called, at fault
+        monkeypatch.undo()
+        monkeypatch.setattr(notice, "CALLER_SECONDS", 0.3)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:   # says nothing: past its seconds
+            conn.connect(road.path())
+            conn.settimeout(HUNG)
+            assert conn.recv(16) == b""
+        monkeypatch.undo()
+        end = time.monotonic() + HUNG
+        while (road.counted()["fault"] < 2 or road.counted()["slow"] < 1) and time.monotonic() < end:
+            time.sleep(0.02)
+        assert road.counted() == dict(road.counted(), fault=2, slow=1, answered=0)
+        assert road.fault_kind in ("RuntimeError", "OSError")
+    finally:
+        road.close()

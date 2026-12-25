@@ -30,6 +30,7 @@ from raqib2.server import store
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGING = os.path.join(ROOT, "packaging", "linux")
+STARTS_IT = "this starts it, as root: systemctl start raqib2-server.service"   # ADR-0028 decision 6
 TOUCHING = ("systemctl", "useradd", "userdel", "chown", "runuser")
 FAULT = "was called under a root of a test's own"
 AGENT_WHEELS = ("raqib2-0.3.0-py3-none-any.whl", "raqib-0.17.0-py3-none-any.whl")
@@ -548,7 +549,11 @@ def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(pa
     first = text.split("\nset -eu\n", 1)[1].splitlines()
     assert first[:3] == ["PATH=/usr/sbin:/usr/bin:/sbin:/bin", "export PATH", "umask 022"]   # A-1: its first acts
     assert first[4] == "cd /" and text.rstrip().endswith('main "$@"; exit "$?"')
-    for line in text.replace("\\\n", " ").splitlines():
+    # ADR-0028 decision 6: install-server.sh says the one command that starts the service, in one sentence, word
+    # for word, in three places: words said to a person, taken out here; every other systemctl is held as before
+    told = 3 if path.endswith("install-server.sh") else 0
+    assert text.count("systemctl start") == text.count(STARTS_IT + '"') == told
+    for line in text.replace(STARTS_IT + '"', '"').replace("\\\n", " ").splitlines():
         code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
         for word in TOUCHING:
             for found in re.finditer(r"(?<![A-Za-z0-9_-])%s(?![A-Za-z0-9_-])" % word, code):
@@ -1382,6 +1387,12 @@ def token_file(self, value=None, file_mode=0o600):
 Machine.token_file = token_file
 
 
+def refused_and_nothing_installed(lab, done, words):
+    assert done.returncode == 2 and words in done.stderr, done.stdout + done.stderr
+    assert not lab.seen["args"].exists()
+    assert not os.path.exists(str(lab.root / "var" / "tmp")) or not os.listdir(str(lab.root / "var" / "tmp"))
+
+
 @pytest.mark.parametrize("how, words", [
     ("fingerprint", "the console is not the one this script was made for"),
     ("digest", "the endpoint's bundle is not the one this script was made for"),
@@ -1391,7 +1402,6 @@ Machine.token_file = token_file
     ("member outside", "outside its folder"),
     ("no install-agent.sh", "the bundle holds no install-agent.sh"),
     ("open token file", "can be read by others (mode 644)"),
-    ("token file not root's", "is not root's"),
     ("python writable by others", "can be written by others than root"),
     ("not root", "run it as root"),
     ("no terminal", "no terminal to ask the token on"),
@@ -1418,12 +1428,6 @@ def test_the_script_refuses_and_installs_nothing(lab, how, words):
         lab.configure()
     elif how == "open token file":
         args = ["--token-file", str(lab.token_file(file_mode=0o644))]
-    elif how == "token file not root's":
-        if os.geteuid() == 0:
-            os.chown(str(lab.token_file()), 65534, 65534)
-        else:   # a runner not root cannot give a file away: here the words of the check are read alone
-            assert "is not root's" in lab.script().read_text()
-            return
     elif how == "python writable by others":
         os.chmod(str(lab.root / "usr" / "bin" / "python3"), 0o777)
     elif how == "not root":
@@ -1434,15 +1438,18 @@ def test_the_script_refuses_and_installs_nothing(lab, how, words):
         args = ["--token", lab.token]
     else:
         args, root = args + ["--root", str(lab.root)], False
-    done = lab.run(*args, root=root, **more)
-    assert done.returncode == 2 and words in done.stderr, done.stdout + done.stderr
-    assert not lab.seen["args"].exists()
-    assert not os.path.exists(str(lab.root / "var" / "tmp")) or not os.listdir(str(lab.root / "var" / "tmp"))
+    refused_and_nothing_installed(lab, lab.run(*args, root=root, **more), words)
     if how == "fingerprint":
         assert lab.lines("served ") == ["served "]   # the console refused: the token was never sent
-    if how in ("open token file", "token file not root's", "python writable by others", "not root", "no terminal",
+    if how in ("open token file", "python writable by others", "not root", "no terminal",
                "token on the command line", "a root without the word"):
         assert lab.lines("connection ") == []        # refused before the console was asked anything
+
+
+def test_the_script_holds_the_words_of_a_token_file_not_root_s(lab):
+    """Read here; the refusal itself, of a file given to another user, needs root: tests/test_notice_root.py
+    (ADR-0028 decision 1)."""
+    assert "is not root's" in lab.script().read_text()
 
 
 def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server_s_key_once(fx):
@@ -1821,6 +1828,53 @@ def _set_form(url, version):
     sfx.tamper(url, lambda st: st.update(st.SCHEMA).values(version=version))
 
 
+LEFT = "left as it was"
+
+
+def function_of(name):
+    """A function of install-server.sh, whole, to be run by itself (under a root of a test no systemctl is
+    called)."""
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        return re.search(r"^%s\(\) \{\n.*?^\}\n" % name, handle.read(), re.M | re.S).group(0)
+
+
+@pytest.mark.parametrize("stopped,no_systemd,says", [
+    ("1", "", "raqib2-server.service is stopped now: it was running before, and this run stopped it for the "
+              "store's move; "),
+    ("", "", "raqib2-server.service was not active when this run came to the store's move (an install before this "
+             "one may have stopped it for a move), and this run did not start it; "),
+    ("", "1", None)], ids=["stopped by this run", "not active before", "a root of a test"])
+def test_an_install_that_ends_at_the_store_s_move_says_what_it_leaves_of_the_service_and_what_starts_it(
+        tmp_path, stopped, no_systemd, says):
+    """ADR-0028 decision 6: a service this run stopped is said to be stopped, to have been running before, and
+    the one command that starts it - never that the unit is left as it was; one that was not active is said so,
+    with the same command. Those words are kept for a root of a test, where systemd is not asked at all. The
+    same function speaks at the move's failure and at an end before the move ended well (ended_back), which puts
+    the code before back."""
+    venv, old = tmp_path / "server", tmp_path / ".server.old"
+    venv.mkdir(), old.mkdir()
+    (old / "code-before").write_text("the code before\n")
+    script = (function_of("unit_left") + function_of("ended_back") + function_of("ended_stopped") +
+              "set -eu\nvenv='%s' old='%s' moving=1 stopped=%s no_systemd=%s restarted='' said_stopped=''\n"
+              "ended_back\nended_stopped\n" % (venv, old, stopped, no_systemd))
+    got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and len(got.stderr.splitlines()) == 1, got.stderr   # said once
+    assert "before the store's move ended well: the code before is put back in %s" % venv in got.stderr
+    assert (venv / "code-before").exists() and not old.exists()
+    if says is None:
+        assert got.stderr.endswith("; the unit is %s\n" % LEFT) and STARTS_IT not in got.stderr
+    else:
+        assert got.stderr.endswith("; " + says + STARTS_IT + "\n") and LEFT not in got.stderr
+
+
+def test_the_install_says_a_unit_left_as_it_was_in_one_place_alone_and_the_move_s_failure_speaks_by_it():
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        code = "\n".join(line for line in handle.read().splitlines() if not line.lstrip().startswith("#"))
+    assert code.count("the unit is " + LEFT) == 1 and "the unit is " + LEFT in function_of("unit_left")
+    failed = code[code.index('if [ "$moved" != 0 ]; then'):]
+    assert failed.index("unit_left\n") < failed.index('fail "the store\'s move failed') < failed.index("$left\"\n")
+
+
 def test_an_end_with_the_service_stopped_for_the_move_and_not_started_again_says_so_in_words():
     """ADR-0019 A-10 (G-7): an end of the installer after the service was stopped for the store's move and before
     the move began, or after the move ended well and before the start, says in words that the service is stopped and
@@ -1836,6 +1890,7 @@ def test_an_end_with_the_service_stopped_for_the_move_and_not_started_again_says
         got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
         assert got.returncode == 0 and ("raqib2-server.service stopped for the store's move and not started again: "
                                         "it is stopped now" in got.stderr) is speaks, (stopped, restarted, said)
+        assert ("it was running before this run" in got.stderr and got.stderr.endswith(STARTS_IT + "\n")) is speaks
     assert "ended_back; ended_stopped;" in text   # the EXIT trap runs it, after the code before is put back
     stop, moving, ended, restart = (text.index("        stopped=1\n"), text.index('then moving=1; fi'),
                                     text.index('if [ "$moved" = 0 ]; then moving=""; fi'),

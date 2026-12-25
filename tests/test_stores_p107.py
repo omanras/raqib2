@@ -13,7 +13,7 @@ import threading
 import pytest
 
 import server_fixtures as fx
-from raqib2.server import apart, installation, policy, removal, store, web, words
+from raqib2.server import apart, policy, removal, store, web, words
 from test_stores_p102 import tenant_of
 from test_stores_p103 import said
 from test_stores_p105 import AT, FAR, detached, given, in_thread, let_go, text
@@ -293,35 +293,7 @@ def test_the_line_on_a_judging_folder_left_gives_its_own_name_and_where_and_no_c
     policy.removed_folder(homes[-1])
 
 
-# --- M-10: the console empties its own judging folder at its start ------------------------------------------------------
-
-def test_the_console_empties_its_judging_folder_at_its_start_follows_no_link_and_says_how_many(tmp_path, caplog):
-    """M-10 (Q-14): the installation's judging folder at the console's start - each real folder of the judge's name
-    removed, a link of that name never followed and left, anything else left and named; how many removed is said."""
-    state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    judging = os.path.join(installation.closed(str(state), make=True), web.Console.JUDGING)
-    os.mkdir(judging, 0o700)
-    for name in ("raqib2-policy-one", "raqib2-policy-two"):
-        os.makedirs(os.path.join(judging, name, ".raqib"))
-        with open(os.path.join(judging, name, ".raqib", "rule.yaml"), "wb") as handle:
-            handle.write(b"id: MY-TF\n")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    (elsewhere / "kept.txt").write_bytes(b"kept")
-    os.symlink(str(elsewhere), os.path.join(judging, "raqib2-policy-link"))
-    with open(os.path.join(judging, "note.txt"), "wb") as handle:
-        handle.write(b"not the product's")
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    with store.open(fx.sqlite_url(tmp_path)) as s:
-        tenant_of(s, "Alpha organisation")
-        web.app(s, state=str(state))
-    assert sorted(os.listdir(judging)) == ["note.txt", "raqib2-policy-link"]
-    assert (elsewhere / "kept.txt").read_bytes() == b"kept"
-    said_ = [r.getMessage() for r in caplog.records if r.name == "raqib2.server.web"]
-    assert words.LOG_JUDGING_EMPTIED % 2 in said_
-    assert words.LOG_JUDGING_STRANGER % "note.txt" in said_
-    assert words.LOG_JUDGING_STRANGER % "raqib2-policy-link" in said_
+# --- M-10: the console empties its own judging folder at its start: tests/test_server_posix.py --------------
 
 
 # --- M-2, M-11, M-14: README's words -------------------------------------------------------------------------------------

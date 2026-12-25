@@ -17,6 +17,7 @@ import re
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib2.server import installation, output, reading, report, shown, store, web, words
 from test_installation import Made, acted, confirmed, page_of
@@ -50,6 +51,7 @@ def late(s, tenant):
 
 # --- B-1: the reading API's report while the timer is late, as it was before P12 -------------------------------------
 
+@needs.zones
 def test_the_api_s_report_while_the_timer_is_late_says_that_silence_is_not_judged_byte_for_byte_under_two_zones(
         url, tmp_path, clock):
     """B-1 (M-1): the whole answer made here from the words alone, its timer's words holding the kept form in UTC,
@@ -104,6 +106,7 @@ def every_answer(api, token):
     return {w: r.content for w, r in got.items()}
 
 
+@needs.zones
 def test_every_kind_the_api_has_answers_the_same_bytes_under_two_zones_in_the_states_that_show_a_time_in_words(
         url, tmp_path, clock, monkeypatch):
     """B-1: each kind's list and one of each by its number, under two zones truly set, with the timer late, a silence
@@ -130,6 +133,7 @@ def test_every_kind_the_api_has_answers_the_same_bytes_under_two_zones_in_the_st
         s.close()
 
 
+@needs.zones
 def test_a_report_made_is_text_and_the_page_alone_asks_the_shown_form(url, tmp_path, clock):
     """B-1: who makes a report is given text, whoever it is; the page's road asks the shown form, and has it."""
     s, tenant, application, c = console(url, clock)
@@ -257,6 +261,7 @@ def test_the_guard_of_a_road_that_leaves_hears_every_making_of_an_object_of_the_
     assert str(shown.Kept(when(1))) == when(1) and str(MAKINGS[how]()) and len(heard.wrong) <= 2
 
 
+@needs.zones
 def test_every_road_that_leaves_an_organisation_is_made_of_text_alone(url, tmp_path, clock, monkeypatch):
     """B-2: each kind of the API, each form of the output (its trial too), a case's export and each report's file, by
     the road that gives it, in the states that show a time in words on a page."""
@@ -298,6 +303,7 @@ def test_every_road_that_leaves_an_organisation_is_made_of_text_alone(url, tmp_p
         s.close()
 
 
+@needs.zones
 def test_the_provider_s_file_is_made_of_text_alone_its_detached_row_too(url, tmp_path, clock, capsys, monkeypatch,
                                                                         keys):  # noqa: F811
     clock.t = web.seconds(when(60))
@@ -317,6 +323,7 @@ def test_the_provider_s_file_is_made_of_text_alone_its_detached_row_too(url, tmp
 
 # --- B-3: a value that is no kept time is shown as today -------------------------------------------------------------
 
+@needs.zones
 def test_the_unit_s_own_certificate_is_never_marked_as_a_time_not_read(url, tmp_path, clock, monkeypatch):
     """B-3 (Q-12): endpoints enrolled, a certificate of the unit's own and no trust kept - and, after a change, the same
     word kept: shown as today in what was handed, in the table of the trusts kept and in the list to let one go."""
@@ -358,6 +365,7 @@ def fields_of(page):
                  for n in ("since", "until"))
 
 
+@needs.zones
 def test_a_typed_span_is_given_back_in_its_fields_as_it_was_typed_its_offset_with_it(url, tmp_path, clock,
                                                                                      monkeypatch):
     """B-4 (Q-17): on the timeline and the search, by an offset or in UTC - on a page refused past the hour's bound too,
@@ -398,6 +406,7 @@ def zone_lines(caplog):
     return [r.getMessage() for r in caplog.records if r.name == "raqib2.server.web" and r.getMessage().startswith(said)]
 
 
+@needs.zones
 def test_a_zone_this_server_does_not_know_is_said_in_the_journal_once_and_names_neither(url, clock, caplog,
                                                                                         monkeypatch):
     s, tenant, application, c = console(url, clock)
@@ -415,6 +424,7 @@ def test_a_zone_this_server_does_not_know_is_said_in_the_journal_once_and_names_
         s.close()
 
 
+@needs.zones
 @pytest.mark.parametrize("how", ["not read", "not known here"])
 def test_the_provider_s_own_zone_not_read_is_said_on_its_pages_and_in_the_journal_once(url, clock, caplog, capsys,
                                                                                        monkeypatch, how):

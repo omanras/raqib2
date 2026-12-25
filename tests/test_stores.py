@@ -735,33 +735,15 @@ def test_the_split_reads_the_old_store_alone_asks_its_flag_first_and_says_a_fini
         assert len(s.provider_tenants()) == 3 and s.not_served() == {}
 
 
-def test_a_customer_s_database_address_holds_no_password_and_a_store_is_made_by_its_directory_s_owner(
-        url, tmp_path, capsys):
-    """A-17: an address with a password refused, in words naming the password file; the stores' file's owner checked.
-    A-18: on SQLite a command that makes a store refuses where it is not run as the directory's file's owner."""
+def test_a_customer_s_database_address_holds_no_password(url):
+    """A-17: an address with a password refused, in words naming the password file. (The stores' file's owner,
+    and A-18, that a store is made by its directory's owner: a file given to another user, which root alone can
+    do - tests/test_notice_root.py, ADR-0028 decision 1.)"""
     with store.open(url) as s:
         with pytest.raises(store.StoreError, match="holds no password"):
             s.customer_add(store.new_tenant_id(), "Alpha organisation", None, AT, "33" * 32, fx.at(0, 59),
                            where="postgresql+psycopg:///one?host=db.example&password=made-up-secret")
         assert s.directory() == []
-    if store.kind(url) != "sqlite":
-        return
-    places = tmp_path / "stores.txt"
-    places.write_text("alpha postgresql+psycopg:///one?host=db.example\n")
-    os.chmod(str(places), 0o600)
-    os.chown(str(places), 65534, 65534)   # another user's file (the test runs as root on Linux: the gate's)
-    assert cli.main(["server", "customer-add", "--db", url, "--organisation", "Alpha organisation", "--stores-file",
-                     str(places)]) == 2
-    assert "neither the user's who runs the command nor root's" in capsys.readouterr().err
-    os.chown(str(tmp_path / "store.db"), 65534, 65534)
-    assert cli.main(["server", "customer-add", "--db", url, "--organisation", "Alpha organisation"]) == 2
-    assert "run the command as that user" in capsys.readouterr().err
-    os.chown(str(tmp_path / "store.db"), 0, 0)
-    assert cli.main(["server", "customer-add", "--db", url, "--organisation", "Alpha organisation"]) == 0
-    code = capsys.readouterr().out.splitlines()[-1]
-    assert store.TENANT_ID.match(code.partition(".")[0])
-    for folder in (tmp_path / "store.db.stores", tmp_path / "store.db.stores" / code.partition(".")[0]):
-        assert oct(os.stat(str(folder)).st_mode & 0o777) == "0o700"
 
 
 def test_every_sqlite_engine_the_code_makes_keeps_its_temporary_tables_in_memory_the_split_s_the_copy_s_and_the_move_s(

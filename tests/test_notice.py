@@ -9,7 +9,6 @@ import io
 import json
 import os
 import queue
-import socket
 import sys
 import threading
 import time
@@ -763,17 +762,23 @@ def test_p46_c3_with_no_output_of_its_own_the_app_says_nothing_and_runs(tmp_path
     assert app.once() == notice.ANSWERED
 
 
-def test_p46b_d7_d11_a_caller_s_thread_that_cannot_start_gives_back_its_slot_and_closes_what_it_was_to_answer(
-        tmp_path, monkeypatch):
-    """ADR-0015 D-7, D-11: on Windows the instance connected alone is closed, once, and the one of ours that waits is
-    closed by the listening thread's own end; on Linux the connection is closed; on both the slot is given back, the
-    callers' count is nothing again, and the road's failure is said (the service opens it again)."""
+def no_caller_s_thread():
+    """A start of a thread, as the system refuses it to a caller's alone."""
     real_start = threading.Thread.start
 
     def refused(thread):
         if thread.name == "raqib2-caller":
             raise RuntimeError("can't start new thread")
         return real_start(thread)
+    return refused
+
+
+def test_p46b_d7_d11_a_caller_s_thread_that_cannot_start_gives_back_its_slot_and_closes_what_it_was_to_answer(
+        tmp_path, monkeypatch):
+    """ADR-0015 D-7, D-11: on Windows the instance connected alone is closed, once, and the one of ours that waits is
+    closed by the listening thread's own end; the slot is given back, the callers' count is nothing again, and the
+    road's failure is said (the service opens it again). On Linux the connection is closed: tests/test_service.py."""
+    refused = no_caller_s_thread()
     callers = queue.Queue()
     stand = Pipes(callers)
     road = notice.Road(lambda caller, request: {"v": 1}, system="nt", pipes=lambda: stand)
@@ -790,60 +795,6 @@ def test_p46b_d7_d11_a_caller_s_thread_that_cannot_start_gives_back_its_slot_and
         assert road.slots.acquire(blocking=False)
     assert not road.slots.acquire(blocking=False)
     road.close()
-
-    folder = str(tmp_path / "run")
-    linux = notice.Road(lambda caller, request: {"v": 1}, folder=folder)
-    assert linux.open() is None
-    monkeypatch.setattr(threading.Thread, "start", refused)
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.connect(linux.path())
-        linux.thread.join(HUNG)
-        conn.settimeout(5)
-        assert conn.recv(16) == b""   # closed by the service
-    monkeypatch.undo()
-    assert linux.failed == "the listening end failed (RuntimeError)" and linux.callers == 0
-    assert not linux.draining()
-    linux.close()
-
-
-@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="the Linux road")
-def test_p46b_d7_on_linux_slow_is_a_caller_that_took_too_long_and_the_service_s_own_fault_is_a_fault(tmp_path,
-                                                                                                 monkeypatch):
-    folder = str(tmp_path / "run")
-
-    def answer(caller, request):
-        if request == ("notices", 7):
-            raise RuntimeError("a fault of the answer")
-        return {"v": 1, "answer": request[0], "service": "runs"}
-    road = notice.Road(answer, folder=folder)
-    assert road.open() is None
-    try:
-        def ask(data):
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-                conn.connect(road.path())
-                conn.sendall(data)
-                conn.settimeout(HUNG)
-                try:
-                    return conn.recv(4096)
-                except OSError:
-                    return b""
-        ask(b"notices 7\n")   # the service's own answer at fault
-        monkeypatch.setattr(notice, "peer_uid", lambda conn: (_ for _ in ()).throw(OSError("getsockopt")))
-        ask(b"state\n")       # the kernel's word of who called, at fault
-        monkeypatch.undo()
-        monkeypatch.setattr(notice, "CALLER_SECONDS", 0.3)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:   # says nothing: past its seconds
-            conn.connect(road.path())
-            conn.settimeout(HUNG)
-            assert conn.recv(16) == b""
-        monkeypatch.undo()
-        end = time.monotonic() + HUNG
-        while (road.counted()["fault"] < 2 or road.counted()["slow"] < 1) and time.monotonic() < end:
-            time.sleep(0.02)
-        assert road.counted() == dict(road.counted(), fault=2, slow=1, answered=0)
-        assert road.fault_kind in ("RuntimeError", "OSError")
-    finally:
-        road.close()
 
 
 def test_p46b_d6_a_lowering_tells_nothing_again_and_under_none_the_menu_holds_the_fixed_line_alone(tmp_path):

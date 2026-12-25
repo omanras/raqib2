@@ -886,7 +886,8 @@ def server_upgrade_store(args):
     ADR-0023 decision 4: over an installation's directory - the directory first, then each customer's store, each a
     move of its own, in the directory's order, said by suffix; a store that fails or cannot be reached is said, the
     others are moved, and it ends 1. A store held before the split is moved to this number's form as before, and split
-    by its own command after (CHECK_SPLIT)."""
+    by its own command after (CHECK_SPLIT). ADR-0028 decision 4: a failure of the database is said with the
+    database's own words beside it (store.told), here on the terminal alone."""
     me = "raqib2 server upgrade-store"
     modules = _server_modules("server upgrade-store")
     if modules is None:
@@ -904,7 +905,7 @@ def server_upgrade_store(args):
               file=sys.stdout if args.check else sys.stderr)
         return CHECK_NONE if args.check else 2
     except store.StoreError as exc:
-        print("%s: refused: %s; nothing was changed" % (me, exc), file=sys.stderr)
+        print("%s: refused: %s; nothing was changed" % (me, store.told(exc)), file=sys.stderr)
         return 2
     if held == "customer":
         print("%s: refused: %s holds one customer's store; the installation's directory is given, and its stores are "
@@ -966,8 +967,8 @@ def _moved(store, me, url, who):
         left = ("the one that failed may have left tables or indexes it had made (SQLite makes them outside the "
                 "step's transaction), while the store keeps the form before it; running the move again is harmless"
                 if store.kind(url) == "sqlite" else "the one that failed left nothing")   # ADR-0018 A-10 (G-2)
-        print("%s: %sFAILED: %s; the steps said above were made and are kept, %s: %s" % (me, who, exc, left, now),
-              file=sys.stderr)
+        print("%s: %sFAILED: %s; the steps said above were made and are kept, %s: %s" % (
+            me, who, store.told(exc), left, now), file=sys.stderr)
         return None
     refused = store.statistics(url)   # ADR-0020 A-11 (Q-13): the move ends by asking for the statistics
     print("%s: %s%s" % (me, who, "the database was asked to read its statistics" if refused is None else
@@ -981,7 +982,7 @@ def _upgrade_directory(args, store, me, where, found):
     try:
         listed = store.directory_stores(args.db)
     except store.StoreError as exc:
-        print("%s: refused: %s; nothing was changed" % (me, exc), file=sys.stderr)
+        print("%s: refused: %s; nothing was changed" % (me, store.told(exc)), file=sys.stderr)
         return 2
     named = {x.strip().lower() for x in getattr(args, "detached", None) or []}   # ADR-0023 F-9 (Q-9)
     unknown = named - {e["suffix"] for e in listed if e.get("state") == store.DETACHED}
@@ -1002,7 +1003,7 @@ def _upgrade_directory(args, store, me, where, found):
             print("%s: refused: %s: %s; nothing was changed" % (me, entry["suffix"], exc), file=sys.stderr)
             return 2
         except store.StoreError as exc:
-            forms.append((entry, None, str(exc)))
+            forms.append((entry, None, store.told(exc)))
     older = [f for f in forms if f[1] is not None and f[1] < store.VERSION]
     print("%s: %s holds an installation's directory of the form %d (this number's: %d) and names %d customers' "
           "stores: %d of this number's form, %d older, %d not read" % (
@@ -1034,7 +1035,8 @@ def _upgrade_directory(args, store, me, where, found):
         store.move_directory(args.db, lambda before, after, got: print("%s: the directory: the form %d to %d" % (
             me, before, after)))
     except store.StoreError as exc:
-        print("%s: the directory: FAILED: %s; no customer's store was moved" % (me, exc), file=sys.stderr)
+        print("%s: the directory: FAILED: %s; no customer's store was moved" % (me, store.told(exc)),
+              file=sys.stderr)
         return 1
     for entry, form, _why in forms:
         if form is None or form >= store.VERSION:

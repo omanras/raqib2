@@ -18,6 +18,7 @@ import zipfile
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib2.server import api, case, installation, output, removal, store, web, words
 from test_installation import Made
@@ -158,6 +159,7 @@ def states(url_, s, tenant, application, c, tmp_path, monkeypatch):
     return line
 
 
+@needs.zones
 def test_no_page_of_an_organisation_shows_a_time_but_in_its_zone(url, tmp_path, clock, monkeypatch):
     """A-3, the organisation's pages under Asia/Muscat, its administrator seated; no provider: the installation's
     finding stands at the head of each page."""
@@ -208,6 +210,7 @@ def detached(url_, s, name, keys_):
     return tenant, s._directory.customer_row(tenant)["why"]
 
 
+@needs.zones
 def test_the_provider_s_own_pages_are_in_its_time_whoever_is_seated_and_every_other_in_the_customer_s(
         url, tmp_path, clock, capsys, monkeypatch, keys):  # noqa: F811
     """A-2 and A-3: the operator on each of the provider's pages, not entered and then entered into a customer of
@@ -267,6 +270,7 @@ def test_every_page_of_the_console_is_among_those_read(tmp_path):
 
 # --- A-1: each group's words, by a form made here; the file that leaves the same ------------------------------------------
 
+@needs.zones
 def test_the_timer_s_words_are_in_the_zone_on_each_page_and_in_utc_in_the_report_s_file(url, tmp_path, clock):
     s, tenant, application, c = console(url, clock)
     try:
@@ -286,6 +290,7 @@ def test_the_timer_s_words_are_in_the_zone_on_each_page_and_in_utc_in_the_report
         s.close()
 
 
+@needs.zones
 def test_an_installation_s_finding_at_a_page_s_head_and_a_search_at_its_bound_are_in_the_zone(url, tmp_path, clock,
                                                                                               monkeypatch):
     s, tenant, application, c = console(url, clock)
@@ -301,6 +306,7 @@ def test_an_installation_s_finding_at_a_page_s_head_and_a_search_at_its_bound_ar
         s.close()
 
 
+@needs.zones
 def test_a_collection_s_words_are_in_the_zone_on_its_case_s_page_and_as_before_in_the_export(url, tmp_path, clock):
     """A-1: silence, empty, older - under a span shown in the zone; the export's collections hold the words as they
     were, in UTC."""
@@ -326,6 +332,7 @@ def test_a_collection_s_words_are_in_the_zone_on_its_case_s_page_and_as_before_i
         s.close()
 
 
+@needs.zones
 def test_a_reading_token_s_hour_and_a_certificate_refused_are_in_the_zone(url, tmp_path, clock):
     s, tenant, application, c = console(url, clock)
     try:
@@ -351,6 +358,7 @@ def test_a_reading_token_s_hour_and_a_certificate_refused_are_in_the_zone(url, t
         s.close()
 
 
+@needs.zones
 def test_the_provider_s_file_holds_the_detached_row_s_words_as_before(url, tmp_path, clock, capsys, keys):  # noqa: F811
     clock.t = web.seconds(when(60))
     p = provider_installation(url, clock, capsys)
@@ -370,6 +378,7 @@ def test_the_provider_s_file_holds_the_detached_row_s_words_as_before(url, tmp_p
 
 # --- A-4: a zone not read, said in the journal once for each kind of failure -----------------------------------------------
 
+@needs.zones
 def test_a_zone_that_could_not_be_read_is_said_in_the_journal_once_for_each_kind_and_names_no_customer(
         url, clock, caplog, monkeypatch):
     s, tenant, application, c = console(url, clock)
@@ -433,6 +442,7 @@ def leaving(s, tenant):
     return lines
 
 
+@needs.zones
 def test_what_leaves_by_an_output_is_the_same_bytes_under_two_zones_truly_set(url, tmp_path, clock):
     """A-6 (T-3): the organisation's zone set in its store to one and then the other, its page read in that zone each
     time, and the lines the output makes of its rows compared: the same bytes."""
@@ -455,6 +465,7 @@ def test_what_leaves_by_an_output_is_the_same_bytes_under_two_zones_truly_set(ur
         s.close()
 
 
+@needs.zones
 def test_a_line_of_the_record_written_while_a_zone_is_set_holds_the_utc_form_and_its_digest(url, tmp_path, clock):
     """A-6 (T-4): a timeline opened by a span typed with its offset, the zone set - its line holds the span in the one
     UTC form, its digest is its own bytes', and the record agrees with itself."""
@@ -474,6 +485,7 @@ def test_a_line_of_the_record_written_while_a_zone_is_set_holds_the_utc_form_and
         s.close()
 
 
+@needs.zones
 def test_a_collection_s_span_is_typed_with_its_offset_or_in_utc_and_with_neither_is_refused(url, tmp_path, clock):
     """A-6 (T-5): the collection's form says both ways by the organisation's present offset; a span with an offset and
     one of UTC name the same instants in the kept row; one with neither is refused, nothing asked."""

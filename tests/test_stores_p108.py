@@ -290,6 +290,8 @@ def test_what_lies_at_the_store_s_path_is_told_a_real_file_before_it_is_read_and
 
 # --- N-8, N-7 (Q-9, S-7): the emptying only under a lock held without waiting; its lines in their own words -------------
 
+# The tests that need the lock itself, or a folder's mode, are in tests/test_server_posix.py: a POSIX system's alone.
+
 def judging_with_one(tmp_path):
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
@@ -303,40 +305,6 @@ def journal(caplog):
     return [r.getMessage() for r in caplog.records if r.name == "raqib2.server.web"]
 
 
-def test_the_emptying_holds_the_judging_folder_by_a_lock_kept_while_the_console_runs(tmp_path, caplog):
-    """N-8: the lock is free - the folder is emptied, and the lock is kept: another cannot take it while this runs."""
-    import fcntl
-    state, judging = judging_with_one(tmp_path)
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    with store.open(fx.sqlite_url(tmp_path)) as s:
-        console = web.app(s, state=state).console
-        assert os.listdir(judging) == [] and words.LOG_JUDGING_EMPTIED % 1 in journal(caplog)
-        other = os.open(judging, os.O_RDONLY)
-        try:
-            with pytest.raises(BlockingIOError):
-                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        finally:
-            os.close(other)
-        assert console is not None
-
-
-def test_the_emptying_removes_nothing_where_another_console_holds_the_judging_folder(tmp_path, caplog):
-    """N-8: another holds the folder's lock - nothing is emptied (its work in hand is left), and the journal says so."""
-    import fcntl
-    state, judging = judging_with_one(tmp_path)
-    other = os.open(judging, os.O_RDONLY)
-    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    try:
-        with store.open(fx.sqlite_url(tmp_path)) as s:
-            web.app(s, state=state)
-    finally:
-        os.close(other)
-    assert os.listdir(judging) == ["raqib2-policy-in-hand"]
-    lines = journal(caplog)
-    assert words.LOG_JUDGING_HELD in lines and not any("emptied" in line for line in lines)
-
-
 def test_the_emptying_removes_nothing_where_the_system_gives_no_such_lock(tmp_path, caplog, monkeypatch):
     """N-8: no lock of that kind on the system - nothing is emptied, and that is said."""
     state, judging = judging_with_one(tmp_path)
@@ -346,34 +314,6 @@ def test_the_emptying_removes_nothing_where_the_system_gives_no_such_lock(tmp_pa
         web.app(s, state=state)
     assert os.listdir(judging) == ["raqib2-policy-in-hand"]
     assert words.LOG_JUDGING_UNLOCKED in journal(caplog)
-
-
-def test_the_journal_says_a_folder_that_could_not_be_listed_in_its_own_words(tmp_path, caplog, monkeypatch):
-    """N-7: the folder could not be listed - said in those words, never as not the service's alone."""
-    state, judging = judging_with_one(tmp_path)
-    real = os.listdir
-    monkeypatch.setattr(os, "listdir", lambda path=".": (_ for _ in ()).throw(PermissionError("refused")) if
-                        os.path.abspath(path) == os.path.abspath(judging) else real(path))
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    with store.open(fx.sqlite_url(tmp_path)) as s:
-        web.app(s, state=state)
-    monkeypatch.undo()
-    lines = journal(caplog)
-    assert words.LOG_JUDGING_UNLISTED % "PermissionError" in lines, lines
-    assert not any("not the service's alone" in line for line in lines)
-    assert os.listdir(judging) == ["raqib2-policy-in-hand"]
-
-
-def test_the_journal_says_a_judging_folder_open_to_others_as_not_the_service_s_alone(tmp_path, caplog):
-    """N-7: the folder open to others - said as not the service's alone, never as not listed; nothing removed."""
-    state, judging = judging_with_one(tmp_path)
-    os.chmod(judging, 0o755)
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    with store.open(fx.sqlite_url(tmp_path)) as s:
-        web.app(s, state=state)
-    lines = journal(caplog)
-    assert words.LOG_JUDGING_UNJUDGED in lines and not any("could not be listed" in line for line in lines)
-    assert os.listdir(judging) == ["raqib2-policy-in-hand"]
 
 
 # --- N-4, N-5: README's words ------------------------------------------------------------------------------------------

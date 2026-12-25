@@ -1,6 +1,7 @@
 """ADR-0018 (P6.1): general reports, with statistics - an organisation's own time (D-21), the six reports, the file, the
 provider's report across customers (D-22), their record lines and the store's ninth form. On SQLite and on each database
-RAQIB2_TEST_DATABASES names; none skips. Two tenants hold the same names, rules, programs and case numbers (decision 5).
+RAQIB2_TEST_DATABASES names; none skips but where the machine holds no zones (tests/needs.py). Two tenants hold the
+same names, rules, programs and case numbers (decision 5).
 A test that a cell cannot begin a formula uses a plain cell that begins with one of the marks."""
 
 import ast
@@ -12,6 +13,7 @@ import os
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib2 import cli
 from raqib2.server import report, store, web, words
@@ -53,6 +55,7 @@ def rows_of(t):
 
 # --- decision 11 (D-21): the organisation's own time -------------------------------------------------------------
 
+@needs.zones
 def test_days_weeks_and_months_are_the_organisation_s_own_and_a_day_the_clocks_change_is_said():
     muscat = span("day", "2026-11-27", "2026-11-28")
     assert [(p["first"], store._instant_text(p["low"]), store._instant_text(p["high"])) for p in muscat.pieces] == [
@@ -74,6 +77,7 @@ def test_days_weeks_and_months_are_the_organisation_s_own_and_a_day_the_clocks_c
     assert len(whole.pieces) == 1 and whole.pieces[0]["days"] == 365
 
 
+@needs.zones
 def test_a_zone_whose_midnight_is_skipped_or_comes_twice_cuts_its_days_where_they_begin():
     """A-9 (F-13): a midnight the clocks skip begins its day where the clock jumps; a midnight that comes twice begins
     its day the first time; each such day says its hours."""
@@ -89,6 +93,7 @@ def test_a_zone_whose_midnight_is_skipped_or_comes_twice_cuts_its_days_where_the
         assert all(a["high"] == b["low"] for a, b in zip(got.pieces, got.pieces[1:]))
 
 
+@needs.zones
 def test_two_tenants_in_different_zones_each_cut_their_own_days(url, tmp_path):
     """A-9 (F-13): one instant of receipt is a day of each organisation's own: a line received at 21:00 UTC on the 27th
     is the 28th's in Muscat and the 27th's in Honolulu."""
@@ -148,6 +153,7 @@ def test_a_silence_heard_again_inside_the_span_ends_there_whenever_it_was_judged
             assert seen["silent"] == 1 and seen["silent_minutes"] == minutes_, (heard, seen)
 
 
+@needs.zones
 def test_a_refusal_at_the_bound_reads_the_same_whatever_the_second_tenant_holds(url, tmp_path, monkeypatch):
     """A-9 (F-13), decision 5: the words of a span past its bound are the first's own, the same before and after the
     second is filled past the bound many times over."""
@@ -163,6 +169,7 @@ def test_a_refusal_at_the_bound_reads_the_same_whatever_the_second_tenant_holds(
         assert before.value.args == after.value.args == (words.report_past("lines", 3),)
 
 
+@needs.zones
 def test_a_span_is_bounded_and_a_day_given_of_no_form_is_refused_without_being_said_back():
     now = store.millis(NOW)
     with pytest.raises(report.Refused, match="by day a span is at most 92 days"):
@@ -184,10 +191,14 @@ def test_a_span_is_bounded_and_a_day_given_of_no_form_is_refused_without_being_s
     assert default.grain == "day" and [p["first"] for p in default.pieces][-1] == DAY and len(default.pieces) == 7
 
 
-def test_a_zone_the_server_does_not_know_is_refused_in_words_and_where_it_holds_no_data_only_utc(monkeypatch):
+@needs.zones
+def test_a_zone_the_server_does_not_know_is_refused_in_words():
     assert report.zone_problem("Asia/Muscat") is None and report.zone_problem("UTC") is None
     for zone in ("Not/A_Zone", "../etc/passwd", "/usr/share/zoneinfo/UTC", "Asia/Muscat ", "", "a" * 80):
         assert report.zone_problem(zone) == words.ZONE_NOT_KNOWN   # fixed words: nothing given is said back
+
+
+def test_where_the_server_holds_no_data_of_zones_only_utc_is_taken(monkeypatch):
     monkeypatch.setattr(store, "_ZONES", [frozenset()])   # a system with no data of zones
     assert report.zone_problem("Asia/Muscat") == words.ZONE_NO_DATA and report.zone_problem("UTC") is None
     with pytest.raises(report.Refused):
@@ -195,6 +206,7 @@ def test_a_zone_the_server_does_not_know_is_refused_in_words_and_where_it_holds_
     assert report.span_of("day", DAY, DAY, "UTC", 0, store.millis(NOW)).pieces[0]["hours"] == 24.0
 
 
+@needs.zones
 def test_init_takes_the_zone_and_the_week_and_refuses_a_zone_not_known_before_anything_is_made(tmp_path, capsys):
     at = fx.sqlite_url(tmp_path)
     assert cli.main(["server", "init", "--db", at, "--organisation", "Alpha organisation", "--zone", "Not/Known"]) == 2
@@ -215,6 +227,7 @@ def test_init_takes_the_zone_and_the_week_and_refuses_a_zone_not_known_before_an
 
 # --- decisions 2 and 4: the six reports, sight beside every count --------------------------------------------------
 
+@needs.zones
 def test_the_fleet_s_sight_says_blind_minutes_with_the_hold_silent_endpoints_and_that_no_heartbeat_is_kept(url,
                                                                                                          tmp_path):
     with store.open(url) as s:
@@ -238,6 +251,7 @@ def test_the_fleet_s_sight_says_blind_minutes_with_the_hold_silent_endpoints_and
         assert later["timer"] == words.timer_old(when(30), words.ago(15 * 60))   # the timer's own word
 
 
+@needs.zones
 def test_a_row_that_counts_nothing_over_a_time_not_wholly_seen_says_so_never_nothing_alone(url, tmp_path):
     with store.open(url) as s:
         tenant = store.new_tenant_id()
@@ -255,6 +269,7 @@ def test_a_row_that_counts_nothing_over_a_time_not_wholly_seen_says_so_never_not
             assert table(got, words.REPORT_BY_TIME)["columns"][-5:-1] == list(words.REPORT_SIGHT_COLUMNS), kind
 
 
+@needs.zones
 def test_alarms_by_rule_level_technique_as_declared_and_program_with_rows_for_declared_none_and_not_read(url,
                                                                                                           tmp_path):
     with store.open(url) as s:
@@ -287,6 +302,7 @@ def test_a_table_shows_its_most_rows_by_count_then_name_and_one_row_of_the_other
     assert refused["rows"] == [] and refused["refused"] == words.report_groups_past(store.REPORT_GROUPS_MOST)
 
 
+@needs.zones
 def test_endpoints_and_groups_as_now_places_by_state_never_a_label_acts_by_kind_and_cases_and_notices(url, tmp_path):
     with store.open(url) as s:
         a = organisation(s, tmp_path, "alpha")
@@ -327,6 +343,7 @@ def test_endpoints_and_groups_as_now_places_by_state_never_a_label_acts_by_kind_
         assert words.REPORT_NOTICES_SAID in cases["said"]
 
 
+@needs.zones
 def test_the_record_s_chain_over_the_span_is_checked_and_a_line_changed_is_said(url, tmp_path):
     with store.open(url) as s:
         tenant = store.new_tenant_id()
@@ -340,6 +357,7 @@ def test_the_record_s_chain_over_the_span_is_checked_and_a_line_changed_is_said(
         assert said.startswith("The record's chain over the span is NOT whole: ")
 
 
+@needs.zones
 def test_the_record_s_chain_is_checked_whole_in_the_store_s_batches_and_a_change_past_the_first_is_found(
         url, monkeypatch):
     """A-2 (F-2): a span of more record lines than one of the store's batches is checked whole, batch by batch, each
@@ -359,6 +377,7 @@ def test_the_record_s_chain_is_checked_whole_in_the_store_s_batches_and_a_change
         assert said.startswith("The record's chain over the span is NOT whole: ") and "entry 10" in said
 
 
+@needs.zones
 def test_a_span_past_its_bound_is_refused_in_words_never_counted_in_part(url, tmp_path, monkeypatch):
     with store.open(url) as s:
         a = organisation(s, tmp_path, "alpha")
@@ -374,6 +393,7 @@ def test_a_span_past_its_bound_is_refused_in_words_never_counted_in_part(url, tm
         assert s.report_grouped(a["tenant"], "rule", span().low, span().high, most=2) is None   # never cut
 
 
+@needs.zones
 def test_counts_cut_by_day_are_the_same_on_every_database_at_the_ends_of_a_day(url, tmp_path):
     """Decision 3: the cutting is the report's, by instants the store compares; a line at a day's first millisecond
     is that day's, at its last the day before's - held the same on every database the tests are given."""
@@ -394,6 +414,7 @@ def test_counts_cut_by_day_are_the_same_on_every_database_at_the_ends_of_a_day(u
 
 # --- decisions 1 and 5: the file, and one tenant ------------------------------------------------------------------
 
+@needs.zones
 def test_the_file_is_quoted_utf_8_with_its_head_and_a_cell_that_would_begin_a_formula_is_marked(url, tmp_path):
     with store.open(url) as s:
         tenant = store.new_tenant_id()
@@ -467,6 +488,7 @@ def test_no_cell_opens_with_a_sign_after_any_leading_blank_or_in_a_wide_form_and
         len(cells), counted["replaced"], "'")] in rows
 
 
+@needs.zones
 def test_two_tenants_of_the_same_names_rules_programs_and_case_numbers_each_count_their_own(url, tmp_path):
     with store.open(url) as s:
         a = organisation(s, tmp_path, "alpha")
@@ -732,6 +754,7 @@ def test_no_making_ends_in_a_fault_a_day_out_of_range_and_a_store_s_fault_are_sa
         s.close()
 
 
+@needs.zones
 def test_the_organisation_s_time_is_set_on_settings_by_its_administrator_alone_a_recorded_act(url, clock):
     s, tenant, application, c = console(url, clock)
     try:
@@ -763,6 +786,7 @@ def test_the_organisation_s_time_is_set_on_settings_by_its_administrator_alone_a
         s.close()
 
 
+@needs.zones
 def test_the_provider_s_report_is_the_operators_alone_and_writes_its_record_lines_once_a_day_in_each_customer(
         url, clock, capsys, monkeypatch):
     p = provider_installation(url, clock, capsys)
@@ -857,6 +881,7 @@ def test_the_provider_s_fault_and_a_fault_partway_through_its_daily_lines_are_sa
         s.close()
 
 
+@needs.zones
 def test_a_rule_a_program_and_a_group_named_in_the_console_s_own_words_never_fold_into_its_own_rows(url, tmp_path):
     """ADR-0019 A-10 (G-5), from end to end: a line whose rule and program are named in the console's own words for
     what was not read, and a group named as the console names a group not kept - each named row stays apart from the

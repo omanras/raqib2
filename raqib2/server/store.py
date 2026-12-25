@@ -1394,8 +1394,35 @@ class StoreError(Exception):
     database failed at a write's commit itself, so that it is not known whether the write was taken; else nothing of
     it was written. closed (ADR-0024 E-1): a first administrator's making not done that found an account standing, and
     closed its code. none (ADR-0024 F-2): an account was looked for after the making was not done, and none stood; else
-    nobody looked, or the look itself failed."""
+    nobody looked, or the look itself failed. database_words (ADR-0028 decision 4): what the database itself said of the
+    failure, where it said anything - beside the error's own words and never in them (str() is as it was), so that no
+    record, journal or answer that keeps those holds it: told() alone says both, on the terminal of a move or a split."""
     unsure = closed = none = False
+    database_words = None
+
+
+DATABASE_WORDS_MOST = 300   # ADR-0028 decision 4: the most of the database's own words said, in characters
+
+
+def _with_words(error, exc):
+    """ADR-0028 decision 4: the store's error, given what the database itself said of the failure exc - the
+    driver's own message in one printable line, cut at its bound, and its code. Never the statement or what it
+    was given, which the library's own text of a failure holds; of a database server's answer its primary
+    message alone (its detail can hold a row's values). Nothing where the failure is not the database's."""
+    said = exc.orig if isinstance(exc, DBAPIError) else None
+    if said is not None:
+        code = getattr(said, "sqlite_errorname", None) or getattr(said, "sqlstate", None)
+        said = getattr(getattr(said, "diag", None), "message_primary", None) or str(said)
+        said = " ".join("".join(ch if ch.isprintable() else " " for ch in said).split())[:DATABASE_WORDS_MOST]
+        error.database_words = " ".join(part for part in (said, "(%s)" % code if code else "") if part) or None
+    return error
+
+
+def told(exc):
+    """ADR-0028 decision 4: a store's error in its own words with the database's beside them, for the terminal
+    of the one who runs a move or a split at the machine, and for nothing that is kept or sent."""
+    said = getattr(exc, "database_words", None)
+    return "%s; the database's own words: \"%s\"" % (exc, said) if said else str(exc)
 
 
 class NotOpen(StoreError):
@@ -2181,8 +2208,9 @@ def _engine(url, customer=False, read_only=False, one=False, wait=None):
         raise
     except Exception as exc:
         engine.dispose()
-        raise Unreachable("cannot use the database of the kind %s: its first connection failed (%s)" % (
-            named, type(exc).__name__)) from None
+        raise _with_words(Unreachable(
+            "cannot use the database of the kind %s: its first connection failed (%s)" % (
+                named, type(exc).__name__)), exc) from None
     return engine
 
 
@@ -2203,11 +2231,21 @@ READ_ONLY_SETTING = "default_transaction_read_only"   # K-7: given at a read-onl
 #   holds the list exact, by the connection's exec_driver_sql and by the driver's cursor alike).
 
 
+def _step_tables(c, *tables):
+    """ADR-0028 decision 5: each table of a step made where it is not there, then each of its own indexes made
+    where it is not there. The library makes a table's indexes only with the table: one left by a step that
+    failed between the two (SQLite keeps what a failed step had made) would have been taken as it stood, without
+    them, for good."""
+    for table in tables:
+        table.create(c, checkfirst=True)
+        for index in sorted(table.indexes, key=lambda i: i.name):
+            index.create(c, checkfirst=True)
+
+
 def _step_1(c):
     """Version 1 to 2 (ADR-0009): the two tables of the runs' values and chains, made; nothing held is changed or
     removed, and a run begun before has no values (said as not kept)."""
-    RUN_VALUES.create(c, checkfirst=True)
-    CHAINS.create(c, checkfirst=True)
+    _step_tables(c, RUN_VALUES, CHAINS)
 
 
 STEPS[1] = _step_1
@@ -2215,8 +2253,7 @@ STEPS[1] = _step_1
 
 def _step_2(c):
     """Version 2 to 3 (ADR-0011): the table of the tenants' outputs to a collector, made; nothing held is changed."""
-    OUTPUTS.create(c, checkfirst=True)
-    OUTPUT_PRIVATE.create(c, checkfirst=True)
+    _step_tables(c, OUTPUTS, OUTPUT_PRIVATE)
 
 
 STEPS[2] = _step_2
@@ -2225,8 +2262,7 @@ STEPS[2] = _step_2
 def _step_3(c):
     """Version 3 to 4 (ADR-0012): the tables of groups, of an endpoint's group, of policies and of what an endpoint
     said of its policy, made; nothing held is changed: every endpoint is in `all`, which has no policy (`none`)."""
-    for table in (GROUPS, MEMBERS, POLICIES, POLICY_SAID):
-        table.create(c, checkfirst=True)
+    _step_tables(c, GROUPS, MEMBERS, POLICIES, POLICY_SAID)
 
 
 STEPS[3] = _step_3
@@ -2235,7 +2271,7 @@ STEPS[3] = _step_3
 def _step_4(c):
     """Version 4 to 5 (ADR-0014 E-4): the table of what an endpoint said of its protected places, made; nothing held
     is changed: an endpoint that said nothing of them has no row, and is shown as not having said."""
-    PLACES_SAID.create(c, checkfirst=True)
+    _step_tables(c, PLACES_SAID)
 
 
 STEPS[4] = _step_4
@@ -2244,7 +2280,7 @@ STEPS[4] = _step_4
 def _step_5(c):
     """Version 5 to 6 (ADR-0015 decision 7): the table of what an endpoint said it told the person at the machine,
     made; nothing held is changed: an endpoint that never said it has no row, and is shown as not having said."""
-    NOTICES_SAID.create(c, checkfirst=True)
+    _step_tables(c, NOTICES_SAID)
 
 
 STEPS[5] = _step_5
@@ -2255,7 +2291,7 @@ def _step_6(c):
     indexes of the timeline and the search, made; every line held before filled by the one reader the keeping uses
     (taken()), tenant by tenant (no query across tenants, D-10), FILL_BATCH lines at a time. Nothing held is changed.
     It runs in the one transaction that moves the version: a store is of the seventh form whole, or not at all."""
-    EVENT_FIELDS.create(c, checkfirst=True)
+    _step_tables(c, EVENT_FIELDS)
     for index in SEVENTH_INDEXES:
         index.create(c, checkfirst=True)
     return _fill(c)   # A-9: how many, for the opening to say
@@ -2267,8 +2303,7 @@ STEPS[6] = _step_6
 def _step_7(c):
     """Version 7 to 8 (ADR-0017 decision 1): the tables of cases, their items, notes and acts, made; nothing held is
     changed: a store held before holds no case."""
-    for table in (CASES, CASE_ITEMS, CASE_NOTES, CASE_ACTS):
-        table.create(c, checkfirst=True)
+    _step_tables(c, CASES, CASE_ITEMS, CASE_NOTES, CASE_ACTS)
 
 
 STEPS[7] = _step_7
@@ -2278,10 +2313,10 @@ def _step_8(c):
     """Version 8 to 9 (ADR-0018 decisions 9 and 11): the indexes of the reports by time, and the tables of each
     organisation's own time and the provider's, made; nothing held is changed: an organisation held before has no row,
     and its days are UTC's, its week beginning on Monday, until its administrator sets them."""
-    TENANT_TIME.create(c, checkfirst=True)
+    _step_tables(c, TENANT_TIME)
     held = set(inspect(c).get_table_names())   # ADR-0023: the provider's own only where the installation's are held
     if FIRST_RUN.name in held:                 # (a store held before the split); never in a customer's store
-        PROVIDER_TIME.create(c, checkfirst=True)
+        _step_tables(c, PROVIDER_TIME)
     for index in NINTH_INDEXES:
         if index is not NINTH_INDEXES[-1] or FIRST_RUN.name in held:   # the last: the installation's record's
             index.create(c, checkfirst=True)
@@ -2296,7 +2331,7 @@ def _step_9(c):
     the record's mark at its last line now, so that the record leaves from the move on and what an administrator did
     before it is not sent unasked - tenant by tenant (FILL_TENANTS a read; no query across tenants, D-10). Nothing held
     is changed."""
-    OUTPUT_FORM.create(c, checkfirst=True)
+    _step_tables(c, OUTPUT_FORM)
     after = None
     while True:
         tenants = list(c.execute(select(OUTPUTS.c.tenant).where(
@@ -2317,8 +2352,7 @@ STEPS[9] = _step_9
 def _step_10(c):
     """Version 10 to 11 (ADR-0020 decision 19): the tables of the reading tokens and their hours' counts, made; nothing
     held is changed: a store held before holds no reading token."""
-    READ_TOKENS.create(c, checkfirst=True)
-    READ_HOURS.create(c, checkfirst=True)
+    _step_tables(c, READ_TOKENS, READ_HOURS)
 
 
 STEPS[10] = _step_10
@@ -2328,8 +2362,7 @@ def _step_11(c):
     """Version 11 to 12 (ADR-0021 decision 15): the tables of collections, of collected lines, of the marks of runs'
     folds and of what an endpoint said of collections, made; nothing held is changed: marks begin at the move, so what
     was counted before has none (its places are chosen by the endpoint's clock), and no endpoint has said it collects."""
-    for table in (RUN_MARKS, COLLECTS_SAID, COLLECTIONS, COLLECTED, EVENT_PLACES, RUN_LAST):
-        table.create(c, checkfirst=True)
+    _step_tables(c, RUN_MARKS, COLLECTS_SAID, COLLECTIONS, COLLECTED, EVENT_PLACES, RUN_LAST)
 
 
 STEPS[11] = _step_11
@@ -2338,8 +2371,7 @@ STEPS[11] = _step_11
 def _step_12(c):
     """Version 12 to 13 (ADR-0022 decision 20): the tables of single sign-on, made; nothing held is changed: every
     account is local (no row of its way), and no organisation has a provider."""
-    for table in (SSO, SSO_ROLES, SSO_PRIVATE, ACCOUNT_WAYS, SSO_PENDING, SSO_FRESH):
-        table.create(c, checkfirst=True)
+    _step_tables(c, SSO, SSO_ROLES, SSO_PRIVATE, ACCOUNT_WAYS, SSO_PENDING, SSO_FRESH)
 
 
 STEPS[12] = _step_12
@@ -2477,7 +2509,7 @@ def _guard(work):
     except PoolTimeout:   # ADR-0023 decision 5: no connection of its store came within its wait
         raise Busy(BUSY_SAID) from None
     except SQLAlchemyError as exc:
-        raise StoreError("the database failed (%s)" % type(exc).__name__) from None
+        raise _with_words(StoreError("the database failed (%s)" % type(exc).__name__), exc) from None
 
 
 def _form(engine):
@@ -3301,12 +3333,13 @@ def _written(method):
         except (IntegrityError, OperationalError) as exc:
             if _at_commit(exc) and not isinstance(exc, IntegrityError):
                 raise _not_known(Conflict, exc) from None
-            raise Conflict("the database did not take the write now (%s): another wrote at the same moment, or it "
-                           "was busy; nothing of it was written - ask again" % type(exc).__name__) from None
+            raise _with_words(Conflict(
+                "the database did not take the write now (%s): another wrote at the same moment, or it was busy; "
+                "nothing of it was written - ask again" % type(exc).__name__), exc) from None
         except SQLAlchemyError as exc:
             if _at_commit(exc):
                 raise _not_known(StoreError, exc) from None
-            raise StoreError("the database failed (%s)" % type(exc).__name__) from None
+            raise _with_words(StoreError("the database failed (%s)" % type(exc).__name__), exc) from None
     written.writes = True
     return written
 
@@ -3338,7 +3371,7 @@ def _not_known(kind, exc):
     said = kind("the database failed at the commit of a write (%s): it is not known whether the write was taken - look "
                 "at the record, or at what the write changes, before asking again" % type(exc).__name__)
     said.unsure = True
-    return said
+    return _with_words(said, exc)
 
 
 def _paged(table, where, after, before, newest, limit):
@@ -11378,7 +11411,7 @@ def directory_destroyed(url):
 def _directory_step_1(c):
     """The directory's form 1 to 2 (ADR-0023 A-9): the table of each customer's key's identifier, made empty; a key
     made before is known by its file at the console's next start with --keys."""
-    CUSTOMER_KEYS.create(c, checkfirst=True)
+    _step_tables(c, CUSTOMER_KEYS)
     return "the table of each customer's key's identifier"
 
 

@@ -40,6 +40,8 @@ def journal(caplog, name="raqib2.server.web"):
 
 # --- O-1 (S-3, q-1, T-7): the lock at the first judging, and what it finds said once ------------------------------------
 
+# The tests that need the lock itself are in tests/test_server_posix.py: a POSIX system's alone.
+
 def judging_state(tmp_path, made=True):
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
@@ -54,45 +56,6 @@ def not_held(why, kind=None):
     return words.LOG_JUDGING_NOT_HELD % reason
 
 
-def test_the_first_judging_that_makes_the_folder_holds_it_by_its_lock_and_says_nothing(tmp_path, caplog):
-    """O-1 (q-1, ruled in): no folder at the start - the first judging on a database server's road makes it and holds
-    it by the lock, kept: another cannot take it; nothing is said."""
-    import fcntl
-    state, judging = judging_state(tmp_path, made=False)
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    with store.open(fx.sqlite_url(tmp_path)) as s:
-        a = tenant_of(s, "Alpha organisation")
-        console = web.app(s, state=state).console
-        assert console.judging_lock is None
-        assert console.judging_place(a, None) == judging and console.judging_lock is not None
-        other = os.open(judging, os.O_RDONLY)
-        try:
-            with pytest.raises(BlockingIOError):
-                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        finally:
-            os.close(other)
-    assert not any(line.startswith(not_held("held")[:40]) for line in journal(caplog))
-
-
-def test_a_judging_folder_another_console_holds_is_said_once_and_every_judging_goes_on(tmp_path, caplog):
-    """O-1: another holds the folder's lock - three judgings each go on in it; the journal says so once."""
-    import fcntl
-    state, judging = judging_state(tmp_path)
-    other = os.open(judging, os.O_RDONLY)
-    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    try:
-        with store.open(fx.sqlite_url(tmp_path)) as s:
-            a = tenant_of(s, "Alpha organisation")
-            console = web.app(s, state=state).console
-            for _ in range(3):
-                assert console.judging_place(a, None) == judging
-            assert console.judging_lock is None
-    finally:
-        os.close(other)
-    assert journal(caplog).count(not_held("held")) == 1, journal(caplog)
-
-
 def test_a_system_that_gives_no_such_lock_is_said_once_at_the_judgings(tmp_path, caplog, monkeypatch):
     state, judging = judging_state(tmp_path)
     monkeypatch.setattr(web, "fcntl", None)
@@ -103,25 +66,6 @@ def test_a_system_that_gives_no_such_lock_is_said_once_at_the_judgings(tmp_path,
         for _ in range(3):
             assert console.judging_place(a, None) == judging
     assert journal(caplog).count(not_held("unlocked")) == 1, journal(caplog)
-
-
-def test_a_judging_folder_that_could_not_be_opened_for_its_lock_is_said_once(tmp_path, caplog, monkeypatch):
-    state, judging = judging_state(tmp_path)
-    real = os.open
-
-    def opening(path, flags, *args, **kwargs):
-        if os.path.abspath(path) == os.path.abspath(judging) and flags & getattr(os, "O_DIRECTORY", 0):
-            raise PermissionError("refused")
-        return real(path, flags, *args, **kwargs)
-    monkeypatch.setattr(os, "open", opening)
-    caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    with store.open(fx.sqlite_url(tmp_path)) as s:
-        a = tenant_of(s, "Alpha organisation")
-        console = web.app(s, state=state).console
-        for _ in range(3):
-            assert console.judging_place(a, None) == judging
-    monkeypatch.undo()
-    assert journal(caplog).count(not_held("unopened", "PermissionError")) == 1, journal(caplog)
 
 
 # --- O-2 (S-4, q-7): a destroy without --store-gone never follows a link ------------------------------------------------

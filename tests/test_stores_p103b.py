@@ -13,6 +13,7 @@ import pytest
 from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
+import needs
 import server_fixtures as fx
 from raqib2 import cli
 from raqib2.server import api, apart, report, store, web, words, removal
@@ -413,6 +414,7 @@ def test_an_export_is_refused_inside_the_state_a_stores_folder_or_the_key_folder
         assert "inside" in got.lines[-1] and not os.path.exists(str(place))
 
 
+@needs.owners
 def test_the_key_s_command_reads_a_key_given_after_the_owner_check_and_says_its_after_by_kind(tmp_path, keys,
                                                                                             monkeypatch):
     url = fx.sqlite_url(tmp_path)

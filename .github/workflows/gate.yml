@@ -47,7 +47,7 @@ defaults:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false
@@ -91,7 +91,7 @@ jobs:
     runs-on: windows-latest
     # read on GitHub (run 46586390156): the tests alone took eight minutes there and the job was ended at ten;
     # ADR-0011 A-8: by P3.1 its tests alone took about ten of the job's twenty, with the rig after them
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false

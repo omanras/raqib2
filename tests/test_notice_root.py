@@ -3,7 +3,11 @@ each answered with its own notices alone by the kernel's word of who calls, and 
 the system's. Collected as root on Linux alone once the Table names this file in the gate's list (tools/gate.py
 ROOT_ALONE, read by tests/conftest.py); it holds no skip. The callers are children of this test made to run as made-up
 numbers that hold no account; each imports raqib2/notice.py (the standard library alone) from a copy of its own in a
-folder anyone may read, so that nothing of the checkout's owner is asked."""
+folder anyone may read, so that nothing of the checkout's owner is asked.
+
+ADR-0028 decision 1 (P14.1): the tests that give a file away to another user are here too, at the end, whole as they were
+in tests/test_stores.py (ADR-0023 A-17, A-18) and tests/test_install_linux.py: root alone can do it, and this is the file
+the gate collects as root alone, says where it is not, and GitHub's Linux runs as root in a step of its own."""
 
 import json
 import os
@@ -15,6 +19,7 @@ import tempfile
 import time
 
 from raqib2 import notice
+from test_install_linux import lab, refused_and_nothing_installed   # noqa: F401
 
 ALICE, BOB, NOBODY_HERE = 4321, 4322, 4323   # made-up numbers, no account's
 TREES = {"101:claude:2026-12-03T10:00:01.000000Z": "uid:%d" % ALICE,
@@ -336,3 +341,42 @@ def test_as_root_a_collection_is_told_on_the_socket_before_its_first_part_leaves
                 json.dumps(got))
     finally:
         shutil.rmtree(base, ignore_errors=True)
+
+
+# --- ADR-0028 decision 1: a file given to another user, which root alone can do -------------------------------
+
+def test_as_root_a_stores_file_of_another_user_s_is_refused_and_a_store_is_made_by_its_directory_s_owner(
+        tmp_path, capsys):
+    """ADR-0023 A-17: the stores' file's owner checked. A-18: on SQLite a command that makes a store refuses
+    where it is not run as the directory's file's owner."""
+    assert os.geteuid() == 0
+    import server_fixtures as fx
+    from raqib2 import cli
+    from raqib2.server import store
+    url = fx.sqlite_url(tmp_path)
+    store.open(url).close()
+    places = tmp_path / "stores.txt"
+    places.write_text("alpha postgresql+psycopg:///one?host=db.example\n")
+    os.chmod(str(places), 0o600)
+    os.chown(str(places), 65534, 65534)   # another user's file
+    assert cli.main(["server", "customer-add", "--db", url, "--organisation", "Alpha organisation", "--stores-file",
+                     str(places)]) == 2
+    assert "neither the user's who runs the command nor root's" in capsys.readouterr().err
+    os.chown(str(tmp_path / "store.db"), 65534, 65534)
+    assert cli.main(["server", "customer-add", "--db", url, "--organisation", "Alpha organisation"]) == 2
+    assert "run the command as that user" in capsys.readouterr().err
+    os.chown(str(tmp_path / "store.db"), 0, 0)
+    assert cli.main(["server", "customer-add", "--db", url, "--organisation", "Alpha organisation"]) == 0
+    code = capsys.readouterr().out.splitlines()[-1]
+    assert store.TENANT_ID.match(code.partition(".")[0])
+    for folder in (tmp_path / "store.db.stores", tmp_path / "store.db.stores" / code.partition(".")[0]):
+        assert oct(os.stat(str(folder)).st_mode & 0o777) == "0o700"
+
+
+def test_as_root_a_token_file_not_root_s_installs_nothing_and_asks_the_console_nothing(lab):   # noqa: F811
+    """ADR-0007's script for a new machine: the file its token is read from is root's, or nothing is begun."""
+    assert os.geteuid() == 0
+    given = ["--token-file", str(lab.token_file())]
+    os.chown(str(lab.token_file()), 65534, 65534)
+    refused_and_nothing_installed(lab, lab.run(*given), "is not root's")
+    assert lab.lines("connection ") == []   # refused before the console was asked anything

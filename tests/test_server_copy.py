@@ -5,6 +5,7 @@ import hashlib
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib2 import __version__, cli
 from raqib2.server import copy, store
@@ -56,8 +57,8 @@ def source(tmp_path, name="source.db"):
                                                                         "lines": [b"alpha collected line"]},
                           fx.at(49), said)
         # ADR-0018 decisions 6 and 11: the organisation's own time and the provider's - carried whole
-        s.tenant_time_set(tenant, "Asia/Muscat", 6, fx.at(50), (who, "alpha act time"))
-        s.provider_time_set("Europe/London", 2, fx.at(50), "op", "provider time")
+        s.tenant_time_set(tenant, needs.known("Asia/Muscat"), 6, fx.at(50), (who, "alpha act time"))
+        s.provider_time_set(needs.known("Europe/London"), 2, fx.at(50), "op", "provider time")
         # ADR-0020 decision 19: a live reading token, an ended one and an hour of reading - each token carried ended,
         # without its digest; its name and id kept, so that the record's lines still name it
         s.read_token_add(tenant, "a7" * 16, "a8" * 32, "alpha reader", who, fx.at(51), fx.at(0, 50), ["alarms"], 2,

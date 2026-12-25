@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from starlette.testclient import TestClient
 
+import needs
 import server_fixtures as fx
 from raqib2.server import api, copy, reading, store, web, words
 from test_server_web import (FACTOR_KEY, PASSWORD, add_account, clock, fast_digests, fill, first_run,  # noqa: F401
@@ -428,9 +429,10 @@ def test_every_value_not_read_not_seen_or_blind_is_a_word_never_null_and_a_repor
         absent = [f for f in findings if f["kind"] == store.ABSENT]
         assert absent and absent[0]["endpoint"] == words.READ_NO_ENDPOINT and absent[0]["blind"]["from"]
         assert all(f["blind"] == words.READ_NOT_BLIND for f in findings if f["kind"] != store.ABSENT)
-        s.tenant_time_set(a, "Asia/Muscat", 6, web.now(), ("alpha-admin", "the organisation's own time set: x"))
+        s.tenant_time_set(a, needs.known("Asia/Muscat"), 6, web.now(), ("alpha-admin",
+                                                                        "the organisation's own time set: x"))
         report = asked(c, token, "reports", {"report": "sight"}).json()
-        assert report["zone"] == "Asia/Muscat" and report["week_begins"] == "sunday"
+        assert report["zone"] == needs.known("Asia/Muscat") and report["week_begins"] == "sunday"
         empty = asked(c, token, "alarms", {"endpoint": "nobody.example"}).json()
         assert empty["rows"] == [] and empty["over"]["since"] and empty["sight"]["seen"]
         for kind in ("alarms", "findings", "endpoints", "cases", "timeline", "reports"):

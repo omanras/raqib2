@@ -10,6 +10,7 @@ import pytest
 from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
+import needs
 import server_fixtures as fx
 from raqib2 import __version__, cli
 from raqib2.server import api, reading, removal, store, web, words
@@ -376,6 +377,7 @@ def test_customer_key_clear_sets_empty_what_its_key_cannot_open_and_ends_the_acc
 
 # --- 5. the acts' rules: the owner, the lines, the master page -----------------------------------------------------
 
+@needs.owners
 def test_every_act_is_refused_unless_run_as_the_directory_s_owner(tmp_path, monkeypatch, keys):
     url = fx.sqlite_url(tmp_path)
     with store.open(url) as s:
