@@ -99,3 +99,46 @@ without reading the gate. Taken under D-17, the commander's to overrule.
 - A-8 (Windows, as GitHub reads it). What GitHub's Windows says of P14.1's commit is read by the builder of
   P14.2 and mended at its cause, in the tests where the test is at fault and in the product where the product
   is. A fault that asks a design is returned, not answered.
+
+## Amendment B - P14.1 and P14.2 reviewed NEXT; GitHub's word on P14.2; what is ruled (2026-12-25)
+
+A fresh reviewer read both commits and found no must (docs/review/2026-12-25-P14.2.md). GitHub read P14.2's
+commit: the Linux job green, twenty-four minutes. The Windows job red: the gate ended the tests' run at its own
+bound of sixty minutes and could say of it only the last line the tests had written, fifteen marks of a test
+passed; no test had waited past its own bound. The build and the rig after it were as expected, all their parts.
+So on Windows the tests are slow or one stands still without a word: which, and where, is NOT measured. Decision
+8's merge waits. Taken under D-17, the commander's to overrule:
+
+- B-1 (Windows: the tests in parts). On Windows the workflow runs the gate's tests in four parts, four jobs side
+  by side, each a fixed share of the test files by their sorted names, and no file in no part. The gate is told
+  its part and says it in check (f)'s line - which part of how many, how many files - and a gate told no part
+  runs all, as today. Every part must be green for the tip to be green; one part's failure ends no other. The
+  build and the rig run once, in the first part's job. Each job has sixty minutes, and the gate's own bound for
+  a run told a part is forty, so that the gate speaks before the job is ended. No test is left out: what a part
+  does not run another does, and a test asks that the parts together are the whole.
+- B-2 (a run the gate ended says where it stood). Where the gate ends a run at its bound it says how many tests
+  had ended, of how many collected where the tests' own output says it, and the name of the last file the tests'
+  output names - so that a run ended is not a run of which nothing is known. To that end the gate asks the
+  tests' run for one line a file, not one mark a test.
+- B-3 (q-5, SHOULD 1: the unit before a move). Before a store's move the install reads the unit's state. One
+  that runs, is starting or is being started again is stopped; one that is stopping is waited for, to a stated
+  bound; and where the state cannot be read, or the wait ends with the unit not stopped, the move does not go
+  on: the install refuses, says what it could not read, and changes nothing. The words say what was read: "was
+  starting" of a unit that was starting.
+- B-4 (q-1, q-2, SHOULD 2, 5, 6: a making that failed). What A-4 gave the split is given to the adding of a
+  customer and to the first making of a store: the mark, or the form's row, is written first, so that a making
+  the database failed at any statement is finished or removed and begun again at the next run, as ADR-0023 A-7
+  promised. A file of no byte at a place the same act makes is taken up as not yet made, never a link, never a
+  file that holds a byte. A refusal of a file names the file.
+- B-5 (SHOULD 3: the database's words on a database not tested). The driver's message is said only for SQLite
+  and PostgreSQL, the two the gate runs. For any other database the kind and the code alone are said, and that
+  the words are held back. The README's sentence is mended to what is true: PostgreSQL's first message can quote
+  one value that did not fit; it is said on the terminal alone.
+- B-6 (SHOULD 4, 8, 9). `split-store --end-before` says the database's words as the rest does. The gate's "not
+  seen" line of the server's POSIX tests names what they now hold. The workflow's own words no longer call the
+  repository private (D-23); CLAUDE.md's sentence stays the commander's.
+- B-7 (written down, not built). q-4: the Linux job keeps forty-five minutes, shorter than the gate's bound;
+  seventeen and twenty-four were read. q-7: a test of the engine (test_e3, of test_event.py) was red once in
+  four runs of the gate on SQLite with no cause found: open, not passed. SHOULD 7: the count of skips Windows
+  takes is bounded once Windows has been read. q-3: the mark's table on the databases not tested is NOT
+  measured.

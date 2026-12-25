@@ -1,29 +1,27 @@
-# HANDOFF - P14.2  (the gate and a skip; the split's mark; GitHub's Windows: ADR-0028 Amendment A; 2026-12-25)
+# HANDOFF - P14.3  (Windows' tests in parts; a making that failed: ADR-0028 Amendment B; 2026-12-25)
 
-Task: build ADR-0028 Amendment A, so that the stack's tip is green on GitHub's Linux and Windows.
+Task: build ADR-0028 Amendment B, B-1 to B-6, so that GitHub's Windows can be read and a failed making is
+taken up again.
 
-Read first: docs/specs/ADR-0028-the-fields-first-word-after-0.22.0.md (Amendment A, whole);
-docs/review/2026-12-25-P14.1-questions.md; GitHub's output of the run on P14.1's commit, both jobs
-(`gh api "repos/omanras/raqib2/actions/runs?branch=claude/P14.1&per_page=3"`, then its jobs and their logs).
+Read first: docs/specs/ADR-0028-the-fields-first-word-after-0.22.0.md (Amendment B, whole);
+docs/review/2026-12-25-P14.2.md (SHOULD 1 to 9); docs/review/2026-12-25-P14.2-questions.md (q-1, q-2, q-5).
 
-Scope: tools/gate.py  tests/  .github/workflows/gate.yml  raqib2/server/  packaging/linux/install-server.sh
-       docs/review/2026-12-25-P14.2-questions.md
+Scope: tools/gate.py  tests/  .github/workflows/gate.yml  raqib2/  packaging/linux/  README.md
+       docs/review/2026-12-25-P14.3-questions.md
 
 In order:
-1. A-1: the gate takes a skip only by a fixed reason of tests/needs.py that its own look confirms on this
-   machine, and says the count by reason; any other skip stays red. The three files of tests that hold the
-   gate's check (f) are changed with it, each change named.
-2. A-8: GitHub's Windows was ended at 45 minutes, the gate silent (A-3). What can be read is read; what
-   the next run says is for the task after. Nothing is guessed at.
-3. A-4: the split's mark written first; a split failed at each statement that writes is run again and begins
-   again (P14.1's own test of twelve failures turned from refusals to a split that ends).
-4. A-3: Windows one hundred minutes, with the workflow's words and their test. A-7: a unit that is starting.
+1. B-1, B-2: the gate told a part; the workflow's four Windows jobs; a run ended says where it stood. The
+   tests that hold the workflow and check (f) change with them, each change named.
+2. B-3: the unit read before a move; a state not read, or a wait that ends, refuses the move.
+3. B-4: the adding of a customer and the first making of a store write their mark first; a file of no byte;
+   a refusal names the file. P14.2's measure (71 of 77) turned into an adding that ends when run again.
+4. B-5, B-6: the words on a database not tested; --end-before; the gate's line; the workflow's words.
 
 Rules: nothing kept, chained, sent or exported changes by a byte. No table, no column, no change of any
-store's form. No dependency added. No existing test weakened or removed. On a machine that holds zones and
-owners no skip is taken: the rig's gate must say none. No design answered locally. No real name, host or
-address; no path of this machine; a runner's names and a machine's SID are never copied. Stop only programs
-you started. Not pushed.
+store's form. No dependency added. No existing test weakened or removed; no test left out of every part.
+On the rig the gate, told no part, runs all and says no skip. No design answered locally. No real name, host
+or address; no path of this machine; a runner's names and a machine's SID are never copied. Stop only
+programs you started. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P14.2 ...` or `STOP: P14.2 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P14.3 ...` or `STOP: P14.3 ...`, the tree clean.
