@@ -106,3 +106,59 @@ empty state stands in the place of the missing data, keeps the table's head, and
 
 Seen by the Table: the console's pages as they are, as pictures, on the rig. NOT measured: any person but the
 commander using it; a small screen; a reader for the blind; what the Overview's counts cost a large fleet.
+
+## Amendment A - what P15.1 builds: the frame, ruled line by line (2026-12-25)
+
+Decision 2 left the table of words to the first task and decision 13 asked for pictures kept in the tree. Both
+are changed here, before any building, so that the first task builds and does not design. Taken under D-17, the
+commander's to overrule.
+
+- A-1 (the places' names). Fleet becomes Endpoints; Findings, Alerts; Enrolment, Add machines; Record, Activity
+  record; Output (and "Output to Splunk"), Outputs; Groups, Groups and policies. Search, Cases, Reports,
+  Accounts and Settings keep their names. A page's head follows its place's name. No address changes.
+- A-2 (the groups). Watch: Endpoints, Alerts. Investigate: Search, Cases, Reports. Set up: Add machines, Groups
+  and policies, Outputs. Administration: Accounts, Settings, Activity record. The provider's three places stand
+  as a fifth group, Provider, for an operator alone. A group's name is a small heading in sentence case, not a
+  link. The Overview is P15.2's: until it is built the first place is Endpoints, as today.
+- A-3 (the person's menu). The person's name and role at the head open, by the browser's own means, a small
+  menu: Password (where the page exists for them today), Second factor, Glossary, Sign out. These leave the side
+  list. The rights and the forms are as today.
+- A-4 (the head). The organisation's name; the zone as a short mark - its name and its offset now - whose whole
+  sentence, as ADR-0025 words it, stands in "About this page"; the server's time, named "Server time"; the
+  person's menu. Nothing ADR-0025 asks is dropped: the sentence is on every page that shows a time, one step
+  away.
+- A-5 (the strip). Beneath the head, on every page of a customer: how many endpoints are silent, how many have
+  never reported, and how many are reporting, each with its mark and each a link to Endpoints. They are read by
+  the read the Endpoints page makes today, bound to the customer as it is (rule 11), and where that read fails
+  the strip says that it could not be read - never nothing, never nought. Alerts by severity and broken chains
+  join the strip in P15.2 with the Overview's own reads. The alarms the frame shows today at the top of every
+  page stay where they are, above everything.
+- A-6 (About this page). The frame gives each page one closed part at its foot, "About this page". Into it go,
+  unchanged by a word, the fixed paragraphs a page opens with today - what the page is and what the console does
+  not promise - and the zone's sentence. What a page says of the customer's own state - a count, an alarm, what
+  it could not read, an empty list's sentence - stays in the page's body where it is. The rule for the builder:
+  words that are the same for every customer move; words made from what the store holds stay.
+- A-7 (the marks and the named colours). Three marks, made by the stylesheet alone, no picture: a full circle
+  (seen), a half circle (not seen), a triangle (alarm); each always beside its word. The colours are named once:
+  ground f3f4f1, surface ffffff, ink 17211e, quiet ink 5b6864, line d9ddd8, seen 0b6e5b, not seen 8a5a00, alarm
+  b3261e, each with a pale ground of its own for a strip's item; and a dark set where the person's system asks
+  it, chosen so that ink on ground and each mark's word hold a contrast of 4.5 to 1 or more. One family of
+  faces, the system's own; numbers of one width; a fixed-width face for names, paths and digests alone. A link a
+  person reaches by the keyboard shows its focus. Below a width of 800 the side list stands above the page. The
+  states' words on the pages are not changed by this task (A-9).
+- A-8 (the glossary). A new page, /glossary, for any signed-in person: each plain word of A-1 and A-9 with the
+  design's exact word and one sentence of what it means, the sentence taken from the words the pages hold today.
+  It reads nothing from any store.
+- A-9 (the states' plain words, ruled now, built with the lists in P15.3). ACTIVE: Reporting. SILENT: Silent.
+  NEVER HEARD: Never reported. BREAK: Record broken. WHOLE: Record intact. ALARM: Alarm. HELD: Up to date.
+  BEHIND: Out of date. REFUSED: Policy refused. TAKING NONE: No policy. GROUP NOT KEPT: Group missing. Where a
+  plain word is shown the exact word stands with it, as the mark's own title and in the glossary, so that a
+  person who knows the exact word still finds it on the page.
+- A-10 (pictures). Not kept in the tree: the gate reads every tracked file for names, addresses and keys, and a
+  picture's bytes invite a false alarm. After each task the Table runs the seeded console on the rig, takes the
+  pictures of its pages, looks at them, and shows them to the commander. Decision 14 stands: a page is not done
+  because its tests pass.
+- A-11 (tests). A test that holds a place's old name, or looks for a page's opening paragraph or the zone's
+  sentence at a fixed place in the page, is changed to the new name or to its place in the page, each named in
+  the builder's paper. A test that looks for words anywhere in a page holds without change, since no word is
+  dropped. No test is removed.

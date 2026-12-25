@@ -193,3 +193,39 @@ seconds; one test of a named zone was not marked. Taken under D-17, the commande
   SHOULD 5, 6 and q-3: for the changelog. q-1 (a store made in some seventy-five commits): each part ended
   inside thirty minutes, so it waits. The skips Windows takes: 11, 11 and 21 in the three parts read; bounded
   once part 2 is read (B-7).
+
+## Amendment D - P14.4 reviewed REDO, two musts; what is ruled, and where this ends (2026-12-25)
+
+P14.4 (64c3171) was read by a fresh reviewer: REDO, two musts (docs/review/2026-12-25-P14.4.md). The two musts
+of the review before are closed in what they named; one is open beside it. This is the second REDO of the making
+begun again, which the Table opened in one sentence (B-4) and has since ruled three times. So its end is ruled
+with it: D-6. Built as P14.5, after the console's frame (P15.1), which the commander asked for first. Taken
+under D-17, the commander's to overrule:
+
+- D-1 (must 1: the address given now, whole). A making, first or begun again, connects by the address it is
+  given now and by no other: its user, its options and its password with it. The address a row kept is used for
+  one thing, to tell whether the place - host, port and database, or a file's path - is the one given now; where
+  it is not, C-4 stands. A test corrects a wrong user and a missing option.
+- D-2 (must 2 and q-1: one bound on every system). The agent's request holds one bound on every system: each
+  read and each write is given what is left of the request's bound and no more, so that a far side which stays
+  silent, or gives a few bytes late and falls silent, is left at the bound, whether or not another thread's
+  shutting wakes a blocked read there. The mend made in the tests' far side for Windows is taken back: the far
+  side never ends by itself, on any system, and the tests hold on Windows what they hold on Linux. The README
+  says what GitHub's Windows read and what is now so; that it holds on Windows is NOT measured until GitHub
+  reads it.
+- D-3 (q-2: a link to a store that is whole). `server init --unless-made`, at a link that leads to a store
+  already made and whole, goes on as it did before C-5: it reads, makes nothing and says "made already". C-5's
+  refusal stands wherever a making would write. So no install is stopped at a store that is whole.
+- D-4 (the words: SHOULD 3, 4, 5, 6, 8, 9). Nothing is said to be made before it is made. A wrong address is
+  named at the first run as at the second. The README's sentence of an adding run again is made true to C-4. A
+  suffix sought and not found is named. The gate's line says what the twelve tests rest on and that whole tests
+  went with them. A mark whose time is ahead says the true wait.
+- D-5 (SHOULD 1, 2, 7 and q-6: the narrow roads). The write that removes a row left by a making removes it only
+  while it is still being made, in that same write, and what it removed is read. A first run that finds its
+  adding finished by another shows no code and says so. The test of a place taken is made with the real removal
+  on SQLite, and its words read. q-6 and C-8's SHOULD 1 stay open and are said in the README: on a database
+  server a mark does not say whose making it is.
+- D-6 (where this ends). If a fresh reviewer finds a must in P14.5's making begun again, no fourth ruling is
+  made: B-4 is taken back for `server init` and `customer-add` - their code and words as they stood before
+  P14.3, the refusal naming its file - and the making begun again waits for a design of its own, written and
+  reviewed before a line is built. The split's mark (A-4) and everything else of this ADR stand.
