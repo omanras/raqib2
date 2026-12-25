@@ -12,7 +12,6 @@
 </dl>
 {% endmacro %}
 {% block body %}
-<p class="aside">{{ w.INSTALLATION_INTRO }}</p>
 <p class="aside">{% if whose == "provider" %}{{ w.INSTALLATION_WHOSE_PROVIDER }}{% else %}{{ w.INSTALLATION_WHOSE_ORGANISATION }}{% endif %}{% if not may %} {{ w.INSTALLATION_READ_ONLY }}{% endif %}</p>
 {% if fell %}<div class="notice alarm" role="alert">{% if whose == "provider" %}{{ w.INSTALLATION_START_FELL_RECORD }}{% else %}{{ w.INSTALLATION_START_FELL }}{% endif %}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if rules %}<div class="notice calm">{{ w.INSTALLATION_START_RULES }}<ul>{% for line in rules %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
@@ -163,4 +162,7 @@
 {% endif %}
 <p class="aside">{{ w.INSTALLATION_SHELL_WAY }}</p>
 <p class="aside">{{ w.INSTALLATION_MEASURED }}</p>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.INSTALLATION_INTRO }}</p>
 {% endblock %}

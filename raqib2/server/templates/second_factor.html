@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.FACTOR_INTRO }}</p>
 {% if must %}<p class="notice alarm">{{ w.FACTOR_MUST }}</p>{% endif %}
 <p>{% if on %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</p>
 {% if spare %}
@@ -47,4 +46,7 @@
 {% endif %}
 </section>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.FACTOR_INTRO }}</p>
 {% endblock %}

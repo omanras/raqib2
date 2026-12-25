@@ -1,7 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.CASES_INTRO }}</p>
-<p class="aside">{{ w.CASES_LIST_UNRECORDED }} {{ w.CASE_BOUNDS }}</p>
 {% if may %}
 <form method="post" action="/cases" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -33,4 +31,8 @@
 {% else %}
 <p class="notice calm">{{ w.CASES_NONE }}</p>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.CASES_INTRO }}</p>
+<p class="aside">{{ w.CASES_LIST_UNRECORDED }} {{ w.CASE_BOUNDS }}</p>
 {% endblock %}

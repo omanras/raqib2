@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.ENROLMENT_INTRO }}</p>
 {% if made and not machine_made %}
 <p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
 {% endif %}
@@ -79,4 +78,7 @@
 {% else %}
 <p class="quiet">{{ w.ENROLMENT_READ_ONLY }}</p>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.ENROLMENT_INTRO }}</p>
 {% endblock %}

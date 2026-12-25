@@ -7,16 +7,19 @@ words, and the pages escape what they show.
 LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
-NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("search", "Search"), ("cases", "Cases"), ("reports", "Reports"),
-       ("enrolment", "Enrolment"),
-       ("record", "Record"), ("accounts", "Accounts"), ("output", "Output"), ("groups", "Groups"), ("settings", "Settings"))
-TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
+# ADR-0029 A-2: the places in their groups, each by the word of its address; A-1: a place's name is its page's
+# head (TITLES), said once
+NAV = (("Watch", ("fleet", "findings")), ("Investigate", ("search", "cases", "reports")),
+       ("Set up", ("enrolment", "groups", "output")), ("Administration", ("accounts", "settings", "record")))
+TITLES = {"fleet": "Endpoints", "findings": "Alerts", "record": "Activity record", "accounts": "Accounts",
+          "enrolment": "Add machines", "glossary": "Glossary",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
           "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record",
-          "output": "Output to Splunk", "groups": "Groups", "group": "Group", "settings": "Settings"}
+          "output": "Outputs", "groups": "Groups and policies", "group": "Group", "settings": "Settings"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
-SERVER_TIME = "Server's clock"
+SERVER_TIME = "Server time"   # ADR-0029 A-4
+ABOUT_PAGE = "About this page"   # A-6: the closed part at each page's foot
 # ADR-0025: a time shown in the organisation's own time
 TIME_AS_KEPT = "as kept: not read as a time"
 TIME_IN_KEPT = "a time inside a kept line stands as it was written, in UTC"   # A-5: a record's, a finding's detail
@@ -32,6 +35,11 @@ def times_shown(zone, offset, provider=False):
             "sent in UTC." % (zone, offset, "provider's" if provider else "organisation's", TIME_IN_KEPT))
 
 
+def zone_mark(zone, offset):
+    """ADR-0029 A-4: the page's zone as a short mark: its name and its offset now; the sentence: times_shown."""
+    return "%s %s" % (zone, offset)
+
+
 SIGN_OUT = "Sign out"
 ROLES = {"administrator": "administrator", "analyst": "analyst", "auditor": "auditor"}
 NEWER = "Back to the newest"
@@ -45,6 +53,22 @@ STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break
           # ADR-0012 decision 6: what an endpoint said of its policy
           "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE",
           "lost": "GROUP NOT KEPT"}   # A-6: its group is not one the store keeps
+# ADR-0029 A-9: each state's plain word, beside its exact one above; the pages' tables take them in P15.3
+PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
+         "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
+         "refused": "Policy refused", "none": "No policy", "lost": "Group missing"}
+
+# ADR-0029 A-5: the strip beneath the head of every page of a customer
+STRIP = "The organisation's endpoints now"
+STRIP_UNREAD = "The counts of endpoints could not be read: how many are silent is not known on this page."
+LOG_STRIP_UNREAD = ("the counts of endpoints at the head of a page could not be read (a failure of the kind "
+                    "%s): the page says so; this is said once for each kind while the console runs "
+                    "(ADR-0029 A-5)")
+
+
+def strip_said(state, count):
+    return "%d endpoint%s %s" % (count, "" if count == 1 else "s", PLAIN[state].lower())
+
 
 # --- the fleet ---------------------------------------------------------------------------------------------------
 FLEET_INTRO = ("Every endpoint of the organisation: when the console last heard it, by the server's clock, and "
@@ -1633,12 +1657,13 @@ SETTINGS_CONSOLE = (
     ("Its people: accounts and their one role", "/accounts", "Accounts"),
     ("A second factor required of every account", "/accounts", "Accounts"),
     ("Your own second factor", "/second-factor", "Second factor"),
-    ("Enrolment tokens", "/enrolment", "Enrolment"),
-    ("Its machines: a machine added, by its system", "/enrolment", "Enrolment"),
-    ("An endpoint's credential withdrawn, and its group", "/fleet", "Fleet, then the endpoint's page"),
-    ("The output to a Splunk collector", "/output", "Output"),
+    ("Enrolment tokens", "/enrolment", TITLES["enrolment"]),   # ADR-0029 A-1: a place by its name in the list
+    ("Its machines: a machine added, by its system", "/enrolment", TITLES["enrolment"]),
+    ("An endpoint's credential withdrawn, and its group", "/fleet",
+     TITLES["fleet"] + ", then the endpoint's page"),
+    ("The output to a Splunk collector", "/output", TITLES["output"]),
     ("Groups, and each group's policy: rules switched, thresholds set, rules added, the agent's beat", "/groups",
-     "Groups"),
+     TITLES["groups"]),
 )
 SETTINGS_ALWAYS_SAID = ("The shell's for good (ADR-0012 decision 10): the console cannot run without them, cannot "
                         "undo a wrong one from a page, and a key typed into the page it protects protects nothing.")
@@ -4142,7 +4167,7 @@ UNBIND_SAYS = ("After a change of the issuer an account stays bound to the old o
 
 # --- ADR-0024 (P11.1): the accounts in full - one's own password, a role changed, an account removed ---------------
 TITLES["password"] = "Your password"
-PASSWORD_NAV = "Your password"
+PASSWORD_NAV = "Password"   # ADR-0029 A-3: in the person's menu; the page's head stays its own
 PASSWORD_INTRO = ("Change your own password: give the one you have (and your code, where your second factor is on) "
                   "and the new one twice. Every other session of your account is ended; this one is kept.")
 NEW_PASSWORD = "The new password"
@@ -4233,3 +4258,46 @@ def record_account_removed(name, said):
                 name, said["role"], WAYS_SAID[said["way"]], said["sessions"], said["enrolment"], said["reading"],
                 said["reading_live"], "; the reading token(s) ended: %s" % ", ".join(
                     "%s (id %s)" % (token, id_) for token, id_ in ended) if ended else ""))
+
+
+# --- the glossary (ADR-0029 A-8) ------------------------------------------------------------------------------
+GLOSSARY_PLACES = "The places"
+GLOSSARY_STATES = "The states"
+GLOSSARY_PLAIN = "Plain word"
+GLOSSARY_EXACT = "Exact word"
+GLOSSARY_MEANING = "What it means"
+
+
+def _sentence(said, which=0):
+    """One sentence of words a page holds, as they stand there."""
+    return said.split(". ")[which].rstrip(".") + "."
+
+
+def glossary_places(kinds):
+    """A-1: each place renamed - its plain name, the design's own, and what its page says it is."""
+    return ((TITLES["fleet"], "Fleet", FLEET_INTRO), (TITLES["findings"], "Findings", findings_intro(kinds)),
+            (TITLES["enrolment"], "Enrolment", _sentence(ENROLMENT_INTRO)),
+            (TITLES["groups"], "Groups", _sentence(GROUPS_INTRO, 1)),
+            (TITLES["output"], "Output; Output to Splunk", _sentence(OUTPUT_INTRO)),
+            (TITLES["record"], "Record", _sentence(RECORD_INTRO)))
+
+
+# A-9: what each state means, in the words the pages hold (beside each, whose they are)
+MEANINGS = {
+    "active": "It was heard within three of its own beats.",                                  # fleet_heard
+    "silent": "It was not heard for more than three of its own beats.",                       # FLEET_INTRO
+    "never": FLEET_EMPTY,
+    "break": "A line of it does not follow the last line held of its run.",                   # BREAKS
+    "whole": "The chain of its entries, and their link to the entry before them, is whole.",  # record_whole
+    "alarm": "It carries an alarm - the engine's findings and holes in its capture alike.",   # findings_intro
+    # what an endpoint said of its policy: POLICY_STATES_SAID, POLICY_LOST
+    "held": "What it said it judges with is the word of its group's policy.",
+    "behind": "What it said it judges with is another word than its group's policy.",
+    "refused": "Its engine refused its group's policy and holds the one before.",
+    "none": "Its agent says nothing of policies.",
+    "lost": _sentence(POLICY_LOST)}
+# A-7: which of the three marks each state stands with: seen, not seen, or an alarm
+MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", "never": "unseen",
+         "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
+         "refused": "alarm"}
+GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN)

@@ -2,8 +2,6 @@
 {% from "parts.html" import events, server_findings, policy_state, guard %}
 {% block body %}
 <p class="pager"><a href="{{ timeline }}">{{ w.TIMELINE_OPEN }}</a></p>
-<p class="aside">{{ w.READ_NOT_RECORDED }}</p>
-<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 <section class="pair">
 <div class="card">
 <h2>{{ w.SAID }}</h2>
@@ -216,4 +214,8 @@
 <p class="notice calm">{{ w.EVENTS_NONE }}</p>
 {% endif %}
 <p class="pager">{% if paged %}<a href="{{ newest }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.READ_NOT_RECORDED }}</p>
+<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 {% endblock %}

@@ -2,8 +2,6 @@
 {% from "parts.html" import five, span_form, case_adding %}
 {% block body %}
 <p class="aside">{{ w.timeline_intro(endpoint_name) }} <a href="{{ endpoint_href }}">{{ w.TITLES["endpoint"] }}</a></p>
-<p class="aside">{{ w.TIMELINE_ON_THE_ENDPOINT }} {{ w.TIMELINE_RECORD_ALONE }} {{ w.TIMELINE_PERSON }}</p>
-<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 <form method="get" action="/timeline" class="span">
 {{ span_form("/timeline", endpoint_name, offered, hours, since, until, w) }}
 <button type="submit">{{ w.SPAN_SHOW }}</button>
@@ -48,4 +46,8 @@
 {% endif %}
 {% endif %}
 {{ case_adding(adding, seat, w) }}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.TIMELINE_ON_THE_ENDPOINT }} {{ w.TIMELINE_RECORD_ALONE }} {{ w.TIMELINE_PERSON }}</p>
+<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 {% endblock %}

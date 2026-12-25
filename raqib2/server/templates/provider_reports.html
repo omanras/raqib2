@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "report_tables.html" import tables %}
 {% block body %}
-<p class="aside">{{ w.PROVIDER_REPORT_INTRO }} {{ w.PROVIDER_REPORT_SAID }} {{ w.PROVIDER_READ_APART }} {{ w.REPORT_NOT_SENT }}</p>
 <p class="aside">{{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }}</p>
 <form method="get" action="/provider/reports" class="span">
 <label>{{ w.PROVIDER_SPAN }} <select name="span">{% for k in spans %}<option value="{{ k }}"{% if k == span %} selected{% endif %}>{{ w.PROVIDER_SPANS[k] }}</option>{% endfor %}</select></label>
@@ -28,4 +27,7 @@
 <label>{{ w.SETTINGS_WEEK }} <select name="week">{% for d in weekdays %}<option value="{{ d }}"{% if loop.index0 == time.week %} selected{% endif %}>{{ w.WEEKDAY_NAMES[loop.index0] }}</option>{% endfor %}</select></label>
 <button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
 </form>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.PROVIDER_REPORT_INTRO }} {{ w.PROVIDER_REPORT_SAID }} {{ w.PROVIDER_READ_APART }} {{ w.REPORT_NOT_SENT }}</p>
 {% endblock %}

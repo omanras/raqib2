@@ -1,8 +1,6 @@
 {% extends "base.html" %}
 {% from "parts.html" import five, span_form, server_findings, case_adding %}
 {% block body %}
-<p class="aside">{{ w.SEARCH_INTRO }} {{ w.SEARCH_ONE_SOURCE }}</p>
-<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 <form method="post" action="/search" class="searched">
 <input type="hidden" name="form" value="{{ seat.form }}">
 {{ span_form("/search", None, offered, hours, since, until, w) }}
@@ -64,4 +62,8 @@
 {% endif %}
 {% endif %}
 {{ case_adding(adding, seat, w) }}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.SEARCH_INTRO }} {{ w.SEARCH_ONE_SOURCE }}</p>
+<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 {% endblock %}

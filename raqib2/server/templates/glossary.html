@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>{{ w.GLOSSARY_STATES }}</h2>
+<table class="glossary">
+<thead><tr><th scope="col">{{ w.GLOSSARY_PLAIN }}</th><th scope="col">{{ w.GLOSSARY_EXACT }}</th><th scope="col">{{ w.GLOSSARY_MEANING }}</th></tr></thead>
+<tbody>
+{% for mark, plain, exact, meaning in w.GLOSSARY %}
+<tr><th scope="row"><span class="mark {{ mark }}" aria-hidden="true"></span> {{ plain }}</th><td>{{ exact }}</td><td>{{ meaning }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<h2>{{ w.GLOSSARY_PLACES }}</h2>
+<table class="glossary">
+<thead><tr><th scope="col">{{ w.GLOSSARY_PLAIN }}</th><th scope="col">{{ w.GLOSSARY_EXACT }}</th><th scope="col">{{ w.GLOSSARY_MEANING }}</th></tr></thead>
+<tbody>
+{% for plain, exact, meaning in w.glossary_places(kinds) %}
+<tr><th scope="row">{{ plain }}</th><td>{{ exact }}</td><td>{{ meaning }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

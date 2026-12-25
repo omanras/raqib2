@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
+<p class="aside"><a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
 {% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL_RECORD }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
 {% if findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(findings|length) }}<ul>{% for f in findings %}<li>{{ told(w.installation_finding, f.suffix, f.said, f.first|kept, f.last|kept, f.kind) }}</li>{% endfor %}</ul></div>{% endif %}
@@ -107,4 +107,7 @@
 </form>
 </section>
 {% endfor %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.PROVIDER_INTRO }}</p>
 {% endblock %}

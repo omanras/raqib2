@@ -15,7 +15,6 @@
 <dt>{{ w.CASE_NOTES }}</dt><dd class="num">{{ case.notes }}</dd>
 </dl>
 {% if not refused %}
-<p class="aside">{{ w.CASE_READ }} {{ w.CASE_CHOSEN }} {{ w.CASE_BOUNDS }}</p>
 {% if rows is not none %}
 <h2>{{ w.CASE_ITEMS_LINES }}</h2>
 {% if rows.lines %}{{ events(rows.lines, w, True) }}{% if more.lines %}<p><a href="{{ more.lines }}">{{ w.CASE_MORE }}</a></p>{% endif %}{% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endif %}
@@ -156,5 +155,10 @@
 <button type="submit">{{ w.CASE_ANEW_DO }}</button>
 </form>
 {% endif %}
+{% endif %}
+{% endblock %}
+{% block about %}
+{% if not refused %}
+<p class="aside">{{ w.CASE_READ }} {{ w.CASE_CHOSEN }} {{ w.CASE_BOUNDS }}</p>
 {% endif %}
 {% endblock %}

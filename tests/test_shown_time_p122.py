@@ -135,7 +135,7 @@ ORGANISATION = ("/fleet", "/endpoint?name=" + ENDPOINT, "/enrolment", "/findings
                 "/case?n=1", "/case?n=1&collection=1", "/reports",
                 "/reports?kind=sight&grain=day&first=%s&last=%s" % (DAY, DAY),
                 "/reports?kind=alarms&grain=day&first=%s&last=%s" % (DAY, DAY), "/record", "/accounts", "/password",
-                "/output", "/groups", "/group?id=" + store.ALL, "/settings", "/second-factor")
+                "/output", "/groups", "/group?id=" + store.ALL, "/settings", "/second-factor", "/glossary")
 PROVIDER = ("/provider", "/provider/record", "/provider/reports", "/provider/reports?span=day&on=" + DAY,
             "/installation")
 NO_PAGE = {   # a route read with GET that is no page of a seat, and why

@@ -103,6 +103,12 @@ ADR-0004 Amendment A: Fleet and Findings say when the timer's last whole pass is
 Findings says the count of the server's findings (A-5); making a token asks the administrator's own password again
 (A-10); the tokens' list is paged, the good ones first (A-11); an endpoint's page says what its agent says of the
 engine's file (A-2).
+
+ADR-0029 Amendment A (P15.1): the frame every page stands in (base.html): the places in groups, by plain names
+(the older names above are the design's own: Fleet is the place Endpoints, Findings Alerts, Enrolment Add
+machines, Record Activity record, Output Outputs, Groups Groups and policies); the zone as a short mark
+(zone_mark), its sentence in "About this page" at the page's foot; the strip of a customer's endpoints beneath
+the head (strip), by the Fleet's own read; and /glossary, which reads nothing itself.
 """
 
 import base64
@@ -371,6 +377,14 @@ def zones_said():
     zone = shown_zone()
     return words.TIME_ZONE_UNREAD if zone["unread"] else words.times_shown(zone["zone"], offset_now(),
                                                                           zone["provider"])
+
+
+def zone_mark():
+    """ADR-0029 A-4: the page's zone as the head's short mark: {said: its name and its offset now, unread:
+    whether it could not be read} - then its sentence stands open beneath the head (A-6: what a page could not
+    read is not moved), else in "About this page"."""
+    zone = shown_zone()
+    return {"said": words.zone_mark(zone["zone"], offset_now()), "unread": zone["unread"]}
 
 
 def kdf():
@@ -752,12 +766,13 @@ class Console:
         #                                                                      of the lock, said once each
         self.judging_taking = threading.RLock()   # P-1: the folder's making and its lock's test and taking, one at once
         self.zones_unread, self.zones_unread_lock = set(), threading.Lock()   # ADR-0025 A-4: the kinds said
+        self.strips_unread, self.strips_unread_lock = set(), threading.Lock()   # ADR-0029 A-5: the kinds said
         self.judging_emptied()   # M-10: the installation's judging folder emptied at its start, before it serves
         self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
         # ADR-0025 decision 4: every kept time a page prints, by one filter (and kept: one given to words, told)
         self.pages.filters.update(when=time_markup, kept=kept)
-        self.pages.globals.update(told=Told, offset_now=offset_now, zones_said=zones_said)
+        self.pages.globals.update(told=Told, offset_now=offset_now, zones_said=zones_said, zone_mark=zone_mark)
         with open(STYLESHEET, "rb") as handle:
             self.css = handle.read()
 
@@ -800,6 +815,7 @@ class Console:
                 Route("/settings", self.route(self.settings_page, seated=True), methods=["GET", "POST"]),
                 Route("/installation", self.route(self.installation_page, seated="installation"),   # ADR-0013
                       methods=["GET", "POST"]),
+                Route("/glossary", self.route(self.glossary, seated="signed"), methods=["GET"]),   # ADR-0029
                 Route(STYLESHEET_PATH, self.stylesheet, methods=["GET"])]
 
     def route(self, handler, seated=False):
@@ -825,7 +841,7 @@ class Console:
             raise HTTPException(404)            # the master page is the operators' alone, and says nothing else
         if seated == "installation":            # ADR-0013 decision 1: whose it is, judged by the page itself
             return handler(request, form, seat)
-        if seated is True and seat.tenant is None:
+        if seated is True and seat.tenant is None:   # ("signed", ADR-0029 A-8: any signed-in person's page)
             return redirect("/provider")        # decision 5: an operator not entered is refused by every tenant page
         return handler(request, form, seat)
 
@@ -1349,6 +1365,12 @@ class Console:
 
     PROVIDER_PLACES = ("provider", "provider-record", "provider-reports")   # ADR-0025 A-2: the provider's own pages
 
+    def provider_s(self, seat, place):
+        """Whether a page is the provider's own and not a customer's (ADR-0025 A-2; ADR-0029 A-5): a page of an
+        operator entered nowhere, and the provider's own pages whoever is seated."""
+        return seat.tenant is None or place in self.PROVIDER_PLACES or (
+            place == "installation" and seat.operator is not None)
+
     def zone_of(self, seat, place):
         """ADR-0025 decision 3, made exact by Amendment A-2: the zone is the page's, not the seat's alone - {tz, zone,
         provider, unread}, read once, where the page is made. The provider's own time on the provider's own pages - its
@@ -1357,8 +1379,7 @@ class Console:
         entered nowhere; every other page of a seat with a tenant in that tenant's own zone, read from that tenant
         alone (rule 11). A zone that cannot be read, or is not known to this server, is UTC, said on the page and once
         for each kind of failure in the journal (A-4, rule 4), never a zone guessed."""
-        provider = seat.tenant is None or place in self.PROVIDER_PLACES or (
-            place == "installation" and seat.operator is not None)
+        provider = self.provider_s(seat, place)
         try:
             held = self.store.provider_time() if provider else self.store.tenant_time(seat.tenant)
             return {"tz": report.tz_of(held["zone"]), "zone": held["zone"], "provider": provider, "unread": False}
@@ -1375,12 +1396,33 @@ class Console:
             self.zones_unread.add(kind)
         LOG.error(words.LOG_ZONE_UNREAD, kind)
 
+    def strip(self, seat, alarms=None):
+        """ADR-0029 A-5: the strip of a customer's page - how many of its endpoints are silent, never heard and
+        heard - by the read the Fleet makes (alarms, given where the page made it already), bound to the seat's
+        tenant alone (rule 11); [] where it could not be read: said on the page, and once for each kind of
+        failure in the journal, naming no customer - never nothing and never nought. The store holds an endpoint
+        from its enrolment, at which it is heard (its heard is never null): none is never heard, and that is
+        said."""
+        try:
+            held = alarms or self.store.alarms(seat.tenant, now())
+            return [(state, words.MARKS[state], count, words.strip_said(state, count)) for state, count in (
+                ("silent", held["silent"]), ("never", 0), ("active", held["endpoints"] - held["silent"]))]
+        except Exception as exc:   # whatever failed, the page stands and says so; nothing of it is said back
+            kind = type(exc).__name__
+            with self.strips_unread_lock:
+                said, self.strips_unread = kind in self.strips_unread, self.strips_unread | {kind}
+            if not said:
+                LOG.error(words.LOG_STRIP_UNREAD, kind)
+            return []
+
     def page(self, name, seat, place, status=200, **values):
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
         values.setdefault("key_missing", self.key_missing(seat) if place in KEY_PLACES else None)   # A-9
         values.setdefault("own_findings", self.own_findings(seat))   # C-11
+        values["strip"] = None if self.provider_s(seat, place) else (   # ADR-0029 A-5
+            self.strip(seat, values.get("alarms")))
         page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
         return self.render(name, status, zone_shown=self.zone_of(seat, place), seat=seat, place=place,
@@ -2300,6 +2342,10 @@ class Console:
             return words.TIMER_NEVER
         return Told(words.timer_old, Kept(passed), words.ago(t - seconds(passed))) if (   # ADR-0025 A-1: shown
             t - seconds(passed) > store.STALE) else None
+
+    def glossary(self, request, form, seat):
+        """ADR-0029 A-8: each plain word with the design's exact one and what it means; read from no store."""
+        return self.page("glossary.html", seat, "glossary", kinds=ALARM_KINDS)
 
     def fleet(self, request, form, seat):
         at = now()

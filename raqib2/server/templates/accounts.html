@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.ACCOUNTS_INTRO }}{% if not plain %} {{ w.SIGN_IN_AS }}{{ seat.suffix }}{% endif %}</p>
+{% if not plain %}<p class="aside">{{ w.SIGN_IN_AS }}{{ seat.suffix }}</p>
+{% endif %}
 <p class="aside">{% if required %}{{ w.REQUIRED_ON }}{% else %}{{ w.REQUIRED_OFF }}{% endif %}</p>
 <table class="accounts">
 <thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.ACCOUNT_WAY }}</th>{% if may %}<th scope="col"></th>{% endif %}</tr></thead>
@@ -117,4 +118,7 @@
 {% else %}
 <p class="quiet">{{ w.ACCOUNTS_READ_ONLY }}</p>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.ACCOUNTS_INTRO }}</p>
 {% endblock %}

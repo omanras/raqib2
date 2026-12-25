@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.SETTINGS_INTRO }}</p>
 <table class="accounts settings">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
 <tbody>
@@ -130,4 +129,7 @@
 {% for what, how in w.SETTINGS_ALWAYS %}<tr><td>{{ what }}</td><td class="mono">{{ how }}</td></tr>{% endfor %}
 </tbody>
 </table>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.SETTINGS_INTRO }}</p>
 {% endblock %}

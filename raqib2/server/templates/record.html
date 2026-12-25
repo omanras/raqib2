@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.RECORD_INTRO }}</p>
 {% if not rows %}
 <p class="notice calm">{{ w.RECORD_NONE }}</p>
 {% elif problems %}
@@ -20,4 +19,7 @@
 </table>
 {% endif %}
 <p class="pager">{% if paged %}<a href="{{ base }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.RECORD_INTRO }}</p>
 {% endblock %}
