@@ -142,3 +142,54 @@ So on Windows the tests are slow or one stands still without a word: which, and 
   four runs of the gate on SQLite with no cause found: open, not passed. SHOULD 7: the count of skips Windows
   takes is bounded once Windows has been read. q-3: the mark's table on the databases not tested is NOT
   measured.
+
+## Amendment C - P14.3 reviewed REDO, two musts; Windows read for the first time (2026-12-25)
+
+P14.3 (165ed40) was read by a fresh reviewer: REDO, two musts, both in B-4 and both the Table's doing, which
+ruled a making begun again in one sentence (docs/review/2026-12-25-P14.3.md). GitHub read the commit. The Linux
+job: green, twenty-eight minutes. Windows, in four parts, each ended inside thirty minutes and each said what it
+ran - the first reading of Windows since P4.6. Part 3: green, 667 passed, 11 skipped. Part 1: 11 failed of 529
+run. Part 4: 4 failed of 439. Part 2: one test stood still past its five minutes and ended the run, so the files
+after it were not run. The build and the rig: as expected in all their parts. What failed, read test by test:
+the console judges no folder's mode on Windows and so served where the test waits for a refusal (the test that
+stood still); a store's file and the key folder are made there with no mode of their own (0o666, 0o777 read
+where 0o600, 0o700 are asked); a store's file held open cannot be removed there, and the removal's own lock is
+not had (nine tests of store-destroy and of a store stopped); two tests did not end at their bound of real
+seconds; one test of a named zone was not marked. Taken under D-17, the commander's to overrule:
+
+- C-1 (the console is made for Linux; Windows is told so). The console's bundle is built for Linux alone and no
+  number has shipped it for another system. What Windows showed is that there it judges no mode and no owner of
+  its key folder or of a store's file. So: `raqib2 server run`, on a system that has no such modes, says in its
+  first line, on the terminal and in its log, that the console is not made for this system and that the key
+  folder, the stores' files and their owners are NOT judged here. It is not refused: the tests and a developer
+  run it. The README says the same where it names the systems.
+- C-2 (the tests of a fact of POSIX). Each test that failed on Windows for a fact of POSIX - a mode, an owner, a
+  lock, the removal of a file held open, a refusal at the start that rests on a mode - is moved whole to a file
+  the gate collects on Linux alone, as P14.1 moved nine, each named in the builder's paper with the fact it
+  rests on. The gate's "not seen" line names them. Nothing else is moved: a test that fails on Windows for
+  another cause is mended at its cause or returned.
+- C-3 (the two tests of a bound of real seconds; the zone's test). Read and mended at their cause, as ADR-0023 S
+  and T ruled of such tests: a test rests on its own clock, not on the machine's speed. The test of a named zone
+  is marked as the others are.
+- C-4 (must 1: a making begun again goes to the address given now). A run of `server init` or of `customer-add`
+  that finds a making begun before reads the address it is given now. Where that is the address the row kept, it
+  goes on as built. Where it differs, it goes to the kept address for nothing: it removes nothing there,
+  replaces the row with this run's, says in words that what was begun at the older place is left as it is -
+  naming the place as an address is shown, without its password - and makes the store at the place given now. A
+  place that cannot be reached, or holds what no making marked, is never named as what to empty.
+- C-5 (must 2: a link at the directory's own place). Refused, as the README says: never read through, never
+  removed, never written through, with the file named. A test puts a link there.
+- C-6 (q-2: two makings at once). A mark is written with its time, by the database's own clock where it has one
+  and the server's otherwise. A run that finds a mark younger than two minutes removes nothing: it refuses, says
+  that a making was begun so many seconds ago and may still be running, and when to run again. An older mark is
+  taken as left, as built. Whether two makings truly at once then both end well is NOT measured; the README says
+  what can happen and no longer only that it is not measured.
+- C-7 (SHOULD 3, 4, 7). `server init` on a file that is no database names the file. The master page says of an
+  adding refused at its file what was refused, in fixed words, and not "held already". Where the install's stop
+  fails, the refusal gives the command that starts the service.
+- C-8 (written down, not built). SHOULD 1: on a database server the mark does not say whose making it is; one
+  database named for two customers is itself a fault the directory does not refuse: open. SHOULD 2: a green
+  part's last line reads as a green whole's; the workflow shows four jobs, and check (f)'s line says the part.
+  SHOULD 5, 6 and q-3: for the changelog. q-1 (a store made in some seventy-five commits): each part ended
+  inside thirty minutes, so it waits. The skips Windows takes: 11, 11 and 21 in the three parts read; bounded
+  once part 2 is read (B-7).

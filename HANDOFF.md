@@ -1,27 +1,27 @@
-# HANDOFF - P14.3  (Windows' tests in parts; a making that failed: ADR-0028 Amendment B; 2026-12-25)
+# HANDOFF - P14.4  (Windows read: the console's tests of POSIX; a making begun again: ADR-0028 C; 2026-12-25)
 
-Task: build ADR-0028 Amendment B, B-1 to B-6, so that GitHub's Windows can be read and a failed making is
-taken up again.
+Task: build ADR-0028 Amendment C, C-1 to C-7, so that GitHub's four Windows parts are green and a making
+begun again is true to its words.
 
-Read first: docs/specs/ADR-0028-the-fields-first-word-after-0.22.0.md (Amendment B, whole);
-docs/review/2026-12-25-P14.2.md (SHOULD 1 to 9); docs/review/2026-12-25-P14.2-questions.md (q-1, q-2, q-5).
+Read first: docs/specs/ADR-0028-the-fields-first-word-after-0.22.0.md (Amendment C, whole);
+docs/review/2026-12-25-P14.3.md (MUST 1, 2; SHOULD 3, 4, 7); GitHub's output of the run on P14.3's commit,
+Windows parts 1, 2 and 4 (jobs 160138398836, 160138398633, 160138398576).
 
-Scope: tools/gate.py  tests/  .github/workflows/gate.yml  raqib2/  packaging/linux/  README.md
-       docs/review/2026-12-25-P14.3-questions.md
+Scope: raqib2/  tests/  tools/gate.py  packaging/linux/install-server.sh  README.md
+       docs/review/2026-12-25-P14.4-questions.md
 
 In order:
-1. B-1, B-2: the gate told a part; the workflow's four Windows jobs; a run ended says where it stood. The
-   tests that hold the workflow and check (f) change with them, each change named.
-2. B-3: the unit read before a move; a state not read, or a wait that ends, refuses the move.
-3. B-4: the adding of a customer and the first making of a store write their mark first; a file of no byte;
-   a refusal names the file. P14.2's measure (71 of 77) turned into an adding that ends when run again.
-4. B-5, B-6: the words on a database not tested; --end-before; the gate's line; the workflow's words.
+1. C-4, C-5, C-6: the address given now; a link at the directory's place; a young mark. Each with its test,
+   the first connection failed among them.
+2. C-2, C-3: each test that failed on Windows, by its cause: a fact of POSIX moved whole to a file of the
+   gate's LINUX_ALONE and named; a bound of real seconds and the zone's mark mended.
+3. C-1: the console's first line on a system without modes, and the README. C-7: the three words.
 
 Rules: nothing kept, chained, sent or exported changes by a byte. No table, no column, no change of any
-store's form. No dependency added. No existing test weakened or removed; no test left out of every part.
-On the rig the gate, told no part, runs all and says no skip. No design answered locally. No real name, host
-or address; no path of this machine; a runner's names and a machine's SID are never copied. Stop only
-programs you started. Not pushed.
+store's form. No dependency added. No existing test weakened or removed: a test moved holds all it held. On
+the rig the gate, told no part, runs all and says no skip. No design answered locally. No real name, host or
+address; no path of this machine; a runner's names and a machine's SID are never copied. Stop only programs
+you started. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
-pg_isready answers), one at a time. ONE commit `landed: P14.3 ...` or `STOP: P14.3 ...`, the tree clean.
+pg_isready answers), one at a time. ONE commit `landed: P14.4 ...` or `STOP: P14.4 ...`, the tree clean.
