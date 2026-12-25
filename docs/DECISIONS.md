@@ -161,6 +161,16 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
 - **Not now.** "Not important now": reports made on a schedule and sent to those who do not open a console.
   Nothing of it is built until his word.
 
+## 2026-12-25 - the repository made public; the console's look and use (the commander's word)
+
+- **D-23 The repository is public.** The commander made the repository public so that GitHub's machines run the
+  gate again. CLAUDE.md's sentence that it is private is his to change. Nothing in the tree names a real
+  address, host or user (the gate's check), and it stays so.
+- **D-24 The console is to be designed anew, for the person who uses it.** After trying the console on his
+  machine: "an important note: the control panel is very bad - a user's experience extremely poor. When
+  designing the graphical interface, review the best designs of control panels and choose an excellent design
+  that is easy for the user." And: continue the development.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
