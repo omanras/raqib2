@@ -171,6 +171,14 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   designing the graphical interface, review the best designs of control panels and choose an excellent design
   that is easy for the user." And: continue the development.
 
+## 2026-12-26 - the Table's own commits and the gate (the Table, under D-17)
+
+- **T-1 A commit of the Table that changes HANDOFF.md and files under docs/ alone** is made on the gate green
+  the SQLite way. A builder's commit, a merge into main, and any commit that changes a line outside docs/ and
+  HANDOFF.md are made on the gate green both ways, as before. Why: the two ways differ in the database the tests
+  are given, and no test reads a paper differently by its database; each such commit cost three quarters of an
+  hour of the rig for nothing it could find. Taken under D-17, the commander's to overrule.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

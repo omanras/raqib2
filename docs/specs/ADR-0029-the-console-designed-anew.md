@@ -162,3 +162,29 @@ commander's to overrule.
   sentence at a fixed place in the page, is changed to the new name or to its place in the page, each named in
   the builder's paper. A test that looks for words anywhere in a page holds without change, since no word is
   dropped. No test is removed.
+
+## Amendment B - P15.1 built; its questions ruled (2026-12-26)
+
+P15.1 (3fb2680) built the frame behind the gate green both ways (2550 tests on SQLite, 3367 with PostgreSQL).
+The Table ran the seeded console on the rig and looked at its pages as pictures - Endpoints, Alerts, Add
+machines, Accounts, Settings, Activity record, the glossary, an endpoint, and Endpoints at a narrow width - and
+showed three to the commander beside the page as it was. Seen: the places in their groups, the head, the strip,
+the alarms above the page, "About this page" closed at the foot, the marks; nothing broken, nothing overlapping.
+Seen too, for the tasks to come: the tables' own heads and words are still the old ones ("Its beat", "Address it
+reaches the console from", ACTIVE, WHOLE), a wide table runs past the page's edge, and a section's head on
+Alerts is a sentence of thirty words. Its fresh review is made with P14.5's. Ruled on the builder's questions,
+under D-17:
+
+- B-1 (q-1: "never reported"). The store counts an enrolment as a hearing, so the count is always nought. The
+  item leaves the strip: an item that can never be other than nought says nothing. The glossary's sentence for
+  it, which is the empty list's sentence and wrong there, is mended. Whether a machine enrolled that never sent
+  a beat is to be told apart from a silent one is a question of the store, open.
+- B-2 (q-2: the old names outside the pages). The README, `raqib2 --help`, the script a new machine runs, the
+  installer and the packaging's papers follow the new names in P15.5, with the one sentence of the timeline that
+  still names the Record page.
+- B-3 (q-3, q-6). The fixed paragraphs that stayed beside a section or an act, and the installation page's
+  second paragraph, are their pages' own tasks' to move or word again: P15.4 and P15.5.
+- B-4 (q-4). As built: a zone that was read has its sentence in the closed part; a zone that could not be read
+  is said open beneath the head.
+- B-5 (q-5). A page that is no place - an endpoint, a timeline, a case, a group - marks in the side list the
+  place it is reached from. Built with P15.2.

@@ -229,3 +229,8 @@ under D-17, the commander's to overrule:
   made: B-4 is taken back for `server init` and `customer-add` - their code and words as they stood before
   P14.3, the refusal naming its file - and the making begun again waits for a design of its own, written and
   reviewed before a line is built. The split's mark (A-4) and everything else of this ADR stand.
+- D-7 (D-2 reaches the console's own calls). Read on GitHub, on the commit of the console's frame (3fb2680):
+  Windows' part 4 red on one test, the console's call to an output, which "did not end at its bound" - the cause
+  D-2 names, at another call, and red there once where the run before was green. D-2's rule is for every call
+  the product bounds, the agent's and the console's alike: each read and each write is given what is left of the
+  call's bound.
