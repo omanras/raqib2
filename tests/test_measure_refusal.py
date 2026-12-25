@@ -509,8 +509,8 @@ def standing(script, *given):
     mr.Child(script)
     script.own.file(script.own.folder("inside"), "one")
     os.write(2, b"ready")
-    while True:
-        mr.time.sleep(600)
+    while True:         # in short steps: a signal that comes just before a sleep begins is met only at its end
+        mr.time.sleep(0.05)
 mr.first = standing
 sys.exit(mr.main(["first"]))
 """

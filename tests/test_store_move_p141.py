@@ -3,9 +3,13 @@ said with the database's own words beside the kind of the failure - on the termi
 journal or the error's own words, and never with the statement or what it was given; and a step that failed at
 any statement that writes is taken up by the next run, which leaves what a step that never failed leaves. The
 failure is the database's own, made at the statement wanted by giving it, in that statement's place, one that
-names a table that is not there. On SQLite and on each database RAQIB2_TEST_DATABASES names."""
+names a table that is not there. On SQLite and on each database RAQIB2_TEST_DATABASES names.
+Amendment A-4 (P14.2): the split writes its mark first, so that a split failed at any statement that writes is
+removed by its mark at the next run and begins again; what holds no mark is still not touched."""
 
 import logging
+import os
+import shutil
 
 import pytest
 
@@ -31,7 +35,8 @@ def url(request, tmp_path):
 class Failing:
     """Every engine the store makes, its statements that write counted from arm() on: the one of the number
     given - of those that hold the text of `holds` - is given to the database as a statement it fails; no other
-    is. where: a part of the engine's URL (None: any)."""
+    is. where: a part of the engine's URL (None: any). drops False: a table dropped is not counted (what a run
+    removes of the one before it). said: each statement counted, its first three words."""
 
     def __init__(self, monkeypatch):
         self.arm()
@@ -42,8 +47,10 @@ class Failing:
 
             def before(_conn, _cursor, statement, parameters, _context, executemany):
                 if statement.lstrip().upper().startswith(WRITES) and self.holds in statement and (
-                        self.where is None or self.where in str(engine.url)):
+                        self.where is None or self.where in str(engine.url)) and (
+                        self.drops or not statement.lstrip().upper().startswith("DROP")):
                     self.count += 1
+                    self.said.append(" ".join(statement.split()[:3]))
                     if self.count == self.at:
                         self.failed = statement
                         return "INSERT INTO %s VALUES (1)" % NOT_THERE, [()] if executemany else ()
@@ -52,8 +59,9 @@ class Failing:
             return engine
         monkeypatch.setattr(store, "create_engine", making)
 
-    def arm(self, at=None, where=None, holds=""):
+    def arm(self, at=None, where=None, holds="", drops=True):
         self.at, self.where, self.holds, self.count, self.failed = at, where, holds, 0, None
+        self.drops, self.said = drops, []
 
 
 @pytest.fixture
@@ -286,9 +294,9 @@ def test_a_failure_that_is_not_the_database_s_is_told_in_the_error_s_words_alone
 def splitting(url_, failing_, places):
     """split(at, holds): the split of the store at url_, a statement of it failed as arm() says; (its ending,
     what it said)."""
-    def split(at=None, holds=""):
+    def split(at=None, holds="", drops=True):
         lines = []
-        failing_.arm(at, holds=holds)
+        failing_.arm(at, holds=holds, drops=drops)
         return copy.split(url_, lines.append, True, places=places), lines
     return split
 
@@ -340,6 +348,105 @@ def test_a_split_failed_at_its_first_write_says_the_database_s_words_and_the_old
     assert lines[-1] == "REFUSED: %s; the old store is untouched" % words_of(url), lines
     with store.open_single(url) as s:
         assert fx.everything(s, tenant) == before
+
+
+def split_stores(url_, places, tenant):
+    """Where the split of the store at url_ makes its directory, and its one customer's store."""
+    if places:
+        return places["directory"], places["alpha-organisation"]
+    path = store._url(url_).database
+    return ("sqlite:///" + path + copy.SPLIT_NEW,
+            "sqlite:///" + os.path.join(store.stores_folder(path), tenant, store.STORE_FILE))
+
+
+def test_a_split_failed_at_each_statement_that_writes_begins_again_at_the_next_run_and_ends(url, tmp_path,
+                                                                                            failing):
+    """Amendment A-4 (P14.1's q-6). A split that never fails says how many statements write. Then the split is
+    run again and again, each run failed at the statement after the one before: it reaches that statement only
+    where what the last run left was taken away and the split began again - before the mark was written first,
+    SQLite's was refused from the first failure on, until a person removed the file. Until it agrees the old
+    store is untouched; the last run ends it, and what it made is what the split that never failed made."""
+    sqlite, clean = store.kind(url) == "sqlite", tmp_path / "clean"
+    tenant = filled(url, tmp_path, output=False)
+    with store.open_single(url) as s:
+        before = fx.everything(s, tenant)
+    clean.mkdir()
+    if sqlite:
+        path = store._url(url).database
+        shutil.copy(path, str(clean / "store.db"))
+        with open(path, "rb") as handle:
+            old_bytes = handle.read()
+    other, places = split_places(url), split_places(url)
+    never = fx.sqlite_url(clean) if sqlite else url
+    got, lines = splitting(never, failing, other)(drops=False)
+    assert got == copy.AGREE, lines
+    ended = split_stores(never, other, tenant)
+    wanted, shapes = failing.said, [held(u)[0] for u in ((never, ended[1]) if sqlite else ended)]
+    agreed = len(wanted) - 2   # the directory's mark changed (split_agreed); then its finish, tested above
+    assert wanted[-3:] == ["UPDATE raqib2_%s SET" % name for name in ("directory", "schema", "directory")]
+    assert wanted[:3] == ["CREATE TABLE raqib2_directory", "INSERT INTO raqib2_directory",
+                          "CREATE TABLE raqib2_operators"] and agreed > 90
+    form = wanted.index("CREATE TABLE raqib2_schema")   # a customer's store: its mark first too
+    assert wanted[form + 1] == "INSERT INTO raqib2_schema" and wanted[form + 2].startswith("CREATE TABLE ")
+    split = splitting(url, failing, places)
+    directory, own = split_stores(url, places, tenant)
+    for at in range(1, agreed + 1):
+        got, lines = split(at, drops=False)
+        assert got == copy.REFUSED and failing.failed is not None, (at, wanted[at - 1], lines)
+        assert failing.said == wanted[:at], at   # it began again, and came as far as this statement
+        assert "own words" in lines[-1] and "the old store is untouched" in lines[-1], (at, lines)
+        assert any("by its own mark, is removed" in line for line in lines) is (at > 3), (at, lines)
+        if at in (1, 2) and sqlite:   # nothing was written: no file of no mark is left
+            assert not os.path.lexists(store._url(directory).database)
+        if at == 3:   # the mark alone, in the one table that carries it
+            assert fx.held_tables(directory) == [store.DIRECTORY.name]
+            assert store.directory_mark(directory) == store.SPLIT_MARK
+        if at == form + 3:
+            assert fx.held_tables(own) == [store.SCHEMA.name] and store.split_leftover(own) == "store"
+        if sqlite:
+            with open(path, "rb") as handle:
+                assert handle.read() == old_bytes, at
+    if not sqlite:
+        with store.open_single(url) as s:
+            assert fx.everything(s, tenant) == before
+    got, lines = split()
+    assert got == copy.AGREE and any("by its own mark, is removed" in line for line in lines), lines
+    made = url if sqlite else directory
+    assert [held(u)[0] for u in (made, own)] == shapes
+    with store.open(made) as s:
+        assert fx.everything(s, tenant) == before and s.not_served() == {}
+
+
+@pytest.mark.parametrize("what", ["a file of no byte", "another's table", "a directory with no mark"])
+@pytest.mark.parametrize("where", ["directory", "store"])
+def test_a_file_that_holds_no_mark_is_still_not_touched_by_the_split(tmp_path, what, where):
+    """Amendment A-4: at the places the split takes on SQLite, a file it did not mark is refused in words, run
+    after run, and left byte for byte as it was - a file of no byte too, which this run did not make."""
+    at = fx.sqlite_url(tmp_path)
+    tenant = filled(at, tmp_path, output=False)
+    file_ = store._url(split_stores(at, {}, tenant)[where == "store"]).database
+    os.makedirs(os.path.dirname(file_), exist_ok=True)
+    if what == "a file of no byte":
+        open(file_, "wb").close()
+    elif what == "a directory with no mark":
+        store.make("sqlite:///" + file_).close()
+    else:
+        engine = store._engine("sqlite:///" + file_)
+        with engine.begin() as c:
+            c.exec_driver_sql("CREATE TABLE another_s (a INTEGER)")
+        engine.dispose()
+    with open(file_, "rb") as handle:
+        there = handle.read()
+    for _run in (1, 2):
+        lines = []
+        assert copy.split(at, lines.append, True) == copy.REFUSED
+        assert any(word in lines[-1] for word in ("is there and is no split's: not touched",
+                                                  "holds what no split marked: it is not touched",
+                                                  "a store is there already for that id; nothing was written",
+                                                  "the database holds another's tables, and no store")), lines
+        with open(file_, "rb") as handle:
+            assert handle.read() == there
+        assert store.held_form(at)[0] == "single"
 
 
 def test_a_first_read_of_the_split_that_fails_is_refused_in_words_and_never_a_trace(url, tmp_path, monkeypatch):

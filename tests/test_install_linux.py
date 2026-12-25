@@ -1867,6 +1867,40 @@ def test_an_install_that_ends_at_the_store_s_move_says_what_it_leaves_of_the_ser
         assert got.stderr.endswith("; " + says + STARTS_IT + "\n") and LEFT not in got.stderr
 
 
+# ADR-0028 A-7: systemd's word of the unit's state and is-active's exit, as systemctl(1) gives them; whether a
+# service is stopped for the store's move
+UNIT_STATES = [("active", 0, True), ("reloading", 0, True), ("activating", 3, True), ("inactive", 3, False),
+               ("failed", 3, False), ("deactivating", 3, False), ("unknown", 4, False), ("", 1, False)]
+
+
+@pytest.mark.parametrize("word,code,stops", UNIT_STATES, ids=[one[0] or "no word" for one in UNIT_STATES])
+@pytest.mark.parametrize("form", ["3", "5", "0", "4"])
+def test_a_unit_that_is_starting_is_stopped_for_the_store_s_move_as_one_that_runs(form, word, code, stops):
+    """ADR-0028 A-7: before a move (the forms 3 and 5) a unit that runs or is starting is stopped, in the same
+    words, so that nothing begins to serve the store while it moves; one that does neither is not, and before no
+    move nothing is asked. The script's own lines, run with a system() that answers as systemd does: whether
+    systemd does so is the field's (not measured)."""
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        text = handle.read()
+    begins = text.index('    stopped="" restarted="" said_stopped=""\n')
+    act = text[begins:text.index('    if [ -e "$venv" ]; then\n', begins)]
+    script = ("set -eu\nsay() { printf 'say %%s\\n' \"$1\"; }\n"
+              "system() { printf '%%s\\n' \"$*\" >&2; [ \"$2\" = stop ] || { echo '%s'; return %d; }; }\n"
+              "%sform=%s no_systemd='' state=kept\n%sunit_left\nprintf '%%s\\n' \"$state\" \"$left\"\n" % (
+                  word, code, function_of("unit_serves") + function_of("unit_left"), form, act))
+    got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0, got.stderr
+    moves = form in ("3", "5")
+    assert got.stderr.splitlines() == (["systemctl is-active raqib2-server.service"] if moves else []) + (
+        ["systemctl stop raqib2-server.service"] if moves and stops else [])
+    *said, state, left = got.stdout.splitlines()
+    assert state == "kept"   # the script's own word of its folder, not written over
+    assert said == (["say raqib2-server.service is stopped for the store's move: no console holds the store "
+                     "while it moves"] if moves and stops else [])
+    assert left.startswith("raqib2-server.service is stopped now: it was running before, and this run stopped "
+                           if moves and stops else "raqib2-server.service was not active when this run came")
+
+
 def test_the_install_says_a_unit_left_as_it_was_in_one_place_alone_and_the_move_s_failure_speaks_by_it():
     with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
         code = "\n".join(line for line in handle.read().splitlines() if not line.lstrip().startswith("#"))

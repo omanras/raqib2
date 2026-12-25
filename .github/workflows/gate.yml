@@ -7,8 +7,10 @@
 # decision 7) are read from the tree's pyproject.toml, not written here. The engine's own run is made on Linux alone
 # (ADR-0006 D-3: its count of skips is measured there) by the gate's own rule (ADR-0007 A-8), which says so in its
 # own line on Windows, as it says the tests collected on Linux alone (ADR-0005 A-9, ADR-0001 D-6); the workflow
-# injects nothing. The Linux job has twenty minutes, and the history it needs to find main. Before the gate it sees
-# that the system's own Python, /usr/bin/python3, has its venv (the package python3-venv, by apt-get as root):
+# injects nothing. The Linux job has forty-five minutes, and the history it needs to find main; the Windows job
+# has one hundred: longer than the sixty past which the gate itself ends a run of the tests and says where it
+# stood, for a job ended before that says nothing (ADR-0028 A-3). Before the gate the Linux job sees that the
+# system's own Python, /usr/bin/python3, has its venv (the package python3-venv, by apt-get as root):
 # the test of the endpoint's whole install takes that Python, and is red where none fits; another test holds the
 # install's refusal of a Python that others can write, in the install's words (D-5, E-1). ADR-0010 A-5: after the
 # gate, the Windows job builds the Windows bundle (its package fetched from python.org and held to its digest) and
@@ -89,9 +91,10 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    # read on GitHub (run 46586390156): the tests alone took eight minutes there and the job was ended at ten;
-    # ADR-0011 A-8: by P3.1 its tests alone took about ten of the job's twenty, with the rig after them
-    timeout-minutes: 45
+    # read on GitHub, on P14.1's commit: the job was ended at forty-five minutes with the gate still silent
+    # (ADR-0028 A-3); the gate's own bound of a run of the tests is sixty (tools/gate.py, RUN_MINUTES), and the
+    # build and the rig come after it
+    timeout-minutes: 100
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false

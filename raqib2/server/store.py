@@ -1810,6 +1810,12 @@ def _stores(directory, url, made):
         raise
 
 
+def _there(url):
+    """Whether a SQLite file is there at url (a link that leads nowhere among them); False for another kind."""
+    parsed = _url(url)
+    return parsed.get_backend_name() == "sqlite" and os.path.lexists(parsed.database or "")
+
+
 def _held_file(url):
     """A SQLite file that is not there is not made by a reading: Empty, before an engine is made."""
     parsed = _url(url)
@@ -1924,6 +1930,7 @@ def open_empty(url, made=None, mark=MARK):
     """The installation at url, made in a database that holds no table at all (a copy's target, decision 4): its
     directory marked as being copied into until copied() (A-4), and each customer's store made, marked, as its tenant's
     row is put; it is the only installation that may put rows as they were (copy_put)."""
+    there = _there(url)
     engine = _engine(url)
     try:
         def work():
@@ -1934,6 +1941,8 @@ def open_empty(url, made=None, mark=MARK):
         version = _guard(work)
     except BaseException:
         engine.dispose()
+        if mark == SPLIT_MARK and not there:   # ADR-0028 A-4
+            _split_unmade(url)
         raise
     return _stores(Directory(engine, version, copying=True), url, made)
 
@@ -2061,6 +2070,7 @@ DEADLINE = {"postgresql": "SET LOCAL statement_timeout = %d"}   # C-6: written b
 #                                     deadline of a provider's or a timer's read (apart.remaining_ms); none on SQLite
 HELD = {"sqlite": "BEGIN", "postgresql": "LOCK TABLE %s IN SHARE MODE"}   # A-11: written by hand, by kind - the one
 #                                                    statement that holds the old store's read; NOT tested on the others
+#   ADR-0028 A-4: SQLite's begins, too, the transaction in which the split writes its mark (_split_marked)
 
 
 def _by_hand(target, name, kind_, *values):
@@ -9855,10 +9865,40 @@ def _directory_form(engine, marks=()):
     return version
 
 
-def _directory_made(engine, mark=None):
+def _split_marked(engine, table, row):
+    """ADR-0028 A-4: the split's mark written first, in the first thing it makes - the one table that carries it
+    and its row, both or neither (on SQLite a transaction begun by name, HELD's own statement: its driver begins
+    none before a table is made). What the database fails after it, the next run finds by the mark, and removes
+    it."""
     with engine.begin() as c:
-        directory_metadata.create_all(c)
-        c.execute(insert(DIRECTORY).values(one=1, version=DIRECTORY_VERSION, mark=mark))
+        if engine.dialect.name == "sqlite":
+            _by_hand(c, "HELD", "sqlite")
+        table.create(c)
+        c.execute(insert(table).values(**row))
+
+
+def _split_unmade(url):
+    """ADR-0028 A-4: where that first write failed, the SQLite file this run had just made for it holds no byte,
+    and so no mark: taken away by the run that made it (each caller had seen that none was there). A file that
+    holds anything is not touched here; one not taken away is refused by the next run, as no split's."""
+    parsed = _url(url)
+    if parsed.get_backend_name() != "sqlite" or parsed.database in (None, "", ":memory:"):
+        return
+    try:
+        if not os.path.islink(parsed.database) and os.path.getsize(parsed.database) == 0:
+            os.unlink(parsed.database)
+    except OSError:
+        pass
+
+
+def _directory_made(engine, mark=None):
+    row = {"one": 1, "version": DIRECTORY_VERSION, "mark": mark}
+    if mark == SPLIT_MARK:
+        _split_marked(engine, DIRECTORY, row)
+    with engine.begin() as c:
+        directory_metadata.create_all(c)   # a table that is there is passed over
+        if mark != SPLIT_MARK:
+            c.execute(insert(DIRECTORY).values(**row))
     return DIRECTORY_VERSION
 
 
@@ -9945,9 +9985,13 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
                     engine.dialect.name == "postgresql" and seen.get_sequence_names()):   # schema
                 raise StoreError("the database given for the customer's store is not empty (a table, a view or a "
                                  "sequence of its default schema): nothing was written")
+            form = {"one": 1, "version": VERSION, "copying": mark}
+            if mark == SPLIT_MARK:   # ADR-0028 A-4
+                _split_marked(engine, SCHEMA, form)
             with engine.begin() as c:
                 metadata.create_all(c)
-                c.execute(insert(SCHEMA).values(one=1, version=VERSION, copying=mark))
+                if mark != SPLIT_MARK:
+                    c.execute(insert(SCHEMA).values(**form))
                 if name is not None:
                     c.execute(insert(TENANTS).values(tenant=tenant, key=name_key(name), name=name, made=at,
                                                      suffix=suffix, factor=0))
@@ -11236,8 +11280,13 @@ class Stores:
                 raise StoreError("a tenant is put once; nothing was put")
         url, kept = self._place(tenant, row.get("suffix"), None)
         mark = self._directory_mark()
-        s = _customer_made(url, tenant, None, None, None, mark, copying=True, bound=self._bound,
-                           refused=self._refused_closed)
+        try:
+            s = _customer_made(url, tenant, None, None, None, mark, copying=True, bound=self._bound,
+                               refused=self._refused_closed)
+        except BaseException:
+            if mark == SPLIT_MARK:   # ADR-0028 A-4: _place had seen that no file was there
+                _split_unmade(url)
+            raise
         try:
             put = s.copy_put(tenant, "tenants", rows, whole=True) if whole else s.copy_put(tenant, "tenants", rows)
             self._directory.customer_put(tenant, row["name"], row["suffix"], kept, row["made"])

@@ -103,11 +103,24 @@ def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_j
 
 @pytest.mark.parametrize("name", SYSTEMS)
 def test_each_job_ends_after_its_minutes(name):
-    # ADR-0028 decision 7: forty-five each, the tests having grown with thirteen phases (thirteen minutes of the Linux
-    # job's twenty by P13.3, whose job was ended). Before: twenty on Linux (ADR-0007 decision 7), thirty on Windows
+    # ADR-0028 decision 7: forty-five, the tests having grown with thirteen phases (thirteen minutes of the
+    # Linux job's twenty by P13.3, whose job was ended); A-3: one hundred on Windows, whose job was ended at
+    # forty-five with the gate silent. Before: twenty on Linux (ADR-0007 decision 7), thirty on Windows
     # (ADR-0011 A-8)
-    want = "timeout-minutes: %d" % {"linux": 45, "windows": 45}[name]
+    want = "timeout-minutes: %d" % {"linux": 45, "windows": 100}[name]
     assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == [want]
+
+
+def test_the_windows_job_outlives_the_gate_s_own_bound_and_the_workflow_s_words_say_the_limits_that_are():
+    # ADR-0028 A-3: a job ended before the gate's own bound of a run (RUN_MINUTES) leaves the gate silent
+    import gate
+    assert gate.RUN_MINUTES == 60 and 100 >= gate.RUN_MINUTES + 30   # the build and the rig after it
+    head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
+    assert "The Linux job has forty-five minutes, and the history it needs to find main" in head
+    assert ("the Windows job has one hundred: longer than the sixty past which the gate itself ends a run of "
+            "the tests and says where it stood") in head
+    for older in ("twenty minutes", "job's twenty", "ended at ten"):
+        assert older not in TEXT
 
 
 GATE = "run: python tools/gate.py"

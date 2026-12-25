@@ -123,6 +123,14 @@ unit_left() {
         left="the unit is left as it was"
     fi
 }
+# unit_serves: ADR-0028 A-7 - whether raqib2-server.service serves the store or is about to: systemd's own word
+# of its state, asked once - running, or starting ("activating", between two starts of it among them, which
+# is-active --quiet does not take for active). Any other word, or none, is a unit that does neither
+unit_serves() {
+    unit_state=$(system systemctl is-active raqib2-server.service) || :   # not 0 for every state but active
+    case "$unit_state" in active|reloading|refreshing|activating) return 0 ;; esac
+    return 1
+}
 # ended_back: ADR-0018 A-10 (G-1), run by the EXIT trap - where the run ends while the store's move has not ended well,
 # the code before is put back in its place (this number's taken away where there was none), and it is said
 ended_back() {
@@ -595,7 +603,7 @@ main() {
         *) refuse "this number cannot take the store (its words are above): nothing was replaced - the code, the unit and the store are as they were" ;;
     esac
     stopped="" restarted="" said_stopped=""
-    if { [ "$form" = 3 ] || [ "$form" = 5 ]; } && [ -z "$no_systemd" ] && system systemctl is-active --quiet raqib2-server.service; then
+    if { [ "$form" = 3 ] || [ "$form" = 5 ]; } && [ -z "$no_systemd" ] && unit_serves; then
         system systemctl stop raqib2-server.service
         stopped=1
         say "raqib2-server.service is stopped for the store's move: no console holds the store while it moves"

@@ -8,6 +8,7 @@ import time
 import pytest
 
 import gate
+import needs
 from conftest import CLEAN, ROOT, track_link
 
 TITLES = [gate.TITLE_A, gate.TITLE_B, gate.TITLE_C, gate.TITLE_D, gate.TITLE_E, gate.TITLE_F, gate.TITLE_G]
@@ -253,6 +254,58 @@ def test_a_skipped_run_is_red(make_tree, green_kwargs):
     code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
     assert code == 1 and lines[-1] == "GATE: RED"
     assert check_lines(lines)[5].startswith("FAIL " + gate.TITLE_F + ": not every test passed - 1 skipped")
+    assert "       1 skipped, and 0 named with a reason (ADR-0028 A-1)" in lines   # no reason of it is known
+
+
+def test_the_skips_taken_are_said_by_reason_in_a_line_of_the_gate_s_own_and_none_is_said_as_none(
+        make_tree, green_kwargs, monkeypatch):
+    """ADR-0028 A-1: the line stands before what the gate does not see; with no skip it says none."""
+    reason = needs.NO_ZONES
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 0 and lines[7] == (
+        "this repository's own tests skipped for what this machine lacks (ADR-0028 A-1): none")
+    green_kwargs["runner"] = lambda root: (0, "..s\nSKIPPED [1] tests/test_a.py:4: %s\n2 passed, 1 skipped in "
+                                              "0.1s\n" % reason)
+    monkeypatch.setattr(gate, "SKIPS", ((reason, lambda: False),))
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 0 and lines[-1] == "GATE: GREEN" and lines[7] == gate.SKIPPED_TAKEN % (1, "1 - " + reason)
+    monkeypatch.setattr(gate, "SKIPS", ((reason, lambda: True),))   # held here, whatever the test says
+    code, lines = gate.gate(make_tree(CLEAN), **green_kwargs)
+    assert code == 1 and lines[-1] == "GATE: RED"
+    assert not [line for line in lines if "for what this machine" in line]
+
+
+SKIPS_OF_A_TREE = """import zoneinfo
+import pytest
+
+
+@pytest.mark.skipif(not zoneinfo.available_timezones(), reason=%r)
+@pytest.mark.parametrize("n", [1, 2])
+def test_of_a_zone(n):
+    assert zoneinfo.available_timezones()
+
+
+def test_one():
+    assert True
+"""
+
+
+def test_the_program_reads_the_skips_of_a_real_run_and_a_machine_that_holds_zones_hides_none(make_tree):
+    """ADR-0028 A-1, by the program itself and pytest's own words: a run told by its environment that there are
+    no zones skips its tests of them; the gate's own look, not that word, decides - red where this machine holds
+    zones, taken and counted where it holds none."""
+    root = green_tree(make_tree, {"tests/test_zones.py": SKIPS_OF_A_TREE % needs.NO_ZONES})
+    done = subprocess.run([sys.executable, os.path.join(TOOLS, "gate.py"), root], capture_output=True,
+                          timeout=900, env=dict(os.environ, PYTHONTZPATH=""))
+    out = done.stdout.decode("ascii").splitlines()
+    assert " 2 passed, 2 skipped in " in check_lines(out)[5], out
+    if needs.ZONES:
+        assert done.returncode == 1 and out[-1] == "GATE: RED"
+        (line,) = [line for line in out if "SKIPPED [2] " in line]
+        assert line.endswith(": %s - the gate's own look finds that this machine holds it (ADR-0028 A-1)"
+                             % needs.NO_ZONES)
+    else:
+        assert done.returncode == 0 and gate.SKIPPED_TAKEN % (2, "2 - " + needs.NO_ZONES) in out
 
 
 class _RaisingReader:
@@ -327,8 +380,8 @@ def test_the_pin_is_read_from_the_tree_given(make_tree, green_kwargs):
 
 
 # --- the program itself, and gate.sh -----------------------------------------------------------------------------
-def green_tree(make_tree):
-    files = dict(CLEAN)
+def green_tree(make_tree, others=()):
+    files = dict(CLEAN, **dict(others))
     files["raqib2/engine.py"] = engine_file()
     with open(os.path.join(ROOT, "engine", "raqib", "__init__.py"), encoding="ascii") as handle:
         files["engine/raqib/__init__.py"] = handle.read()   # the tree's engine says its version; no engine/tests/

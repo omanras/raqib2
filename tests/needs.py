@@ -9,20 +9,21 @@ not there.
   machine): the test that is another user for a while is skipped where a user has no number.
 - Root on Linux: no mark. Such a test is in a file of the gate's list ROOT_ALONE (tools/gate.py, ADR-0014 I-1).
 - What only a POSIX system has (its lock of a folder, its sockets of a path): no mark. Such a test is in a file
-  of the gate's list LINUX_ALONE (ADR-0005 A-9, ADR-0001 D-6)."""
+  of the gate's list LINUX_ALONE (ADR-0005 A-9, ADR-0001 D-6).
+
+The gate takes a skip by these reasons alone, word for word, and only where its own look finds that the machine
+lacks the thing (ADR-0028 A-1, tools/gate.py SKIPS): a reason changed here alone, or a new one, is red there."""
 
 import os
 import zoneinfo
 
 import pytest
 
+NO_ZONES = "a zone by its name: this machine holds no data of time zones (ADR-0028 decision 2)"
+NO_OWNERS = "a file's owner by its number: this system gives a user none (ADR-0028 decision 3)"
 ZONES = bool(zoneinfo.available_timezones())
-zones = pytest.mark.skipif(not ZONES, reason="a zone by its name: this machine holds no data of time zones "
-                                             "(ADR-0028 decision 2)")
-
-
-owners = pytest.mark.skipif(not hasattr(os, "geteuid"), reason="a file's owner by its number: this system gives a "
-                                                                "user none (ADR-0028 decision 3)")
+zones = pytest.mark.skipif(not ZONES, reason=NO_ZONES)
+owners = pytest.mark.skipif(not hasattr(os, "geteuid"), reason=NO_OWNERS)
 
 
 def known(name):

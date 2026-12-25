@@ -8,6 +8,7 @@ import os
 import pytest
 
 import gate
+import needs
 from conftest import CLEAN, git, track_link
 
 
@@ -298,6 +299,7 @@ def test_d_red_on_a_file_named_as_a_key_store(make_tree, suffix):
 def test_f_green_with_the_count_said(tmp_path):
     result = gate.check_tests(str(tmp_path), runner=lambda root: (0, "....\n4 passed in 0.02s\n"), pytest_found=True)
     assert result.ok and result.detail == "4 passed in 0.02s"
+    assert result.skips == gate.SKIPPED_NONE and result.skips.endswith(" (ADR-0028 A-1): none")   # said
 
 
 def test_f_green_with_warnings_beside_passed(tmp_path):
@@ -321,6 +323,95 @@ def test_f_red_on_each_outcome_beside_passed_said_with_its_count(tmp_path, code,
     assert not result.ok
     assert result.detail.startswith("not every test passed - %s; a test that did not run is not a test that "
                                     "passed" % said), result.detail
+
+
+# ADR-0028 A-1: a skip taken for what this machine lacks, by a fixed reason and the gate's own look
+ZONES, OWNERS = needs.NO_ZONES, needs.NO_OWNERS
+SKIPPED_BOTH = ("..s\n=== short test summary info ===\nSKIPPED [2] tests/test_a.py:12: %s\n"
+                "SKIPPED [1] tests\\test_b.py:7: %s\nSKIPPED [1] tests/test_c.py: %s\n"
+                % (ZONES, OWNERS, ZONES))
+
+
+def holding(monkeypatch, zones, owners):
+    """The gate's two looks answering as on a machine that holds zones, or owners, or not."""
+    monkeypatch.setattr(gate, "SKIPS", ((ZONES, lambda: zones), (OWNERS, lambda: owners)))
+
+
+def f_of(tmp_path, output, code=0):
+    return gate.check_tests(str(tmp_path), runner=lambda root: (code, output), pytest_found=True)
+
+
+def test_f_takes_a_skip_by_a_fixed_reason_where_the_gate_finds_the_thing_lacking_and_says_the_count_by_reason(
+        tmp_path, monkeypatch):
+    holding(monkeypatch, False, False)
+    result = f_of(tmp_path, SKIPPED_BOTH + "9 passed, 4 skipped, 1 warning in 0.1s\n")
+    assert result.ok and result.offences == () and result.detail == "9 passed, 4 skipped, 1 warning in 0.1s"
+    assert result.skips == (
+        "not seen: 4 of this repository's own tests, skipped for what this machine lacks, as the gate's own "
+        "look finds it (ADR-0028 A-1): 3 - %s; 1 - %s" % (ZONES, OWNERS))
+
+
+@pytest.mark.parametrize("zones, owners, refused", [(True, False, 2), (False, True, 1), (True, True, 3)])
+def test_f_red_where_the_gate_s_own_look_finds_what_the_reason_says_is_lacking(tmp_path, monkeypatch, zones,
+                                                                               owners, refused):
+    holding(monkeypatch, zones, owners)
+    result = f_of(tmp_path, SKIPPED_BOTH + "9 passed, 4 skipped in 0.1s\n")
+    assert not result.ok and result.detail.startswith("not every test passed - 4 skipped; a test that did not ")
+    assert len(result.offences) == refused and all(
+        line.startswith("SKIPPED [") and line.endswith(
+            " - the gate's own look finds that this machine holds it (ADR-0028 A-1)")
+        for line in result.offences)
+
+
+@pytest.mark.parametrize("reason", ["not today", ZONES + " and more", "more: " + ZONES, ZONES[:-1],
+                                    "unconditional skip",
+                                    "could not import 'fcntl': No module named 'fcntl'"])
+def test_f_red_on_a_skip_by_any_other_reason_named_beside_one_that_is_taken(tmp_path, monkeypatch, reason):
+    holding(monkeypatch, False, False)
+    line = "SKIPPED [1] tests/test_d.py:3: %s" % reason
+    result = f_of(tmp_path, SKIPPED_BOTH + line + "\n9 passed, 5 skipped in 0.1s\n")
+    assert not result.ok and result.detail.startswith("not every test passed - 5 skipped; ")
+    assert result.offences == (line + " - not one of the gate's fixed reasons (ADR-0028 A-1)",)
+
+
+@pytest.mark.parametrize("last, count", [("9 passed, 5 skipped", 5), ("9 passed, 3 skipped", 3),
+                                         ("9 passed", 0)])
+def test_f_red_where_the_skips_named_do_not_come_to_the_count(tmp_path, monkeypatch, last, count):
+    holding(monkeypatch, False, False)
+    result = f_of(tmp_path, SKIPPED_BOTH + last + " in 0.1s\n")
+    assert not result.ok and "not every test passed - " in result.detail
+    assert result.offences == ("%d skipped, and 4 named with a reason (ADR-0028 A-1)" % count,)
+
+
+def test_f_red_where_every_test_was_skipped_and_where_one_failed_beside_skips_that_are_taken(tmp_path,
+                                                                                             monkeypatch):
+    holding(monkeypatch, False, False)
+    result = f_of(tmp_path, SKIPPED_BOTH + "4 skipped in 0.1s\n")
+    assert not result.ok and result.detail.startswith("not every test passed - 4 skipped; ")
+    failed = "FAILED tests/test_e.py::test_e - assert 0"
+    result = f_of(tmp_path, SKIPPED_BOTH + failed + "\n1 failed, 9 passed, 4 skipped in 0.1s\n", code=1)
+    assert not result.ok and result.detail.startswith("not every test passed - 1 failed; ")
+    assert result.offences == (failed,) and result.skips.startswith("not seen: 4 of ")
+
+
+def test_f_the_gate_s_reasons_are_the_ones_the_tests_give_word_for_word_and_no_other():
+    assert [reason for reason, _look in gate.SKIPS] == [needs.NO_ZONES, needs.NO_OWNERS]
+    assert [mark.kwargs["reason"] for mark in (needs.zones, needs.owners)] == [needs.NO_ZONES, needs.NO_OWNERS]
+    assert [look for _reason, look in gate.SKIPS] == [gate.holds_zones, gate.holds_owners]
+
+
+def test_f_the_gate_s_own_look_at_the_machine(tmp_path, monkeypatch):
+    """Zones held where this Python finds any, or where a folder it was built to look in holds one, whatever the
+    environment tells it; on the machine of this run the gate's looks and the tests' marks agree."""
+    assert gate.holds_zones() is needs.ZONES and gate.holds_owners() is hasattr(os, "geteuid")
+    monkeypatch.setattr(gate.zoneinfo, "available_timezones", set)   # as with PYTHONTZPATH set to nothing
+    empty, held = tmp_path / "empty", tmp_path / "zones"
+    empty.mkdir(), (held / "Etc").mkdir(parents=True)
+    (held / "Etc" / "UTC").write_bytes(b"TZif")
+    assert gate.holds_zones(str(empty)) is False and gate.holds_zones("") is False
+    assert gate.holds_zones(os.pathsep.join([str(empty), str(held)])) is True
+    monkeypatch.setattr(gate.zoneinfo, "available_timezones", lambda: {"UTC"})
+    assert gate.holds_zones("") is True
 
 
 @pytest.mark.parametrize("code, output, words", [
