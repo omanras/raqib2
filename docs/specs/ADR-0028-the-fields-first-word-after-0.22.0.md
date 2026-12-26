@@ -264,3 +264,26 @@ by itself. Taken under D-17, the commander's to overrule:
 - E-5 (open, written down). P14.5's q-1 (the agent's looking up of a name is not ended at the bound), q-2 (the
   script a new machine runs has no bound on the whole), q-3, q-4; C-8's SHOULD 1; SHOULD 1's gap itself, which
   asks the design of its own that D-6 names - not built until asked.
+
+## Amendment F - P14.6 reviewed NEXT; one test that is slow on Windows (2026-12-26)
+
+P14.6 (9a9d6c6) was read by a fresh reviewer: NEXT, no must (docs/review/2026-12-26-P14.6.md). GitHub read it:
+Linux green; Windows' parts 1, 2 and 3 green - part 2 with the three tests gone to Linux alone; part 4 red: one
+test waited past its five minutes and ended the run. It is the test that fails an adding at each of its seventy-
+eight statements that write and runs it again each time. It was green on Windows on the two commits before;
+where it stood when it was ended was the making of an index, not a wait. Read so: it is slow there, near its
+bound, and passes or not by the machine's hour. Taken under D-17:
+
+- F-1 (a test that fails every statement is made in parts). The tests that fail a making, an adding, a move or a
+  split at each statement that writes are each given a parameter that shares their statements among parts, so
+  that no one test runs longer than a part of its five minutes on the slowest system read. The statements, the
+  assertions and the count are the same; a test holds that the parts together are every statement and share
+  none. Nothing is moved to Linux alone for being slow: C-2 is for a fact of POSIX.
+- F-2 (the review's SHOULD 2, 3, 4). The README's sentence of a write whose answer was lost is made true: the
+  row is serving already and a next run is refused because the name is held. The gate's line and the head of the
+  Linux-alone file no longer say "moved whole" of a test of which one case moved. A test reads the strip in the
+  very answer that says a second factor is on.
+- F-3 (carried). SHOULD 1 - the installation's "Each can lock everybody out", which now has nothing in sight for
+  "Each" to point to - is P15.5's, with that page. SHOULD 5 - a browser that does not know the stylesheet's
+  means prints the head of "About this page" alone - is accepted as it is and said in the README's words of the
+  console.
