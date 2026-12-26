@@ -130,7 +130,8 @@ def state_given(application, tmp_path):
     application.console.state = str(folder)
 
 
-ORGANISATION = ("/fleet", "/endpoint?name=" + ENDPOINT, "/enrolment", "/findings", "/timeline?name=" + ENDPOINT,
+ORGANISATION = ("/overview", "/fleet", "/endpoint?name=" + ENDPOINT, "/enrolment", "/findings",
+                "/timeline?name=" + ENDPOINT,
                 "/timeline?name=%s&since=%s&until=%s" % (ENDPOINT, when(0), when(59)), "/search", "/cases",
                 "/case?n=1", "/case?n=1&collection=1", "/reports",
                 "/reports?kind=sight&grain=day&first=%s&last=%s" % (DAY, DAY),

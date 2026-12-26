@@ -131,7 +131,7 @@ def test_a_person_signs_in_by_name_at_suffix_and_every_failure_is_one_answer_by_
         assert all(x == seen[0] for x in seen) and seen[0][:3] == ["tenant_signing", "attempt", "account"]
         assert set(kinds) == {web.kdf()}
         good = client(application)
-        assert typed(good, "beta-admin@beta").headers["location"] == "/fleet"
+        assert typed(good, "beta-admin@beta").headers["location"] == "/overview"
         assert "Beta organisation" in good.get("/fleet").text
         nobody = client(application)
         for path in ("/sign-in", "/first-run", "/sign-in/code", "/provider", "/", "/second-factor", "/provider/record"):
@@ -169,7 +169,7 @@ def test_the_operator_sees_every_customer_makes_and_withdraws_its_code_and_enter
         b = client(application)
         assert first_run(b, MADE.search(remade.text).group(1), name="beta-admin").status_code == 200
         assert act(op, clock, "/provider", key, act="code", tenant=beta).status_code == 400   # taken: no other
-        assert typed(b, "beta-admin@beta").headers["location"] == "/fleet"
+        assert typed(b, "beta-admin@beta").headers["location"] == "/overview"
         assert b.get("/provider").status_code == 404   # a customer's administrator has no master page
         searched = op.get("/provider?q=BETA").text
         assert "Beta organisation" in searched and "Alpha organisation" not in searched
@@ -317,7 +317,7 @@ def test_an_account_s_second_factor_is_asked_never_twice_counted_turned_off_rese
         assert fresh.get("/fleet").headers["location"] == "/sign-in"
         assert give_code(fresh, used).status_code == 403
         assert s.record(tenant)[-1]["what"] == words.RECORD_CODE_WRONG   # A-7: a right password, a code not right
-        assert give_code(fresh, spare[0]).headers["location"] == "/fleet"
+        assert give_code(fresh, spare[0]).headers["location"] == "/overview"
         late = client(application, **source(61))
         assert typed(late, "alpha-admin").headers["location"] == "/sign-in/code"
         clock.t += 200
@@ -332,7 +332,7 @@ def test_an_account_s_second_factor_is_asked_never_twice_counted_turned_off_rese
         assert s.account(tenant, "alpha-admin")["factor_key"] is None
         assert words.RECORD_FACTOR_OFF in [r["what"] for r in s.record(tenant)]
         analyst = client(application, **source(62))
-        assert typed(analyst, "alpha-analyst").headers["location"] == "/fleet"
+        assert typed(analyst, "alpha-analyst").headers["location"] == "/overview"
         turn_on(analyst, clock)
         reset = act(fresh, clock, "/accounts", act="reset", name="alpha-analyst")
         assert reset.status_code == 200 and escaped(words.FACTOR_RESET) in reset.text

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% macro mark(r) %}<span class="mark {{ r.mark }}" title="{{ r.exact }}"></span>{% endmacro %}
+{% macro words_of(r) %}
+<span class="what">{% if r.lead %}<a href="{{ r.href }}">{{ r.name }}</a> {% endif %}{{ r.said }}</span>
+<span class="sub">{% if not r.lead %}{% if r.name %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ w.ATTENTION_CONSOLE }}{% endif %}, {% endif %}{{ r.sub }}{% if r.subject %}<span class="mono subject">{{ r.subject }}</span>{% endif %}</span>
+{% endmacro %}
+{% macro unread(said) %}<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ said }}</p>{% endmacro %}
+{% block body %}
+{% if timer %}
+<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+{% elif not read.timer %}
+<p class="notice unseen"><span class="mark unseen" aria-hidden="true"></span> {{ w.TIMER_UNREAD }}</p>
+{% endif %}
+<div class="overview">
+<div class="column">
+<section class="card needs" aria-labelledby="needs">
+<h2 id="needs">{{ w.ATTENTION }}</h2>
+{% if not read.alerts %}{{ unread(w.ATTENTION_ALERTS_UNREAD) }}{% endif %}
+{% if not (read.counts and read.endpoints) %}{{ unread(w.ATTENTION_SILENT_UNREAD) }}{% endif %}
+{% if needs.rows %}
+<ul class="lines">
+{% for r in needs.rows %}
+<li class="need" title="{{ r.at|when|striptags }}">
+<span class="level tone-{{ r.tone }}">{{ mark(r) }} {{ r.word }}</span>
+<div>{{ words_of(r) }}</div>
+<a class="open" href="{{ r.open }}" aria-label="{{ w.OPEN }}: {% if r.lead %}{{ r.name }} {% endif %}{{ r.said }}">{{ w.OPEN }}</a>
+</li>
+{% endfor %}
+</ul>
+{% elif read.alerts and read.counts and read.endpoints and not needs.more %}
+{% if alarms.endpoints %}
+<p class="calm-line"><span class="mark seen" aria-hidden="true"></span> {{ w.attention_none(alarms.silent, alarms.endpoints) }}</p>
+{% else %}
+<p class="calm-line"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_EMPTY }}{% if adds %} <a href="/enrolment">{{ w.ADD_MACHINE }}</a>{% endif %}</p>
+{% endif %}
+{% endif %}
+{% if needs.more %}<p class="after">{{ w.attention_more(needs.more, needs.kinds, needs.rows|length) }}</p>{% endif %}
+{% if older %}<p class="after">{{ w.attention_older(most) }}</p>{% endif %}
+<p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a>{% if needs.fleet %} <a href="/fleet">{{ w.ALL_ENDPOINTS }}</a>{% endif %}</p>
+</section>
+<section class="card unseen-part" aria-labelledby="unseen">
+<h2 id="unseen">{{ w.UNSEEN }}</h2>
+{% if not read.endpoints %}{{ unread(w.UNSEEN_ENDPOINTS_UNREAD) }}{% elif not read.places %}{{ unread(w.UNSEEN_PLACES_UNREAD) }}{% endif %}
+{% if not read.alerts %}{{ unread(w.UNSEEN_ALERTS_UNREAD) }}{% endif %}
+{% if unseen.rows %}
+<ul class="lines">
+{% for r in unseen.rows %}
+<li><span class="mark unseen" aria-hidden="true"></span> <span class="what-not">{% if r.count %}<a href="{{ r.to }}">{{ r.count }}</a> {{ r.said }}{% else %}<a href="{{ r.to }}">{{ r.said }}</a>{% endif %}{% if r.more %} <span class="sub">({{ r.more }})</span>{% endif %}</span></li>
+{% endfor %}
+</ul>
+{% elif read.endpoints and read.places and read.alerts %}
+<p class="calm-line">{{ w.UNSEEN_NONE if holds else w.UNSEEN_NO_ENDPOINT }}</p>
+{% endif %}
+{% if unseen.left %}<p class="after"><a href="/fleet">{{ w.unseen_more(unseen.left) }}</a></p>{% endif %}
+{% if first %}<p class="after">{{ w.overview_first(most) }}</p>{% endif %}
+</section>
+</div>
+<div class="column">
+<section class="card glance" aria-labelledby="glance">
+<h2 id="glance">{{ w.GLANCE }}</h2>
+{% if alarms %}
+<div class="numbers">
+{% for state, count in (("active", alarms.endpoints - alarms.silent), ("silent", alarms.silent)) %}
+<a class="number" href="/fleet"><strong>{{ count }}</strong> <span><span class="mark {{ w.MARKS[state] }}" title="{{ w.STATES[state] }}"></span> {{ w.PLAIN[state] }}</span></a>
+{% endfor %}
+</div>
+{% else %}
+{{ unread(w.GLANCE_COUNTS_UNREAD) }}
+{% endif %}
+{% if policies is not none %}
+<p class="policies">{{ w.GLANCE_POLICY }} {% for state, count in policies %}<a href="/fleet" title="{{ w.STATES[state] }}">{{ count }} {{ w.GLANCE_POLICY_SAID[state] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.{% if first %} {{ w.overview_first(most) }}{% endif %}</p>
+{% else %}
+{{ unread(w.GLANCE_POLICY_UNREAD) }}
+{% endif %}
+<p class="after links"><a href="/fleet">{{ w.ALL_ENDPOINTS }}</a></p>
+</section>
+<section class="card latest" aria-labelledby="latest">
+<h2 id="latest">{{ w.LATEST }}</h2>
+{% if latest is none %}
+{{ unread(w.LATEST_UNREAD) }}
+{% elif latest %}
+<ul class="lines">
+{% for r in latest %}
+<li title="{{ r.at|when|striptags }}"><span class="level tone-{{ r.tone }}">{{ mark(r) }} {{ r.word }}</span>
+{{ words_of(r) }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="calm-line">{{ w.LATEST_NONE }}</p>
+{% endif %}
+<p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a></p>
+</section>
+{% if started %}
+<section class="card started" aria-labelledby="started">
+<h2 id="started">{{ w.STARTED }}</h2>
+<ul class="lines">
+{% for step in started %}
+<li class="{{ "unread" if step.done is none else "done" if step.done else "to-do" }}">{% if step.done is none %}<span class="mark unseen" aria-hidden="true"></span>{% else %}<span class="step" role="img" aria-label="{{ w.STARTED_DONE if step.done else w.STARTED_TO_DO }}"></span>{% endif %} <span>{{ step.said }}{% if not step.done %}<span class="next"><a href="{{ step.to }}">{{ step.link }}</a></span>{% endif %}</span></li>
+{% endfor %}
+</ul>
+</section>
+{% endif %}
+</div>
+</div>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.OVERVIEW_INTRO }}</p>
+<p class="aside">{{ w.OVERVIEW_ALARMS }}</p>
+<p class="aside">{{ w.overview_bounds(most) }}</p>
+<p class="aside">{{ w.FLEET_INTRO }}</p>
+<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
+<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>
+<p class="aside">{{ w.READ_NOT_RECORDED }}</p>
+{% endblock %}

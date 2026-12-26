@@ -30,7 +30,8 @@ HTTP, HTTPS = "http://console.example", "https://console.example"
 PASSWORD = "a long password of the tests"
 PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example", "/enrolment",
          "/groups", "/group?id=" + "0" * 32, "/settings",   # ADR-0012: the groups, the group all, the settings
-         "/timeline?name=alpha-endpoint.example", "/search")   # ADR-0016 (P5.1; A-8: a search is posted)
+         "/timeline?name=alpha-endpoint.example", "/search",   # ADR-0016 (P5.1; A-8: a search is posted)
+         "/overview")   # ADR-0029 D-1
 FORM = re.compile(r'name="form" value="([^"]+)"')
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 LT, GT, QUOTE = chr(60), chr(62), chr(34)

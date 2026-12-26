@@ -25,10 +25,11 @@ TAG = re.compile(r"<[^>]*>")
 HEADING = re.compile(r'<h1 id="title">([^<]*)</h1>')
 ITEM = re.compile(r'<a href="([^"]*)" class="item ([^"]*)"><span class="mark ([a-z]+)"([^>]*)></span> ([^<]*)'
                   r'</a>')
-PLACES = {"/fleet": "Endpoints", "/findings": "Alerts", "/search": "Search", "/cases": "Cases",
+PLACES = {"/overview": "Overview", "/fleet": "Endpoints",
+          "/findings": "Alerts", "/search": "Search", "/cases": "Cases",
           "/reports": "Reports", "/enrolment": "Add machines", "/groups": "Groups and policies",
           "/output": "Outputs", "/accounts": "Accounts", "/settings": "Settings", "/record": "Activity record"}
-GROUPS = [("Watch", ["/fleet", "/findings"]), ("Investigate", ["/search", "/cases", "/reports"]),
+GROUPS = [("Watch", ["/overview", "/fleet", "/findings"]), ("Investigate", ["/search", "/cases", "/reports"]),
           ("Set up", ["/enrolment", "/groups", "/output"]),
           ("Administration", ["/accounts", "/settings", "/record"])]
 OWN = ("/second-factor", "/password", "/glossary")   # the person's own, in the menu at their name
@@ -84,9 +85,10 @@ def strip(text):
             for to, _kinds, mark, more, said in found]
 
 
-def counts(silent, never, active):
-    return [(words.strip_said("silent", silent), "unseen", "SILENT", "/fleet"),
-            (words.strip_said("never", never), "unseen", "NEVER HEARD", "/fleet"),
+def counts(silent, active, alarms=0):
+    """D-8: the alarms among the newest alerts first; B-1: none is said never to have reported."""
+    return [(words.strip_alarms(alarms), "alarm", "ALARM", "/findings"),
+            (words.strip_said("silent", silent), "unseen", "SILENT", "/fleet"),
             (words.strip_said("active", active), "seen", "ACTIVE", "/fleet")]
 
 
@@ -195,26 +197,26 @@ def test_every_page_of_a_customer_says_how_many_endpoints_are_silent_and_reporti
     paths = [p for p in PAGES if not p.startswith(("/endpoint", "/timeline"))] + list(OWN) + [
         "/output", "/cases", "/reports", "/installation"]
     for path in paths:
-        assert strip(alpha["client"].get(path).text) == counts(0, 0, 0), path
+        assert strip(alpha["client"].get(path).text) == counts(0, 0), path
     assert 'class="item seen nought"' in alpha["client"].get("/record").text   # a nought: no ground of its own
     heard(s, tenant, "a-steady.example", at(), beat=3600)
     heard(s, tenant, "b-steady.example", at(), beat=3600)
     heard(s, tenant, "alpha-endpoint.example", at(), beat=20)
     at.t += 3 * 20
-    assert strip(alpha["client"].get("/record").text) == counts(0, 0, 3)   # at the edge: not silent yet
+    assert strip(alpha["client"].get("/record").text) == counts(0, 3)   # at the edge: not silent yet
     at.t += 1
     for path in list(PAGES) + paths:
         text = alpha["client"].get(path).text
-        assert strip(text) == counts(1, 0, 2), path
+        assert strip(text) == counts(1, 2), path
         assert text.index("</header>") < text.index('<nav class="strip"') < text.index("<main"), path
-    assert [said for said, *_ in counts(1, 0, 2)] == [
-        "1 endpoint silent", "0 endpoints never reported", "2 endpoints reporting"]
+    assert [said for said, *_ in counts(1, 2)] == [
+        "0 alarms among the newest alerts", "1 endpoint silent", "2 endpoints reporting"]
     assert escaped(words.fleet_silent(1, 3)) in body(alpha["client"].get("/fleet").text)   # the same count
 
 
 def test_the_store_holds_no_endpoint_it_never_heard_which_is_what_the_strip_says_of_them():
-    """What "0 endpoints never reported" rests on: were the store ever to hold one, this fails and the strip
-    must count it."""
+    """What the strip's silence of them rests on (ADR-0029 B-1: an item always nought says nothing), and the
+    glossary's sentence: were the store ever to hold one, this fails and the strip must count it."""
     assert store.ENDPOINTS.c.heard.nullable is False
     assert web.state_of(None, 0, 0) == "never" and web.state_of(web.now(), 0, 1) == "silent"
 
@@ -229,7 +231,8 @@ def test_a_strip_not_read_is_said_on_the_page_and_once_in_the_journal_never_noug
     for path in ("/record", "/accounts", "/findings"):
         page = alpha["client"].get(path)
         assert page.status_code == 200, path   # the page itself stands
-        assert strip(page.text) == [(words.STRIP_UNREAD, "unseen", None, "/fleet")], path
+        assert strip(page.text) == counts(0, 0)[:1] + [
+            (words.STRIP_UNREAD, "unseen", None, "/fleet")], path   # D-8: the alarms are read apart, and stand
         assert "reporting" not in between(page.text, '<nav class="strip"', "</nav>"), path
         assert "a detail of the store" not in page.text, path
     lines = [r.getMessage() for r in caplog.records]
@@ -259,9 +262,9 @@ def test_each_customer_s_strip_is_read_for_that_customer_alone(url, clock, monke
                 self, tenant, at))
         for path in ("/fleet", "/record", "/glossary", "/accounts", "/second-factor"):
             del asked[:]
-            assert strip(a.get(path).text) == counts(2, 0, 1) and set(asked) == {one}, path
+            assert strip(a.get(path).text) == counts(2, 1) and set(asked) == {one}, path
             del asked[:]
-            assert strip(b.get(path).text) == counts(0, 0, 1) and set(asked) == {two}, path
+            assert strip(b.get(path).text) == counts(0, 1) and set(asked) == {two}, path
     finally:
         s.close()
 
@@ -277,7 +280,7 @@ def test_a_person_who_must_still_turn_a_second_factor_on_is_shown_no_strip_and_n
         tenant = s.tenant_named("Alpha organisation")
         heard(s, tenant, "a-steady.example", clock(), beat=3600)
         shown = c.get("/second-factor").text
-        assert strip(shown) == counts(0, 0, 1)   # not required: a page of the customer's as any other
+        assert strip(shown) == counts(0, 1)   # not required: a page of the customer's as any other
         s.tenant_factor(tenant, True, web.now(), ("alpha-admin", "a second factor required"))
         asked = []
         real = web.Console.strip
@@ -294,11 +297,11 @@ def test_a_person_who_must_still_turn_a_second_factor_on_is_shown_no_strip_and_n
             answers[-1]))
         turn_on(c, clock)
         assert strip(answers[0].text) is None and escaped(words.FACTOR_CONFIRMED) not in answers[0].text
-        assert strip(answers[-1].text) == counts(0, 0, 1)
+        assert strip(answers[-1].text) == counts(0, 1)
         assert escaped(words.FACTOR_CONFIRMED) in answers[-1].text
         assert len(answers) == 2 and len(asked) == 1   # ADR-0028 F-2: in the very answer that says it is on
         for path in ("/second-factor", "/record"):
-            assert strip(c.get(path).text) == counts(0, 0, 1), path
+            assert strip(c.get(path).text) == counts(0, 1), path
     finally:
         s.close()
 
@@ -318,7 +321,7 @@ def test_the_provider_s_own_pages_show_no_strip_and_an_entered_customer_s_pages_
         for path in own_pages:
             assert strip(op.get(path).text) is None, path
         for path in ("/fleet", "/record", "/glossary"):
-            assert strip(op.get(path).text) == counts(0, 0, 1), path
+            assert strip(op.get(path).text) == counts(0, 1), path
     finally:
         s.close()
 
@@ -333,6 +336,8 @@ def test_the_alarms_of_the_frame_stand_above_the_head_as_before(alpha, monkeypat
 # --- A-6: "About this page" ---
 
 MOVED = {   # each page's fixed opening paragraphs, whole, as words.py holds them
+    "/overview": ("OVERVIEW_INTRO", "OVERVIEW_ALARMS", "FLEET_INTRO", "POLICY_STATES_SAID", "PLACES_COUNTS_SAID",
+                  "READ_NOT_RECORDED"),
     "/fleet": ("FLEET_INTRO", "POLICY_STATES_SAID", "PLACES_COUNTS_SAID"),
     "/findings": ("READ_NOT_RECORDED", "TECHNIQUES_SAID"),
     "/endpoint?name=alpha-endpoint.example": ("READ_NOT_RECORDED", "TECHNIQUES_SAID"),
@@ -452,7 +457,7 @@ def test_the_provider_s_pages_move_theirs_too_and_keep_their_links_at_hand(url, 
 # each state's sentence and the words of the pages it is taken from
 TAKEN = {"active": ("heard within three of its own beats", words.fleet_heard(1)),
          "silent": ("not heard for more than three of its own beats", words.FLEET_INTRO),
-         "never": (words.FLEET_EMPTY, words.FLEET_EMPTY),
+         "never": ("never heard it", words.MEANINGS["never"]),   # B-1: its own, no longer the empty list's
          "break": ("does not follow the last line held of its run", words.BREAKS["names"]),
          "whole": ("their link to the entry before them, is whole", words.record_whole(1, 2)),
          "alarm": ("carry an alarm - the engine's findings and holes in its capture alike",

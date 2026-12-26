@@ -292,7 +292,7 @@ def test_turning_on_ends_other_sessions_turning_off_is_a_break_glass_sign_in_s_a
     glass = client(application, https=True)
     assert local(glass, "alpha-admin@alpha-organisation", PASSWORD).headers["location"] == "/sign-in/code"
     clock.t += web.STEP
-    assert give_code(glass, code_now(key)).headers["location"] == "/fleet"
+    assert give_code(glass, code_now(key)).headers["location"] == "/overview"
     clock.t += web.STEP
     done = act(glass, clock, "/settings", key, act="sso_set", issuer=provider.issuer, trust=provider.trust,
                client_id=stand.CLIENT, name_claim="preferred_username")
@@ -402,7 +402,7 @@ def test_neither_a_provider_s_person_nor_an_entered_operator_turns_it_off_or_cha
         boss, done = signed(application, provider, "boss@alpha-organisation", **claims)
         assert done.status_code == 200
         clock.t += web.STEP
-        assert give_code(boss, code_now(boss_key)).headers["location"] == "/fleet"
+        assert give_code(boss, code_now(boss_key)).headers["location"] == "/overview"
         clock.t += web.STEP
 
         def marked(act_):   # its fresh sign-in at the provider for the one act, in the password's place

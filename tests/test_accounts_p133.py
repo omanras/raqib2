@@ -63,7 +63,7 @@ def test_a_first_run_whose_code_was_withdrawn_leads_no_sign_in_to_it_also_after_
         for one in (application, web.app(s, factor_key=FACTOR_KEY)):   # the console that stood, and one started again
             assert client(one).get("/sign-in").status_code == 200
             assert typed(client(one), "op-one@provider").headers["location"] == "/provider"
-            assert sign_in(client(one), "Alpha organisation", "alpha-admin").headers["location"] == "/fleet"
+            assert sign_in(client(one), "Alpha organisation", "alpha-admin").headers["location"] == "/overview"
             assert client(one).get("/").headers["location"] == "/fleet"
         again = first_run(client(application), printed[-1], name="another")   # and it is taken by nobody again
         assert again.status_code == 403 and escaped(words.FIRST_RUN_REFUSED) in again.text
@@ -120,7 +120,8 @@ def test_a_code_given_again_while_the_store_is_still_down_is_answered_as_not_kno
         lines = journal(caplog)
         assert lines.count(words.LOG_FIRST_RUN_FAILED % how) == 1 and names_no_one(lines, tenant), lines
         if done:   # signing in shows it
-            assert sign_in(client(application), "Alpha organisation", "alpha-admin").headers["location"] == "/fleet"
+            signed = sign_in(client(application), "Alpha organisation", "alpha-admin")
+            assert signed.headers["location"] == "/overview"
         else:   # it leads back to the page, and the code given again makes the account, as the words say
             assert client(application).get("/sign-in").headers["location"] == "/first-run"
             assert first_run(c, code).status_code == 200

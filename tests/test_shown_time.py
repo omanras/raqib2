@@ -28,7 +28,7 @@ MUSCAT, BERLIN, HONOLULU = (needs.zone(z) for z in ("Asia/Muscat", "Europe/Berli
 KEPT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?Z")
 TIMED = re.compile(r'<time datetime="([^"]*)">([^<]*)</time>')
 TAG = re.compile(r"<[^>]*>")
-TENANT_PAGES = ("/fleet", "/endpoint?name=same-endpoint.example", "/enrolment", "/findings",
+TENANT_PAGES = ("/overview", "/fleet", "/endpoint?name=same-endpoint.example", "/enrolment", "/findings",
                 "/timeline?name=same-endpoint.example", "/cases", "/case?n=1", "/reports", "/record", "/accounts",
                 "/output", "/groups", "/settings", "/second-factor", "/password")
 PROVIDER_PAGES = ("/provider", "/provider/record", "/provider/reports", "/installation")
