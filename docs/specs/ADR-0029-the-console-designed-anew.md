@@ -205,3 +205,46 @@ one step away what should stand in sight. Taken under D-17:
 - C-3 (SHOULD 10, 11). The one existing test P15.1 changed is named in this ADR, since its paper did not:
   tests/test_shown_time_p122.py, whose list of pages gained /glossary. On paper the signed-in name is printed
   again, and "About this page" prints open.
+
+## Amendment D - what P15.2 builds: the Overview, ruled line by line (2026-12-26)
+
+0.23.0 is on main with the frame. Decision 4 named the Overview's parts; this amendment rules them so that the
+task builds and does not design. Decision 13's P15.2 is made two: the Overview here; the first run and Add
+machines after it. Taken under D-17, the commander's to overrule.
+
+- D-1 (where it is). A new page, /overview, the first place of Watch, named Overview. A person who signs in into
+  a customer lands on it, where today they land on Endpoints; every other address is as it was. Whoever may read
+  Endpoints and Alerts may read it, and reading it is recorded or not exactly as reading those two is.
+- D-2 (its reads). It reads what the Endpoints page and the first page of Alerts read today, by their own reads,
+  bound to the customer as they are (rule 11), and no more: no new form of query where one of those serves. Each
+  part whose read fails says that it could not be read, in its own place, and the others are still shown.
+  Nothing on it is a number the console did not read.
+- D-3 (needs attention). First on the page. Rows, the most pressing first, eight at most, each with its mark,
+  one plain sentence, the endpoint as a link, how long ago with the exact time as the row's title, and one link
+  that opens the thing itself: first the alarms among the newest alerts, the highest level first; then each
+  endpoint that is silent, with how long and how often it reports; then each endpoint whose record is broken;
+  then each hole in capture. Beneath them, how many more there are and a link to Alerts. Where there is nothing:
+  one line that says so of what the console received, and beside it, never instead of it, how many endpoints it
+  is not hearing - so that an empty list is not read as a quiet fleet (rule 4).
+- D-4 (the endpoints at a glance). How many are reporting and how many silent, each with its mark, as large
+  numbers; under them, in one line, how many are up to date with their group's policy, out of date, refused it,
+  or report none. Each number is a link to Endpoints.
+- D-5 (the latest alerts). The five newest, each with its level, its short words, its endpoint and how long ago;
+  a link to Alerts.
+- D-6 (what the console cannot see). What the Endpoints page says, endpoint by endpoint, that it cannot see,
+  gathered by its kind with how many endpoints each holds, in the page's own words; and the holes in capture
+  among the alerts read. Each a link to where it is said in full. Where there is none of a kind, that kind is
+  not shown; where there is none at all, one line says that no endpoint reported a thing it cannot see.
+- D-7 (getting started). Shown until each is done, to whoever may do it: a first machine added (the organisation
+  holds an endpoint); alerts sent on (an output is set); this person's own second factor turned on. Each done is
+  ticked and stays one line; each not done is one line with one link. When all three are done the part is gone.
+- D-8 (the strip, and B-1, B-5). The strip gains, before its other items, how many alarms stand among the newest
+  alerts, with the alarm's mark, as a link to Alerts - read once for a page, by the Alerts page's own read, and
+  said as not read where it fails. "Never reported" leaves the strip (B-1) and the glossary's sentence for it is
+  mended. A page that is no place marks the place it is reached from (B-5).
+- D-9 (words and look). The plain words are A-9's, with the exact word as the mark's title. Sentence case; no
+  heading in capitals; the page's parts in two columns on a wide screen, the first wider, and in one below a
+  width of 800. No chart. The Table takes its pictures after the task and shows them to the commander.
+- D-10 (tests). A test that holds where a sign-in lands is changed to the Overview and named. Each part has a
+  test of its words with something to show and with nothing, and one where its read fails; one test holds that a
+  second customer's counts and rows are on no page of the first (rule 11).

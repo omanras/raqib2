@@ -1,21 +1,27 @@
-# HANDOFF - none open  (0.23.0 on main: everything since 0.22.0, in one merge; 2026-12-26)
+# HANDOFF - P15.2  (the console anew: the Overview; ADR-0029 Amendment D; 2026-12-26)
 
-Task: none on main. Do not build here.
+Task: build ADR-0029 Amendment D, D-1 to D-10: the page a person lands on, which answers "what needs me
+now". Nothing else of the console changes but the strip's items and the place marked.
 
-Where things stand (docs/DECISIONS.md D-9 to D-24, T-1; CHANGELOG.md says what each number measured):
-  - main is 0.23.0: investigation, cases, reports, outputs, the reading API, the collection on request,
-    single sign-on, each customer's store its own, the accounts in full, times in the organisation's own
-    zone, the field's first word (ADR-0028) and the console's new frame (ADR-0029, D-24).
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in four parts, the rig in the
-    first. The console is made for Linux alone and says so elsewhere.
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4).
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (whole; Amendment D is the task, A and B what
+it stands on); raqib2/server/templates/base.html, fleet.html, findings.html; in raqib2/server/web.py the
+functions that serve /fleet and /findings and the strip; tests/test_console_frame.py.
 
-Next, under D-17, in this order:
-  1. The console anew, ADR-0029: P15.2 the Overview, the first run, Add machines; P15.3 the lists;
-     P15.4 an endpoint's page; P15.5 the other pages, and the old names outside the pages.
-  2. What docs/ROADMAP.md still holds.
+Scope: raqib2/server/templates/  raqib2/server/static/console.css  raqib2/server/web.py
+       raqib2/server/words.py  tests/  docs/review/2026-12-26-P15.2-questions.md
 
-Scope:
-  (none)
+In order:
+1. D-1, D-2: the page, its place, where a sign-in lands; its reads, each said where it fails.
+2. D-3, D-4, D-5: needs attention; the endpoints at a glance; the latest alerts.
+3. D-6, D-7: what the console cannot see; getting started.
+4. D-8: the strip's alarms; "never reported" gone; the place marked. D-10: the tests.
+
+Rules: no script; nothing fetched from outside; no word a page says today is dropped; no address, act, guard
+or right changes but where a sign-in lands; nothing kept, chained, sent or exported changes by a byte; rule
+11 at every read; rule 4: nothing read as nought, nothing empty read as quiet; no table, no column, no
+dependency; raqib2/server/store.py is not in the Scope - a read that is missing is a question. No existing
+test weakened or removed. No design answered locally. No real name, host or address; no path of this
+machine. Stop only programs you started. Not pushed.
+
+Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
+pg_isready answers), one at a time. ONE commit `landed: P15.2 ...` or `STOP: P15.2 ...`, the tree clean.
