@@ -395,3 +395,29 @@ under D-17, the commander's to overrule.
 - I-6 (two tests carried: H-2, H-3). With a provider, the notice that the installation's findings could not be
   read is held by a test. The test that no page gives a verdict of calm reads the provider's own pages and the
   words made by functions.
+
+## Amendment J - P15.3 built and seen; reviewed REDO, one must; ruled (2026-12-27)
+
+P15.3 (d43f722) built the first run and Add machines behind the gate green both ways (2728 tests on SQLite, 3608
+with PostgreSQL). The Table ran the console on the rig and looked at both pages: the first run says where its
+code is and the command that makes another, before its fields; Add machines is three numbered steps, and on a
+console that listens to this machine alone it says at step two that no machine can be given its agent from here,
+and why. A fresh reviewer found one must and no fault of a right, a guard, a tenant or the scope
+(docs/review/2026-12-27-P15.3.md). Taken under D-17, the commander's to overrule:
+
+- J-1 (the must: "none was enrolled" only of all). Step three is read by one read of the store's own - the
+  endpoints of the customer enrolled since a given time, the newest first, twenty at most - bound to the
+  customer as every read is, with no table, no column and no change of a store's form: raqib2/server/store.py is
+  in this task's scope for that one read. So "None was enrolled in the last hour" is said of all the customer's
+  endpoints and only where that read ended well; where more than twenty were, the step says so. The two hundred
+  small reads go. A test holds an organisation of more endpoints than the Endpoints page reads at once, with one
+  enrolled just now whose name comes last.
+- J-2 (SHOULD 1: a bundle that does not match its digest). It is an alarm and is said as one: in the alarm's own
+  box, in sight, at the head of the page and beside the system it is of, never inside a closed part, and once in
+  the journal for each system. A-6 moves what a page is; it never moved an alarm.
+- J-3 (SHOULD 2: no address of a database on a command line). The page advises the command in its file form
+  alone. A store's address can hold a password, and the product refuses one on a command line elsewhere.
+- J-4 (SHOULD 3, 4, 5). A busy store in step three is said as busy, and a plain opening of the page stops at its
+  first wait, as the Overview does. Where a system cannot be offered, step two names each reason, not the other
+  step. The first run says that the code made by the command is for whichever first account is not yet made -
+  the terminal's own line says which - and its button says "Make the account".
