@@ -34,6 +34,7 @@
 {% if handed %}<ul class="handed">{% for h in handed %}<li>{{ w.TRUST_WAYS[h.way] }} - {{ h.since|when(w.HANDED_UNIT) }}{% if h.marks %} - <span class="mono">{{ h.marks | join(", ") }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
 <p class="aside">{{ w.TRUST_SAID }}</p>
 </div>
+<p class="aside">{{ w.INSTALLATION_LOCKS }}</p>
 {% if may and state and confirm %}
 <section class="card">
 <h2>{{ w.CONFIRM_GO }}</h2>

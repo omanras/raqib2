@@ -15,6 +15,9 @@ from starlette.testclient import TestClient
 import server_fixtures as fx
 from raqib2 import __version__, cli
 from raqib2.server import api, removal, store, web, words
+from test_store_making_p144 import INIT, MADE_ALREADY
+from test_store_making_p145 import (ALPHA, adding_beside_another, beside, line_of, opened_by,
+                                    past_the_two_minutes)
 from test_stores import held_in
 from test_stores_p102 import PASSWORD, admin, key_folder, tenant_of
 from test_stores_p103 import keys, out, said  # noqa: F401
@@ -465,3 +468,59 @@ def test_a_look_that_fails_under_store_gone_is_never_read_as_nothing_there(tmp_p
     with store.open_acts(where) as s:
         assert s._directory.customer_row(a)["state"] == store.DETACHED
         assert "destroy failed: at its store" in s.installation_record(limit=store.BATCH_MOST)[-1]["what"]
+
+
+# --- a link's own text is read back as it was written ---------------------------------------------------------
+
+# from tests/test_store_making_p145.py (ADR-0028 E-1): a link at the place of an installation's directory
+def test_unless_made_reads_a_whole_store_of_an_older_form_through_a_link_and_a_making_is_refused_there(
+        tmp_path, capsys):
+    """As before C-5: "made already", whatever its form; without --unless-made the link is refused as it was."""
+    (tmp_path / "elsewhere").mkdir()
+    there, link = tmp_path / "elsewhere" / "raqib2.db", tmp_path / "raqib2.db"
+    assert cli.main(INIT + ["--db", "sqlite:///" + str(there)]) == 0
+    os.symlink(str(there), str(link))
+    command = INIT + ["--db", "sqlite:///" + str(link)]
+    capsys.readouterr()
+    assert cli.main(command + ["--unless-made"]) == 0 and capsys.readouterr().out == MADE_ALREADY
+    engine = store._engine("sqlite:///" + str(there))
+    with engine.begin() as c:
+        c.execute(store.update(store.DIRECTORY).values(version=store.DIRECTORY_VERSION - 1))
+    engine.dispose()
+    before = there.read_bytes()
+    assert cli.main(command + ["--unless-made"]) == 0
+    assert "the store is made already, of an older form" in capsys.readouterr().out
+    assert cli.main(command) == 2 and "%s is a link: it is not read" % link in capsys.readouterr().err
+    assert there.read_bytes() == before and os.readlink(str(link)) == str(there)
+
+
+# --- a file held open is removed, and another made at its place -----------------------------------------------
+
+# from tests/test_store_making_p145.py (ADR-0028 E-1): the first's directory, held open by its own run
+def test_an_init_whose_place_another_took_shows_no_code_and_says_that_another_took_it(
+        url, tmp_path, capsys, monkeypatch):
+    """SHOULD 7: the other init runs whole: on SQLite it removes the first's file and makes its own there, and
+    the library's word of it - a database that may only be read - was the first's only word."""
+    command, printed = INIT + ["--db", url] + line_of(url, tmp_path, "alpha"), []
+
+    def other():
+        capsys.readouterr()
+        with past_the_two_minutes(monkeypatch):
+            assert cli.main(command) == 0
+        printed.append(capsys.readouterr().out)
+    done = beside(monkeypatch, "made_whole", other)
+    assert cli.main(command) == 2 and done
+    got = capsys.readouterr()
+    assert got.out == "" and got.err == "raqib2 server init: refused: %s\n" % store.DIRECTORY_TAKEN, got
+    assert "another took its place" in got.err and "none is shown" in got.err
+    opened_by(url, ALPHA, printed[0])
+
+
+# from tests/test_store_making_p145.py (ADR-0028 E-1): the first's store, held open by its own run - of the test
+# there the one case that rests on it; the case where the other finishes it is there
+@pytest.mark.parametrize("ends", ["removes it and makes its own"])
+def test_an_adding_whose_place_another_took_by_removing_it_shows_no_code_and_says_so(
+        url, tmp_path, capsys, monkeypatch, ends):
+    """SHOULD 1: the first ended well and printed a code that the second's had replaced. By the removal too: on
+    SQLite the first's file is removed with its folder, and the other's is under an id of its own."""
+    adding_beside_another(url, tmp_path, capsys, monkeypatch, ends)

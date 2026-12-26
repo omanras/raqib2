@@ -1709,9 +1709,9 @@ def said_more(count, bound):
 TITLES["installation"] = "The installation"
 INSTALLATION_NAV = "Installation"
 INSTALLATION_INTRO = ("The installation's own settings: the console's certificate and its key, its address and its port, "
-                      "the proxy it stands behind, and what new machines are given to trust it by. Each can lock "
-                      "everybody out: each is judged before it is kept and tried before it takes force, and each has a "
-                      "way back that needs no page.")
+                      "the proxy it stands behind, and what new machines are given to trust it by.")
+INSTALLATION_LOCKS = ("Each can lock everybody out: each is judged before it is kept and tried before it takes "
+                      "force, and each has a way back that needs no page.")   # ADR-0029 C-2: in sight
 INSTALLATION_WHOSE_PROVIDER = ("They are the provider's: its operators set them here. No customer sees them or sets "
                                "them.")
 INSTALLATION_WHOSE_ORGANISATION = ("They are this organisation's administrators': the installation holds this "
@@ -4172,7 +4172,8 @@ UNBIND_SAYS = ("After a change of the issuer an account stays bound to the old o
 TITLES["password"] = "Your password"
 PASSWORD_NAV = "Password"   # ADR-0029 A-3: in the person's menu; the page's head stays its own
 PASSWORD_INTRO = ("Change your own password: give the one you have (and your code, where your second factor is on) "
-                  "and the new one twice. Every other session of your account is ended; this one is kept.")
+                  "and the new one twice.")
+PASSWORD_ENDS = "Every other session of your account is ended; this one is kept."   # ADR-0029 C-2: in sight
 NEW_PASSWORD = "The new password"
 NEW_AGAIN = "The new password again"
 PASSWORD_CHANGE = "Change the password"

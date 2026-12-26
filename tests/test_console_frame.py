@@ -15,8 +15,9 @@ import pytest
 
 import needs
 import server_fixtures as fx
+import test_output
 from raqib2.server import store, web, words
-from test_server_provider import provider_installation
+from test_server_provider import provider_installation, turn_on
 from test_server_web import (PAGES, PASSWORD, STYLESHEET, WEB_PY, add_account, alpha, client,  # noqa: F401
                              clock, escaped, fast_digests, first_run, form_of, made, sign_in)
 
@@ -265,6 +266,37 @@ def test_each_customer_s_strip_is_read_for_that_customer_alone(url, clock, monke
         s.close()
 
 
+def test_a_person_who_must_still_turn_a_second_factor_on_is_shown_no_strip_and_none_is_read(
+        url, clock, monkeypatch):
+    """ADR-0029 C-1: the guard's own words are "nothing else first"; the strip comes with the factor."""
+    s, code, application = made(url)
+    try:
+        c = client(application)
+        assert first_run(c, code).status_code == 200
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        tenant = s.tenant_named("Alpha organisation")
+        heard(s, tenant, "a-steady.example", clock(), beat=3600)
+        shown = c.get("/second-factor").text
+        assert strip(shown) == counts(0, 0, 1)   # not required: a page of the customer's as any other
+        s.tenant_factor(tenant, True, web.now(), ("alpha-admin", "a second factor required"))
+        asked = []
+        real = web.Console.strip
+        monkeypatch.setattr(web.Console, "strip", lambda self, *given: asked.append(given) or real(
+            self, *given))
+        page = c.get("/second-factor")
+        assert strip(page.text) is None and escaped(words.FACTOR_MUST) in page.text
+        assert "a-steady.example" not in page.text and words.STRIP_UNREAD not in page.text
+        begun = c.post("/second-factor", data={"form": form_of(page), "act": "begin", "mine": "not it"})
+        assert strip(begun.text) is None and asked == []   # nor on the answer of an act there
+        assert c.get("/record").headers["location"] == "/second-factor"
+        turn_on(c, clock)
+        for path in ("/second-factor", "/record"):
+            assert strip(c.get(path).text) == counts(0, 0, 1), path
+        assert asked
+    finally:
+        s.close()
+
+
 def test_the_provider_s_own_pages_show_no_strip_and_an_entered_customer_s_pages_its_own(url, clock, capsys):
     p = provider_installation(url, clock, capsys)
     s, op = p["store"], p["op"]
@@ -306,12 +338,15 @@ MOVED = {   # each page's fixed opening paragraphs, whole, as words.py holds the
     "/reports": ("REPORTS_INTRO", "REPORT_OTHER_PAGES", "REPORTS_WHAT_NOT", "REPORTS_RECORDED", "REPORT_PERSON",
                  "REPORT_NOT_SENT"),
     "/enrolment": ("ENROLMENT_INTRO",), "/groups": ("GROUPS_INTRO",), "/accounts": ("ACCOUNTS_INTRO",),
-    "/output": ("OUTPUT_INTRO", "OUTPUT_WHAT_LEAVES", "OUTPUT_FROM_SERVER", "OUTPUT_NOT_MEASURED",
-                "OUTPUT_TWICE", "OUTPUT_DOWN", "OUTPUT_KEY_SAID", "OUTPUT_RECORD_SAID"),
+    "/output": ("OUTPUT_INTRO", "OUTPUT_FROM_SERVER", "OUTPUT_NOT_MEASURED", "OUTPUT_TWICE", "OUTPUT_DOWN",
+                "OUTPUT_KEY_SAID", "OUTPUT_RECORD_SAID"),
     "/settings": ("SETTINGS_INTRO",), "/record": ("RECORD_INTRO",), "/installation": ("INSTALLATION_INTRO",),
     "/second-factor": ("FACTOR_INTRO",), "/password": ("PASSWORD_INTRO",)}
-AS_WELL = {("/output", "OUTPUT_WHAT_LEAVES"),   # said beside the form that turns it on as well, as before
-           ("/case?n=1", "CASE_CHOSEN")}        # and among what an archive does not hold, beside its export
+AS_WELL = {("/case?n=1", "CASE_CHOSEN")}   # and among what an archive does not hold, beside its export
+IN_SIGHT = {   # ADR-0029 C-2: what an act does, in sight: the words brought back, and the act they stand before
+    "/password": ("PASSWORD_ENDS", '<form method="post" action="/password"'),
+    "/installation": ("INSTALLATION_LOCKS", '<form method="post" action="/installation"'),
+    "/output": ("OUTPUT_WHAT_LEAVES", '<form method="post" action="/output"')}
 
 
 def test_each_page_s_fixed_opening_paragraphs_stand_word_for_word_in_about_this_page(alpha):
@@ -328,6 +363,51 @@ def test_each_page_s_fixed_opening_paragraphs_stand_word_for_word_in_about_this_
     output = c.get("/output").text
     for said in list(words.OUTPUT_FORMS_SAID.values()) + list(words.OUTPUT_KINDS_SAID.values()):
         assert escaped(said) in about(output)
+
+
+def test_what_an_act_does_stands_in_sight_before_its_act_and_not_in_the_closed_part(alpha, monkeypatch):
+    """ADR-0029 C-2: the three sentences, word for word as the pages held them."""
+    assert words.PASSWORD_INTRO + " " + words.PASSWORD_ENDS == (
+        "Change your own password: give the one you have (and your code, where your second factor is on) and "
+        "the new one twice. Every other session of your account is ended; this one is kept.")
+    assert words.INSTALLATION_INTRO + " " + words.INSTALLATION_LOCKS == (
+        "The installation's own settings: the console's certificate and its key, its address and its port, the "
+        "proxy it stands behind, and what new machines are given to trust it by. Each can lock everybody out: "
+        "each is judged before it is kept and tried before it takes force, and each has a way back that needs "
+        "no page.")
+    monkeypatch.setattr(alpha["app"].console, "state", str(alpha["tmp"]))   # the installation's acts are shown
+    for path, (name, act_) in IN_SIGHT.items():
+        text, said = alpha["client"].get(path).text, escaped(getattr(words, name))
+        assert said in body(text) and said not in about(text), path
+        if path != "/output":
+            assert body(text).count(said) == 1 and body(text).index(said) < body(text).index(act_), path
+
+
+def test_what_leaves_stands_in_sight_for_every_role_the_output_on_or_off_and_with_no_key(url, clock):
+    """ADR-0029 C-2: in the notice it had, at the page's head; and in the form that turns it on, as before."""
+    said = '<p class="notice alarm">%s</p>' % escaped(words.OUTPUT_WHAT_LEAVES)
+    s, tenant, application, c = test_output.console(url)
+    try:
+        for role in ("analyst", "auditor"):
+            add_account(s, tenant, "alpha-" + role, role)
+        readers = {"administrator": c}
+        for role in ("analyst", "auditor"):
+            readers[role] = client(application)
+            assert sign_in(readers[role], "Alpha organisation", "alpha-" + role).status_code == 303
+        for on in (False, True):
+            if on:
+                assert test_output.set_output(c, clock).status_code == 200 and s.output(tenant)["enabled"] == 1
+            for role, reader in readers.items():
+                text = reader.get("/output").text
+                assert body(text).lstrip().startswith(said) and said not in about(text), (role, on)
+                assert text.count(escaped(words.OUTPUT_WHAT_LEAVES)) == (2 if role == "administrator" else 1)
+        monkey = web.app(s, factor_key=None)   # the server's key not given
+        keyless = client(monkey)
+        assert sign_in(keyless, "Alpha organisation", "alpha-auditor").status_code == 303
+        text = keyless.get("/output").text
+        assert body(text).lstrip().startswith(said) and escaped(words.OUTPUT_NO_KEY) in body(text)
+    finally:
+        s.close()
 
 
 def test_what_a_page_says_of_the_customer_s_own_state_stays_in_its_body(alpha):
@@ -496,6 +576,19 @@ def test_the_stylesheet_shows_the_focus_stands_the_list_above_when_narrow_and_wr
     assert "summary:focus-visible" in focus and "outline: 2px solid var(--seen)" in focus
     narrow = text.split("@media (max-width: 799px)", 1)[1]
     assert ".frame { grid-template-columns: minmax(0, 1fr);" in narrow and "position: static" in narrow
+
+
+def test_on_paper_the_signed_in_name_stands_and_about_this_page_is_open():
+    """ADR-0029 C-3, by the stylesheet's own words; the paper itself is read by no test."""
+    text = css()
+    assert text.count("@media print") == 1
+    paper = text.split("@media print", 1)[1]
+    hidden = [one.strip() for chosen in re.findall(r"([^{}]*)\{ display: none; \}", paper)
+              for one in chosen.split(",")]
+    assert hidden == [".side", ".menu", ".out"]   # the places and the acts: never the name, nor the closed part
+    opened = re.search(r"\.about-page::details-content \{([^}]*)\}", paper).group(1)
+    assert "content-visibility: visible" in opened and "display: block" in opened
+    assert "::details-content" not in text.split("@media print", 1)[0]   # on a screen it is closed
 
 
 def test_the_pages_before_a_session_and_a_refusal_wear_the_same_stylesheet_and_no_frame(alpha):

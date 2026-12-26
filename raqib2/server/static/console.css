@@ -439,8 +439,12 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
   .menu { inset-inline: 0 auto; }
 }
 
+/* on paper: who was signed in, and "About this page" open (ADR-0029 C-3) */
 @media print {
-  .side, .person, .out { display: none; }
+  .side, .menu, .out { display: none; }
   .frame { display: block; }
   body { background: white; color: black; }
+  .person > summary { border: 0; padding: 0; }
+  .person > summary:after { content: none; }
+  .about-page::details-content { display: block; content-visibility: visible; block-size: auto; }
 }

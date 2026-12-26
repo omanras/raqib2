@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
+<p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 {% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
 {% if row %}
 <table class="accounts">
@@ -64,7 +65,6 @@
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.OUTPUT_INTRO }}</p>
-<p class="aside">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 <p class="aside">{{ w.OUTPUT_FROM_SERVER }}</p>
 <p class="aside">{{ w.OUTPUT_NOT_MEASURED }} {{ w.OUTPUT_TWICE }} {{ w.OUTPUT_DOWN }}</p>
 <p class="aside">{{ w.OUTPUT_KEY_SAID }}</p>

@@ -1421,7 +1421,10 @@ class Console:
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
         values.setdefault("key_missing", self.key_missing(seat) if place in KEY_PLACES else None)   # A-9
         values.setdefault("own_findings", self.own_findings(seat))   # C-11
-        values["strip"] = None if self.provider_s(seat, place) else (   # ADR-0029 A-5
+        # ADR-0029 A-5: a customer's pages; C-1: none, and nothing read, for a person who must still turn a
+        # second factor on (must: the page's own word, read again after its act) - "nothing else first"
+        held = values.get("must", seat.required and not seat.factor)
+        values["strip"] = None if held or self.provider_s(seat, place) else (
             self.strip(seat, values.get("alarms")))
         page_word = FRESH_OF_PLACE.get(place)   # ADR-0022 A-14: each guarded act of the page, its own mark
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)

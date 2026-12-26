@@ -308,6 +308,7 @@ def test_a_person_changes_its_own_password_every_other_session_ends_and_the_old_
             assert 'href="/password"' in me.get(path).text, path
         page = me.get("/password")
         assert page.status_code == 200 and escaped(words.PASSWORD_INTRO) in page.text
+        assert escaped(words.PASSWORD_ENDS) in page.text   # ADR-0029 C-2: a sentence of its own, in sight
         beta_before, held, length = kept(s, beta), s.account(alpha, "person"), len(s.record(alpha))
         for data, said, status in (
                 (dict(mine=WRONG, password=NEW, again=NEW), words.OWN_PASSWORD_WRONG, 403),

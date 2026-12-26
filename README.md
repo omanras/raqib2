@@ -957,13 +957,28 @@ which removes what it made, or finishes it where it is whole; the first is then 
 another's mark, its file or its row gone, or another's code in its own's place - and says so and shows no code
 (D-5). The row of an adding is taken away, or given another code, only while it is still being made, judged in
 that same write: one that ended while another run looked at it keeps its row and its code, and the other run is
-refused. On a database server a mark does not say whose making it is, and that is open (C-8): a database that
-holds a making which did not end - of another customer, or of this one from before its address was changed - is
-refused as not empty the first time it is named for a customer, and two minutes later, named again, what the
-mark marks there is removed. So one database is named for one customer alone, and a new one is empty. NOT
-measured: two such commands truly at the same moment, a process truly killed in the middle of a write, and the
-databases not tested. A session is bound to a customer only while it is bound to none (A-8). A customer's
-database
+refused. Its store is another matter, and this is open (E-5): the other run judges the store by a mark it read a
+moment before it removes it. So a first run slower than two minutes, which ends at that very moment, can end
+well and show its code while the other removes what it had made: its customer then serves with no store, which
+the console says as missing, and that code opens nothing; of `server init` the installation is then the other
+run's. What is lost so is new and empty. On a database server a mark does not say whose making it is, and that
+is open (C-8): a database that holds a making which did not end, its mark still on - of another customer, or of
+this one from before its address was changed - is refused as not empty the first time it is named for a
+customer, and two minutes later, named again, what the mark marks there is removed. So one database is named for
+one customer alone, and a new one is empty. Three things of an address (E-3). What an older address's user made
+there is that user's: where the user given now has no right over it, every run is refused, in the database's
+words and naming the place, and the way out is the older user, or another database that is empty. A place is
+known by the words of its address: the same database named another way - its port in one address and not in the
+other, another name of its host - is another place here; what was begun there and is marked still ends as said
+above, but a store that was whole, its mark off and its row not yet serving, is refused at every run then, and
+the way out is another database that is empty. And the default schema of a connection follows its user and its
+options, which the place does not: a corrected user or option may find an empty schema in that database, where
+the store is then made, and what was begun in the older one is left where it is, with no word said of it. Where
+a run that finishes an adding took the mark off and the write of its row then failed, it is refused in words
+that say that the store is not of its making's mark and was not touched: nothing is lost, and the next run, at
+the same address, finishes it. These are read in the code. NOT measured: they, two such commands truly at the
+same moment, a process truly killed in the middle of a write, and the databases not tested. A session is bound
+to a customer only while it is bound to none (A-8). A customer's database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. A customer's database on a database server is made at the machine by its
 administrator: made empty, from a template that puts nothing in the default schema (`TEMPLATE template0` is one

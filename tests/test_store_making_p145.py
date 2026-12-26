@@ -1,11 +1,10 @@
 """ADR-0028 Amendment D (P14.5): a making connects by the address given now, whole, and the address a row kept
-tells the place alone (D-1); a store that is whole is read through a link by `server init --unless-made` (D-3);
-the words of a making (D-4); and the narrow roads, where another run takes a making's place or finishes it while
-it runs (D-5) - by the real removal, on SQLite too. On SQLite and on each database RAQIB2_TEST_DATABASES names;
-two makings truly at once are not made here: the second runs whole between two steps of the first."""
+tells the place alone (D-1); the words of a making (D-4); and the narrow roads, where another run takes a
+making's place or finishes it while it runs (D-5). In tests/test_stores_posix.py (E-1): a place taken by the
+real removal, and a link to a store that is whole (D-3). On SQLite and on each database RAQIB2_TEST_DATABASES
+names; two makings truly at once are not made here: the second runs whole between two steps of the first."""
 
 import contextlib
-import os
 
 import pytest
 
@@ -14,7 +13,7 @@ from raqib2 import cli
 from raqib2.server import store, web, words
 from test_server_provider import act, provider_installation
 from test_server_web import NOTICE, clock, escaped  # noqa: F401
-from test_store_making_p144 import AT, EARLIER, ENDS, INIT, LATER, LEFT_SAID, MADE_ALREADY, aged, stores_file
+from test_store_making_p144 import AT, EARLIER, ENDS, INIT, LATER, LEFT_SAID, aged, stores_file
 from test_store_move_p141 import failing  # noqa: F401
 
 ALPHA, BETA = "Alpha organisation", "Beta organisation"
@@ -133,29 +132,6 @@ def test_a_making_begun_at_that_place_is_removed_or_finished_by_the_address_give
     assert opened_by(url, name, out) == now
 
 
-# --- D-3: a link to a store that is whole ---------------------------------------------------------------------
-
-def test_unless_made_reads_a_whole_store_of_an_older_form_through_a_link_and_a_making_is_refused_there(
-        tmp_path, capsys):
-    """As before C-5: "made already", whatever its form; without --unless-made the link is refused as it was."""
-    (tmp_path / "elsewhere").mkdir()
-    there, link = tmp_path / "elsewhere" / "raqib2.db", tmp_path / "raqib2.db"
-    assert cli.main(INIT + ["--db", "sqlite:///" + str(there)]) == 0
-    os.symlink(str(there), str(link))
-    command = INIT + ["--db", "sqlite:///" + str(link)]
-    capsys.readouterr()
-    assert cli.main(command + ["--unless-made"]) == 0 and capsys.readouterr().out == MADE_ALREADY
-    engine = store._engine("sqlite:///" + str(there))
-    with engine.begin() as c:
-        c.execute(store.update(store.DIRECTORY).values(version=store.DIRECTORY_VERSION - 1))
-    engine.dispose()
-    before = there.read_bytes()
-    assert cli.main(command + ["--unless-made"]) == 0
-    assert "the store is made already, of an older form" in capsys.readouterr().out
-    assert cli.main(command) == 2 and "%s is a link: it is not read" % link in capsys.readouterr().err
-    assert there.read_bytes() == before and os.readlink(str(link)) == str(there)
-
-
 # --- D-4: the words -------------------------------------------------------------------------------------------
 
 def test_a_suffix_sought_in_the_stores_file_and_not_found_is_named(url, tmp_path, capsys, monkeypatch):
@@ -258,30 +234,9 @@ def beside(monkeypatch, name, other):
     return done
 
 
-def test_an_init_whose_place_another_took_shows_no_code_and_says_that_another_took_it(
-        url, tmp_path, capsys, monkeypatch):
-    """SHOULD 7: the other init runs whole: on SQLite it removes the first's file and makes its own there, and
-    the library's word of it - a database that may only be read - was the first's only word."""
-    command, printed = INIT + ["--db", url] + line_of(url, tmp_path, "alpha"), []
-
-    def other():
-        capsys.readouterr()
-        with past_the_two_minutes(monkeypatch):
-            assert cli.main(command) == 0
-        printed.append(capsys.readouterr().out)
-    done = beside(monkeypatch, "made_whole", other)
-    assert cli.main(command) == 2 and done
-    got = capsys.readouterr()
-    assert got.out == "" and got.err == "raqib2 server init: refused: %s\n" % store.DIRECTORY_TAKEN, got
-    assert "another took its place" in got.err and "none is shown" in got.err
-    opened_by(url, ALPHA, printed[0])
-
-
-@pytest.mark.parametrize("ends", ["removes it and makes its own", "finishes it"])
-def test_an_adding_whose_place_another_took_or_that_another_finished_shows_no_code_and_says_so(
-        url, tmp_path, capsys, monkeypatch, ends):
-    """SHOULD 1: the first ended well and printed a code that the second's had replaced. By the removal too: on
-    SQLite the first's file is removed with its folder, and the other's is under an id of its own."""
+def adding_beside_another(url, tmp_path, capsys, monkeypatch, ends):
+    """An adding met by another run at its end, which finishes it or removes it and makes its own: the first is
+    refused, shows no code and says so, and the other's customer is served, opened by its code."""
     command, name, _suffix = commanded("customer-add", url, tmp_path)
     command, printed = command + line_of(url, tmp_path, "beta"), []
 
@@ -298,6 +253,14 @@ def test_an_adding_whose_place_another_took_or_that_another_finished_shows_no_co
     assert got.out == "" and got.err == "raqib2 server customer-add: refused: %s\n" % store.ANOTHER_MAKING, got
     opened_by(url, name, printed[0])
     assert store.stores_unnamed(url) == []
+
+
+@pytest.mark.parametrize("ends", ["finishes it"])
+def test_an_adding_whose_place_another_took_or_that_another_finished_shows_no_code_and_says_so(
+        url, tmp_path, capsys, monkeypatch, ends):
+    """SHOULD 1: the first ended well and printed a code that the second's had replaced. (Where the other
+    removes it and makes its own: tests/test_stores_posix.py, ADR-0028 E-1.)"""
+    adding_beside_another(url, tmp_path, capsys, monkeypatch, ends)
 
 
 def test_an_adding_that_ends_while_another_looks_at_it_keeps_its_row_and_its_code_and_the_other_is_refused(

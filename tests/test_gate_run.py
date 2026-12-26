@@ -597,11 +597,12 @@ def test_the_line_of_linux_alone_names_each_file_of_its_list_and_the_system_and_
                     "service's road to the person), the server's tests of a fact of POSIX (a file's mode, the "
                     "lock of the console's judging folder and that folder's mode; of the key folder and the "
                     "customers' stores, a mode judged, a file removed while it is held open and its lock, a "
-                    "path under a file - twelve tests, moved whole, so that what else each holds is not seen "
-                    "either: each customer's own store and own key, a key missing or another, an export whole "
-                    "and with nothing of another customer) and the agent's judging of its files by their "
-                    "POSIX owner and modes "
+                    "path under a file, a link's own text - fifteen tests, moved whole, so that what else "
+                    "each holds is not seen either: each customer's own store and own key, a key missing or "
+                    "another, an export whole and with nothing of another customer, a store made already read "
+                    "through a link, an init and an adding whose place another run took) and the agent's "
+                    "judging of its files by their POSIX owner and modes "
                     "(tests/test_service.py, tests/test_install_linux.py, "
                     "tests/test_bundle.py, tests/test_server_posix.py, tests/test_stores_posix.py, "
                     "tests/test_agent_posix.py, tests/test_installation.py) - collected on "
-                    "Linux alone (ADR-0005 A-9, ADR-0001 D-6, ADR-0028 C-2, D-4), not run on %s" % system)
+                    "Linux alone (ADR-0005 A-9, ADR-0001 D-6, ADR-0028 C-2, D-4, E-1), not run on %s" % system)
