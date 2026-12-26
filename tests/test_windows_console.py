@@ -375,7 +375,7 @@ def download(c, page_response, **data):
 def test_windows_is_offered_its_script_shown_with_its_digest_and_given_as_the_same_bytes(windows):
     s, tenant, c = windows["store"], windows["tenant"], windows["client"]
     page = c.get("/enrolment").text
-    assert re.search(r'<input type="radio" name="system" value="windows">', page)
+    assert re.search(r'<input type="hidden" name="system" value="windows">', page)   # ADR-0029 I-2
     got = ask(c)
     assert got.status_code == 200
     page, shown, token = made_on_page(got)
@@ -478,7 +478,7 @@ def test_an_authority_s_certificate_gives_the_script_that_names_none_and_the_pag
     authority = made_certificate(["console.example"], ["192.0.2.10"], issuer="authority.example")
     s, c = signed_in_console(tmp_path, authority)
     page = html.unescape(c.get("/enrolment").text)
-    assert '<input type="radio" name="system" value="windows">' in page and words.MACHINE_WINDOWS_STORE in page
+    assert '<input type="hidden" name="system" value="windows">' in page and words.MACHINE_WINDOWS_STORE in page
     got = ask(c)
     assert got.status_code == 200
     _page, script, _token = made_on_page(got)
@@ -499,7 +499,8 @@ def test_for_windows_the_page_offers_names_alone_and_refuses_an_address_by_numbe
     other.mkdir()
     s, c = signed_in_console(other, made_certificate([], ["192.0.2.10"]))
     page = html.unescape(c.get("/enrolment").text)
-    assert '<input type="radio" name="system" value="windows" disabled>' in page and words.WINDOWS_NO_NAME in page
+    assert 'name="system" value="windows"' not in page and words.WINDOWS_NO_NAME in page   # ADR-0029 I-2: no
+    assert '<input type="hidden" name="system" value="linux">' in page   # form for it, and Linux's as before
     s.close()
 
 

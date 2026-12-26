@@ -5,7 +5,9 @@ to D-7, rule 4); the strip's alarms, read once for a page (D-8); the place marke
 (D-10, rule 11). On SQLite and on each database that RAQIB2_TEST_DATABASES names where a store is read by
 more than one tenant. How the page looks is judged by no test: none reads a picture."""
 
+import ast
 import html
+import inspect
 import logging
 import os
 import re
@@ -258,6 +260,69 @@ def as_read(alarms, active, silent, broken):
     return [(words.strip_alarms(alarms), "/findings")] + [
         (words.strip_said(state, n), "/fleet") for state, n in (
             ("active", active), ("silent", silent), ("break", broken))]
+
+
+def held_in(value):
+    """Every text a value of words.py holds, however deep."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for one in value.items():
+            yield from held_in(one)
+    elif isinstance(value, (tuple, list, set, frozenset)):
+        for one in value:
+            yield from held_in(one)
+
+
+def said_by_functions():
+    """H-3: (a function of words.py, a text it makes) - by its own source, each text in it alone and all of them
+    in their order; and by its answers, given noughts, ones and words for whatever it asks."""
+    with open(words.__file__, encoding="ascii") as handle:
+        tree = ast.parse(handle.read())
+    for one in [n for n in tree.body if isinstance(n, ast.FunctionDef)]:
+        texts = [n.value for n in ast.walk(ast.Module(one.body[ast.get_docstring(one) is not None:], []))
+                 if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        yield from [(one.name, text) for text in texts + [" ".join(texts)]]
+        asks = [p for p in inspect.signature(getattr(words, one.name)).parameters.values()
+                if p.default is p.empty and p.kind == p.POSITIONAL_OR_KEYWORD]
+        for given in (0, 1, 3, "x", (), {}):
+            try:
+                answer = getattr(words, one.name)(*[given] * len(asks))
+            except Exception:   # a function that does not take such a thing says nothing with it
+                continue
+            yield from [(one.name + "()", text) for text in held_in(answer)]
+
+
+def test_no_word_a_function_makes_says_that_nothing_needs_attention(monkeypatch):
+    """H-3: the words made by functions, and the texts held in tables of words."""
+    found = list(said_by_functions())
+    assert len({name for name, _text in found if name.endswith("()")}) > 250   # most of them did answer
+    assert [one for one in found if VERDICT.search(one[1])] == []
+    assert [name for name, value in vars(words).items() if not name.startswith("__")
+            and [text for text in held_in(value) if VERDICT.search(text)]] == []
+    monkeypatch.setattr(words, "since_ago", lambda ago_: "nothing here needs your attention, %s" % ago_)
+    assert {one[0] for one in said_by_functions() if VERDICT.search(one[1])} == {"since_ago()"}   # it is read
+
+
+def test_no_page_of_the_provider_says_that_nothing_needs_attention(url, clock, capsys):
+    """H-3: the provider's own pages, with a customer entered and with none; and that customer's Overview."""
+    p = provider_installation(url, clock, capsys)
+    s, op = p["store"], p["op"]
+    try:
+        tenant = s.tenant_named("Alpha organisation")
+        for entered in (False, True):
+            if entered:
+                heard(s, tenant, "a-server.example", clock(), beat=3600)
+                assert op.post("/provider", data={"form": form_of(op.get("/provider")), "act": "enter", "role":
+                                                  "auditor", "tenant": tenant, "reason": "a ticket"}
+                               ).headers["location"] == "/overview"
+            for path in ("/provider", "/provider/record", "/provider/reports", "/provider/reports?span=day",
+                         "/installation", "/glossary", "/second-factor") + (("/overview",) if entered else ()):
+                page = op.get(path)
+                assert page.status_code == 200, path
+                assert not VERDICT.search(said(page.text.split("<body>")[1])), (path, entered)
+    finally:
+        s.close()
 
 
 def test_no_page_of_the_console_says_that_nothing_needs_attention(alpha):
@@ -676,6 +741,48 @@ def test_the_installation_s_own_findings_not_read_are_said_above_the_head_and_on
     assert lines == [words.LOG_OWN_FINDINGS_UNREAD % "StoreError"] and alpha["tenant"] not in lines[0]
 
 
+def test_with_a_provider_the_notice_of_findings_not_read_is_each_customer_s_administrator_s_and_names_none(
+        url, clock, capsys, monkeypatch, caplog):
+    """H-2: whether there is a provider not read, it is told to one too many and never to none; where that is
+    read, the findings are the operators' alone, and a customer's administrator is told nothing of them - the
+    provider's own page then fails, and is not shown without them."""
+    caplog.set_level(logging.INFO, logger="raqib2.server.web")
+    p = provider_installation(url, clock, capsys)
+    s, op, told = p["store"], p["op"], escaped(words.OWN_FINDINGS_UNREAD)
+    try:
+        one, two = s.tenant_named("Alpha organisation"), store.new_tenant_id()
+        s.tenant_add(two, "Beta organisation", clock())
+        add_account(s, two, "beta-admin", "administrator")
+        add_account(s, two, "beta-auditor", "auditor")
+        people = {}
+        for organisation, name in (("Alpha", "alpha-admin"), ("Beta", "beta-admin"), ("Beta", "beta-auditor")):
+            people[name] = client(p["app"])
+            assert sign_in(people[name], organisation + " organisation", name).status_code == 303
+
+        def unread(self, *given, **named):
+            raise store.StoreError("a detail of the directory")
+
+        def shown_to():
+            return {name for name, c in people.items() for path in ("/overview", "/record")
+                    if told in c.get(path).text.split('<header class="top">')[0]}
+        assert shown_to() == set()
+        with monkeypatch.context() as patched:
+            patched.setattr(store.Stores, "installation_findings", unread)
+            assert shown_to() == set() and op.get("/provider").status_code == 500
+        with monkeypatch.context() as patched:
+            patched.setattr(store.Stores, "provider", unread)
+            assert shown_to() == {"alpha-admin", "beta-admin"}
+            text = people["alpha-admin"].get("/overview").text
+            assert text.count(told) == 1 and "beta" not in text.lower() and "a detail" not in text
+            assert told not in op.get("/provider/record").text   # an operator reads them on its own page
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith(
+            words.LOG_OWN_FINDINGS_UNREAD.split("%s")[0])]
+        assert lines == [words.LOG_OWN_FINDINGS_UNREAD % "StoreError"]
+        assert one not in lines[0] and two not in lines[0]
+    finally:
+        s.close()
+
+
 # --- D-2: a read that fails is said in its own place, and the others are shown ---
 
 UNREAD = {   # each read: the words of the parts it fails, and the parts that stand
@@ -746,7 +853,8 @@ def test_the_overview_stops_at_its_first_wait_on_a_busy_store_as_the_endpoints_p
         del asked[:]
         pages[path] = alpha["client"].get(path)
         assert len(asked) == 1, path   # one wait, and no other read after it
-        assert pages[path].status_code == 503 and pages[path].text.count(escaped(words.ERRORS[503])) == 1
+        assert pages[path].status_code == 503 and pages[path].text.count(escaped(words.STORE_BUSY)) == 1
+        assert escaped(words.ERRORS[503]) not in pages[path].text   # ADR-0029 I-4: busy, and not "not served"
     assert pages["/overview"].text == pages["/fleet"].text
 
 

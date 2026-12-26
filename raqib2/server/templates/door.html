@@ -9,7 +9,7 @@
 {% block head %}{% endblock %}
 </head>
 <body class="door">
-<main class="door-box">
+<main class="door-box{% if wide is defined %} wide{% endif %}">
 <div class="product">{{ w.PRODUCT }}</div>
 <h1>{{ title }}</h1>
 <!--unwritten-->

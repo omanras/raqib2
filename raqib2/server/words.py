@@ -455,6 +455,10 @@ ERRORS = {400: "The request was not understood.", 403: "Refused.", 404: "Not fou
           500: "The console failed. Nothing of the fault is shown.",
           503: "This organisation's store is not served now (ADR-0023): nothing was read or written. The provider's "
                "operators see why on the master page."}
+# ADR-0029 I-4: a store that is busy is not one that is not served; and it is not said that nothing was written,
+# for an act's write can stand where the page's own read after it found the store busy
+STORE_BUSY = ("The store is busy now, and this page could not be made. Ask again in a moment. Where you had "
+              "asked for a change, look first whether it was made.")
 ERROR = "An error."
 BACK = "Back to the console"
 
@@ -522,10 +526,11 @@ MACHINE_SYSTEM_WRONG = "That is not a system this page offers (Linux, Windows). 
 MACHINE_MADE = ("A token was made for one machine - one use, one hour - and the act is in the record. The token is "
                 "shown this once.")
 MACHINE_TOKEN = "The token: type it on that machine when the script asks for it"
+MACHINE_OR = "Or"   # ADR-0029 I-2: the one command stands first, the script as a file after it
 MACHINE_DOWNLOAD = "Download the script"
 MACHINE_DOWNLOAD_SAYS = "then, on that machine: sudo sh raqib2-add-machine.sh"
-MACHINE_COMMAND = ("Or type this on that machine, as one command: it fetches the script from this console - its address "
-                   "is good for this token's hour - checks it against the digest below, and runs it.")
+MACHINE_COMMAND = ("Type this on that machine, as one command: it fetches the script from this console - its "
+                   "address is good for this token's hour - checks it against the digest below, and runs it.")
 MACHINE_FINGERPRINT = "The certificate this console serves, by its SHA-256 fingerprint:"
 NO_BUNDLE = ("This console holds no endpoint's bundle of its number, so no machine can be given its agent from here. "
              "Give it one: install-server.sh of this number places the endpoint's bundle its server's bundle carries "
@@ -4562,3 +4567,73 @@ def server_short(kind):
     """A finding of the server's own in short words: its kind as the Alerts page says it, as a sentence."""
     said = SHORT_KINDS.get(kind) or finding_kind(kind)
     return said[:1].upper() + said[1:]
+
+
+# --- the first run and Add machines, in the order a person needs them (ADR-0029 Amendment I) -----------
+FIRST_RUN_WHERE = "Where the code is"
+FIRST_RUN_PRINTED = ("The install printed it once, on the terminal it ran in, on the line after the one that "
+                     "says:")
+# the words of raqib2 server init, which install-server.sh runs: the same before each code it prints
+FIRST_RUN_LINE = ("made on the console's first-run page with this one-time code - shown once, kept nowhere "
+                  "but as its digest:")
+FIRST_RUN_ONCE = ("It is shown that once. The console keeps only its digest, from which the code cannot be "
+                  "read back.")
+FIRST_RUN_LOST = "If you do not have it"
+FIRST_RUN_ANOTHER = ("Make another. On the machine this console was installed on, whoever is its "
+                     "administrator (root, by sudo) types this, whole:")
+# the product's own command, raqib2 server operator-code (cli.py), typed as install-server.sh runs its own:
+# by the service's user, the store's address given on the input from the file the install wrote
+FIRST_RUN_COMMAND = ("sudo sh -c \"sed -n 's/^RAQIB2_DB=//p' /etc/raqib2/server.env | runuser -u raqib2 -- "
+                     "/opt/raqib2/server/bin/python -I -m raqib2.cli server operator-code --db-file -\"")
+# true in every installation, for the page is the same in each and speaks of no other (ADR-0008 A-6)
+FIRST_RUN_COMMAND_SAYS = ("It prints a new code on its last line, good for seven days: give that one here. "
+                          "Where the account it would be for is made already, it says so and makes none.")
+FIRST_RUN_COMMAND_ELSE = ("A console not installed by install-server.sh: raqib2 server operator-code --db "
+                          "URL, by the user it runs as, with its store's URL. Where somebody gave you the "
+                          "code, ask them for another.")
+FIRST_RUN_ACCOUNT = "Make the account"
+FIRST_RUN_NAME_SAYS = "You choose it, and sign in with it."
+FIRST_RUN_NEXT = "The Overview opens then, and its steps of getting started go on from there."
+
+STAGE_SYSTEM = "Choose the system"
+STAGE_SYSTEM_SAYS = ("Open the system of the machine to add. Its button makes what step 2 runs there, with a "
+                     "token good for one machine and for one hour.")
+STAGE_SYSTEM_NOT_HERE = "Nothing can be made for it here now: step 2 says why."
+STAGE_RUN = "Run this on that machine"
+STAGE_RUN_EMPTY = "What to run stands here once the button of step 1 is pressed."
+STAGE_RUN_NOT_HERE = "Nothing can be made here now for any system: step 1 says why."
+STAGE_RUN_DOES = {"linux": "It installs the agent on that machine and enrols it here.",
+                  "windows": "The script installs the agent on that machine, as a service, and enrols it here."}
+STAGE_RUN_NEEDS = {"linux": "It needs root there, by sudo, and the machine's own python3",
+                   "windows": "It needs a command prompt opened as an administrator there"}
+STAGE_RUN_WINDOWS = ("Save the script there, by the button or whole from the box, as raqib2-add-machine.cmd, "
+                     "and run it in that prompt.")
+STAGE_SEE = "See it here"
+ENROLLED_LATELY = "Endpoints enrolled in the last hour"
+ENROLLED_NONE = "None was enrolled in the last hour."
+ENROLLED_LOOK = ("Where the machine should be here, look at its terminal: what you ran there says each step, "
+                 "and stops in words at the first that fails.")
+ENROLLED_LOOK_LINUX = ("On Linux, where it ended well, systemctl status raqib2-agent.service says whether "
+                       "the agent runs, and journalctl -u raqib2-agent.service what it said.")
+ENROLLED_UNREAD = ("Which endpoints were enrolled in the last hour could not be read: a machine added now "
+                   "may not be shown here. Ask again in a moment.")
+ENROLLED_AGAIN = "Look again"
+ENROLLED_AGAIN_LEAVES = "Looking again leaves this page, and the token on it is shown this once."
+LOG_ENROLLED_UNREAD = ("the endpoints enrolled in the last hour could not be read for the Add machines page "
+                       "(a failure of the kind %s): the page says so; this is said once for each kind while "
+                       "the console runs (ADR-0029 I-2)")
+TOKEN_BY_HAND = "By hand: enrol with a token made here"
+TOKEN_BY_HAND_SAYS = ("For a machine the steps above do not serve: make a token, and give it to the install "
+                      "on that machine - from the endpoint's bundle for Linux, sudo sh install-agent.sh "
+                      "--server URL --token-file FILE.")
+
+
+def stage_needs(system, address=None, port=None):
+    """I-2: what the command of step two needs, in one line; address, port: where the machine is to reach this
+    console, once they are chosen."""
+    where = "at its address" if address is None else "at %s, port %d" % (address, port)
+    return "%s, and that the machine reaches this console %s." % (STAGE_RUN_NEEDS[system], where)
+
+
+def enrolled_ago(ago_):
+    return "enrolled %s ago" % ago_

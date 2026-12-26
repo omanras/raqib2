@@ -228,6 +228,7 @@ CAN = {"account_add": ("administrator",), "token_add": ("administrator",), "toke
        "account_role": ("administrator",), "account_remove": ("administrator",)}
 SYSTEMS = ("linux", "windows")   # ADR-0010 F-2: the systems "Add a machine" names
 MACHINE_HOURS = 1                # ADR-0007 decision 4: a token for one machine: one use, one hour
+LATELY = 3600                    # ADR-0029 I-2: the seconds within which an endpoint is said as enrolled lately
 TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its uses, unless said
 TOKEN_BYTES = 32                 # the random part of a token
 MARK = 12                        # the hexadecimal digits of a token's digest a page shows
@@ -1318,9 +1319,10 @@ class Console:
         return len(said)
 
     async def busy_page(self, request, exc):
-        """ADR-0023 A-4: busy - no connection of the customer's store came within its wait: 503, its number alone."""
+        """ADR-0023 A-4: busy - no connection of the customer's store came within its wait: 503, its number, and
+        (ADR-0029 I-4) the words of a busy store, not of one that is not served."""
         seat = await run_in_threadpool(self.entered_seat, request)
-        return self.render("error.html", 503, code=503, seat=seat)
+        return self.render("error.html", 503, code=503, seat=seat, said=words.STORE_BUSY)
 
     async def key_missing_page(self, request, exc):
         """A-9: an act that would seal a field of a customer whose key is in trouble: refused in words, never a fault."""
@@ -1550,7 +1552,7 @@ class Console:
         said only where one was looked for and none stood. F-9: a directory that fails before the code is judged - at
         its count, or at its reading - is answered in words that say nothing of the code."""
         if request.method == "GET":
-            return self.door(request, "first_run.html", "first-run")
+            return self.first_run_door(request)
         self.check_post(request, form, request.cookies.get(self.cookie_name(request, FORM_COOKIE)))
         code, admin = field(form, "code").strip(), field(form, "name", store.NAME)
         password, again = field(form, "password"), field(form, "again")
@@ -1560,21 +1562,18 @@ class Console:
         try:
             wait = self.counted(request, FIRST_RUN_ORGANISATION, admin)
             if wait:
-                return self.door(request, "first_run.html", "first-run", 429, message=words.sign_in_wait(wait),
-                                 tone="alarm")
+                return self.first_run_door(request, 429, message=words.sign_in_wait(wait), tone="alarm")
             at = now()
             kind = self.first_run_kind(digest_, secret, tenant, at)
         except store.StoreError as exc:   # F-9: not judged, nothing made; the status such a failure had
             LOG.error(words.LOG_FIRST_RUN_NOT_JUDGED, type(exc).__name__)
-            return self.door(request, "first_run.html", "first-run", 500, message=words.FIRST_RUN_NOT_JUDGED,
-                             tone="alarm")
+            return self.first_run_door(request, 500, message=words.FIRST_RUN_NOT_JUDGED, tone="alarm")
         if kind is None:
-            return self.door(request, "first_run.html", "first-run", 403, message=words.FIRST_RUN_REFUSED,
-                             tone="alarm")
+            return self.first_run_door(request, 403, message=words.FIRST_RUN_REFUSED, tone="alarm")
         problem = account_name_problem(admin) or (words.NAME_WRONG if kind != "account" and len(admin.encode(
             "utf-8")) > OPERATOR_NAME_MOST else None) or password_problem(password, again)
         if problem:
-            return self.door(request, "first_run.html", "first-run", 400, message=problem, tone="alarm")
+            return self.first_run_door(request, 400, message=problem, tone="alarm")
         salt = secrets.token_hex(SALT_BYTES)
         digest = password_digest(password, salt)
         made = {}
@@ -1602,7 +1601,7 @@ class Console:
                 except store.StoreError:
                     pass
             status, said = self.first_run_refused(exc)
-            return self.door(request, "first_run.html", "first-run", status, tone="alarm", message=said)
+            return self.first_run_door(request, status, tone="alarm", message=said)
         if made.get("open") is not None:   # E-1: its code left open: the console closes it (first_run, the timer)
             LOG.error(words.LOG_CODE_LEFT_OPEN, made["open"])
         if made.get("unsaid") is not None:   # F-7: closed between by the console, its giving's own line not written
@@ -1611,7 +1610,15 @@ class Console:
             self.store.attempt_passed(self.source(request), FIRST_RUN_ORGANISATION, admin)
         except Exception as exc:
             LOG.error(words.LOG_FIRST_RUN_COUNTS_NOT_PASSED, type(exc).__name__)
-        return self.door(request, "sign_in.html", "sign-in", message=words.first_run_done(signs), plain=plain)
+        done = words.first_run_done(signs)   # ADR-0029 I-1: an administrator's sign-in lands on the Overview
+        return self.door(request, "sign_in.html", "sign-in", plain=plain, message=(
+            "%s %s" % (done, words.FIRST_RUN_NEXT) if kind == "account" else done))
+
+    def first_run_door(self, request, status=200, **values):
+        """The first run's page (ADR-0029 I-1), the same words whatever is open: what a password must hold said
+        before it is typed, in the words a refusal says it."""
+        return self.door(request, "first_run.html", "first-run", status,
+                         password_says=words.password_short(PASSWORD_LEAST), least=PASSWORD_LEAST, **values)
 
     def first_run_kind(self, digest_, secret, tenant, at):
         """What an open one-time code is for - "account", "first operator", "operator" - or None: no such code."""
@@ -3224,16 +3231,19 @@ class Console:
             "content-disposition": 'attachment; filename="%s"' % name})
 
     def enrolment(self, request, form, seat):
-        """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one."""
+        """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one. ADR-0029
+        I-2, I-3: adding a machine in three steps - its system, what to run there, the endpoints enrolled in the
+        last hour - and beneath them, closed until an act of its own is answered, the token made by hand."""
         may = seat.role in CAN["token_add"]
         message, tone, status, made, machine_made = None, "calm", 200, None, None
+        act = asked = None
         at = now()
         t = seconds(at)
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             if not may:
                 raise HTTPException(403)
-            act = field(form, "act", store.WORD)
+            act, asked = field(form, "act", store.WORD), field(form, "system", store.WORD)
             refused = self.guarded(request, seat, form) if act in ("make", "machine") else None
             if refused:
                 message, tone, status = refused[0], "alarm", refused[1]   # A-10, as ADR-0003 B-7
@@ -3278,6 +3288,7 @@ class Console:
                                          address=address, fetch=store.digest_of(fetch) if fetch else None)
                     made, message = "%s.%s" % (seat.tenant, secret), words.MACHINE_MADE
                     machine_made = {"system": system, "script": script, "address": address,
+                                    "needs": words.stage_needs(system, address, self.listen[1]),
                                     "digest": hashlib.sha256(script.encode("ascii")).hexdigest()}
                     if fetch is None:   # ADR-0010 F-2: Windows - no one-line command (not measured)
                         machine_made["checks"] = words.windows_checks(machine.colons(self.facts["fingerprint"]),
@@ -3324,25 +3335,51 @@ class Console:
                          "maker": token["maker"], "ends": token["ends"], "state": state,
                          "left": words.token_left(token["uses"] - token["used"], token["uses"]),
                          "withdrawn": token["withdrawn"]})
-        try:
-            offered, machine_said = self.machine_offered(), None
+        systems, fingerprint, way = [], None, None
+        for name, title in zip(SYSTEMS, (words.MACHINE_LINUX, words.MACHINE_WINDOWS)):
+            try:   # ADR-0010 F-2, F-3: offered where this console can make its script, else said why
+                offered, reason = self.machine_offered(name), None
+            except machine.Refused as exc:
+                offered, reason = [], getattr(words, exc.args[0])
+            systems.append({"name": name, "title": title, "offered": offered, "said": reason, "note": None})
+        # I-2: one reason for every system - the console reached on its machine alone, its certificate - is
+        # said at step two, before the command; a system's own beside that system
+        machine_said = systems[0]["said"] if len({one["said"] for one in systems}) == 1 else None
+        if any(one["offered"] for one in systems):
             fingerprint = machine.colons(self.facts["fingerprint"])
             way = words.machine_way(machine.way_of(self.facts))   # ADR-0013 decision 6, A-3: the trust set
-        except machine.Refused as exc:
-            offered, machine_said, fingerprint, way = [], getattr(words, exc.args[0]), None, None
-        try:   # ADR-0010 F-2, F-3: Windows is offered where this console can make its script, else said why
-            self.machine_offered(machine.WINDOWS_SYSTEM)
-            windows_said = None
-        except machine.Refused as exc:
-            windows_said = getattr(words, exc.args[0])
-        windows_way = (words.MACHINE_WINDOWS_STORE if windows_said is None and machine.way_of(self.facts) == "store" else
-                       None)   # G-6
+            if systems[1]["offered"] and machine.way_of(self.facts) == "store":   # G-6
+                systems[1]["note"] = words.MACHINE_WINDOWS_STORE
+        opened = None if machine_made else asked if act == "machine" and asked in SYSTEMS else SYSTEMS[0]
+        lately = self.part_read(lambda: self.enrolled_lately(seat, t), words.LOG_ENROLLED_UNREAD)
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
-                         machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint,
-                         offered=offered, way=way, windows_said=windows_said,
-                         windows_way=windows_way)
+                         machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint, way=way,
+                         systems=systems, opened=opened, lately=lately, most=PAGE,
+                         by_hand=act in ("make", "withdraw") or part is not None)
+
+    def enrolled_lately(self, seat, t):
+        """ADR-0029 I-2, step three: the endpoints enrolled within LATELY of t, the latest first, among those
+        one page of the Endpoints page's own read gives: {rows, first: whether there are more endpoints than it
+        read}. That read holds no time of an enrolment: it is read as an endpoint's own page reads it
+        (credential_of), for those alone that were heard within that time, since an enrolment is itself a
+        hearing (B-1)."""
+        held, more = self.fleet_page(seat)
+        rows = []
+        for e in held:
+            if t - seconds(e["heard"]) > LATELY:
+                continue
+            enrolled = self.store.credential_of(seat.tenant, e["name"])
+            if enrolled is None or t - seconds(enrolled["made"]) > LATELY:
+                continue
+            rows.append({"name": e["name"], "href": "/endpoint?" + urllib.parse.urlencode({"name": e["name"]}),
+                         "state": state_of(e["heard"], e["quiet"], t), "enrolled": enrolled["made"],
+                         "said": words.enrolled_ago(words.ago(t - seconds(enrolled["made"]))),
+                         "withdrawn": enrolled["withdrawn"]})
+        rows.sort(key=lambda r: r["name"])
+        rows.sort(key=lambda r: seconds(r["enrolled"]), reverse=True)
+        return {"rows": rows, "first": more}
 
     def machine_offered(self, system="linux"):
         """ADR-0007 decisions 4, 5 and A-1: the addresses a script may be made for - the names the served

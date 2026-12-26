@@ -1,12 +1,23 @@
 {% extends "door.html" %}
+{% set wide = true %}
 {% block body %}
-<p class="aside">{{ w.FIRST_RUN_SAYS }}</p>
+<p>{{ w.FIRST_RUN_SAYS }}</p>
+<h2>{{ w.FIRST_RUN_WHERE }}</h2>
+<p>{{ w.FIRST_RUN_PRINTED }}</p>
+<p class="mono quoted">{{ w.FIRST_RUN_LINE }}</p>
+<p>{{ w.FIRST_RUN_ONCE }}</p>
+<h2>{{ w.FIRST_RUN_LOST }}</h2>
+<p>{{ w.FIRST_RUN_ANOTHER }}</p>
+<pre class="mono script">{{ w.FIRST_RUN_COMMAND }}</pre>
+<p>{{ w.FIRST_RUN_COMMAND_SAYS }}</p>
+<p class="quiet">{{ w.FIRST_RUN_COMMAND_ELSE }}</p>
+<h2>{{ w.FIRST_RUN_ACCOUNT }}</h2>
 <form method="post" action="/first-run" class="stack">
 <input type="hidden" name="form" value="{{ form }}">
 <label>{{ w.CODE }}<input name="code" required autocomplete="off" spellcheck="false"></label>
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="username"></label>
-<label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
-<label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
+<label>{{ w.ACCOUNT_NAME }}<span class="hint">{{ w.FIRST_RUN_NAME_SAYS }} {{ w.NAME_WRONG }} {{ w.NAME_AT }}</span><input name="name" required maxlength="200" autocomplete="username"></label>
+<label>{{ w.PASSWORD }}<span class="hint">{{ password_says }}</span><input type="password" name="password" required minlength="{{ least }}" autocomplete="new-password"></label>
+<label>{{ w.AGAIN }}<input type="password" name="again" required minlength="{{ least }}" autocomplete="new-password"></label>
 <button type="submit">{{ w.FIRST_RUN_MAKE }}</button>
 </form>
 {% endblock %}

@@ -1,7 +1,123 @@
 {% extends "base.html" %}
+{% macro confirm() %}
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+{% endmacro %}
+{% macro enrolled() %}
+{% if lately is none %}
+<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ w.ENROLLED_UNREAD }}</p>
+{% else %}
+{% if lately.rows %}
+<ul class="lines enrolled">
+{% for r in lately.rows %}
+<li title="{{ r.enrolled|when|striptags }}"><span class="mark {{ w.MARKS[r.state] }}" title="{{ w.STATES[r.state] }}"></span> <span>{{ w.PLAIN[r.state] }}: <a href="{{ r.href }}">{{ r.name }}</a> <span class="sub">{{ r.said }}{% if r.withdrawn %}, {{ told(w.credential_withdrawn_at, r.withdrawn|kept) }}{% endif %}</span></span></li>
+{% endfor %}
+</ul>
+{% else %}
+<p>{{ w.ENROLLED_NONE }}</p>
+{% endif %}
+{% if lately.first %}<p class="quiet">{{ w.overview_first(most) }}</p>{% endif %}
+{% if may and not lately.rows %}
+<p>{{ w.ENROLLED_LOOK }} {{ w.ENROLLED_LOOK_LINUX }}</p>
+{% endif %}
+{% endif %}
+<p class="links"><a href="/enrolment">{{ w.ENROLLED_AGAIN }}</a> <a href="/fleet">{{ w.ALL_ENDPOINTS }}</a></p>
+{% if made %}<p class="quiet">{{ w.ENROLLED_AGAIN_LEAVES }}</p>{% endif %}
+{% endmacro %}
 {% block body %}
 {% if made and not machine_made %}
 <p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
+{% endif %}
+{% if may %}
+<ol class="stages" aria-label="{{ w.ADD_MACHINE }}">
+<li class="stage">
+<h2><span class="nth">1</span> {{ w.STAGE_SYSTEM }}</h2>
+{% if fingerprint %}<p>{{ w.STAGE_SYSTEM_SAYS }}</p>{% endif %}
+<div role="group" aria-label="{{ w.MACHINE_SYSTEM }}">
+{% for one in systems %}
+<details class="opens" name="systems"{% if one.name == opened %} open{% endif %}>
+<summary>{{ one.title }}</summary>
+{% if one.offered %}
+{% if one.note %}<p class="quiet">{{ one.note }}</p>{% endif %}
+<form method="post" action="/enrolment" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="machine">
+<input type="hidden" name="system" value="{{ one.name }}">
+<label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in one.offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
+{{ confirm() }}
+<button type="submit">{{ w.MACHINE_MAKE }}</button>
+</form>
+{% else %}
+<p>{{ w.STAGE_SYSTEM_NOT_HERE if machine_said else one.said }}</p>
+{% endif %}
+</details>
+{% endfor %}
+</div>
+</li>
+<li class="stage">
+<h2><span class="nth">2</span> {{ w.STAGE_RUN }}</h2>
+{% if machine_made %}
+<p>{{ w.STAGE_RUN_DOES[machine_made.system] }}</p>
+<p>{{ machine_made.needs }}</p>
+<p class="quiet">{{ machine_made.checks }}</p>
+{% if machine_made.system == "windows" %}
+<p>{{ w.STAGE_RUN_WINDOWS }}</p>
+<form method="post" action="/enrolment/add-machine.cmd">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="token" value="{{ made }}">
+<input type="hidden" name="address" value="{{ machine_made.address }}">
+<button type="submit">{{ w.MACHINE_WINDOWS_DOWNLOAD }}</button>
+</form>
+<pre class="mono script windows">{{ machine_made.script }}</pre>
+<p>{{ w.MACHINE_WINDOWS_TOKEN }}</p>
+<p>{{ w.windows_digest(machine_made.digest) }}</p>
+<p>{{ w.MACHINE_WINDOWS_SAYS }}</p>
+<p class="quiet">{{ w.MACHINE_WINDOWS_MEASURED }}</p>
+{% else %}
+<p>{{ w.MACHINE_COMMAND }}</p>
+<pre class="mono script">{{ machine_made.command }}</pre>
+<p>{{ w.MACHINE_TOKEN }}</p>
+<p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
+<p>{{ w.MACHINE_OR }} <a href="{{ machine_made.download }}" download>{{ w.MACHINE_DOWNLOAD }}</a> - {{ w.MACHINE_DOWNLOAD_SAYS }}</p>
+<p class="quiet">{{ w.machine_digest(machine_made.digest) }}</p>
+{% endif %}
+{% elif machine_said %}
+<p class="notice" role="note">{{ machine_said }}</p>
+{% elif not fingerprint %}
+<p>{{ w.STAGE_RUN_NOT_HERE }}</p>
+{% else %}
+<p>{{ w.STAGE_RUN_EMPTY }}</p>
+{% for one in systems if one.offered %}
+<p>{{ one.title }}: {{ w.STAGE_RUN_DOES[one.name] }} {{ w.stage_needs(one.name) }}</p>
+{% endfor %}
+<p>{{ way }}</p>
+<p class="quiet">{{ w.MACHINE_FINGERPRINT }} <code class="mono">{{ fingerprint }}</code></p>
+{% endif %}
+</li>
+<li class="stage">
+<h2><span class="nth">3</span> {{ w.STAGE_SEE }}</h2>
+<p>{{ w.ENROLLED_LATELY }}</p>
+{{ enrolled() }}
+</li>
+</ol>
+{% else %}
+<p class="quiet">{{ w.ENROLMENT_READ_ONLY }}</p>
+<h2>{{ w.ENROLLED_LATELY }}</h2>
+{{ enrolled() }}
+{% endif %}
+<details class="opens by-hand"{% if by_hand %} open{% endif %}>
+<summary>{{ w.TOKEN_BY_HAND }}</summary>
+{% if may %}
+<p>{{ w.TOKEN_BY_HAND_SAYS }}</p>
+<h2>{{ w.MAKE_TOKEN }}</h2>
+<form method="post" action="/enrolment" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="make">
+<label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
+<label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
+{{ confirm() }}
+<button type="submit">{{ w.MAKE }}</button>
+</form>
 {% endif %}
 {% if rows %}
 <table class="tokens">
@@ -17,68 +133,9 @@
 {% else %}
 <p class="notice calm">{{ w.TOKENS_NONE }}</p>
 {% endif %}
-{% if may %}
-<section class="card narrow">
-<h2>{{ w.MAKE_TOKEN }}</h2>
-<form method="post" action="/enrolment" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="make">
-<label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
-<label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.MAKE }}</button>
-</form>
-</section>
-<section class="card">
-<h2>{{ w.ADD_MACHINE }}</h2>
-<p>{{ w.ADD_MACHINE_SAYS }}</p>
-{% if machine_made and machine_made.system == "windows" %}
-<p>{{ w.MACHINE_WINDOWS_TOKEN }}</p>
-<p>{{ machine_made.checks }}</p>
-<p>{{ w.MACHINE_WINDOWS_SAYS }}</p>
-<form method="post" action="/enrolment/add-machine.cmd">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="token" value="{{ made }}">
-<input type="hidden" name="address" value="{{ machine_made.address }}">
-<button type="submit">{{ w.MACHINE_WINDOWS_DOWNLOAD }}</button>
-</form>
-<pre class="mono script windows">{{ machine_made.script }}</pre>
-<p>{{ w.windows_digest(machine_made.digest) }}</p>
-<p>{{ w.MACHINE_WINDOWS_MEASURED }}</p>
-{% elif machine_made %}
-<p>{{ w.MACHINE_TOKEN }}</p>
-<p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
-<p>{{ machine_made.checks }}</p>
-<p><a href="{{ machine_made.download }}" download>{{ w.MACHINE_DOWNLOAD }}</a> - {{ w.MACHINE_DOWNLOAD_SAYS }}</p>
-<p>{{ w.MACHINE_COMMAND }}</p>
-<pre class="mono script">{{ machine_made.command }}</pre>
-<p>{{ w.machine_digest(machine_made.digest) }}</p>
-{% elif machine_said %}
-<p class="notice alarm" role="alert">{{ machine_said }}</p>
-{% else %}
-<p>{{ w.MACHINE_FINGERPRINT }} <code class="mono">{{ fingerprint }}</code></p>
-<p>{{ way }}</p>
-<form method="post" action="/enrolment" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="machine">
-<fieldset><legend>{{ w.MACHINE_SYSTEM }}</legend>
-<label><input type="radio" name="system" value="linux" checked> {{ w.MACHINE_LINUX }}</label>
-<label><input type="radio" name="system" value="windows"{% if windows_said %} disabled{% endif %}> {{ w.MACHINE_WINDOWS }}</label>
-{% if windows_said %}<p class="quiet">{{ windows_said }}</p>{% endif %}
-{% if windows_way %}<p class="quiet">{{ windows_way }}</p>{% endif %}
-</fieldset>
-<label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.MACHINE_MAKE }}</button>
-</form>
-{% endif %}
-</section>
-{% else %}
-<p class="quiet">{{ w.ENROLMENT_READ_ONLY }}</p>
-{% endif %}
+</details>
 {% endblock %}
 {% block about %}
+<p class="aside">{{ w.ADD_MACHINE_SAYS }}</p>
 <p class="aside">{{ w.ENROLMENT_INTRO }}</p>
 {% endblock %}

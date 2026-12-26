@@ -9,7 +9,7 @@
 # (ADR-0007 A-8), which says so in its own line on Windows, as it says the tests collected on Linux alone
 # (ADR-0005 A-9, ADR-0001 D-6); the workflow injects nothing. The Linux job has forty-five minutes, and the
 # history it needs to find main. ADR-0028 B-1: on
-# Windows the tests are run in four parts, four jobs side by side, each told its part (--part K/4): a fixed
+# Windows the tests are run in six parts, six jobs side by side, each told its part (--part K/6; G-1): a fixed
 # share of the test files by their sorted names, no file in no part. Every part must be green for the tip to be
 # green, and one part's failure ends no other. Each has sixty minutes: longer than the forty past which the gate
 # itself ends a run told a part and says where it stood, for a job ended before that says nothing (A-3). The
@@ -96,12 +96,13 @@ jobs:
   windows:
     runs-on: windows-latest
     # ADR-0028 B-1: read on GitHub, on P14.2's commit: the tests' run, whole in one job, was ended by the gate
-    # at its sixty minutes. In parts, the gate's bound of a run is forty (tools/gate.py, PART_MINUTES); the
+    # at its sixty minutes. G-1: of four parts the longest took thirty-three and a half minutes of its forty,
+    # so there are six. In parts, the gate's bound of a run is forty (tools/gate.py, PART_MINUTES); the
     # build and the rig come after it in the first part's job
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     timeout-minutes: 60
     steps:
       - name: No line-ending conversion at checkout
@@ -117,8 +118,8 @@ jobs:
       - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
           python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate, its tests a part of four
-        run: python tools/gate.py --part ${{ matrix.part }}/4
+      - name: The gate, its tests a part of six
+        run: python tools/gate.py --part ${{ matrix.part }}/6
       - name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)
         if: matrix.part == 1 && (success() || failure())
         run: PYTHON=python sh tools/build.sh --windows --fetch

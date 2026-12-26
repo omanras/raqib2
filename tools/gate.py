@@ -145,6 +145,14 @@ SKIPS = (
     ("a zone by its name: this machine holds no data of time zones (ADR-0028 decision 2)", holds_zones),
     ("a file's owner by its number: this system gives a user none (ADR-0028 decision 3)", holds_owners),
 )
+# ADR-0028 G-1, ADR-0029 I-5: the slowest of the tests' run, as pytest names them (--durations), said in a
+# line of the gate's own, green or not: pytest times a test's setup, its call and its teardown each apart
+SLOWEST = 20
+SLOWEST_SAID = ("the slowest of this repository's own tests, by pytest's times, a test's setup, call and "
+                "teardown each apart (ADR-0028 G-1): ")
+SLOWEST_NONE = "pytest named none"
+SLOWEST_RE = re.compile(r"=+ slowest [0-9]+ durations =+")
+DURATION_RE = re.compile(r"([0-9]+\.[0-9]+s) (call|setup|teardown) +(\S.*)")
 SKIPPED_NONE = "this repository's own tests skipped for what this machine lacks (ADR-0028 A-1): none"
 SKIPPED_TAKEN = ("not seen: %d of this repository's own tests, skipped for what this machine lacks, as the "
                  "gate's own look finds it (ADR-0028 A-1): %s")
@@ -244,7 +252,7 @@ KEY_LINE_RES = (
 OUTCOME_RE = re.compile(r"([0-9]+) ([a-z]+)")
 NOT_OUTCOMES = ("passed", "warning", "warnings")
 
-Result = namedtuple("Result", "ok title detail offences unseen skips", defaults=((), None, None))
+Result = namedtuple("Result", "ok title detail offences unseen skips slowest", defaults=((), None, None, None))
 Words = namedtuple("Words", "repository commit version")
 
 
@@ -788,12 +796,12 @@ def run_pytest(root, files=(), minutes=RUN_MINUTES):
     each failure, error and skip named at its end (-rfEs; ADR-0028 A-1), and its error stream kept beside it
     (ADR-0010 H-3). ADR-0028 B-2: not -q, so that a line is begun for each file with its name, and a mark for
     each test that ended follows it: what a run the gate ended is read by (stood). B-1: files, a part's own;
-    none, all."""
+    none, all. ADR-0028 G-1: its SLOWEST slowest named by pytest before that end (slowest_said)."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
-    return _ran([sys.executable, "-m", "pytest", "-rfEs", "-p", "no:cacheprovider"] + list(files), root, env,
-                minutes)
+    return _ran([sys.executable, "-m", "pytest", "-rfEs", "--durations=%d" % SLOWEST, "-p",
+                 "no:cacheprovider"] + list(files), root, env, minutes)
 
 
 def error_lines(errors):
@@ -935,6 +943,22 @@ def judged_skips(lines, skipped):
     return SKIPPED_TAKEN % (sum(taken.values()), by_reason) if taken else None, tuple(offences)
 
 
+def slowest_said(output):
+    """ADR-0028 G-1: the gate's line of the slowest tests, read from the part of pytest's output that names them
+    (its last of that head, to the next head); a run that named none - each too short for pytest to say, or a
+    run ended before its end - is said so."""
+    named, reading = [], False
+    for line in output.splitlines():
+        line = line.strip()
+        if SLOWEST_RE.fullmatch(line):
+            named, reading = [], True
+        elif line.startswith("==="):
+            reading = False
+        elif reading and DURATION_RE.fullmatch(line):
+            named.append("%s %s %s" % DURATION_RE.fullmatch(line).groups())
+    return SLOWEST_SAID + (masked("; ".join(named)) if named else SLOWEST_NONE)
+
+
 def _our_tests(root, runner, pytest_found, part=None):
     """This repository's own run: all of it, or a part (ADR-0028 B-1), which its line says, green or not."""
     if part is None:
@@ -957,6 +981,11 @@ def _tests_run(root, runner, pytest_found, files=None):
         return Result(False, TITLE_F, "pytest is not installed for this Python: the tests cannot run here")
     minutes = RUN_MINUTES if files is None else PART_MINUTES
     ran = (runner or run_pytest)(root) if files is None else (runner or run_pytest)(root, files, minutes)
+    return _tests_judged(ran, minutes)._replace(slowest=slowest_said(ran[1]))
+
+
+def _tests_judged(ran, minutes):
+    """What a run of this repository's tests is, by its exit and pytest's own output."""
     code, output = ran[0], ran[1]
     lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
@@ -1029,7 +1058,7 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     if not engine_ok:   # A-8: the engine's run's error stream kept and printed as ours is
         offences += tuple("engine/tests: " + line for line in error_lines(ran[2] if len(ran) > 2 else ""))
     return Result(ours.ok and engine_ok, TITLE_F, detail, offences,
-                  ENGINE_SKIPPED % (skipped, skips_most, deselected, files), ours.skips)
+                  ENGINE_SKIPPED % (skipped, skips_most, deselected, files), ours.skips, ours.slowest)
 
 
 # --- (g) ---------------------------------------------------------------------------------------------------------
@@ -1127,6 +1156,7 @@ def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git
         lines.append("%-4s %s: %s" % ("ok" if result.ok else "FAIL", result.title, result.detail))
         lines.extend("       " + offence for offence in result.offences)
     lines += [result.skips for result in results if result.skips]   # ADR-0028 A-1: by reason, or none
+    lines += [result.slowest for result in results if result.slowest]   # ADR-0028 G-1
     lines += [result.unseen for result in results if result.title == TITLE_F and result.unseen]   # A-3
     lines += list(UNSEEN_LINES)
     if openssl_line():
