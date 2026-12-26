@@ -938,19 +938,31 @@ what its mark names - the one customer's store it had made, then the directory -
 file of no byte at a place such an act, or the split, makes is one not yet made; a link, a file that holds a
 byte and no such mark, or one an older number's failed adding left is not touched: refused, in words that name
 the file, until a person takes it away. A link at the place of the installation's own directory is refused by
-`server init` before anything is read through it, with `--unless-made` too (C-5). On a database server a making
-run again goes to the address given now (C-4). Where that is the address the one before was given, what was
-begun there is removed by its mark, or finished. Where it is another, nothing at the older address is read or
-removed, whatever is there: the command says that what was begun there is left as it is, naming it, and makes
-the store at the address given now. An address that cannot be reached, or whose database is not empty, is
-refused and named; the line of the stores' file is corrected, and the command run again. A mark is written with
-when it was begun, by the database's own clock (C-6). A run that meets one less than two minutes old removes
-nothing: it says how long ago the making was begun, that it may still be running, and in how many seconds to run
-again - so after a making that failed, too. What can still happen where two run at once on one database: a
-making that takes longer than two minutes is taken as left by another run after that, which removes what it
-made; the first is then refused at its end where it finds another's mark, or its row gone, and shows no code.
-NOT measured: two such commands truly at the same moment, a process truly killed in the middle of a write, and
-the databases not tested. A session is bound to a customer only while it is bound to none (A-8). A customer's
+`server init` wherever it would make a store, before anything is read through it (C-5); with `--unless-made` it
+is read first, and where it leads to a store that is made and whole the command says that it is made already,
+makes nothing and ends well (D-3). On a database server a making, the first or one run again, connects by the
+address it is given now, whole - its user and its options with it - and by no other (C-4, D-1). The address the
+one before was given tells one thing alone: whether the place - host, port and database - is the same. Where it
+is, what was begun there is removed by its mark, or finished, by the address given now, and that one is kept.
+Where it is another, nothing at the older place is read or removed, whatever is there: the command says that
+what was begun there is left as it is, naming it, and goes on at the address given now. An address that cannot
+be reached, or whose database is not empty, is refused and named, at the first run as at the next (D-4), and so
+is a suffix that has no line in the stores' file; the line is corrected, and the command run again. A mark is
+written with when it was begun, by the database's own clock (C-6). A run that meets one less than two minutes
+old removes nothing: it says how long ago the making was begun, that it may still be running, and in how many
+seconds to run again - so after a making that failed, too. A mark whose time is ahead of that clock, one set
+back by less than two minutes, is said as that, with the true wait (D-4). What can still happen where two run at
+once on one database: a making that takes longer than two minutes is taken as left by another run after that,
+which removes what it made, or finishes it where it is whole; the first is then refused at its end - it finds
+another's mark, its file or its row gone, or another's code in its own's place - and says so and shows no code
+(D-5). The row of an adding is taken away, or given another code, only while it is still being made, judged in
+that same write: one that ended while another run looked at it keeps its row and its code, and the other run is
+refused. On a database server a mark does not say whose making it is, and that is open (C-8): a database that
+holds a making which did not end - of another customer, or of this one from before its address was changed - is
+refused as not empty the first time it is named for a customer, and two minutes later, named again, what the
+mark marks there is removed. So one database is named for one customer alone, and a new one is empty. NOT
+measured: two such commands truly at the same moment, a process truly killed in the middle of a write, and the
+databases not tested. A session is bound to a customer only while it is bound to none (A-8). A customer's
 database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. A customer's database on a database server is made at the machine by its
@@ -960,8 +972,9 @@ every road that reads "empty" and on both kinds - the installation's opening, a 
 split, and the making of a customer's store, which refuses a database given that holds one (ADR-0023 N-6, O-3,
 P-4): the customer is then not served and it is said (its row, a finding of the installation, a line of the log). On
 a server a making refused for a database that holds another's leaves its row as being made, and it is made again
-only with a database that is empty: `customer-add` run again while the first still holds the view or the sequence is
-refused. Held by tests with a view and, on PostgreSQL, a sequence, on the roads of an
+only with a database that is empty: `customer-add` run again with that same address, while its database still
+holds the view or the sequence, is refused; given the address of another, it is made there (C-4). Held by tests
+with a view and, on PostgreSQL, a sequence, on the roads of an
 opening, an attach and a making; a real extension's objects are NOT measured. On SQLite a command that makes a
 store refuses where it is not run as the owner of the directory's file (A-18), and every folder made for a store is
 0700. These numbers are chosen. Measured on
@@ -2005,8 +2018,8 @@ place a prefix of its lengths may put one), and ISATAP's form (ADR-0012 C-13); a
 taken in an installation of one organisation, and in a provider's only for a customer its operator allowed it
 for on the master page (off until then; a line in both records) - no default takes one. TLS is checked always -
 no setting turns it off; a redirect is not followed; a whole call - the name, the connection, TLS, the sending,
-the whole answer - has one bound of time, held whatever the far side does, the TLS handshake within it (C-5);
-the answer is read bounded in bytes.
+the whole answer - has one bound of time, held whatever the far side does, the TLS handshake within it (C-5),
+each wait of it given what is left of the bound and no more (ADR-0028 D-7); the answer is read bounded in bytes.
 
 The server's timer sends, never a page or the request that took a line: each line and each finding once, in order,
 one event each (its time the line's own, its host the endpoint's host name, its body the line whole with the
@@ -2215,8 +2228,13 @@ with why (read from the engine's own state of the watch that runs: off by the po
 load, or an entry of the overlay its engine refused; where that report cannot be read no list is said), and a
 refusal while one stands. `raqib2 agent run`, the sender alone, says none of it. Every request the agent makes - a
 beat, its lines, the policy's document - has one bound of time over the whole of it (60 seconds: the connecting,
-the handshake, the answer's first line and headers, its body), held by a watchdog that shuts its socket at the bound
-whatever the far side does; an answer that cannot be read (nested past what the reader takes, or not of the shape
+the handshake, the answer's first line and headers, its body). Each wait of its connection - the connecting,
+the handshake, each write of the request, each read of the answer - is given what is left of that bound and no
+more, all but the connecting in turns of a second at most, and a watchdog shuts its socket at the bound beside
+them (ADR-0028 D-2): a console that says nothing, that gives a few bytes late and falls silent, or that takes
+nothing of what is sent is left at the bound, whether or not the shutting wakes the wait. The looking up of the
+console's name is the system's own and is not ended at the bound; no connection is begun after it where the
+bound has passed. An answer that cannot be read (nested past what the reader takes, or not of the shape
 expected) is no answer, and ends nothing. A beat is held to the console's bound before it is sent: what it says of
 its policy is cut first, and the cut said in what the endpoint cannot see. Where the answer names a word that is not
 the one it holds, it asks for the document by `POST /api/v1/policy` with its credential, on the road its lines go
@@ -2258,9 +2276,14 @@ says the policy held and a refusal that stands.
 
 Not measured: the taking of a policy by an installed service is read on GitHub's Windows machine by the rig's fourth
 part and on Linux by a test against a console on loopback with the engine's own watch; not on a machine of the field.
-That the watchdog's shutting of a socket wakes a read blocked on it on Windows is not measured. That the engine's
-rules were changed by another is said by the endpoint, and is a finding of the console's own with an alarm, once
-each time it is said (ADR-0013 decision 9). The agent's `--policy` word, which set nothing, is out of its command line.
+GitHub's Windows read that the watchdog's shutting of a socket does not always wake a read blocked on it there
+(ADR-0028 Amendments C and D): the bound of a request rested on that, and one to a console that gave a few
+bytes and fell silent could outlast it there, by reading up to twice. It rests on each wait's own bound now,
+held on Linux by tests in which the shutting wakes nothing; that it holds on Windows itself is not measured
+until GitHub's machine reads it. That
+the engine's rules were changed by another is said by the endpoint, and is a finding of the console's own with
+an alarm, once each time it is said (ADR-0013 decision 9). The agent's `--policy` word, which set nothing, is
+out of its command line.
 
 The Settings page says every setting of the organisation and where it is set: on the console, or the shell's for good
 (where the database is, and the server's own key).

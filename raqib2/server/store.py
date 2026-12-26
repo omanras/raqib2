@@ -1585,6 +1585,11 @@ class BeingMade(StoreError):
     seconds = 0
 
 
+class Taken(StoreError):
+    """ADR-0028 D-5: a making whose place another run took, or which another run finished: what this run made,
+    or the code it was given, is not its own any more, and no code of it is shown."""
+
+
 class AtItsPlace(StoreError):
     """ADR-0028 C-7: an adding refused at the place of its store: what lies there no making marked, or it
     cannot be read; it was not touched."""
@@ -1800,11 +1805,25 @@ def _address_judged(where):
     return where
 
 
-def _same_address(one, other):
-    """ADR-0028 C-4: whether two addresses name one database - word for word, or by one server and one name."""
+def _needs_database(suffix):
+    """ADR-0028 D-4: NeedsDatabase, naming the suffix whose line was sought and not found."""
+    return NeedsDatabase(NEEDS_DATABASE if suffix is None else "no database is named for the suffix %s: %s" % (
+        suffix, NEEDS_DATABASE))
+
+
+def _same_place(one, other):
+    """ADR-0028 D-1: whether two addresses name one place - word for word, or by one host, one port (or none in
+    both) and one database, whatever their users, their options and their drivers. It tells the place alone: a
+    making connects by the address given now, whole, and never by the one a row kept."""
+    def place(parsed):
+        host = parsed.host
+        if not isinstance(host, str) or not host or host.startswith("/") or "," in host or not parsed.database:
+            return None   # K-3: a server, or a database, named another way: not known to be the same
+        if any(name in parsed.query for name in SERVER_ELSEWHERE + ("dbname",)):
+            return None
+        return parsed.get_backend_name(), host.lower(), parsed.port, parsed.database
     a, b = _url(one), _url(other)
-    return a == b or (_server(a) is not None and _server(a) == _server(b) and a.database == b.database and
-                      a.get_backend_name() == b.get_backend_name())
+    return a == b or (place(a) is not None and place(a) == place(b))
 
 
 class _Locked:
@@ -2025,21 +2044,22 @@ def link_refused(url):
                          "is made in a file of its own" % named(url))
 
 
-def make(url, made=None, whole=True, address=None, left=None):
+def make(url, made=None, whole=True, address=None, left=None, suffix=None):
     """The installation made anew in a database that holds no table at all (`raqib2 server init`, ADR-0003 decision
     3): its directory, and no customer yet; a database that holds any table is refused, so that an installation is
     made, and its first-run code kept, once. ADR-0028 B-4: its mark ("being made") is the first thing written,
     and is taken off last; what a making that did not end left is known by it, removed, and begun again here.
     whole False: the mark is left on for the caller that makes more of it, and is taken off by
-    made_whole(). C-4: address, on a database server, is the one its first customer's store is given now;
-    left, a list that takes each older address, in words, at which what was begun was left as it is. C-5: a
+    made_whole(). C-4: address, on a database server, is the one its first customer's store is given now
+    (D-1: the only one connected to); left, a list that takes each older address, in words, at which what was
+    begun was left as it is; suffix, the one address was sought by, named where there is none (D-4). C-5: a
     link at url is refused. C-6: a making begun less than MAKING_SECONDS ago is refused (BeingMade), nothing
     removed."""
     link_refused(url)
     there = _there(url)
     engine, marked = None, []
     try:
-        _making_removed(url, address, left)
+        _making_removed(url, address, left, suffix)
         engine = _engine(url)
 
         def work():
@@ -2060,14 +2080,44 @@ def make(url, made=None, whole=True, address=None, left=None):
         raise
     s = _stores(Directory(engine, version), url, made)
     s.making = marked[0]   # C-6: its own mark, word for word: made_whole() takes off no other's
+    s.made_in = _file_of(engine)
     return s
 
 
 def made_whole(s):
     """ADR-0028 B-4: the end of a making of an installation, written last: its directory's mark taken off, so
     that it may be opened. s: what make(whole=False) returned. C-6: its own mark alone - where another making
-    took its place meanwhile, this one is refused, and its code is not to be shown."""
-    _guard(lambda: _directory_unmarked(s._directory._engine, s.making))
+    took its place meanwhile, this one is refused (Taken), and its code is not to be shown."""
+    engine = s._directory._engine
+    _ended(engine, s.made_in, lambda: _directory_unmarked(engine, s.making), DIRECTORY_TAKEN)
+
+
+def _file_of(engine):
+    """ADR-0028 D-5: which file is at the place of a SQLite store now, by its device and its number; None where
+    none is there, and on a database server. A file removed while it is held open keeps its number: no other
+    file is taken for it."""
+    if engine.dialect.name != "sqlite" or engine.url.database in (None, "", ":memory:"):
+        return None
+    try:
+        there = os.stat(engine.url.database)
+    except OSError:
+        return None
+    return there.st_dev, there.st_ino
+
+
+def _ended(engine, was, work, said):
+    """ADR-0028 D-5: work(), the last write of a making, refused as Taken (said) where another run took its
+    place. On SQLite that run removed the making's file and made its own there: the library then refuses to
+    write to the file removed, as to one it may only read, which says nothing of why. was: _file_of when it was
+    made."""
+    try:
+        _guard(work)
+    except StoreError:
+        if _file_of(engine) != was:
+            raise Taken(said) from None
+        raise
+    if _file_of(engine) != was:
+        raise Taken(said)
 
 
 def _making_left(url):
@@ -2092,12 +2142,13 @@ def _making_left(url):
         engine.dispose()
 
 
-def _making_removed(url, address=None, aside=None):
+def _making_removed(url, address=None, aside=None, suffix=None):
     """ADR-0028 B-4: what a making of an installation that did not end left at url, removed so that it is
     begun again - known by its directory's mark alone, and nothing else is touched. First each customer's
     store its directory names, then the directory, whose rows say where they are. C-4: on a database server a
-    customer's store is removed only at the address given now (address); at any other nothing is read or
-    removed, and it is named in aside. C-7: a file that cannot be read is named."""
+    customer's store is removed only at the place given now, and by the address given now (address; D-1: the
+    one its row kept tells the place alone); at any other nothing is read or removed, and it is named in aside.
+    C-7: a file that cannot be read is named."""
     try:
         _held_file(url)
     except Empty:
@@ -2108,15 +2159,15 @@ def _making_removed(url, address=None, aside=None):
         return
     if left and not sqlite:   # judged before anything is removed
         if address is None and TESTS_MADE is None:
-            raise NeedsDatabase(NEEDS_DATABASE)
+            raise _needs_database(suffix)
         if address is not None:
             _address_judged(address)
     folder = os.path.dirname(os.path.abspath(_url(url).database)) if sqlite else None
     for tenant, place in left:
         if sqlite:
             _made_file_removed(os.path.join(folder, *place.split("/")), place, tenant)
-        elif address is not None and _same_address(address, place):
-            _naming(named(place), lambda url_=place, tenant_=tenant: _made_tables_dropped(url_, tenant_))
+        elif address is not None and _same_place(address, place):
+            _naming(named(address), lambda tenant_=tenant: _made_tables_dropped(address, tenant_))
         elif aside is not None:
             aside.append(named(place))
     if sqlite:
@@ -9563,13 +9614,17 @@ class Directory(Store):
 
     @_written
     def customer_gone(self, tenant):
-        """Amendment A-7: the row of a customer whose making did not end, taken away (by `customer-add` run again)."""
+        """Amendment A-7: the row of a customer whose making did not end, taken away (by `customer-add` run
+        again). ADR-0028 D-5: only while it is still being made, judged in this same write, and its code with it
+        alone. How many rows were: 0 where it ended, or was taken away, meanwhile - then nothing was changed."""
         _tenant(tenant)
         with self._write() as c:
             self._lock_installation(c)
-            c.execute(delete(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant))
-            return c.execute(delete(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant,
+            gone = c.execute(delete(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant,
                                                      CUSTOMERS.c.state == BEING_MADE)).rowcount
+            if gone:
+                c.execute(delete(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant))
+            return gone
 
     @_guarded
     def customer_named(self, name):
@@ -9832,15 +9887,34 @@ class Directory(Store):
     # Amendment A-3: the state of a customer not served, and the installation's own findings
 
     @_written
-    def customer_state(self, tenant, state, why=None):
-        """A-3, A-7: a customer's state in the directory, with its reason."""
+    def customer_state(self, tenant, state, why=None, code=None, giving=None, where=None):
+        """A-3, A-7: a customer's state in the directory, with its reason. Whether it was written. ADR-0028 D-5:
+        the end of an adding (its row serving) is judged in this same write, so that no run shows a code that
+        opens nothing. code: the adding's own, put with its row - written only while that code is still the open
+        one. giving: (code, at, ends) of a run that finishes the adding of another - only while the row is still
+        being made, and this code then takes the place of the other's, which was never shown. D-1: where, the
+        address it was finished at, kept in the row."""
         _tenant(tenant)
         if state not in CUSTOMER_STATES:
             raise StoreError("state: one of %s" % ", ".join(CUSTOMER_STATES))
+        rows = [CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state.not_in(REMOVED)]
+        if giving is not None:
+            _hex(giving[0], "code"), _time(giving[1], "at"), _time(giving[2], "ends")
+            rows.append(CUSTOMERS.c.state == BEING_MADE)
+        values = dict(state=state, why=why, **({} if where is None else {"store": where}))
         with self._write() as c:
             self._lock_installation(c)   # decision 7: never into nor out of detached or destroyed but by the acts
-            return c.execute(update(CUSTOMERS).where(CUSTOMERS.c.tenant == tenant, CUSTOMERS.c.state.not_in(REMOVED))
-                             .values(state=state, why=why)).rowcount == 1
+            if code is not None and c.execute(select(FIRST_RUN.c.tenant).where(
+                    FIRST_RUN.c.tenant == tenant, FIRST_RUN.c.digest == code, FIRST_RUN.c.used.is_(None),
+                    FIRST_RUN.c.withdrawn.is_(None))).first() is None:
+                return False
+            if c.execute(update(CUSTOMERS).where(*rows).values(**values)).rowcount != 1:
+                return False
+            if giving is not None:
+                c.execute(delete(FIRST_RUN).where(FIRST_RUN.c.tenant == tenant))
+                c.execute(insert(FIRST_RUN).values(tenant=tenant, digest=giving[0], made=giving[1], used=None,
+                                                   first=0, ends=giving[2]))
+            return True
 
     @_written
     def finding_open(self, kind, tenant, why, at):
@@ -10132,12 +10206,16 @@ def _mark_age(c, mark):
 
 
 def _young_refused(age):
-    """C-6: BeingMade where a making was begun less than MAKING_SECONDS ago, or a clock set back by less."""
+    """C-6: BeingMade where a making was begun less than MAKING_SECONDS ago, or a clock set back by less. D-4:
+    a time ahead of the clock is said as that, and the wait is the true one: until the clock has passed it by
+    MAKING_SECONDS."""
     if age is not None and abs(age) < MAKING_SECONDS:
-        refused = BeingMade("a making was begun there %d seconds ago and may still be running: nothing was "
-                            "removed or made; run this again in %d seconds, when it is taken as left" % (
-                                max(age, 0), MAKING_SECONDS - max(age, 0)))
-        refused.seconds = MAKING_SECONDS - max(age, 0)
+        refused = BeingMade("a making %s and may still be running: nothing was removed or made; run this again "
+                            "in %d seconds, when it is taken as left" % (
+                                "was begun there %d seconds ago" % age if age >= 0 else
+                                "there holds a time %d seconds ahead of the clock it is read by" % -age,
+                                MAKING_SECONDS - age))
+        refused.seconds = MAKING_SECONDS - age
         raise refused
 
 
@@ -10183,12 +10261,13 @@ def _unmade(url):
 
 
 def _naming(place, work):
-    """ADR-0028 B-4: work(), its refusal naming the file it speaks of (place), of the same kind and with what
-    else it carries."""
+    """ADR-0028 B-4: work(), its refusal naming the file or the database it speaks of (place; None: not named),
+    of the same kind and with what else it carries."""
     try:
         return work()
     except StoreError as exc:
-        exc.args = ("%s: %s" % (place, exc),)
+        if place is not None:
+            exc.args = ("%s: %s" % (place, exc),)
         raise
 
 
@@ -10203,13 +10282,17 @@ def _directory_made(engine, mark=None, marked=None):
     return DIRECTORY_VERSION
 
 
+DIRECTORY_TAKEN = ("the directory no longer holds the mark of this making: another took its place; this one's "
+                   "code is no code of it, and none is shown")
+
+
 def _directory_unmarked(engine, mark):
     """ADR-0028 B-4: the mark of a making taken off the directory, last - its own mark (C-6), and no other's."""
     with engine.begin() as c:
         done = c.execute(update(DIRECTORY).where(DIRECTORY.c.one == 1, DIRECTORY.c.mark == mark).values(
             mark=None))
         if done.rowcount != 1:
-            raise StoreError("the directory no longer holds the mark of this making: another took its place")
+            raise Taken(DIRECTORY_TAKEN)
 
 
 def _customer_form(engine, tenant, marks=()):
@@ -10279,12 +10362,13 @@ def _customer_open(url, tenant, read_only=False, copying=False, bound=None, mark
 def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=None, refused=None):
     """Decision 5: a customer's store made in an empty database, marked (MADE_MARK; a copy's or a split's mark), its
     one tenant row in it where name is given (a copy puts it as it was held). C-10: counted against the bound. P-3:
-    refused, as in _customer_open, closes the engine of a making that failed."""
-    marked = []
+    refused, as in _customer_open, closes the engine of a making that failed. ADR-0028 D-4: on a database server
+    an address that cannot be reached, or whose database is not empty, is named at a making's first run too."""
+    marked, place = [], named(url) if mark == MADE_MARK and kind(url) != "sqlite" else None
     if bound is not None and not bound.acquire(timeout=POOL_WAIT):
         raise Busy(BUSY_SAID)
     try:
-        engine = _engine(url, customer=True)
+        engine = _naming(place, lambda: _engine(url, customer=True))
     except BaseException:
         if bound is not None:
             bound.release()
@@ -10294,8 +10378,9 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
             seen = inspect(engine)   # ADR-0023 O-3: "empty" read as every road reads it (_held) - no table, and no
             if seen.get_table_names() or seen.get_view_names() or (   # view or sequence of another's in the default
                     engine.dialect.name == "postgresql" and seen.get_sequence_names()):   # schema
-                raise StoreError("the database given for the customer's store is not empty (a table, a view or a "
-                                 "sequence of its default schema): nothing was written")
+                raise StoreError("%sthe database given for the customer's store is not empty (a table, a view "
+                                 "or a sequence of its default schema): nothing was written" % (
+                                     "" if place is None else place + ": "))
             form = {"one": 1, "version": VERSION, "copying": mark}
             if mark in MARKED_FIRST:   # ADR-0028 A-4, B-4
                 _marked_first(engine, SCHEMA, form, marked)
@@ -10315,16 +10400,20 @@ def _customer_made(url, tenant, name, suffix, at, mark, copying=False, bound=Non
             bound.release()
     s = CustomerStore(engine, VERSION, tenant, copying=copying, bound=bound)
     s.making = marked[0] if marked and mark == MADE_MARK else None   # ADR-0028 C-6: its own mark, word for word
+    s.made_in = _file_of(engine)
     return s
 
 
-ANOTHER_MAKING = "another making of it took the place of this one: this one's code is no code of it"
+ANOTHER_MAKING = ("another making of it took the place of this one, or finished it: this one's code is no code "
+                  "of it, and none is shown")
+BEGUN_ENDED = ("the making begun before was finished, or taken away, by another run meanwhile: this one made "
+               "nothing, and shows no code")
 
 
 def _unmarked(s):
     """Decision 5: the mark taken off a customer's store, last. ADR-0028 C-6: of one this process made, its
     own mark alone, or none at all (a console's start took it off: it finished it); where another making's is
-    there, refused."""
+    there, or (D-5) its file is another's, refused (Taken)."""
     own = getattr(s, "making", None)
 
     def work():
@@ -10333,8 +10422,8 @@ def _unmarked(s):
             if own:
                 where.append(or_(SCHEMA.c.copying == own, SCHEMA.c.copying.is_(None)))
             if c.execute(update(SCHEMA).where(*where).values(copying=None)).rowcount != 1 and own:
-                raise StoreError(ANOTHER_MAKING)
-    _guard(work)
+                raise Taken(ANOTHER_MAKING)
+    _ended(s._engine, s.made_in, work, ANOTHER_MAKING) if own else _guard(work)
     s._copying = False
 
 
@@ -10473,9 +10562,11 @@ class Stores:
             gone = self._out(tenant, self._open.pop(tenant, None))
         self._close_each(gone)
 
-    def _made_finished(self, row):
+    def _made_finished(self, row, giving=None, where=None):
         """A-7: a customer `being made` at a start, finished where its store is whole (its mark taken off, its row
-        serving). Returns whether it was. I-1: counted from its opening to its keeping; I-3: closed where not kept."""
+        serving). Returns whether it was. I-1: counted from its opening to its keeping; I-3: closed where not
+        kept. ADR-0028 D-5, D-1: giving and where, of an adding run again, as customer_state takes them; Taken
+        where its row was finished, or taken away, by another meanwhile."""
         with self._calling(row["tenant"]):
             try:
                 own = _customer_open(self.where(row), row["tenant"], bound=self._bound, marks=(MADE_MARK,),
@@ -10484,13 +10575,16 @@ class Stores:
                 return False
             try:
                 _unmarked(own)
-                self._directory.customer_state(row["tenant"], SERVING)
+                ended = self._directory.customer_state(row["tenant"], SERVING, giving=giving, where=where)
             except StoreError:
                 self._unkept_closed(row["tenant"], own)   # O-4: through the one counting road
                 return False
             except BaseException:
                 self._unkept_closed(row["tenant"], own)
                 raise
+            if not ended and giving is not None:
+                self._unkept_closed(row["tenant"], own)
+                raise Taken(BEGUN_ENDED)
             self._kept(row["tenant"], own)
             return True
 
@@ -11241,7 +11335,7 @@ class Stores:
         if where is None and made is not None:
             where = made(tenant, suffix)
         if where is None:
-            raise NeedsDatabase(NEEDS_DATABASE)
+            raise _needs_database(suffix)   # ADR-0028 D-4: the suffix sought, named
         return _address_judged(where)
 
     def _customer_add(self, tenant, name, at, suffix, code, ends, first, where, aside=None):
@@ -11253,24 +11347,33 @@ class Stores:
         (True), or taken away so that it is begun again (False). ADR-0028 C-6: one begun less than
         MAKING_SECONDS ago, by its row's time and the server's now (at), or by its store's mark and the
         database's clock, is refused and nothing removed. C-4: where (on a database server) is the address
-        given now; where the row kept another, nothing is read or removed there: the row alone is taken away,
-        and the older place named in aside."""
+        given now; where the row kept another place, nothing is read or removed there: the row alone is taken
+        away, and the older place named in aside. D-1: at the same place too it is connected to by the address
+        given now, whole; that is the one kept where it is finished. D-5: the row is taken away, or finished
+        with this giving's code, only while it is still being made."""
         _young_refused((millis(at) - millis(held["made"])) // 1000)
-        if self.kind != "sqlite" and not _same_address(where, held["store"]):
-            self._directory.customer_gone(held["tenant"])
-            with self._lock:
-                self._unserved.pop(held["tenant"], None)
+        if self.kind == "sqlite":
+            where = None   # its own folder beside the directory: no address is given
+        elif not _same_place(where, held["store"]):
+            self._row_gone(held["tenant"])
             if aside is not None:
                 aside.append(named(held["store"]))
             return False
-        with self._calling(held["tenant"]):
-            self._made_young(held)
-        if code is not None and ends is not None:   # B-4: where it is finished, this giving's code
-            self._directory.code_put(held["tenant"], code, at, ends)   # opens it: the last was never shown
-        if self._made_finished(held):
+        row = held if where is None else dict(held, store=where)
+        with self._calling(row["tenant"]):
+            self._made_young(row)
+        giving = (code, at, ends) if code is not None and ends is not None else None
+        if self._made_finished(row, giving, where):   # B-4: opened by this giving's code alone
             return True
-        self._made_removed(held)
+        self._made_removed(row)
         return False
+
+    def _row_gone(self, tenant):
+        """D-5: the row of a customer being made taken away; Taken where it ended, or was gone, meanwhile."""
+        if self._directory.customer_gone(tenant) != 1:
+            raise Taken(BEGUN_ENDED)
+        with self._lock:
+            self._unserved.pop(tenant, None)
 
     def _made_young(self, row):
         """C-6: BeingMade where the store of a customer being made holds a young mark; one that is not there, or
@@ -11332,8 +11435,9 @@ class Stores:
                 raise
             try:
                 _unmarked(made)
-                if not self._directory.customer_state(tenant, SERVING):   # C-6: its row is there no longer
-                    raise StoreError(ANOTHER_MAKING)
+                # C-6: its row is there no longer; D-5: or another finished it, by a code of its own
+                if not self._directory.customer_state(tenant, SERVING, code=code):
+                    raise Taken(ANOTHER_MAKING)
             except BaseException:
                 self._unkept_closed(tenant, made)   # O-4: through the one counting road
                 raise
@@ -11377,9 +11481,7 @@ class Stores:
                 finally:
                     if self._bound is not None:
                         self._bound.release()
-        self._directory.customer_gone(row["tenant"])
-        with self._lock:
-            self._unserved.pop(row["tenant"], None)
+        self._row_gone(row["tenant"])
 
     def tenant_add(self, tenant, name, at, code=None, suffix=None, where=None):
         """Decision 5, adding a customer: its store made and marked "being made", its tenant row in it; then the

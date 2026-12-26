@@ -89,7 +89,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from raqib2 import collection, winlist, winnet
+from raqib2 import collection, onebound, winlist, winnet
 
 API = "/api/v1/"
 STATE, CREDENTIAL, SERVICE = "state.json", "credential", "service.json"   # SERVICE: the endpoint's service's
@@ -355,13 +355,16 @@ def transport_for(server, ca=None):
     server's name by the system's own store, or by the file ca; no proxy for plain http (a loopback address); no
     redirect is followed. ADR-0012 C-3: one bound of time over the whole of every request (REQUEST_SECONDS unless
     given) - the connecting, the handshake, the answer's first line and headers, its body - and a watchdog that ends
-    the request's connections at the bound whatever the far side does (as the console's output holds its one bound).
+    the request's connections at the bound (as the console's output holds its one bound).
     E-2: what a request holds is its own (its connections, its lock, its bound; this thread's request alone, never
     the transport's); each connection is held from the moment it is made, before any handshake, and one made after
-    the bound has passed is ended at once; each wait - the connecting, the handshake, the first line and headers,
-    each read of the body - is given only what is left of the bound; the ending and the closing hold the request's
-    one lock. ADR-0012 F-2: the address a request went out from is the request's own (held in it, and read after it
-    by the thread that sent it, as send.local), never the transport's."""
+    the bound has passed is ended at once; the ending and the closing hold the request's one lock. ADR-0028 D-2:
+    each wait - the connecting, the handshake, each write of the request, each read of the answer - is given
+    what is left of the bound and no more (raqib2/onebound.py), so that a far side which stays silent is left
+    at the bound whether or not the watchdog's ending wakes the wait. The looking up of the console's name is
+    the system's own, and no wait of it is ended here. ADR-0012 F-2: the address a request went out from is the
+    request's own (held in it, and read after it by the thread that sent it, as send.local), never the
+    transport's."""
     local = threading.local()   # E-2: the request this thread sends - its own
 
     def hold(sock):
@@ -373,20 +376,17 @@ def transport_for(server, ca=None):
             request["held"].append(sock)
             late = request["ended"].is_set() or mono() >= request["deadline"]
         if late:
-            end_socket(sock)
+            onebound.end_socket(sock)
             raise TimeoutError("a connection was made after the request's bound had passed: ended at once")
-        left_given(sock, request)
 
-    def left_given(sock, request):
-        try:
-            sock.settimeout(max(0.001, request["deadline"] - mono()))
-        except OSError:
-            pass
+    def left_of(request):
+        """D-2: what is left of a request's bound, read by its own clock at each wait of its connection."""
+        return lambda: request["deadline"] - mono()
 
     def recording(base):
         class Recording(base):
             """ADR-0007 A-5: the connection's own local address, by its socket's word; C-3, E-2: its socket held by
-            the request's watchdog from the moment it is made, and each of its waits given what is left."""
+            the request's watchdog from the moment it is made; D-2: each of its waits given what is left."""
 
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
@@ -394,12 +394,11 @@ def transport_for(server, ca=None):
 
                 def held(address, timeout=None, *given, **more):
                     request = getattr(local, "request", None)
-                    if request is not None:
-                        left = request["deadline"] - mono()
-                        timeout = max(0.001, min(timeout, left) if isinstance(timeout, (int, float)) else left)
-                    sock = made(address, timeout, *given, **more)
+                    if request is None:
+                        return made(address, timeout, *given, **more)
+                    sock = onebound.connected(address, left_of(request), most=timeout, made=made)
                     hold(sock)
-                    return sock
+                    return onebound.Bounded(sock, left_of(request))
                 self._create_connection = held
 
             def connect(self):
@@ -411,23 +410,22 @@ def transport_for(server, ca=None):
                 request = getattr(local, "request", None)
                 if request is not None:   # F-2: the request's own
                     request["local"] = address
-
-            def getresponse(self):
-                request = getattr(local, "request", None)
-                if request is not None and self.sock is not None:   # E-2: the first line and headers: what is left
-                    left_given(self.sock, request)
-                return super().getresponse()
+                    if not isinstance(self.sock, onebound.Bounded):   # D-2: TLS made over the one held above
+                        self.sock = onebound.Bounded(self.sock, left_of(request))
         return Recording
 
     context = ssl.create_default_context(cafile=ca) if server.startswith("https:") else None
     if context is not None:
         class Held(ssl.SSLSocket):
             """E-2: the request's TLS connection, held by its watchdog before its handshake (the socket it is made
-            from gives its number over to it), and the handshake given what is left of the bound."""
+            from gives its number over to it), and the handshake given what is left of the bound (D-2)."""
 
             def do_handshake(self, *given, **more):
                 hold(self)
-                return super().do_handshake(*given, **more)
+                request, shake = getattr(local, "request", None), super().do_handshake
+                if request is None:
+                    return shake(*given, **more)
+                return onebound.in_turns(self, left_of(request), lambda: shake(*given, **more))
         context.sslsocket_class = Held
 
     class Https(urllib.request.HTTPSHandler):
@@ -460,7 +458,7 @@ def transport_for(server, ca=None):
                 if request_["closed"]:
                     return
                 for sock in list(request_["held"]):
-                    end_socket(sock)
+                    onebound.end_socket(sock)
         watchdog = threading.Timer(seconds, shut)
         watchdog.daemon = True
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
@@ -472,8 +470,7 @@ def transport_for(server, ca=None):
             except urllib.error.HTTPError as exc:
                 got, status = exc, exc.code
             try:
-                data = read_bounded(got, most, request_["deadline"], waits=lambda: [
-                    left_given(sock, request_) for sock in list(request_["held"])])
+                data = read_bounded(got, most, request_["deadline"])
             finally:
                 watchdog.cancel()
                 with request_["lock"]:   # E-2: the closing and the ending hold one lock
@@ -505,27 +502,15 @@ def transport_for(server, ca=None):
     return Sent()
 
 
-def end_socket(sock):
-    """C-3, E-2: a request's own connection ended, both ways, from the watchdog's thread: whatever waits on it ends.
-    By the socket object itself - one closed since has no number, and nothing of another's is touched; it is not
-    closed here (its own request closes it)."""
-    try:
-        sock.shutdown(socket.SHUT_RDWR)
-    except (OSError, ValueError):
-        pass
-
-
-def read_bounded(stream, most, deadline=None, waits=None):
+def read_bounded(stream, most, deadline=None):
     """An answer's bytes, most + 1 at most; with a deadline (mono()'s), read in parts and given up as a TimeoutError
-    once it passes; waits (E-2): called before each part, to give each wait of the socket what is left of it."""
+    once it passes. Each wait of the connection is given what is left by the connection itself (D-2)."""
     if deadline is None:
         return stream.read(most + 1)
     data, read = b"", getattr(stream, "read1", None) or stream.read   # read1: what one wait of the socket gives
     while len(data) <= most:
         if mono() > deadline:
             raise TimeoutError("the answer was not read whole within its bound")
-        if waits is not None:
-            waits()
         part = read(min(65536, most + 1 - len(data)))
         if not part:
             break

@@ -23,8 +23,6 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
-import server_fixtures as fx
-
 CLIENT = "raqib2-console"
 SECRET = "a-made-up-client-secret-0000"
 SUB = "made-up-subject-0001"
@@ -199,7 +197,6 @@ class Provider:
         self.seen.append({"method": method, "path": path.split("?")[0], "body": body,
                           "authorization": handler.headers.get("Authorization")})
         if path.split("?")[0] in self.silent:
-            fx.let_go_at_its_end(handler.connection)   # ADR-0028 C-3: on Windows, once the caller ended it
             self.release.wait(30)
             return
         if path in self.answers:

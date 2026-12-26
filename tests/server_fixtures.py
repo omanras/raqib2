@@ -13,7 +13,6 @@ import os
 import queue
 import re
 import secrets
-import socket
 import threading
 import time
 import types
@@ -402,32 +401,6 @@ def told(said, *given):
 # --- ADR-0023 P-5: a deadline that falls by an event of the test's, never by the machine's load ---------------------
 
 HUNG = 120   # seconds of the real clock after which a wait for an event that never came fails its test, said as that
-
-
-# ADR-0028 C-3, read on GitHub's Windows: a connection this side ends (shutdown, both ways, from the
-# watchdog's thread) wakes the thread that waits on it for bytes on a POSIX system; on Windows, where the far
-# side says nothing and stays, that thread waited on, to the end of its own socket's bound - of real seconds,
-# which a test of its own clock never reaches. There a far side of the tests' own lets go once it sees that
-# end, and by nothing sooner: the call still ends at its bound by the watchdog's act alone. What such a call
-# does on Windows against a far side that stays is the wait's own bound, and is NOT measured.
-ENDING_WAKES = os.name != "nt"
-
-
-def let_go_at_its_end(connection):
-    """C-3: the far side's own thread, on a system where an ending does not wake (ENDING_WAKES): it reads what
-    the call sent until the call's side is ended, says nothing, and then ends its own."""
-    def follow():
-        try:
-            while connection.recv(65536):
-                pass
-        except OSError:   # a TLS connection cut without its last word among them
-            pass
-        try:
-            connection.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-    if not ENDING_WAKES:
-        threading.Thread(target=follow, daemon=True).start()
 
 
 class OwnClock:

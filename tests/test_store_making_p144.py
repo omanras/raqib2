@@ -26,6 +26,8 @@ AT, LATER, ENDS = fx.at(0), fx.at(0, 3), fx.at(0, 59)
 EARLIER = "2026-01-01T00:00:00.000Z"
 INIT = ["server", "init", "--organisation", "Alpha organisation"]
 LEFT_SAID = "is left as it is: that address is not the one given now, and nothing there was read or removed"
+MADE_ALREADY = ("raqib2 server init: the store is made already; nothing is made and no one-time code is "
+                "printed (it was printed once, when the store was made)\n")
 
 
 @pytest.fixture(params=fx.PARAMS, ids=fx.IDS)
@@ -106,10 +108,10 @@ def wrong_addresses(url_):
 def test_a_making_that_failed_at_a_wrong_address_ends_at_the_address_given_now_and_leaves_the_older_as_it_is(
         url, tmp_path, capsys, failing, what):  # noqa: F811
     """The reviewer's MUST 1: the first connection failed, or another's database was named. Run again with the
-    same line it is refused again, naming that place and never as what to empty; with the line corrected it
-    goes there no more, says that it is left as it is, and ends at the address given now, with a code that
-    opens the first run. On SQLite no address is given: what was begun is removed by its mark, and nothing is
-    said as left."""
+    same line it is refused again; each time that place is named (ADR-0028 D-4: at the first run too), and
+    never as what to empty; with the line corrected it goes there no more, says that it is left as it is, and
+    ends at the address given now, with a code that opens the first run. On SQLite no address is given: what
+    was begun is removed by its mark, and nothing is said as left."""
     sqlite, who = store.kind(url) == "sqlite", "Alpha organisation" if what == "init" else "Beta organisation"
     suffix = store.suffix_of(who)
     command = INIT if what == "init" else ["server", "customer-add", "--organisation", who]
@@ -131,8 +133,7 @@ def test_a_making_that_failed_at_a_wrong_address_ends_at_the_address_given_now_a
                 assert cli.main(command + ["--db", url] + stores_file(tmp_path, suffix, wrong[name])) == 2, name
                 err = capsys.readouterr().err
                 assert "refused: " in err and "empty database" not in err and "empty it" not in err, err
-                if _run == 2:
-                    assert store.named(wrong[name]) in err, err
+                assert store.named(wrong[name]) in err, (_run, err)
                 aged(url, stores=False)
         right = stores_file(tmp_path, suffix, right)
     capsys.readouterr()
@@ -149,7 +150,7 @@ def test_a_making_that_failed_at_a_wrong_address_ends_at_the_address_given_now_a
         assert s.tenant_named(who) == tenant and s.not_served() == {}
         assert s.first_run_open(store.digest_of(code), web.now(), tenant=tenant)
         with_line = None if sqlite else (tmp_path / "stores").read_text().split()[1]
-        assert sqlite or store._same_address(fx.store_url(s, tenant), with_line)
+        assert sqlite or fx.store_url(s, tenant) == with_line   # D-1: the address given now, whole
 
 
 @pytest.mark.parametrize("what", ["init", "customer-add"])
@@ -159,7 +160,7 @@ def test_a_store_half_made_at_an_older_address_is_left_with_its_mark(
     finished by a run given another. (Given the same address again, it goes on as built:
     tests/test_store_making_p143.py.)"""
     if store.kind(url) == "sqlite":   # no address is given there
-        assert store._same_address("sqlite:///a.db", "sqlite:///a.db")
+        assert store._same_place("sqlite:///a.db", "sqlite:///a.db")
         return
     who = "Alpha organisation" if what == "init" else "Beta organisation"
     suffix = store.suffix_of(who)
@@ -178,16 +179,25 @@ def test_a_store_half_made_at_an_older_address_is_left_with_its_mark(
     assert "at %s %s" % (store.named(addresses[0]), LEFT_SAID) in capsys.readouterr().out
     assert everything_at(addresses[0]) == before
     with store.open(url) as s:
-        assert store._same_address(fx.store_url(s, s.tenant_named(who)), addresses[1]) and s.not_served() == {}
+        assert fx.store_url(s, s.tenant_named(who)) == addresses[1] and s.not_served() == {}
 
 
-def test_two_addresses_are_one_where_they_are_word_for_word_or_name_one_server_and_one_database():
+def test_two_addresses_name_one_place_by_host_port_and_database_whatever_their_user_and_options():
+    """ADR-0028 D-1 (the opposite was held here): the user and the options are no part of the place, and the
+    place is all that a kept address tells; which address is connected to is held by
+    tests/test_store_making_p145.py."""
     base = "postgresql+psycopg://" + "raqib2@db.example:5432/one"   # made up, built from parts
     for other, same in ((base, True), (base.replace("raqib2@", ""), True), (base.replace("db.", "DB."), True),
+                        (base.replace("raqib2@", "another@"), True), (base + "?sslmode=require", True),
+                        (base.replace("+psycopg", ""), True), (base.replace(":5432", ""), False),
                         (base.replace("one", "two"), False), (base.replace("5432", "5433"), False),
-                        (base.replace("db.example", "other.example"), False),
+                        (base.replace("db.example", "other.example"), False), (base[:-4], False),
+                        (base + "?dbname=two", False), (base + "?hostaddr=192.0.2.7", False),
                         ("postgresql+psycopg:///one?host=db.example", False)):   # not known to be one: another
-        assert store._same_address(base, other) is same is store._same_address(other, base), other
+        assert store._same_place(base, other) is same is store._same_place(other, base), other
+    bare = base.replace(":5432", "")   # no port in either: one place, by the one default
+    assert store._same_place(bare, bare.replace("raqib2@", "another@") + "?sslmode=require")
+    assert not store._same_place(bare, bare.replace("one", "two"))
 
 
 def test_an_address_with_a_password_or_none_at_all_is_refused_before_anything_of_the_one_before_is_touched(
@@ -216,7 +226,10 @@ def test_an_address_with_a_password_or_none_at_all_is_refused_before_anything_of
 @pytest.mark.parametrize("what", ["a making that did not end", "a file of no byte", "nothing", "a whole store"])
 def test_a_link_at_the_directory_s_place_is_refused_and_named_and_what_it_leads_to_is_left(
         tmp_path, capsys, failing, what, unless):  # noqa: F811
-    """The reviewer's MUST 2. Never read through (no engine is made), never removed, never written through."""
+    """The reviewer's MUST 2. Never read through (no engine is made), never removed, never written through.
+    ADR-0028 D-3: with --unless-made it is read first, and where it leads to a store that is whole the run ends
+    well, as before C-5: made already, nothing made; every other link is refused there as without it."""
+    whole = bool(unless) and what == "a whole store"
     there, link = tmp_path / "elsewhere" / "raqib2.db", tmp_path / "raqib2.db"
     there.parent.mkdir()
     if what == "a file of no byte":
@@ -236,14 +249,17 @@ def test_a_link_at_the_directory_s_place_is_refused_and_named_and_what_it_leads_
     try:
         store.create_engine = lambda *a, **k: opened.append(a) or real(*a, **k)
         for _run in (1, 2):
-            assert cli.main(INIT + unless + ["--db", "sqlite:///" + str(link)]) == 2
+            assert cli.main(INIT + unless + ["--db", "sqlite:///" + str(link)]) == (0 if whole else 2)
             got, said = capsys.readouterr(), "refused: the SQLite file %s is a link: it is not read, "
+            if whole:
+                assert got.err == "" and got.out == MADE_ALREADY, got
+                continue
             assert got.out == "" and said % link in got.err, got.err
         with pytest.raises(store.StoreError, match="is a link"):
             store.make("sqlite:///" + str(link))
     finally:
         store.create_engine = real
-    assert opened == [] and seen() == before
+    assert (opened == [] or unless) and seen() == before
 
 
 # --- C-6: a making that may still be running ------------------------------------------------------------------
@@ -268,19 +284,26 @@ def test_a_mark_holds_when_it_was_begun_by_the_database_s_clock_and_an_end_leave
 
 
 @pytest.mark.parametrize("age, refused", [(0, True), (119, True), (120, False), (5000, False), (-119, True),
+                                          (-1, True),
                                           (-120, False), (None, False)])
 def test_a_mark_younger_than_two_minutes_is_refused_with_when_to_run_again(age, refused):
-    """A clock set back by less among them; a mark that holds no time, an older number's, is taken as left."""
+    """A clock set back by less among them: its time is said as ahead, and the wait is the true one (D-4: a run
+    after it is not refused again); a mark that holds no time, an older number's, is taken as left."""
     assert store.MAKING_SECONDS == 120
     if not refused:
         assert store._young_refused(age) is None
         return
     with pytest.raises(store.BeingMade) as got:
         store._young_refused(age)
-    begun = max(age, 0)
-    said = "begun %d seconds ago and may still be running: nothing was removed or made; run this again in %d s"
-    assert got.value.seconds == 120 - begun
-    assert said % (begun, 120 - begun) in str(got.value).replace("begun there ", "begun ")
+    wait = 120 - age
+    how = "was begun there %d seconds ago" % age if age >= 0 else (
+        "there holds a time %d seconds ahead of the clock it is read by" % -age)
+    assert got.value.seconds == wait and str(got.value) == (
+        "a making %s and may still be running: nothing was removed or made; run this again in %d seconds, when "
+        "it is taken as left" % (how, wait))
+    assert store._young_refused(age + wait) is None   # when it says so, and not a second sooner
+    with pytest.raises(store.BeingMade):
+        store._young_refused(age + wait - 1)
 
 
 @pytest.mark.parametrize("holds", ["CREATE TABLE raqib2_operators", "CREATE TABLE raqib2_events",

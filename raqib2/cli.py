@@ -565,10 +565,11 @@ def origin_of(text):
 
 
 def _left_said(command, left):
-    """ADR-0028 C-4: what was begun before at an address other than the one given now, said as left as it is."""
+    """ADR-0028 C-4: what was begun before at an address other than the one given now, said as left as it is.
+    D-4: nothing is said here of what this run makes: it may be refused yet."""
     for place in left:
         print("raqib2 %s: what was begun before at %s is left as it is: that address is not the one given now, "
-              "and nothing there was read or removed. It is made at the address given now" % (command, place))
+              "and nothing there was read or removed" % (command, place))
 
 
 def server_init(args):
@@ -579,12 +580,7 @@ def server_init(args):
     args.db = db_of(args, "server init")
     if args.db is None:
         return 2
-    try:   # ADR-0028 C-5: a link at the directory's place is refused before anything is read through it
-        store.link_refused(args.db)
-    except store.StoreError as exc:
-        print("raqib2 server init: refused: %s; nothing was made" % exc, file=sys.stderr)
-        return 2
-    if args.unless_made:
+    if args.unless_made:   # ADR-0028 D-3: a store that is whole is read, through a link too: nothing is made
         try:
             store.open_source(args.db).close()
         except store.Unsplit:   # ADR-0023 decision 9: a store held before the split is a store that is made
@@ -607,6 +603,11 @@ def server_init(args):
                 print("raqib2 server init: --zone and --week-start are taken only when the store is made: the "
                       "organisation's own time is changed on the console's Settings page")
             return 0
+    try:   # ADR-0028 C-5: from here on a store is made: a link at the directory's place is refused
+        store.link_refused(args.db)
+    except store.StoreError as exc:
+        print("raqib2 server init: refused: %s; nothing was made" % exc, file=sys.stderr)
+        return 2
     zone = args.zone if args.zone is not None else store.ZONE_UTC   # ADR-0018 decision 11: judged before anything
     week = WEEKDAYS.index(args.week_start) if args.week_start is not None else store.WEEK_MONDAY   # is made
     try:
@@ -619,9 +620,10 @@ def server_init(args):
     if places is None:
         return 2
     left = []   # ADR-0028 C-4: the older addresses at which what was begun is left as it is
+    sought = args.suffix or store.suffix_of(args.organisation)
     try:   # B-4: marked as being made until all of it is, below; what a run before left is removed
         s = store.make(args.db, made=_made_by(places) if places else None, whole=False,
-                       address=places.get(args.suffix or store.suffix_of(args.organisation)), left=left)
+                       address=places.get(sought), left=left, suffix=sought)
         _left_said("server init", left)
     except store.StoreError as exc:
         _left_said("server init", left)
@@ -643,6 +645,9 @@ def server_init(args):
                 s.provider_time_set(zone, week, web.now(), words.SERVER_COMMAND, words.record_server_command(
                     words.record_provider_time({"zone": store.ZONE_UTC, "week": store.WEEK_MONDAY}, zone, week)))
         store.made_whole(s)
+    except store.Taken as exc:   # ADR-0028 D-5: what is there now is another run's, and not this one's
+        print("raqib2 server init: refused: %s" % exc, file=sys.stderr)
+        return 2
     except store.StoreError as exc:
         print("raqib2 server init: refused: %s (nothing of it can be used, and its mark says so: run again in "
               "%d seconds or later, this command begins again; what it made is removed then - on a database "

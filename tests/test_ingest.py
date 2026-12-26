@@ -681,10 +681,17 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     # ours: nothing of the engine or of the server
     ours = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
             and (n.module or "").startswith("raqib")]
-    assert ours == [("raqib2", ["collection", "winlist", "winnet"])]   # Windows' adapters (ADR-0010 dec. 7);
-    #                                                                     ADR-0021: the collection's own, of stdlib
+    # Windows' adapters (ADR-0010 dec. 7); ADR-0021: the collection's own, of stdlib; ADR-0028 D-2: the one
+    # bound of a call's connection, of io and socket alone, which reads no clock
+    assert ours == [("raqib2", ["collection", "onebound", "winlist", "winnet"])]
+    with open(os.path.join(ROOT, "raqib2", "onebound.py"), encoding="ascii") as handle:
+        bound = ast.parse(handle.read())
+    assert [[a.name for a in n.names] for n in ast.walk(bound) if isinstance(n, ast.Import)] == [
+        ["io"], ["socket"]]
+    assert not [n for n in ast.walk(bound) if isinstance(n, ast.Attribute) and n.attr in (
+        "now", "time", "monotonic", "sleep", "perf_counter")]
     others = []
-    for name in ("winlist.py", "winnet.py"):
+    for name in ("winlist.py", "winnet.py", "onebound.py"):
         with open(os.path.join(ROOT, "raqib2", name), encoding="ascii") as handle:
             others.append(ast.parse(handle.read()))
         assert not [n for n in ast.walk(others[-1]) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith(

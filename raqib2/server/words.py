@@ -765,6 +765,9 @@ CUSTOMER_AT_ITS_PLACE = ("Refused: at the place of this customer's store lies so
                          "added. raqib2 server customer-add, run at the machine under the same name, names it.")
 CUSTOMER_BEING_MADE = ("Refused: an adding of a customer of that name was begun less than two minutes ago and "
                        "may still be running. Nothing was changed: ask again in two minutes.")
+CUSTOMER_BEING_MADE_AHEAD = ("Refused: an adding of a customer of that name holds a time ahead of the clock "
+                             "now (a clock was set back), and may still be running. Nothing was changed: ask "
+                             "again in four minutes.")
 CUSTOMER_AT_THE_MACHINE = ("On a database server each customer's database is made beforehand at the machine and the "
                            "customer added there: raqib2 server customer-add --stores-file FILE (ADR-0023, ruled B). "
                            "Nothing was made.")

@@ -3739,8 +3739,9 @@ class Console:
                         message = words.CUSTOMER_AT_THE_MACHINE
                     except store.AtItsPlace:   # ADR-0028 C-7: what was refused, never "held already"
                         message = words.CUSTOMER_AT_ITS_PLACE
-                    except store.BeingMade:   # C-6
-                        message = words.CUSTOMER_BEING_MADE
+                    except store.BeingMade as exc:   # C-6; D-4: the true wait
+                        message = (words.CUSTOMER_BEING_MADE if exc.seconds <= store.MAKING_SECONDS else
+                                   words.CUSTOMER_BEING_MADE_AHEAD)
                     except store.StoreError as exc:
                         message = not_known(exc, words.CUSTOMER_HELD)
                     else:

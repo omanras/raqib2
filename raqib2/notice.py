@@ -1194,6 +1194,7 @@ def ask_socket(request, folder=RUN_DIR, root=0, seconds=CALLER_SECONDS):
         if uid != root:
             raise NotBelieved("the listening end is not the system's own account (it is another's)")
         try:
+            conn.settimeout(max(0.01, end - time.monotonic()))   # ADR-0028 D-7: what is left
             conn.sendall(request)
             data = b""
             while not data.endswith(b"\n") and len(data) <= ANSWER_MOST:

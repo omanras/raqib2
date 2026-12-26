@@ -37,6 +37,7 @@ import threading
 import time
 
 from raqib import event
+from raqib2 import onebound
 from raqib2.server import forms, store, words
 
 SCHEME = "https://"   # decision 6: https alone
@@ -438,11 +439,12 @@ class TooLarge(ValueError):
 
 
 def https_post(host, port, context, path, body, headers, address=None, deadline=None):
-    """The one way out (A-2, A-4): one POST over TLS to the address judged (address), TLS checking the NAME (host:
-    the server's name and the Host header), within one deadline for the whole call - each operation's timeout the
-    time left, and a watchdog that shuts the socket at the deadline whatever the far side does. The answer is read
-    to ANSWER_MOST bytes. A redirect is an answer like any other: never followed. Returns (status, its bytes).
-    ADR-0022 decision 7: https_call, with POST and ANSWER_MOST."""
+    """The one way out (A-2, A-4): one POST over TLS to the address judged (address), TLS checking the NAME
+    (host: the server's name and the Host header), within one deadline for the whole call - each wait (the
+    connecting, the handshake, each write, each read) given what is left of it and no more (ADR-0028 D-7:
+    raqib2/onebound.py), and a watchdog that shuts the socket at the deadline: the bound holds whether or not
+    that wakes a wait. The answer is read to ANSWER_MOST bytes. A redirect is an answer like any other: never
+    followed. Returns (status, its bytes). ADR-0022 decision 7: https_call, with POST and ANSWER_MOST."""
     return https_call(host, port, context, path, body, headers, address=address, deadline=deadline)
 
 
@@ -454,42 +456,35 @@ def https_call(host, port, context, path, body, headers, address=None, deadline=
     if method not in ("GET", "POST"):
         raise ValueError("a method of the road: GET or POST")
     deadline = deadline if deadline is not None else time.monotonic() + CALL_SECONDS
-    left = lambda: max(deadline - time.monotonic(), 0.001)
+    left = lambda: deadline - time.monotonic()
     held, ended = {}, threading.Event()
 
     def shut():
         ended.set()
-        for sock in held.values():
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        for sock in list(held.values()):
+            onebound.end_socket(sock)
 
-    watchdog = threading.Timer(left(), shut)
+    watchdog = threading.Timer(max(left(), 0), shut)
     watchdog.daemon = True
     watchdog.start()
     connection = None
     try:
-        raw = socket.create_connection((address or host, port), timeout=left())
+        raw = onebound.connected((address or host, port), left)
         held["raw"] = raw
-        raw.settimeout(left())
         tls = context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False)
         held["tls"] = tls   # C-5: within the watchdog's reach before the handshake begins
-        tls.settimeout(left())
-        tls.do_handshake()
-        connection = http.client.HTTPSConnection(host, port, context=context, timeout=left())
-        connection.sock = tls
-        tls.settimeout(left())
+        onebound.in_turns(tls, left, tls.do_handshake)
+        connection = http.client.HTTPSConnection(host, port, context=context)
+        connection.sock = onebound.Bounded(tls, left)   # D-7: each write, each read of the answer
         connection.request(method, path, body=body, headers=headers)
-        tls.settimeout(left())
-        response = http.client.HTTPResponse(tls, method=method)   # read on the socket held here, closed here alone
+        # read on the socket held here, closed here alone
+        response = http.client.HTTPResponse(connection.sock, method=method)
         response.begin()
         data = b""
         bound = most + 1 if whole else most   # whole: one byte past the bound read, to know it was passed
         while len(data) < bound:
             if time.monotonic() > deadline:
                 raise TimeoutError("the answer took longer than its bound")
-            tls.settimeout(left())
             chunk = response.read(min(1024, bound - len(data)))
             if not chunk:
                 break
