@@ -22,6 +22,8 @@ TITLES = {"overview": "Overview", "fleet": "Endpoints", "findings": "Alerts", "r
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server time"   # ADR-0029 A-4
+TEXT_UNWRITTEN = ("Some text on this page held characters that could not be shown: each stands here as "
+                  "\ufffd. What the console keeps is as it came.")   # ADR-0029 E-1
 ABOUT_PAGE = "About this page"   # A-6: the closed part at each page's foot
 # ADR-0025: a time shown in the organisation's own time
 TIME_AS_KEPT = "as kept: not read as a time"
@@ -77,6 +79,8 @@ LOG_STRIP_ALERTS_UNREAD = ("the newest alerts, counted at the head of a page, co
 
 
 def strip_said(state, count):
+    if state == "break":   # E-4
+        return "%d record%s broken" % (count, "" if count == 1 else "s")
     return "%d endpoint%s %s" % (count, "" if count == 1 else "s", PLAIN[state].lower())
 
 
@@ -4329,8 +4333,9 @@ OVERVIEW_INTRO = ("What needs a person now, first; then how many endpoints are h
                   "Alerts read it; a part that could not be read says so in its own place, and is never "
                   "shown as nought.")
 OVERVIEW_ALARMS = ("An alarm is a finding, or a hole in what an endpoint captures. The console keeps no word "
-                   "of an alarm having been dealt with: it stands on this page while it is among the newest "
-                   "alerts, and after that among the older ones of the Alerts page.")
+                   "of an alarm having been dealt with: it stands in a row of this page for the day after it "
+                   "was received, then in the count beneath the rows while it is among the newest alerts, and "
+                   "after that among the older ones of the Alerts page.")
 LOG_OVERVIEW_UNREAD = ("a part of the Overview could not be read (%s; a failure of the kind %s): the page "
                        "says so; this is said once for each part and kind while the console runs (ADR-0029 "
                        "D-2)")
@@ -4372,6 +4377,16 @@ STARTED_MACHINE = ("A first machine is added", "Add a first machine, to see what
 STARTED_OUTPUT = ("Alerts are sent on: an output is set", "Send alerts on, to your SIEM or your XDR",
                   "Set an output")
 STARTED_OUTPUT_OFF = "An output is set, and it is turned off: nothing is sent on now"
+# E-7: said instead of a link, where the server was given no key
+STARTED_OUTPUT_NO_KEY = ("An output cannot be set on this installation: the console was started without the "
+                         "server's key. Whoever runs the server can give it (raqib2 server run --factor-key "
+                         "FILE).")
+STARTED_OUTPUT_KEYLESS = ("An output is set, but its token cannot be opened: the console was started without "
+                          "the server's key. Whoever runs the server can give it (raqib2 server run "
+                          "--factor-key FILE).")
+STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
+                         "without the server's key. Whoever runs the server can give it (raqib2 server run "
+                         "--factor-key FILE).")
 STARTED_FACTOR = ("Your second factor is on", "Protect your own sign-in", "Turn on a second factor")
 STARTED_MACHINE_UNREAD = "Whether a machine is added could not be read."
 STARTED_OUTPUT_UNREAD = "Whether an output is set could not be read."
@@ -4389,7 +4404,8 @@ def overview_bounds(most):
     """D-2, D-3: what the page's counts are counted over."""
     return ("The newest alerts are the first page of Alerts: at most %d of the endpoints' and %d of the "
             "server's own. How many endpoints are reporting, silent or broken is counted over all of them; "
-            "what is said of their policies and of what they cannot see is read from the first %d by name."
+            "the rows of silent and broken ones, and what is said of their policies and of what they cannot "
+            "see, are read from the first %d by name."
             % (most, most, most))
 
 
@@ -4429,16 +4445,50 @@ def attention_broken_sub(count):
     return "%s in its record: lines of it may be missing" % many(count, "break")
 
 
-def attention_kinds(alarms, silent, broken, holes):
-    """The kinds of what needs attention, each with its count, those there are."""
-    return ", ".join(said for count, said in (
-        (alarms, many(alarms, "alarm")), (silent, many(silent, "silent endpoint")),
-        (broken, many(broken, "broken record")),
-        (holes, many(holes, "hole in capture", "holes in capture"))) if count)
+# E-3: beneath the rows, how many more of each kind there are - shown: how many of it stand in a row
+def _more(count, shown, one, more=None):
+    if shown:
+        return many(count, "more " + one, "more " + (more or one + "s"))
+    return many(count, one, more) + " not shown here"
 
 
-def attention_more(count, kinds, shown):
-    return "%d %s: %s." % (count, "more" if shown else "not shown here", kinds)
+def attention_alarms(count, shown):
+    return _more(count, shown, "alarm of the last day", "alarms of the last day")
+
+
+def attention_silents(count, shown):
+    return _more(count, shown, "silent endpoint")
+
+
+def attention_brokens(count, shown):
+    return _more(count, shown, "broken record")
+
+
+def attention_holes(count, shown):
+    return _more(count, shown, "hole in capture of the last day", "holes in capture of the last day")
+
+
+def attention_day_old(count):
+    return "%s older than a day among the newest alerts" % many(count, "alarm")
+
+
+def attention_past(count, most):
+    return "%s past the newest %d alerts" % (many(count, "alarm"), most)
+
+
+ATTENTION_PAST_UNREAD = "How many alarms stand past the newest alerts could not be read."
+
+
+def attention_first(most):
+    """E-5: beside the counts, which are of all."""
+    return ("The rows of silent and broken endpoints are of the first %d by name; the counts are of all the "
+            "endpoints." % most)
+
+
+def attention_beyond(silent, total):
+    """E-5: no row, and yet not nothing: what stands beyond them is said beneath."""
+    return ("Nothing received in the last day needs attention; what stands beyond it is counted beneath. "
+            "Endpoints it is not hearing: %d of %d." % (silent, total))
 
 
 def attention_older(most):

@@ -12,6 +12,9 @@
 <main class="door-box">
 <div class="product">{{ w.PRODUCT }}</div>
 <h1>{{ title }}</h1>
+<!--unwritten-->
+<p class="notice unseen" role="note"><span class="mark unseen" aria-hidden="true"></span> {{ w.TEXT_UNWRITTEN }}</p>
+<!--/unwritten-->
 {% if message %}
 <p class="notice {{ tone }}" role="status">{{ message }}</p>
 {% endif %}

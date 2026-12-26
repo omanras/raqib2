@@ -1,18 +1,20 @@
-"""ADR-0029 Amendment D (P15.2): the Overview, the page a sign-in into a customer lands on. Where it is and who
-reads it (D-1); each part with something to show, with nothing, and where its read fails (D-2 to D-7, rule
-4); the strip's alarms, read once for a page (D-8); the place marked on a page that is no place (B-5); two
-columns and one (D-9); and that a second customer's counts and rows are on no page of the first (D-10, rule
-11). On SQLite and on each database that RAQIB2_TEST_DATABASES names where a store is read by more than one
-tenant. How the page looks is judged by no test: none reads a picture."""
+"""ADR-0029 Amendments D and E (P15.2, P15.2b): the Overview, the page a sign-in into a customer lands on. Where
+it is and who reads it (D-1); each part with something to show, with nothing, and where its read fails (D-2
+to D-7, rule 4); the strip's alarms, read once for a page (D-8); the place marked on a page that is no place
+(B-5); two columns and one (D-9); and that a second customer's counts and rows are on no page of the first
+(D-10, rule 11). On SQLite and on each database that RAQIB2_TEST_DATABASES names where a store is read by
+more than one tenant. How the page looks is judged by no test: none reads a picture."""
 
 import html
 import logging
+import os
 import re
 
 import pytest
 
 import server_fixtures as fx
 import test_output
+import test_identity
 from raqib2.server import store, web, words
 from test_console_frame import HEADING, TAG, about, between, body, counts, css, heard, side, strip
 from test_server_provider import provider_installation, turn_on
@@ -22,6 +24,8 @@ from test_server_web import (PASSWORD, add_account, alpha, client, clock, escape
 ROW = re.compile(r'<li class="need" title="([^"]*)">(.*?)</li>', re.S)
 PARTS = {"needs": words.ATTENTION, "unseen": words.UNSEEN, "glance": words.GLANCE, "latest": words.LATEST,
          "started": words.STARTED}
+DAY = 24 * 3600
+IDENTITY = test_identity.said()
 READS = ("alarms", "events", "findings", "endpoints", "policy_states", "places_overview", "output", "passed")
 
 
@@ -79,7 +83,7 @@ def failing(monkeypatch, name):
 
 # --- D-1: where it is, who lands on it and who reads it ---
 
-def test_a_sign_in_into_a_customer_lands_on_the_overview_and_every_other_address_is_as_it_was(
+def test_a_sign_in_the_bare_address_and_an_operator_s_entering_lead_to_the_overview(
         url, clock, capsys):
     p = provider_installation(url, clock, capsys)
     s, op = p["store"], p["op"]
@@ -98,11 +102,11 @@ def test_a_sign_in_into_a_customer_lands_on_the_overview_and_every_other_address
             assert len(s.record(tenant)) == length   # recorded as reading those two is: not yet, and it says so
             assert escaped(words.READ_NOT_RECORDED) in about(page.text)
             assert c.post("/overview", data={}).status_code == 405
-            assert c.get("/").headers["location"] == "/fleet"   # no other address leads elsewhere than it did
+            assert c.get("/").headers["location"] == "/overview"   # E-2
         assert op.get("/overview").headers["location"] == "/provider"   # an operator entered nowhere
         entered = op.post("/provider", data={"form": form_of(op.get("/provider")), "act": "enter",
                                              "role": "auditor", "tenant": tenant, "reason": "a ticket"})
-        assert entered.headers["location"] == "/fleet"   # nor does an operator's entering, which is no sign-in
+        assert entered.headers["location"] == "/overview"   # E-2
         assert op.get("/overview").status_code == 200
     finally:
         s.close()
@@ -139,7 +143,7 @@ def test_what_needs_attention_is_said_the_most_pressing_first_each_with_its_mark
     assert [(word, mark, exact) for word, mark, exact, *_ in rows] == [
         ("High", "alarm", "ALARM"), ("High", "alarm", "ALARM"), ("Alarm", "alarm", "ALARM"),
         ("Medium", "alarm", "ALARM"), ("Low", "alarm", "ALARM"), ("Silent", "unseen", "SILENT"),
-        ("Record broken", "unseen", "BREAK"), ("Hole in capture", "unseen", "ALARM")]
+        ("Record broken", "unseen", "BREAK"), ("Hole in capture", "alarm", "ALARM")]   # E-4
     sentences = [row[3] for row in rows]
     assert sentences[0] == "a later high thing b-laptop.example, 2 h 1 min ago path=/srv/made-up"
     assert sentences[1].startswith("a first high thing a-server.example, 2 h 1 min ago")   # the older one after
@@ -161,10 +165,17 @@ def test_what_needs_attention_is_said_the_most_pressing_first_each_with_its_mark
     assert rows[5][4] == "/endpoint?name=c-desktop.example" and rows[6][4] == "/endpoint?name=b-laptop.example"
     assert '<a href="/endpoint?name=c-desktop.example">c-desktop.example</a>' in part(text, "needs")
     assert '<a href="/findings">%s</a>' % words.ALL_ALERTS in part(text, "needs")
-    assert "not shown" not in part(text, "needs") and " more:" not in part(text, "needs")   # eight, and no more
+    assert beneath(text) == [] and "not shown" not in part(text, "needs")   # eight, and no more
 
 
-def test_past_eight_rows_the_page_says_how_many_more_there_are_and_of_what_kind(alpha):
+def beneath(text):
+    """E-3: the lines beneath the rows: (their words, where they lead)."""
+    found = re.findall(r'<ul class="beneath-rows">(.*?)</ul>', part(text, "needs"), re.S)
+    return [(html.unescape(words_), to) for to, words_ in re.findall(
+        r'<li><a href="([^"]*)">([^<]*)</a></li>', found[0])] if found else []
+
+
+def test_past_the_rows_the_page_says_how_many_more_there_are_of_each_kind_each_a_link(alpha):
     s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
     lines_of(s, tenant, alpha["tmp"], "a-server.example", at(), [
         finding(at(), "thing %d" % n, "medium") for n in range(9)] + [("hole", at(), "a notifier")] * 2)
@@ -173,12 +184,75 @@ def test_past_eight_rows_the_page_says_how_many_more_there_are_and_of_what_kind(
     at.t += 61
     text = alpha["client"].get("/overview").text
     rows = needs(text)
-    assert len(rows) == web.NEEDS_MOST == 8 and [r[3].split(" a-")[0] for r in rows] == [
-        "thing %d" % n for n in range(8, 0, -1)]
-    more = "5 more: 1 alarm, 1 silent endpoint, 1 broken record, 2 holes in capture."
-    assert more in said(part(text, "needs"))
-    assert '<a href="/fleet">%s</a>' % words.ALL_ENDPOINTS in part(text, "needs")   # an endpoint is among them
-    assert words.attention_older(web.PAGE) not in text
+    assert len(rows) == web.NEEDS_MOST == 8 and [r[3].split(" a-")[0] for r in rows[:5]] == [
+        "thing %d" % n for n in range(8, 3, -1)]   # E-3: five alarms at most, though nine stand
+    assert [r[0] for r in rows[5:]] == ["Silent", "Record broken", "Hole in capture"]
+    assert beneath(text) == [("4 more alarms of the last day", "/findings"),
+                             ("1 more hole in capture of the last day", "/findings")]
+    assert words.attention_older(web.PAGE) not in text and words.attention_first(web.PAGE) not in text
+
+
+def test_beside_five_alarms_three_endpoints_not_heard_stand_in_rows_and_with_fewer_alarms_more(alpha):
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    lines_of(s, tenant, alpha["tmp"], "a-server.example", at(), [
+        finding(at(), "thing %d" % n) for n in range(4)] + [("hole", at(), "a notifier")])
+    for n in range(7):
+        heard(s, tenant, "b-%d.example" % n, at(), beat=20)
+    at.t += 61
+    text = alpha["client"].get("/overview").text
+    assert [r[0] for r in needs(text)] == ["High"] * 4 + ["Silent"] * 4
+    assert beneath(text) == [("3 more silent endpoints", "/fleet"),
+                             ("1 hole in capture of the last day not shown here", "/findings")]
+    lines_of(s, tenant, alpha["tmp"], "c-server.example", at(), [
+        finding(at(), "a fifth"), finding(at(), "a sixth")])
+    text = alpha["client"].get("/overview").text
+    assert [r[0] for r in needs(text)] == ["High"] * 5 + ["Silent"] * 3
+    assert beneath(text)[:2] == [("1 more alarm of the last day", "/findings"),
+                                 ("4 more silent endpoints", "/fleet")]
+
+
+def signed(alpha):
+    """The administrator signed in anew: the test's clock went past the session before."""
+    c = client(alpha["app"])
+    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    return c
+
+
+def test_an_alarm_leaves_the_rows_a_day_after_its_receipt_and_is_counted_beneath_them(alpha):
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    lines_of(s, tenant, alpha["tmp"], "a-server.example", at(), [
+        finding(at(), "a high thing"), ("hole", at(), "a notifier")])
+    s.console_finding(tenant, "a detail of a start", at())
+    at.t += DAY
+    heard(s, tenant, "a-server.example", at(), beat=3600)
+    text = signed(alpha).get("/overview").text
+    assert [r[0] for r in needs(text)] == ["High", "Alarm", "Hole in capture"] and beneath(text) == []
+    at.t += 1   # by the server's clock: a day and a second after
+    lines_of(s, tenant, alpha["tmp"], "b-server.example", at(), [finding(at(), "a low thing", "low")])
+    text = signed(alpha).get("/overview").text
+    assert [r[0] for r in needs(text)] == ["Low"]   # an old high one no longer stands above it
+    assert beneath(text) == [("3 alarms older than a day among the newest alerts", "/findings")]
+    assert strip(text) == counts(0, 2, alarms=4)   # the strip's number is the rows' and the lines' together
+    assert escaped(words.OVERVIEW_ALARMS) in about(text) and "no word of an alarm" in words.OVERVIEW_ALARMS
+
+
+def test_nothing_needs_attention_is_said_only_where_the_counts_say_there_is_no_alarm(alpha, monkeypatch):
+    """E-5, SHOULD 2: the newest page of the server's own holds no alarm, and an older one stands past it."""
+    monkeypatch.setattr(web, "PAGE", 2)
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    heard(s, tenant, "a-server.example", at(), beat=3600)
+    s.console_finding(tenant, "a detail of a start", at())
+    for n in range(2):
+        s.group_add(tenant, "%032x" % (n + 1), "group %d" % n, at(), ("alpha-admin", "a group made"))
+    text = alpha["client"].get("/overview").text
+    assert needs(text) == [] and beneath(text) == [("1 alarm past the newest 2 alerts", "/findings")]
+    assert "Nothing the console received" not in text and escaped(words.attention_beyond(0, 1)) in part(
+        text, "needs")
+    assert strip(text) == counts(0, 1)   # among the newest: none
+    failing(monkeypatch, "alarms_count")   # rule 4: a count not read is said, and nothing is said to be well
+    text = alpha["client"].get("/overview").text
+    assert words.ATTENTION_PAST_UNREAD in part(text, "needs") and beneath(text) == []
+    assert "Nothing the console received" not in text and "Nothing received" not in text
 
 
 def test_alerts_past_the_first_page_are_said_not_to_be_counted_and_so_are_endpoints(alpha, monkeypatch):
@@ -191,8 +265,10 @@ def test_alerts_past_the_first_page_are_said_not_to_be_counted_and_so_are_endpoi
     at.t += 61
     text = alpha["client"].get("/overview").text
     assert [r[0] for r in needs(text)] == ["High", "High", "Silent"]
-    assert "3 more: 3 silent endpoints." in said(part(text, "needs"))   # counted over every endpoint
+    assert beneath(text) == [("3 more silent endpoints", "/fleet"),   # counted over every endpoint
+                             ("1 alarm past the newest 2 alerts", "/findings")]
     assert words.attention_older(2) in part(text, "needs")
+    assert words.attention_first(2) in part(text, "needs")   # E-5: the rows are of the first by name
     assert strip(text) == counts(4, 1, alarms=2)
     for name in ("glance", "unseen"):
         assert words.overview_first(2) in part(text, name)
@@ -297,8 +373,11 @@ def test_the_five_newest_alerts_of_both_lists_stand_by_the_server_s_clock_and_no
                     "Low thing 4 a-server.example, 1 min 3 s ago path=/srv/made-up",
                     "Low thing 3 a-server.example, 1 min 3 s ago path=/srv/made-up"]
     assert '<a href="/findings">' in latest
-    assert web.server_row({"kind": "policy", "alarm": 0, "endpoint": None, "at": at(), "seq": 9, "heard": None,
-                           "beat": None, "detail": "x"}, at.t)["word"] == words.NOTE   # no state that it is not
+    s.group_add(tenant, "ab" * 16, "lab", at(), ("alpha-admin", "a group made"))   # a note: E-4, no mark
+    latest = part(c.get("/overview").text, "latest")
+    (note,) = [row for row in re.findall(r'<li title="[^"]+">(.*?)</li>', latest, re.S) if words.NOTE in row]
+    assert 'class="mark' not in note and said(note).startswith("Note A group, a policy")
+    assert latest.count('class="mark') == 4
 
 
 # --- D-6: what the console cannot see ---
@@ -324,6 +403,8 @@ def test_what_the_endpoints_cannot_see_is_gathered_by_its_kind_with_how_many_hol
     assert ("4 endpoints have not said whether protected places are watched", "/fleet") in rows
     assert ("4 endpoints have not said their machine's host name or system", "/fleet") in rows
     assert ("2 endpoints reach the console from an address that is not known", "/fleet") in rows
+    shown = part(alpha["client"].get("/overview").text, "unseen")   # E-4: a hole wears the alarm's mark here
+    assert shown.count('class="mark unseen"') == 6 and shown.count('class="mark alarm"') == 1
     (hole,) = [to for row, to in rows if row == "1 hole in capture among the newest alerts, on 1 endpoint"]
     assert "a notifier" in alpha["client"].get(hole).text and len(rows) == 7
     assert words.UNSEEN_NONE not in alpha["client"].get("/overview").text
@@ -344,10 +425,14 @@ def test_where_no_endpoint_names_a_thing_one_line_says_so_and_a_kind_there_is_no
     assert [r["said"] for r in apart["rows"]] == [words.unseen_apart(1)]
 
 
-def test_the_page_says_that_no_endpoint_reported_a_thing_it_cannot_see(alpha, monkeypatch):
-    heard(alpha["store"], alpha["tenant"], "a-server.example", alpha["clock"]())
-    monkeypatch.setattr(web, "unseen_kinds", lambda *given: {"rows": [], "left": 0})
+def test_the_page_says_that_no_endpoint_reported_a_thing_it_cannot_see(alpha):
+    """E-8: a store that holds one endpoint, which said its machine, its address and its places, and names
+    nothing it cannot see."""
+    alpha["store"].endpoint_heard(
+        alpha["tenant"], "a-server.example", fx.ENGINE_VERSION, "none", [], alpha["clock"](), beat=3600,
+        identity=IDENTITY, local="192.0.2.7", places={"places": [], "more": 0, "other": 0})
     text = part(alpha["client"].get("/overview").text, "unseen")
+    assert "<li" not in text
     assert words.UNSEEN_NONE in text and words.UNSEEN_NO_ENDPOINT not in text
 
 
@@ -387,6 +472,37 @@ def test_getting_started_shows_each_step_to_whoever_may_do_it_until_all_are_done
         assert steps(shown) is None and words.STARTED not in shown
         turn_on(reader, clock)
         assert steps(reader.get("/overview").text) is None   # its own one step is done
+    finally:
+        s.close()
+
+
+def test_without_the_server_s_key_the_steps_that_need_it_are_no_links_and_say_who_can_change_it(url, clock):
+    """E-7."""
+    s, tenant, application, c = test_output.console(url)
+    try:
+        assert test_output.set_output(c, clock).status_code == 200   # set while the key was given
+        output_ = s.output(tenant)
+        assert output_["enabled"] == 1
+        for role in ("administrator", "analyst"):
+            keyless = client(web.app(s, factor_key=None))
+            if role == "analyst":
+                add_account(s, tenant, "alpha-analyst", role)
+            assert sign_in(keyless, "Alpha organisation", {"administrator": "alpha-admin"}.get(
+                role, "alpha-analyst")).status_code == 303
+            shown = steps(keyless.get("/overview").text)
+            assert shown[-1] == ("not-here", words.STARTED_FACTOR_NO_KEY, []), role
+            assert [step[0] for step in shown] == {"administrator": ["to-do", "done", "not-here"]}.get(
+                role, ["not-here"])
+            if role == "administrator":   # never said as sent on: its token cannot be opened
+                assert shown[1] == ("done", words.STARTED_OUTPUT_KEYLESS, [])
+        fx.tamper(url, lambda st: st.delete(st.OUTPUTS).where(st.OUTPUTS.c.tenant == tenant))
+        keyless = client(web.app(s, factor_key=None))
+        assert sign_in(keyless, "Alpha organisation", "alpha-admin").status_code == 303
+        text = keyless.get("/overview").text
+        assert [step for step in steps(text) if step[0] == "not-here"] == [
+            ("not-here", words.STARTED_OUTPUT_NO_KEY, []), ("not-here", words.STARTED_FACTOR_NO_KEY, [])]
+        assert "Whoever runs the server" in words.STARTED_OUTPUT_NO_KEY and "/second-factor" not in part(
+            text, "started") and "/output" not in part(text, "started")
     finally:
         s.close()
 
@@ -439,10 +555,101 @@ def test_a_read_that_fails_is_said_in_its_place_once_in_the_journal_and_the_othe
     if name in ("endpoints", "places_overview"):
         assert words.UNSEEN_NONE not in text and words.UNSEEN_NO_ENDPOINT not in text
     if name == "endpoints" and held:   # the count was read, and says what the rows cannot
-        assert "1 more: 1 silent endpoint." in said(part(text, "needs"))
+        assert beneath(text) == [("1 silent endpoint not shown here", "/fleet")]
     lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(lines) == len(set(lines)) == 1 and "StoreError" in lines[0]   # said once, and by its part
     assert tenant not in lines[0] and "a detail" not in lines[0]
+
+
+# --- E-6: a busy store ends the page at its first wait ---
+
+def test_the_overview_stops_at_its_first_wait_on_a_busy_store_as_the_endpoints_page_does(alpha, monkeypatch):
+    asked = []
+
+    def busy(name):
+        def waited(self, *given, **named):
+            asked.append(name)
+            raise store.Busy(store.BUSY_SAID)
+        return waited
+    for name in READS + ("alarms_count",):
+        monkeypatch.setattr(store.Store, name, busy(name))
+    pages = {}
+    for path in ("/fleet", "/overview"):
+        del asked[:]
+        pages[path] = alpha["client"].get(path)
+        assert len(asked) == 1, path   # one wait, and no other read after it
+        assert pages[path].status_code == 503 and pages[path].text.count(escaped(words.ERRORS[503])) == 1
+    assert pages["/overview"].text == pages["/fleet"].text
+
+
+# --- E-1: a character that cannot be written ---
+
+LONE_ONE, LONE_TWO = "\ud800", "\udfff"   # each half of a pair, alone: UTF-8 writes neither
+
+
+def lone_line(alpha, name="a-server.example"):
+    """An endpoint's line, kept as it came, whose summary and subject hold such characters."""
+    at = alpha["clock"]()
+    lines_of(alpha["store"], alpha["tenant"], alpha["tmp"], name, at, [
+        finding(at, "before %s after <b>" % LONE_ONE, path="/srv/%s/x" % LONE_TWO)])
+    (row,) = alpha["store"].events(alpha["tenant"], alarmed=True)
+    assert b"\\ud800" in row["line"] and b"\\udfff" in row["line"]
+    return row["line"]
+
+
+def test_a_text_that_cannot_be_written_is_shown_with_its_mark_and_the_page_says_so_once_in_sight(alpha):
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    line = lone_line(alpha)
+    s.case_make(tenant, "A case", web.now(), "alpha-admin", lambda n: words.record_case_made(n, "A case"))
+    s.case_add(tenant, 1, web.now(), "alpha-admin", lambda g: "added", lines=[1])
+    alpha["clock"].t += 1   # a span ends before the moment it is asked at
+    told = escaped(words.TEXT_UNWRITTEN)
+    for path in ("/overview", "/findings", "/endpoint?name=a-server.example",
+                 "/timeline?name=a-server.example"):
+        page = c.get(path)
+        assert page.status_code == 200 and "before \ufffd after &lt;b&gt;" in page.text, path
+        assert "/srv/\ufffd/x" in page.text or path.startswith("/timeline"), path   # which shows no subject
+        assert page.text.count(told) == 1 and told in body(page.text), path   # once, and not in the closed part
+        assert "unwritten-->" not in page.text, path
+    assert 'aria-label="Open: before \ufffd after' in c.get("/overview").text   # in an attribute too
+    for path in ("/fleet", "/record", "/accounts", "/glossary", "/case?n=1"):
+        page = c.get(path)   # where no such text is shown (a case shows neither), nothing of it
+        text = page.text
+        assert page.status_code == 200 and told not in text, path
+        assert "unwritten" not in text and "\ufffd" not in text, path
+    assert [r["line"] for r in s.events(tenant, alarmed=True)] == [line]   # what is kept is as it came
+
+
+def test_what_an_endpoint_names_that_it_cannot_see_is_written_so_too(alpha):
+    alpha["store"].endpoint_heard(alpha["tenant"], "a-server.example", fx.ENGINE_VERSION, "none",
+                                  ["a folder named %s" % LONE_ONE], alpha["clock"](), beat=3600)
+    for path in ("/overview", "/endpoint?name=a-server.example"):
+        page = alpha["client"].get(path)
+        assert page.status_code == 200 and "a folder named \ufffd" in page.text, path
+        assert page.text.count(escaped(words.TEXT_UNWRITTEN)) == 1, path
+
+
+def test_every_page_is_made_through_the_one_place_and_holds_the_words_of_it(alpha):
+    whole = []
+    for name in sorted(os.listdir(web.TEMPLATES)):
+        with open(os.path.join(web.TEMPLATES, name), encoding="ascii") as handle:
+            text = handle.read()
+        if "<!doctype" in text:
+            whole.append(name)
+            assert text.count("<!--unwritten-->") == text.count("<!--/unwritten-->") == 1, name
+            assert "{{ w.TEXT_UNWRITTEN }}" in between(text, "<!--unwritten-->", "<!--/unwritten-->"), name
+        else:
+            assert "unwritten-->" not in text and (name in ("parts.html", "report_tables.html") or (
+                "{% extends \"base.html\" %}" in text or "{% extends \"door.html\" %}" in text)), name
+    assert whole == ["base.html", "door.html", "error.html"]
+    pages = alpha["app"].console.pages
+    for name, given in (("error.html", {"code": 503, "seat": None, "said": "x%sy" % LONE_TWO}),
+                        ("door.html", {"title": "A door", "message": "x%sy" % LONE_TWO, "tone": "calm"})):
+        text = pages.get_template(name).render(w=words, **given)
+        assert "x\ufffdy" in text and text.count(escaped(words.TEXT_UNWRITTEN)) == 1, name
+        given = {k: v.replace(LONE_TWO, "") if isinstance(v, str) else v for k, v in given.items()}
+        assert escaped(words.TEXT_UNWRITTEN) not in pages.get_template(name).render(w=words, **given), name
+        text.encode("utf-8")
 
 
 # --- D-8: the strip's alarms, and B-1 ---
@@ -456,28 +663,70 @@ def test_the_strip_says_how_many_alarms_stand_among_the_newest_alerts_on_every_p
     assert s.silences(tenant, at()) == 1   # a silence is counted as one, and not as an alarm too
     s.console_finding(tenant, "a detail of a start", at())
     for path in ("/overview", "/fleet", "/findings", "/findings?before=2", "/record", "/glossary"):
-        assert strip(c.get(path).text) == counts(1, 1, alarms=4), path
+        assert strip(c.get(path).text) == counts(1, 1, alarms=4), path   # read as a count, or with its page
     page = c.get("/findings").text   # what the Alerts page marks as an alarm, so many times
     assert body(page).count('<span class="state state-alarm">') - body(page).count('role="alert"') == 4
     assert "never reported" not in c.get("/record").text.lower()
     assert words.strip_alarms(1) == "1 alarm among the newest alerts"
 
 
-def test_the_newest_alerts_and_the_counts_are_read_once_for_a_page(alpha, monkeypatch):
+def test_the_strip_says_how_many_records_are_broken(alpha):
+    lines_of(alpha["store"], alpha["tenant"], alpha["tmp"], "a-server.example", alpha["clock"](), [
+        ("watch", alpha["clock"](), None), ("watch", alpha["clock"](), None)], skip=(1,))
+    for path in ("/overview", "/fleet", "/record"):
+        assert strip(alpha["client"].get(path).text) == counts(0, 1, broken=1), path
+    assert words.strip_said("break", 1) == "1 record broken"
+
+
+def test_the_count_of_alarms_is_what_the_first_page_of_alerts_marks_in_both_its_lists(url, clock, tmp_path):
+    """E-6: a count alone, and the same number, whatever stands past the page; None: over all."""
+    s, code, application = made(url)
+    try:
+        c = client(application)
+        assert first_run(c, code).status_code == 200
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        tenant = s.tenant_named("Alpha organisation")
+        lines_of(s, tenant, tmp_path, "a-server.example", clock(), [
+            finding(clock(), "thing %d" % n) for n in range(4)] + [("hole", clock(), "a notifier")])
+        heard(s, tenant, "b-desktop.example", clock(), beat=20)
+        s.console_finding(tenant, "a detail of a start", clock())
+        clock.t += 61
+        assert s.silences(tenant, clock()) == 1
+        s.heard(tenant, "b-desktop.example", clock())
+        s.console_finding(tenant, "a detail of another", clock())
+        s.group_add(tenant, "ab" * 16, "lab", clock(), ("alpha-admin", "a group made"))
+        assert s.alarms_count(tenant) == 5 + 2
+        for page_, wanted in ((2, 2 + 1), (3, 3 + 1), (5, 5 + 2), (200, 7)):
+            with pytest.MonkeyPatch.context() as patched:
+                patched.setattr(web, "PAGE", page_)
+                shown = body(c.get("/findings").text)
+                marked = shown.count('<span class="state state-alarm">') - shown.count('role="alert"')
+                assert s.alarms_count(tenant, newest=page_) == marked == wanted, page_
+                assert strip(c.get("/record").text)[0][0] == words.strip_alarms(wanted)
+        with pytest.raises(store.StoreError):
+            s.alarms_count(tenant, newest=0)
+    finally:
+        s.close()
+
+
+def test_the_newest_alerts_and_the_counts_are_read_once_for_a_page_and_no_line_for_the_strip(
+        alpha, monkeypatch):
     asked = []
-    for name in ("events", "findings", "alarms"):
+    for name in ("events", "findings", "alarms", "alarms_count"):
         real = getattr(store.Store, name)
         monkeypatch.setattr(store.Store, name, lambda self, *given, _n=name, _r=real, **named: asked.append(
             _n) or _r(self, *given, **named))
-    for path in ("/overview", "/findings", "/fleet", "/record"):
+    for path, wanted in (("/overview", ["alarms", "events", "findings"]),
+                         ("/findings", ["alarms", "events", "findings"]),
+                         ("/fleet", ["alarms", "alarms_count"]), ("/record", ["alarms", "alarms_count"])):
         del asked[:]
         assert alpha["client"].get(path).status_code == 200
-        assert sorted(asked) == ["alarms", "events", "findings"], path
+        assert sorted(asked) == wanted, path   # E-6
 
 
 def test_the_strip_s_alarms_not_read_are_said_on_the_page_and_once_in_the_journal(alpha, monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="raqib2.server.web")
-    failing(monkeypatch, "events")
+    failing(monkeypatch, "alarms_count")
     for path in ("/record", "/accounts", "/fleet"):
         page = alpha["client"].get(path)
         assert page.status_code == 200 and strip(page.text) == [
@@ -571,6 +820,35 @@ def test_a_second_customer_s_counts_and_rows_are_on_no_page_of_the_first(url, cl
         text = b.get("/overview").text   # and Beta's own are on its page
         assert set(asked) == {two} and "alpha" not in text.lower()
         assert [r[0] for r in needs(text)] == ["High", "Alarm", "Silent", "Record broken", "Hole in capture"]
-        assert strip(text) == counts(1, 1, alarms=3)
+        assert strip(text) == counts(1, 1, alarms=3, broken=1)
+    finally:
+        s.close()
+
+
+def test_an_operator_entered_into_one_customer_sees_on_the_overview_nothing_of_the_second(
+        url, clock, capsys, tmp_path):
+    """E-8, rule 11."""
+    p = provider_installation(url, clock, capsys)
+    s, op = p["store"], p["op"]
+    try:
+        one, two = s.tenant_named("Alpha organisation"), store.new_tenant_id()
+        s.tenant_add(two, "Beta organisation", clock())
+        for tenant, name in ((one, "alpha"), (two, "beta")):
+            s.endpoint_heard(tenant, name + "-quiet.example", fx.ENGINE_VERSION, "none", [
+                "an %s blind spot" % name], clock(), beat=20)
+            lines_of(s, tenant, tmp_path, name + "-server.example", clock(), [
+                finding(clock(), "an %s thing" % name)] * (1 if tenant == one else 3) + [
+                ("hole", clock(), "an %s hole" % name)])
+        clock.t += 61
+        for tenant, own, other, alarms in ((one, "alpha", "beta", 2), (two, "beta", "alpha", 4)):
+            assert op.post("/provider", data={
+                "form": form_of(op.get("/provider")), "act": "enter", "role": "auditor", "tenant": tenant,
+                "reason": "a ticket"}).headers["location"] == "/overview"
+            text = op.get("/overview").text
+            assert other not in text.lower() and strip(text) == counts(1, 1, alarms=alarms), own
+            assert [r[0] for r in needs(text)] == ["High"] * (alarms - 1) + ["Silent", "Hole in capture"]
+            assert numbers(text) == [(1, "seen", "ACTIVE", "Reporting"), (1, "unseen", "SILENT", "Silent")]
+            assert "an %s thing" % own in part(text, "latest") and "an %s blind spot" % own in part(
+                text, "unseen")
     finally:
         s.close()

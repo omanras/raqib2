@@ -175,7 +175,7 @@ def test_the_operator_sees_every_customer_makes_and_withdraws_its_code_and_enter
         assert "Beta organisation" in searched and "Alpha organisation" not in searched
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         banner = escaped(words.entered("Alpha organisation", "auditor", "op-one"))
         for path in PAGES:
             text = op.get(path).text
@@ -198,7 +198,7 @@ def test_the_operator_sees_every_customer_makes_and_withdraws_its_code_and_enter
             assert s.operator_entries("op-one") == []
         clock.t += web.STEP
         inside = act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha, reason=reason)
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         banner = escaped(words.entered("Alpha organisation", "administrator", "op-one"))
         for path in PAGES:
             text = op.get(path).text
@@ -249,7 +249,7 @@ def test_an_entry_always_has_its_leaving_one_customer_at_a_time_and_an_operator_
         turn_on(two, clock)
         form2 = form_of(two.get("/provider"))
         assert two.post("/provider", data={"form": form2, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         removed = act(op, clock, "/provider", key, act="remove", name="op-two")
         assert removed.status_code == 200 and escaped(words.OPERATOR_REMOVED) in removed.text
         assert s.record(alpha)[-1]["what"] == words.record_left("op-two", "auditor")   # its leaving, written first
@@ -259,14 +259,14 @@ def test_an_entry_always_has_its_leaving_one_customer_at_a_time_and_an_operator_
         assert words.record_operator_made("op-two", "op-one") in own and words.record_operator_removed("op-two") in own
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         other = client(application, **source(51))
         assert typed(other, "op-one@provider").headers["location"] == "/sign-in/code"
         assert give_code(other, code_now(key)).headers["location"] == "/provider"
         clock.t += web.STEP
         form = form_of(other.get("/provider"))
         assert other.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": beta}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         assert s.record(alpha)[-1]["what"] == words.record_left("op-one", "auditor")   # one customer at a time
         assert op.get("/fleet").headers["location"] == "/provider"
         entries = s.operator_entries("op-one")
@@ -446,7 +446,7 @@ def test_a_new_operator_s_code_is_shown_open_taken_ended_and_withdrawn_and_a_ref
         assert "<td>%s</td>" % words.CODE_STATES["ended"] in op.get("/provider").text   # C-7: ended, on the page
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         digest = store.digest_of(op.cookies.get("raqib2_session").split(".", 1)[1])
         used = s.operator_session(digest)["used"]
         clock.t += 5

@@ -162,14 +162,14 @@ def test_a_provider_s_operator_changes_groups_only_while_entered_as_the_administ
         alpha_ = s.tenant_named("Alpha organisation")
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha_}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         assert op.get("/groups").status_code == 200
         assert provider_act(op, clock, "/groups", key, act="make", name="lab").status_code == 403
         assert op.post("/provider", data={"form": form, "act": "leave"}).headers["location"] == "/provider"
         clock.t += web.STEP
         inside = provider_act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha_,
                               reason="the customer's ticket 7")
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         assert provider_act(op, clock, "/groups", key, act="make", name="lab").status_code == 200
         last = s.record(alpha_)[-1]
         assert (last["who"], last["what"]) == ("op-one@provider", words.record_group_made("lab", None))

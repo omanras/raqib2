@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% macro mark(r) %}<span class="mark {{ r.mark }}" title="{{ r.exact }}"></span>{% endmacro %}
+{% macro mark(r) %}{% if r.mark %}<span class="mark {{ r.mark }}" title="{{ r.exact }}"></span> {% endif %}{% endmacro %}
 {% macro words_of(r) %}
 <span class="what">{% if r.lead %}<a href="{{ r.href }}">{{ r.name }}</a> {% endif %}{{ r.said }}</span>
 <span class="sub">{% if not r.lead %}{% if r.name %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ w.ATTENTION_CONSOLE }}{% endif %}, {% endif %}{{ r.sub }}{% if r.subject %}<span class="mono subject">{{ r.subject }}</span>{% endif %}</span>
@@ -21,22 +21,32 @@
 <ul class="lines">
 {% for r in needs.rows %}
 <li class="need" title="{{ r.at|when|striptags }}">
-<span class="level tone-{{ r.tone }}">{{ mark(r) }} {{ r.word }}</span>
+<span class="level tone-{{ r.tone }}">{{ mark(r) }}{{ r.word }}</span>
 <div>{{ words_of(r) }}</div>
 <a class="open" href="{{ r.open }}" aria-label="{{ w.OPEN }}: {% if r.lead %}{{ r.name }} {% endif %}{{ r.said }}">{{ w.OPEN }}</a>
 </li>
 {% endfor %}
 </ul>
-{% elif read.alerts and read.counts and read.endpoints and not needs.more %}
-{% if alarms.endpoints %}
-<p class="calm-line"><span class="mark seen" aria-hidden="true"></span> {{ w.attention_none(alarms.silent, alarms.endpoints) }}</p>
-{% else %}
+{% elif read.alerts and read.counts and read.endpoints and read.past %}
+{% if not alarms.endpoints %}
 <p class="calm-line"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_EMPTY }}{% if adds %} <a href="/enrolment">{{ w.ADD_MACHINE }}</a>{% endif %}</p>
+{% elif needs.beneath %}
+<p class="calm-line">{{ w.attention_beyond(alarms.silent, alarms.endpoints) }}</p>
+{% else %}
+<p class="calm-line"><span class="mark seen" aria-hidden="true"></span> {{ w.attention_none(alarms.silent, alarms.endpoints) }}</p>
 {% endif %}
 {% endif %}
-{% if needs.more %}<p class="after">{{ w.attention_more(needs.more, needs.kinds, needs.rows|length) }}</p>{% endif %}
+{% if needs.beneath %}
+<ul class="beneath-rows">
+{% for said, to in needs.beneath %}
+<li><a href="{{ to }}">{{ said }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if not read.past %}{{ unread(w.ATTENTION_PAST_UNREAD) }}{% endif %}
 {% if older %}<p class="after">{{ w.attention_older(most) }}</p>{% endif %}
-<p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a>{% if needs.fleet %} <a href="/fleet">{{ w.ALL_ENDPOINTS }}</a>{% endif %}</p>
+{% if first %}<p class="after">{{ w.attention_first(most) }}</p>{% endif %}
+<p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a></p>
 </section>
 <section class="card unseen-part" aria-labelledby="unseen">
 <h2 id="unseen">{{ w.UNSEEN }}</h2>
@@ -45,7 +55,7 @@
 {% if unseen.rows %}
 <ul class="lines">
 {% for r in unseen.rows %}
-<li><span class="mark unseen" aria-hidden="true"></span> <span class="what-not">{% if r.count %}<a href="{{ r.to }}">{{ r.count }}</a> {{ r.said }}{% else %}<a href="{{ r.to }}">{{ r.said }}</a>{% endif %}{% if r.more %} <span class="sub">({{ r.more }})</span>{% endif %}</span></li>
+<li><span class="mark {{ r.mark }}" aria-hidden="true"></span> <span class="what-not">{% if r.count %}<a href="{{ r.to }}">{{ r.count }}</a> {{ r.said }}{% else %}<a href="{{ r.to }}">{{ r.said }}</a>{% endif %}{% if r.more %} <span class="sub">({{ r.more }})</span>{% endif %}</span></li>
 {% endfor %}
 </ul>
 {% elif read.endpoints and read.places and read.alerts %}
@@ -81,7 +91,7 @@
 {% elif latest %}
 <ul class="lines">
 {% for r in latest %}
-<li title="{{ r.at|when|striptags }}"><span class="level tone-{{ r.tone }}">{{ mark(r) }} {{ r.word }}</span>
+<li title="{{ r.at|when|striptags }}"><span class="level tone-{{ r.tone }}">{{ mark(r) }}{{ r.word }}</span>
 {{ words_of(r) }}</li>
 {% endfor %}
 </ul>
@@ -95,7 +105,7 @@
 <h2 id="started">{{ w.STARTED }}</h2>
 <ul class="lines">
 {% for step in started %}
-<li class="{{ "unread" if step.done is none else "done" if step.done else "to-do" }}">{% if step.done is none %}<span class="mark unseen" aria-hidden="true"></span>{% else %}<span class="step" role="img" aria-label="{{ w.STARTED_DONE if step.done else w.STARTED_TO_DO }}"></span>{% endif %} <span>{{ step.said }}{% if not step.done %}<span class="next"><a href="{{ step.to }}">{{ step.link }}</a></span>{% endif %}</span></li>
+<li class="{{ "unread" if step.done is none else "done" if step.done else "to-do" if step.link else "not-here" }}">{% if step.done is none or not (step.done or step.link) %}<span class="mark unseen" aria-hidden="true"></span>{% else %}<span class="step" role="img" aria-label="{{ w.STARTED_DONE if step.done else w.STARTED_TO_DO }}"></span>{% endif %} <span>{{ step.said }}{% if step.link and not step.done %}<span class="next"><a href="{{ step.to }}">{{ step.link }}</a></span>{% endif %}</span></li>
 {% endfor %}
 </ul>
 </section>

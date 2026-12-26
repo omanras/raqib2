@@ -142,7 +142,7 @@ try:   # ADR-0023 N-8: the lock the emptying of the judging folder is held by (n
     import fcntl
 except ImportError:   # pragma: no cover - not on Linux nor macOS
     fcntl = None
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, Template
 from raqib import event, protected
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -232,7 +232,7 @@ TOKEN_HOURS, TOKEN_USES = 24, 1  # ADR-0004 decision 2: a token's end and its us
 TOKEN_BYTES = 32                 # the random part of a token
 MARK = 12                        # the hexadecimal digits of a token's digest a page shows
 SESSION_COOKIE, FORM_COOKIE = "raqib2_session", "raqib2_form"
-LANDING = "/overview"            # ADR-0029 D-1: where a sign-in into a customer lands
+LANDING = "/overview"            # ADR-0029 D-1, E-2: where a sign-in, an operator's entering and "/" lead
 FIRST_RUN_ORGANISATION = ""      # the names a first-run attempt is counted under: no organisation yet
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
 SEQ = re.compile(r"[0-9]{1,18}\Z")
@@ -705,6 +705,29 @@ class Seat:
 
 # --- the console -------------------------------------------------------------------------------------------------
 
+# ADR-0029 E-1: half of a pair standing alone, the one kind of character UTF-8 cannot write; and the words of
+# it, which base.html, door.html and error.html hold between two marks (a value cannot hold them: it is escaped)
+LONE = re.compile(r"[\ud800-\udfff]")
+UNWRITTEN = re.compile(r"<!--unwritten-->.*?<!--/unwritten-->\n?", re.S)
+UNWRITTEN_MARKS = re.compile(r"<!--/?unwritten-->\n?")
+
+
+class Written(Template):
+    """ADR-0029 E-1: the one place through which every page's text goes, whole, as it is made - what a value,
+    an attribute, a macro or a filter wrote alike. A character that cannot be written stands there as the
+    replacement character, and the page keeps the words that say so, once and in sight; else those words are
+    taken out."""
+
+    def render(self, *args, **kwargs):
+        text, lone = LONE.subn("\ufffd", super().render(*args, **kwargs))
+        return (UNWRITTEN_MARKS if lone else UNWRITTEN).sub("", text)
+
+
+class Pages(Environment):
+    """The templates of the console's pages, each made through Written."""
+    template_class = Written
+
+
 class Console:
     """The console's pages over one store; origin: the https address a browser sees in front of the proxy."""
 
@@ -775,8 +798,8 @@ class Console:
         # ADR-0029 A-5, D-2, D-8: what of the strip and the Overview could not be read, by its kinds, said once
         self.strips_unread, self.strips_unread_lock = set(), threading.Lock()
         self.judging_emptied()   # M-10: the installation's judging folder emptied at its start, before it serves
-        self.pages = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
-                                 trim_blocks=True, lstrip_blocks=True)
+        self.pages = Pages(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
+                           trim_blocks=True, lstrip_blocks=True)
         # ADR-0025 decision 4: every kept time a page prints, by one filter (and kept: one given to words, told)
         self.pages.filters.update(when=time_markup, kept=kept)
         self.pages.globals.update(told=Told, offset_now=offset_now, zones_said=zones_said, zone_mark=zone_mark)
@@ -1404,12 +1427,15 @@ class Console:
             self.zones_unread.add(kind)
         LOG.error(words.LOG_ZONE_UNREAD, kind)
 
-    def part_read(self, read, log, *part):
+    def part_read(self, read, log, *part, stop=()):
         """ADR-0029 A-5, D-2: what read() gives, or None where it failed, whatever failed: the page stands and
         says so in that part's own place - never nothing and never nought - and the journal says it once for
-        each part and kind of failure, naming no customer; nothing of the failure is said back."""
+        each part and kind of failure, naming no customer; nothing of the failure is said back. stop: the
+        failures that end the page instead (the Overview's: a busy store)."""
         try:
             return read()
+        except stop:
+            raise
         except Exception as exc:
             said = (log,) + part + (type(exc).__name__,)
             with self.strips_unread_lock:
@@ -1419,25 +1445,28 @@ class Console:
             return None
 
     def strip(self, seat, given=None):
-        """ADR-0029 A-5, D-8: the strip of a customer's page - how many alarms stand among its newest alerts,
-        by the read the first page of Findings makes, and how many of its endpoints are silent and how many
-        heard, by the read the Fleet makes - each bound to the seat's tenant alone (rule 11), and read once
-        for a page: given holds what the page read itself (alerts, alarms; None there: it failed, and was
-        said). An item for each: {to, state, mark, count, said}, its count None where it could not be read."""
+        """ADR-0029 A-5, D-8, E-4, E-6: the strip of a customer's page - how many alarms stand among its newest
+        alerts, by a count alone, and how many of its endpoints are silent, how many of their records broken and
+        how many are heard, by the read the Fleet makes - each bound to the seat's tenant alone (rule 11), and
+        read once for a page: given holds what the page read itself (alerts, alerts_page(), whose alarms are
+        counted here to the same number; alarms; None there: it failed, and was said). An item for each: {to,
+        state, mark, count, said}, its count None where it could not be read."""
         given = given or {}
-        alerts = given["alerts"] if "alerts" in given else self.part_read(
-            lambda: self.alerts_page(seat), words.LOG_STRIP_ALERTS_UNREAD)
+        if "alerts" in given:
+            count = alarms_among(given["alerts"]) if given["alerts"] is not None else None
+        else:
+            count = self.part_read(lambda: self.store.alarms_count(seat.tenant, newest=PAGE),
+                                   words.LOG_STRIP_ALERTS_UNREAD)
         alarms = given["alarms"] if "alarms" in given else self.part_read(
             lambda: self.store.alarms(seat.tenant, now()), words.LOG_STRIP_UNREAD)
-        count = alarms_among(alerts) if alerts is not None else None
         items = [{"to": "/findings", "state": "alarm", "count": count,
                   "said": words.STRIP_ALERTS_UNREAD if count is None else words.strip_alarms(count)}]
         if alarms is None:
             items.append({"to": "/fleet", "state": "silent", "count": None, "said": words.STRIP_UNREAD})
         else:   # the store holds an endpoint from its enrolment, a hearing: none is never heard (B-1)
             items += [{"to": "/fleet", "state": state, "count": n, "said": words.strip_said(state, n)}
-                      for state, n in (("silent", alarms["silent"]), ("active", alarms["endpoints"] - alarms[
-                          "silent"]))]
+                      for state, n in (("silent", alarms["silent"]), ("break", alarms["broken"]),
+                                       ("active", alarms["endpoints"] - alarms["silent"]))]
         return [dict(i, mark="unseen" if i["count"] is None else words.MARKS[i["state"]]) for i in items]
 
     def page(self, name, seat, place, status=200, **values):
@@ -1494,7 +1523,7 @@ class Console:
     # before a session
 
     def home(self, request, form):
-        return redirect("/first-run" if self.first_run() else "/fleet")
+        return redirect("/first-run" if self.first_run() else LANDING)   # ADR-0029 E-2
 
     def first_run_page(self, request, form):
         """The installation's first run (ADR-0003 decision 3), and ADR-0008's: the page takes any open one-time
@@ -2393,12 +2422,13 @@ class Console:
     def overview(self, request, form, seat):
         """ADR-0029 Amendment D: what needs a person now. Each part by the reads the Fleet and the first page
         of Findings make, bound to the seat's tenant (rule 11); a part whose read failed is None, said in its
-        place, and the others are shown (D-2). Reading it is recorded as reading those two is: not yet."""
+        place, and the others are shown (D-2) - but a busy store ends it at the first wait, as it ends the Fleet
+        (E-6: Busy goes on to busy_page, said once). Reading it is recorded as reading those two is: not yet."""
         at = now()
         t = seconds(at)
 
         def read(part, reading_):
-            return self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part)
+            return self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
         alarms = read("endpoints counted", lambda: self.store.alarms(seat.tenant, at))
         alerts = read("newest alerts", lambda: self.alerts_page(seat))
         fleet = read("endpoints", lambda: self.fleet_page(seat))
@@ -2412,12 +2442,16 @@ class Console:
         lines, server = (), ()
         if alerts is not None:
             lines, server = [shown(r) for r in alerts["rows"]], alerts["server"]
+        older, past = bool(alerts) and (alerts["more"] or alerts["server_more"]), 0
+        if older:   # E-5: the alarms past the newest alerts, counted where there are more alerts than were read
+            total = read("older alarms", lambda: self.store.alarms_count(seat.tenant))
+            past = max(0, total - alarms_among(alerts)) if total is not None else None
         return self.page(
             "overview.html", seat, "overview", alarms=alarms, alerts=alerts, most=PAGE,
-            needs=attention(alarms, lines, server, held, t),
+            needs=attention(alarms, lines, server, held, t, past),
             read={"alerts": alerts is not None, "counts": alarms is not None, "endpoints": held is not None,
-                  "places": places is not None, "timer": timer is not None},
-            older=bool(alerts) and (alerts["more"] or alerts["server_more"]), first=more, timer=timer,
+                  "places": places is not None, "timer": timer is not None, "past": past is not None},
+            older=older, first=more, timer=timer,
             policies=policies_counted(held, states) if states is not None else None,
             latest=latest(lines, server, t) if alerts is not None else None,
             unseen=unseen_kinds(held or (), places, lines), holds=bool(held), started=self.first_steps(seat, alarms, read),
@@ -2425,7 +2459,9 @@ class Console:
 
     def first_steps(self, seat, alarms, read):
         """D-7: the steps of getting started, to whoever may do each: [{done, said, to, link}] - done None
-        where it could not be read; [] when each of them is done."""
+        where it could not be read; [] when each of them is done. E-7: where the server was given no key to
+        seal a second factor or an output's token with, those two are no links: link None, and why in their
+        words."""
         steps_ = []
         if seat.role in CAN["token_add"]:
             done = alarms["endpoints"] > 0 if alarms is not None else None
@@ -2436,9 +2472,14 @@ class Console:
             said = words.STARTED_OUTPUT
             if row is not None and not row["enabled"]:   # set, and turned off: never said as sent on
                 said = (words.STARTED_OUTPUT_OFF,) + said[1:]
+            elif self.sealer is None:   # E-7: set or not, no token can be sealed or opened here
+                said = (words.STARTED_OUTPUT_KEYLESS, words.STARTED_OUTPUT_NO_KEY, None)
             steps_.append((row is not None if output_ is not None else None, said, words.STARTED_OUTPUT_UNREAD,
                            "/output"))
-        steps_.append((bool(seat.factor), words.STARTED_FACTOR, None, "/second-factor"))
+        said = words.STARTED_FACTOR
+        if self.sealer is None:
+            said = (said[0], words.STARTED_FACTOR_NO_KEY, None)
+        steps_.append((bool(seat.factor), said, None, "/second-factor"))
         if all(done for done, *_rest in steps_):
             return []
         return [{"done": done, "said": unread if done is None else said[0] if done else said[1], "to": to,
@@ -3762,7 +3803,7 @@ class Console:
                     message, tone, status = not_known(exc, words.ENTER_NOT_WRITTEN), "alarm", 503
                 else:
                     if entered:
-                        return redirect("/fleet")
+                        return redirect(LANDING)   # ADR-0029 E-2
                     message, tone, status = words.ENTER_MOVED, "alarm", 409
             elif act == "private":   # ADR-0011 A-4: a private network's address, allowed for this customer or not
                 allowed = field(form, "allowed", 8) == "on"
@@ -5512,6 +5553,8 @@ def finding_shown(row):
 
 # --- ADR-0029 Amendment D: the Overview's parts, each made of what its page read ------------------------------
 NEEDS_MOST = 8     # D-3: the rows of what needs attention, at most
+ALARMS_MOST = 5    # E-3: of them alarms, at most: three are left to the endpoints not heard, if so many are not
+RECENT = 24 * 3600   # E-3: an alarm, or a hole in capture, stands in a row for so long after its receipt
 LATEST_MOST = 5    # D-5
 SAID_MOST = 240    # the characters of a line's summary, or of its subject, one row shows (chosen)
 KINDS_MOST = 8     # D-6: the kinds the endpoints name themselves that are shown, at most (chosen)
@@ -5547,7 +5590,7 @@ def alarms_among(alerts):
 def alert_row(r, t):
     """An endpoint's line that carries an alarm (shown()), as a row of the Overview."""
     hole = r["kind"] == "hole"
-    return {"mark": "unseen" if hole else "alarm", "exact": words.STATES["alarm"], "tone": r["tone"],
+    return {"mark": "alarm", "exact": words.STATES["alarm"], "tone": "alarm" if hole else r["tone"],   # E-4
             "word": words.ATTENTION_HOLE if hole else words.LEVELS.get(r["severity"], words.PLAIN["alarm"]),
             "said": cut_to(r["summary"] or r["line"] or r["kind"], SAID_MOST), "lead": False,
             "subject": cut_to(r["subject"], SAID_MOST),
@@ -5560,8 +5603,8 @@ def server_row(row, t):
     """One of the server's own findings, as a row of the Overview: it holds no level, and its word says what
     it is."""
     state = finding_shown(row)["state"]
-    known = state in ("alarm", "silent") or row["kind"] == "heard again"
-    return {"mark": words.MARKS[state], "exact": words.STATES[state] if known else words.NOTE, "tone": "other",
+    known = state in ("alarm", "silent") or row["kind"] == "heard again"   # else a note: no mark (E-4)
+    return {"mark": words.MARKS[state] if known else None, "exact": words.STATES[state], "tone": "other",
             "word": words.PLAIN[state] if known else words.NOTE, "said": words.server_short(row["kind"]),
             "lead": False, "subject": "", "name": row["endpoint"] or None,
             "href": endpoint_at(row["endpoint"]) if row["endpoint"] else None, "at": row["at"],
@@ -5576,36 +5619,48 @@ def endpoint_row(e, t, state, said, sub):
             "href": endpoint_at(e["name"]), "at": e["heard"], "sub": sub, "open": endpoint_at(e["name"])}
 
 
-def attention(alarms, lines, server, held, t):
-    """D-3: what needs attention, the most pressing first - the alarms among the newest alerts (lines:
-    shown(); server: the server's findings), the highest level first and the newest first in each; the silent
-    endpoints, the latest to fall silent first; the broken records; the holes in capture. held: the endpoints
-    read, or None; alarms: the counts over every endpoint, or None. {rows: NEEDS_MOST at most, more: how many
-    are not shown, kinds: those by their kinds, fleet: whether an endpoint is among them}."""
-    alarmed = [(LEVEL_ORDER.get(r["severity"], 1), alert_row(r, t)) for r in lines if r["kind"] != "hole"]
-    alarmed += [(1, server_row(r, t)) for r in server if server_alarm(r)]
-    alarmed.sort(key=lambda pair: pair[1]["at"], reverse=True)
-    alarmed.sort(key=lambda pair: pair[0])
+def attention(alarms, lines, server, held, t, past):
+    """D-3, E-3: what needs attention, the most pressing first - the alarms among the newest alerts (lines:
+    shown(); server: the server's findings) received in the last RECENT seconds by the server's clock, the
+    highest level first and the newest first in each, ALARMS_MOST at most; the silent endpoints, the latest
+    to fall silent first; the broken records; the holes in capture of the same time: NEEDS_MOST rows in all.
+    held: the endpoints read, or None; alarms: the counts over every endpoint, or None; past: how many alarms
+    stand past the newest alerts, or None. {rows, beneath: [(words, link)], what the rows do not show, a line
+    for each kind there is of it - none where nothing is}."""
+    def recent(at):
+        return t - seconds(at) <= RECENT
+    raised = [(LEVEL_ORDER.get(r["severity"], 1), alert_row(r, t)) for r in lines if r["kind"] != "hole"]
+    raised += [(1, server_row(r, t)) for r in server if server_alarm(r)]
+    raised.sort(key=lambda pair: pair[1]["at"], reverse=True)
+    raised.sort(key=lambda pair: pair[0])
+    holes = [alert_row(r, t) for r in lines if r["kind"] == "hole"]
+    of_day = [row for _level, row in raised if recent(row["at"])]
+    holes_of_day = [row for row in holes if recent(row["at"])]
     silent = sorted((e for e in held or () if state_of(e["heard"], e["quiet"], t) == "silent"),
                     key=lambda e: e["quiet"], reverse=True)
     broken = [e for e in held or () if e["breaks"]]
-    kinds = ([row for _level, row in alarmed],
-             [endpoint_row(e, t, "silent", words.attention_silent(words.ago(t - seconds(e["heard"]))),
-                           words.attention_silent_sub(e["beat"])) for e in silent],
-             [endpoint_row(e, t, "break", words.ATTENTION_BROKEN, "%s; %s" % (
-                 words.attention_broken_sub(e["breaks"]), words.heard_ago(words.ago(t - seconds(e["heard"])))))
-              for e in broken],
-             [alert_row(r, t) for r in lines if r["kind"] == "hole"])
     counted = alarms or {"silent": 0, "broken": 0}   # over every endpoint, past those read by name
-    totals = (len(kinds[0]), max(len(silent), counted["silent"]), max(len(broken), counted["broken"]),
-              len(kinds[3]))
-    rows, left = [], []
-    for of_kind, total in zip(kinds, totals):
-        taken = of_kind[:NEEDS_MOST - len(rows)]
+    kinds = (
+        (of_day, len(of_day), words.attention_alarms, "/findings"),
+        ([endpoint_row(e, t, "silent", words.attention_silent(words.ago(t - seconds(e["heard"]))),
+                       words.attention_silent_sub(e["beat"])) for e in silent],
+         max(len(silent), counted["silent"]), words.attention_silents, "/fleet"),
+        ([endpoint_row(e, t, "break", words.ATTENTION_BROKEN, "%s; %s" % (
+            words.attention_broken_sub(e["breaks"]), words.heard_ago(words.ago(t - seconds(e["heard"])))))
+          for e in broken], max(len(broken), counted["broken"]), words.attention_brokens, "/fleet"),
+        (holes_of_day, len(holes_of_day), words.attention_holes, "/findings"))
+    rows, beneath = [], []
+    for of_kind, total, said, to in kinds:
+        taken = of_kind[:min(NEEDS_MOST - len(rows), ALARMS_MOST if of_kind is of_day else NEEDS_MOST)]
         rows += taken
-        left.append(total - len(taken))
-    return {"rows": rows, "more": sum(left), "kinds": words.attention_kinds(*left),
-            "fleet": left[1] + left[2] > 0}
+        if total > len(taken):
+            beneath.append((said(total - len(taken), len(taken)), to))
+    old = len(raised) + len(holes) - len(of_day) - len(holes_of_day)
+    if old:
+        beneath.append((words.attention_day_old(old), "/findings"))
+    if past:
+        beneath.append((words.attention_past(past, PAGE), "/findings"))
+    return {"rows": rows, "beneath": beneath}
 
 
 def latest(lines, server, t):
@@ -5625,11 +5680,11 @@ def policies_counted(held, states):
 
 def unseen_kinds(held, places, lines):
     """D-6: what cannot be seen, by its kind, each with how many endpoints hold it and a link to where it is
-    said in full - the endpoint's own page where it is one alone: {rows: [{count, said, more, to}], left: the
-    kinds the endpoints name that are not shown}. places: places_counted(), or None: not read, and said
-    apart."""
+    said in full - the endpoint's own page where it is one alone: {rows: [{mark, count, said, more, to}],
+    left: the kinds the endpoints name that are not shown}. places: places_counted(), or None: not read, and
+    said apart."""
     def fleet_kind(names, said, more=None):
-        return {"count": words.endpoints_said(len(names)), "said": said, "more": more,
+        return {"mark": "unseen", "count": words.endpoints_said(len(names)), "said": said, "more": more,
                 "to": endpoint_at(names[0]) if len(names) == 1 else "/fleet"}
     named = {}
     for e in held:
@@ -5662,8 +5717,9 @@ def unseen_kinds(held, places, lines):
             rows.append(fleet_kind(names, said(len(names))))
     holes = [r for r in lines if r["kind"] == "hole"]
     if holes:
-        rows.append({"count": None, "said": words.unseen_holes(len(holes), len({r["endpoint"] for r in holes})),
-                     "more": None, "to": alert_row(holes[0], 0)["open"] if len(holes) == 1 else "/findings"})
+        on = len({r["endpoint"] for r in holes})
+        rows.append({"mark": "alarm", "count": None, "said": words.unseen_holes(len(holes), on), "more": None,
+                     "to": alert_row(holes[0], 0)["open"] if len(holes) == 1 else "/findings"})
     return {"rows": rows, "left": max(0, len(ordered) - KINDS_MOST)}
 
 

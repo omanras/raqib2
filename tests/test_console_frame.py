@@ -85,10 +85,12 @@ def strip(text):
             for to, _kinds, mark, more, said in found]
 
 
-def counts(silent, active, alarms=0):
-    """D-8: the alarms among the newest alerts first; B-1: none is said never to have reported."""
+def counts(silent, active, alarms=0, broken=0):
+    """D-8: the alarms among the newest alerts first; E-4: the broken records after the silent endpoints; B-1:
+    none is said never to have reported."""
     return [(words.strip_alarms(alarms), "alarm", "ALARM", "/findings"),
             (words.strip_said("silent", silent), "unseen", "SILENT", "/fleet"),
+            (words.strip_said("break", broken), "unseen", "BREAK", "/fleet"),
             (words.strip_said("active", active), "seen", "ACTIVE", "/fleet")]
 
 
@@ -210,7 +212,7 @@ def test_every_page_of_a_customer_says_how_many_endpoints_are_silent_and_reporti
         assert strip(text) == counts(1, 2), path
         assert text.index("</header>") < text.index('<nav class="strip"') < text.index("<main"), path
     assert [said for said, *_ in counts(1, 2)] == [
-        "0 alarms among the newest alerts", "1 endpoint silent", "2 endpoints reporting"]
+        "0 alarms among the newest alerts", "1 endpoint silent", "0 records broken", "2 endpoints reporting"]
     assert escaped(words.fleet_silent(1, 3)) in body(alpha["client"].get("/fleet").text)   # the same count
 
 

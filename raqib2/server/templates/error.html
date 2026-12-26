@@ -17,6 +17,9 @@
 </form>
 </div>{% endif %}
 <div class="product">{{ w.PRODUCT }}</div>
+<!--unwritten-->
+<p class="notice unseen" role="note"><span class="mark unseen" aria-hidden="true"></span> {{ w.TEXT_UNWRITTEN }}</p>
+<!--/unwritten-->
 <p class="code">{{ code }}</p>
 <p>{{ said if said is defined and said else w.ERRORS.get(code, w.ERROR) }}</p>
 <p><a href="/">{{ w.BACK }}</a></p>

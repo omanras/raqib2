@@ -64,7 +64,7 @@ def test_a_first_run_whose_code_was_withdrawn_leads_no_sign_in_to_it_also_after_
             assert client(one).get("/sign-in").status_code == 200
             assert typed(client(one), "op-one@provider").headers["location"] == "/provider"
             assert sign_in(client(one), "Alpha organisation", "alpha-admin").headers["location"] == "/overview"
-            assert client(one).get("/").headers["location"] == "/fleet"
+            assert client(one).get("/").headers["location"] == "/overview"
         again = first_run(client(application), printed[-1], name="another")   # and it is taken by nobody again
         assert again.status_code == 403 and escaped(words.FIRST_RUN_REFUSED) in again.text
         assert [a["name"] for a in s.accounts(tenant)] == ["alpha-admin"]

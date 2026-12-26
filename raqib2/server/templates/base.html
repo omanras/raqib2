@@ -90,6 +90,9 @@
 </nav>
 {% endif %}
 <main aria-labelledby="title">
+<!--unwritten-->
+<p class="notice unseen" role="note"><span class="mark unseen" aria-hidden="true"></span> {{ w.TEXT_UNWRITTEN }}</p>
+<!--/unwritten-->
 {% if message %}
 <p class="notice {{ tone }}" role="status">{{ message }}</p>
 {% endif %}

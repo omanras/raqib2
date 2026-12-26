@@ -410,7 +410,7 @@ def test_neither_a_provider_s_person_nor_an_entered_operator_turns_it_off_or_cha
         refused(boss, boss_key, before=marked)
         inside = act(op, clock, "/provider", op_key, act="enter", role="administrator", tenant=alpha,
                      reason="the customer's ticket 7")
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         refused(op, op_key)
     finally:
         second.close()

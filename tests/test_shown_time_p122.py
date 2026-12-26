@@ -247,7 +247,7 @@ def test_the_provider_s_own_pages_are_in_its_time_whoever_is_seated_and_every_ot
             if not entered:
                 form = form_of(op.get("/provider"))
                 assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha,
-                                                  "reason": "a ticket"}).headers["location"] == "/fleet"
+                                                  "reason": "a ticket"}).headers["location"] == "/overview"
         for path in ORGANISATION:
             page = op.get(path)
             assert page.status_code == (404 if path == "/password" else 200), path   # an operator has none there

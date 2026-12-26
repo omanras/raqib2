@@ -175,7 +175,7 @@ def test_an_operator_entered_cannot_leave_the_organisation_with_administrators_o
         person(s, alpha, name="boss", role="administrator", provider_name="boss@sign-in.example")
         inside = act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha,
                      reason="the customer's ticket 8")
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         before = kept(s, alpha)
         for data in (dict(act="role", name="alpha-admin", role="analyst"),
                      dict(act="remove", name="alpha-admin", again_name="alpha-admin")):
