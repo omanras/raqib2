@@ -65,7 +65,8 @@ PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "
 
 # ADR-0029 A-5, D-8: the strip beneath the head of every page of a customer
 STRIP = "The organisation's endpoints now, and the alarms among its newest alerts"
-STRIP_UNREAD = "The counts of endpoints could not be read: how many are silent is not known on this page."
+STRIP_UNREAD = ("The counts of endpoints could not be read: how many are silent, and how many of their records "
+                "are broken, is not known on this page.")
 LOG_STRIP_UNREAD = ("the counts of endpoints at the head of a page could not be read (a failure of the kind "
                     "%s): the page says so; this is said once for each kind while the console runs "
                     "(ADR-0029 A-5)")
@@ -4333,9 +4334,10 @@ OVERVIEW_INTRO = ("What needs a person now, first; then how many endpoints are h
                   "Alerts read it; a part that could not be read says so in its own place, and is never "
                   "shown as nought.")
 OVERVIEW_ALARMS = ("An alarm is a finding, or a hole in what an endpoint captures. The console keeps no word "
-                   "of an alarm having been dealt with: it stands in a row of this page for the day after it "
-                   "was received, then in the count beneath the rows while it is among the newest alerts, and "
-                   "after that among the older ones of the Alerts page.")
+                   "of an alarm having been dealt with: among the newest alerts, a finding stands in a row of "
+                   "this page while it is one of the five highest of the last day, and a hole of the last day "
+                   "while a row is left for it. The others are counted beneath the rows, and all stand on the "
+                   "Alerts page.")
 LOG_OVERVIEW_UNREAD = ("a part of the Overview could not be read (%s; a failure of the kind %s): the page "
                        "says so; this is said once for each part and kind while the console runs (ADR-0029 "
                        "D-2)")
@@ -4381,9 +4383,9 @@ STARTED_OUTPUT_OFF = "An output is set, and it is turned off: nothing is sent on
 STARTED_OUTPUT_NO_KEY = ("An output cannot be set on this installation: the console was started without the "
                          "server's key. Whoever runs the server can give it (raqib2 server run --factor-key "
                          "FILE).")
-STARTED_OUTPUT_KEYLESS = ("An output is set, but its token cannot be opened: the console was started without "
-                          "the server's key. Whoever runs the server can give it (raqib2 server run "
-                          "--factor-key FILE).")
+STARTED_OUTPUT_KEYLESS = ("An output is set, but alerts are not sent on: its token cannot be opened, for the "
+                          "console was started without the server's key. Whoever runs the server can give it "
+                          "(raqib2 server run --factor-key FILE).")
 STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
                          "without the server's key. Whoever runs the server can give it (raqib2 server run "
                          "--factor-key FILE).")
@@ -4445,23 +4447,25 @@ def attention_broken_sub(count):
     return "%s in its record: lines of it may be missing" % many(count, "break")
 
 
-# E-3: beneath the rows, how many more of each kind there are - shown: how many of it stand in a row
-def _more(count, shown, one, more=None):
+# E-3: beneath the rows, how many more of each kind there are - shown: how many of it stand in a row; read:
+# where the counts of all could not be read, how many endpoints the line is counted from (F-2)
+def _more(count, shown, one, more=None, read=None):
+    of = "" if read is None else " among the %s read" % endpoints_said(read)
     if shown:
-        return many(count, "more " + one, "more " + (more or one + "s"))
-    return many(count, one, more) + " not shown here"
+        return many(count, "more " + one, "more " + (more or one + "s")) + of
+    return many(count, one, more) + of + " not shown here"
 
 
 def attention_alarms(count, shown):
     return _more(count, shown, "alarm of the last day", "alarms of the last day")
 
 
-def attention_silents(count, shown):
-    return _more(count, shown, "silent endpoint")
+def attention_silents(count, shown, read=None):
+    return _more(count, shown, "silent endpoint", read=read)
 
 
-def attention_brokens(count, shown):
-    return _more(count, shown, "broken record")
+def attention_brokens(count, shown, read=None):
+    return _more(count, shown, "broken record", read=read)
 
 
 def attention_holes(count, shown):
@@ -4485,10 +4489,16 @@ def attention_first(most):
             "endpoints." % most)
 
 
-def attention_beyond(silent, total):
-    """E-5: no row, and yet not nothing: what stands beyond them is said beneath."""
-    return ("Nothing received in the last day needs attention; what stands beyond it is counted beneath. "
-            "Endpoints it is not hearing: %d of %d." % (silent, total))
+def attention_first_alone(most):
+    """F-2: the same, where the counts of all could not be read."""
+    return ("The rows of silent and broken endpoints, and the lines that count them, are of the first %d by "
+            "name: the counts of all the endpoints could not be read." % most)
+
+
+# F-1: no row, and no word of calm: something is counted beneath, or a part of the page was not read
+ATTENTION_BENEATH = "No row is shown here; what is counted stands beneath."
+ATTENTION_NOT_WHOLE = ("No row is shown here, and a part of this page could not be read: it says so in its "
+                       "place.")
 
 
 def attention_older(most):

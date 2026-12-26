@@ -27,13 +27,17 @@
 </li>
 {% endfor %}
 </ul>
-{% elif read.alerts and read.counts and read.endpoints and read.past %}
-{% if not alarms.endpoints %}
-<p class="calm-line"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_EMPTY }}{% if adds %} <a href="/enrolment">{{ w.ADD_MACHINE }}</a>{% endif %}</p>
-{% elif needs.beneath %}
-<p class="calm-line">{{ w.attention_beyond(alarms.silent, alarms.endpoints) }}</p>
 {% else %}
+{% set own = read.alerts and read.counts and read.endpoints and read.past %}
+{% if own and not alarms.endpoints %}
+<p class="calm-line"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_EMPTY }}{% if adds %} <a href="/enrolment">{{ w.ADD_MACHINE }}</a>{% endif %}</p>
+{% endif %}
+{% if needs.beneath %}
+<p class="calm-line">{{ w.ATTENTION_BENEATH }}</p>
+{% elif own and alarms.endpoints and read.whole %}
 <p class="calm-line"><span class="mark seen" aria-hidden="true"></span> {{ w.attention_none(alarms.silent, alarms.endpoints) }}</p>
+{% elif own and alarms.endpoints %}
+{{ unread(w.ATTENTION_NOT_WHOLE) }}
 {% endif %}
 {% endif %}
 {% if needs.beneath %}
@@ -45,7 +49,7 @@
 {% endif %}
 {% if not read.past %}{{ unread(w.ATTENTION_PAST_UNREAD) }}{% endif %}
 {% if older %}<p class="after">{{ w.attention_older(most) }}</p>{% endif %}
-{% if first %}<p class="after">{{ w.attention_first(most) }}</p>{% endif %}
+{% if first %}<p class="after">{{ w.attention_first(most) if read.counts else w.attention_first_alone(most) }}</p>{% endif %}
 <p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a></p>
 </section>
 <section class="card unseen-part" aria-labelledby="unseen">

@@ -2427,8 +2427,13 @@ class Console:
         at = now()
         t = seconds(at)
 
+        failed = []   # F-1: the parts not read: with one, the page says nothing calm
+
         def read(part, reading_):
-            return self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
+            got = self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
+            if got is None:   # each read gives something where it ended well
+                failed.append(part)
+            return got
         alarms = read("endpoints counted", lambda: self.store.alarms(seat.tenant, at))
         alerts = read("newest alerts", lambda: self.alerts_page(seat))
         fleet = read("endpoints", lambda: self.fleet_page(seat))
@@ -2446,22 +2451,24 @@ class Console:
         if older:   # E-5: the alarms past the newest alerts, counted where there are more alerts than were read
             total = read("older alarms", lambda: self.store.alarms_count(seat.tenant))
             past = max(0, total - alarms_among(alerts)) if total is not None else None
+        started = self.first_steps(seat, alarms, read)   # the last of its reads
         return self.page(
             "overview.html", seat, "overview", alarms=alarms, alerts=alerts, most=PAGE,
             needs=attention(alarms, lines, server, held, t, past),
             read={"alerts": alerts is not None, "counts": alarms is not None, "endpoints": held is not None,
-                  "places": places is not None, "timer": timer is not None, "past": past is not None},
+                  "places": places is not None, "timer": timer is not None, "past": past is not None,
+                  "whole": not failed},
             older=older, first=more, timer=timer,
             policies=policies_counted(held, states) if states is not None else None,
             latest=latest(lines, server, t) if alerts is not None else None,
-            unseen=unseen_kinds(held or (), places, lines), holds=bool(held), started=self.first_steps(seat, alarms, read),
+            unseen=unseen_kinds(held or (), places, lines), holds=bool(held), started=started,
             adds=seat.role in CAN["token_add"])
 
     def first_steps(self, seat, alarms, read):
         """D-7: the steps of getting started, to whoever may do each: [{done, said, to, link}] - done None
         where it could not be read; [] when each of them is done. E-7: where the server was given no key to
         seal a second factor or an output's token with, those two are no links: link None, and why in their
-        words."""
+        words; F-3: an output set, whose token cannot be opened then, is not done."""
         steps_ = []
         if seat.role in CAN["token_add"]:
             done = alarms["endpoints"] > 0 if alarms is not None else None
@@ -2469,13 +2476,14 @@ class Console:
         if seat.role in CAN["output_set"]:
             output_ = read("output", lambda: {"set": self.store.output(seat.tenant)})
             row = output_["set"] if output_ is not None else None
-            said = words.STARTED_OUTPUT
-            if row is not None and not row["enabled"]:   # set, and turned off: never said as sent on
+            done, said = row is not None if output_ is not None else None, words.STARTED_OUTPUT
+            if self.sealer is None:   # E-7, F-3: set or not, no token can be sealed or opened here
+                done = False if output_ is not None else None
+                said = (None, words.STARTED_OUTPUT_KEYLESS if row is not None else words.STARTED_OUTPUT_NO_KEY,
+                        None)
+            elif row is not None and not row["enabled"]:   # set, and turned off: never said as sent on
                 said = (words.STARTED_OUTPUT_OFF,) + said[1:]
-            elif self.sealer is None:   # E-7: set or not, no token can be sealed or opened here
-                said = (words.STARTED_OUTPUT_KEYLESS, words.STARTED_OUTPUT_NO_KEY, None)
-            steps_.append((row is not None if output_ is not None else None, said, words.STARTED_OUTPUT_UNREAD,
-                           "/output"))
+            steps_.append((done, said, words.STARTED_OUTPUT_UNREAD, "/output"))
         said = words.STARTED_FACTOR
         if self.sealer is None:
             said = (said[0], words.STARTED_FACTOR_NO_KEY, None)
@@ -5640,14 +5648,17 @@ def attention(alarms, lines, server, held, t, past):
                     key=lambda e: e["quiet"], reverse=True)
     broken = [e for e in held or () if e["breaks"]]
     counted = alarms or {"silent": 0, "broken": 0}   # over every endpoint, past those read by name
+
+    def of_read(said):   # F-2: counted from the endpoints read alone, and said so
+        return said if alarms is not None else lambda count, shown_: said(count, shown_, read=len(held or ()))
     kinds = (
         (of_day, len(of_day), words.attention_alarms, "/findings"),
         ([endpoint_row(e, t, "silent", words.attention_silent(words.ago(t - seconds(e["heard"]))),
                        words.attention_silent_sub(e["beat"])) for e in silent],
-         max(len(silent), counted["silent"]), words.attention_silents, "/fleet"),
+         max(len(silent), counted["silent"]), of_read(words.attention_silents), "/fleet"),
         ([endpoint_row(e, t, "break", words.ATTENTION_BROKEN, "%s; %s" % (
             words.attention_broken_sub(e["breaks"]), words.heard_ago(words.ago(t - seconds(e["heard"])))))
-          for e in broken], max(len(broken), counted["broken"]), words.attention_brokens, "/fleet"),
+          for e in broken], max(len(broken), counted["broken"]), of_read(words.attention_brokens), "/fleet"),
         (holes_of_day, len(holes_of_day), words.attention_holes, "/findings"))
     rows, beneath = [], []
     for of_kind, total, said, to in kinds:

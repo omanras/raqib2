@@ -236,8 +236,11 @@ def test_an_alarm_leaves_the_rows_a_day_after_its_receipt_and_is_counted_beneath
     assert escaped(words.OVERVIEW_ALARMS) in about(text) and "no word of an alarm" in words.OVERVIEW_ALARMS
 
 
-def test_nothing_needs_attention_is_said_only_where_the_counts_say_there_is_no_alarm(alpha, monkeypatch):
-    """E-5, SHOULD 2: the newest page of the server's own holds no alarm, and an older one stands past it."""
+CALM = ("Nothing the console received", "Nothing received", "needs attention.", 'class="mark seen"')
+
+
+def test_no_word_of_calm_is_said_over_an_alarm_of_today_that_stands_past_what_was_read(alpha, monkeypatch):
+    """F-1: the newest page of the server's own holds no alarm, and one of this very moment stands past it."""
     monkeypatch.setattr(web, "PAGE", 2)
     s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
     heard(s, tenant, "a-server.example", at(), beat=3600)
@@ -246,13 +249,72 @@ def test_nothing_needs_attention_is_said_only_where_the_counts_say_there_is_no_a
         s.group_add(tenant, "%032x" % (n + 1), "group %d" % n, at(), ("alpha-admin", "a group made"))
     text = alpha["client"].get("/overview").text
     assert needs(text) == [] and beneath(text) == [("1 alarm past the newest 2 alerts", "/findings")]
-    assert "Nothing the console received" not in text and escaped(words.attention_beyond(0, 1)) in part(
-        text, "needs")
+    assert "No row is shown here; what is counted stands beneath." in part(text, "needs")
+    assert not [word for word in CALM if word in part(text, "needs")]
     assert strip(text) == counts(0, 1)   # among the newest: none
     failing(monkeypatch, "alarms_count")   # rule 4: a count not read is said, and nothing is said to be well
     text = alpha["client"].get("/overview").text
     assert words.ATTENTION_PAST_UNREAD in part(text, "needs") and beneath(text) == []
-    assert "Nothing the console received" not in text and "Nothing received" not in text
+    assert not [word for word in CALM if word in part(text, "needs")]
+
+
+def test_no_word_of_calm_is_said_where_an_endpoint_past_the_first_two_hundred_is_silent_or_broken(alpha):
+    """F-1: neither stands among those read by name; each is in the counts, which are of all."""
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    for n in range(web.PAGE):
+        heard(s, tenant, "a-%03d.example" % n, at(), beat=3600)
+    c = alpha["client"]
+    text = part(c.get("/overview").text, "needs")   # each of the two hundred read and heard: it may be said
+    assert "Nothing the console received needs attention. Endpoints it is not hearing: 0 of 200." in said(text)
+    lines_of(s, tenant, alpha["tmp"], "z-broken.example", at(), [
+        ("watch", at(), None), ("watch", at(), None)], skip=(1,))
+    heard(s, tenant, "z-silent.example", at(), beat=20)
+    for past, wanted in ((0, [("1 broken record not shown here", "/fleet")]),
+                         (61, [("1 silent endpoint not shown here", "/fleet"),
+                               ("1 broken record not shown here", "/fleet")])):
+        at.t += past
+        text = c.get("/overview").text
+        assert needs(text) == [] and beneath(text) == wanted
+        assert words.ATTENTION_BENEATH in part(text, "needs")
+        assert not [word for word in CALM if word in part(text, "needs")], past
+
+
+@pytest.mark.parametrize("name", READS)
+def test_no_word_of_calm_is_said_where_any_read_of_the_page_failed(alpha, monkeypatch, name):
+    """F-1: whatever failed, a part of what needs attention or not."""
+    heard(alpha["store"], alpha["tenant"], "a-server.example", alpha["clock"](), beat=3600)
+    whole = part(alpha["client"].get("/overview").text, "needs")
+    assert [word for word in CALM if word in whole] == [CALM[0], CALM[2], CALM[3]]   # every read ended well
+    failing(monkeypatch, name)
+    text = part(alpha["client"].get("/overview").text, "needs")
+    assert not [word for word in CALM if word in text] and 'class="mark unseen"' in text
+    own = name in ("alarms", "events", "findings", "endpoints")   # which say so in this part themselves
+    assert (words.ATTENTION_NOT_WHOLE in text) is not own
+
+
+def test_where_the_counts_are_not_read_a_line_counted_from_the_endpoints_read_says_so(alpha, monkeypatch):
+    """F-2, SHOULD 1."""
+    monkeypatch.setattr(web, "PAGE", 10)
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    for n in range(12):
+        heard(s, tenant, "a-%02d.example" % n, at(), beat=20)
+    at.t += 61
+    text = alpha["client"].get("/overview").text
+    assert beneath(text) == [("4 more silent endpoints", "/fleet")]
+    assert words.attention_first(10) in text and "the counts are of all the endpoints" in text
+    failing(monkeypatch, "alarms")
+    text = alpha["client"].get("/overview").text
+    assert len(needs(text)) == 8
+    assert beneath(text) == [("2 more silent endpoints among the 10 endpoints read", "/fleet")]
+    assert words.attention_first_alone(10) in part(text, "needs")
+    assert "the counts are of all the endpoints" not in text
+
+
+def test_about_this_page_and_the_strip_say_no_more_than_the_page_does(alpha):
+    """F-2, SHOULD 2 and 3."""
+    assert web.ALARMS_MOST == 5 and "one of the five highest of the last day" in words.OVERVIEW_ALARMS
+    assert "for the day after" not in words.OVERVIEW_ALARMS
+    assert "silent" in words.STRIP_UNREAD and "records are broken" in words.STRIP_UNREAD
 
 
 def test_alerts_past_the_first_page_are_said_not_to_be_counted_and_so_are_endpoints(alpha, monkeypatch):
@@ -491,10 +553,11 @@ def test_without_the_server_s_key_the_steps_that_need_it_are_no_links_and_say_wh
                 role, "alpha-analyst")).status_code == 303
             shown = steps(keyless.get("/overview").text)
             assert shown[-1] == ("not-here", words.STARTED_FACTOR_NO_KEY, []), role
-            assert [step[0] for step in shown] == {"administrator": ["to-do", "done", "not-here"]}.get(
+            assert [step[0] for step in shown] == {"administrator": ["to-do", "not-here", "not-here"]}.get(
                 role, ["not-here"])
-            if role == "administrator":   # never said as sent on: its token cannot be opened
-                assert shown[1] == ("done", words.STARTED_OUTPUT_KEYLESS, [])
+            if role == "administrator":   # F-3: not done, for its token cannot be opened
+                assert shown[1] == ("not-here", words.STARTED_OUTPUT_KEYLESS, [])
+                assert "alerts are not sent on" in words.STARTED_OUTPUT_KEYLESS
         fx.tamper(url, lambda st: st.delete(st.OUTPUTS).where(st.OUTPUTS.c.tenant == tenant))
         keyless = client(web.app(s, factor_key=None))
         assert sign_in(keyless, "Alpha organisation", "alpha-admin").status_code == 303
@@ -544,8 +607,7 @@ def test_a_read_that_fails_is_said_in_its_place_once_in_the_journal_and_the_othe
         assert escaped(unread) in part(text, where) and escaped(unread) not in part(whole, where), where
     for where in standing:
         assert part(text, where) == part(whole, where), where   # not a word of it is changed
-    assert "Nothing the console received" not in text or name in ("policy_states", "places_overview", "output",
-                                                                 "passed")
+    assert "Nothing the console received" not in text   # F-1: whatever failed
     if name in ("events", "findings"):   # rule 4: neither nought nor quiet
         assert words.LATEST_NONE not in text and strip(text)[0] == (words.STRIP_ALERTS_UNREAD, "unseen", None,
                                                                     "/findings")
