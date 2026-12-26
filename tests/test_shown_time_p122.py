@@ -130,7 +130,8 @@ def state_given(application, tmp_path):
     application.console.state = str(folder)
 
 
-ORGANISATION = ("/fleet", "/endpoint?name=" + ENDPOINT, "/enrolment", "/findings", "/timeline?name=" + ENDPOINT,
+ORGANISATION = ("/overview", "/fleet", "/endpoint?name=" + ENDPOINT, "/enrolment", "/findings",
+                "/timeline?name=" + ENDPOINT,
                 "/timeline?name=%s&since=%s&until=%s" % (ENDPOINT, when(0), when(59)), "/search", "/cases",
                 "/case?n=1", "/case?n=1&collection=1", "/reports",
                 "/reports?kind=sight&grain=day&first=%s&last=%s" % (DAY, DAY),
@@ -246,7 +247,7 @@ def test_the_provider_s_own_pages_are_in_its_time_whoever_is_seated_and_every_ot
             if not entered:
                 form = form_of(op.get("/provider"))
                 assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha,
-                                                  "reason": "a ticket"}).headers["location"] == "/fleet"
+                                                  "reason": "a ticket"}).headers["location"] == "/overview"
         for path in ORGANISATION:
             page = op.get(path)
             assert page.status_code == (404 if path == "/password" else 200), path   # an operator has none there

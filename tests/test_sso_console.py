@@ -142,7 +142,7 @@ def test_a_person_made_first_signs_in_through_the_provider_bound_once_by_rs256_a
     assert query["redirect_uri"] == ORIGIN + "/sign-in/oidc/back" and query["client_id"] == stand.CLIENT
     answer = provider.give(query, preferred_username="person@sign-in.example")
     done = back(c, answer)
-    assert done.status_code == 200 and NEXT.search(done.text).group(1) == "/fleet"
+    assert done.status_code == 200 and NEXT.search(done.text).group(1) == "/overview"
     assert notice(done) == words.SIGN_IN_BACK
     cookies = [v for k, v in done.headers.multi_items() if k == "set-cookie"]
     assert any(v.startswith("__Host-raqib2_session=") and "SameSite=strict" in v for v in cookies)
@@ -332,7 +332,7 @@ def test_break_glass_is_kept_its_sign_in_an_alarm_and_other_local_passwords_refu
     (alarm,) = [f for f in s.findings(tenant) if f["kind"] == store.SSO_LOCAL]
     assert alarm["alarm"] == 1 and alarm["detail"] == words.sso_local_alarm("alpha-admin")
     assert words.sso_local_alarm("alpha-admin") in [r["what"] for r in s.record(tenant)]   # and its record line
-    assert give_code(glass, code_now(key)).headers["location"] == "/fleet"
+    assert give_code(glass, code_now(key)).headers["location"] == "/overview"
     clock.t += web.STEP
     unmark = act(admin, clock, "/accounts", key, act="way", name="alpha-admin")
     assert notice(unmark) == words.BREAK_GLASS_REFUSED and s.account_way(tenant, "alpha-admin")["way"] == "break-glass"

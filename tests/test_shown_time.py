@@ -28,7 +28,7 @@ MUSCAT, BERLIN, HONOLULU = (needs.zone(z) for z in ("Asia/Muscat", "Europe/Berli
 KEPT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?Z")
 TIMED = re.compile(r'<time datetime="([^"]*)">([^<]*)</time>')
 TAG = re.compile(r"<[^>]*>")
-TENANT_PAGES = ("/fleet", "/endpoint?name=same-endpoint.example", "/enrolment", "/findings",
+TENANT_PAGES = ("/overview", "/fleet", "/endpoint?name=same-endpoint.example", "/enrolment", "/findings",
                 "/timeline?name=same-endpoint.example", "/cases", "/case?n=1", "/reports", "/record", "/accounts",
                 "/output", "/groups", "/settings", "/second-factor", "/password")
 PROVIDER_PAGES = ("/provider", "/provider/record", "/provider/reports", "/installation")
@@ -251,7 +251,7 @@ def test_the_provider_s_pages_are_in_its_own_time_and_an_operator_entered_sees_t
             said_once(page.text, "Europe/Berlin", offset, provider=True)
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         for path in ("/fleet", "/record", "/findings"):
             page = op.get(path)
             assert page.status_code == 200, path

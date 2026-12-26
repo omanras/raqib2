@@ -1,6 +1,6 @@
 [project]
 name = "raqib2"
-version = "0.23.0"
+version = "0.24.0"
 description = "Raqib for an organisation: an agent on each endpoint and a console on a server of its own."
 requires-python = ">=3.11"
 # No dependency: the engine is this tree's, under engine/ (ADR-0006 with its Amendment A). The endpoint's bundle

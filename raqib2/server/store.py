@@ -5630,6 +5630,27 @@ class Store:
             return {"findings": c.execute(count).scalar_one(),
                     "alarms": c.execute(count.where(FINDINGS.c.alarm == 1)).scalar_one()}
 
+    @_guarded
+    def alarms_count(self, tenant, newest=None):
+        """ADR-0029 E-6: how many alarms the tenant holds, by a count alone and no line read: its events
+        whose line says alarm: true, and its server's findings that carry one and are no silence (SILENT:
+        that is the endpoint's own state, counted by alarms()). Where newest is given, only among the newest
+        so many of each of the two lists, as events(alarmed) and findings() page them; None: over all it
+        holds."""
+        _tenant(tenant)
+        if newest is not None:
+            _limit(newest)
+        events = select(EVENTS.c.seq).where(EVENTS.c.tenant == tenant, EVENTS.c.alarm == 1)
+        found = select(FINDINGS.c.kind, FINDINGS.c.alarm).where(FINDINGS.c.tenant == tenant)
+        if newest is not None:
+            events = events.order_by(EVENTS.c.seq.desc()).limit(newest)
+            found = found.order_by(FINDINGS.c.seq.desc()).limit(newest)
+        events, found = events.subquery(), found.subquery()
+        with self._read() as c:
+            return c.execute(select(func.count()).select_from(events)).scalar_one() + c.execute(
+                select(func.count()).select_from(found).where(
+                    found.c.alarm == 1, found.c.kind.notin_((SILENT, HEARD_AGAIN)))).scalar_one()
+
     @_written
     def gap_add(self, tenant, endpoint, detail, at):
         """ADR-0004 decision 4: a gap the tenant's endpoint's agent found in the engine's file, a finding with its

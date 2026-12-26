@@ -131,7 +131,7 @@ def test_a_person_signs_in_by_name_at_suffix_and_every_failure_is_one_answer_by_
         assert all(x == seen[0] for x in seen) and seen[0][:3] == ["tenant_signing", "attempt", "account"]
         assert set(kinds) == {web.kdf()}
         good = client(application)
-        assert typed(good, "beta-admin@beta").headers["location"] == "/fleet"
+        assert typed(good, "beta-admin@beta").headers["location"] == "/overview"
         assert "Beta organisation" in good.get("/fleet").text
         nobody = client(application)
         for path in ("/sign-in", "/first-run", "/sign-in/code", "/provider", "/", "/second-factor", "/provider/record"):
@@ -169,13 +169,13 @@ def test_the_operator_sees_every_customer_makes_and_withdraws_its_code_and_enter
         b = client(application)
         assert first_run(b, MADE.search(remade.text).group(1), name="beta-admin").status_code == 200
         assert act(op, clock, "/provider", key, act="code", tenant=beta).status_code == 400   # taken: no other
-        assert typed(b, "beta-admin@beta").headers["location"] == "/fleet"
+        assert typed(b, "beta-admin@beta").headers["location"] == "/overview"
         assert b.get("/provider").status_code == 404   # a customer's administrator has no master page
         searched = op.get("/provider?q=BETA").text
         assert "Beta organisation" in searched and "Alpha organisation" not in searched
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         banner = escaped(words.entered("Alpha organisation", "auditor", "op-one"))
         for path in PAGES:
             text = op.get(path).text
@@ -198,7 +198,7 @@ def test_the_operator_sees_every_customer_makes_and_withdraws_its_code_and_enter
             assert s.operator_entries("op-one") == []
         clock.t += web.STEP
         inside = act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha, reason=reason)
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         banner = escaped(words.entered("Alpha organisation", "administrator", "op-one"))
         for path in PAGES:
             text = op.get(path).text
@@ -249,7 +249,7 @@ def test_an_entry_always_has_its_leaving_one_customer_at_a_time_and_an_operator_
         turn_on(two, clock)
         form2 = form_of(two.get("/provider"))
         assert two.post("/provider", data={"form": form2, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         removed = act(op, clock, "/provider", key, act="remove", name="op-two")
         assert removed.status_code == 200 and escaped(words.OPERATOR_REMOVED) in removed.text
         assert s.record(alpha)[-1]["what"] == words.record_left("op-two", "auditor")   # its leaving, written first
@@ -259,14 +259,14 @@ def test_an_entry_always_has_its_leaving_one_customer_at_a_time_and_an_operator_
         assert words.record_operator_made("op-two", "op-one") in own and words.record_operator_removed("op-two") in own
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         other = client(application, **source(51))
         assert typed(other, "op-one@provider").headers["location"] == "/sign-in/code"
         assert give_code(other, code_now(key)).headers["location"] == "/provider"
         clock.t += web.STEP
         form = form_of(other.get("/provider"))
         assert other.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": beta}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         assert s.record(alpha)[-1]["what"] == words.record_left("op-one", "auditor")   # one customer at a time
         assert op.get("/fleet").headers["location"] == "/provider"
         entries = s.operator_entries("op-one")
@@ -317,7 +317,7 @@ def test_an_account_s_second_factor_is_asked_never_twice_counted_turned_off_rese
         assert fresh.get("/fleet").headers["location"] == "/sign-in"
         assert give_code(fresh, used).status_code == 403
         assert s.record(tenant)[-1]["what"] == words.RECORD_CODE_WRONG   # A-7: a right password, a code not right
-        assert give_code(fresh, spare[0]).headers["location"] == "/fleet"
+        assert give_code(fresh, spare[0]).headers["location"] == "/overview"
         late = client(application, **source(61))
         assert typed(late, "alpha-admin").headers["location"] == "/sign-in/code"
         clock.t += 200
@@ -332,7 +332,7 @@ def test_an_account_s_second_factor_is_asked_never_twice_counted_turned_off_rese
         assert s.account(tenant, "alpha-admin")["factor_key"] is None
         assert words.RECORD_FACTOR_OFF in [r["what"] for r in s.record(tenant)]
         analyst = client(application, **source(62))
-        assert typed(analyst, "alpha-analyst").headers["location"] == "/fleet"
+        assert typed(analyst, "alpha-analyst").headers["location"] == "/overview"
         turn_on(analyst, clock)
         reset = act(fresh, clock, "/accounts", act="reset", name="alpha-analyst")
         assert reset.status_code == 200 and escaped(words.FACTOR_RESET) in reset.text
@@ -446,7 +446,7 @@ def test_a_new_operator_s_code_is_shown_open_taken_ended_and_withdrawn_and_a_ref
         assert "<td>%s</td>" % words.CODE_STATES["ended"] in op.get("/provider").text   # C-7: ended, on the page
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         digest = store.digest_of(op.cookies.get("raqib2_session").split(".", 1)[1])
         used = s.operator_session(digest)["used"]
         clock.t += 5

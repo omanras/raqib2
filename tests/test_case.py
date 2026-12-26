@@ -723,7 +723,7 @@ def test_an_operator_entered_as_administrator_exports_and_each_act_is_in_that_cu
         form = form_of(op.get("/provider"))
         entered = op.post("/provider", data={"form": form, "act": "enter", "role": "administrator", "tenant": alpha,
                                              "mine": PASSWORD, "code": code_now(p["key"]), "reason": "a reason"})
-        assert entered.headers["location"] == "/fleet"
+        assert entered.headers["location"] == "/overview"
         clock.t += web.STEP
         assert made_on_the_page(op).status_code == 200
         s.case_add(alpha, 1, when(61), "op-one@provider", lambda g: "added", lines=[2])

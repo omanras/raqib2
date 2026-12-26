@@ -81,7 +81,7 @@ def test_a_sign_in_by_password_stands_with_its_line_whatever_a_later_write_does(
         with monkeypatch.context() as m:
             later_writes_fail(m, s)
             seated = sign_in(c, "Alpha organisation", "person")
-        assert seated.status_code == 303 and seated.headers["location"] == "/fleet"
+        assert seated.status_code == 303 and seated.headers["location"] == "/overview"
         assert c.get("/fleet").status_code == 200 and recorded(s, alpha)[length:] == [words.RECORD_SIGNED_IN]
         assert s.record_check(alpha) == []
         lines = journal(caplog)
@@ -134,7 +134,7 @@ def test_a_break_glass_sign_in_s_line_and_alarm_are_not_lost_by_a_later_write_th
         with monkeypatch.context() as m:   # its code, the later writes failing too
             later_writes_fail(m, s)
             whole = give_code(c, code_now(key))
-        assert whole.headers["location"] == "/fleet" and c.get("/fleet").status_code == 200
+        assert whole.headers["location"] == "/overview" and c.get("/fleet").status_code == 200
         assert recorded(s, tenant)[length:] == [said, words.RECORD_SIGNED_IN]
         assert alarms_of(s, tenant, store.SSO_LOCAL) == [said]
     finally:
@@ -159,7 +159,7 @@ def test_the_line_of_a_sign_in_by_its_code_is_of_the_write_that_makes_the_sessio
         with monkeypatch.context() as m:
             later_writes_fail(m, s)
             whole = give_code(c, code_now(key))
-        assert whole.status_code == 303 and whole.headers["location"] == "/fleet"
+        assert whole.status_code == 303 and whole.headers["location"] == "/overview"
         assert c.get("/fleet").status_code == 200 and recorded(s, alpha)[length:] == [words.RECORD_SIGNED_IN]
     finally:
         s.close()
@@ -518,7 +518,8 @@ def test_the_order_of_the_lines_where_the_browser_s_earlier_session_is_an_operat
         digest, length = entered(s, tenant, c, "__Host-raqib2_session"), len(recorded(s, tenant))
         clock.t += web.STEP
         assert local(c, "alpha-admin@alpha-organisation", PASSWORD).headers["location"] == "/sign-in/code"
-        assert give_code(c, code_now(key)).headers["location"] == "/fleet" and s.operator_session(digest) is None
+        assert give_code(c, code_now(key)).headers["location"] == "/overview"
+        assert s.operator_session(digest) is None
         assert recorded(s, tenant)[length:] == [words.sso_local_alarm("alpha-admin"), left, words.RECORD_SIGNED_IN]
         assert s.record_check(tenant) == []
     finally:

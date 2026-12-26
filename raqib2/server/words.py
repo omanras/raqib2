@@ -9,16 +9,21 @@ PRODUCT = "Raqib 2"
 PLACES = "The console's places"
 # ADR-0029 A-2: the places in their groups, each by the word of its address; A-1: a place's name is its page's
 # head (TITLES), said once
-NAV = (("Watch", ("fleet", "findings")), ("Investigate", ("search", "cases", "reports")),
+NAV = (("Watch", ("overview", "fleet", "findings")), ("Investigate", ("search", "cases", "reports")),
        ("Set up", ("enrolment", "groups", "output")), ("Administration", ("accounts", "settings", "record")))
-TITLES = {"fleet": "Endpoints", "findings": "Alerts", "record": "Activity record", "accounts": "Accounts",
-          "enrolment": "Add machines", "glossary": "Glossary",
+# ADR-0029 B-5: a page that is no place marks the place it is reached from
+REACHED_FROM = {"endpoint": "fleet", "timeline": "fleet", "case": "cases", "group": "groups",
+                "provider-record": "provider"}
+TITLES = {"overview": "Overview", "fleet": "Endpoints", "findings": "Alerts", "record": "Activity record",
+          "accounts": "Accounts", "enrolment": "Add machines", "glossary": "Glossary",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
           "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record",
           "output": "Outputs", "groups": "Groups and policies", "group": "Group", "settings": "Settings"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
 SERVER_TIME = "Server time"   # ADR-0029 A-4
+TEXT_UNWRITTEN = ("Some text on this page held characters that could not be shown: each stands here as "
+                  "\ufffd. What the console keeps is as it came.")   # ADR-0029 E-1
 ABOUT_PAGE = "About this page"   # A-6: the closed part at each page's foot
 # ADR-0025: a time shown in the organisation's own time
 TIME_AS_KEPT = "as kept: not read as a time"
@@ -58,16 +63,31 @@ PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "
          "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
          "refused": "Policy refused", "none": "No policy", "lost": "Group missing"}
 
-# ADR-0029 A-5: the strip beneath the head of every page of a customer
-STRIP = "The organisation's endpoints now"
-STRIP_UNREAD = "The counts of endpoints could not be read: how many are silent is not known on this page."
+# ADR-0029 A-5, D-8: the strip beneath the head of every page of a customer
+STRIP = "The organisation's endpoints now, and the alarms among its newest alerts"
+STRIP_UNREAD = ("The counts of endpoints could not be read: how many are silent, and how many of their records "
+                "are broken, is not known on this page.")
 LOG_STRIP_UNREAD = ("the counts of endpoints at the head of a page could not be read (a failure of the kind "
                     "%s): the page says so; this is said once for each kind while the console runs "
                     "(ADR-0029 A-5)")
 
 
+STRIP_ALERTS_UNREAD = ("The newest alerts could not be read: how many alarms stand among them is not known "
+                       "on this page.")
+LOG_STRIP_ALERTS_UNREAD = ("the newest alerts, counted at the head of a page, could not be read (a failure "
+                           "of the kind %s): the page says so; this is said once for each kind while the "
+                           "console runs (ADR-0029 D-8)")
+
+
 def strip_said(state, count):
+    if state == "break":   # E-4
+        return "%d record%s broken" % (count, "" if count == 1 else "s")
     return "%d endpoint%s %s" % (count, "" if count == 1 else "s", PLAIN[state].lower())
+
+
+def strip_alarms(count):
+    """ADR-0029 D-8."""
+    return "%d alarm%s among the newest alerts" % (count, "" if count == 1 else "s")
 
 
 # --- the fleet ---------------------------------------------------------------------------------------------------
@@ -791,6 +811,14 @@ def record_served_again(suffix):
 
 def installation_findings(n):
     return "%d finding(s) of the installation, each an alarm (ADR-0023 A-3):" % n
+
+
+# ADR-0029 G-2: the frame's own read of them, failed
+OWN_FINDINGS_UNREAD = ("The installation's own findings, each an alarm, could not be read: one may stand that "
+                       "is not shown here.")
+LOG_OWN_FINDINGS_UNREAD = ("the installation's own findings, shown at the head of a page, could not be read (a "
+                           "failure of the kind %s): the page says so; this is said once for each kind while "
+                           "the console runs (ADR-0029 G-2)")
 
 
 def installation_finding(suffix, why, first, last, kind="store not served"):
@@ -4290,7 +4318,8 @@ def glossary_places(kinds):
 MEANINGS = {
     "active": "It was heard within three of its own beats.",                                  # fleet_heard
     "silent": "It was not heard for more than three of its own beats.",                       # FLEET_INTRO
-    "never": FLEET_EMPTY,
+    "never": ("The console holds it and never heard it. Enrolling is itself a hearing, so no endpoint "
+              "stands so today."),                                                            # ADR-0029 B-1
     "break": "A line of it does not follow the last line held of its run.",                   # BREAKS
     "whole": "The chain of its entries, and their link to the entry before them, is whole.",  # record_whole
     "alarm": "It carries an alarm - the engine's findings and holes in its capture alike.",   # findings_intro
@@ -4305,3 +4334,231 @@ MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", 
          "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
          "refused": "alarm"}
 GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN)
+
+
+# --- the Overview (ADR-0029 Amendment D) ----------------------------------------------------------------------
+OVERVIEW_INTRO = ("What needs a person now, first; then how many endpoints are heard, the latest alerts, and "
+                  "what the console cannot see. Each is read as the Endpoints page and the first page of "
+                  "Alerts read it; a part that could not be read says so in its own place, and is never "
+                  "shown as nought.")
+OVERVIEW_ALARMS = ("An alarm is a finding, or a hole in what an endpoint captures. The console keeps no word "
+                   "of an alarm having been dealt with: among the newest alerts, a finding stands in a row of "
+                   "this page while it is one of the five highest of the last day, and a hole of the last day "
+                   "while a row is left for it. The others are counted beneath the rows, and all stand on the "
+                   "Alerts page.")
+LOG_OVERVIEW_UNREAD = ("a part of the Overview could not be read (%s; a failure of the kind %s): the page "
+                       "says so; this is said once for each part and kind while the console runs (ADR-0029 "
+                       "D-2)")
+LEVELS = {"high": "High", "medium": "Medium", "low": "Low", "info": "Info"}   # a finding's own level
+OPEN = "Open"
+ATTENTION = "Needs attention"
+ATTENTION_HOLE = "Hole in capture"
+ATTENTION_CONSOLE = "the console itself"
+ATTENTION_ALERTS_UNREAD = ("The newest alerts could not be read: an alarm or a hole in capture may stand "
+                           "that is not shown here.")
+ATTENTION_SILENT_UNREAD = ("The endpoints could not be read: one that is silent, or whose record is broken, "
+                           "may not be shown here.")
+TIMER_UNREAD = ("When the server's timer last finished a pass could not be read: whether silence is being "
+                "judged is not known.")
+ATTENTION_SILENT_SUB = "nothing it does is seen until it is heard again"
+ALL_ALERTS = "See all alerts"
+ALL_ENDPOINTS = "See all endpoints"
+GLANCE = "Endpoints"
+GLANCE_COUNTS_UNREAD = "How many endpoints are reporting and how many are silent could not be read."
+GLANCE_POLICY = "Policy:"
+GLANCE_POLICY_UNREAD = "What the endpoints hold of their groups' policies could not be read."
+GLANCE_POLICY_SAID = {"held": "up to date", "behind": "out of date", "refused": "refused it",
+                      "none": "report none", "lost": "in a group that is missing"}
+LATEST = "Latest alerts"
+LATEST_NONE = "The console holds no alert of this organisation."
+LATEST_UNREAD = "The newest alerts could not be read."
+NOTE = "Note"   # a finding of the server's own that is no alarm and no silence: it holds no level
+UNSEEN = "What the console cannot see"
+UNSEEN_NONE = "No endpoint reported a thing it cannot see."
+UNSEEN_NO_ENDPOINT = "No endpoint is held yet: the console sees nothing of any machine."
+UNSEEN_ENDPOINTS_UNREAD = "What the endpoints say they cannot see could not be read."
+UNSEEN_PLACES_UNREAD = "Whether their protected places are watched could not be read."
+UNSEEN_ALERTS_UNREAD = "The holes in capture among the newest alerts could not be read."
+UNSEEN_LEFT_OUT = "more than its beat could carry"
+STARTED = "Getting started"
+STARTED_DONE, STARTED_TO_DO = "Done", "To do"
+STARTED_MACHINE = ("A first machine is added", "Add a first machine, to see what its agents do",
+                   "Add a machine")
+STARTED_OUTPUT = ("Alerts are sent on: an output is set", "Send alerts on, to your SIEM or your XDR",
+                  "Set an output")
+STARTED_OUTPUT_OFF = "An output is set, and it is turned off: nothing is sent on now"
+# E-7: said instead of a link, where the server was given no key
+STARTED_OUTPUT_NO_KEY = ("An output cannot be set on this installation: the console was started without the "
+                         "server's key. Whoever runs the server can give it (raqib2 server run --factor-key "
+                         "FILE).")
+STARTED_OUTPUT_KEYLESS = ("An output is set, but alerts are not sent on: its token cannot be opened, for the "
+                          "console was started without the server's key. Whoever runs the server can give it "
+                          "(raqib2 server run --factor-key FILE).")
+STARTED_OUTPUT_KEY = ("An output is set, but alerts are not sent on: its token cannot be opened, for this "
+                      "organisation's own key is in trouble (%s). Whoever runs the server can put the key "
+                      "back.")   # G-3
+STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
+                         "without the server's key. Whoever runs the server can give it (raqib2 server run "
+                         "--factor-key FILE).")
+STARTED_FACTOR = ("Your second factor is on", "Protect your own sign-in", "Turn on a second factor")
+STARTED_MACHINE_UNREAD = "Whether a machine is added could not be read."
+STARTED_OUTPUT_UNREAD = "Whether an output is set could not be read."
+
+
+def many(count, one, more=None):
+    return "%d %s" % (count, one if count == 1 else more or one + "s")
+
+
+def endpoints_said(count):
+    return many(count, "endpoint")
+
+
+def overview_bounds(most):
+    """D-2, D-3: what the page's counts are counted over."""
+    return ("The newest alerts are the first page of Alerts: at most %d of the endpoints' and %d of the "
+            "server's own. How many endpoints are reporting, silent or broken is counted over all of them; "
+            "the rows of silent and broken ones, and what is said of their policies and of what they cannot "
+            "see, are read from the first %d by name."
+            % (most, most, most))
+
+
+def overview_first(most):
+    """D-4, D-6: said beside a count where the organisation holds more endpoints than one page reads."""
+    return "Of the first %d endpoints by name." % most
+
+
+def heard_ago(ago_):
+    return "last heard %s ago" % ago_
+
+
+def since_ago(ago_):
+    return "%s ago" % ago_
+
+
+def span_every(seconds):
+    """How often an endpoint reports: every minute, every 5 min, every 90 s."""
+    for size, one, short in ((3600, "hour", "h"), (60, "minute", "min")):
+        if seconds >= size and seconds % size == 0:
+            return "every %s" % one if seconds == size else "every %d %s" % (seconds // size, short)
+    return "every %d s" % seconds
+
+
+def attention_silent(ago_):
+    return "has not been heard for %s" % ago_
+
+
+def attention_silent_sub(seconds):
+    return "It reports %s; %s." % (span_every(seconds), ATTENTION_SILENT_SUB)
+
+
+ATTENTION_BROKEN = "holds a line that does not follow the one before it"
+
+
+def attention_broken_sub(count):
+    return "%s in its record: lines of it may be missing" % many(count, "break")
+
+
+# E-3: beneath the rows, how many more of each kind there are - shown: how many of it stand in a row; read:
+# where the counts of all could not be read, how many endpoints the line is counted from (F-2)
+def _more(count, shown, one, more=None, read=None):
+    of = "" if read is None else " among the %s read" % endpoints_said(read)
+    if shown:
+        return many(count, "more " + one, "more " + (more or one + "s")) + of
+    return many(count, one, more) + of + " not shown here"
+
+
+def attention_alarms(count, shown):
+    return _more(count, shown, "alarm of the last day", "alarms of the last day")
+
+
+def attention_silents(count, shown, read=None):
+    return _more(count, shown, "silent endpoint", read=read)
+
+
+def attention_brokens(count, shown, read=None):
+    return _more(count, shown, "broken record", read=read)
+
+
+def attention_holes(count, shown):
+    return _more(count, shown, "hole in capture of the last day", "holes in capture of the last day")
+
+
+def attention_day_old(count):
+    return "%s older than a day among the newest alerts" % many(count, "alarm")
+
+
+def attention_past(count, most):
+    return "%s past the newest %d alerts" % (many(count, "alarm"), most)
+
+
+ATTENTION_PAST_UNREAD = "How many alarms stand past the newest alerts could not be read."
+
+
+def attention_first(most):
+    """E-5: beside the counts, which are of all."""
+    return ("The rows of silent and broken endpoints are of the first %d by name; the counts are of all the "
+            "endpoints." % most)
+
+
+def attention_first_alone(most):
+    """F-2: the same, where the counts of all could not be read."""
+    return ("The rows of silent and broken endpoints, and the lines that count them, are of the first %d by "
+            "name: the counts of all the endpoints could not be read." % most)
+
+
+# G-1: no row, and no verdict: the counts as they were read, each said as not read where it was not
+ATTENTION_NO_ROW = "No row is shown here. The counts, as they were read:"
+COUNT_ALARMS_UNREAD = "How many alarms stand among the newest alerts could not be read."
+COUNT_BROKEN_UNREAD = "How many records are broken could not be read."
+
+
+def attention_older(most):
+    return "Counted among the newest %d alerts; the older ones are on the Alerts page." % most
+
+
+def unseen_named(what):
+    return "cannot see: %s" % what
+
+
+def unseen_ways(count):
+    return "said in %d ways" % count
+
+
+def unseen_more(count):
+    return "%s named by the endpoints, not shown here." % many(count, "more kind")
+
+
+def unseen_unwatched(count):
+    return "%s a protected place that is not watched there" % ("has" if count == 1 else "have")
+
+
+def unseen_places_unsaid(count):
+    return "%s not said whether protected places are watched" % ("has" if count == 1 else "have")
+
+
+def unseen_machine_unsaid(count):
+    return "%s not said %s machine's host name or system" % (
+        ("has", "its") if count == 1 else ("have", "their"))
+
+
+def unseen_address_unknown(count):
+    return "%s the console from an address that is not known" % ("reaches" if count == 1 else "reach")
+
+
+def unseen_apart(count):
+    return "%s of a system no protected place can be named for" % ("is" if count == 1 else "are")
+
+
+def unseen_holes(count, endpoints):
+    return "%s among the newest alerts, on %s" % (many(count, "hole in capture", "holes in capture"),
+                                                  endpoints_said(endpoints))
+
+
+# the server's own findings in a row's short words, where the kind's word alone (FINDING_KINDS) is no sentence
+SHORT_KINDS = {"silent": "fell silent", "heard again": "was heard again"}
+
+
+def server_short(kind):
+    """A finding of the server's own in short words: its kind as the Alerts page says it, as a sentence."""
+    said = SHORT_KINDS.get(kind) or finding_kind(kind)
+    return said[:1].upper() + said[1:]

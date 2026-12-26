@@ -205,3 +205,158 @@ one step away what should stand in sight. Taken under D-17:
 - C-3 (SHOULD 10, 11). The one existing test P15.1 changed is named in this ADR, since its paper did not:
   tests/test_shown_time_p122.py, whose list of pages gained /glossary. On paper the signed-in name is printed
   again, and "About this page" prints open.
+
+## Amendment D - what P15.2 builds: the Overview, ruled line by line (2026-12-26)
+
+0.23.0 is on main with the frame. Decision 4 named the Overview's parts; this amendment rules them so that the
+task builds and does not design. Decision 13's P15.2 is made two: the Overview here; the first run and Add
+machines after it. Taken under D-17, the commander's to overrule.
+
+- D-1 (where it is). A new page, /overview, the first place of Watch, named Overview. A person who signs in into
+  a customer lands on it, where today they land on Endpoints; every other address is as it was. Whoever may read
+  Endpoints and Alerts may read it, and reading it is recorded or not exactly as reading those two is.
+- D-2 (its reads). It reads what the Endpoints page and the first page of Alerts read today, by their own reads,
+  bound to the customer as they are (rule 11), and no more: no new form of query where one of those serves. Each
+  part whose read fails says that it could not be read, in its own place, and the others are still shown.
+  Nothing on it is a number the console did not read.
+- D-3 (needs attention). First on the page. Rows, the most pressing first, eight at most, each with its mark,
+  one plain sentence, the endpoint as a link, how long ago with the exact time as the row's title, and one link
+  that opens the thing itself: first the alarms among the newest alerts, the highest level first; then each
+  endpoint that is silent, with how long and how often it reports; then each endpoint whose record is broken;
+  then each hole in capture. Beneath them, how many more there are and a link to Alerts. Where there is nothing:
+  one line that says so of what the console received, and beside it, never instead of it, how many endpoints it
+  is not hearing - so that an empty list is not read as a quiet fleet (rule 4).
+- D-4 (the endpoints at a glance). How many are reporting and how many silent, each with its mark, as large
+  numbers; under them, in one line, how many are up to date with their group's policy, out of date, refused it,
+  or report none. Each number is a link to Endpoints.
+- D-5 (the latest alerts). The five newest, each with its level, its short words, its endpoint and how long ago;
+  a link to Alerts.
+- D-6 (what the console cannot see). What the Endpoints page says, endpoint by endpoint, that it cannot see,
+  gathered by its kind with how many endpoints each holds, in the page's own words; and the holes in capture
+  among the alerts read. Each a link to where it is said in full. Where there is none of a kind, that kind is
+  not shown; where there is none at all, one line says that no endpoint reported a thing it cannot see.
+- D-7 (getting started). Shown until each is done, to whoever may do it: a first machine added (the organisation
+  holds an endpoint); alerts sent on (an output is set); this person's own second factor turned on. Each done is
+  ticked and stays one line; each not done is one line with one link. When all three are done the part is gone.
+- D-8 (the strip, and B-1, B-5). The strip gains, before its other items, how many alarms stand among the newest
+  alerts, with the alarm's mark, as a link to Alerts - read once for a page, by the Alerts page's own read, and
+  said as not read where it fails. "Never reported" leaves the strip (B-1) and the glossary's sentence for it is
+  mended. A page that is no place marks the place it is reached from (B-5).
+- D-9 (words and look). The plain words are A-9's, with the exact word as the mark's title. Sentence case; no
+  heading in capitals; the page's parts in two columns on a wide screen, the first wider, and in one below a
+  width of 800. No chart. The Table takes its pictures after the task and shows them to the commander.
+- D-10 (tests). A test that holds where a sign-in lands is changed to the Overview and named. Each part has a
+  test of its words with something to show and with nothing, and one where its read fails; one test holds that a
+  second customer's counts and rows are on no page of the first (rule 11).
+
+## Amendment E - P15.2 built and seen; reviewed REDO, one must; its questions ruled (2026-12-26)
+
+P15.2 (7d65523) built the Overview behind the gate green both ways (2669 tests on SQLite, 3540 with PostgreSQL;
+one PostgreSQL run before was red on the test T-2 names). The Table ran the seeded console and looked at the
+page: what needs attention first, the endpoints' two numbers, the latest alerts, what cannot be seen - and
+showed it to the commander. A fresh reviewer found one must and no fault of a tenant, a right or the scope
+(docs/review/2026-12-26-P15.2.md). Taken under D-17, the commander's to overrule:
+
+- E-1 (the must: a text that cannot be written). A value an endpoint's line holds can be one that UTF-8 cannot
+  write - a lone half of a pair - and a page that shows it answered with a failure, whole. Every value a page
+  writes now goes through one place of the templates' own, where a character that cannot be written is written
+  as the replacement character; the page says once, in sight, that some text held characters that could not be
+  shown. So for every page, the Alerts page and an endpoint's among them, where the fault is older. Nothing
+  kept, sent or exported changes: what is kept is as it came. A test holds it on the Overview, on Alerts and on
+  an endpoint's page.
+- E-2 (q-1: the bare address, and an operator entering). Both lead to the Overview.
+- E-3 (q-2, q-3, q-7: what needs attention). The rows are, in this order: the alarms received in the last
+  twenty-four hours by the server's clock, the highest level first, five at most; each silent endpoint; each
+  endpoint whose record is broken; each hole in capture of the last twenty-four hours; eight rows in all, and
+  where the alarms are five or more the endpoints not heard are never fewer than three rows if there are so
+  many. Beneath them, in one line each and each a link: how many more of each kind there are, and how many
+  alarms older than a day stand among the newest alerts. The console keeps no word that an alarm was dealt with:
+  that is a question of its own, open, and said in "About this page".
+- E-4 (q-5, and the marks). How many records are broken joins the strip, as decision 3 said. A hole in capture
+  wears the alarm's mark and its own words - silence is an alarm (rule 4), and the glossary and the strip
+  already count it so. A note wears no mark: the seen mark says that a thing was seen whole.
+- E-5 (SHOULD 1, 2: what the page may say). The page says, where there are more than two hundred endpoints, that
+  the rows of silent and broken ones are of the first two hundred by name, beside the counts, which are of all.
+  "Nothing the console received needs attention" is said only where the counts read say there is no alarm and no
+  endpoint not heard; otherwise the line says what stands beyond what was read.
+- E-6 (SHOULD 3, 4: what the strip and the page cost). The strip's number of alarms is read as a count, bound to
+  the customer, and not by reading the alerts' lines: raqib2/server/store.py is in this task's scope for that
+  one read, with no table, no column and no change of a store's form. The Overview stops at its first wait on a
+  busy store, as Endpoints does, and says so once. What both cost a large fleet is still NOT measured.
+- E-7 (SHOULD 5: a step that cannot be done here). Where the installation was given no key for the second
+  factor, the steps that need it are not offered as links: each says in one line why it cannot be done on this
+  installation and who can change that.
+- E-8 (tests: SHOULD 6, 7). An operator entered into one customer, with a second customer beside it, sees on the
+  Overview nothing of the second. The line of D-6 for "none at all" is tested by a store that holds none.
+- E-9 (carried). q-4 (where Open leads on Alerts) and q-6 (a read of the silent ones first) are P15.3's, with
+  the lists.
+
+## Amendment F - P15.2b reviewed REDO, one must: a calm sentence the console did not read (2026-12-26)
+
+P15.2b (151645a) was read by a fresh reviewer (docs/review/2026-12-26-P15.2b.md): the must of the review before
+is closed - one place writes every page, and the page that failed answers; the count, the bare address and the
+steps are as ruled. One new must, in a sentence the Table's own E-5 asked for: where no row is shown and
+something is counted beneath, the page says that nothing of the last day needs attention, which the console did
+not read and which can be false. The Table looked at the page again on the rig: the rows, the strip's four items
+and the steps without a key read as ruled. Taken under D-17:
+
+- F-1 (the must: the page says calm only of what it read whole). The sentence that nothing needs attention is
+  said only where every read of the page ended well, every count is nought and no line beneath counts a thing.
+  Where no row is shown and anything is counted beneath, the page says no calm word at all: it says that no row
+  is shown here and that what is counted stands beneath, and the counts follow. The test that held the other is
+  changed, with an alarm of today beyond what is read.
+- F-2 (SHOULD 1, 2, 3: three sentences). Where the counts could not be read, a line that counts from the two
+  hundred endpoints read says so, and does not say that the counts are of all. "About this page" says of an
+  alarm that it stands in a row while it is among the five highest of the last day, not for the day. The strip's
+  word of counts not read names the records broken with the silent.
+- F-3 (q-3: an output set whose key is missing). It stands as not done, with its line: alerts that cannot leave
+  are not sent on.
+- F-4 (written down, open). q-1: a busy store is answered with the words of a store not served; words of its own
+  with P15.3. SHOULD 4: a form posted in an encoding of the sender's own choosing can still answer its own
+  sender with a failure; older than this task. What the count costs a customer with many alerts is NOT measured.
+
+## Amendment G - a third must on one sentence: the Overview gives no verdict of calm (2026-12-26)
+
+P15.2c (1be1cf2) was read by a fresh reviewer (docs/review/2026-12-26-P15.2c.md): F-1 to F-3 are built as ruled,
+and one must stands on F-1's own words - the calm sentence can be said beneath the frame's own alarm of the
+installation, and where that alarm's read failed and said nothing. It is the third review to find a must in the
+same sentence, each time by one more thing the sentence should have waited for. The fault is the Table's: a
+sentence that says "nothing needs attention" must be true of everything the console could know, and each ruling
+named a few. So the sentence goes. Taken under D-17, the commander's to overrule:
+
+- G-1 (no verdict of calm). The Overview never says that nothing needs attention, in any words, and shows no
+  seen mark for it. Where no row is shown, the part says that no row is shown here, and then only what was read:
+  how many alarms were counted among the newest alerts, how many endpoints are reporting and how many silent,
+  how many records are broken - each as a count, each said as not read where it was not. A count is a thing
+  read; calm is a judgement, and the console does not make it. D-3's and F-1's calm sentence, and the condition
+  it stood on, are taken out; the tests that held it hold instead that no page of the console says it.
+- G-2 (the installation's own findings, not read). Where the frame's read of the installation's open findings
+  fails, the frame says in sight, above the head with its other alarms, that they could not be read - on every
+  page, and once in the journal for each kind of failure, naming no customer. Read as nothing was the older
+  fault (ADR-0023 C-11).
+- G-3 (SHOULD 1: an output whose token cannot be opened). F-3 is meant wide: wherever the output's token cannot
+  be opened - the server's key not given, or the customer's own key missing or in trouble - the step stands as
+  not done and says which.
+- G-4 (where this ends). If a fresh reviewer finds a must in the Overview's part of what needs attention again,
+  the part is taken back to its rows and its count lines alone, with no sentence of the Table's wording, and
+  merged so.
+
+## Amendment H - P15.2d reviewed NEXT; every job green; the Overview merged, 0.24.0 (2026-12-26)
+
+P15.2d (65906f6) was read by a fresh reviewer: NEXT, no must; no verdict of calm is left on the Overview
+(docs/review/2026-12-26-P15.2d.md). GitHub read it: every job green, Linux and Windows' four parts. The Overview
+is merged into main as 0.24.0, in the commit that holds this amendment. Carried, under D-17:
+
+- H-1 (SHOULD 1, 2, 3: the step of an output). What the console knows of a key's trouble is what it found at its
+  start, and the step of "getting started" rests on it: it can say "not done" after a token was set again, and
+  "done" where the token is empty or the key given is another. The step is to rest on whether the output's token
+  opens now, read as the Outputs page reads it, with the product's own remedy as its link. Built with the task
+  that takes the Outputs page (P15.5).
+- H-2 (SHOULD 4: who is told that the installation's findings were not read). Where the read of whether there is
+  a provider fails, the notice is shown to each customer's administrator, who would not have seen the findings.
+  It names no customer. Accepted as it is: a failure said to one too many is on the right side of rule 4. A test
+  with a provider is written with the next task that touches the frame.
+- H-3 (SHOULD 5; the builder's q-1). The test that no page says a verdict of calm reads the provider's pages
+  too, and the words made by functions, with the next task that touches the frame. Where the organisation's own
+  key is in trouble and no output is set, the two steps keep their links: the pages they lead to say so at their
+  head.

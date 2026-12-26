@@ -175,7 +175,7 @@ def test_an_operator_entered_cannot_leave_the_organisation_with_administrators_o
         person(s, alpha, name="boss", role="administrator", provider_name="boss@sign-in.example")
         inside = act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha,
                      reason="the customer's ticket 8")
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         before = kept(s, alpha)
         for data in (dict(act="role", name="alpha-admin", role="analyst"),
                      dict(act="remove", name="alpha-admin", again_name="alpha-admin")):
@@ -282,7 +282,7 @@ def test_the_refusals_that_read_nothing_of_the_store_use_no_fresh_mark(url, cloc
         s.factor_confirm(tenant, "boss", 1, [store.digest_of("s%d" % n) for n in range(10)], web.now(), ("x", "y"))
         c, back = signed(application, provider, sub="boss-subject-0001", preferred_username="boss@sign-in.example")
         assert back.status_code == 200
-        assert give_code(c, code_now(TOTP)).headers["location"] == "/fleet"
+        assert give_code(c, code_now(TOTP)).headers["location"] == "/overview"
         clock.t += web.STEP
         digest = store.digest_of(c.cookies.get("__Host-" + web.SESSION_COOKIE).partition(".")[2])
         for mark in ("accounts.role", "accounts.remove"):

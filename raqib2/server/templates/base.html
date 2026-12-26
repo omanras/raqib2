@@ -11,13 +11,14 @@
 <div class="frame">
 <nav class="side" aria-label="{{ w.PLACES }}">
 <div class="product">{{ w.PRODUCT }}</div>
+{% set here = w.REACHED_FROM.get(place, place) %}
 {% if seat.tenant %}
 {% for group, keys in w.NAV %}
 <section class="group">
 <h2>{{ group }}</h2>
 <ul class="places">
 {% for key in keys %}
-<li><a href="/{{ key }}"{% if key == place %} class="here" aria-current="page"{% endif %}>{{ w.TITLES[key] }}</a></li>
+<li><a href="/{{ key }}"{% if key == here %} class="here" aria-current="{{ "page" if key == place else "true" }}"{% endif %}>{{ w.TITLES[key] }}</a></li>
 {% endfor %}
 </ul>
 </section>
@@ -27,7 +28,7 @@
 <section class="group">
 <h2>{{ w.PROVIDER_NAV }}</h2>
 <ul class="places">
-<li><a href="/provider"{% if place == "provider" %} class="here" aria-current="page"{% endif %}>{{ w.PROVIDER_NAV }}</a></li>
+<li><a href="/provider"{% if here == "provider" %} class="here" aria-current="{{ "page" if here == place else "true" }}"{% endif %}>{{ w.PROVIDER_NAV }}</a></li>
 <li><a href="/provider/reports"{% if place == "provider-reports" %} class="here" aria-current="page"{% endif %}>{{ w.TITLES["provider-reports"] }}</a></li>
 <li><a href="/installation"{% if place == "installation" %} class="here" aria-current="page"{% endif %}>{{ w.INSTALLATION_NAV }}</a></li>
 </ul>
@@ -37,6 +38,7 @@
 <div class="main">
 {% if unopened %}<div class="notice alarm" role="alert">{{ w.FACTOR_KEYS_UNOPENED }}</div>{% endif %}
 {% if key_missing %}<div class="notice alarm" role="alert">{{ key_missing }}</div>{% endif %}
+{% if own_findings is none %}<div class="notice unseen" role="alert"><span class="mark unseen" aria-hidden="true"></span> {{ w.OWN_FINDINGS_UNREAD }}</div>{% endif %}
 {% if own_findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(own_findings|length) }}<ul>{% for f in own_findings %}<li>{{ f }}</li>{% endfor %}</ul></div>{% endif %}
 {% if seat.operator and seat.tenant %}
 <div class="notice alarm entered" role="status">{{ w.entered(seat.organisation, w.ROLES[seat.role], seat.operator) }}
@@ -83,14 +85,15 @@
 {% endif %}
 {% if strip is not none %}
 <nav class="strip" aria-label="{{ w.STRIP }}">
-{% for state, mark, count, said in strip %}
-<a href="/fleet" class="item {{ mark }}{% if not count %} nought{% endif %}"><span class="mark {{ mark }}" title="{{ w.STATES[state] }}"></span> {{ said }}</a>
-{% else %}
-<a href="/fleet" class="item unseen"><span class="mark unseen" aria-hidden="true"></span> {{ w.STRIP_UNREAD }}</a>
+{% for i in strip %}
+<a href="{{ i.to }}" class="item {{ i.mark }}{% if i.count == 0 %} nought{% endif %}"><span class="mark {{ i.mark }}"{% if i.count is none %} aria-hidden="true"{% else %} title="{{ w.STATES[i.state] }}"{% endif %}></span> {{ i.said }}</a>
 {% endfor %}
 </nav>
 {% endif %}
 <main aria-labelledby="title">
+<!--unwritten-->
+<p class="notice unseen" role="note"><span class="mark unseen" aria-hidden="true"></span> {{ w.TEXT_UNWRITTEN }}</p>
+<!--/unwritten-->
 {% if message %}
 <p class="notice {{ tone }}" role="status">{{ message }}</p>
 {% endif %}

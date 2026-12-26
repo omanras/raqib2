@@ -1080,6 +1080,7 @@ WALK = {
     "operator_enter_one": "the installation's (ADR-0008 C-2): an entry, one write",
     "passed": "the second's own timer's pass",
     "findings_count": "the second's own counts",
+    "alarms_count": "the second's own count (ADR-0029 E-6)",
     "token_good": "the first's token, judged under the second, is not good; then the second's own is",
     "machine_token": "the first's token for a machine, asked under the second by its script's digest, is not found",
     "windows_token": "the first's token for a Windows machine, asked under the second by its digest, is not found",
@@ -1517,6 +1518,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                           store.Refused)
         assert walk("passed", lambda: s.passed(b)) is None
         assert walk("findings_count", lambda: s.findings_count(b)) == {"findings": 0, "alarms": 0}
+        assert walk("alarms_count", lambda: (s.alarms_count(b), s.alarms_count(b, newest=5))) == (0, 0)
         got = walk("take_run", lambda: s.take_run(b, "beta-endpoint.example", "run-1", 0, beta_line, at9))
         assert got["answer"] == "held" and got["count"] == 1
         assert walk("gap_add", lambda: s.gap_add(b, "beta-endpoint.example", "beta gap", at9)) == 1

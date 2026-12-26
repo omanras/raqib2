@@ -3,6 +3,47 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.24.0 - 2026-12-26
+
+What is new (ADR-0029 Amendments D to G; D-24):
+- The Overview: the page a person lands on, which answers what needs them now. First, what needs attention - the
+  alarms of the last day, the highest level first, then each endpoint that is silent, each whose record is
+  broken, each hole in capture - eight rows at most, each with one link that opens the thing itself, and beneath
+  them a line for whatever is not shown. Then the endpoints at a glance, the five latest alerts, what the
+  console cannot see gathered by its kind, and the steps of getting started until each is done.
+- It reads what the Endpoints and Alerts pages read, bound to the customer as they are. A part whose read fails
+  says so in its own place and the others are shown. It says that nothing needs attention only where every read
+  ended well and every count is nought: an empty list is never read as a quiet fleet.
+- The strip on every page of a customer now says first how many alarms stand among the newest alerts, read as a
+  count and not by reading the alerts, and how many records are broken; "never reported", which could only be
+  nought, is gone. A page that is no place marks the place it is reached from. The bare address and an
+  operator's entering lead to the Overview.
+- Every page: a text of an endpoint's own line that cannot be written - half of a pair standing alone - no
+  longer makes the page answer with a failure. It is written as the replacement character and the page says so
+  once. On Alerts and an endpoint's page the fault was older; what is kept, sent and exported is as it came.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (65906f6), both
+  ways: 2695 passed on SQLite and 3570 with PostgreSQL; none of this repository's own tests skipped; the
+  engine's own tests not run, the tree not differing from main under engine/. The merge's own tree was gated
+  both ways too: its commit says the counts. One PostgreSQL run of the first task was red on one older test, the
+  bound of the connections open to a database server (1 in 110 on main's own tree; cause not found; T-2).
+- On GitHub's machines, on that same commit before the merge, every job green. Linux: 2686 passed. Windows, in
+  four parts: 546, 574, 511 and 668 passed - 2299 in all - and 57 skipped by their reasons; the longest part
+  twenty-six and a half minutes of its forty; the build of the agent's bundle and the rig's parts as expected.
+- Five builder commits, each read by a fresh reader that ran nothing. The first four each found one must,
+  narrow: a text that cannot be written failing the page; and, three times, a sentence that said nothing needs
+  attention where the console had not read so. The Overview now gives no verdict of calm at all - counts, as
+  they were read (ADR-0029 Amendment G). The fifth found no must.
+- The Table ran the seeded console on the rig and looked at the Overview as a picture, twice, and showed it to
+  the commander.
+- NOT measured: the page with any person but the commander, in any browser but the rig's, in its dark colours,
+  on a small screen or by a reader for the blind; what the Overview and the strip's count cost a large fleet or
+  a customer with very many alerts; anything of this number on a real machine.
+- Open, written down: the console keeps no word that an alarm was dealt with, so what needs attention is of the
+  last day and not of what is still open; a busy store is answered in the words of a store not served; a form
+  posted in an encoding of the sender's own choosing can answer its own sender with a failure (ADR-0029 F-4).
+
 ## 0.23.0 - 2026-12-26
 
 Everything built since 0.22.0, in one merge (ADR-0028 Amendment E): fourteen phases that stood on branches while

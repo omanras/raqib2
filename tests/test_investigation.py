@@ -592,7 +592,7 @@ def test_an_operator_searches_inside_the_one_customer_entered_and_its_record_say
         assert "/search" not in op.get("/provider").text
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         assert searched(op, rule="SAME-RULE").status_code == 200
         assert op.get("/timeline?name=same-endpoint.example").status_code == 200
         lines = s.record(alpha, newest=True, limit=2)

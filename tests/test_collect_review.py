@@ -451,7 +451,7 @@ def test_an_operator_not_entered_as_administrator_and_a_wrong_second_factor_code
         assert not_in.status_code in (302, 303) and s.collections(alpha, 1) == []   # not entered: no case at all
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
-            "location"] == "/fleet"
+            "location"] == "/overview"
         assert op.post("/case", data=dict(span, form=form_of(op.get("/fleet")), mine=PASSWORD)).status_code == 403
         assert s.collections(alpha, 1) == []
         assert not any(r["what"].startswith("asked collection") for r in s.record(alpha, limit=store.BATCH_MOST))

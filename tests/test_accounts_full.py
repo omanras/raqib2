@@ -266,7 +266,7 @@ def test_an_operator_entered_as_administrator_acts_under_its_own_name_and_never_
         add_account(s, alpha, "alpha-two", "analyst", "alpha-admin")
         inside = act(op, clock, "/provider", key, act="enter", role="administrator", tenant=alpha,
                      reason="the customer's ticket 7")
-        assert inside.headers["location"] == "/fleet"
+        assert inside.headers["location"] == "/overview"
         assert 'href="/password"' not in op.get("/fleet").text   # an operator's own password: not in this task
         assert op.get("/password").status_code == 404
         before = kept(s, alpha)

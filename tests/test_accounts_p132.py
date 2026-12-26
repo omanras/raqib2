@@ -81,7 +81,7 @@ def test_a_code_left_open_after_its_making_is_said_and_closed_by_the_console_its
         assert s.first_run_open() and state_of_code(s, tenant) == "open"
         if road == "a sign-in":
             seated = sign_in(client(application), "Alpha organisation", "alpha-admin")
-            assert seated.status_code == 303 and seated.headers["location"] == "/fleet"
+            assert seated.status_code == 303 and seated.headers["location"] == "/overview"
         elif road == "a page":
             assert client(application).get("/fleet").headers["location"] == "/sign-in"
         else:
@@ -162,7 +162,7 @@ def test_a_code_whose_closing_fails_again_leads_no_sign_in_to_the_first_run_and_
             assert first_run(client(application), code).status_code == 200
             for _ in range(2):
                 c = client(application)
-                assert sign_in(c, "Alpha organisation", "alpha-admin").headers["location"] == "/fleet"
+                assert sign_in(c, "Alpha organisation", "alpha-admin").headers["location"] == "/overview"
                 assert c.get("/fleet").status_code == 200
         assert state_of_code(s, tenant) == "open"
         assert journal(caplog).count(words.LOG_CODE_NOT_CLOSED % "StoreError") == 1, journal(caplog)
@@ -345,7 +345,7 @@ def test_an_earlier_session_that_cannot_be_ended_refuses_no_right_password(url, 
                 m.setattr(s, "session", lambda t, d: {}[t] if t == beta else real_session(t, d))
             seated = typed(c, name)
             assert seated.status_code == 303, seated.status_code
-            assert seated.headers["location"] == ("/fleet" if who == "an account" else "/provider")
+            assert seated.headers["location"] == ("/overview" if who == "an account" else "/provider")
         kind = {"not served": "NotServed", "its ending fails": "StoreError", "its reading faults": "KeyError"}[how]
         lines = journal(caplog)
         assert lines.count(words.LOG_SIGN_IN_EARLIER_NOT_ENDED % kind) == 1, lines
@@ -551,7 +551,7 @@ def test_a_commit_lost_on_the_password_s_road_keeps_the_session_its_line_and_its
         assert s.sessions_end(tenant, "alpha-admin") == len(whole)
         assert s.findings_check(tenant) == [] and s.record_check(tenant) == []
         assert local(c, "alpha-admin@alpha-organisation", PASSWORD).headers["location"] == "/sign-in/code"
-        assert give_code(c, code_now(key)).headers["location"] == "/fleet"
+        assert give_code(c, code_now(key)).headers["location"] == "/overview"
         assert recorded(s, tenant)[length:] == whole + [said, words.RECORD_SIGNED_IN]
     finally:
         s.close()
