@@ -188,3 +188,20 @@ under D-17:
   is said open beneath the head.
 - B-5 (q-5). A page that is no place - an endpoint, a timeline, a case, a group - marks in the side list the
   place it is reached from. Built with P15.2.
+
+## Amendment C - P15.1 reviewed NEXT; three things brought back into sight (2026-12-26)
+
+The fresh review of P15.1 found no must (docs/review/2026-12-26-P14.5.md) and three places where the frame put
+one step away what should stand in sight. Taken under D-17:
+
+- C-1 (SHOULD 7: the strip and a second factor not yet turned on). A person who must turn a second factor on and
+  has not is shown no strip: the guard's own words are "nothing else first", and the counts are read from the
+  organisation's store. Decision 12 rules where it and A-5 pull apart. A test holds it.
+- C-2 (SHOULD 8, 9: what an act does stays beside the act). A-6 moves what a page is and what the console does
+  not promise. A sentence that says what an act on the page will do - that changing a password ends every other
+  session of the account; that each of the installation's ways can lock everybody out; what leaves, on the
+  Outputs page, for every role and while the output is on - is not such a paragraph: it stands in sight, beside
+  its act, as it did.
+- C-3 (SHOULD 10, 11). The one existing test P15.1 changed is named in this ADR, since its paper did not:
+  tests/test_shown_time_p122.py, whose list of pages gained /glossary. On paper the signed-in name is printed
+  again, and "About this page" prints open.

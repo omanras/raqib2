@@ -234,3 +234,33 @@ under D-17, the commander's to overrule:
   D-2 names, at another call, and red there once where the run before was green. D-2's rule is for every call
   the product bounds, the agent's and the console's alike: each read and each write is given what is left of the
   call's bound.
+
+## Amendment E - P14.5 reviewed NEXT; the making begun again stays; one merge (2026-12-26)
+
+P14.5 (356d41e) and P15.1 (3fb2680) were read by a fresh reviewer: NEXT, no must in either, and of the making
+begun again, in its own line, "no must found" (docs/review/2026-12-26-P14.5.md). So D-6 takes nothing back: B-4
+stays as P14.3 to P14.5 built it. GitHub read P14.5's commit: Linux green; Windows' parts 3 and 4 green; part 1
+green, with the build and the rig as expected; part 2 red on three tests, all three new with P14.5 and all three
+of a fact of POSIX - a link, and the removal of a file held open. That the one bound holds on Windows (D-2, D-7)
+is now read there: the tests of the bound are green in the parts that hold them, with the far side never ending
+by itself. Taken under D-17, the commander's to overrule:
+
+- E-1 (Windows' three). By C-2: the three tests move whole to the file the gate collects on Linux alone, each
+  named with its fact.
+- E-2 (one merge, one number). Decision 8 is changed. The stack is merged into main in ONE merge with ONE
+  number, 0.23.0, and one changelog entry that names each phase. Why: no phase's own commit was ever read by
+  GitHub or installed by anyone - what was read, on both systems, is the tip; a number for each phase would name
+  fourteen states nobody ran, and each would cost the rig an hour to gate. The entry says so. The merge is made
+  when the tip is green on GitHub on both systems and on the rig both ways. The refusal's code is not in it.
+- E-3 (SHOULD 1 to 5: what the README must say). The README's words of a making begun again are made true to
+  what the reviewer read: that a first run slower than two minutes can end well just as a second removes what it
+  made, leaving a customer that serves with no store, said by the console as missing; that a user given now with
+  no right over what an older user made is refused at every run, and the way out; that the same database named
+  another way is another place to the product; that a corrected user or option may see another schema and leave
+  the half-made one where it is. Nothing of the code changes: each is narrow, loses no served customer's data,
+  and a fourth round of the making is what D-6 was written to prevent.
+- E-4 (SHOULD 6: what GitHub's green does not hold). GitHub's machines are given no PostgreSQL, so the tests of
+  D-1, which need a database server, are run on the rig alone. The changelog says so.
+- E-5 (open, written down). P14.5's q-1 (the agent's looking up of a name is not ended at the bound), q-2 (the
+  script a new machine runs has no bound on the whole), q-3, q-4; C-8's SHOULD 1; SHOULD 1's gap itself, which
+  asks the design of its own that D-6 names - not built until asked.
